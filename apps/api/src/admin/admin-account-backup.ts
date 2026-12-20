@@ -173,6 +173,8 @@ async function getAdminAccount(
     getRate(access, ref),
   ]);
   const chosen = grant.chosen;
+  const stop =
+    tree.stopped?.reason === "creator_left" ? tree.stopped.stop : tree.stopped;
   const ids = [
     tree.ownerId,
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
@@ -235,17 +237,17 @@ async function getAdminAccount(
             grant: named(chosen.grant),
           },
     // The stop that stands on it (#197), which its restore makes it with: who by their login then,
-    // when, as what (which says who may lift it) and why. Null: none. A stop because its creator
-    // left the organization isn't one: the restore's members say that again.
+    // when, as what (which says who may lift it) and why. Null: none. The one its organization put
+    // as its creator left is carried too, so it stands there as well if they come back.
     stopped:
-      tree.stopped?.reason === "stopped"
-        ? {
-            by: tree.stopped.by,
-            at: new Date(tree.stopped.at).toISOString(),
-            rank: tree.stopped.rank,
-            why: tree.stopped.why,
-          }
-        : null,
+      stop === null
+        ? null
+        : {
+            by: stop.by,
+            at: new Date(stop.at).toISOString(),
+            rank: stop.rank,
+            why: stop.why,
+          },
     identities: [],
   });
 }

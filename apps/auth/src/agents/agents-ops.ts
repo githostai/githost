@@ -1015,25 +1015,26 @@ async function stoppedOf(
   ownerId: number,
   chain: readonly number[],
 ): Promise<Agents.Stopped | null> {
-  // The stop its creator's leaving put says so, as the organization's agents list does.
-  if (StopOps.isCreatorLeft(access.context))
-    return { reason: "creator_left", orgId: ownerId };
   const mark = StopOps.markOf(access.context);
-  if (mark !== undefined)
-    return {
-      reason: "stopped",
+  if (mark !== undefined) {
+    const stop = {
       at: mark.at,
       by: mark.by.login,
       rank: mark.by.rank,
       why: mark.why,
     };
+    // The stop its creator's leaving put says so, as the organization's agents list does.
+    return StopOps.isCreatorLeft(access.context)
+      ? { reason: "creator_left", orgId: ownerId, stop }
+      : { reason: "stopped", ...stop };
+  }
   const head = chain.at(-1);
   // A person's agent is headed by its owner; an organization's, by the person who made the first.
   if (head === undefined || head === ownerId) return null;
   const members = await membersAmong(access, ownerId, [head]);
   return members.includes(head)
     ? null
-    : { reason: "creator_left", orgId: ownerId };
+    : { reason: "creator_left", orgId: ownerId, stop: null };
 }
 
 /**
@@ -1859,7 +1860,8 @@ function parseRestoredStop(value: unknown): Agents.RestoredStop | null {
  * (where it stands in the restored chain says who may lift it, StopOps.compare); anyone else's is the
  * restoring administrator's, whose act this is. A person here with the same login is never taken
  * for them: who may lift a person's or an owner's stop is judged by rank alone, so their id would
- * only put a stranger's name in the audit log.
+ * only put a stranger's name in the audit log. The stop an organization put as the agent's creator left
+ * is this organization's again, so an adopt lifts it (StopOps.isCreatorLeft).
  */
 function restoredStop(
   context: Account.Context,
@@ -1874,10 +1876,20 @@ function restoredStop(
     stopped.by.slice(0, slash).toLowerCase() === owner.login.toLowerCase()
       ? AgentsSql.selectLiveByName(context.sql, stopped.by.slice(slash + 1))
       : undefined;
+  const byOrg =
+    owner.type === "Organization" &&
+    stopped.rank === "owner" &&
+    stopped.why === Stop.CREATOR_LEFT_WHY &&
+    stopped.by.toLowerCase() === owner.login.toLowerCase();
   return {
     at: stopped.at,
     by: {
-      id: agent?.made === true ? agent.accountId : adminId,
+      id:
+        agent?.made === true
+          ? agent.accountId
+          : byOrg
+            ? owner.accountId
+            : adminId,
       login: stopped.by,
       rank: stopped.rank,
     },
