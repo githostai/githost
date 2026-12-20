@@ -300,6 +300,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Forks: the fork ledger. A restore is a repository of its own.
   fork_network: "a fork network's id: a restore is a repository of its own",
   forks: "a fork network's members: a restore is a repository of its own",
+  repo_subscription_count:
+    "derived: counted again from repo_subscriptions once the rows are restored",
   fork_count:
     "how many of those are public and not deleted: derived with forks, and a restore, a repository of its own, starts at none",
   fork_outgoing:
@@ -378,6 +380,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Pulls: marks and derived.
   pulls_sweep:
     "the retention sweep's mark: restore arms it for the versions and tombstones it restores",
+  pull_review_counts:
+    "derived: kept by triggers on reviews and review_comments as the rows are restored",
   review_verdicts: "derived: rebuilt from reviews with pulls/0006's query",
 
   // Merge: computed facts, marks, and the queue (work in flight).

@@ -1,7 +1,7 @@
 // A site administrator's restore of the instance from a backup in its bucket (docs/selfhost/backup.md,
 // "Restoring"; lib's restore-run.ts; githost#300):
 //
-//   GET  /api/admin/restore    → 200 {running, last, failed, wasPublic}
+//   GET  /api/admin/restore    → 200 {running, last, failed, wasPublic, joinWas}
 //   POST /api/admin/restore    {host?, dir?} → 200 {started: true, id} | {started: false, why}
 //
 // The engine's RestoreDomain holds the run and starts its Container, which writes as the administrator

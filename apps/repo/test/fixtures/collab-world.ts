@@ -43,6 +43,7 @@ import * as ReplicationSql from "../../src/replication/replication-sql.ts";
 import * as RepoSql from "../../src/repo/repo-sql.ts";
 import * as DefaultChecksSql from "../../src/default-checks/default-checks-sql.ts";
 import * as OverlapsSql from "../../src/overlaps/overlaps-sql.ts";
+import * as ReleasesSql from "../../src/releases/releases-sql.ts";
 import * as SubscriptionsSql from "../../src/subscriptions/subscriptions-sql.ts";
 import * as WatchesSql from "../../src/watches/watches-sql.ts";
 import type { Role } from "../../src/repo/actions.ts";
@@ -145,7 +146,6 @@ const ports: Repo.Ports = {
   directory: {
     claimWiki: () => Promise.reject(new Error("unused")),
     settle: () => Promise.reject(new Error("unused")),
-    liveRepos: async (ids: readonly number[]) => new Set(ids),
     wikiOf: async () => null,
     markDeleted: () => Promise.reject(new Error("unused")),
     restore: () => Promise.reject(new Error("unused")),
@@ -199,6 +199,7 @@ async function withCollab<T>(
         ...SaidSql.migrations,
         ...WatchesSql.migrations,
         ...SubscriptionsSql.migrations,
+        ...ReleasesSql.migrations,
         ...OverlapsSql.migrations,
         ...DefaultChecksSql.migrations,
         ...ForksSql.migrations,

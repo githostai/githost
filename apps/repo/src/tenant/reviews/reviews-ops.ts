@@ -110,13 +110,10 @@ function parsePull(v: unknown): Reviews.Pull | null {
     !isCountOrNull(changedFiles)
   )
     return null;
-  // An entry from before verdicts were carried has none, at revision 0.
-  const revision: unknown = Reflect.get(v, "revision") ?? 0;
-  const verdicts: unknown = Reflect.get(v, "verdicts") ?? [];
-  // And one from before failing required checks were carried names none.
-  const failing: unknown = Reflect.get(v, "failingRequired") ?? [];
-  // And one from before their URLs were carried links none.
-  const urls: unknown = Reflect.get(v, "failingUrls") ?? [];
+  const revision: unknown = Reflect.get(v, "revision");
+  const verdicts: unknown = Reflect.get(v, "verdicts");
+  const failing: unknown = Reflect.get(v, "failingRequired");
+  const urls: unknown = Reflect.get(v, "failingUrls");
   const checks: unknown = Reflect.get(v, "checks");
   if (
     !isCount(revision) ||
@@ -290,10 +287,11 @@ function list(
           narrow.inTitle === true,
         );
   // Waiting is a pull request's, and only while it's open.
+  const pulls = waiting || (q.kind === null && ReviewsSql.pullsOnly(narrow));
   const filters: ReviewsSql.ReviewFilters = {
     state: waiting ? "open" : q.state,
     repoId: q.repoId,
-    kind: waiting ? "pull" : q.kind,
+    kind: pulls ? "pull" : q.kind,
     authorId: q.filter === "authored" ? self : null,
     involvedId: q.filter === "involved" ? self : null,
     match,

@@ -36,7 +36,7 @@ export interface OutsideRead {
   owner: string;
 }
 
-/** The read, as runner sends it (runner-lead, 2026-12-14). */
+/** The read, as runner sends it. */
 export interface ReachRead {
   /** The agent's whole name, `owner/name`, however the draft named it. */
   login: string;
@@ -250,7 +250,7 @@ export function mentionIds(
 
 /** The mark a sent comment carries: what its author did, as collab judged it at submit, never what
  *  happened to the agent afterwards (its page and session say that). A plain send has none. On a
- *  comment: `reach: [{ "agent": "builder-7", "act": "now" }]` (design-head, 2026-12-14). */
+ *  comment: `reach: [{ "agent": "builder-7", "act": "now" }]`. */
 export interface ReachMark {
   agent: string;
   act: "now";
