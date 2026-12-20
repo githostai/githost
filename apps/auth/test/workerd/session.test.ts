@@ -74,6 +74,7 @@ import {
   stubOf,
   storeRunner,
 } from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 
 /** Matchers, typed (vitest types them `any`). */
@@ -5640,14 +5641,19 @@ describe("a person's web sign-in link, made with their full personal token", () 
 
   it("signs a browser in once as the person, ending with the token, audited without its code", async () => {
     await world();
-    const asked = await codeFor(await sealOf("personal"), { next: "/mona" });
+    const seal = await sealOf("personal");
+    let counted = await countRowsAt("person");
+    const asked = await codeFor(seal, { next: "/mona" });
+    expectWithinRoute("POST /browser/code", counted());
     expect(asked.status).toBe(201);
     const code = text(asked.body, "code");
     expect(code).toMatch(/^ghb_/);
     expect(num(asked.body, "expiresAt")).toBeLessThanOrEqual(
       Date.now() + 60_000,
     );
+    counted = await countRowsAt("person");
     const opened = await signIn(code);
+    expectWithinRoute("POST /browser/sessions", counted());
     expect(opened.status).toBe(201);
     expect(opened.body).toMatchObject({ next: "/mona" });
     const session = text(opened.body, "token");
@@ -5832,14 +5838,18 @@ describe("an agent's own web sign-in link, made with its own token (docs/api/run
   it("signs a browser in once as the agent, for pages only, a token-opened browser, audited without its code", async () => {
     await world();
     const own = await ownSeal("personal");
+    let rows = await countRowsAt("agent");
     const asked = await codeFor(own, { next: "/mona" });
+    expectWithinRoute("POST /browser/code", rows());
     expect(asked.status).toBe(201);
     const code = text(asked.body, "code");
     expect(code).toMatch(/^ghb_/);
     expect(num(asked.body, "expiresAt")).toBeLessThanOrEqual(
       Date.now() + 60_000,
     );
+    rows = await countRowsAt("agent");
     const opened = await signIn(code);
+    expectWithinRoute("POST /browser/sessions", rows());
     expect(opened.status).toBe(201);
     expect(opened.body).toMatchObject({ next: "/mona" });
     const token = text(opened.body, "token");
