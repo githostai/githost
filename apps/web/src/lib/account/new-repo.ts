@@ -14,7 +14,7 @@ import { myOrgs } from "./orgs";
 
 /**
  * Whom the viewer may create a repository for, by login: themselves, then the organizations they
- * own, as main offers them (the org's Tenant also lets its members create).
+ * own (the org's Tenant also lets its members create).
  */
 export async function owners(s: Services, me: string): Promise<string[]> {
   const orgs = await myOrgs(s);

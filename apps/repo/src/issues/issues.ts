@@ -1016,6 +1016,33 @@ interface Subscription {
   readonly at: number;
 }
 
+/** GET /issues/finished: at most this many. */
+const MAX_FINISHED = 20;
+
+/**
+ * Something an agent finished here: a pull request it brought that was merged, or an issue it closed as
+ * completed. What's known of how, and no more: `commitOid` and `pull` only where one closed it, and `words`
+ * only where whoever closed it said something then.
+ */
+interface FinishedItem {
+  readonly isPull: boolean;
+  readonly number: number;
+  readonly title: string;
+  /** The agent: a pull request's author, or whoever closed the issue. */
+  readonly by: Repo.AccountId;
+  readonly at: Repo.Millis;
+  /** The start of what it wrote as it closed the issue, in Markdown. */
+  readonly words: string | null;
+  /** The commit or the pull request that closed the issue. */
+  readonly commitOid: Repo.Oid | null;
+  readonly pull: number | null;
+}
+
+/** GET /issues/finished: what agents finished, newest first. */
+interface Finished {
+  readonly items: readonly FinishedItem[];
+}
+
 /** GET /issues/similar: possible duplicates, the most alike first. */
 interface Similar {
   readonly items: readonly {
@@ -1027,6 +1054,8 @@ interface Similar {
 
 export type {
   IssueTexts as Texts,
+  Finished,
+  FinishedItem,
   Similar,
   MentionHeard,
   SubscribedBy,
@@ -1119,6 +1148,7 @@ export {
   MAX_ASSIGNEES,
   MAX_BODY,
   MAX_ITEM,
+  MAX_FINISHED,
   MAX_LABELS,
   MAX_LINK_NUMBERS,
   MAX_TEXTS,

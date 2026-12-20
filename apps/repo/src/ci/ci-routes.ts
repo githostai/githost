@@ -535,6 +535,16 @@ const CI_ROUTES: readonly Route[] = [
   {
     aspect: "ci",
     method: "GET",
+    path: "/ci/workflows/files/:file",
+    accepts: read,
+    subrequests: 1,
+    summary:
+      "One workflow by its file's name under .github/workflows (actions:read), read by its path's index: 404 when no run or read has registered one.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
     path: "/ci/workflows/:id(\\d+)/runs",
     accepts: read,
     subrequests: 1,
@@ -996,6 +1006,13 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete a finished run (actions:write): gone from the API at once and in the audit log, its artifacts, logs and summaries deleted in the queue (ci/drop-run). Its check runs stay at their commit. 204; 403 for a run still going or about to run again; 404 for none.",
+    // Measured at 24 read and 24 written before the caller's check and the alarm, half of them the
+    // run's totals and the audit entry. Its items are the attempts whose logs ZIP was downloaded.
+    rows: {
+      read: 40,
+      written: 28,
+      each: { read: 3, written: 1, most: 100 },
+    },
   },
 ];
 

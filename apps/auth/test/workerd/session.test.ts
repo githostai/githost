@@ -4140,6 +4140,35 @@ describe("a session's Remote Control link", () => {
   });
 });
 
+describe("whether a session's Remote Control link is live", () => {
+  it("is as its runner last said, to whoever reads the session, while it runs", async () => {
+    await world();
+    const id = await started();
+    const read = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(
+          (await call(AGENT, await seal("agent"), "GET", "/session", null))
+            .body,
+        ),
+        "remoteControlLink",
+      );
+    await move(moveOf(id, 1, "running"));
+    expect(await read()).toBeNull();
+    const up = { live: true, since: 1_000 } as const;
+    await move(moveOf(id, 2, "running", { remoteControlLink: up }));
+    expect(await read()).toEqual(up);
+    const down = { live: false, since: 2_000, cause: "disconnected" } as const;
+    await move(moveOf(id, 3, "running", { remoteControlLink: down }));
+    expect(await read()).toEqual(down);
+    // A move from a queue that says nothing of it leaves it.
+    await move(moveOf(id, 4, "running"));
+    expect(await read()).toEqual(down);
+    // Asleep, nothing holds a link open.
+    await move(moveOf(id, 5, "asleep", { remoteControlLink: down }));
+    expect(await read()).toBeNull();
+  });
+});
+
 describe("a session's moments, for its supervisors", () => {
   /**
    * The moments the agent's stream holds for its home, oldest first: those after `after` (a mark), as
@@ -4443,6 +4472,56 @@ describe("a session's moments, for its supervisors", () => {
     );
     expect(await toMaker()).toEqual([
       "mona/scout was stopped, but may still be running: nothing confirmed it ended",
+    ]);
+  });
+
+  it("an end that left work its runner couldn't push is told to the agent's person, once", async () => {
+    await world();
+    const left = (
+      repo: string,
+      result: Inbound.KeptWork["result"],
+      repository: string | null = null,
+    ): Inbound.KeptWork => ({
+      repo,
+      repository,
+      ref: null,
+      sha: null,
+      result,
+      notes: [],
+    });
+    const folder = left(Inbound.WHOLE_FOLDER, "failed");
+    const heard = async (
+      kept: readonly Inbound.KeptWork[],
+    ): Promise<string[]> => {
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      const before = (await toMaker()).length;
+      const end = moveOf(id, 2, "ended", { why: "stopped", kept });
+      await move(end);
+      // Delivered again by its queue: said already.
+      await move(end);
+      return (await toMaker()).slice(before);
+    };
+    expect(
+      await heard([
+        left("a", null),
+        left("b", "nothing"),
+        left("c", "skipped"),
+      ]),
+    ).toEqual([]);
+    expect(await heard([left("site", "failed", "mona/site")])).toEqual([
+      "mona/scout's session ended with work in mona/site that couldn't be pushed: it's only in the agent's folder where it ran",
+    ]);
+    expect(
+      await heard([
+        folder,
+        ...["a", "b", "c", "d"].map((r) => left(r, "failed")),
+      ]),
+    ).toEqual([
+      "mona/scout's session ended with work in a, b, c and 1 more that couldn't be pushed, and its folder couldn't be saved, so that work may be lost",
+    ]);
+    expect(await heard([folder, left("c", "skipped")])).toEqual([
+      "mona/scout's session ended and its folder couldn't be saved, so anything it hadn't pushed may be lost",
     ]);
   });
 
@@ -6355,6 +6434,27 @@ function listedQueued(
       };
     });
 }
+
+describe("where an agent runs, told to its owner", () => {
+  it("is told as it starts and as it ends, and never as it sleeps and wakes where it was", async () => {
+    await world();
+    const id = await started();
+    const told = (): Promise<number> =>
+      inAccount(AGENT, async (c) => {
+        const queued = listedQueued(c).length;
+        await SessionOps.tellListed(c, 0);
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'session/listed'");
+        return queued;
+      });
+    await told();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    await move(moveOf(id, 3, "running"));
+    expect(await told()).toBe(0);
+    await move(moveOf(id, 4, "ended", { why: "crashed" }));
+    expect(await told()).toBe(1);
+  });
+});
 
 describe("the owner's list, when its push fails", () => {
   it("keeps the mark through a failed push and retries it, so an end is never lost", async () => {

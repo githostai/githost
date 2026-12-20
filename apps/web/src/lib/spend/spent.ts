@@ -5,7 +5,7 @@
 
 import type * as Spend from "@githost/repo/spend";
 
-/** The most owners asked: a repository's own organization, and one more (product-head). */
+/** The most owners asked: a repository's own organization, and one more. */
 export const MAX_OWNERS = 2;
 /** The most agents asked of one owner: auth's bound (Budget.MAX_READERS). */
 export const MAX_PER_OWNER = 100;
@@ -131,7 +131,7 @@ export function askOf(
   );
 }
 
-/** Dollars and cents, always (design-head): "$12.40", rounded down so it never claims more. */
+/** Dollars and cents, always: "$12.40", rounded down so it never claims more. */
 export function dollars(microUsd: number): string {
   const cents = Math.floor(Math.max(0, microUsd) / 10_000);
   return (

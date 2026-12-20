@@ -84,6 +84,9 @@ type Mutation {
   createProjectV2View(input: CreateProjectV2ViewInput!): CreateProjectV2ViewPayload
   updateProjectV2View(input: UpdateProjectV2ViewInput!): UpdateProjectV2ViewPayload
   deleteProjectV2View(input: DeleteProjectV2ViewInput!): DeleteProjectV2ViewPayload
+  createProjectV2StatusUpdate(input: CreateProjectV2StatusUpdateInput!): CreateProjectV2StatusUpdatePayload
+  updateProjectV2StatusUpdate(input: UpdateProjectV2StatusUpdateInput!): UpdateProjectV2StatusUpdatePayload
+  deleteProjectV2StatusUpdate(input: DeleteProjectV2StatusUpdateInput!): DeleteProjectV2StatusUpdatePayload
   "githost's: moves a view among the Project's tabs, as updateProjectV2ItemPosition moves an item (afterId null: first)."
   updateProjectV2ViewPosition(input: UpdateProjectV2ViewPositionInput!): UpdateProjectV2ViewPositionPayload
   updateProjectV2Collaborators(input: UpdateProjectV2CollaboratorsInput!): UpdateProjectV2CollaboratorsPayload
@@ -143,6 +146,12 @@ input CreateProjectV2ViewInput { projectId: ID!, name: String!, layout: ProjectV
 type CreateProjectV2ViewPayload { projectV2View: ProjectV2View, clientMutationId: String }
 input UpdateProjectV2ViewInput { viewId: ID!, name: String, layout: ProjectV2ViewLayout, filter: String, configuration: ProjectV2ViewConfigurationInput, clientMutationId: String }
 type UpdateProjectV2ViewPayload { projectV2View: ProjectV2View, clientMutationId: String }
+input CreateProjectV2StatusUpdateInput { projectId: ID!, status: ProjectV2StatusUpdateStatus, startDate: Date, targetDate: Date, body: String, clientMutationId: String }
+type CreateProjectV2StatusUpdatePayload { statusUpdate: ProjectV2StatusUpdate, clientMutationId: String }
+input UpdateProjectV2StatusUpdateInput { statusUpdateId: ID!, status: ProjectV2StatusUpdateStatus, startDate: Date, targetDate: Date, body: String, clientMutationId: String }
+type UpdateProjectV2StatusUpdatePayload { statusUpdate: ProjectV2StatusUpdate, clientMutationId: String }
+input DeleteProjectV2StatusUpdateInput { statusUpdateId: ID!, clientMutationId: String }
+type DeleteProjectV2StatusUpdatePayload { deletedStatusUpdateId: ID, projectV2: ProjectV2, clientMutationId: String }
 input DeleteProjectV2ViewInput { viewId: ID!, clientMutationId: String }
 enum ProjectV2Roles { ADMIN NONE READER WRITER }
 input ProjectV2Collaborator { userId: ID, teamId: ID, role: ProjectV2Roles! }
@@ -451,11 +460,30 @@ type ProjectV2 implements Node & Closable & Updatable {
   field(name: String!): ProjectV2FieldConfiguration
   fields(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2FieldOrder): ProjectV2FieldConfigurationConnection!
   items(first: Int, after: String, last: Int, before: String, archivedStates: [ProjectV2ItemArchivedState!] = [NOT_ARCHIVED], orderBy: ProjectV2ItemOrder, query: String = ""): ProjectV2ItemConnection!
+  statusUpdates(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2StatusOrder = {field: CREATED_AT, direction: DESC}): ProjectV2StatusUpdateConnection!
   view(number: Int!): ProjectV2View
   views(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2ViewOrder = {field: POSITION, direction: ASC}): ProjectV2ViewConnection!
   workflow(number: Int!): ProjectV2Workflow
   workflows(first: Int, after: String, last: Int, before: String, orderBy: ProjectV2WorkflowOrder = {field: NAME, direction: ASC}): ProjectV2WorkflowConnection!
 }
+enum ProjectV2StatusUpdateStatus { AT_RISK COMPLETE INACTIVE OFF_TRACK ON_TRACK }
+enum ProjectV2StatusUpdateOrderField { CREATED_AT }
+input ProjectV2StatusOrder { field: ProjectV2StatusUpdateOrderField!, direction: OrderDirection! }
+type ProjectV2StatusUpdate implements Node {
+  id: ID!
+  databaseId: Int
+  fullDatabaseId: String
+  status: ProjectV2StatusUpdateStatus
+  startDate: Date
+  targetDate: Date
+  body: String
+  creator: Actor
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  project: ProjectV2!
+}
+type ProjectV2StatusUpdateEdge { cursor: String!, node: ProjectV2StatusUpdate }
+type ProjectV2StatusUpdateConnection { nodes: [ProjectV2StatusUpdate], edges: [ProjectV2StatusUpdateEdge], totalCount: Int!, pageInfo: PageInfo! }
 enum ProjectV2WorkflowsOrderField { CREATED_AT NAME NUMBER UPDATED_AT }
 input ProjectV2WorkflowOrder { field: ProjectV2WorkflowsOrderField!, direction: OrderDirection! }
 type ProjectV2Workflow implements Node {

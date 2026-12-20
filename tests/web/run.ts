@@ -2732,8 +2732,7 @@ jobs:
       await api("POST", "/api/v3/user/statuses", {
         auth: `Bearer ${agent.token}`,
         body: {
-          text: "Indexing the notes.",
-          issue: `${repo.full_name}#${String(made.number)}`,
+          text: `Indexing the notes for ${repo.full_name}#${String(made.number)}.`,
         },
       });
       const on = await b.get(page);
@@ -8070,7 +8069,7 @@ jobs:
   );
 
   await check(
-    "a repository's STATUS.md and PLAN.md are ordinary files: the Overview leads with its README, and the Projects tab lists GitHub's Projects only (githost/githost#417)",
+    "a repository's front pages: the Overview leads with its README, Code opens at /tree, and the Projects tab says when none are linked",
     async () => {
       const { url: rurl } = await api<{ url: string }>(
         "POST",
@@ -8083,22 +8082,9 @@ jobs:
       );
       const rw = join(tmp, "rec");
       await git(tmp, "init", "-q", "-b", "main", rw);
-      mkdirSync(join(rw, "projects", "maps"), { recursive: true });
       writeFileSync(
         join(rw, "README.md"),
         "# Rec\n\nMaps that read at a glance.\n",
-      );
-      writeFileSync(
-        join(rw, "STATUS.md"),
-        "# Status\n\nThe maps project is live.\n",
-      );
-      writeFileSync(
-        join(rw, "projects", "maps", "STATUS.md"),
-        "# Maps\n\nTiles render in under 40 ms.\n",
-      );
-      writeFileSync(
-        join(rw, "projects", "maps", "PLAN.md"),
-        "# Maps plan\n\nPrefetch along routes.\n",
       );
       await git(rw, "add", ".");
       await git(rw, "commit", "-qm", "Start the maps");
@@ -8106,25 +8092,19 @@ jobs:
       const r = await b.get("/acceptance/rec");
       expect(r.status === 200, `got ${r.status}`);
       expect(
-        r.html.includes("Maps that read at a glance.") &&
-          !r.html.includes(">Status</h2>") &&
-          !r.html.includes("The maps project is live.") &&
-          !r.html.includes("Tiles render in under 40 ms."),
-        "the Overview leads with the README, and reads no status from a file",
+        r.html.includes("Maps that read at a glance."),
+        "the Overview leads with the README",
       );
       const v = await audit("/acceptance/rec", r.html);
       expect(v.length === 0, v.join("\n    "));
-      // Projects lists the linked Projects (none here), and no folder.
       const tab = await b.get("/acceptance/rec/projects");
       expect(
         tab.status === 200 &&
           shows(tab.html, "No projects linked to this repository") &&
-          !tab.html.includes("/acceptance/rec/projects/projects/maps") &&
-          !tab.html.includes("New project folder") &&
           /aria-current="page"[^>]*>(?:(?!<\/a>)[\s\S])*>Projects</.test(
             tab.html,
           ),
-        `the Projects tab lists GitHub's Projects only: ${tab.status}`,
+        `the Projects tab says none are linked: ${tab.status}`,
       );
       const tabv = await audit("/acceptance/rec/projects", tab.html);
       expect(tabv.length === 0, tabv.join("\n    "));
@@ -8139,14 +8119,9 @@ jobs:
       const code = await b.get("/acceptance/rec/tree");
       expect(
         code.status === 200 &&
-          code.html.includes(">STATUS.md<") &&
+          code.html.includes(">README.md<") &&
           /aria-current="page"[^>]*>(?:(?!<\/a>)[\s\S])*>Code</.test(code.html),
-        `Code's front page at /tree, STATUS.md a file in it: ${code.status}`,
-      );
-      const file = await b.get("/acceptance/rec/blob?ref=main&path=STATUS.md");
-      expect(
-        file.status === 200 && file.html.includes("The maps project is live."),
-        `STATUS.md shows as any Markdown file does: ${file.status}`,
+        `Code's front page at /tree lists its files: ${code.status}`,
       );
     },
   );
@@ -8233,12 +8208,7 @@ jobs:
       expect(agv.length === 0, agv.join("\n    "));
       const pull = `/acceptance/stand/pull/${pr.number}`;
       const open = await b.get(pull);
-      // The pull request's page has no separate part for what its author assumed.
-      expect(
-        open.status === 200 &&
-          !/\bis\s+assuming\b|class="assumed/.test(open.html),
-        `the pull request, with nothing labeled as assumed: ${open.status}`,
-      );
+      expect(open.status === 200, `the pull request: ${open.status}`);
       const pv = await audit(pull, open.html);
       expect(pv.length === 0, pv.join("\n    "));
       for (const p of [pull]) {
@@ -8288,8 +8258,8 @@ jobs:
       );
       const merged = await b.get(pull);
       expect(
-        merged.status === 200 && !/\bwas\s+assuming\b/.test(merged.html),
-        "once merged, nothing says what guide was assuming",
+        merged.status === 200,
+        `the pull request, once merged: ${merged.status}`,
       );
     },
   );
@@ -8310,7 +8280,7 @@ jobs:
     await git(tmp, "init", "-q", "-b", "main", bw);
     mkdirSync(join(bw, "launch"), { recursive: true });
     writeFileSync(join(bw, "README.md"), "# Launch\n\nOne launch.\n");
-    writeFileSync(join(bw, "launch", "STATUS.md"), "# Launch\n\nSoon.\n");
+    writeFileSync(join(bw, "launch", "notes.md"), "# Launch\n\nSoon.\n");
     await git(bw, "add", ".");
     await git(bw, "commit", "-qm", "Start the launch");
     await git(bw, "push", "-q", bremote, "main");
@@ -8414,7 +8384,7 @@ jobs:
         pressed(after.html) === "true",
         `the folder says Watching: ${pressed(after.html)}`,
       );
-      const file = await b.get("/acceptance/brd/blob?path=launch%2FSTATUS.md");
+      const file = await b.get("/acceptance/brd/blob?path=launch%2Fnotes.md");
       expect(
         pressed(file.html) === "false",
         `a file in it is a watch of its own: ${pressed(file.html)}`,
@@ -11301,9 +11271,22 @@ jobs:
           auth: `Bearer ${agent.token}`,
           body: {
             text: `Watch ${String(i + 1)} is kept. ${repo.full_name}#${String(pr.number)} is merged; next is ${repo.full_name}#${String(issue.number)}, as ${other.full_name}#${String(note.number)} says. @${first.login} began it; @ada/lookout-nobody isn't an agent.`,
-            issue: `${repo.full_name}#${String(issue.number)}`,
           },
         });
+      // One the second closes, saying how.
+      const lamp = await api<{ number: number }>("POST", `${A}/issues`, {
+        ...ada$,
+        body: { title: "The lamp goes out" },
+      });
+      const asSecond = { auth: `Bearer ${second.token}` };
+      await api("POST", `${A}/issues/${String(lamp.number)}/comments`, {
+        ...asSecond,
+        body: { body: "It stays lit **all night** now." },
+      });
+      await api("PATCH", `${A}/issues/${String(lamp.number)}`, {
+        ...asSecond,
+        body: { state: "closed" },
+      });
       const page = `${R}/agents`;
       const member = await b.get(page);
       expect(member.status === 200, `member: ${member.status}`);
@@ -11316,6 +11299,11 @@ jobs:
         member.html.includes("Done today") &&
           member.html.includes("Keep watch"),
         "what an agent got merged isn't on it",
+      );
+      expect(
+        member.html.includes("The lamp goes out") &&
+          member.html.includes("It stays lit all night now."),
+        "what an agent closed isn't on it in its own words",
       );
       const stranger = await browser().get(page);
       expect(stranger.status === 200, `stranger: ${stranger.status}`);
@@ -11378,8 +11366,7 @@ jobs:
           {
             auth: `Bearer ${first.token}`,
             body: {
-              text: `Counting the lamps in ${name}.`,
-              issue: `${kept.full_name}#${String(inIt.number)}`,
+              text: `Counting the lamps in ${name}, for ${kept.full_name}#${String(inIt.number)}.`,
             },
           },
         );

@@ -2,7 +2,7 @@
 // The real GitHub CLI against githost (docs/api/gh.md, "gh"): a pinned gh release
 // (tests/gh/fetch-gh.ts) drives the host as an agent, the way it would drive GitHub.
 //
-//   node tests/gh/run.ts --serve [--only api,repo,issue,pr,run] [--record]
+//   node tests/gh/run.ts --serve [--only api,repo,issue,pr,run,more] [--record]
 //
 // --serve starts the host (`pnpm serve:system`) and claims it for a person, `gwen`, through the
 // mock IdP (tests/signin/claim.ts): the acceptance interface's agents own no repository, so what
@@ -23,7 +23,7 @@
 //
 // With --serve, GITHOST_COUNT_SUBREQUESTS=1 ends the run with the rows each route read and wrote.
 //
-// Groups (one module each, tests/gh/cmd-<group>.ts): api, repo, issue, pr, run, auth, project. Node
+// Groups (one module each, tests/gh/cmd-<group>.ts): api, repo, issue, pr, run, more, auth, project. Node
 // built-ins only.
 // Exit status 0 iff every check passes.
 import { execFile, execFileSync, spawn } from "node:child_process";
@@ -58,9 +58,16 @@ import type {
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
 // In this order; a group whose module isn't here yet is skipped.
-const GROUPS = ["api", "repo", "issue", "pr", "run", "auth", "project"].filter(
-  (g) => existsSync(join(here, `cmd-${g}.ts`)),
-);
+const GROUPS = [
+  "api",
+  "repo",
+  "issue",
+  "pr",
+  "run",
+  "more",
+  "auth",
+  "project",
+].filter((g) => existsSync(join(here, `cmd-${g}.ts`)));
 const argOf = (k: string) => process.argv.find((a, i, all) => all[i - 1] === k);
 const onlyArg = argOf("--only") ?? "";
 const only = onlyArg !== "" ? onlyArg.split(",") : GROUPS;

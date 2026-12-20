@@ -259,6 +259,18 @@ async function roleOf(
   return { role: best, readable };
 }
 
+/**
+ * A request's refusal, as whoever asked may hear it: someone who reads the Project hears why, and
+ * anyone else gets its 404. One already known to read it (`readers`) isn't asked about again. A 404
+ * passes as it is, so one thrown before `allowed` says only "Not Found", as `notFound` does.
+ */
+async function refusal(ctx: ProjectContext, e: unknown): Promise<unknown> {
+  if (!(e instanceof HttpError) || e.status === 404 || e.status >= 500)
+    return e;
+  if (!readers.has(ctx)) await allowed(ctx, "read");
+  return e;
+}
+
 /** The distinct repositories of these items (drafts have none), for roleOf. */
 function reposOf(items: readonly Projects.ItemVal[]): number[] {
   const ids = new Set<number>();
@@ -290,6 +302,8 @@ function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
       readable.unasked?.has(c.facts.repoId) === true
         ? { type: "Redacted", unasked: true }
         : { type: "Redacted" },
+    // When its Status changed or its issue closed is the issue's news too.
+    movedAt: null,
     values: [],
   };
 }
@@ -301,6 +315,9 @@ interface Access {
   readonly readable: Readable;
 }
 
+/** The requests whose caller `allowed` found reads the Project. */
+const readers = new WeakSet<ProjectContext>();
+
 /** At least `need`, or 404 for one who can't read it and 403 for one who reads but can't do this. */
 async function allowed(
   ctx: ProjectContext,
@@ -310,6 +327,7 @@ async function allowed(
   const project = projectOf(ctx);
   const { role, readable } = await roleOf(ctx, project, repos);
   if (role === "none") return notFound();
+  readers.add(ctx);
   if (Projects.ROLE_RANK[role] < Projects.ROLE_RANK[need])
     return forbidden(
       need === "admin"
@@ -1264,6 +1282,7 @@ async function archive(
   return {
     ...framed(ctx, rows),
     role,
+    unasked: (readable.unasked?.size ?? 0) > 0,
     page: {
       rows,
       total: page.total,
@@ -2128,6 +2147,7 @@ async function offered(
         archivedAt: null,
         createdAt: ctx.now,
         updatedAt: ctx.now,
+        movedAt: null,
         values: [],
       })
     );
@@ -3990,7 +4010,11 @@ async function statusUpdates(
     project,
     role,
     updates: got.updates,
-    total: ProjectsSql.countStatusUpdates(ctx.sql),
+    // The count reads every update, so a first page that holds them all is its own count.
+    total:
+      q.after === null && !got.more
+        ? got.updates.length
+        : ProjectsSql.countStatusUpdates(ctx.sql),
     after: got.more && last !== undefined ? String(last.id) : null,
   };
 }
@@ -4103,6 +4127,7 @@ async function checkOwners(
 }
 
 export {
+  refusal,
   checkOwners,
   grid,
   access,
