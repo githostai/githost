@@ -20,6 +20,8 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import * as MergeClient from "@githost/repo/merge-client";
 import type * as MergeQueue from "@githost/repo/merge-queue";
 import * as MergeQueueClient from "@githost/repo/merge-queue-client";
+import type * as Protection from "@githost/repo/protection";
+import { readRules } from "@githost/repo/protection-client";
 import type * as Pulls from "@githost/repo/pulls";
 import * as PullsClient from "@githost/repo/pulls-client";
 import type * as Repo from "@githost/repo/repo";
@@ -276,6 +278,7 @@ class GraphqlData {
   private readonly assignablePages = new Memo<Repo.Page<Account>>();
   private readonly labelPicks = new Memo<Issues.Picker<Issues.LabelVal>>();
   private readonly milestonePages = new Memo<Repo.Page<Issues.MilestoneVal>>();
+  private readonly ruleReads = new Memo<readonly Protection.Val[]>();
   private readonly totals = new Memo<number>();
   private readonly filePages = new Memo<
     Awaited<ReturnType<typeof RestCommits.listPullFiles>>
@@ -604,6 +607,14 @@ class GraphqlData {
       async () =>
         (await IssuesClient.pickLabels(this.deps.collab, r.dir.id, "", 1))
           .total,
+    );
+  }
+
+  /** `rulesetList` source: every protected pattern's rule, in the order they were protected (1). */
+  rulesets(r: GraphqlRepo): Promise<readonly Protection.Val[]> {
+    return this.ruleReads.once(
+      "rules " + r.dir.id,
+      async () => (await readRules(this.deps.collab, r.dir.id, false)).rules,
     );
   }
 
