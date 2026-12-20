@@ -31,6 +31,7 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
     kind: "must-not-be-lost",
     why: "What a call to Claude cost, when the agent's budget wasn't set up as it ended: lost, it was spent by nobody. Each call counts once, by its id. The receiver never throws: a failure queues itself again for two days.",
     cost: BudgetSpendOps.MAX_PASSES,
+    rows: { read: 30, written: 11 },
   },
   "budget/low": {
     kind: "must-not-be-lost",
@@ -42,11 +43,13 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
     kind: "may-be-dropped",
     why: "The issue's repository hears that the budget was used up, for its hooks: a courtesy, since whoever can fund it is told by budget/low. Queued so a spend answers without waiting on the repository. It throws on a failure, so the queue tries it again.",
     cost: 2,
+    rows: { read: 20, written: 4 },
   },
   "budget/raised": {
     kind: "must-not-be-lost",
     why: "A raise is all that wakes the agents that the spent budget stopped; nothing else tells them. Queued because they may be many: a page at a time, each its own message, of 8 (budget-spend-ops.ts RAISED_PAGE), one call each, after asking how the budget this one spends from stands, when its own was taken away. The receiver never throws: a page that fails queues itself again, and is passed over in the end.",
     cost: 8 + BudgetSpendOps.MAX_PASSES,
+    rows: { read: 20, written: 4 },
   },
   "budget/tell": {
     kind: "must-not-be-lost",

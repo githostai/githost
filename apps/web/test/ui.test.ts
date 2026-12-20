@@ -123,6 +123,8 @@ const PAGES: readonly (readonly [
   ["/grace", "Grace", "signed out"],
   ["/hopper", "hopper", "signed out"],
   ["/agents/acceptance/scout", "scout", "signed out"],
+  // An org's people as a stranger sees them: only those who made their membership public.
+  ["/orgs/acceptance/people", "Acceptance", "signed out"],
   ["/signin", "already signed in"],
   [
     "/join?provider=github&login=grace&as=grace%40example.com",
@@ -1567,7 +1569,7 @@ void describe("server rendering", () => {
       assert.match(page, /No public repositories/, path);
       assert.doesNotMatch(page, /diary/, path);
     }
-    // An agent: who it is, who answers for it by its login, and its words and work in a repository that
+    // An agent: who it is, who answers for it (acceptance's public members, ada among them), and its words and work in a repository that
     // answers anyone. Nothing else it has is there or hinted at, nor the repositories that refused.
     const agent = await get("/agents/acceptance/scout");
     assert.equal(agent.status, 200, "/agents/acceptance/scout");
@@ -1576,7 +1578,7 @@ void describe("server rendering", () => {
     assert.match(main, /<h1[^>]*>[^<]*scout</i);
     assert.match(
       main,
-      /The people at <a href="\/acceptance"[^>]*>acceptance<\/a> answer for what it does/,
+      /<a href="\/orgs\/acceptance\/people"[^>]*>The people at acceptance<\/a> answer for what it does/,
     );
     assert.match(main, /Reading the header row <strong>twice<\/strong>/);
     assert.match(
