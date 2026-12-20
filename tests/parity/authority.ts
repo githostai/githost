@@ -2036,7 +2036,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/agents.ts:488",
       check:
         "An agent with a budget making an agent must allot the child a budget within its headroom (allotBudget: 'needs' / 'short' → 422), released if the agent isn't made.",
-      system: "apps/auth/src/budget/budget-money-ops.ts:583",
+      system: "apps/auth/src/budget/budget-money-ops.ts:749",
       anchor: "if (left !== null && entry.microUsd > left)",
       status: "different",
       how: "grant.budget_usd comes out of the budget its maker spends from before the agent exists, at most what's left of it (422 naming how much), once however often the creation is retried, and goes back when the agent isn't made. With none given, it isn't refused: the agent spends from its maker's budget.",
@@ -2689,7 +2689,7 @@ export const area: Area = {
       main: "apps/gateway/src/runners/budget-sql.ts:188",
       check:
         "An agent funding (or budgeting a new) agent allots from its own headroom first; an amount past its headroom is refused 422.",
-      system: "apps/auth/src/budget/budget-money-ops.ts:583",
+      system: "apps/auth/src/budget/budget-money-ops.ts:749",
       anchor: "if (left !== null && entry.microUsd > left)",
       status: "same",
       how: "Out of the budget it spends from, its own or the one above it. Past what's left nothing moves, and the answer says how much it could.",
@@ -2700,7 +2700,7 @@ export const area: Area = {
       kind: "validation",
       main: "apps/gateway/src/accounts/account.ts:5098",
       check: "A retired agent can't be funded (422).",
-      system: "apps/auth/src/budget/budget-money-ops.ts:372",
+      system: "apps/auth/src/budget/budget-money-ops.ts:379",
       anchor: "if (context.entity.retiredAt !== null) throw retired();",
       status: "same",
       how: "",
