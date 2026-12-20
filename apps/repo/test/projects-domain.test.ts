@@ -18,6 +18,7 @@ import type * as Pulls from "../src/pulls/pulls.ts";
 import { handleRepoService } from "../src/service.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
+import { OBJECT_ROWS } from "../src/routes.ts";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
 import { anonymous, principal } from "@githost/lib/route-table";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
@@ -5516,9 +5517,16 @@ describe("its items follow their issues", () => {
       declared(PROJECTS_ROUTES, "POST", "/archive").written,
     );
     // Measured 5,999 read and 11,605 written: the items' rows, about 2,000, and the tree's, about 6.4
-    // for each of the 1,500 changes once the levels they share are written once.
-    expect(pass.written).toBeLessThanOrEqual(13_000);
-    expect(pass.read).toBeLessThanOrEqual(6_500);
+    // for each of the 1,500 changes once the levels they share are written once. Within what the
+    // Project's alarm declares for each item a pass archives.
+    const alarm = OBJECT_ROWS["ProjectDomain"]?.alarm;
+    const each = alarm?.each;
+    if (alarm === undefined || each === undefined)
+      throw new Error("no alarm rows");
+    expect(pass.read).toBeLessThanOrEqual(alarm.read + each.read * each.most);
+    expect(pass.written).toBeLessThanOrEqual(
+      alarm.written + each.written * each.most,
+    );
   });
 
   it("draws insights charts: counts or sums by a field, grouped and filtered; saved, changed and deleted", async () => {

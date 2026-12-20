@@ -8,6 +8,7 @@ import * as Projects from "./projects.ts";
 import * as ProjectsBurnup from "./projects-burnup.ts";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as ProjectsGrid from "./projects-grid.ts";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as ProjectsSql from "./projects-sql.ts";
 import type {
   DurableObjectStorage,
@@ -2083,6 +2084,8 @@ async function archiveDue(
   const tree: ProjectsSql.TreeChange[] = [];
   for (const i of pass) ProjectsSql.setArchived(sql, i.itemId, now, now, tree);
   ProjectsSql.addToTree(sql, tree);
+  // The alarm's rows are held per item archived (routes.ts OBJECT_ROWS ProjectDomain's alarm `each`).
+  countItems(pass.length);
   ProjectsSql.setArchiveNext(
     sql,
     found.length > pass.length ? now : now + Projects.ARCHIVE_EVERY,
