@@ -4827,6 +4827,96 @@ describe("the wake check", () => {
     expect(await wakeCheck({})).toEqual({ wake: false, why: "budget" });
   });
 
+  it("marks a session unheard when its runner sends a turn its plugin never reported, until the plugin reports", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const runner = await runnerSeal("r1", "person");
+    let at = 0;
+    const turn = async (): Promise<void> => {
+      const answer = await call(
+        AGENT,
+        runner,
+        "POST",
+        "/transcripts/" + id + "?start=" + String(at),
+        { type: "user", n: at },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      at = (answer.body as { bytes: number }).bytes;
+    };
+    const report = async (): Promise<void> => {
+      const answer = await call(
+        AGENT,
+        await seal("agent"),
+        "POST",
+        "/session/usage",
+        {
+          session: id,
+          turns: [
+            {
+              turn: "t" + String(at),
+              state: "working",
+              at: Date.now(),
+              usage: [],
+            },
+          ],
+        },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    };
+    const live = (): Promise<Session.Val | undefined> =>
+      inAccount(AGENT, (c) =>
+        SessionSql.select(c.sql, { accountId: AGENT, id }),
+      );
+    const told = (): Promise<number> =>
+      inAccount(
+        AGENT,
+        (c) =>
+          c.sql
+            .exec<{ n: number }>(
+              "SELECT count(*) AS n FROM actor_queue WHERE type = 'session/unheard'",
+            )
+            .one().n,
+      );
+
+    // A turn its plugin said nothing of: it never read its session, so nothing it's sent is taken.
+    await turn();
+    const marked = (await live())?.unheardAt ?? null;
+    expect(marked).not.toBeNull();
+    expect(await told()).toBe(1);
+    // Another such turn changes nothing.
+    await turn();
+    expect((await live())?.unheardAt).toBe(marked);
+    expect(await told()).toBe(1);
+    // Its plugin reaches githost: the mark goes, and the next turn leaves it so.
+    await report();
+    expect((await live())?.unheardAt).toBeNull();
+    await turn();
+    expect((await live())?.unheardAt).toBeNull();
+  });
+
+  it("writes nothing more for a turn its plugin already reported", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await call(AGENT, await seal("agent"), "POST", "/session/usage", {
+      session: id,
+      turns: [{ turn: "t1", state: "working", at: Date.now(), usage: [] }],
+    });
+    const answer = await call(
+      AGENT,
+      await runnerSeal("r1", "person"),
+      "POST",
+      "/transcripts/" + id + "?start=0",
+      { type: "user", n: 1 },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    const s = await inAccount(AGENT, (c) =>
+      SessionSql.select(c.sql, { accountId: AGENT, id }),
+    );
+    expect(s?.unheardAt).toBeNull();
+  });
+
   it("tells its creator once if it's still unheard later, and nobody if it listened since", async () => {
     await world();
     const id = await started();
