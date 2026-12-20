@@ -233,8 +233,8 @@ void test("has: and no: parent-issue, type and sub-issues narrow to issues", () 
 });
 
 void test("other qualifiers are searched without, as typed", () => {
-  const q = issueQuery("milestone:v1 quoted", involved);
-  assert.deepEqual(q.ignored, ["milestone:v1"]);
+  const q = issueQuery("head:v1 quoted", involved);
+  assert.deepEqual(q.ignored, ["head:v1"]);
   assert.equal(q.words, "quoted");
   assert.equal(q.filter, "involved");
 });
