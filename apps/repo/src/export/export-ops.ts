@@ -35,10 +35,15 @@ import {
 } from "./export.ts";
 
 /**
- * The other objects an export lists: CI logs, release assets, and the event
- * log's segments past its window (githost#197).
+ * The other objects an export lists: CI logs, release assets, images in what people wrote, and the
+ * event log's segments past its window (githost#197).
  */
-const PREFIXES = ["ci/{key}/logs/", "releases/{id}/", SEGMENT_PREFIX];
+const PREFIXES = [
+  "ci/{key}/logs/",
+  "releases/{id}/",
+  "images/{id}/",
+  SEGMENT_PREFIX,
+];
 
 /** No snapshot by that id: it was dropped, replaced by a newer one, or expired. */
 const noSuchExport = (): never => {

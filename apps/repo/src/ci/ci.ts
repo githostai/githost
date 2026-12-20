@@ -252,6 +252,15 @@ interface CommitState {
   readonly pending: number;
 }
 
+/**
+ * Where a page of the artifacts list goes on: below artifact `before`, with the list's total as
+ * its first page counted it, so a later page gives the same total without counting again.
+ */
+interface ArtifactsAfter {
+  readonly before: number;
+  readonly total: number;
+}
+
 interface ArtifactVal extends Repo.Ref {
   readonly artifactId: number;
   readonly runId: number;
@@ -697,6 +706,7 @@ export type {
   CombinedStatus,
   CommitState,
   ArtifactVal,
+  ArtifactsAfter,
   ArtifactStart,
   ArtifactStarted,
   ArtifactUpload,

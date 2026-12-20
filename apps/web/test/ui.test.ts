@@ -626,8 +626,26 @@ void describe("server rendering", () => {
       on,
       /class="on-before"[^>]*><time[^>]*>[^<]*<\/time>: Making the index load faster/,
     );
-    // What it may do: its grant in sentences, its limit on pushes as it's written.
+    // What it may do: where it works and whether it starts agents, each with its limits, the second
+    // changed in place; then its whole grant in sentences, its limit on pushes as it's written.
     const may = page.split('id="may-h"')[1]?.split("</section>")[0] ?? "";
+    assert.match(may, /and can change code there/);
+    assert.match(may, /Can make agents, and start and steer them/);
+    assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
+    // With the form open, its Save is the page's one primary button: the message box's Send goes quiet.
+    const open = await (await get("/agents/ada/builder-1?starts=1")).text();
+    assert.match(
+      open,
+      /class="btn btn-primary"[^>]*name="action" value="starts"|name="action" value="starts"[^>]*class="btn btn-primary"/,
+    );
+    assert.doesNotMatch(
+      open,
+      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
+    );
+    assert.match(
+      page,
+      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
+    );
     assert.match(may, /Can read and change contents\./);
     assert.match(
       may,

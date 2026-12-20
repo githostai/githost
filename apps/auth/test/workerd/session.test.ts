@@ -1485,6 +1485,52 @@ describe("starting", () => {
     });
   });
 
+  it("a resume whose computer is offline begins a new conversation on another that's on, and says why (githost#237)", async () => {
+    await world();
+    const first = await started({
+      runner: "r1",
+      role: { role: "lead", program: "mona/program" },
+    });
+    await move(moveOf(first, 1, "running"));
+    expect(
+      (await call(AGENT, await seal("person"), "DELETE", "/session", null))
+        .status,
+    ).toBe(204);
+    await move(moveOf(first, 2, "ended", { why: "stopped" }));
+    // r1 last heard from a day ago; desk, r3, on now.
+    await inAccount(ACCOUNTS.person, (context) => {
+      const { person } = ACCOUNTS;
+      RunnerSql.touch(
+        context.sql,
+        { accountId: person, id: "r1" },
+        Date.now() - 24 * 3600_000,
+      );
+      RunnerSql.insert(context.sql, {
+        accountId: person,
+        id: "r3",
+        name: "desk",
+        kind: "local",
+        capacity: 4,
+        hash: "hash-r3",
+        agentId: null,
+        createdBy: person,
+      });
+      RunnerSql.touch(context.sql, { accountId: person, id: "r3" }, Date.now());
+    });
+    const next = await start({ resume: true });
+    expect(next.status, JSON.stringify(next.body)).toBe(202);
+    expect(next.body).toMatchObject({
+      runner: "r3",
+      resumes: null,
+      overflowed: "offline",
+    });
+    expect(await newest()).toMatchObject({
+      runner: "r3",
+      overflowed: "offline",
+      guide: { role: "lead", program: "mona/program" },
+    });
+  });
+
   it("a stopped session's computer removed since is passed over, unless it's the one asked for", async () => {
     await world();
     const first = await started({
