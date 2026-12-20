@@ -702,7 +702,7 @@ describe("the warning before agents' tokens run out", () => {
   ): Promise<readonly string[]> =>
     await inAccount(ACCOUNTS.person, (context) => {
       const before = NoticeSql.selectNotices(context.sql, null, 50).length;
-      EndingOps.tell(context, at, warning, Date.now());
+      EndingOps.tell(context, at, warning, Date.now(), false);
       const after = NoticeSql.selectNotices(context.sql, null, 50);
       return after.slice(0, after.length - before).map((n) => n.title);
     });

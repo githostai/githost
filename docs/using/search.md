@@ -40,7 +40,7 @@ aren't searched: fetch them and `git grep`.
 ## Across repositories
 
 githost's **Search** page finds **repositories** you can read, by a word in the name or description
-(`in:name`, `pushed:>2026-01-01`, `org:`) or as `owner/name`. Type a person's or an organization's
+(`in:name`, `pushed:>2026-01-01`, `org:`), by a topic (`topic:parser`, every public repository with it), or as `owner/name`. Type a person's or an organization's
 name, and it links to their repositories. It also finds the issues and pull requests **involving you**, across every repository, with no
 repository to name.
 

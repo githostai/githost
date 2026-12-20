@@ -49,6 +49,12 @@ The form has the title filled in, this Project already ticked and the column or 
 **Open issue** opens it there, as you, and brings you back to the Project with the issue added and
 given the column's or group's value it was made from.
 
+In a filtered view, whatever you add takes the values the filter names, so it shows where you added it:
+under `status:Todo iteration:@current` a new item starts in Todo and the current iteration. Only a
+qualifier naming one value of one of the Project's own fields fills it. A negation (`-status:Done`), a
+list (`status:Todo,Done`), a range or a comparison says what an item may be, not what it is, and fills
+nothing. A field the column or group already gives keeps the column's value.
+
 Click a draft to edit its title and text beside the view. When it's ready to be worked on,
 **Convert to issue** opens it as an issue in the repository you choose. Someone who can only read the Project sees a draft's
 text formatted, its lists, tables and links as written.
@@ -279,7 +285,8 @@ An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 | `project_save_view`          | Makes a view, or changes one                                                 |
 | `project_status_updates`     | Reads where the Project stands, newest first                                 |
 | `project_save_status_update` | Says where it stands, or changes what it said                                |
-| `project_add_field`          | Adds a field                                                                 |
+| `project_add_field`          | Adds a field: text, number, date, a select, or iterations                    |
+| `project_change_field`       | Renames a field, sets a select's options, adds iterations, or deletes it     |
 | `project_archived`           | Lists what's archived                                                        |
 
 Read the Project first. `project_view` gives each item's `item`, which is what `project_set_item`

@@ -43,6 +43,9 @@ const sendPolicy: Queue.TypePolicy = {
     "reads it as never heard. A repository that doesn't answer is asked again after RETRY_MS; one " +
     "that's gone (404, 410), or refuses them (413, 422), has its rows dropped. Never thrown.",
   cost: 1,
+  // One repository's MAX_MENTIONS_HEARD rows read and deleted (a row and its index each), the mark
+  // taken, and the next queued while rows are left.
+  rows: { read: 220, written: 220 },
 };
 
 /** A repository's comment event, from a delivery's event id (`r<repoId>.<seq>`, notify-record.ts). */

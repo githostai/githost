@@ -90,6 +90,7 @@ describe("forks", () => {
         archived: false,
         createdAt: 1,
         description: null,
+        topics: [],
         defaultBranch: "main",
         parentId: 501,
         updatedAt: 2,

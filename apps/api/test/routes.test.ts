@@ -531,6 +531,8 @@ const ACCOUNT_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ],
   ["GET", R_ + "/collaborators", PIN_ + "/collaborators", undefined],
   ["PATCH", R_, PIN_, { description: "Pins." }],
+  ["GET", R_ + "/topics", PIN_ + "/topics", undefined],
+  ["PUT", R_ + "/topics", PIN_ + "/topics", { names: ["pins"] }],
   ["DELETE", R_, PIN_, undefined],
   ["GET", R_ + "/activity", PIN_ + "/activity?direction=asc", undefined],
   ["GET", R_ + "/events", PIN_ + "/events?per_page=10", undefined],
@@ -5312,6 +5314,8 @@ describe("each route's subrequest bound", () => {
       "/api/v3/orgs/:org/teams/:team_slug/memberships/:username":
         CALLER + Orgs.BOUNDS.orgTeamMembership,
       "/api/v3/repos/:owner/:repo": CALLER + Repos.BOUNDS.getRepo,
+      // By path, so the last method's: PUT's, past GET's getTopics.
+      "/api/v3/repos/:owner/:repo/topics": CALLER + Repos.BOUNDS.replaceTopics,
       "/api/v3/repositories/:id": CALLER + Repos.BOUNDS.getRepoById,
       "/api/v3/meta": CALLER,
       "/api/v3/rate_limit": CALLER,

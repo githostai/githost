@@ -298,3 +298,114 @@ void describe("a tree node's cut", () => {
     assert.equal(answer.incomplete, false);
   });
 });
+
+void describe("topic:", () => {
+  const HARBOR = [
+    repo(31, "harbor", "berths and cranes", {
+      topics: ["harbor", "booking"],
+      pushedAt: 10,
+    }),
+    repo(32, "tides", "tide tables", { topics: ["harbor"], pushedAt: 30 }),
+    repo(33, "cranes", "crane rota", { topics: ["booking"], pushedAt: 20 }),
+    repo(34, "hidden", "a private harbor", {
+      public: false,
+      topics: ["harbor"],
+    }),
+  ];
+  const ids = (a: RankAnswer): number[] => a.candidates.map((c) => c.id);
+
+  void it("finds every public repository with the topic, without words, newest push first", async () => {
+    const q = query("", { narrow: { topic: "harbor" } });
+    const { answer } = await answerOf(HARBOR, q);
+    assert.deepEqual(ids(answer), [32, 31]);
+    assert.equal(answer.count, 2);
+    assert.deepEqual(answer.candidates.find((c) => c.id === 31)?.topics, [
+      "harbor",
+      "booking",
+    ]);
+    assert.deepEqual(
+      rank(q, answer, 0, 10).map((c) => c.id),
+      [32, 31],
+    );
+  });
+
+  void it("narrows a search by words", async () => {
+    const { answer } = await answerOf(
+      HARBOR,
+      query("crane", { narrow: { topic: "booking" } }),
+    );
+    assert.deepEqual(ids(answer), [33]);
+  });
+
+  void it("follows a repository's topics and its visibility", async () => {
+    const s = store();
+    await indexFacts(s.w, HARBOR);
+    const q = query("", { narrow: { topic: "harbor" } });
+    // Its topics change: the old one no longer finds it.
+    await indexFacts(s.w, [
+      repo(31, "harbor", "berths and cranes", {
+        topics: ["booking"],
+        stateV: 2,
+        visSeq: 2,
+      }),
+    ]);
+    assert.deepEqual(ids(await leafSearch(s.w.reads, q)), [32]);
+    // Made private: gone. Public again: back, with its topics.
+    await indexFacts(s.w, [
+      repo(32, "tides", undefined, { public: false, stateV: 3, visSeq: 3 }),
+    ]);
+    assert.deepEqual(ids(await leafSearch(s.w.reads, q)), []);
+    await indexFacts(s.w, [
+      repo(32, "tides", "tide tables", {
+        topics: ["harbor"],
+        stateV: 4,
+        visSeq: 4,
+      }),
+    ]);
+    assert.deepEqual(ids(await leafSearch(s.w.reads, q)), [32]);
+    // A state update that leaves the topics as they were writes no index rows, and one that
+    // carries none keeps them.
+    s.d1.db.exec(
+      "CREATE TEMP TABLE topic_writes (op TEXT); " +
+        "CREATE TEMP TRIGGER tw_i AFTER INSERT ON repo_topics BEGIN INSERT INTO topic_writes VALUES ('insert'); END; " +
+        "CREATE TEMP TRIGGER tw_d AFTER DELETE ON repo_topics BEGIN INSERT INTO topic_writes VALUES ('delete'); END;",
+    );
+    const topicWrites = (): number =>
+      (
+        s.d1.db.prepare("SELECT count(*) AS n FROM topic_writes").get() as {
+          n: number;
+        }
+      ).n;
+    await indexFacts(s.w, [
+      repo(33, "cranes", "a new rota", {
+        topics: ["booking"],
+        stateV: 5,
+        visSeq: 5,
+      }),
+    ]);
+    assert.equal(topicWrites(), 0);
+    await indexFacts(s.w, [
+      repo(33, "cranes", "a newer rota", { stateV: 6, visSeq: 6 }),
+    ]);
+    assert.deepEqual(
+      ids(
+        await leafSearch(
+          s.w.reads,
+          query("", { narrow: { topic: "booking" } }),
+        ),
+      ),
+      [33, 31],
+    );
+    assert.equal(topicWrites(), 0);
+    // The private one never had a row.
+    const rows = s.d1.db
+      .prepare("SELECT topic, id FROM repo_topics ORDER BY id, topic")
+      .all()
+      .map((r) => ({ ...r }));
+    assert.deepEqual(rows, [
+      { topic: "booking", id: 31 },
+      { topic: "harbor", id: 32 },
+      { topic: "booking", id: 33 },
+    ]);
+  });
+});

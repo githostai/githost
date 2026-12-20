@@ -1748,6 +1748,36 @@ describe("starting", () => {
 });
 
 describe("stopping", () => {
+  it("takes its runner's stopping, with who asked, when that person stopped everything on its computer (githost#245)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "stopping", { by: ACCOUNTS.person }));
+    expect(await newest()).toMatchObject({
+      id,
+      state: "stopping",
+      endedBy: ACCOUNTS.person,
+    });
+    // Its end, its work pushed: stopped by that person, as a stop on its own page says.
+    await move(moveOf(id, 3, "ended", { why: "stopped" }));
+    expect(await newest()).toMatchObject({
+      id,
+      state: "ended",
+      endedBy: ACCOUNTS.person,
+    });
+  });
+
+  it("takes a running move's `by` as nothing: only a stopping move says who asked", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running", { by: ACCOUNTS.person }));
+    expect(await newest()).toMatchObject({
+      id,
+      state: "running",
+      endedBy: null,
+    });
+  });
+
   it("ends the session alone, the agent unsuspended: it queues the runner's stop; a runner with nothing to stop ends it", async () => {
     await world();
     const id = await started();
@@ -4964,6 +4994,33 @@ describe("the wake check", () => {
     await wakeCheck({ authors: [person], from });
     expect(await woken({ authors: [person] })).toMatchObject({
       wokenFrom: null,
+    });
+    // An assignment, with a message and a review request beside it, of four: all kept, and the next
+    // wake, of one, keeps no others.
+    const assigned = {
+      by: person,
+      repoId: 7,
+      number: 13,
+      what: "assignment",
+    } as const;
+    const also = [
+      { by: stranger, what: "message", id: "0123456789abcdef" },
+      { by: person, repoId: 7, number: 14, what: "review_request" },
+    ] as const;
+    expect(
+      await woken({
+        authors: [person, stranger],
+        from: assigned,
+        also,
+        count: 4,
+      }),
+    ).toMatchObject({
+      wokenFrom: assigned,
+      wokenAlso: { count: 4, also },
+    });
+    expect(await woken({ authors: [person], from })).toMatchObject({
+      wokenFrom: from,
+      wokenAlso: null,
     });
   });
 

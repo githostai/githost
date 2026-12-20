@@ -603,6 +603,10 @@ function setEnabled(
   CiDefaultSql.markActive(sql, now);
   start(sql, path, now);
   if (runsSchedules(context.entity)) arm(sql);
+  // Its workflows not read here yet (a restored repository's, until a push): read now, so enabling
+  // starts its schedules, as GitHub's does.
+  if (CiDefaultSql.unread(sql, refOf(context.entity)) !== undefined)
+    enqueue(sql, { type: "ci/learn" }, now);
 }
 
 export type { CiDefaultMessage as Message };
