@@ -337,6 +337,88 @@ describe("ci workflows, runs and jobs", () => {
     expect(deep.body.next).toBeNull();
   });
 
+  it("reads a run of 256 jobs once, and the page's own jobs, whichever page is asked", async () => {
+    const stub = await fresh("ci-runs-jobs-rows");
+    await seed(stub, (sql) => {
+      const { workflowId } = CiRunsSql.registerWorkflow(
+        sql,
+        1,
+        { path: ".githost/workflows/ci.yml", name: "CI" },
+        AT,
+      );
+      const r = CiRunsSql.insertRun(sql, 1, run(workflowId), AT);
+      for (let i = 1; i <= 256; i++)
+        CiSql.insertCheck(
+          sql,
+          1,
+          {
+            kind: "job",
+            headOid: HEAD,
+            headBranch: "main",
+            name: "job " + String(i),
+            creator: person,
+            status: i > 200 ? "queued" : "completed",
+            conclusion: i > 200 ? null : i > 170 ? "failure" : "success",
+            detailsUrl: null,
+            externalId: null,
+            startedAt: null,
+            completedAt: null,
+            output: null,
+            job: {
+              runId: r.runId,
+              suiteId: r.suiteId,
+              attempt: 1,
+              key: "job" + String(i),
+              needs: [],
+            },
+          },
+          AT,
+        );
+    });
+    const read = (
+      skip: number,
+    ): Promise<{ ids: number[]; failing: number; rows: number }> =>
+      seed(stub, (sql) => {
+        const cursors: { rowsRead: number }[] = [];
+        const counted = new Proxy(sql, {
+          get(target, key, receiver) {
+            if (key !== "exec")
+              return Reflect.get(target, key, receiver) as unknown;
+            return (...args: Parameters<typeof sql.exec>) => {
+              const cursor = target.exec(...args);
+              cursors.push(cursor);
+              return cursor;
+            };
+          },
+        });
+        const page = CiRunsSql.selectJobsPage(counted, 1, 1, 1, {
+          after: 0,
+          skip,
+          limit: 100,
+        });
+        expect(page.total).toBe(256);
+        expect(page.states).toEqual({
+          failed: 30,
+          canceled: 0,
+          running: 0,
+          waiting: 56,
+        });
+        return {
+          ids: page.items.map((j) => j.checkId),
+          failing: page.failing.length,
+          rows: cursors.reduce((n, c) => n + c.rowsRead, 0),
+        };
+      });
+    const pages = [await read(0), await read(100), await read(200)];
+    expect(pages.map((p) => [p.ids[0], p.ids.at(-1), p.failing])).toEqual([
+      [1, 100, 20],
+      [101, 200, 20],
+      [201, 256, 20],
+    ]);
+    // The attempt's 256 once, then three for each job shown, and the run, its workflow and the settings.
+    for (const p of pages) expect(p.rows).toBeLessThanOrEqual(560);
+  });
+
   it("lists a run's jobs by attempt; a job carries its workflow and event; a check run isn't a job", async () => {
     const stub = await fresh("ci-runs-jobs");
     await seed(stub, (sql) => {
