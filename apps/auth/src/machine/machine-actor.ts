@@ -75,18 +75,18 @@ async function receiveMachineMessage(
           title: "Transcripts from " + message.name,
           url: machinePage(env.PUBLIC_ORIGIN, message.machineId),
         },
-        reason: null,
+        reason: "transcript_ask",
         involved: null,
         actor: null,
         retiredMentionId: null,
         watch: null,
-        state: {
-          v: message.at,
-          now: { ask: facet },
-          was: { ask: message.asked ? "0" : "1" },
-        },
+        // The Inbox keeps it as one slot, 0|TranscriptAsk|<machine> (home-feed, githost#481): asked sets
+        // its facet, and taken back settles it without telling anyone.
+        state: { v: message.at, now: { ask: facet }, was: {} },
         look: false,
+        ...(message.asked ? {} : { quiet: true }),
         admin: false,
+        reach: null,
         at: message.at,
       },
     );

@@ -117,10 +117,10 @@ describe("an agent's session on a person's own machine", () => {
       {
         event: "machine/" + MACHINE.id + "/asked",
         repo: null,
-        reason: null,
+        reason: "transcript_ask",
         actor: null,
         subject,
-        state: { now: { ask: "1" }, was: { ask: "0" } },
+        state: { now: { ask: "1" }, was: {} },
       },
     ]);
     // Another conversation from the same computer asks nothing more.
@@ -146,7 +146,9 @@ describe("an agent's session on a person's own machine", () => {
         new RegExp("^machine/" + MACHINE.id + "/answered:\\d+$"),
       ) as unknown,
       subject,
-      state: { now: { ask: "0" }, was: { ask: "1" } },
+      reason: "transcript_ask",
+      quiet: true,
+      state: { now: { ask: "0" }, was: {} },
     });
     // Changing their mind isn't a question: nothing more.
     await answer("machine");
