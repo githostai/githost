@@ -2,10 +2,12 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import queued0001 from "../../migrations/runner-queue/runner-queued/0001-state.sql";
 import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
+import versions0001 from "../../migrations/runner-queue/runner-versions/0001-columns.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import type { Migration } from "@githost/lib/migrate";
+import type { RunnerVersions } from "@githost/lib/runner-versions";
 import type * as RunnerQueue from "./runner-queue.ts";
 
 const runnerMigrations: readonly Migration[] = [
@@ -13,6 +15,8 @@ const runnerMigrations: readonly Migration[] = [
   // The runner's machine column remade to hold `Queued`: an aspect of its own, since runner-queue's numbers
   // start at 8, folded from older ones, and an object's record may hold a higher one than any file here.
   { aspect: "runner-queued", version: 1, name: "state", sql: queued0001 },
+  // What a self-hosted runner runs, as it reports it: an aspect of its own for the same reason.
+  { aspect: "runner-versions", version: 1, name: "columns", sql: versions0001 },
 ];
 
 type RunnerRow = {
@@ -36,13 +40,17 @@ type RunnerRow = {
   readonly conditions: string | null;
   readonly machineState: MachineState | null;
   readonly machineIdleMinutes: number | null;
+  readonly runnerVersion: string | null;
+  readonly runnerInstalledVersion: string | null;
+  readonly claudeCodeVersion: string | null;
 };
 
 const COLUMNS =
   "runner_id AS runnerId, owner_id AS ownerId, owner_type AS ownerType, name, kind, capacity, " +
   "agent_id AS agentId, " +
   "created_at AS createdAt, revoked_at AS revokedAt, seen_at AS seenAt, asked_at AS askedAt, disk_free AS diskFree, budgets, size, image, left_at AS leftAt, left_how AS leftHow, " +
-  "machine_state AS machineState, machine_idle_minutes AS machineIdleMinutes, conditions";
+  "machine_state AS machineState, machine_idle_minutes AS machineIdleMinutes, conditions, " +
+  "runner_version AS runnerVersion, runner_installed_version AS runnerInstalledVersion, claude_code_version AS claudeCodeVersion";
 
 const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
   row === undefined
@@ -142,22 +150,30 @@ function setImage(sql: SqlStorage, image: AgentImage): void {
   sql.exec("UPDATE runner SET image = ? WHERE k = 1", image);
 }
 
-/** The runner reported in: when, its free disk, whether it can keep a budget, and what stands on it. */
+/**
+ * The runner reported in: when, its free disk, whether it can keep a budget, what stands on it and what
+ * it runs.
+ */
 function seen(
   sql: SqlStorage,
   now: number,
   diskFree: number | null,
   budgets: boolean,
   conditions: readonly string[],
+  versions: RunnerVersions,
 ): RunnerQueue.Val | undefined {
   const rows = sql
     .exec<RunnerRow>(
-      "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ?, conditions = ? WHERE k = 1 RETURNING " +
+      "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ?, conditions = ?, " +
+        "runner_version = ?, runner_installed_version = ?, claude_code_version = ? WHERE k = 1 RETURNING " +
         COLUMNS,
       now,
       diskFree,
       budgets ? 1 : 0,
       JSON.stringify(conditions),
+      versions.running ?? null,
+      versions.installed ?? null,
+      versions.claude ?? null,
     )
     .toArray();
   return valOf(rows[0]);

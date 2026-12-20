@@ -6,6 +6,7 @@
 // guessing names, and nothing outside repo can reach this class (no other Worker binds it) and
 // every route takes repo's own `network` seal. The first borrow makes the tables. No queue and no
 // alarm: each call is one transaction, and the caller does the deleting.
+import { countItems } from "@githost/lib/row-meter-part";
 import { DurableObject } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import {
@@ -88,6 +89,8 @@ class NetworkDomain extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     const built = this.schema.built();
     const holding = parseHolding(body);
+    // Each key is a batch item: the route's `each`, ≤ MAX_LEDGER_KEYS.
+    countItems(holding.keys.length);
     const now = Date.now();
     if (route.path === "/borrow") {
       this.schema.build();

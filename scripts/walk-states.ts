@@ -252,11 +252,7 @@ export default async function walk(w: Walk): Promise<void> {
     /harbor-light\.png/,
   );
   await four("binary-file", `/${REPO}/blob/main/data/tides.bin`, /tides\.bin/);
-  await four(
-    "tags",
-    `/${REPO}/tags`,
-    /v1\.0\.0[\s\S]*v0\.9\.0|v0\.9\.0[\s\S]*v1\.0\.0/,
-  );
+  await four("tags", `/${REPO}/tags`, /v1\.0\.0[\s\S]*v0\.9\.0/);
   await four("pull-blocked", `/${REPO}/pull/${String(blocked.number)}`, /ci/);
   await four(
     "pull-conflicting",

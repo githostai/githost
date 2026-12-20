@@ -10,6 +10,7 @@
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
+import type { RunnerVersions } from "@githost/lib/runner-versions";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { JobDevcontainer } from "@githost/lib/devcontainer";
 import type { MachineState } from "@githost/lib/machine-state";
@@ -68,6 +69,12 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly machineState: MachineState | null;
   /** The idle timeout told with it, in minutes: 0 never; null: githostd didn't say. */
   readonly machineIdleMinutes: number | null;
+  /** A self-hosted runner's githost-runner version running, as githostd last reported it; null: not said. */
+  readonly runnerVersion: string | null;
+  /** The version installed at the path it was run as, which it goes on as between jobs; null: not said. */
+  readonly runnerInstalledVersion: string | null;
+  /** Claude Code's version on it; null: not said. */
+  readonly claudeCodeVersion: string | null;
 }
 
 /** Whether a computer can take a start now (`GET /placement`). */
@@ -380,6 +387,11 @@ interface Report {
   readonly budgets: boolean;
   /** What stands on it, a sentence each (RunnerQueueVal's `conditions`); left out, none. */
   readonly conditions?: readonly string[] | undefined;
+  /**
+   * What it runs (lib's runner-versions.ts), each field kept only when it's a version. Left out, as a
+   * githostd older than it does, none is known.
+   */
+  readonly versions?: RunnerVersions | undefined;
   /**
    * A container's machine, as its githostd says: said with every report, and told on only when it
    * changes. Absent from a githostd older than it: it reports, so it's up.

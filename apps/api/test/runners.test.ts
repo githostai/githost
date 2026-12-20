@@ -61,7 +61,15 @@ function queue(s: Sent): Answer | undefined {
     return {
       status: 200,
       body: {
-        runner: { runnerId: ID, ownerId: 102, seenAt: 1000, diskFree: 9 },
+        runner: {
+          runnerId: ID,
+          ownerId: 102,
+          seenAt: 1000,
+          diskFree: 9,
+          runnerVersion: "0.1.0",
+          runnerInstalledVersion: null,
+          claudeCodeVersion: "2.1.350",
+        },
         sessions: [],
         folders: [],
         jobs: [],
@@ -110,7 +118,14 @@ describe("REST v3 runners", () => {
     });
     const one = await call(w, "GET", "/api/v3/user/runners/" + ID, { auth });
     expect(one.status).toBe(200);
-    expect(one.body).toMatchObject({ id: ID, disk_free: 9, jobs: [] });
+    expect(one.body).toMatchObject({
+      id: ID,
+      disk_free: 9,
+      runner_version: "0.1.0",
+      runner_installed_version: null,
+      claude_code_version: "2.1.350",
+      jobs: [],
+    });
     const n = w.sent.length;
     const sized = await call(w, "PATCH", "/api/v3/user/runners/" + ID, {
       auth,
