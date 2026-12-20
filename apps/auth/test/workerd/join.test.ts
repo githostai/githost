@@ -401,6 +401,16 @@ describe("adding a computer with a code", () => {
     for (const wrong of ["all", [0], ["mona"], Array(11).fill(1)])
       expect((await yes(wrong)).status).toBe(422);
     expect(field((await look("org", join)).body, "state")).toBe("ready");
+    // Nor on a token, whoever's: the list says each was added by someone signed in.
+    const onToken = await atObject(
+      "org",
+      await principalSeal("person", "full"),
+      "POST",
+      "/joins/" + join + "/add",
+      { words, others: [ACCOUNTS.stranger] },
+    );
+    expect(onToken.status).toBe(403);
+    expect(field((await look("org", join)).body, "state")).toBe("ready");
     // Twice the same, and whoever says yes, who may already.
     const added = await yes([
       ACCOUNTS.stranger,

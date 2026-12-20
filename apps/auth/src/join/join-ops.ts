@@ -361,7 +361,8 @@ async function collect(
             allowedId,
             change: "added",
             changedBy: addedBy,
-            // Said on the page, by a person signed in there: a code is never made or added on a token.
+            // Said by a person signed in themselves: a code's routes refuse a token, and a browser one
+            // opened, before they come here (AccountDomain, requireSignedInPerson).
             through: "session",
             at: now,
           },
