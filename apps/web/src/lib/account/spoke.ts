@@ -9,6 +9,7 @@ import * as Agents from "@githost/rest/agents";
 import * as Home from "@githost/rest/home";
 import type { Services } from "../services/request";
 import { goalsRead } from "./tree";
+import { withIssuesRead } from "./spoke-words";
 import type {
   HeldGoal,
   Spoke,
@@ -140,20 +141,16 @@ export function spokeOf(a: Row): Spoke {
  * agent's statuses doesn't always read every repository they name (one read, or none).
  */
 async function readsIssues(s: Services, page: SpokePage): Promise<SpokePage> {
-  const reads = await goalsRead(
-    s,
-    page.rows.flatMap((r) =>
-      r.said?.issue == null ? [] : [{ goal: `${r.said.issue.repo}#1` }],
-    ),
-  );
   return {
     ...page,
-    rows: page.rows.map((r) =>
-      r.said === null ||
-      r.said.issue === null ||
-      reads.has(r.said.issue.repo.toLowerCase())
-        ? r
-        : { ...r, said: { ...r.said, issue: null } },
+    rows: withIssuesRead(
+      page.rows,
+      await goalsRead(
+        s,
+        page.rows.flatMap((r) =>
+          r.said?.issue == null ? [] : [{ goal: `${r.said.issue.repo}#1` }],
+        ),
+      ),
     ),
   };
 }
