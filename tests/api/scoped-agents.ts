@@ -229,18 +229,6 @@ export async function run(t: Helpers): Promise<void> {
         (await git(dir, "rev-parse", "HEAD")).trim(),
         "the push landed",
       );
-      // The repository's first record pass, a build of its index, tells no one (docs/api/issues.md):
-      // the issue the mentions check opens must come after it, as a change the pass tells of.
-      await until(
-        () =>
-          call<{ built_from: string | null }>(
-            "GET",
-            `/api/repos/${repo}/projects?path=`,
-            { auth: `Bearer ${revToken}` },
-          ),
-        (x) => x.status === 200 && x.json.built_from === branch.commit.sha,
-        "the repository's first record",
-      );
     },
   );
 

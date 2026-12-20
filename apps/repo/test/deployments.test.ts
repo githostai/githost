@@ -114,6 +114,9 @@ function fakes(
             warnings: [],
           }),
         teamIds: async () => [],
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: async () => ({ members: [], next: null }),
         owns: async () => false,
         issueTypes: async () => [],

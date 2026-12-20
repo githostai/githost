@@ -5,7 +5,7 @@
  * Edit, so what's set before an issue is opened looks like what's changed on it after. Its choices
  * are the slot, each a `.choice` label with what it shows in `.choice-what`. With JavaScript the
  * line under the heading follows what's ticked, and a long list gets a field that narrows it (each
- * label's `data-name`). A `field` slot takes a typed field in place of a list too long to show.
+ * label's `data-name`). Past a list's first hundred, a typed field for the rest goes in the slot after them.
  *
  * @example <SideChoice id="new-labels" heading="Labels" chosen={["bug"]} none="None yet" edit>{rows}</SideChoice>
  */
@@ -36,7 +36,6 @@ const { id, heading, chosen, none, edit, find } = Astro.props;
       </fieldset>
     </details>
   )}
-  <slot name="field" />
 </section>
 <script>
   for (const sec of document.querySelectorAll<HTMLElement>("[data-side-choice]")) {
@@ -70,4 +69,5 @@ const { id, heading, chosen, none, edit, find } = Astro.props;
 <style>
   .side-chosen { display: flex; flex-wrap: wrap; gap: var(--space-pair); align-items: center; }
   .side-find { margin-block-end: var(--space-pair); }
+  .side-sec :global(.side-others) { margin-block-start: var(--space-inline); } /* global: the page's own field, in the slot */
 </style>

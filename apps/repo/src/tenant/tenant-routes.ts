@@ -167,6 +167,37 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "audit",
     method: "GET",
+    path: "/audit/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 3,
+    summary:
+      "The instance's backup: the audit log's entries whole, oldest first, at most 100 (?after= the last page's next, absent from the oldest; ?through= the first page's, absent to the newest now), with what each id they hold is called now (the directory, ≤3: accounts, repositories, Projects; teams from here). {entries: [{seq, entry}], named: {account, repository, team, project}, next, through}.",
+    rows: { read: 220, written: 0 },
+  },
+  {
+    aspect: "audit",
+    method: "GET",
+    path: "/audit/backup/names",
+    accepts: [service(["api"], "admin")],
+    subrequests: 3,
+    summary:
+      "The instance's backup: the names the audit log kept, as audit_names has them, at most 100 (?after= the last page's next), with what each id is called now (the directory, ≤3). {names: [{kind, id, since, until, name, goneAt, goneWhy}], named, next}.",
+    rows: { read: 220, written: 0 },
+  },
+  {
+    aspect: "audit",
+    method: "POST",
+    path: "/audit/backup",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 3,
+    summary:
+      "{top, entries, names, named}, at most 100 entries and 100 names of a backup's, put back by the instance's restore alone: each id turned into this instance's by the name `named` gives it (the directory, ≤3; teams from here), or a number nothing here has; each entry below every one of this instance's own (seq - (top + 1)), kept as `restored` with its old seq. {restored, left}: `left` counts entries with an id too large to carry. The same page again restores 0. 409 for entries from another backup than those already restored here (one row read). 422 malformed.",
+    // Each entry: its conflict check and the row with its indexes; each name: its check and the row.
+    rows: { read: 330, written: 900 },
+  },
+  {
+    aspect: "audit",
+    method: "GET",
     path: "/audit",
     accepts: [principal, service(["api"], "admin")],
     // The agent's read, and the directory once for the names the page lacks (audit-read.ts).
@@ -697,8 +728,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (docs/contributing/access.md).",
-    // About 28 read and 13 written a repository, and the last page reads each row its maker has.
-    rows: { read: 800, written: 400 },
+    // About 29 read and 13 written a repository (one of them the mark clock, for each row's time),
+    // and the last page reads each row its maker has. Measured 807 for a page of 25.
+    rows: { read: 850, written: 400 },
   },
   {
     aspect: "reach",
@@ -740,7 +772,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Give one of this owner's agents \"all of <owner>'s repositories\" at {role}, covering repositories made later: one row (the owner, on a full credential; never the agent itself). Lowered, the agents below it are capped in the same act (a mark), then their rows in pages. The directory once for its path where this Tenant doesn't hold its tree. 200 the row.",
-    rows: { read: 40, written: 16 },
+    // A mark writes the mark clock too (mark_clock).
+    rows: { read: 40, written: 17 },
   },
   {
     aspect: "reach",
@@ -750,7 +783,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: TOLD_AT_ONCE,
     summary:
       'Take "all of <owner>\'s repositories" from an agent and from every agent below it, in the same act (one mark on every repository here), its own collaborator rows staying. 204.',
-    rows: { read: 40, written: 16 },
+    // A mark writes the mark clock too (mark_clock).
+    rows: { read: 40, written: 17 },
   },
   {
     aspect: "reach",
@@ -1012,7 +1046,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "The instance's backup: {issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
+      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
     rows: { read: 40, written: 0 },
   },
   {
@@ -1126,6 +1160,18 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: { read: 25, written: 0 },
     summary:
       "Home, read 2: ?at=<2 to 9 rising instants on quarter hours>: the team's spend in each day between them, its last hour, the money left of its agents' budgets and how many made by a person have none, since when it's counted, and the leads (the agents a person made that spent most in the nine days kept, or where only one of them spent, those right below it; ≤15), each with its days. One row for the team and one for each lead, its listing row, whatever the team's size. Whoever reads the Tenant's people.",
+  },
+  {
+    aspect: "listing",
+    method: "POST",
+    path: "/agents/startable",
+    // A repository's mods: whether a register.ts's starts of these agents would stand, for one reader.
+    accepts: [service(["repo"], "startable")],
+    subrequests: 0,
+    // For each of ≤64 agents: its account and chain, its row and up to 8 above it; the members asked once each.
+    rows: { read: 1400, written: 0 },
+    summary:
+      "{lander, reader, agents ≤64}: whether a mod that lander put in place could start each agent now (docs/contributing/mods.md), as {states}: could, lander (who put it in place couldn't start it by hand), retired, stopped, unbudgeted, spent, or unseen, where the reader (null: no one) couldn't start it by hand and is told nothing, the same as for an agent this home doesn't keep. Local SQL only; auth asks again when a hook starts it.",
   },
   {
     aspect: "listing",

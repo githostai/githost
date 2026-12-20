@@ -138,7 +138,7 @@ function anyoneWatching(sql: SqlStorage, ever: boolean): boolean {
     sql
       .exec(
         ever
-          ? "SELECT 1 FROM repo_subscriptions LIMIT 1"
+          ? "SELECT 1 FROM repo_subscriptions WHERE account_id > 0 LIMIT 1"
           : "SELECT 1 FROM repo_subscriptions INDEXED BY repo_subscriptions_watching WHERE ended IS NULL LIMIT 1",
       )
       .toArray().length > 0

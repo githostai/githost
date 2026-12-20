@@ -36,6 +36,14 @@ To add several at once, choose **Add from a repository…** under **Add item**. 
 search or filter its issues and pull requests, tick up to 50 and choose **Add selected items**. Added
 from a board's column or a group, they take its value.
 
+To start the work as a real issue rather than a draft, type its title and choose **Create new issue…**
+under **Add item**. If the Project is linked to one repository, or you have only one, that repository's
+own New issue page opens. Otherwise you pick the repository first, with the linked ones listed first.
+The form has the title filled in, this Project already ticked and the column or group named, and
+**Change repository** lets you pick again.
+**Open issue** opens it there, as you, and brings you back to the Project with the issue added and
+given the column's or group's value it was made from.
+
 Click a draft to edit its title and text beside the view. When it's ready to be worked on,
 **Convert to issue** opens it as an issue in the repository you choose.
 

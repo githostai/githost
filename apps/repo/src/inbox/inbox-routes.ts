@@ -31,6 +31,13 @@ const STATS_PURPOSE = "notification-stats";
 /** Threads one delivery carries at most; the rest come in the next. */
 const DELIVERY_LINES = 20;
 
+/**
+ * How many of one line's mentions wait for its acknowledgment, the newest (mentions-sql.ts pend): an
+ * acknowledgment tells repositories at most this many for each of its lines. A thread that mentions
+ * the agent more often between two of its acknowledgments shows the older ones unseen.
+ */
+const PENDING_MOST = 20;
+
 /** The most events one batch carries (the sender's cap; more is refused 413). */
 const MAX_EVENTS = 100;
 const INBOX_ROUTES: readonly Route[] = [
@@ -247,9 +254,11 @@ const INBOX_ROUTES: readonly Route[] = [
     summary:
       "Hand over what's ready now, with no wait (MCP's take_delivery, REST's wait=0, the plugin until the channel is proven for it). ?turn=1: a turn is starting, so what waits for one comes too. Within a narrowed token's repositories.",
     // Its items are the lines that go. What's ready is read to clear it and again to hand it over, with
-    // the lines that wait for a turn beside it, so a take of one reads about 36.
+    // the lines that wait for a turn beside it. Besides, whatever the Inbox holds: the count behind
+    // `more`, which stops at two deliveries' worth, and the wake's causes (CAUSE_ROWS). Measured with
+    // a few lines: 78.
     rows: {
-      read: 28,
+      read: 90,
       written: 8,
       each: { read: 12, written: 3, most: DELIVERY_LINES },
     },
@@ -282,8 +291,18 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary: "Ack a taken delivery. Idempotent.",
     // Past the lines it ends, an ack of one told unheard marks its agent heard again and arms the
-    // judge that says so (githost#337): 2 more.
-    rows: { read: 70, written: 28 },
+    // judge that says so (githost#337): 2 more. Its items are the mentions it hears, each told to its
+    // comment's repository as "seen by": at most a line's newest PENDING_MOST, on each line. Measured:
+    // one mention 19 read and 10 written, six 44 and 30.
+    rows: {
+      read: 70,
+      written: 28,
+      each: {
+        read: 5,
+        written: 4,
+        most: DELIVERY_LINES * PENDING_MOST,
+      },
+    },
   },
   {
     aspect: "wake",
@@ -469,6 +488,7 @@ export {
   MAX_EVENTS,
   DELIVERY_LINES,
   INBOX_ROUTES,
+  PENDING_MOST,
   MAX_ROLE_CALLS,
   READABLE_CALLS,
   STATS_PURPOSE,

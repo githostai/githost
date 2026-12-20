@@ -30,8 +30,12 @@ and not the machine, because reaching an agent brings it back whatever its machi
 3. **Failed**, with what happened in a sentence: its newest session ended on a fault, not because someone ended it, or its
    last turn was refused and it has to be started again. One waiting for its Claude usage to reset reads **Out of Claude
    usage** instead, with until when.
-4. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
-5. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
+4. **Waiting**: its session is starting, or asked awake, while as many of its owner's agents run as may at once (auth's
+   `queued`, cause `no-place`). It says so, and that it starts by itself when one of them finishes or is stopped, on its
+   page and its session's. Lists and Home don't know it yet and read Working: the listing's compact state has no word
+   for it.
+5. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
+6. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
 
 Lists can't tell the last two apart while a session is up, so there an agent reads Working until its session sleeps.
 
@@ -85,6 +89,9 @@ them all.
     the page has no control for, a limit on branches or models say, goes back as it was.
   - A person's save holds every agent below to the whole grant, whichever way it changed, so the form says so, and saving
     what's so already sends nothing.
+  - A save that hasn't reached the agent's home yet (auth's 503 `grant-undelivered`) pauses it till it does. The page
+    says so only for an agent that was running when the form was drawn; for one that wasn't, the pause is nothing to it.
+  - While a form on the page is open, its button is the one primary there, and the message box's Send goes quiet.
 - **Taking its budget away** asks first, and says what it spends from then: the one budget above it that it would be, with what's left there, or that
   nothing limits it. auth says which (`GET /budget/above`), only to who may set its budget, and only where it's said. The
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken

@@ -71,6 +71,21 @@ void test("an instance that's up stays at its address", async () => {
   );
 });
 
+void test("taking another's address moves an instance, and takes hostnames from that one alone", async () => {
+  const moving = { ...ours("new"), takingFrom: ["gh-web", "gh-api"] };
+  const up = [...live, { name: "new-web", hostnames: ["new.example.com"] }];
+  assert.deepEqual(await addressProblems(HOSTS, moving, up, held), []);
+  assert.deepEqual(
+    await addressProblems(
+      HOSTS,
+      { ...moving, takingFrom: ["gh-web"] },
+      up,
+      held,
+    ),
+    ["api.git.example.com is the Worker gh-api's"],
+  );
+});
+
 void test("the account is asked for every Worker, past the first hundred, and the zone only for names none holds", async () => {
   const asked: string[] = [];
   const page = (n: number) =>

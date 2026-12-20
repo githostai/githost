@@ -285,6 +285,33 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/audit",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "?after=&through=: a person's or organization's audit log, oldest first, entries whole, with what each id they hold is called now, for a backup; the first page's `through` holds the walk to the entries there were when it began. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {entries, named, next, through}; 400 a bad cursor; 404 no such account; 422 an agent, whose entries are its owner's.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/audit/names",
+    accepts: [raw, INSTANCE_EXPORT],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "?after=: the names a person's or organization's audit log kept, as they were then, with what each id is called now, for a backup. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, admin) (1). 200 {names, named, next}; 400 a bad cursor; 404 no such account; 422 an agent.",
+  },
+  {
+    aspect: "admin",
+    method: "POST",
+    path: "/api/admin/accounts/:login/audit",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{top, entries, names, named}, at most 100 entries and 100 names of a backup's: put back below every entry of the account's own, by the instance's restore alone (403 for anyone else), each id turned into this instance's by the name `named` gives it. After auth's site-admin (1): the account on the directory's primary (1), its Tenant on S(api, instance-restore) (1). 200 {restored, left}; the same again restores 0; 409 when the account's log was restored from another backup; 422 malformed.",
+  },
+  {
+    aspect: "admin",
     method: "POST",
     path: "/api/admin/accounts/:login/settings",
     accepts: [raw],
@@ -618,7 +645,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw, INSTANCE_EXPORT],
     subrequests: CALLER_CALLS + 7,
     summary:
-      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
+      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it, with an organization's `baseRole` (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
   },
   {
     aspect: "admin",
@@ -4197,24 +4224,6 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
-    method: "POST",
-    path: "/api/repos/:owner/:repo/projects",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
-    summary:
-      '{name, parent?}: a new project, <parent>/<slug(name)>/STATUS.md (the status file\'s name) holding "# <name>", one commit by the caller on the default branch: rest createProject (≤2). 201 {path, commit}; 401 anonymous; 403 no push there; 409 no commits yet or a status file already there; 422 the name, the parent, or status files off.',
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:owner/:repo/projects",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "?path=<path>: that project's page (the record page without the root's branches; path= the root's); else ?under=<path>&after=<path>: the projects at and below `under`, ≤100 in path order, `next` the cursor: rest getProjects (≤3). 404 for an unknown project.",
-  },
-  {
-    aspect: "rest",
     method: "GET",
     path: "/api/repos/:owner/:repo/keys/:name",
     accepts: [raw],
@@ -4374,15 +4383,6 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "Take the agent :login's use of a key away (secrets:write); its next request with it is refused. 204: directory repoByName (1) and the agent (1), the Repo (1).",
-  },
-  {
-    aspect: "rest",
-    method: "GET",
-    path: "/api/repos/:owner/:repo/record",
-    accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 3,
-    summary:
-      "?project=<path>&brief=true: the repository's record page, the root's or a project's (its status, plan, projects, notes, branches, activity; an admin's for-you lines): rest getRecord (≤3). 404 for an unknown project.",
   },
   {
     aspect: "rest",

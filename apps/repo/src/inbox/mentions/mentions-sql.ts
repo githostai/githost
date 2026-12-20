@@ -1,6 +1,7 @@
 // The Inbox's mentions aspect's tables (migrations/mentions-out): the comments that mentioned this
 // agent, by slot, until its session takes the delivery in; then the word that it heard them, waiting
 // to be told to each comment's repository; and mentions/send's mark.
+import { PENDING_MOST } from "../inbox-routes.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/mentions-out/0001-mentions-out.sql";
@@ -34,6 +35,14 @@ function pend(sql: SqlStorage, key: string, repoId: number, seq: number): void {
     key,
     repoId,
     seq,
+  );
+  // One past the newest PENDING_MOST, and what's older than it, goes.
+  sql.exec(
+    "DELETE FROM mention_pending WHERE slot_key = ?1 AND repo_id = ?2 AND seq <= (" +
+      "SELECT seq FROM mention_pending WHERE slot_key = ?1 AND repo_id = ?2 ORDER BY seq DESC LIMIT 1 OFFSET ?3)",
+    key,
+    repoId,
+    PENDING_MOST,
   );
 }
 
