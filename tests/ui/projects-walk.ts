@@ -3451,7 +3451,9 @@ try {
       ) && listed.some((t) => t.includes("crew")),
       [said, listed],
     );
-    await four("teams-access", access);
+    await four("teams-access", access, session, async (p) =>
+      p.locator("#pja-teams-h").scrollIntoViewIfNeeded(),
+    );
     await page.goto(BASE + "/orgs/harbor-co/teams/crew");
     const theirs = await page
       .locator("section[aria-labelledby=team-projects-h] li")
