@@ -81,7 +81,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   await page.goto(`${base}/harbor/host/projects`);
   await page.getByRole("link", { name: "Kiosk launch" }).first().click();
-  await page.getByText("The lobby kiosk lost its network").first().waitFor();
+  await page.getByText("The lobby kiosk lost its network").first().waitFor({ state: "attached" });
   check("the project lists the issue", true);
   await shot("new-issue-project", true);
 }

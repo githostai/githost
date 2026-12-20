@@ -33,7 +33,7 @@ let html: string | undefined;
 try {
   const repo = await readRepo(s, repoParam(Astro.params));
   if (repo.moved) return says(404, "This repository has moved. Reload the page.");
-  html = (await bodies(s, { repoId: repo.repoId, full: repoParam(Astro.params) }, [text]))[0];
+  html = (await bodies(s, { repoId: repo.repoId, full: repo.detail.name }, [text]))[0];
 } catch (e) {
   if (e instanceof HttpError && e.status < 500) return says(e.status, e.message);
   throw e;

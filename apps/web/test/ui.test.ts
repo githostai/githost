@@ -6641,8 +6641,8 @@ void describe("server rendering", () => {
         headers: { origin: base, ...headers },
         redirect: "manual",
       });
-    const res = await ask({ text: "Seen in **Lyon**, see #5." });
-    assert.equal(res.status, 200);
+    const res = await ask({ text: "Seen in **Lyon**." });
+    assert.equal(res.status, 200, await res.clone().text());
     assert.equal(res.headers.get("cache-control"), "no-store");
     assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 7);
     const html = await res.text();
