@@ -288,9 +288,7 @@ try {
   };
   const newProject = async (title: string, from: string[]) => {
     await page.goto(BASE + "/rhea/harbor/projects");
-    await page
-      .locator("summary", { hasText: "New project" })
-      .click();
+    await page.locator("summary", { hasText: "New project" }).click();
     await page.fill("#np-title", title);
     await page.getByRole("button", { name: "Create project" }).click();
     await page.waitForURL(/projects\/\d+/);
@@ -3424,9 +3422,7 @@ try {
     await page.locator("#team-name").press("Enter");
     await page.waitForURL(/\/teams\/crew/);
     await page.goto(BASE + "/orgs/harbor-co/projects");
-    await page
-      .locator("summary", { hasText: "New project" })
-      .click();
+    await page.locator("summary", { hasText: "New project" }).click();
     await page.fill("#np-title", "Dock rebuild");
     await page.getByRole("button", { name: "Create project" }).click();
     await page.waitForURL(/projects\/\d+/);
