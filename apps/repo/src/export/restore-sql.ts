@@ -229,21 +229,30 @@ function versionRefusal(
   return undefined;
 }
 
+/** `_r_state` as made here: undefined when there's none. One row read, nothing written. */
+function stateTable(sql: SqlStorage): string | undefined {
+  return (
+    sql
+      .exec<{ sql: string | null }>(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '_r_state'",
+      )
+      .toArray()[0]?.sql ?? undefined
+  );
+}
+
 /**
- * Whether a restore is staged here, its state with every column of STATE_COLUMNS: one staged by
- * code from before the commit went in steps gains them, as staged.
+ * Whether a restore is staged here. One staged by code from before the commit went in steps has no
+ * phase: never begun, it's taken for nothing staged (dropStale), and its client begins it again.
  */
 function stateHere(sql: SqlStorage): boolean {
-  const have = new Set(
-    sql
-      .exec<{ name: string }>("SELECT name FROM pragma_table_info('_r_state')")
-      .toArray()
-      .map((r) => r.name),
-  );
-  if (have.size === 0) return false;
-  for (const [c, d] of STATE_COLUMNS)
-    if (!have.has(c)) sql.exec(`ALTER TABLE _r_state ADD COLUMN ${c} ${d}`);
-  return true;
+  const made = stateTable(sql);
+  return made !== undefined && /\bphase\b/.test(made);
+}
+
+/** Drop a staging older code left (stateHere): nothing of it is the repository's. */
+function dropStale(sql: SqlStorage): void {
+  const made = stateTable(sql);
+  if (made !== undefined && !/\bphase\b/.test(made)) drop(sql);
 }
 
 /** Restore `id`'s manifest and where its commit stands, if `id` names the one staged. */
@@ -1276,6 +1285,7 @@ export {
   changers,
   committing,
   drop,
+  dropStale,
   forgetAllHeld,
   insert,
   insertObject,

@@ -81,7 +81,7 @@ Treat an export like the repository itself. It holds private code, issues and lo
 
 ## What a restored repository has
 
-A restore ([Restoring](#restoring)) puts each repository's export into a new, empty repository: it checks the export's files, uploads the packs and objects, sends the rows in pages, and then commits. The commit replaces the repository's tables in one transaction. A backup is restored with the version of githost that made it. To move it to a newer version, restore it first, then upgrade.
+A restore ([Restoring](#restoring)) puts each repository's export into a new, empty repository: it checks the export's files, uploads the packs and objects, sends the rows in pages, and then commits. The commit replaces the repository's tables in bounded steps, however large it is, and the repository answers nothing else until it's done. A backup is restored with the version of githost that made it. To move it to a newer version, restore it first, then upgrade.
 
 The restored repository has everything the export had, with these differences:
 

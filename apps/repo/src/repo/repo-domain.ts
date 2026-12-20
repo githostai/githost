@@ -320,13 +320,14 @@ class RepoDomain extends DurableObject<Env> {
   /**
    * Arm the alarm: for the queue's next message; or, while a restore's commit has the repository
    * (restore-sql.ts committing), for its end, when one left unfinished is undone, and at once for
-   * each step of undoing one. Meanwhile the queue waits: its work would see the repository half made.
+   * each step of undoing one; or at `retry`, after one failed. Meanwhile the queue waits: its work
+   * would see the repository half made.
    */
-  async arm(context: Repo.Context): Promise<void> {
+  async arm(context: Repo.Context, retry?: number): Promise<void> {
     const held = RestoreSql.committing(context.sql);
     if (held === undefined)
       return QueueOps.scheduleNextAlarm(context, Date.now());
-    const at = held.phase === "undo" ? Date.now() : held.until;
+    const at = retry ?? (held.phase === "undo" ? Date.now() : held.until);
     const memory = QueueSql.memory(context.sql);
     memory.armed ??= await context.storage.getAlarm();
     if (memory.armed !== at) {
@@ -341,10 +342,22 @@ class RepoDomain extends DurableObject<Env> {
     // A restore's commit has the repository: no drain, but its end, and undoing one a step at a time.
     const held = RestoreSql.committing(context.sql);
     if (held !== undefined) {
-      if (held.phase === "undo") await RestoreOps.undo(context);
-      else if (held.until <= Date.now())
-        await RestoreOps.expire(context, held.id);
-      await this.arm(context);
+      let failed = false;
+      try {
+        if (held.phase === "undo") await RestoreOps.undo(context);
+        else if (held.until <= Date.now())
+          await RestoreOps.expire(context, held.id);
+      } catch (error) {
+        failed = true;
+        console.error(
+          `restore ${held.id}: ending or undoing its commit failed: ${errorText(error)}`,
+          error,
+        );
+      } finally {
+        // Armed whatever happened, so the repository never sits answering 503 with no alarm; after a
+        // failure, a minute on, so a lasting fault is tried at a steady pace.
+        await this.arm(context, failed ? Date.now() + 60_000 : undefined);
+      }
       return;
     }
     try {
