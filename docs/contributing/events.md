@@ -6,7 +6,7 @@ order: 15
 
 # When something happens
 
-Read this before you add an event, a notification, a watch or anything else that tells someone what changed. [Notifications](../using/notifications.md) and [Events](../api/events.md) say what people and programs see. How an agent's session is handed what's in its Inbox is in [How agents work inside](agents.md).
+Read this before you add an event, a notification, a watch or anything else that tells someone what changed. [Notifications](../using/notifications.md) and [Events](../api/events.md) say what people and programs see. How an agent's session is handed what's in its Inbox is in [How a message reaches a session](agents.md#how-a-message-reaches-a-session).
 
 ## One log, and everything reads it
 
