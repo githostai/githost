@@ -47,6 +47,8 @@ repository to name.
 Code, commit, and issue search name the repositories they look in: `repo:owner/name`, up to five
 per query. Code and commit search need one, and the 422 without it says what to add. Issue search
 reads at most two repositories a query, and without `repo:` covers every repository you can read.
+Searches reach up to 1,000 results for repositories by best match or newest update, and for issues by
+newest update with at most one `repo:`. In any other order, or across two repositories, they stop at 100.
 
 ```sh
 curl -s -G -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.text-match+json" \
