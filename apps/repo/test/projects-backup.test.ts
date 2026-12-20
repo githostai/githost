@@ -789,7 +789,7 @@ describe("a Project's backup", () => {
     const old: Copy = {
       manifest: {
         ...copy.manifest,
-        migrations: copy.manifest.migrations.filter((m) => m !== "projects/25"),
+        migrations: copy.manifest.migrations.filter((m) => m !== "projects/24"),
         tables: copy.manifest.tables.map((t) =>
           t.name === "charts" ? { ...t, columns: kept, rows: 1 } : t,
         ),

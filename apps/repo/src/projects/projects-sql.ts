@@ -9,7 +9,7 @@ import migration0020 from "../../migrations/projects/0020-no-folder.sql";
 import migration0021 from "../../migrations/projects/0021-status-updates.sql";
 import migration0022 from "../../migrations/projects/0022-moved-at.sql";
 import migration0023 from "../../migrations/projects/0023-no-seeding.sql";
-import migration0025 from "../../migrations/projects/0025-charts-over-time.sql";
+import migration0024 from "../../migrations/projects/0024-charts-over-time.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -26,9 +26,9 @@ const projectsMigrations: readonly Migration[] = [
   { aspect: "projects", version: 23, name: "no-seeding", sql: migration0023 },
   {
     aspect: "projects",
-    version: 25,
+    version: 24,
     name: "charts-over-time",
-    sql: migration0025,
+    sql: migration0024,
   },
 ];
 

@@ -313,7 +313,7 @@ describe("two schemas in one object (a keys object's keys and codespace secrets)
   });
 });
 
-describe("a Project's charts, made again so one may be over time (projects/25)", () => {
+describe("a Project's charts, made again so one may be over time (projects/24)", () => {
   it("keeps every chart saved before, number and all, and holds no half-made one", async () => {
     next += 1;
     await runInDurableObject(
@@ -322,7 +322,7 @@ describe("a Project's charts, made again so one may be over time (projects/25)",
         const sql = state.storage.sql;
         const upTo = (version: number) =>
           ProjectsSql.migrations.filter((m) => m.version <= version);
-        applyAspectMigrations(state.storage, upTo(24));
+        applyAspectMigrations(state.storage, upTo(23));
         const layouts = [
           "bar",
           "column",
@@ -352,7 +352,7 @@ describe("a Project's charts, made again so one may be over time (projects/25)",
             )
             .toArray();
         const before = stored();
-        applyAspectMigrations(state.storage, upTo(25));
+        applyAspectMigrations(state.storage, upTo(24));
         expect(stored()).toEqual(before);
         expect(ProjectsSql.selectCharts(sql)).toEqual(
           before.map((r) => ({
