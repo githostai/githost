@@ -6,7 +6,6 @@
   "RepoDomain GET /mirror",
   "RepoDomain GET /spend",
   "RepoDomain GET /spend/rules",
-  "RepoDomain GET /statuses/issues",
   "RepoDomain PATCH /milestones/:number(\\d+)",
   "RepoDomain POST /commits/file",
   "RepoDomain POST /milestones",

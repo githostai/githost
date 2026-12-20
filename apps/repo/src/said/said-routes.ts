@@ -67,6 +67,9 @@ const SAID_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The issues and pull requests statuses named, as they stand now: ?number=, repeated, at most 100. issues:read. 200 {issues: [Said.IssueNow]}; one that isn't here is left out. A status keeps no title, so erasing one has no copy to reach.",
+    // Measured (collab-http.test.ts): 4 R for one issue, 301 R at the 100 a call may name, about 3
+    // an issue (its row, found by number among those named); a fifth over that.
+    rows: { read: 360, written: 0 },
   },
   {
     aspect: "said",
