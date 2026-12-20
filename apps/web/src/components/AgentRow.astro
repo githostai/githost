@@ -6,6 +6,7 @@
  *
  * @example <AgentRow row={row} links={work.links} owner="ines" act={{ text: "pushed to main", repo: "geo/orbit", at }} />
  */
+import Login from "./Login.astro";
 import StatusText from "./StatusText.astro";
 import { accountPath, agentShown, profilePath, repoPath, sessionPath, sessionsPath } from "../lib/format";
 import { OPEN_WORDS, reachWords } from "../lib/account/open-items";
@@ -46,7 +47,7 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   <IdentityMark name={agent.name} kind="agent" size={32} />
   <div class="agent-main">
     <p class="agent-who">
-      <a class="agent-name" href={accountPath(agent.name, "agent")} title={agent.name}>{called}</a><span class="sr-only"> (agent)</span>
+      <a class="agent-name" href={accountPath(agent.name, "agent")} title={agent.name}><Login name={called} /></a><span class="sr-only"> (agent)</span>
       {!own && <span>for <a href={profilePath(whose)}>{whose}</a></span>}
       {agent.revoked && <Label size="sm">Revoked</Label>}
       {session !== undefined && session.state !== "none" && <a class="agent-state" href={session.session ? sessionPath(agent.name, session.session) : sessionsPath(agent.name)}><StateLabel kind="session" state={session.state} size="sm" /></a>}

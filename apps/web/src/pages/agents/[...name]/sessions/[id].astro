@@ -21,9 +21,11 @@ import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type SessionPage } from "../../../../lib/account/sessions";
-import { restingSince, WAITS_FOR_PLACE } from "../../../../lib/account/agent-state";
+import { restingSince } from "../../../../lib/account/agent-state";
+import { placesOf } from "../../../../lib/account/profile";
+import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import { overflowWords } from "../../../../lib/where";
-import { agentPath, blobPath, commitPath, loginParam, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
+import { agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, ranOn, usageWords, shownState } from "../../../../lib/sessions";
 import { sessionActs } from "../../../../lib/acts";
@@ -74,6 +76,13 @@ try {
 }
 const s = read.session;
 const owner = read.agent.owner;
+// Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then).
+const waitingFor = read.session.queued ? {
+  places: await placesOf(services, read.agent.ownerId),
+  owner,
+  yours: read.agent.ownerType !== "Organization" && me !== null && owner.toLowerCase() === me.name.toLowerCase(),
+  list: read.agent.ownerType === "Organization" ? orgAgentsPath(owner) : agentsPath(),
+} : null;
 const runner = read.runners.find((r) => r.id === s.runner)?.name ?? null;
 const isLive = s.state !== "ended";
 // Its current session: live, and not renewed by another (a renewed one may still be stopping).
@@ -141,7 +150,8 @@ const mine: string | undefined = !keptThere || me === null || me.kind === "agent
     ? runner
     : (await listMachines(services)).find((m) => m.machineId === machineId)?.name;
 const keptOn = mine ?? runner ?? "the computer it ran on";
-const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null && !keptThere;
+// Only once it has one: a session that hasn't begun has nothing to delete.
+const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null && read.transcript.text !== "" && !keptThere;
 const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "delete";
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
@@ -173,7 +183,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       </p>
       {(asleep || s.queued || latest !== undefined) && (
         <p class="ss-latest ink-links">
-          {s.queued && <span>{WAITS_FOR_PLACE}.</span>}
+          {waitingFor !== null && <span><WaitingWhy {...waitingFor} /></span>}
           {asleep && !s.queued && (s.asleepWhy === null && closedThere(s)
             ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
             : s.asleepWhy === null
@@ -247,7 +257,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           Its conversation is kept on {keptOn}, and none of it has been sent.
           {mine !== undefined && <> <a href={machinePage}>Choose whether it comes to githost</a>.</>}
         </p>
-      ) : <Transcript client:load agent={name} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
+      ) : <Transcript client:load agent={name} session={id} page={here} api={api} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={offset === "latest" ? first.from > 0 : offset > 0} latest={offset === "latest"} since={since} acts={acts} reported={s.usage !== null} />}
     </section>
 
     {confirmDelete ? (
