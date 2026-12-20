@@ -689,6 +689,61 @@ function selectNativeFrom(
 }
 
 /**
+ * The newest session of Claude Code's conversation `nativeId` on `runner` (a person's machine), if
+ * it ended as `why` (githost#315: moved to another window); undefined when the newest ended otherwise,
+ * or none is kept.
+ */
+function selectNewestEndedAs(
+  sql: SqlStorage,
+  accountId: number,
+  nativeId: string,
+  runner: string,
+  why: string,
+): Session.Val | undefined {
+  const row = sql
+    .exec<Session.Row>(
+      SELECT +
+        "WHERE s.accountId = ? AND s.nativeId = ? AND s.runner = ? ORDER BY s.startedAt DESC, s.id DESC LIMIT 1",
+      accountId,
+      nativeId,
+      runner,
+    )
+    .toArray()[0];
+  if (row === undefined) return undefined;
+  const session = Session.fromRow(row);
+  return session.state === "ended" && session.endedWhy === why
+    ? session
+    : undefined;
+}
+
+/**
+ * An ended session running again, as it was before it ended as `why` (githost#315: its window was
+ * left, and its person typed there). Ended stays final for every other reason. The session after, or
+ * undefined when it hadn't ended so.
+ */
+function reopenSession(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  why: string,
+  now: number,
+): Session.Val | undefined {
+  // What the home was told stands as before this write, so recompact tells it what changed.
+  noteCompact(sql, ref.accountId);
+  const reopened = sql
+    .exec(
+      "UPDATE Session SET state = 'running', since = ?, endedAt = NULL, endedWhy = NULL, " +
+        "endedBy = NULL, unheardAt = NULL WHERE accountId = ? AND id = ? AND state = 'ended' " +
+        "AND endedWhy = ? RETURNING id",
+      now,
+      ref.accountId,
+      ref.id,
+      why,
+    )
+    .toArray();
+  return reopened.length === 0 ? undefined : selectSession(sql, ref);
+}
+
+/**
  * A resuming session's runner answered: it resumed (`why` "resumed"), or started fresh and why. Its
  * first answer stands; a later running move's why is about something else.
  */
@@ -1714,6 +1769,8 @@ export {
   beganBy,
   selectFrom,
   selectNativeFrom,
+  selectNewestEndedAs,
+  reopenSession as reopen,
   sessionMigrations as migrations,
   advanceMoveSeq,
   clearGuide,

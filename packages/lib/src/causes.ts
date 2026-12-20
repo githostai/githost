@@ -56,6 +56,11 @@ const CAUSE_TABLE = {
   closed: asked,
   /** Ended for a fresh session in its place. */
   renewed: asked,
+  /**
+   * Its person opened the agent in another window, or typed in one it had left: it went on there,
+   * and this window's conversation can bring it back (githost#315). Nothing went wrong.
+   */
+  moved: asked,
   /** The budget it draws on is spent: it waits for funds, and funding it goes on where it stopped. */
   budget: { ...waits, next: "fund", audited: true },
   /** Its provider's usage or rate limit: asleep until it resets (`until`). */
