@@ -143,9 +143,8 @@ bring them from the computer's own terminal, and **a wrong word ends the code**,
 or one someone guesses at adds nobody's computer unseen. The yes records which token said it. A code
 that doesn't work, whatever the reason, is one 404.
 
-`githost-runner join` still asks the person at the computer, at a real terminal, before it answers yes.
-A yes without a terminal, for a code your token made, is being built (githost/githost#549), and so is a
-computer that ends when the token that added it does.
+A computer added this way ends when the token that added it does, as
+[What ends a computer](../using/agents.md#set-up-a-computer-to-run-agents) says.
 
 What the computer calls, with no credential yet:
 
