@@ -20,6 +20,8 @@ import NextBand from "../../../../components/collab/NextBand.astro";
 import { menuQuery, menusOf, withParam } from "../../../../lib/paging";
 import Sidebar from "../../../../components/collab/Sidebar.astro";
 import IssueSpent from "../../../../components/spend/IssueSpent.astro";
+import SideProjects from "../../../../components/collab/SideProjects.astro";
+import { addOpened } from "../../../../lib/projects/repo-projects";
 import Locked from "../../../../components/collab/Locked.astro";
 import SideLinked from "../../../../components/collab/SideLinked.astro";
 import SideSubscribe from "../../../../components/collab/SideSubscribe.astro";
@@ -60,6 +62,13 @@ const place = { repoId: found.repoId, full: repo.name };
 let refusedDep: RefusedRelationship | null = null;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
+  // Add to a project, from the sidebar's Projects (components/collab/SideProjects): the Project's own
+  // write, which says why when it refuses.
+  if (form.get("action") === "project-add") {
+    const id = Number(form.get("project"));
+    const refused = Number.isSafeInteger(id) && id > 0 ? await addOpened(s, [id], { repoId: found.repoId, full: repo.full_name ?? repo.name, number: num }) : ["Choose a project."];
+    return Astro.redirect(after(here, refused.length === 0 ? { done: "Added to the project." } : { failed: `Not added: ${refused.join(" ")}` }) + "#side-projects", 303);
+  }
   try {
     const r = await issueAction(repoIssueWrites(s, place, num), form, "issue");
     if (!r) return Astro.redirect(after(here, { failed: "Unknown action." }), 303);
@@ -234,6 +243,7 @@ const open = issue.state === "open";
       <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
+        {s.viewerId !== null && <SideProjects slot="end" server:defer repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}
         <SideLinked slot="end" repo={name} pulls={pulls} />
         {s.viewerId !== null && <IssueSpent slot="end" server:defer repoId={found.repoId} issue={{ number: issue.number }} />}
         <SideSubscribe slot="end" subscription={data.page.viewer.subscription} noun="issue" action={here} />

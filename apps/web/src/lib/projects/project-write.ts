@@ -48,6 +48,7 @@ import {
   MAX_PER_CELL,
 } from "@githost/repo/projects";
 import type { Services } from "../services/request";
+import { openIssue } from "../repo/collab-writes";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { viewHref } from "./view-href";
@@ -588,7 +589,48 @@ async function add(
   if ("bad" in v) return refused(`Nothing was added: ${v.bad}.`);
   const what = form.what;
   let made: Awaited<ReturnType<typeof ProjectsClient.addDraft>>;
-  if ("ref" in what) {
+  // What the answer calls the new item: its title, or a new issue's place and number as well.
+  let opened = "";
+  if ("issue" in what) {
+    // GitHub's "Create new issue": opened in its repository as the viewer (who must be able to open
+    // issues there), then added to the Project as any issue is.
+    const { owner, repo, title, body } = what.issue;
+    s.budget.spend("directory repo by name");
+    const found = await repoByName(await s.directory(), owner, repo);
+    if (found === undefined)
+      return refused(
+        `Nothing was added: there's no repository ${owner}/${repo} you can see.`,
+      );
+    const full = `${found.owner}/${found.name}`;
+    const number = await openIssue(
+      s,
+      { repoId: found.id, full },
+      {
+        title,
+        body,
+        labels: [],
+        assignees: [],
+        milestone: undefined,
+        type: undefined,
+      },
+    );
+    opened = `${full}#${String(number)}`;
+    try {
+      made = await onProject(s, "project item add", (a) =>
+        ProjectsClient.addItem(a, projectId, {
+          repoId: found.id,
+          owner: found.owner,
+          repo: found.name,
+          number,
+        }),
+      );
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return refused(
+        `Opened issue ${opened}, but it wasn't added to this project: ${e.message.replace(/\.$/, "")}.`,
+      );
+    }
+  } else if ("ref" in what) {
     // An issue or pull request it names: its repository from the directory, then the Project adds it
     // (and answers 404 for one the viewer can't read).
     const { owner, repo, number } = what.ref;
@@ -618,7 +660,10 @@ async function add(
       ProjectsClient.addDraft(a, projectId, { title: what.draft, body: "" }),
     );
   }
-  const title = `“${itemTitle(made.item)}”`;
+  const title =
+    opened === ""
+      ? `“${itemTitle(made.item)}”`
+      : `new issue “${itemTitle(made.item)}” (${opened})`;
   const itemId = made.item.itemId;
   if (v.sets.length === 0)
     return {
