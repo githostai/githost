@@ -339,6 +339,8 @@ export async function projectActions({
     {
       // Deleted at the end, so the next run posts the Project's first again.
       name: "projects: a status update posted and changed by MCP, read there and by GraphQL, then deleted",
+      // 106 read and 7 written measured, plus a fifth: each of its five calls asks who's calling.
+      rows: { read: 128, written: 9 },
       act: async () => {
         const posted = await tool(me, "project_save_status_update", {
           ...at,
