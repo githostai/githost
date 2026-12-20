@@ -10,7 +10,12 @@
 // Commit ids in the words stay words: githost answers for one named by its id only once the engine has checked
 // that something here still reaches it, which is the commit page's to do.
 //
-// Bounds: LOOKED_AT rows, then for each item shown one event and what its closer wrote within a minute.
+// An issue closed by hand that was assigned to someone else was their work, which the item says (`for`): an agent
+// that tidies up shouldn't read as having built everything it closed. Closed by a commit or pull request, it's
+// whoever pushed or merged that.
+//
+// Bounds: LOOKED_AT rows, then for each item shown one event, what its closer wrote within a minute, and its
+// assignees.
 import { isAgentId } from "@githost/directory/read";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Issues from "./issues.ts";
@@ -61,6 +66,7 @@ function finished(
         words: null,
         commitOid: null,
         pull: null,
+        for: null,
       });
       continue;
     }
@@ -71,11 +77,20 @@ function finished(
       within: WORDS_WITHIN_MS,
       length: WORDS_MAX,
     });
+    const closedWith = IssuesSql.selectClosedWith(sql, x.number, at);
+    const assigned = IssuesSql.selectAssignees(sql, x.number);
     items.push({
       ...item,
       isPull: false,
       words: words ?? null,
-      ...IssuesSql.selectClosedWith(sql, x.number, at),
+      ...closedWith,
+      for:
+        closedWith.commitOid === null &&
+        closedWith.pull === null &&
+        assigned.length > 0 &&
+        !assigned.includes(by)
+          ? (assigned[0] ?? null)
+          : null,
     });
   }
   return { items };

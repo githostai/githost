@@ -157,7 +157,6 @@
   "RepoDomain POST /mentions/heard",
   "RepoDomain POST /milestones",
   "RepoDomain POST /mirror/push",
-  "RepoDomain POST /pitr/restart",
   "RepoDomain POST /provenance/sessions",
   "RepoDomain POST /releases",
   "RepoDomain POST /releases/:releaseId(\\d+)/assets/reserve",
