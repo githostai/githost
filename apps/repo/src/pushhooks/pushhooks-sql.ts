@@ -50,10 +50,9 @@ type RegistrationRow = {
 };
 
 /**
- * The stored registration, or null. Read afresh each time, one row, and never held in memory
- * (MECHANISMS.md §7 would hold it): a push that lands a register.ts matches its own events against it
- * before its transaction commits, and a copy that outlived a rollback would judge pushes by rules
- * nobody landed.
+ * The stored registration, or null. Read afresh each time, one row, and never held in memory: a push
+ * that lands a register.ts matches its own events against it before its transaction commits, and a
+ * copy that outlived a rollback would judge pushes by rules nobody landed.
  */
 function selectRegistration(sql: SqlStorage): Registration | null {
   const row = sql
