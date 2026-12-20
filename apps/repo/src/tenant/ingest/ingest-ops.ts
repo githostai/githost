@@ -217,7 +217,7 @@ function stoppedOf(v: unknown): AgentStopped | null | undefined {
     : undefined;
 }
 
-/** A repository's label: a name, six hex digits of color, and whether it's deleted. */
+/** A repository's milestone: its number, its title, and whether it's deleted. */
 function milestoneOf(v: unknown): Reviews.Milestone | null {
   return isObject(v) &&
     isInt(v.number) &&
@@ -228,6 +228,7 @@ function milestoneOf(v: unknown): Reviews.Milestone | null {
     : null;
 }
 
+/** A repository's label: a name, six hex digits of color, and whether it's deleted. */
 function labelOf(v: unknown): Reviews.Label | null {
   return isObject(v) &&
     isInt(v.labelId) &&
