@@ -7,7 +7,9 @@
  * as on GitHub (the panel links out to an issue's own page); then one footer of facts (the parent it's
  * part of, the visible custom fields' values, its sub-issues done of all, its labels,
  * and where the view shows them its linked pull requests and reviewers) with its
- * assignees' marks at the end, agents square and people round.
+ * assignees' marks at the end, agents square and people round. Given `filterBy`, its labels,
+ * assignees and option and iteration values are links that filter the view by that value, as a
+ * card's are on GitHub; they sit above the card's own link.
  *
  * For someone who may write, its Move menu (⋯) at the top right, and what ProjectDrag reads to drag
  * it: its id, title and `expect`. "Saving…" shows on it while a drag's write is on its way.
@@ -25,6 +27,7 @@ import LinkedPulls from "./LinkedPulls.astro";
 import MoveMenu from "./MoveMenu.astro";
 import ReviewerList from "./ReviewerList.astro";
 import { rowHref, rowRef } from "../../lib/projects/rows";
+import { termOf } from "../../lib/projects/filter-suggest";
 import type { Steer } from "../../lib/projects/steer";
 
 interface Props {
@@ -43,8 +46,10 @@ interface Props {
   marked?: boolean;
   /** Where its title opens it in the item panel, as on GitHub; the panel links out to its own page. */
   open?: string | undefined;
+  /** The view's address filtered by one more term, where a card's values filter it; undefined otherwise. */
+  filterBy?: ((term: string) => string) | undefined;
 }
-const { row: r, fields, shown, spans, omit, steer, marked = false, open } = Astro.props;
+const { row: r, fields, shown, spans, omit, steer, marked = false, open, filterBy } = Astro.props;
 const href = open ?? rowHref(r);
 const ref = rowRef(r, spans);
 const values = r.values.filter((v) => !omit.includes(v.fieldId) && fields.has(v.fieldId));
@@ -71,21 +76,21 @@ const facts = linked || reviewed || r.parent !== null || values.length > 0 || pr
     <div class="pj-card-f">
       <div class="pj-card-facts small">
         {r.parent !== null && <span class="pj-card-parent muted">Part of {r.parent.title ?? `#${r.parent.number}`}</span>}
-        {values.map((v) => <span class="muted"><FieldValue value={v} field={fields.get(v.fieldId)} named /></span>)}
+        {values.map((v) => <span class="muted"><FieldValue value={v} field={fields.get(v.fieldId)} named filterBy={filterBy} /></span>)}
         {progress !== null && (
           <span class="pj-progress muted">
             <span class="pj-progress-bar" aria-hidden="true"><span style={`width: ${Math.round((100 * progress.completed) / progress.total)}%`}></span></span>
             <span>{progress.completed} of {progress.total}<span class="sr-only"> sub-issues done</span></span>
           </span>
         )}
-        {r.labels.map((l) => <Label size="sm">{l.name}</Label>)}
+        {r.labels.map((l) => (filterBy !== undefined ? <a class="pj-by" href={filterBy(termOf("label", l.name))} aria-label={`Filter by label: ${l.name}`}><Label size="sm">{l.name}</Label></a> : <Label size="sm">{l.name}</Label>))}
         {linked && <LinkedPulls row={r} />}
         {reviewed && <ReviewerList reviewers={r.reviewers} />}
       </div>
       {people.length > 0 && (
         <p class="pj-people" title={names}>
           <span class="sr-only">Assigned to {names}</span>
-          {people.slice(0, 3).map((p) => <IdentityMark name={p.login} kind={p.type} size={20} />)}
+          {people.slice(0, 3).map((p) => (filterBy !== undefined ? <a class="pj-by" href={filterBy(termOf("assignee", p.login))} aria-label={`Filter by assignee: ${p.login}`} title={p.login}><IdentityMark name={p.login} kind={p.type} size={20} /></a> : <IdentityMark name={p.login} kind={p.type} size={20} />))}
           {people.length > 3 && <span class="small muted" aria-hidden="true">+{people.length - 3}</span>}
         </p>
       )}
@@ -105,6 +110,10 @@ const facts = linked || reviewed || r.parent !== null || values.length > 0 || pr
   @media (pointer: coarse) { .pj-card.steer > :is(.pj-card-m, .pj-card-t) { padding-inline-end: 3rem; } } /* spacing: drawn to the chart's or board's own grid */
   .pj-card :global(.pj-card-move) { position: absolute; top: var(--space-1); right: var(--space-1); z-index: 2; }
   .pj-saving { margin: 0; }
+  /* A value that filters the view: above the card's stretched link, plain until it's pointed at. */
+  .pj-card :global(.pj-by) { position: relative; z-index: 1; color: inherit; text-decoration: none; border-radius: var(--radius-control); }
+  .pj-card :global(.pj-by:hover) { text-decoration: underline; }
+  .pj-card :global(a.pj-by:has(.mark)) { display: inline-flex; }
   /* Just moved or added: an accent ring all round the card that eases back to its own shadow (still, under
      reduced motion). Never a bar on one side: on a rounded card it thins and curls away at the corners. */
   .pj-card.pj-landed { animation: pj-land 2.4s ease-out 0.6s backwards; }
@@ -126,6 +135,10 @@ const facts = linked || reviewed || r.parent !== null || values.length > 0 || pr
   .pj-card-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); margin: 0; min-width: 0; }
   .pj-people { display: flex; flex: none; align-items: center; margin: 0 0 0 auto; }
   .pj-people > :global(.mark) + :global(.mark) { margin-inline-start: -4px; box-shadow: 0 0 0 2px var(--bg-canvas); } /* spacing: drawn to the chart's or board's own grid */
+  /* As links, the marks overlap the same way; to a finger they stand apart, each its own target. */
+  .pj-people > :global(.pj-by) + :global(.pj-by) { margin-inline-start: -4px; } /* spacing: drawn to the chart's or board's own grid */
+  .pj-people > :global(.pj-by) + :global(.pj-by) :global(.mark) { box-shadow: 0 0 0 2px var(--bg-canvas); }
+  @media (pointer: coarse) { .pj-people > :global(.pj-by) + :global(.pj-by) { margin-inline-start: var(--space-pair); } }
   /* Sub-issues done of all, with a thin bar: an outline track (readable at 0) and a solid fill. */
   .pj-progress { display: inline-flex; align-items: center; gap: var(--space-pair); }
   .pj-progress-bar { flex: 0 0 2.5rem; width: 2.5rem; height: 6px; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1px var(--border-control); overflow: hidden; }

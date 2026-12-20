@@ -159,6 +159,7 @@ const ROOTS: readonly string[] = ["SELECT rowid AS k, oid FROM made_objects"];
 
 export type { Unused };
 export {
+  EXPIRE_PAGE,
   objectsMigrations as migrations,
   ROOTS,
   expireMade as expire,
