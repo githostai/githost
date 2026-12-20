@@ -77,6 +77,8 @@ function joinEnv(home: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PATH: `${join(tmp, "stand-ins")}:${process.env.PATH ?? ""}`,
+    // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.
+    GITHOSTD_BWRAP_PATH: join(tmp, "stand-ins"),
     CLAUDE_CONFIG_DIR: join(home, "claude"),
   };
   delete env["CLAUDECODE"];
