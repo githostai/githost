@@ -31,7 +31,7 @@ The front page is served at `/` only to someone who isn't signed in (`strangerAt
 - **The tagline is in three places:** `COPY.tagline` in `apps/web/src/lib/brand-copy.ts`, which the
   front page and the sign-in page read, `README.md`, and the link picture (`brand/mark/social.ts`).
 - **The screenshots are the docs' own.** `pnpm docs:shots` takes them from the seeded demo
-  ([how](ui.md#the-docs-screenshots-pnpm-docsshots)), so a poor picture is usually fixed in
+  ([how](checking-pages.md#the-docs-screenshots)), so a poor picture is usually fixed in
   `scripts/seed-demo.ts`, not on the page.
 - **A true sentence goes stale when the code moves.** When you change how something behaves, search
   the README, `docs/`, `front.astro` and `features.ts` for the sentence that described it.

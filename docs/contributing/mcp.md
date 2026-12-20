@@ -1,7 +1,7 @@
 ---
 title: Changing the MCP server
 description: "For contributors: how to add or change a tool, what each MCP client does with a long call or a view, and why the server keeps no session."
-order: 12
+order: 17
 ---
 
 # Changing the MCP server

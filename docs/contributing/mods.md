@@ -1,7 +1,7 @@
 ---
 title: How mods work inside
 description: "For contributors: how githost runs a repository's register.ts, why nothing it returns is trusted, whose act it is, and the limits that keep it from running away."
-order: 11
+order: 16
 ---
 
 # How mods work inside

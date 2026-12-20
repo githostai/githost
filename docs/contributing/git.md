@@ -1,7 +1,7 @@
 ---
 title: Storing and serving git
 description: "For contributors: which git work runs in a Worker and which in the engine, what a push may not lose, how clean-up knows what to keep, and what to run before changing either."
-order: 9
+order: 14
 ---
 
 # Storing and serving git

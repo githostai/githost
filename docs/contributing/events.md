@@ -1,7 +1,7 @@
 ---
 title: When something happens
 description: "For contributors: how an event is recorded once and reaches notifications, webhooks, feeds and workflows, and how to add an event, a reason or a reader."
-order: 10
+order: 15
 ---
 
 # When something happens
