@@ -47,7 +47,17 @@ export interface LiveVersion {
         readonly images?: Readonly<Record<string, string>> | undefined;
       }[]
     | undefined;
+  readonly bindings?:
+    | readonly { readonly type: string; readonly name: string }[]
+    | undefined;
+  readonly annotations?: Readonly<Record<string, string>> | undefined;
 }
+
+/** A quiet version's tag begins with this, so one is never taken for an instance's own code. */
+const TAG = "quiet-";
+
+const secretsOf = (v: LiveVersion): string[] =>
+  (v.bindings ?? []).filter((b) => b.type === "secret_text").map((b) => b.name);
 
 /**
  * The engine's named entrypoints its containers call out through. While quiet they exist and refuse. One an
@@ -112,7 +122,10 @@ export function quietEntry(role: Role, v: LiveVersion): string {
     ...(DOORS[role] ?? []),
   ]);
   doors.delete("default");
-  const stops = objects.filter((c) => v.exports?.[c]?.container !== undefined);
+  // From `containers`, as the config beside it takes them: no class keeps a container it's never told to stop.
+  const stops = objects.filter((c) =>
+    (v.containers ?? []).some((x) => x.class_name === c),
+  );
   return [
     `import { QuietDoor, QuietObject, QuietService } from "@githost/lib/quiet";`,
     ...objects.map((c) => `export class ${c} extends QuietObject {}`),
@@ -124,11 +137,21 @@ export function quietEntry(role: Role, v: LiveVersion): string {
   ].join("\n");
 }
 
-/** Write the quiet Worker's project, which `cf` builds and uploads, and answer its folder. */
+/** Where a Worker answers: its custom domains, and the route patterns it takes on somebody's. */
+export interface Place {
+  readonly domains: readonly string[];
+  readonly routes: readonly string[];
+}
+
+/**
+ * Write the quiet Worker's project, which `cf` builds and uploads, and answer its folder. `at` is for
+ * `cf workers triggers deploy` (take-address.ts): uploading a version takes no notice of it.
+ */
 export function writeProject(
   prefix: string,
   role: Role,
   v: LiveVersion,
+  at?: Place,
 ): string {
   // cf finds its config through a package's own dependencies: the smallest Worker's.
   const like = join(root, "apps/hooks");
@@ -162,16 +185,19 @@ export function writeProject(
       // web has the address, and the containers' objects are engine's, which has none.
       ...(role === "web" ? { containers: `${prefix}-engine` } : {}),
       version: v,
+      at,
     }),
   );
   return dir;
 }
 
-/** What quieting an instance changed, kept so it can be undone. */
+/** What quieting an instance changed, kept so it can be undone or carried on with. */
 export interface Quieted {
   readonly prefix: string;
   /** Each Worker's version before, by role. */
-  readonly versions: Readonly<Partial<Record<Role, string>>>;
+  readonly versions: Versions;
+  /** Each Worker's quiet version, by role. */
+  readonly quiet: Versions;
   /** The queues paused: those already paused before aren't here, so undoing leaves them so. */
   readonly queues: readonly {
     readonly id: string;
@@ -182,21 +208,24 @@ export interface Quieted {
   readonly at: string;
 }
 
-export interface QuietPorts {
+type Versions = Readonly<Record<Role, string>>;
+
+export interface CfPorts {
   readonly run: Run;
   readonly say: (line: string) => void;
-  /** Keeps what would undo it, before anything changes. */
+  readonly now: () => number;
+}
+
+export interface QuietPorts extends CfPorts {
+  /** Keeps what would undo it, before anything changes. Never called when there's an earlier record. */
   readonly keep: (q: Quieted) => void;
   readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   readonly sleep: (ms: number) => Promise<void>;
-  readonly now: () => number;
   /** Writes a quiet Worker's project: writeProject, or a test's. */
-  readonly write?:
-    | ((prefix: string, role: Role, v: LiveVersion) => string)
-    | undefined;
+  readonly write?: typeof writeProject | undefined;
 }
 
-async function must(
+export async function must(
   run: Run,
   args: string[],
   opts?: RunOptions,
@@ -205,11 +234,11 @@ async function must(
   if (r.code !== 0) throw new Error(`cf ${args.join(" ")}: ${said(r)}`);
   return r;
 }
-const ask = async <T>(run: Run, args: string[]): Promise<T> =>
+export const ask = async <T>(run: Run, args: string[]): Promise<T> =>
   jsonOf<T>(await must(run, args), `cf ${args.join(" ")}`);
 
 /** Every row of a listing that comes in numbered pages. */
-async function pages<T>(run: Run, args: string[]): Promise<T[]> {
+export async function pages<T>(run: Run, args: string[]): Promise<T[]> {
   const rows: T[] = [];
   for (let page = 1; ; page++) {
     const batch = await ask<T[]>(run, [
@@ -221,8 +250,8 @@ async function pages<T>(run: Run, args: string[]): Promise<T[]> {
   }
 }
 
-/** The one version `worker` serves. */
-async function liveVersion(run: Run, worker: string): Promise<LiveVersion> {
+/** The id of the one version `worker` serves. */
+async function servedId(run: Run, worker: string): Promise<string> {
   const { deployments = [] } = await ask<{
     deployments?: { versions: { version_id: string }[] }[];
   }>(run, ["workers", "deployments", "list", "--worker", worker]);
@@ -232,10 +261,17 @@ async function liveVersion(run: Run, worker: string): Promise<LiveVersion> {
     throw new Error(
       `${worker} serves ${String(versions.length)} versions, not one`,
     );
-  return await ask<LiveVersion>(run, [
-    ...["workers", "versions", "get", only.version_id, "--worker", worker],
-  ]);
+  return only.version_id;
 }
+
+const versionOf = (run: Run, worker: string, id: string) =>
+  ask<LiveVersion>(run, ["workers", "versions", "get", id, "--worker", worker]);
+
+/** The one version `worker` serves. */
+export const liveVersion = async (
+  run: Run,
+  worker: string,
+): Promise<LiveVersion> => versionOf(run, worker, await servedId(run, worker));
 
 /** Send all of `worker`'s traffic to `version`, and its objects at once: some hold work that waits for nothing. */
 const serve = (run: Run, worker: string, version: string): Promise<CfResult> =>
@@ -249,11 +285,29 @@ const serve = (run: Run, worker: string, version: string): Promise<CfResult> =>
     ...["--durable-objects-code-update-mode", "immediate"],
   ]);
 
-/** Deliver `queue`'s messages to its consumer, or hold them. */
+/** Hold a queue's messages, or deliver them to its consumer. */
 const pause = (run: Run, id: string, paused: boolean): Promise<CfResult> =>
   must(run, [
     ...["queues", "edit", id, "--settings-delivery-paused", String(paused)],
   ]);
+
+/**
+ * Refuse when a Worker of `q`'s serves neither its quiet version nor the one before: somebody has deployed
+ * since, and the version before could be older code over newer tables.
+ */
+async function sameStill(run: Run, q: Quieted): Promise<void> {
+  const moved: string[] = [];
+  for (const { role } of WORKERS) {
+    const worker = `${q.prefix}-${role}`;
+    const id = await servedId(run, worker);
+    if (id !== q.versions[role] && id !== q.quiet[role])
+      moved.push(`${worker} serves ${id}`);
+  }
+  if (moved.length > 0)
+    throw new Error(
+      `${q.prefix} was deployed after it was quieted, so its earlier versions may not fit its data:\n  ${moved.join("\n  ")}`,
+    );
+}
 
 interface Queue {
   readonly queue_id: string;
@@ -269,14 +323,9 @@ interface Queue {
 /** A queue's retention where Cloudflare doesn't say: its default, 4 days. */
 const RETENTION_S = 345_600;
 
-/** How long a container has to stop before the move stops instead. */
-const STOP_MS = 10 * 60_000;
-const ASK_AGAIN_MS = 10_000;
-
-/** The objects of `prefix`'s engine whose containers run, as `<class>/<id>`. */
+/** The objects of one of `engine`'s versions whose containers run, as `<class>/<id>`: up to a hundred of each class. */
 export async function runningContainers(
   run: Run,
-  prefix: string,
   engine: LiveVersion,
 ): Promise<string[]> {
   const apps = await ask<{ id: string; name: string }[]>(run, [
@@ -286,37 +335,46 @@ export async function runningContainers(
   for (const c of engine.containers ?? []) {
     const app = apps.find((a) => a.name === c.name);
     if (app === undefined)
-      throw new Error(`${prefix}: no container application ${c.name}`);
-    // The first hundred of each: what's left is there the next time round.
+      throw new Error(`no container application ${c.name}`);
     const rows = await ask<{ id: string }[]>(run, [
       ...["containers", "applications", "instances", "list"],
       ...["--application-id", app.id, "--state", "active"],
     ]);
-    for (const { id } of rows) running.push(`${c.class_name}/${id}`);
+    for (const { id } of rows) {
+      // The quiet Worker wakes an object by this id, and takes no other shape.
+      if (!/^[0-9a-f]{64}$/.test(id))
+        throw new Error(
+          `${c.name} lists a container as ${id}, not by its object's id, so nothing could stop it`,
+        );
+      running.push(`${c.class_name}/${id}`);
+    }
   }
   return running;
 }
 
-/**
- * Quiet the instance `prefix`, which answers at `host`. Everything that could refuse it is asked, built and
- * uploaded before anything changes. Throws when it can't finish: what `keep` was given then undoes it.
- */
-export async function quiet(
-  prefix: string,
-  host: string,
-  ports: QuietPorts,
-): Promise<Quieted> {
-  const { run, say, now } = ports;
-  const write = ports.write ?? writeProject;
-  const live = new Map<Role, LiveVersion>();
+/** What a look at an instance found: all that quieting it needs to know. It changes nothing. */
+export interface Examined {
+  readonly live: ReadonlyMap<Role, LiveVersion>;
+  readonly queues: readonly Queue[];
+  /** Its running containers, as `<class>/<id>`. */
+  readonly running: readonly string[];
+}
+
+/** Whether the instance `prefix` can be quieted. Throws with every reason it can't. */
+export async function examine(prefix: string, run: Run): Promise<Examined> {
   const namespaces = await pages<{ script?: string; class?: string }>(run, [
     ...["durable-objects", "namespaces", "list"],
   ]);
+  const live = new Map<Role, LiveVersion>();
   const problems: string[] = [];
   for (const { role } of WORKERS) {
     const worker = `${prefix}-${role}`;
     const v = await liveVersion(run, worker);
     live.set(role, v);
+    if (v.annotations?.["workers/tag"]?.startsWith(TAG) === true)
+      problems.push(
+        `${worker} is quiet already, and there's no record here of what it served before`,
+      );
     const problem = quietProblem(
       worker,
       v,
@@ -327,10 +385,26 @@ export async function quiet(
     if (problem !== undefined) problems.push(problem);
   }
   if (problems.length > 0) throw new Error(problems.join("\n"));
+  const ours = instanceNames(prefix).queue;
+  return {
+    live,
+    queues: (await pages<Queue>(run, ["queues", "list"])).filter((q) =>
+      ours.includes(q.queue_name),
+    ),
+    running: await runningContainers(run, live.get("engine")!),
+  };
+}
 
-  // Uploaded, and serving nothing yet.
-  const tag = `quiet-${String(now())}`;
-  const uploaded = new Map<Role, string>();
+/** Upload a quiet version of each Worker. They serve nothing yet. Answers their ids. */
+async function upload(
+  prefix: string,
+  live: ReadonlyMap<Role, LiveVersion>,
+  ports: QuietPorts,
+): Promise<Versions> {
+  const { run, now } = ports;
+  const write = ports.write ?? writeProject;
+  const tag = TAG + String(now());
+  const ids: Partial<Record<Role, string>> = {};
   for (const [role, v] of live) {
     const worker = `${prefix}-${role}`;
     await must(
@@ -338,79 +412,133 @@ export async function quiet(
       ["workers", "versions", "create", "--mode", "production", "--tag", tag],
       { cwd: write(prefix, role, v) },
     );
-    const mine = (
-      await ask<{ id: string; annotations?: Record<string, string> }[]>(run, [
+    const listed = (
+      await ask<LiveVersion[]>(run, [
         ...["workers", "versions", "list", "--worker", worker],
       ])
     ).find((x) => x.annotations?.["workers/tag"] === tag);
-    if (mine === undefined)
+    if (listed === undefined)
       throw new Error(`${worker}: its quiet version isn't listed`);
-    uploaded.set(role, mine.id);
-  }
-  say(`  ${String(uploaded.size)} quiet versions uploaded, none live yet`);
-
-  const ours = instanceNames(prefix).queue;
-  const queues = (await pages<Queue>(run, ["queues", "list"]))
-    .filter((q) => ours.includes(q.queue_name))
-    .filter((q) => q.settings?.delivery_paused !== true);
-  const quieted: Quieted = {
-    prefix,
-    versions: Object.fromEntries([...live].map(([role, v]) => [role, v.id])),
-    queues: queues.map((q) => ({
-      id: q.queue_id,
-      name: q.queue_name,
-      retentionS: q.settings?.message_retention_period ?? RETENTION_S,
-    })),
-    at: new Date(now()).toISOString(),
-  };
-  ports.keep(quieted);
-  for (const q of quieted.queues) await pause(run, q.id, true);
-  say(`  ${String(quieted.queues.length)} queues paused`);
-
-  // Who calls before who's called, so nothing that still works meets a Worker that doesn't.
-  for (const role of deployOrder().reverse()) {
-    await serve(run, `${prefix}-${role}`, uploaded.get(role)!);
-    say(`  ${prefix}-${role} is quiet`);
-  }
-
-  const until = now() + STOP_MS;
-  for (;;) {
-    const running = await runningContainers(run, prefix, live.get("engine")!);
-    if (running.length === 0) break;
-    if (now() >= until)
+    // A deploy that keeps a Worker's secrets takes them from the version uploaded last, which is now this one.
+    const has = new Set(secretsOf(await versionOf(run, worker, listed.id)));
+    const lost = secretsOf(v).filter((name) => !has.has(name));
+    if (lost.length > 0)
       throw new Error(
-        `${String(running.length)} of ${prefix}'s containers still run: ${running.slice(0, 5).join(", ")}`,
+        `${worker}: its quiet version lost its secrets ${lost.join(", ")}, and the next deploy would take them from it. Nothing has changed for anyone; deploy ${prefix} from its secrets folder before anything else.`,
       );
-    say(`  stopping ${String(running.length)} containers`);
-    for (const named of running)
-      await ports
-        .fetch(`https://${host}/`, { headers: { [STOP_HEADER]: named } })
-        .catch((e: unknown) => {
-          say(`  ${named}: ${(e as Error).message}; asked again`);
-        });
-    await ports.sleep(ASK_AGAIN_MS);
+    ids[role] = listed.id;
   }
-  say("  no container runs");
-  return quieted;
+  return ids as Versions;
 }
 
-/** Undo `quiet`: every Worker back on the version it had, then its queues. It can be run again. */
-export async function unquiet(
-  q: Quieted,
-  {
-    run,
-    say,
-    now,
-  }: { run: Run; say: (line: string) => void; now: () => number },
+/** How long with none stopping before the containers that still run are given up on. */
+const STOP_MS = 10 * 60_000;
+const LOOK_AGAIN_MS = 10_000;
+/** Between an empty list and the one that confirms it: a new container can take seconds to be listed. */
+const SURE_MS = 30_000;
+/** How many containers are asked to stop at once, and how long each has to answer. */
+const AT_ONCE = 8;
+const ANSWER_MS = 20_000;
+
+/** Stop every container of `engine`'s, asking at `host`, which the quiet web Worker answers. */
+async function stopContainers(
+  host: string,
+  engine: LiveVersion,
+  { run, say, now, fetch, sleep }: QuietPorts,
 ): Promise<void> {
-  // Who's called before who calls.
-  for (const role of deployOrder()) {
-    const version = q.versions[role];
-    if (version === undefined)
-      throw new Error(`no version is kept for ${q.prefix}-${role}`);
-    await serve(run, `${q.prefix}-${role}`, version);
-    say(`  ${q.prefix}-${role} is on ${version} again`);
+  let until = now() + STOP_MS;
+  let before: readonly string[] = [];
+  for (let empty = 0; ;) {
+    const running = await runningContainers(run, engine);
+    if (running.length === 0) {
+      empty += 1;
+      if (empty === 2) break;
+      await sleep(SURE_MS);
+      continue;
+    }
+    empty = 0;
+    if (before.some((named) => !running.includes(named)))
+      until = now() + STOP_MS;
+    before = running;
+    if (now() >= until)
+      throw new Error(
+        `${String(running.length)} containers still run: ${running.slice(0, 5).join(", ")}`,
+      );
+    say(`  stopping ${String(running.length)} containers`);
+    for (let i = 0; i < running.length; i += AT_ONCE)
+      await Promise.all(
+        running.slice(i, i + AT_ONCE).map((named) =>
+          fetch(`https://${host}/`, {
+            headers: { [STOP_HEADER]: named },
+            signal: AbortSignal.timeout(ANSWER_MS),
+          }).catch((e: unknown) => {
+            say(`  ${named}: ${(e as Error).message}; it's asked again`);
+          }),
+        ),
+      );
+    await sleep(LOOK_AGAIN_MS);
   }
+  say("  no container runs");
+}
+
+/**
+ * Quiet the instance `prefix`, which answers at `host`. Everything that could refuse it is asked, built and
+ * uploaded before anything changes. If it stops partway, give it the record it kept (`earlier`) to carry on:
+ * looked at afresh, a half-quiet instance would be taken for the one to go back to.
+ */
+export async function quiet(
+  prefix: string,
+  host: string,
+  ports: QuietPorts,
+  earlier?: Quieted,
+): Promise<Quieted> {
+  const { run, say, now, keep } = ports;
+  let q: Quieted;
+  if (earlier === undefined) {
+    const { live, queues } = await examine(prefix, run);
+    const ids = await upload(prefix, live, ports);
+    say("  every quiet version is uploaded, and none is live yet");
+    q = {
+      prefix,
+      versions: Object.fromEntries(
+        [...live].map(([role, v]) => [role, v.id]),
+      ) as Versions,
+      quiet: ids,
+      queues: queues
+        .filter((x) => x.settings?.delivery_paused !== true)
+        .map((x) => ({
+          id: x.queue_id,
+          name: x.queue_name,
+          retentionS: x.settings?.message_retention_period ?? RETENTION_S,
+        })),
+      at: new Date(now()).toISOString(),
+    };
+    keep(q);
+  } else {
+    await sameStill(run, earlier);
+    q = earlier;
+  }
+
+  for (const x of q.queues) await pause(run, x.id, true);
+  say(`  ${String(q.queues.length)} queues paused`);
+  // Who calls before who's called, so nothing that still works meets a Worker that doesn't.
+  for (const role of deployOrder().reverse()) {
+    await serve(run, `${prefix}-${role}`, q.quiet[role]);
+    say(`  ${prefix}-${role} is quiet`);
+  }
+  await stopContainers(
+    host,
+    await versionOf(run, `${prefix}-engine`, q.versions.engine),
+    ports,
+  );
+  return q;
+}
+
+/** Deliver what `q`'s paused queues hold, and say what they'll have dropped by now. */
+export async function unpause(
+  q: Quieted,
+  { run, say, now }: CfPorts,
+): Promise<void> {
   const heldS = (now() - Date.parse(q.at)) / 1000;
   for (const queue of q.queues) {
     await pause(run, queue.id, false);
@@ -420,4 +548,16 @@ export async function unquiet(
       );
   }
   say(`  ${String(q.queues.length)} queues deliver again`);
+}
+
+/** Undo `quiet`: every Worker back on the version it had, then its queues. It can be run again. */
+export async function unquiet(q: Quieted, ports: CfPorts): Promise<void> {
+  const { run, say } = ports;
+  await sameStill(run, q);
+  // Who's called before who calls.
+  for (const role of deployOrder()) {
+    await serve(run, `${q.prefix}-${role}`, q.versions[role]);
+    say(`  ${q.prefix}-${role} is on ${q.versions[role]} again`);
+  }
+  await unpause(q, ports);
 }

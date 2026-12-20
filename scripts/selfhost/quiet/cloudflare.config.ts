@@ -1,17 +1,24 @@
 // A quieted Worker's config: what its live version declared, and nothing else. ../quiet.ts copies it beside
-// the live.json it writes, with the index.ts that has the live version's classes in place of this folder's. It names no hostname, route, schedule or queue: an uploaded version
-// changes none of those.
+// the live.json it writes, with an index.ts that has the live version's classes. It names no schedule or queue,
+// and hostnames and routes only when ../take-address.ts sets those; uploading a version changes none of them.
 import { readFileSync } from "node:fs";
-import { bindings, defineConfig, defineContainer, exports } from "cf/config";
-import type { LiveVersion } from "../quiet.ts";
+import {
+  bindings,
+  defineConfig,
+  defineContainer,
+  exports,
+  triggers,
+} from "cf/config";
+import type { LiveVersion, Place } from "../quiet.ts";
 import * as entrypoint from "./index.ts" with { type: "cf-worker" };
 
-const { name, containers, version } = JSON.parse(
+const { name, containers, version, at } = JSON.parse(
   readFileSync(new URL("./live.json", import.meta.url), "utf8"),
 ) as {
   readonly name: string;
   readonly containers?: string | undefined;
   readonly version: LiveVersion;
+  readonly at?: Place | undefined;
 };
 
 // Pinned by digest, as they were live. A container application's other settings are its own, and stay.
@@ -39,6 +46,12 @@ export default defineConfig({
     compatibilityFlags: [...(version.compatibility_flags ?? [])],
     workersDev: false,
     previewUrls: false,
+    ...(at !== undefined
+      ? {
+          domains: [...at.domains],
+          triggers: at.routes.map((pattern) => triggers.fetch({ pattern })),
+        }
+      : {}),
     // As every Worker's (config/worker-config.ts): never a request's headers.
     observability: {
       enabled: true,
