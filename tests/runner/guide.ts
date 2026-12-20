@@ -363,7 +363,7 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
   },
   {
     why: "the Mac's own services, on any day",
-    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|com\.apple\.))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches))(\/|$)/,
+    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|com\.apple\.[^/]+))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches))(\/|$)/,
   },
   {
     why: "Homebrew's downloads and logs",
@@ -551,18 +551,28 @@ function watchWhoMakes(): () => void {
   const where = [me, join(me, ".claude")];
   const seen = new Set(where.flatMap((d) => names(d).map((n) => join(d, n))));
   const log = join(kept, "appeared.txt");
+  // Each key, and for a string how long it is: whether a token is there, never what it is.
   const shape = (v: unknown, at: string): string[] =>
     v !== null && typeof v === "object" && !Array.isArray(v)
-      ? Object.entries(v).flatMap(([k, w]) => [`${at}${k}`, ...shape(w, `${at}${k}.`)])
+      ? Object.entries(v).flatMap(([k, w]) => [
+          typeof w === "string"
+            ? `${at}${k} (${String(w.length)} characters)`
+            : `${at}${k}`,
+          ...shape(w, `${at}${k}.`),
+        ])
       : [];
   const timer = setInterval(() => {
     const fresh = where
       .flatMap((d) => names(d).map((n) => join(d, n)))
       .filter((p) => !seen.has(p));
     if (fresh.length === 0) return;
-    const ps = spawnSync("ps", ["-eo", "pid,ppid,etime,args"], { encoding: "utf8" })
+    const ps = spawnSync("ps", ["-eo", "pid,ppid,etime,args"], {
+      encoding: "utf8",
+    })
       .stdout.split("\n")
-      .filter((l) => /claude|githost|bwrap|seccomp/.test(l) && !/\bps -eo\b/.test(l))
+      .filter(
+        (l) => /claude|githost|bwrap|seccomp/.test(l) && !/\bps -eo\b/.test(l),
+      )
       .map((l) => l.slice(0, 220));
     for (const p of fresh) {
       seen.add(p);
@@ -573,12 +583,29 @@ function watchWhoMakes(): () => void {
         } catch {
           keys = " (not JSON yet)";
         }
-      appendFileSync(log, `${new Date().toISOString()} ${relative(me, p)}${keys}\n`);
+      appendFileSync(
+        log,
+        `${new Date().toISOString()} ${relative(me, p)}${keys}\n`,
+      );
     }
     appendFileSync(log, `${ps.join("\n")}\n\n`);
   }, 100);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+/** On a Mac, the services the login Keychain has entries for, by name only: what Claude Code keeps
+ * there instead of in files, which the picture of the home folder can't see. */
+function keychain(): string[] {
+  if (!mac) return [];
+  const out = spawnSync("security", ["dump-keychain"], {
+    encoding: "utf8",
+  }).stdout;
+  return [
+    ...new Set(
+      out.split("\n").flatMap((l) => /"svce"<blob>="(.*)"/.exec(l)?.[1] ?? []),
+    ),
+  ].sort();
 }
 
 function names(dir: string): string[] {
@@ -687,7 +714,7 @@ async function walk(
       mac ? ["setenv", k, v] : ["--user", "set-environment", `${k}=${v}`],
       { stdio: "inherit" },
     );
-  const [before, stateBefore] = [picture(), state()];
+  const [before, stateBefore, keysBefore] = [picture(), state(), keychain()];
   const unwatch = watchWhoMakes();
 
   // ---- the guide, in its order
@@ -806,6 +833,14 @@ async function walk(
       `${when}: their settings are as they were`,
       readFileSync(settings, "utf8") === chosen,
     );
+    if (mac) {
+      const added = keychain().filter((k) => !keysBefore.includes(k));
+      check(
+        `${when}: the Keychain has no entry it didn't have`,
+        added.length === 0,
+        added.join(", "),
+      );
+    }
     const p = await types(`their plugins, ${when}`, "claude plugin list");
     check(
       `${when}: their plugins are the same`,
