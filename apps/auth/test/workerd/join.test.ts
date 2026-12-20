@@ -19,6 +19,7 @@ import {
   principalSeal,
   serviceSeal,
   setMembers,
+  storeToken,
   stubOf,
 } from "./replay.ts";
 
@@ -339,6 +340,18 @@ describe("adding a computer with a code", () => {
 
   it("on a person's own full-access token: never shows the words, takes them from the computer, and records the token", async () => {
     await world();
+    // The token itself, live, with its end: the computer is held to it (token-computers.test.ts).
+    await storeToken("person", "p", {
+      full: true,
+      revoked: false,
+      tokenId: "t-full",
+    });
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Token SET expiresAt = ? WHERE tokenId = 't-full'",
+        Date.now() + 3_600_000,
+      );
+    });
     const token = await principalSeal("person", "full");
     const onToken = async (method: string, path: string, body?: unknown) =>
       await atObject("person", token, method, path, body);

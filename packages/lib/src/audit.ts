@@ -76,6 +76,10 @@ type AuditWhy =
    */
   | "maker-left"
   | "maker-demoted"
+  /** A computer added with a person's token, ended as the token did (githost#549). */
+  | "token-ended"
+  /** A computer whose adder may no longer add one there: they left, aren't an owner, or ended (githost#549). */
+  | "adder-gone"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
   | "adopted-above"
   /** A deleted team's memberships and grants, gone after it from the queue; `act` is the deletion's. */

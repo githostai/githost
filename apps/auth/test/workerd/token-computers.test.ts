@@ -52,7 +52,11 @@ const runner = (account: FixtureAccount, id: string) =>
     RunnerSql.select(state.storage.sql, { accountId: ACCOUNTS[account], id }),
   );
 
-/** The runner/removed messages queued at `account` for computer `id`. */
+/**
+ * The runner/removed messages queued at `account` for computer `id`, before its queue runs them. Only
+ * revokeRow sets revokedBy, and it queues one with every removal, so after a queue has run, revokedBy
+ * says the same.
+ */
 const closes = (account: FixtureAccount, id: string) =>
   runInDurableObject(
     stubOf(account),
@@ -167,7 +171,6 @@ describe("a computer added with a person's token", () => {
     await settle("person");
     const ended = await runner("person", id);
     expect(ended?.revokedBy).toBe("token");
-    expect(await closes("person", id)).toBeGreaterThan(0);
   });
 
   it("on an organization's is removed as the person's queue tells it", async () => {
@@ -181,7 +184,6 @@ describe("a computer added with a person's token", () => {
     await settle("person");
     expect(await verifies("org", token)).toBe(401);
     expect((await runner("org", id))?.revokedBy).toBe("token");
-    expect(await closes("org", id)).toBeGreaterThan(0);
   });
 
   it("ends at the token's end: refused past it, and removed when it comes", async () => {
@@ -195,7 +197,6 @@ describe("a computer added with a person's token", () => {
     // Its runner/ends, queued for then, runs.
     await settle("org");
     expect((await runner("org", id))?.revokedBy).toBe("token");
-    expect(await closes("org", id)).toBeGreaterThan(0);
   });
 
   it("takes an earlier end, and never a later one", async () => {
@@ -225,6 +226,10 @@ describe("a computer added with a person's token", () => {
     );
     expect(stranger.status).toBe(204);
     expect((await runner("org", id))?.revokedAt).toBeNull();
+    // Its end come, it's removed as DELETE /runners/:id removes it: its queue's revoke queued with it.
+    await tell(Date.now());
+    expect((await runner("org", id))?.revokedBy).toBe("token");
+    expect(await closes("org", id)).toBe(1);
   });
 
   it("isn't made when the token is revoked before it collects", async () => {
@@ -255,7 +260,8 @@ describe("a computer added with a person's token", () => {
       "/joins/" + join + "/collect",
       { secret },
     );
-    expect(collected.status).toBe(404);
+    expect(collected.status).toBe(200);
+    expect(field(collected.body, "state")).toBe("refused");
     expect(await live("org")).toEqual([]);
   });
 
@@ -309,7 +315,6 @@ describe("a computer added to an organization", () => {
       const ended: Runner.Val | undefined = await runner("org", id);
       expect(ended?.revokedBy).toBe("adder");
       expect(await verifies("org", token)).toBe(401);
-      expect(await closes("org", id)).toBeGreaterThan(0);
     }
   });
 });

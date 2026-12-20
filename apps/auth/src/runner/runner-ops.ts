@@ -27,7 +27,9 @@ import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as TenantClient from "@githost/repo/tenant";
 import * as InboxClient from "@githost/repo/inbox";
+import * as Audit from "@githost/lib/audit";
 import type * as Account from "../account/account.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
@@ -491,13 +493,34 @@ function applyEnd(
     )
       return;
     if (end.endsAt <= now) {
-      revokeRow(context, ref, now, "token");
+      endRow(context, ref, now, "token");
       return;
     }
     if (runner.endsAt !== null && end.endsAt >= runner.endsAt) return;
     RunnerSql.setEnd(context.sql, ref, end.endsAt);
     queueEnds(context, ref.id, end.endsAt);
   });
+}
+
+/**
+ * Remove a computer as its token's end or its adder's leaving says, through revokeRow, under an act of
+ * nobody's that says which: it follows from that, which the token's or the organization's log has.
+ */
+function endRow(
+  context: Account.Context,
+  ref: Runner.Ref,
+  now: number,
+  by: "token" | "adder",
+): void {
+  AuditActs.act(
+    context,
+    {
+      actor: Audit.NOBODY,
+      now,
+      from: { act: null, why: by === "token" ? "token-ended" : "adder-gone" },
+    },
+    () => revokeRow(context, ref, now, by),
+  );
 }
 
 /** Look at computer `runnerId` again at `at`, when it's due to end (runner/ends). */
@@ -527,7 +550,7 @@ function endIfDue(
   const runner = RunnerSql.select(context.sql, ref);
   if (runner === undefined || runner.endsAt === null || runner.endsAt > now)
     return;
-  revokeRow(context, ref, now, "token");
+  endRow(context, ref, now, "token");
 }
 
 /**
@@ -548,7 +571,7 @@ function endAddedBy(
     added.at + ADDED_CLOCKS_APART_MS,
     Runner.ENDED_PAGE,
   );
-  for (const id of ids) revokeRow(context, { accountId, id }, now, "adder");
+  for (const id of ids) endRow(context, { accountId, id }, now, "adder");
   return ids.length === Runner.ENDED_PAGE;
 }
 
