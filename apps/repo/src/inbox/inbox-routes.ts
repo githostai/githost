@@ -130,8 +130,10 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1 + READABLE_CALLS,
     summary:
       "The thread list (?all=&participating=&since=&before=&repoId=&place=&reason=&ready=&cursor=&limit=), each repository it names one the owner reads now.",
-    // Done with up to 10 threads its reader can't read now (threads-named.ts FORGET_AT_ONCE), 8 rows each.
-    rows: { read: 14, written: 80 },
+    // A row for each thread on the page, which it doesn't count as items yet: the api suite's list reads
+    // 27 with the object's own. Done with up to 10 threads its reader can't read now
+    // (threads-named.ts FORGET_AT_ONCE), 8 rows each.
+    rows: { read: 20, written: 80 },
   },
   {
     aspect: "threads",
@@ -258,7 +260,9 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Ack a taken delivery. Idempotent.",
-    rows: { read: 70, written: 26 },
+    // Past the lines it ends, an ack of one told unheard marks its agent heard again and arms the
+    // judge that says so (githost#337): 2 more.
+    rows: { read: 70, written: 28 },
   },
   {
     aspect: "wake",
