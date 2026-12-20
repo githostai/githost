@@ -282,7 +282,6 @@
   "RepoDomain message repo/purge",
   "RepoDomain message repo/restore",
   "RepoDomain message repo/transfer",
-  "RepoDomain message retention/step",
   "RepoDomain message watches/done",
   "RepoDomain message watches/expire",
   "RepoDomain message watches/ring",

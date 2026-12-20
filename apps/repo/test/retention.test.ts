@@ -1,10 +1,14 @@
 // The repository's retention, on a real Repo's storage: its daily step, and who hears that the database is filling.
 import { describe, expect, it } from "vitest";
 import type * as Repo from "../src/repo/repo.ts";
+import * as RetentionActor from "../src/retention/retention-actor.ts";
 import * as RetentionOps from "../src/retention/retention-ops.ts";
 import * as RetentionSql from "../src/retention/retention-sql.ts";
 import { T0, queued, withCollab } from "./fixtures/collab-world.ts";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
+import * as RecordEvent from "../src/events/record.ts";
+import { byOf } from "./fixtures/acts.ts";
+import { rowsIn } from "./rows-of.ts";
 
 const NOW = T0 + 40 * RetentionOps.DAY_MS;
 
@@ -113,5 +117,77 @@ describe("a database that's filling", () => {
       await RetentionOps.warn(told, NOW, size);
       expect(RetentionSql.selectWarned(context.sql)).toBeLessThan(size * 4);
     });
+  });
+});
+
+describe("a step's rows", () => {
+  it("are a page of each kind at most, however much is past its window, and the warning besides", async () => {
+    // `n` annotations on a check and `n` events in the log, all past their windows by NOW.
+    const used = (n: number) =>
+      withCollab(async (access) => {
+        const { context } = access;
+        const { sql } = context;
+        context.storage.transactionSync(() => {
+          sql.exec(
+            "INSERT INTO ci_checks (check_id, kind, suite_id, head_oid, name, status, creator_id, created_at, updated_at, annotations) " +
+              "VALUES (1, 'check', 1, 'a', 'lint', 'completed', 1, ?, ?, ?)",
+            T0,
+            T0,
+            n,
+          );
+          for (let i = 0; i < n; i++) {
+            sql.exec(
+              "INSERT INTO ci_annotations (check_id, path, start_line, end_line, level, message) VALUES (1, 'a', 1, 1, 'notice', 'm')",
+            );
+            RecordEvent.event(
+              context,
+              {
+                type: "issues.label_created",
+                actor: null,
+                subject: { kind: "label", id: String(i) },
+                payload: { name: "l" + String(i) },
+              },
+              T0,
+              byOf(sql),
+            );
+          }
+        });
+        ReplicationOps.forgetPending(context);
+        const now = T0 + 91 * RetentionOps.DAY_MS;
+        const step = await rowsIn(sql, () => RetentionOps.step(context, now));
+        // The warning's own reads, which a step makes once the database passes a size: told here
+        // at the size it is.
+        const told: Repo.Context = {
+          ...context,
+          ports: {
+            ...context.ports,
+            directory: {
+              ...context.ports.directory,
+              siteAdmins: () => Promise.resolve({ owner: "acme", ids: [71] }),
+            },
+          },
+        };
+        const warning = await rowsIn(sql, () =>
+          RetentionOps.warn(told, now, sql.databaseSize),
+        );
+        return {
+          read: step.read + warning.read,
+          written: step.written + warning.written,
+        };
+      });
+    const few = await used(3);
+    const page = await used(RetentionOps.PRUNE_PAGE + 200);
+    const more = await used(2 * RetentionOps.PRUNE_PAGE + 400);
+    const rows = RetentionActor.policies["retention/step"].rows ?? {
+      read: 0,
+      written: 0,
+    };
+    for (const r of [few, page, more]) {
+      expect(r.read).toBeLessThanOrEqual(rows.read);
+      expect(r.written).toBeLessThanOrEqual(rows.written);
+    }
+    // Twice as much past its window costs what one full page does.
+    expect(more.read).toBeLessThanOrEqual(page.read * 1.05);
+    expect(more.written).toBeLessThanOrEqual(page.written * 1.05);
   });
 });
