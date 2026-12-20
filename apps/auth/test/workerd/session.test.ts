@@ -7220,11 +7220,17 @@ describe("retention", () => {
     ]);
     expect((await report("nope")).status).toBe(404);
     await inAccount(AGENT, (c) => {
-      SessionSql.move(c.sql, { accountId: AGENT, id: "old" }, "ended", 1, {
-        why: "stopped",
-      });
+      SessionSql.move(
+        c.sql,
+        { accountId: AGENT, id: "old" },
+        "ended",
+        Date.now(),
+        {
+          why: "stopped",
+        },
+      );
     });
-    // Ended, it still takes what it used and couldn't report before: the same turn counts once.
+    // Ended (up to a week ago), it still takes what it used and couldn't report before: the same turn counts once.
     const counted = () => inAccount(AGENT, (c) => Money.stateOf(c).spent);
     expect(await counted()).toBe(200);
     expect((await report("old")).status).toBe(200);
