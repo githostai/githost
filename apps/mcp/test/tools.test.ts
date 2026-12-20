@@ -1382,12 +1382,9 @@ const SINCE: Tenant.Status.Since = {
 /** Scout's newest session, failed at its start clone, as its owner's Tenant has it. */
 const SCOUT_FAILED: Tenant.Feed.AgentStats = {
   agentId: 2 ** 40 + 1,
-  events: 0,
   lastAt: null,
   lastPushAt: null,
   repos: 0,
-  shared: [],
-  sharedMore: false,
   now: {
     session: "0123456789abcdef0123",
     moment: "failed",
@@ -6215,6 +6212,10 @@ describe("turn_end and turn_rest", () => {
         },
         reason: "review_requested",
         at: until,
+        // Words written there, which turn_end leaves out: it gives each ask's title.
+        mentions: [
+          { by: 101, passages: ["@mona/scout is this the right one?"] },
+        ],
       },
     ],
     more: false,

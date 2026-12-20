@@ -45,6 +45,8 @@ import { OVERLAPS_FIXTURES } from "./fixtures/overlaps.ts";
 import { ACCOUNTS, REPOS, type Caller } from "./fixtures/fixture.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { declared, rowsOf } from "./rows-of.ts";
+import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { NO_JOBS } from "./fixtures/jobs-fake.ts";
 import { NO_PLANNER } from "./fixtures/planner-fake.ts";
@@ -3331,5 +3333,524 @@ describe("a pull's new base", () => {
       const after = await s.sql((db) => MergeSql.selectAutoMerge(db, 2));
       expect(after !== null).toBe(stays);
     }
+  });
+});
+
+// The routes no system suite reaches, measured at two sizes: a repository of a few issues, and one of
+// many, with the issue they're asked of holding many comments, labels and sub-issues. Each stays within
+// what its route declares, and costs much the same at both sizes (rows-undeclared.json, #220).
+describe("rows at two sizes, for the routes no suite reaches", () => {
+  /** A repository with `size` issues, the first with `size` comments, and a pull with a reviewed line. */
+  async function world(size: number) {
+    const f = fakes(new Map([[MEMBER, "write"]]));
+    const { stub, repoId } = await repo("public", f);
+    for (let i = 0; i < size + 4; i++)
+      await call(stub, OWNER, "POST", "/issues", {
+        title: "Issue " + String(i),
+      });
+    for (let i = 0; i < size; i++)
+      await call(
+        stub,
+        i % 2 === 0 ? OWNER : MEMBER,
+        "POST",
+        "/issues/1/comments",
+        {
+          body: "Comment " + String(i),
+        },
+      );
+    await call(stub, OWNER, "PATCH", "/issues/1", { body: "Edited once." });
+    // As many labels as issues, one each, so a picker's totals have them all to count.
+    for (let i = 0; i < size; i++)
+      await call(stub, OWNER, "PUT", "/issues/" + String(i + 2) + "/labels", {
+        labels: ["l" + String(i)],
+      });
+    const opened = await call(stub, OWNER, "POST", "/pulls", {
+      title: "Wrap the header",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    const pull = (opened.body as Pulls.Stored).issue.number;
+    await call(stub, MEMBER, "POST", "/pulls/" + String(pull) + "/reviews", {
+      event: "COMMENT",
+      body: "Looked.",
+      comments: [{ path: "a.ts", line: 1, body: "Here." }],
+    });
+    await call(stub, MEMBER, "POST", "/pulls/" + String(pull) + "/reviews", {
+      comments: [{ path: "a.ts", line: 2, body: "Draft." }],
+    });
+    await drained(stub);
+    return { stub, pull };
+  }
+
+  /** The first comment's id in a page, as a list or under `items`. */
+  const firstId = (body: unknown): number => {
+    const items: unknown = Array.isArray(body)
+      ? body
+      : Reflect.get(body as object, "items");
+    const first: unknown = Array.isArray(items) ? items[0] : undefined;
+    const id: unknown =
+      typeof first === "object" && first !== null
+        ? Reflect.get(first, "commentId")
+        : undefined;
+    return typeof id === "number" ? id : 0;
+  };
+
+  /** What each route cost, in order, at one size. */
+  async function measured(
+    size: number,
+  ): Promise<Map<string, { read: number; written: number; status: number }>> {
+    const { stub, pull } = await world(size);
+    const out = new Map<
+      string,
+      { read: number; written: number; status: number }
+    >();
+    const at = async (
+      key: string,
+      who: number | null,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      let status = 0;
+      const used = await rowsOf(stub, async () => {
+        status = (await call(stub, who, method, path, body)).status;
+      });
+      out.set(key, { ...used, status });
+    };
+    const p = "/pulls/" + String(pull);
+    const pending = await call(stub, MEMBER, "GET", p + "/reviews/pending");
+    const draft =
+      (pending.body as Pulls.PendingReviewVal).comments[0]?.commentId ?? 0;
+    const page = await call(stub, OWNER, "GET", p + "/comments");
+    const line = firstId(page.body);
+    await call(stub, OWNER, "PATCH", "/pulls/comments/" + String(line), {
+      body: "Here, edited.",
+    });
+    const comments = await call(stub, OWNER, "GET", "/issues/1/comments");
+    const comment = firstId(comments.body);
+    await at(
+      "PUT /issues/:number(\\d+)/subscription",
+      MEMBER,
+      "PUT",
+      "/issues/1/subscription",
+      { subscribed: true },
+    );
+    await at(
+      "GET /issues/:number(\\d+)/subscription",
+      MEMBER,
+      "GET",
+      "/issues/1/subscription",
+    );
+    await at(
+      "PUT /issues/:number(\\d+)/lock",
+      OWNER,
+      "PUT",
+      "/issues/2/lock",
+      {},
+    );
+    await at(
+      "DELETE /issues/:number(\\d+)/lock",
+      OWNER,
+      "DELETE",
+      "/issues/2/lock",
+    );
+    await at(
+      "PUT /issues/:number(\\d+)/labels",
+      OWNER,
+      "PUT",
+      "/issues/1/labels",
+      { labels: ["bug", "ui"] },
+    );
+    await at(
+      "POST /issues/:number(\\d+)/sub_issues",
+      OWNER,
+      "POST",
+      "/issues/1/sub_issues",
+      { sub_issue_id: 3 },
+    );
+    await call(stub, OWNER, "POST", "/issues/1/sub_issues", {
+      sub_issue_id: 4,
+    });
+    await at(
+      "PATCH /issues/:number(\\d+)/sub_issues/priority",
+      OWNER,
+      "PATCH",
+      "/issues/1/sub_issues/priority",
+      { sub_issue_id: 4, before_id: 3 },
+    );
+    await at(
+      "DELETE /issues/:number(\\d+)/sub_issue",
+      OWNER,
+      "DELETE",
+      "/issues/1/sub_issue",
+      { sub_issue_id: 4 },
+    );
+    await at(
+      "POST /issues/:number(\\d+)/dependencies/blocked_by",
+      OWNER,
+      "POST",
+      "/issues/1/dependencies/blocked_by",
+      { issue_id: 5 },
+    );
+    await at(
+      "DELETE /issues/:number(\\d+)/dependencies/blocked_by/:by(\\d+)",
+      OWNER,
+      "DELETE",
+      "/issues/1/dependencies/blocked_by/5",
+    );
+    await at(
+      "POST /issues/comments/:commentId(\\d+)/reactions",
+      MEMBER,
+      "POST",
+      "/issues/comments/" + String(comment) + "/reactions",
+      { content: "+1" },
+    );
+    await at(
+      "DELETE /issues/comments/:commentId(\\d+)/reactions/:content",
+      MEMBER,
+      "DELETE",
+      "/issues/comments/" + String(comment) + "/reactions/+1",
+    );
+    await at(
+      "GET /issues/:number(\\d+)/lists",
+      OWNER,
+      "GET",
+      "/issues/1/lists?q=",
+    );
+    await at(
+      "GET /issues/texts",
+      OWNER,
+      "GET",
+      "/issues/texts?numbers=" +
+        Array.from({ length: 100 }, (_, i) => String(i + 1)).join(","),
+    );
+    await at(
+      "GET /issues/versions",
+      OWNER,
+      "GET",
+      "/issues/versions?thing=issue/1/body",
+    );
+    await at(
+      "POST /issues/versions/restore",
+      OWNER,
+      "POST",
+      "/issues/versions/restore",
+      { thingId: "issue/1/body", version: 1 },
+    );
+    await at("GET /pulls/heads", null, "GET", "/pulls/heads?refs=wrap");
+    {
+      const headers = {
+        Authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "repo",
+            key: TEST_KEYS.repoPrivate,
+            sub: {
+              kind: "service",
+              purpose: "cross-reference",
+              anonymous: true,
+            },
+          })),
+        "Content-Type": "application/json",
+      };
+      let status = 0;
+      const used = await rowsOf(stub, async () => {
+        const res = await stub.fetch("https://repo/issues/1/cross-references", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            repoId: 900,
+            number: 7,
+            isPull: false,
+            said: { title: "Wire it up", sentence: "As #1 says." },
+          }),
+        });
+        await res.arrayBuffer();
+        status = res.status;
+      });
+      out.set("POST /issues/:number(\\d+)/cross-references", {
+        ...used,
+        status,
+      });
+    }
+    await at(
+      "POST /pulls/comments/:commentId(\\d+)/reactions",
+      OWNER,
+      "POST",
+      "/pulls/comments/" + String(line) + "/reactions",
+      { content: "+1" },
+    );
+    await at(
+      "DELETE /pulls/comments/:commentId(\\d+)/reactions/:content",
+      OWNER,
+      "DELETE",
+      "/pulls/comments/" + String(line) + "/reactions/+1",
+    );
+    await at(
+      "PATCH /pulls/:number(\\d+)/reviews/pending/comments/:commentId(\\d+)",
+      MEMBER,
+      "PATCH",
+      p + "/reviews/pending/comments/" + String(draft),
+      { body: "Draft, again." },
+    );
+    await at(
+      "DELETE /pulls/:number(\\d+)/reviews/pending/comments/:commentId(\\d+)",
+      MEMBER,
+      "DELETE",
+      p + "/reviews/pending/comments/" + String(draft),
+    );
+    await at(
+      "GET /pulls/versions",
+      OWNER,
+      "GET",
+      "/pulls/versions?thing=pull/" + String(pull) + "/base",
+    );
+    await at(
+      "POST /pulls/versions/restore",
+      MEMBER,
+      "POST",
+      "/pulls/versions/restore",
+      { thingId: "review-comment/" + String(line), version: 1 },
+    );
+    return out;
+  }
+
+  /** How much more a route may read beside the larger repository: what its cap lets it grow by. */
+  const GROWS: Readonly<Record<string, number>> = {
+    // Each remakes the issue's search text, from its first SEARCH_COMMENTS (100) comments at most.
+    "PUT /issues/:number(\\d+)/labels": 2 * 100,
+    "POST /issues/:number(\\d+)/sub_issues": 100,
+    "DELETE /issues/:number(\\d+)/sub_issue": 100,
+    "POST /issues/:number(\\d+)/dependencies/blocked_by": 100,
+    "DELETE /issues/:number(\\d+)/dependencies/blocked_by/:by(\\d+)": 100,
+    "POST /issues/versions/restore": 100,
+    "POST /issues/:number(\\d+)/cross-references": 100,
+    // Every live label and milestone, which nothing caps (rows.json): held at this size only.
+    "GET /issues/:number(\\d+)/lists": Number.POSITIVE_INFINITY,
+  };
+
+  it("holds each within what it declares, and growing no more than its cap allows", async () => {
+    const small = await measured(3);
+    const large = await measured(120);
+    const routes = OBJECT_ROUTES["RepoDomain"] ?? [];
+    const floor = OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 };
+    const problems: string[] = [];
+    for (const [key, s] of small) {
+      const l = large.get(key);
+      const [method = "", path = ""] = key.split(" ");
+      const own = routes.some(
+        (r) => r.method === method && r.path === path && r.rows !== undefined,
+      )
+        ? declared(routes, method, path)
+        : undefined;
+      if (l === undefined || s.status >= 300 || l.status >= 300) {
+        problems.push(
+          `${key}: answered ${String(s.status)} and ${String(l?.status)}`,
+        );
+        continue;
+      }
+      if (own === undefined) problems.push(`${key}: declares no rows`);
+      else if (
+        l.read > own.read + floor.read ||
+        l.written > own.written + floor.written
+      )
+        problems.push(
+          `${key}: ${String(l.read)}/${String(l.written)} over ${String(own.read)}/${String(own.written)} and the floor`,
+        );
+      if (l.read - s.read > (GROWS[key] ?? 2) || l.written > s.written + 2)
+        problems.push(
+          `${key}: ${String(s.read)}/${String(s.written)} beside a few, ${String(l.read)}/${String(l.written)} beside many`,
+        );
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("holds a review within what it declares, and each line comment it brings to its share", async () => {
+    const route = OBJECT_ROUTES["RepoDomain"]?.find(
+      (r) => r.method === "POST" && r.path === "/pulls/:number(\\d+)/reviews",
+    )?.rows;
+    const each = route?.each ?? { read: 0, written: 0, most: 0 };
+    const floor = OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 };
+    const figures: string[] = [];
+    for (const size of [3, 120]) {
+      const { stub, pull } = await world(size);
+      const review = async (lines: number) => {
+        const used = await rowsOf(stub, async () => {
+          const r = await call(
+            stub,
+            OWNER,
+            "POST",
+            "/pulls/" + String(pull) + "/reviews",
+            {
+              event: "COMMENT",
+              body: "Looked again.",
+              comments: Array.from({ length: lines }, (_, i) => ({
+                path: "a.ts",
+                line: i + 1,
+                body: "Here " + String(i),
+              })),
+            },
+          );
+          expect(r.status).toBe(201);
+        });
+        await drained(stub);
+        return used;
+      };
+      const none = await review(0);
+      const one = await review(1);
+      const many = await review(31);
+      figures.push(JSON.stringify({ size, none, one, many }));
+      for (const [used, n] of [
+        [none, 0],
+        [one, 1],
+        [many, 31],
+      ] as const) {
+        expect(used.read).toBeLessThanOrEqual(
+          (route?.read ?? 0) + floor.read + each.read * n,
+        );
+        expect(used.written).toBeLessThanOrEqual(
+          (route?.written ?? 0) + floor.written + each.written * n,
+        );
+      }
+      expect((many.read - one.read) / 30).toBeLessThanOrEqual(each.read);
+      expect((many.written - one.written) / 30).toBeLessThanOrEqual(
+        each.written,
+      );
+    }
+    // The same beside a few issues and beside 120: nothing grows with the repository.
+    expect(figures[1]?.replace('"size":120', '"size":3')).toBe(figures[0]);
+  });
+});
+
+describe("what watches and watching cost, at two sizes", () => {
+  /**
+   * A public repository that `size` others watch (a watch on paths, one on an issue, and watching the
+   * repository), with the owner's own watch replaced `size` times, so its versions are as many.
+   */
+  const ten = (dir: string): string[] =>
+    Array.from({ length: 10 }, (_, i) => dir + "/" + String(i) + "/**");
+
+  async function world(size: number) {
+    const { stub } = await repo("public", fakes());
+    await call(stub, OWNER, "POST", "/issues", { title: "Wire it up" });
+    for (let i = 0; i < size; i++) {
+      const who = 5000 + i;
+      await call(stub, who, "PUT", "/watches/w", {
+        ref: null,
+        paths: ["a/**"],
+      });
+      await call(stub, who, "PUT", "/watches/i/once", {
+        thing: "issue/1",
+        why: "then I'll look",
+      });
+      await call(stub, who, "PUT", "/subscription");
+    }
+    // Ten globs each time, the most a watch holds: its costliest replace.
+    for (let i = 0; i < size; i++)
+      await call(stub, OWNER, "PUT", "/watches/mine", {
+        ref: null,
+        paths: ten("src" + String(i)),
+      });
+    await call(stub, OWNER, "PUT", "/subscription");
+    await drained(stub);
+    return stub;
+  }
+
+  /** Each use, by its route's key, with what it read and wrote and how it answered. */
+  async function measured(size: number) {
+    const stub = await world(size);
+    const out = new Map<
+      string,
+      { read: number; written: number; status: number }
+    >();
+    const at = async (
+      key: string,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      let status = 0;
+      const used = await rowsOf(stub, async () => {
+        status = (await call(stub, OWNER, method, path, body)).status;
+      });
+      out.set(key, { ...used, status });
+      await drained(stub);
+    };
+    await at("GET /watches", "GET", "/watches");
+    await at("GET /watches/:watchId", "GET", "/watches/mine");
+    await at(
+      "GET /watches/:watchId/versions",
+      "GET",
+      "/watches/mine/versions?limit=100",
+    );
+    await at(
+      "POST /watches/:watchId/versions/restore",
+      "POST",
+      "/watches/mine/versions/restore",
+      { version: 1 },
+    );
+    await at("PUT /watches/:watchId", "PUT", "/watches/mine", {
+      ref: null,
+      paths: ten("docs"),
+    });
+    await at("PUT /watches/:watchId/once", "PUT", "/watches/o/once", {
+      thing: "issue/1",
+      why: "then I'll merge",
+    });
+    await at("DELETE /watches/:watchId", "DELETE", "/watches/mine");
+    await at("GET /subscription", "GET", "/subscription");
+    await at("GET /subscriptions", "GET", "/subscriptions?limit=100");
+    await at("GET /subscribers", "GET", "/subscribers?limit=100");
+    await at("DELETE /subscription", "DELETE", "/subscription");
+    await at("PUT /subscription", "PUT", "/subscription");
+    return out;
+  }
+
+  /** How much more a page may read beside many: what its limit lets it grow by. */
+  const GROWS: Readonly<Record<string, number>> = {
+    // A page of at most 100 versions, and of at most 100 watchers.
+    "GET /watches/:watchId/versions": 100,
+    "GET /subscribers": 100,
+  };
+
+  it("holds each within what it declares, the same beside a few watchers and many", async () => {
+    const small = await measured(5);
+    const large = await measured(150);
+    const routes = OBJECT_ROUTES["RepoDomain"] ?? [];
+    const floor = OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 };
+    const problems: string[] = [];
+    const figures: string[] = [];
+    for (const [key, s] of small) {
+      const l = large.get(key);
+      const [method = "", path = ""] = key.split(" ");
+      figures.push(
+        `${key}: ${String(s.read)}/${String(s.written)}, ${String(l?.read)}/${String(l?.written)}`,
+      );
+      if (l === undefined || s.status >= 300 || l.status >= 300) {
+        problems.push(
+          `${key}: answered ${String(s.status)} and ${String(l?.status)}`,
+        );
+        continue;
+      }
+      const own = routes.some(
+        (r) => r.method === method && r.path === path && r.rows !== undefined,
+      )
+        ? declared(routes, method, path)
+        : undefined;
+      if (own === undefined) problems.push(`${key}: declares no rows`);
+      else if (
+        l.read > own.read + floor.read ||
+        l.written > own.written + floor.written
+      )
+        problems.push(
+          `${key}: ${String(l.read)}/${String(l.written)} over ${String(own.read)}/${String(own.written)} and the floor`,
+        );
+      if (l.read > s.read + (GROWS[key] ?? 2) || l.written > s.written + 2)
+        problems.push(
+          `${key}: ${String(s.read)}/${String(s.written)} beside a few, ${String(l.read)}/${String(l.written)} beside many`,
+        );
+    }
+    console.info(figures.join("\n"));
+    expect(problems).toEqual([]);
   });
 });

@@ -1,14 +1,17 @@
 // Who can reach a Project (GitHub's Manage access), read and written for
 // /orgs|/users/:x/projects/:n/settings/access: the base role every member of its organization has,
-// and the people and agents given a role on the Project itself. An admin's, as the Project decides
-// (projects-ops.ts); anyone else who sees the Project is told so.
+// the people and agents given a role on the Project itself, and its organization's teams given one.
+// An admin's, as the Project decides (projects-ops.ts); anyone else who sees the Project is told so.
 //
-// Bounds, in subrequests, beside the shell's: the directory's number (1), the Project's access (1).
-// A write: the directory's number (1), the account by login (1), one PUT (1), then a redirect.
+// Bounds, in subrequests, beside the shell's: the directory's number (1), the Project's access (1),
+// and for an organization's Project with teams, their names from the organization (1, ≤ 100 ids).
+// A write: the directory's number (1), the account by login or the team by slug (1), one PUT (1),
+// then a redirect.
 
 import { HttpError } from "@githost/lib/http-error";
 import { accountByLogin, agentsByLogins } from "@githost/directory/read";
 import * as ProjectsClient from "@githost/repo/projects-client";
+import * as Tenant from "@githost/repo/tenant";
 import type {
   FramedAccess,
   ProjectPerson,
@@ -19,9 +22,22 @@ import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
 
+/** One of the organization's teams with a role here, as the page names it. */
+export interface AccessTeam {
+  readonly teamId: number;
+  readonly slug: string;
+  readonly name: string;
+  readonly role: ProjectRole;
+}
+
 export interface AccessPage {
   /** Null for a viewer who isn't one of its admins. */
   readonly read: FramedAccess | null;
+  /**
+   * Its teams that still exist, named; undefined when the organization wouldn't name them (an admin
+   * from outside it). A deleted team's grant gives nothing and isn't listed.
+   */
+  readonly teams: readonly AccessTeam[] | undefined;
   readonly base: string;
   readonly here: string;
 }
@@ -63,13 +79,59 @@ export async function accessPage(
     const read = await onProject(s, "project access", (a) =>
       ProjectsClient.access(a, found.id),
     );
-    return { read, base, here };
+    const teams =
+      read.project.ownerType !== "Organization" || read.teams.length === 0
+        ? []
+        : await teamsNamed(s, read.project.ownerId, {
+            ids: read.teams.map((t) => t.teamId),
+          }).then(
+            (named) =>
+              named.flatMap((n) => {
+                const role = read.teams.find(
+                  (t) => t.teamId === n.teamId,
+                )?.role;
+                return role === undefined ? [] : [{ ...n, role }];
+              }),
+            (e: unknown) => {
+              if (e instanceof HttpError && e.status < 500) return undefined;
+              throw e;
+            },
+          );
+    return { read, teams, base, here };
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     if (e.status === 404) return undefined;
-    if (e.status === 403) return { read: null, base, here };
+    if (e.status === 403) return { read: null, teams: [], base, here };
     throw e;
   }
+}
+
+/** The organization's teams by id or slug (≤ 100), those that exist, by name. One subrequest. */
+async function teamsNamed(
+  s: Services,
+  orgId: number,
+  asked:
+    | { readonly ids: readonly number[] }
+    | { readonly slugs: readonly string[] },
+): Promise<
+  { readonly teamId: number; readonly slug: string; readonly name: string }[]
+> {
+  const e = await s.env();
+  const answer = await s.withSeal((on) => {
+    s.budget.spend("tenant teams which");
+    return Tenant.teamsWhich(
+      { TenantDomain: e.TenantDomain, token: on ?? undefined },
+      { tenantId: orgId },
+      asked,
+    );
+  });
+  return [...answer.teams].sort((a, b) =>
+    a.name.toLowerCase() < b.name.toLowerCase()
+      ? -1
+      : a.name.toLowerCase() > b.name.toLowerCase()
+        ? 1
+        : 0,
+  );
 }
 
 /** The person or agent a login names; an agent's is `owner/name`. */
@@ -124,6 +186,33 @@ export async function accessWrite(
         role === undefined
           ? `Being a member of ${org} no longer gives anyone a role here.`
           : `Every member of ${org} ${role === "read" ? "can read it" : role === "write" ? "can write to it" : "is an admin of it"}.`,
+      );
+    }
+    if (action === "team-add" || action === "team-remove") {
+      const slug = str("team")
+        .replace(/^@/, "")
+        .replace(/^[^/]*\//, "")
+        .toLowerCase();
+      if (slug === "") return back("failed", "Name the team.");
+      if (action === "team-add" && role === undefined)
+        return back("failed", "Nothing was changed.");
+      const team = (await teamsNamed(s, found.ownerId, { slugs: [slug] }))[0];
+      if (team === undefined)
+        return back("failed", `There's no team ${slug}. Nothing was changed.`);
+      await onProject(s, "project teams", (a) =>
+        ProjectsClient.updateTeamCollaborators(a, found.id, [
+          {
+            teamId: team.teamId,
+            role:
+              action === "team-remove" || role === undefined ? "none" : role,
+          },
+        ]),
+      );
+      return back(
+        "done",
+        action === "team-remove" || role === undefined
+          ? `The ${team.name} team no longer has a role here.`
+          : `Members of the ${team.name} team have the ${labelOf(role)} role here.`,
       );
     }
     const login = str("login").replace(/^@/, "");

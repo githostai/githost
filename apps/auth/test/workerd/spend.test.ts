@@ -3624,3 +3624,44 @@ describe("a call to Claude in githost's container", () => {
     expect(status).toBe(403);
   });
 });
+
+describe("a point-in-time recovery's request (POST /pitr)", () => {
+  it("reads and writes no rows of the account's own, as its route declares", async () => {
+    await world();
+    const cursors: { rowsRead: number; rowsWritten: number }[] = [];
+    await runInDurableObject(
+      env.AccountDomain.getByName(
+        Account.objectName({ accountId: ACCOUNTS.agent }),
+      ),
+      (instance, state) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const sql = instance.context?.sql ?? state.storage.sql;
+        const exec = sql.exec.bind(sql);
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
+      },
+    );
+    // workerd keeps no history, so the moment is refused, after everything a recovery reads.
+    const { status } = await call(
+      ACCOUNTS.agent,
+      await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
+      "POST",
+      "/pitr",
+      { at: Date.now() - 60_000 },
+    );
+    expect(status).toBe(422);
+    const declared = ACCOUNT_ROUTES.find(
+      (r) => r.method === "POST" && r.path === "/pitr",
+    )?.rows;
+    expect(declared).toEqual({ read: 0, written: 0 });
+    expect(cursors.reduce((n, c) => n + c.rowsRead, 0)).toBe(0);
+    expect(cursors.reduce((n, c) => n + c.rowsWritten, 0)).toBe(0);
+  });
+});

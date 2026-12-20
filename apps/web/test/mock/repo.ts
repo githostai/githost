@@ -5,6 +5,7 @@
 // refuses a private repository (404). Its types are stripped before Miniflare loads it, so it
 // imports nothing but the runtime and types.
 import type * as Audit from "@githost/lib/audit";
+import type * as Inbox from "@githost/repo/inbox";
 import type { Listing } from "@githost/repo/tenant";
 
 const H = 3600_000;
@@ -456,6 +457,12 @@ function code(action: string, p: Record<string, unknown>): Response {
         lines: null,
       });
     case "blame": {
+      // The engine refuses a binary file's blame (code.rs blame_binary).
+      if (path === "assets/logo.png")
+        return failed(
+          422,
+          "Binary: assets/logo.png is a binary file, or was one in its history, so it has no lines to blame.",
+        );
       const lines = README.replace(/\n$/, "").split("\n").length;
       const c = commits[1]!;
       return answered({
@@ -795,6 +802,7 @@ function legacyRepo(request: Request): Response {
         name: "legacy",
         description: "An almanac, its history pushed in one go.",
         homepage: null,
+        topics: [],
         visibility: "private",
         defaultBranch: "main",
         state: "live",
@@ -830,9 +838,19 @@ function legacyRepo(request: Request): Response {
 
 /** A streamed action's bytes: the blob, its oid and size in the headers. */
 function blob(p: Record<string, unknown>): Response {
-  if (p.path !== "README.md" && p.path !== "src/parse.ts")
+  if (
+    p.path !== "README.md" &&
+    p.path !== "src/parse.ts" &&
+    p.path !== "assets/logo.png"
+  )
     return failed(404, "file not found");
-  const bytes = new TextEncoder().encode(README);
+  // The picture: PNG's signature, NULs and all.
+  const bytes =
+    p.path === "assets/logo.png"
+      ? new Uint8Array([
+          0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d,
+        ])
+      : new TextEncoder().encode(README);
   return new Response(bytes, {
     headers: {
       "content-type": "application/octet-stream",
@@ -865,6 +883,7 @@ const atlasEntry = {
   visibility: "private",
   createdAt: now - 72 * H,
   description: "A CSV toolkit written by agents.",
+  topics: [],
   defaultBranch: "main",
   parentId: null,
   updatedAt: now - 2 * H,
@@ -1335,6 +1354,8 @@ export default {
           : [],
       );
       return json({
+        asOf: Date.now(),
+        unread: { names: [], ids: [] },
         found: [
           ...body.names.flatMap((n) =>
             n.owner === "acceptance" && n.name === "atlas"
@@ -1724,6 +1745,7 @@ async function notesRepo(request: Request): Promise<Response> {
     name: "notes",
     description: "ada's notes.",
     homepage: null,
+    topics: [],
     visibility: "private",
     defaultBranch: "main",
     state: "live",
@@ -1787,6 +1809,7 @@ function emptyRepo(request: Request): Response {
         name: "empty-repo",
         description: null,
         homepage: null,
+        topics: [],
         visibility: "private",
         defaultBranch: "main",
         state: "live",
@@ -2541,6 +2564,7 @@ export class RepoDomain {
           name: "atlas",
           description: "A CSV toolkit written by agents.",
           homepage: null,
+          topics: [],
           visibility: "private",
           defaultBranch: "main",
           state: "live",
@@ -3981,7 +4005,16 @@ const TENANTS: Record<
         repoIds:
           url.searchParams.get("accountId") === String(SCOUT) ? [13, 7] : [],
       });
-    // The org's agents' newest words: scout has said nothing (Home reads them as its owner, ada).
+    // Home's read of the org's agents, as its owner ada: scout has said nothing, and nobody there is hers to lead.
+    if (method === "GET" && url.pathname === "/agents/said" && !agent)
+      return json({
+        said: {
+          agents: [{ agentId: SCOUT, status: null, actedAt: null }],
+          next: null,
+        },
+        led: { agents: [], more: false },
+      } satisfies Listing.Said);
+    // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
     if (method === "GET" && url.pathname === "/statuses/latest" && !agent)
       return json({
@@ -4675,6 +4708,42 @@ const TENANTS: Record<
         cursor: null,
       });
     // ada's agents' newest words (Home, Standing): builder-1 has said nothing yet.
+    // Home's read of her agents: builder-1 is hers to lead, with a goal in words, and hasn't said anything;
+    // ledger-bot, also hers, ran out of budget after its last words.
+    if (method === "GET" && url.pathname === "/agents/said" && !agent) {
+      const at = Date.now() - 3_600_000;
+      const held = {
+        state: "working" as const,
+        sentence: "Anyone can stream a large file without it failing",
+        setBy: 101,
+        setAt: at,
+        claim: null,
+        lastCall: null,
+        version: 1,
+      };
+      return json({
+        said: {
+          agents: [{ agentId: BUILDER, status: null, actedAt: null }],
+          next: null,
+        },
+        led: {
+          agents: [
+            started(BUILDER, "builder-1", at, { creatorId: 101, held }),
+            started(BUILDER + 4, "ledger-bot", at - 1, {
+              creatorId: 101,
+              budgetSpentAt: at,
+              status: {
+                id: 91,
+                text: "Still counting the ledger",
+                issue: null,
+                at: at - 1,
+              },
+            }),
+          ],
+          more: false,
+        },
+      } satisfies Listing.Said);
+    }
     // Every agent's words are ada's alone (status-ops readsAll): her agent asking is refused.
     if (
       method === "GET" &&
@@ -5335,6 +5404,38 @@ export class InboxDomain {
         createdAt: now,
         until: null,
       });
+    // What's ready for ada (GET /ready, lib/home/ready.ts): builder-1's pull request mentions her.
+    if (request.method === "GET" && path === "/ready")
+      return json({
+        groups: [
+          {
+            kind: "mention",
+            repoId: 7,
+            asks: [
+              {
+                kind: "mention",
+                key: "7/PullRequest/4",
+                repo: { repoId: 7, tenantId: 1, visibility: "public" },
+                subject: {
+                  type: "PullRequest",
+                  number: 4,
+                  title: "Stream large files",
+                  url: "/repos/7/pulls/4",
+                },
+                reason: "mention",
+                mentions: [
+                  {
+                    by: BUILDER,
+                    passages: ["@ada I kept **one** format. Say if not."],
+                  },
+                ],
+              },
+            ],
+            more: false,
+          },
+        ],
+        more: false,
+      } satisfies Inbox.ReadyAnswer);
     if (path.startsWith("/marks/")) return json({ previous: null });
     // A look at Home (lib/inbox/read.ts visitSince): a first visit, with nothing to count from.
     if (request.method === "POST" && path === "/visit")

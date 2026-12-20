@@ -24,6 +24,8 @@ import { listPack } from "./fixtures/packs.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { rowsIn } from "./rows-of.ts";
+import * as PacksActor from "../src/packs/packs-actor.ts";
 
 const KEY: MirrorKey = {
   key: "r1.k1",
@@ -385,5 +387,47 @@ describe("mirror", () => {
     expect(taken?.lastPush?.error).toMatch(/isn't given to the mirror/);
     expect(taken?.dueAt).toBe(null);
     seams.given.add("GITHUB_MIRROR");
+  });
+
+  it("stays within its rows for each ref it pushes, at 2 tags and at 200", async () => {
+    const { rows } = PacksActor.policies["packs/mirror"];
+    if (rows?.each === undefined) throw new Error("no rows for each ref");
+    const { each } = rows;
+    for (const [repoId, n] of [
+      [9611, 2],
+      [9612, 200],
+    ] as const) {
+      const started: JobRequest[] = [];
+      await repository(repoId, "public", started);
+      await inRepo(repoId, (c) => {
+        c.storage.transactionSync(() => {
+          for (let i = 0; i < n; i++)
+            c.sql.exec(
+              "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
+              `refs/tags/v2.${String(i)}`,
+              oid(10 + i),
+            );
+        });
+        return MirrorOps.put(
+          c,
+          {
+            remote: "https://github.com/c9r/githost.git",
+            key: "GITHUB_MIRROR",
+          },
+          11,
+        );
+      });
+      const used = await inRepo(repoId, async (c) => {
+        c.sql.exec("UPDATE mirror SET due_at = 0 WHERE due_at IS NOT NULL");
+        return rowsIn(c.sql, () => MirrorOps.start(c), true);
+      });
+      expect(started).toHaveLength(1);
+      // The default branch, v1, the nightly tag and the ones added: each read.
+      const refs = n + 3;
+      expect(used.read).toBeLessThanOrEqual(rows.read + each.read * refs);
+      expect(used.written).toBeLessThanOrEqual(
+        rows.written + each.written * refs,
+      );
+    }
   });
 });

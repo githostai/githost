@@ -13,6 +13,8 @@ import * as Watches from "../src/watches/watches.ts";
 import * as WatchesOnceArm from "../src/watches/watches-once-arm.ts";
 import * as WatchesOnceOps from "../src/watches/watches-once-ops.ts";
 import * as WatchesOps from "../src/watches/watches-ops.ts";
+import * as WatchesActor from "../src/watches/watches-actor.ts";
+import { rowsIn } from "./rows-of.ts";
 import * as WebhooksOps from "../src/webhooks/webhooks-ops.ts";
 import {
   AGENT,
@@ -283,5 +285,62 @@ describe("a watch on one thing", () => {
       thrown(() => WatchesOnceOps.parseWhy("x".repeat(Watches.WHY_MAX + 1)))
         .status,
     ).toBe(422);
+  });
+});
+
+describe("watches on one thing: what each step costs, beside few waiting and many", () => {
+  /** A done step's first page, `size` waiting on an issue that closed. */
+  const doneRows = (size: number) =>
+    withCollab(async (access) => {
+      const n = issue(access);
+      for (let i = 0; i < size; i++)
+        WatchesOnceOps.put(
+          access,
+          acting(4000 + i, "read", OWNER),
+          "w",
+          { thing: `issue/${String(n)}`, why: "then I merge" },
+          T0,
+        );
+      close(access, n, T0 + 1000);
+      return rowsIn(access.context.sql, async () => {
+        WatchesOnceOps.doneStep(access, `issue/${String(n)}`, T0 + 2000);
+      });
+    });
+
+  /** An expiry step's first page, `size` waiting past their time. */
+  const expireRows = (size: number) =>
+    withCollab(async (access) => {
+      const n = issue(access);
+      for (let i = 0; i < size; i++)
+        WatchesOnceOps.put(
+          access,
+          acting(4000 + i, "read", OWNER),
+          "w",
+          { thing: `issue/${String(n)}`, why: "then I merge" },
+          T0,
+        );
+      return rowsIn(access.context.sql, async () => {
+        WatchesOnceOps.expireStep(access, T0 + Watches.ONCE_MS + 1);
+      });
+    });
+
+  it("tells a page for the same however many wait, and expires a page for the same", async () => {
+    const policies = WatchesActor.policies;
+    for (const [type, rows] of [
+      ["watches/done", doneRows],
+      ["watches/expire", expireRows],
+    ] as const) {
+      const few = await rows(60);
+      const many = await rows(300);
+      console.info(type, JSON.stringify({ few, many }));
+      expect(many.read, type).toBeLessThanOrEqual(few.read + 2);
+      expect(many.written, type).toBeLessThanOrEqual(few.written + 2);
+      expect(many.read, type).toBeLessThanOrEqual(
+        policies[type].rows?.read ?? 0,
+      );
+      expect(many.written, type).toBeLessThanOrEqual(
+        policies[type].rows?.written ?? 0,
+      );
+    }
   });
 });

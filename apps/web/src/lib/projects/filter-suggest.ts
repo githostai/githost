@@ -4,7 +4,7 @@
 // Project's fields, which the page already holds (≤ 50 fields, ≤ 50 options each, the iterations'
 // kept window), so it asks nothing of the server. The repository's own projects-filter.ts is what
 // the words mean; this only offers them.
-import type { FieldVal } from "@githost/repo/projects";
+import type { FieldVal, OptionColor } from "@githost/repo/projects";
 
 /** A field as the box needs it: its qualifier and the values it offers. */
 interface SuggestField {
@@ -14,6 +14,8 @@ interface SuggestField {
   readonly name: string;
   /** What it offers after its colon, in order. */
   readonly values: readonly string[];
+  /** A select's options' colors, by name, for the dot beside each as the table draws it. */
+  readonly colors: Readonly<Record<string, OptionColor>>;
 }
 
 /** One suggestion: what the list shows, what replaces the word being typed, and a short note. */
@@ -21,6 +23,8 @@ interface Suggestion {
   readonly label: string;
   readonly insert: string;
   readonly note: string;
+  /** A select option's color; undefined for anything else. */
+  readonly color: OptionColor | undefined;
 }
 
 /** The suggestions for the word at the caret, and where that word is in the text. */
@@ -74,13 +78,16 @@ const FIXED_VALUES: Readonly<Record<string, readonly string[]>> = {
   created: ["@today", "@today-7d", "@today-30d"],
 };
 
+/** How the filter names a field: GitHub's word for a built-in one, else its name in lowercase, spaces as hyphens. */
+const qualifierOf = (f: FieldVal): string =>
+  BUILT_IN[f.dataType] ?? f.name.toLowerCase().replace(/\s+/g, "-");
+
 /** The Project's fields as the box suggests them: Title aside, each by its qualifier. */
 function suggestFields(fields: readonly FieldVal[]): SuggestField[] {
   return fields
     .filter((f) => f.dataType !== "TITLE")
     .map((f) => ({
-      qualifier:
-        BUILT_IN[f.dataType] ?? f.name.toLowerCase().replace(/\s+/g, "-"),
+      qualifier: qualifierOf(f),
       name: f.name,
       values:
         f.dataType === "ITERATION"
@@ -93,6 +100,7 @@ function suggestFields(fields: readonly FieldVal[]): SuggestField[] {
           : f.dataType === "DATE"
             ? ["@today"]
             : f.options.map((o) => o.name),
+      colors: Object.fromEntries(f.options.map((o) => [o.name, o.color])),
     }));
 }
 
@@ -147,7 +155,12 @@ function suggest(
     const offer = (q: string, note: string): void => {
       if (seen.has(q) || !q.startsWith(typed)) return;
       seen.add(q);
-      items.push({ label: q + ":", insert: negate + q + ":", note });
+      items.push({
+        label: q + ":",
+        insert: negate + q + ":",
+        note,
+        color: undefined,
+      });
     };
     for (const [q, note] of QUALIFIERS) offer(q, note);
     for (const f of fields) offer(f.qualifier, f.name);
@@ -160,12 +173,11 @@ function suggest(
       .slice(comma + 1)
       .replace(/^"/, "")
       .toLowerCase();
+    const field = fields.find((f) => f.qualifier === qualifier);
     const values =
       qualifier === "has" || qualifier === "no"
         ? fields.map((f) => f.qualifier)
-        : (FIXED_VALUES[qualifier] ??
-          fields.find((f) => f.qualifier === qualifier)?.values ??
-          []);
+        : (FIXED_VALUES[qualifier] ?? field?.values ?? []);
     for (const v of new Set(values)) {
       if (!v.toLowerCase().startsWith(typed) || v.toLowerCase() === typed)
         continue;
@@ -173,12 +185,31 @@ function suggest(
         label: v,
         insert: negate + body.slice(0, colon + 1) + before + quoted(v),
         note: "",
+        color: field?.colors[v],
       });
     }
   }
   return items.length === 0
     ? undefined
     : { from, to, items: items.slice(0, MAX_SUGGESTIONS) };
+}
+
+/**
+ * One qualifier and value as a filter term (`label:bug`, `status:"In Progress"`), for a value
+ * clicked on a card.
+ */
+const termOf = (qualifier: string, value: string): string =>
+  qualifier + ":" + quoted(value);
+
+/**
+ * A filter with one more term: the term after what's there, or the filter as it is when it holds
+ * the term already, so a second click changes nothing.
+ */
+function filterWith(current: string | null, term: string): string {
+  const now = (current ?? "").trim();
+  const said = now.split(/\s+(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+  if (said.some((t) => t.toLowerCase() === term.toLowerCase())) return now;
+  return now === "" ? term : now + " " + term;
 }
 
 /** The text with a suggestion in place of the word, a space after it, and where the caret goes. */
@@ -199,6 +230,9 @@ function applied(
 export {
   MAX_SUGGESTIONS,
   applied,
+  filterWith,
+  qualifierOf,
+  termOf,
   suggest,
   suggestFields,
   type SuggestField,

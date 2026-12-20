@@ -260,6 +260,11 @@ function frozen(p: PackVal): PackVal {
   return Object.freeze(p);
 }
 
+/** Whether any pack is listed: one row, however many are. */
+function hasPacks(sql: SqlStorage): boolean {
+  return sql.exec("SELECT 1 FROM packs LIMIT 1").toArray().length > 0;
+}
+
 /**
  * The live packs, oldest first: the object's cached list (lists), read again after a write. So the
  * read after a write (every push lists a pack) costs a row a listed pack, and what bounds that is
@@ -894,7 +899,11 @@ const FORGET_AFTER_MS = 2 * 60_000;
 
 /**
  * The keys a grant made now names in `forget`: the forget list's, less `live` ones (the engine
- * retires what it's told to) and those replaced in the last FORGET_AFTER_MS, by their garbage rows.
+ * retires what it's told to) and those replaced in the last FORGET_AFTER_MS (selectRecentForget).
+ * Two rows, however long the list: every push and fetch makes a grant, and the list holds every
+ * replaced pack until the engine echoes it. A list with no 'forget-recent' beside it (one kept from
+ * before it, or restored without it) is judged by its keys' garbage rows instead, two rows a key,
+ * until the engine echoes those keys or the next rewrite writes the row.
  */
 function selectForgetNow(
   sql: SqlStorage,
@@ -903,17 +912,42 @@ function selectForgetNow(
 ): string[] {
   const keys = selectForget(sql).filter((k) => !live.has(k));
   if (keys.length === 0) return keys;
+  const kept = selectRecentForget(sql);
   const recent = new Set(
-    sql
-      .exec<{ key: string }>(
-        "SELECT key FROM pack_garbage WHERE key IN (SELECT value FROM json_each(?)) AND at > ?",
-        JSON.stringify(keys),
-        now - FORGET_AFTER_MS,
-      )
-      .toArray()
-      .map((r) => r.key),
+    kept === undefined
+      ? sql
+          .exec<{ key: string }>(
+            "SELECT key FROM pack_garbage WHERE key IN (SELECT value FROM json_each(?)) AND at > ?",
+            JSON.stringify(keys),
+            now - FORGET_AFTER_MS,
+          )
+          .toArray()
+          .map((r) => r.key)
+      : kept.filter(([, at]) => at > now - FORGET_AFTER_MS).map(([key]) => key),
   );
   return keys.filter((k) => !recent.has(k));
+}
+
+/**
+ * The packs replaced in about the last FORGET_AFTER_MS, each with when (pack_work 'forget-recent'):
+ * what a grant holds back from `forget`, without reading each key's garbage row. addForget keeps it
+ * to that window, so it holds the few a rewrite or two made.
+ */
+function selectRecentForget(sql: SqlStorage): [string, number][] | undefined {
+  const [row] = sql
+    .exec<{ cursor: string | null }>(
+      "SELECT cursor FROM pack_work WHERE name = 'forget-recent'",
+    )
+    .toArray();
+  if (row === undefined) return undefined;
+  if (row.cursor === null) return [];
+  const pairs: unknown = JSON.parse(row.cursor);
+  if (!Array.isArray(pairs)) return [];
+  return pairs.flatMap((p: unknown): [string, number][] =>
+    Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "number"
+      ? [[p[0], p[1]]]
+      : [],
+  );
 }
 
 /** Drop the keys the engine said it has forgotten from the forget list. */
@@ -2129,13 +2163,23 @@ function replaceInPlace(
   sql.exec("DELETE FROM pack_live WHERE key = ?", old);
 }
 
-/** A pack a rewrite replaced: grants name it in `forget` (selectForgetNow) until the engine echoes it. */
-function addForget(sql: SqlStorage, key: string): void {
+/**
+ * A pack a rewrite replaced at `now`: grants name it in `forget` (selectForgetNow) until the engine
+ * echoes it, and hold it back for FORGET_AFTER_MS first ('forget-recent', with those still in it).
+ */
+function addForget(sql: SqlStorage, key: string, now: number): void {
   const keys = selectForget(sql);
   if (keys.includes(key)) return;
   sql.exec(
     "INSERT INTO pack_work (name, due_at, cursor) VALUES ('forget', NULL, ?) ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor",
     JSON.stringify([...keys, key]),
+  );
+  const recent = (selectRecentForget(sql) ?? []).filter(
+    ([, at]) => at > now - FORGET_AFTER_MS,
+  );
+  sql.exec(
+    "INSERT INTO pack_work (name, due_at, cursor) VALUES ('forget-recent', NULL, ?) ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor",
+    JSON.stringify([...recent, [key, now]]),
   );
 }
 
@@ -2524,6 +2568,7 @@ export type {
 };
 export {
   forgetPacks,
+  hasPacks,
   isRoot,
   rootsAmongSql,
   selectRootsAmong,

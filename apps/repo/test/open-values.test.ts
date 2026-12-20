@@ -370,6 +370,7 @@ describe("open_values: each open item's column in each field", () => {
           standing: "owner",
           readable: readable(),
           unasked: [],
+          teams: [],
           cap: null,
         }),
     };

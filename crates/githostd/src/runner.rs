@@ -49,6 +49,15 @@ pub struct Session {
     /// so. Until a wake or a start tells it again.
     #[serde(default)]
     pub walled: Option<String>,
+    /// Claude Code died in the middle of its turn with nobody stopping it (githost#240): githost hears
+    /// `harness-failed` as it goes to sleep, wakes it to carry on, and the wake says what happened.
+    /// Until a wake tells it.
+    #[serde(default)]
+    pub crashed: bool,
+    /// githostd stopped its process itself (asleep when idle, a budget without the plugin, a login
+    /// given back, never begun, ended), so its process gone isn't a crash. Until it's launched again.
+    #[serde(default)]
+    pub stopped_here: bool,
     /// What it was launched with, until it answers: kept awake for it, and told again at its next
     /// wake if it never did.
     #[serde(default)]
@@ -301,8 +310,9 @@ impl State {
         };
         Some(format!(
             "{are} still running on this computer: {names}. {they} going, and spending, without githost-runner, \
-             though not for long with githost. To end {them}, start githost-runner again and stop {each} from its \
-             page on githost. Or run `githost-runner leave`, which also takes this computer off githost."
+             and githost can't stop {them} while githost-runner is stopped. To end {them}, start githost-runner \
+             again and stop {each} from its page on githost. Or run `githost-runner leave`, which also takes this \
+             computer off githost."
         ))
     }
 }
@@ -316,6 +326,29 @@ fn running_in(st: &State) -> usize {
 
 /// Whether a session may take its token to the MCP address its githost names: never in the clear,
 /// unless githost itself is spoken to that way (a local one).
+/// How long a session's start waits for githost's MCP server to answer (`mcp_answers`), and each
+/// ask's own limit.
+const MCP_WAIT: Duration = Duration::from_secs(60);
+const MCP_ASK: Duration = Duration::from_secs(5);
+
+/// Asks `answers` until it says yes or `within` has passed, waiting half a second after the first
+/// no and twice as long after each one after, up to eight seconds. Whether it said yes.
+fn wait_until(within: Duration, mut answers: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + within;
+    let mut wait = Duration::from_millis(500);
+    loop {
+        if answers() {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= end {
+            return false;
+        }
+        std::thread::sleep(wait.min(end - now));
+        wait = (wait * 2).min(Duration::from_secs(8));
+    }
+}
+
 fn mcp_allowed(host: &str, url: &str) -> Res<()> {
     if url.is_empty() {
         return Err("githost didn't say where it serves MCP (GET /api/runner's mcp_url)".into());
@@ -602,6 +635,46 @@ const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
 /// The most jobs in flight at once, each on its own thread.
 const MAX_JOBS: usize = 16;
 
+/// The version last switched to (`read_versions`), in the runner's home.
+const UPGRADED_TO: &str = "upgraded-to";
+
+/// The versions a report says, so a computer's page can tell its person when one is out of date:
+/// this program's, the one now installed where it was run from (another, after an upgrade, until it
+/// switches to it), and Claude Code's. Each is absent when it can't be read.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Versions {
+    pub running: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installed: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claude: Option<String>,
+}
+
+impl Versions {
+    fn running() -> Versions {
+        Versions {
+            running: crate::util::version().to_string(),
+            installed: None,
+            claude: None,
+        }
+    }
+}
+
+/// The version a githost-runner at `exe` says it is (`--version`), if it's one.
+fn program_version(exe: &Path) -> Option<String> {
+    let out = std::process::Command::new(exe)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let said = String::from_utf8_lossy(&out.stdout);
+    let mut words = said.split_whitespace();
+    (out.status.success() && words.next() == Some("githost-runner"))
+        .then(|| words.next().and_then(crate::util::a_version))
+        .flatten()
+}
+
 pub struct Runner {
     /// Clones the memory's restore left for [`Runner::restore_behind`] that aren't back yet.
     coming: Option<crate::memory::Coming>,
@@ -637,6 +710,11 @@ pub struct Runner {
     pub stopping: AtomicBool,
     /// githost refused this computer's own credential (401): it was removed there.
     removed: AtomicBool,
+    /// The versions a report says (`Versions`), and when they were last read.
+    versions: Mutex<(Versions, i64)>,
+    /// Another version is installed where this program was run from: the loop ends as soon as no job
+    /// is in flight, and `main` runs that one in its place (`switch_to`).
+    switching: Mutex<Option<PathBuf>>,
     git_http: ureq::Agent,
     last_report: Mutex<i64>,
     /// Held while answers are given, so the loop never asks for a job past one on its way.
@@ -1304,6 +1382,14 @@ fn given_again(text: &str) -> String {
     )
 }
 
+/// What a session woken after Claude Code crashed under it is told (githost#240). Resumed without a
+/// word, it would wait: nothing tells it that its turn was cut off.
+const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and was started again. \
+     You're in the same conversation, with your files as they were when it crashed. Commands \
+     that were running are gone, and so is anything you'd started in the background. What you had \
+     already pushed or posted did happen. Check where things stand before you repeat anything, then \
+     carry on. If you had finished, end your turn.";
+
 /// What a woken session is told when its last container ended under it, and how, when githost said.
 /// Resumed without a word, Claude Code waits: nothing tells it that its turn was cut off.
 fn cut_off(how: Option<&str>) -> String {
@@ -1559,6 +1645,8 @@ impl Runner {
             agents: Mutex::default(),
             stopping: AtomicBool::new(false),
             removed: AtomicBool::new(false),
+            versions: Mutex::new((Versions::running(), 0)),
+            switching: Mutex::new(None),
             git_http,
             last_report: Mutex::new(0),
             answering: Mutex::new(()),
@@ -1708,6 +1796,12 @@ impl Runner {
                 report = Report::waiting(Some(Cause::SandboxFailed), None);
                 report.message = Some(sentence.to_string());
                 return Some(format!("its last turn failed: {sentence}"));
+            }
+            // Claude Code crashed in the middle of its turn (`tick`): githost wakes it, up to its
+            // limit of such stops in a row, and says why once it gives up.
+            if s.crashed && !s.cut && s.walled.is_none() {
+                report = Report::waiting(Some(Cause::HarnessFailed), None);
+                return None;
             }
             // Before how its last turn ended, which was before it was told this. A message or a start
             // gives it the same words again; what waits for it already doesn't wake it.
@@ -2493,6 +2587,23 @@ impl Runner {
 
     /// Where githost serves MCP: asked once, when a session first needs it. A session with no
     /// tools of githost's can't work, so it isn't launched without this.
+    /// Waits, up to MCP_WAIT, for githost's MCP server to answer at the session's address, before
+    /// Claude Code dials it. Claude Code dials a session's servers once, as it starts: one it
+    /// can't reach then stays failed for the whole session, and the agent never reads its session
+    /// or what's sent to it (githost#470). A computer waking from sleep, or changing networks, can
+    /// start one before its network is back. Past MCP_WAIT, Claude Code starts anyway, and
+    /// githost's page says what's sent to it isn't getting through.
+    fn mcp_answers(&self, s: &Session) {
+        let Ok(url) = self.mcp_url() else { return };
+        let api = &self.api;
+        if !wait_until(MCP_WAIT, || api.answers(&url, MCP_ASK)) {
+            record(
+                &self.home,
+                json!({ "session": s.session, "warning": format!("githost's MCP server didn't answer at {url} in {} seconds: Claude Code starts without it", MCP_WAIT.as_secs()) }),
+            );
+        }
+    }
+
     fn mcp_url(&self) -> Res<String> {
         let mut known = self.mcp.lock().unwrap();
         if let Some(url) = &*known {
@@ -2541,6 +2652,12 @@ impl Runner {
     }
 
     fn launch(&self, s: &Session, prompt: String) -> Res<Launch> {
+        // Launched again: a stop from before is no longer what its process being gone would mean.
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.stopped_here = false;
+            }
+        });
         if s.agent.remote_control {
             self.ready_for_remote_control(s)?;
         } else if self.cfg.container.is_some() {
@@ -2573,6 +2690,7 @@ impl Runner {
             }
         }
         let (settings, mcp) = self.files(s)?;
+        self.mcp_answers(s);
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
         // has become a clone takes its trust from itself, and `claude` refuses it ("Workspace not
         // trusted"), as a resume did on run.githost.ai. So such a folder is trusted itself, looked at
@@ -2813,7 +2931,7 @@ impl Runner {
             .filter(|s| s.agent.remote_control && s.state == "running")
             .collect();
         for s in &running {
-            if let Err(e) = self.claude.stop(&s.native, &env) {
+            if let Err(e) = self.stop_here(s, &env) {
                 record(&self.home, json!({ "session": s.session, "warning": e }));
             }
         }
@@ -2880,7 +2998,7 @@ impl Runner {
                     &self.home,
                     json!({ "session": s.session, "agent": s.agent.login, "stopping": why }),
                 );
-                if let Err(e) = self.claude.stop(&s.native, &env) {
+                if let Err(e) = self.stop_here(&s, &env) {
                     record(&self.home, json!({ "session": s.session, "warning": e }));
                 }
             }
@@ -3051,6 +3169,17 @@ impl Runner {
         Ok(())
     }
 
+    /// Stop a session's process as githostd's own act: noted on the session first, so the tick doesn't
+    /// take its process gone for a crash (githost#240).
+    fn stop_here(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.stopped_here = true;
+            }
+        });
+        self.claude.stop(&s.native, env)
+    }
+
     /// Stop a session's process, and see it gone: a conversation resumed while Claude Code still
     /// takes it for running goes on in a copy.
     fn stop_and_wait(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
@@ -3064,7 +3193,7 @@ impl Runner {
         if !alive()? {
             return Ok(());
         }
-        self.claude.stop(&s.native, env)?;
+        self.stop_here(s, env)?;
         let began = Instant::now();
         while alive()? {
             if began.elapsed() > Duration::from_secs(10) {
@@ -3275,6 +3404,59 @@ impl Runner {
         self.say_answer(job, v);
     }
 
+    /// Read what's installed and which Claude Code is here, at most once a keepalive (`report_secs`):
+    /// each is a process run. On a person's computer, another version of this program installed where it was
+    /// run from is switched to (`switching`), unless it's stopping anyway.
+    fn read_versions(&self) {
+        {
+            let mut v = self.versions.lock().unwrap();
+            if now() - v.1 < self.cfg.report_secs as i64 {
+                return;
+            }
+            v.1 = now();
+        }
+        let ours = self.cfg.container.is_none();
+        let installed = ours.then(|| program_version(&self.exe)).flatten();
+        let claude = crate::walls::claude_version(&self.cfg.claude, &self.base_env());
+        let versions = Versions {
+            installed: installed.clone(),
+            claude,
+            ..Versions::running()
+        };
+        self.versions.lock().unwrap().0 = versions.clone();
+        let Some(to) = installed.filter(|i| *i != versions.running) else {
+            return;
+        };
+        let mut s = self.switching.lock().unwrap();
+        if s.is_some() {
+            return;
+        }
+        // Once for each version installed: one that, run, says it's another (a half-written upgrade,
+        // a copy whose `--version` lies) isn't run again and again, and its computer's page says
+        // which version is installed and which runs.
+        let tried = self.home.join(UPGRADED_TO);
+        if std::fs::read_to_string(&tried).is_ok_and(|t| t == to) {
+            return;
+        }
+        if let Err(e) = std::fs::write(&tried, &to) {
+            record(
+                &self.home,
+                json!({ "warning": format!("{}: {e}", tried.display()) }),
+            );
+            return;
+        }
+        record(
+            &self.home,
+            json!({ "upgraded": { "running": versions.running, "installed": to, "at": self.exe } }),
+        );
+        *s = Some(self.exe.clone());
+    }
+
+    /// The program to run in this one's place, when another version is installed (`read_versions`).
+    pub fn switch_to(&self) -> Option<PathBuf> {
+        self.switching.lock().unwrap().clone()
+    }
+
     fn owes_answers(&self) -> bool {
         let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         !st.owed.is_empty()
@@ -3435,6 +3617,8 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
+            crashed: false,
+            stopped_here: false,
             unheard: None,
             started: now(),
             launched_at: Some(now()),
@@ -4332,6 +4516,8 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
+            crashed: false,
+            stopped_here: false,
             unheard: None,
             started: now(),
             launched_at: Some(now()),
@@ -4507,10 +4693,15 @@ impl Runner {
             s.transcript_file = s.native.session_id.clone();
         }
         let mut told = String::new();
-        if s.cut || job.cut.is_some() {
+        if s.crashed && !s.cut {
+            told = CRASHED.to_string();
+        } else if s.cut || job.cut.is_some() {
             told = cut_off(job.cut.as_deref());
         }
-        match self.unheard(&s).filter(|w| !w.text.starts_with(CUT_OFF)) {
+        match self
+            .unheard(&s)
+            .filter(|w| !w.text.starts_with(CUT_OFF) && !w.text.starts_with(CRASHED))
+        {
             Some(w) => {
                 self.telling(&session, w.text.clone());
                 told += "\n\n";
@@ -4543,6 +4734,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.walled = None;
+                x.crashed = false;
                 x.agent = s.agent.clone();
                 x.native = native.clone();
                 x.state = "running".into();
@@ -4783,7 +4975,7 @@ impl Runner {
             .ok_or_else(|| format!("session {session} isn't on this runner"))?;
         let token = self.token_for(session);
         let env = self.base_env();
-        let stopped = self.claude.stop(&s.native, &env);
+        let stopped = self.stop_here(&s, &env);
         let mut swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
         // Still there: it isn't stopped, and nothing of it is put away. githost's answer to each
         // report asks for it again (`report`).
@@ -5051,6 +5243,7 @@ impl Runner {
 
     pub fn tick(&self) {
         self.keep_login();
+        self.read_versions();
         for s in self.sessions() {
             if s.agent.remote_control && s.state == "running" && s.remote_control_url.is_none() {
                 self.note_remote_url(&s.session, Duration::ZERO);
@@ -5187,7 +5380,7 @@ impl Runner {
                 // its turn and its budget on commands that can't run (githost#485).
                 let walled = s.state == "running" && alive && self.walled_off(&s);
                 if held || idle || walled {
-                    match self.claude.stop(&s.native, &env) {
+                    match self.stop_here(&s, &env) {
                         Ok(()) => alive = false,
                         Err(e) => record(
                             &self.home,
@@ -5196,6 +5389,26 @@ impl Runner {
                     }
                 }
                 if s.state == "running" && !alive && (gave_up || !launching) {
+                    // Gone in the middle of its turn, and nobody stopped it: a stop, renew or retire
+                    // holds the agent's lock (so this tick skipped it), githostd's own stops are
+                    // `stopped_here`, one that never began and was given up on is `gave_up`, and a
+                    // machine that stopped under it is `cut`. One gone between
+                    // turns lost nothing: it's asleep, and what it's sent next wakes it.
+                    // As it is now: githostd may have stopped it itself since the tick began.
+                    let ours = self.session(&s.session).is_some_and(|x| x.stopped_here);
+                    let crashed = !ours
+                        && !gave_up
+                        && !walled
+                        && !s.cut
+                        && self
+                            .transcript_path(&s)
+                            .is_some_and(|p| crate::harness::mid_turn(&p));
+                    if crashed {
+                        record(
+                            &self.home,
+                            json!({ "session": s.session, "agent": s.agent.login, "crashed": Cause::HarnessFailed.name() }),
+                        );
+                    }
                     let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
                     // Put to sleep, or died: what its plugin couldn't report goes now.
                     if let Ok(t) = self.token_for(&s.session) {
@@ -5209,6 +5422,7 @@ impl Runner {
                     self.with_state(|st| {
                         if let Some(x) = st.sessions.get_mut(&s.session) {
                             x.state = "asleep".into();
+                            x.crashed |= crashed;
                         }
                     });
                     self.tell_asleep(&s.session);
@@ -5289,7 +5503,7 @@ impl Runner {
                         // Nothing may be keeping its budget: stopped now, and asleep at the next tick.
                         // Missed twice in a row, it isn't woken again (`wake`), which tells whoever made it.
                         if s.agent.budget
-                            && let Err(e) = self.claude.stop(&s.native, &env)
+                            && let Err(e) = self.stop_here(&s, &env)
                         {
                             record(
                                 &self.home,
@@ -5451,6 +5665,7 @@ impl Runner {
             "capacity": self.cfg.capacity,
             "budgets": self.budget_plugin().is_ok(),
             "conditions": self.conditions.lock().unwrap().clone(),
+            "versions": self.versions.lock().unwrap().0,
         })
     }
 
@@ -5492,7 +5707,7 @@ impl Runner {
                 ));
             }
         }
-        let body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"] });
+        let body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"] });
         match self.api.report(&body) {
             Ok(a) => {
                 *self.last_sent.lock().unwrap() = Some(said);
@@ -5911,6 +6126,8 @@ impl Runner {
                     "asleep".into()
                 },
                 cut: false,
+                crashed: false,
+                stopped_here: false,
                 unheard: None,
                 started: now(),
                 launched_at: None,
@@ -6012,7 +6229,7 @@ impl Runner {
         let env = self.base_env();
         let mut stopped = Vec::new();
         for s in self.sessions() {
-            let r = self.claude.stop(&s.native, &env);
+            let r = self.stop_here(&s, &env);
             sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
             if self.gone(&s, &r, &env).is_ok() {
                 self.with_state(|st| st.sessions.remove(&s.session));
@@ -6053,7 +6270,7 @@ impl Runner {
             let login = &s.agent.login;
             let folder = s.workdir.display();
             if !save {
-                let stopped = self.claude.stop(&s.native, &env);
+                let stopped = self.stop_here(&s, &env);
                 let swept = sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
                 if let Err(e) = self.gone(&s, &stopped, &env) {
                     unsaved.push(format!(
@@ -6259,6 +6476,11 @@ impl Runner {
                 }
             }
             jobs.retain(|j| !j.is_finished());
+            // Upgraded where it was run from: it goes between jobs, its sessions running on, and the
+            // new version adopts them as any restart does.
+            if jobs.is_empty() && !self.owes_answers() && self.switch_to().is_some() {
+                break;
+            }
             // Taken off githost: its sessions there are over, so nothing here goes on in their name.
             if self.removed.load(Ordering::Relaxed) && self.cfg.container.is_none() {
                 break;
@@ -6424,7 +6646,7 @@ impl Runner {
         }
         record(
             &self.home,
-            json!({ "stopped": if removed { "removed" } else if idle { "idle" } else { "signal" }, "sessions_left_running": self.running() }),
+            json!({ "stopped": if removed { "removed" } else if self.switch_to().is_some() { "upgraded" } else if idle { "idle" } else { "signal" }, "sessions_left_running": self.running() }),
         );
         if !saved {
             return Err("the agent's memory couldn't be saved before its container ended".into());
@@ -7534,6 +7756,14 @@ mod tests {
             ),
             "{three}"
         );
+        assert!(
+            one.contains("githost can't stop it while githost-runner is stopped. To end it,"),
+            "{one}"
+        );
+        assert!(
+            three.contains("githost can't stop them while githost-runner is stopped. To end them,"),
+            "{three}"
+        );
     }
 
     #[test]
@@ -7798,6 +8028,37 @@ mod tests {
         let mut slept = session("asleep");
         lay_down(&mut slept);
         assert!(!slept.cut);
+    }
+
+    /// A start waits for githost's MCP server until it answers, and no longer than it's given.
+    #[test]
+    fn a_start_waits_for_mcp_until_it_answers_or_the_wait_is_over() {
+        let mut asked = 0;
+        let t = Instant::now();
+        assert!(wait_until(Duration::from_secs(10), || {
+            asked += 1;
+            asked == 3
+        }));
+        assert_eq!(asked, 3);
+        // Half a second, then a second.
+        assert!(
+            t.elapsed() >= Duration::from_millis(1500),
+            "{:?}",
+            t.elapsed()
+        );
+        let t = Instant::now();
+        assert!(!wait_until(Duration::from_millis(700), || false));
+        let took = t.elapsed();
+        assert!(
+            took >= Duration::from_millis(700) && took < Duration::from_secs(3),
+            "{took:?}"
+        );
+        let mut once = 0;
+        assert!(wait_until(Duration::ZERO, || {
+            once += 1;
+            true
+        }));
+        assert_eq!(once, 1);
     }
 
     #[test]
