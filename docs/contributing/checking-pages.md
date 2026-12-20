@@ -53,7 +53,7 @@ name that has dropped off its line. A check that holds a preference about shape,
 ### The UI gate
 
 `pnpm test:ui` opens every page in `scripts/ui-pages.ts` at 1440 and 390 and measures it in the DOM, in Chromium and,
-where `$PROGRAM_WEBKIT` is set, in WebKit. It compares no pixels, so a change you meant costs nothing to retake. It runs on `main`.
+where `$PROGRAM_WEBKIT` is set, in WebKit. At 390 the browser is a touch screen, as a phone is. It compares no pixels, so a change you meant costs nothing to retake. It runs on `main`.
 On your branch, `pnpm ui:rule` takes `--paths` or `--only`, `--rule` for one rule, and `--debug` to list every measurement.
 
 | Rule (`tests/ui/rule.ts`) | Fails when |
@@ -66,6 +66,7 @@ On your branch, `pnpm ui:rule` takes `--paths` or `--only`, `--rule` for one rul
 | `trailRule` | what ends a head's row stops short of the edge of the content under it |
 | `overlapRule` | words are drawn over other words. Ones layered on purpose say so with `data-ui-layered` and a comment with the reason |
 | `h1Rule` | a page doesn't have exactly one h1 |
+| `touchRule` | at 390, a control holds its place but is drawn only on hover, so a finger never finds it |
 
 `--plant` with `baseline`, `overflow` or `overlap` puts a fault in
 every page, to see the gate fail.
