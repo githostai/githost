@@ -62,6 +62,7 @@ describe("an account's codespace secrets over REST", () => {
       });
       const [asked] = claims(w.sent);
       expect(asked?.body, method + " " + path).toEqual({
+        for: "codespaces",
         write: true,
         name: "CLAUDE_CODE_OAUTH_TOKEN",
       });
@@ -78,7 +79,10 @@ describe("an account's codespace secrets over REST", () => {
       auth,
     });
     expect(listed.status).toBe(200);
-    expect(claims(w.sent)[0]?.body).toEqual({ write: false });
+    expect(claims(w.sent)[0]?.body).toEqual({
+      for: "codespaces",
+      write: false,
+    });
   });
 
   it("keeps a user's secret to its selected repositories, as GitHub does", async () => {
@@ -166,6 +170,7 @@ describe("an account's codespace secrets over REST", () => {
     );
     expect(put.status).toBe(201);
     expect(claims(w.sent)[0]?.body).toEqual({
+      for: "codespaces",
       write: true,
       name: "DEPLOY_TOKEN",
     });

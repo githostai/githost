@@ -45,34 +45,65 @@ describe("an account's codespace secrets", () => {
     await world();
     for (const write of [false, true]) {
       expect(
-        (await claim("person", await seal("person"), { write })).status,
+        (
+          await claim("person", await seal("person"), {
+            for: "codespaces",
+            write,
+          })
+        ).status,
       ).toBe(200);
-      expect((await claim("org", await seal("person"), { write })).status).toBe(
-        200,
-      );
       expect(
-        (await claim("person", await seal("stranger"), { write })).status,
+        (await claim("org", await seal("person"), { for: "codespaces", write }))
+          .status,
+      ).toBe(200);
+      expect(
+        (
+          await claim("person", await seal("stranger"), {
+            for: "codespaces",
+            write,
+          })
+        ).status,
       ).toBe(403);
       expect(
-        (await claim("org", await seal("stranger"), { write })).status,
+        (
+          await claim("org", await seal("stranger"), {
+            for: "codespaces",
+            write,
+          })
+        ).status,
       ).toBe(403);
-      const byAgent = await claim("person", await seal("agent"), { write });
+      const byAgent = await claim("person", await seal("agent"), {
+        for: "codespaces",
+        write,
+      });
       expect(byAgent.status).toBe(403);
       // In codespaces' words, not the runners guard's.
       expect(String(field(byAgent.body, "message"))).toContain(
         "Codespaces secrets",
       );
+      // An organization's variables, refused in theirs.
+      const variables = await claim("org", await seal("agent"), {
+        for: "variables",
+        write,
+      });
+      expect(variables.status).toBe(403);
+      expect(String(field(variables.body, "message"))).toContain(
+        "Organization variables are managed by a person",
+      );
       for (const bearer of [
         await principalSeal("person", "fine-grained"),
         await principalSeal("person", "session", true),
       ])
-        expect((await claim("person", bearer, { write })).status).toBe(403);
+        expect(
+          (await claim("person", bearer, { for: "codespaces", write })).status,
+        ).toBe(403);
     }
   });
 
   it("signs a claim for that account alone, which records who decided", async () => {
     await world();
     const answer = await claim("org", await seal("person"), {
+      for: "codespaces",
       write: true,
       name: "deploy_token",
     });
@@ -100,6 +131,7 @@ describe("an account's codespace secrets", () => {
     });
     // A person's own account says so, and the keys object holds every secret there "selected".
     const own = await claim("person", await seal("person"), {
+      for: "codespaces",
       write: true,
       name: "deploy_token",
     });
@@ -132,23 +164,35 @@ describe("an account's codespace secrets", () => {
       "remote_control_credentials_json",
     ]) {
       const refused = await claim("person", await seal("person"), {
+        for: "codespaces",
         write: true,
         name,
       });
       expect(refused.status).toBe(403);
       expect(field(refused.body, "type")).toBe("subscription-token");
       expect(
-        (await claim("admin", await seal("admin"), { write: true, name }))
-          .status,
+        (
+          await claim("admin", await seal("admin"), {
+            for: "codespaces",
+            write: true,
+            name,
+          })
+        ).status,
       ).toBe(200);
     }
     // Reading them, or setting any other name, isn't held to it.
     expect(
-      (await claim("person", await seal("person"), { write: false })).status,
+      (
+        await claim("person", await seal("person"), {
+          for: "codespaces",
+          write: false,
+        })
+      ).status,
     ).toBe(200);
     expect(
       (
         await claim("person", await seal("person"), {
+          for: "codespaces",
           write: true,
           name: "ANTHROPIC_API_KEY",
         })
@@ -156,6 +200,7 @@ describe("an account's codespace secrets", () => {
     ).toBe(200);
     // The login is one person's: never an organization's, an administrator owner's either.
     const atOrg = await claim("org", await seal("person"), {
+      for: "codespaces",
       write: true,
       name: "REMOTE_CONTROL_CREDENTIALS_JSON",
     });

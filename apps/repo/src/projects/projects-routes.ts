@@ -19,6 +19,12 @@ const MAX_TEXT_REPOS: typeof Projects.MAX_TEXT_REPOS = 20;
 const MAX_VIEWS: typeof Projects.MAX_VIEWS = 50;
 const MAX_PASTE: typeof Projects.MAX_PASTE = 50;
 const MAX_PASTE_REPOS: typeof Projects.MAX_PASTE_REPOS = 5;
+const MAX_COLLABORATORS: typeof Projects.MAX_COLLABORATORS = 100;
+const MAX_OPTIONS: typeof Projects.MAX_OPTIONS = 50;
+const MAX_ITERATIONS_SAVED: typeof Projects.MAX_ITERATIONS_SAVED = 100;
+const MAX_COPIED_DRAFTS: typeof Projects.MAX_COPIED_DRAFTS = 100;
+const MAX_PER_CELL: typeof Projects.MAX_PER_CELL = 50;
+const MAX_DRAWN_COLUMNS: typeof Projects.MAX_DRAWN_COLUMNS = 51;
 
 /** The owner's Tenant making the Project it just numbered. */
 const CONSTRUCT = service(["repo"], "projects");
@@ -68,6 +74,16 @@ const PROJECT_REPOS = MAX_ITEMS + MAX_STANDING_REPOS;
 /** Schema rows an export or a restore makes or drops: a table, its index and triggers, per table. */
 const SCHEMA_ROWS = 500;
 
+/**
+ * What a board or a table reads at most once its open items are kept (projects-ops.ts grid): a page
+ * per cell, each item with a value in every field, across every column a board draws, beside every
+ * field's options. A table of 120 items in 50 fields read 1,097 (projects-rows.test.ts); this is the
+ * widest board, not measured.
+ */
+const GRID_ROWS =
+  MAX_DRAWN_COLUMNS * MAX_PER_CELL * (MAX_FIELDS + 2) +
+  MAX_FIELDS * (MAX_OPTIONS + 1);
+
 const READ = [anonymous, principal, MCP];
 const WRITE = [principal, MCP];
 
@@ -78,6 +94,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/",
     accepts: [CONSTRUCT],
     subrequests: 2,
+    // Its tables made and its first fields, views and workflows: 1,246 read and 230 written,
+    // whatever the Project (projects-rows.test.ts).
+    rows: { read: 1_600, written: 300 },
     summary:
       "Projects.ProjectCreate: the Project its owner's Tenant numbered, with GitHub's built-in fields, and a copy's template applied. 201 Projects.ProjectVal; 409 once made. The directory's counts (1), a copy's description and README (1).",
   },
@@ -99,6 +118,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/",
     accepts: WRITE,
     subrequests: 5,
+    rows: { read: 20, written: 4 },
     summary:
       "Projects.ProjectPatch (updateProjectV2; an admin's, closing a writer's too) → the Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's row: title, visibility, state, description and readme (1).",
   },
@@ -108,6 +128,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/",
     accepts: WRITE,
     subrequests: 3,
+    rows: { read: 20, written: 8 },
     summary:
       "deleteProjectV2 (an admin's) → Projects.ProjectView as it was; the object is emptied. Its audit log's last copies to the owner's Tenant first (1; 409 `audit-not-sent` while they haven't arrived), the Tenant (1), the directory (1).",
   },
@@ -117,6 +138,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/links/:repoId(\\d+)",
     accepts: WRITE,
     subrequests: 6,
+    rows: { read: 20, written: 4 },
     summary:
       "linkProjectV2ToRepository (an admin's, for a repository the caller writes: 403 for one it only reads). 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the Repo's GET / (1), the directory (1).",
   },
@@ -126,6 +148,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/links/:repoId(\\d+)",
     accepts: WRITE,
     subrequests: 5,
+    rows: { read: 20, written: 4 },
     summary:
       "unlinkProjectV2FromRepository (an admin's). 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory (1).",
   },
@@ -157,6 +180,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/fields/:fieldId(\\d+)",
     accepts: READ,
     subrequests: 4,
+    // The field, its options and its kept iterations.
+    rows: { read: 20 + MAX_OPTIONS + MAX_ITERATIONS_SAVED, written: 0 },
     summary:
       "One field. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -204,6 +229,12 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/fields/:fieldId(\\d+)",
     accepts: WRITE,
     subrequests: 5,
+    // Every field and its options read; the field's options and iterations deleted and the fields
+    // after it moved up: 1,973 read and 41 written beside 43 fields of 50 options (projects-rows.test.ts).
+    rows: {
+      read: 200 + MAX_FIELDS * (MAX_OPTIONS + 1),
+      written: 50 + MAX_FIELDS + MAX_OPTIONS + MAX_ITERATIONS_SAVED,
+    },
     summary:
       "A custom field and its values go (a writer's) → the field as it was. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's counts (1).",
   },
@@ -223,6 +254,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/items/texts",
     accepts: READ,
     subrequests: 1 + MAX_TEXT_REPOS + 3,
+    // At most 100 items, each with its repository's row: 305 read for 100 (projects-rows.test.ts).
+    rows: { read: 400, written: 0 },
     summary:
       "Projects.ItemTexts: what the issue or pull request of each of `items` (comma-separated ids, at most 100) says now, read from its repository as the caller may; one the caller can't read is left out. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then each repository's GET /issues/texts (1 each, at most MAX_TEXT_REPOS: a page asked with `texts=1` holds no more; more is a 422).",
   },
@@ -289,6 +322,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/items",
     accepts: WRITE,
     subrequests: 8,
+    // 207 read and 95 written with 50 fields (projects-rows.test.ts).
+    rows: { read: 300, written: 130 },
     summary:
       "Projects.ItemAdd (a writer's, for an issue or pull request the caller reads) → 201 the item, or the one it already is. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the Repo's POST /project-items/:n, which reads the issue and records the membership (1), the directory's logins (1), its counts (1), its Repo told the Status the \"Item added\" workflow set (1). One it already is: the Tenant (1), the Repo's GET /issues/:n (1).",
   },
@@ -310,6 +345,13 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/template",
     accepts: READ,
     subrequests: 4,
+    // At most MAX_COPIED_DRAFTS drafts, each with a value in every field, and every field's options:
+    // 4,247 read for 100 drafts in 44 fields (projects-rows.test.ts).
+    rows: {
+      read:
+        MAX_COPIED_DRAFTS * (MAX_FIELDS + 2) + MAX_FIELDS * (MAX_OPTIONS + 1),
+      written: 0,
+    },
     summary:
       "Projects.ProjectTemplate (?drafts=1 with its drafts, ≤ MAX_COPIED_DRAFTS): what a copy of it takes. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -319,6 +361,13 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/copy",
     accepts: WRITE,
     subrequests: 5,
+    // What GET /template reads: 4,264 read for 100 drafts in 44 fields (projects-rows.test.ts). The
+    // copy is written in the new Project, its own object.
+    rows: {
+      read:
+        MAX_COPIED_DRAFTS * (MAX_FIELDS + 2) + MAX_FIELDS * (MAX_OPTIONS + 1),
+      written: 0,
+    },
     summary:
       "Projects.ProjectCopy {ownerId, ownerLogin, title, includeDrafts} (copyProjectV2; a reader's here) → 201 the copy's Projects.ProjectVal, made by its owner's Tenant as the caller, who must be able to make a Project there. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the new owner's Tenant (1).",
   },
@@ -328,6 +377,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/workflows",
     accepts: READ,
     subrequests: 4,
+    // Every workflow and auto-add (at most MAX_AUTO_ADDS, 20): 48 read (projects-rows.test.ts).
+    rows: { read: 80, written: 0 },
     summary:
       "Projects.FramedWorkflows: GitHub's built-in workflows (ProjectV2Workflow) as the Project runs them, each on or off with the Status option it sets. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -337,6 +388,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/workflows/:workflowNumber(\\d+)",
     accepts: WRITE,
     subrequests: 4,
+    rows: { read: 80, written: 8 },
     summary:
       "Projects.WorkflowPatch {enabled, optionId} (an admin's) → Projects.FramedWorkflows. 422 for an option that isn't Status's. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -346,6 +398,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/insights",
     accepts: READ,
     subrequests: 4,
+    // Every chart (at most MAX_CHARTS, 20): 44 read (projects-rows.test.ts).
+    rows: { read: 80, written: 0 },
     summary:
       "Projects.Insights: GitHub's Insights (current charts), one chart drawn from the items (`chart`, a saved chart's number, else the first of a field or the default by Status), with unsaved `layout`, `xField`, `groupField`, `sumField` (empty: none) and `filter`; and every saved chart. A saved chart over time answers a Projects.Burnup. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
   },
@@ -417,6 +471,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/charts",
     accepts: WRITE,
     subrequests: 4,
+    // Every chart (at most MAX_CHARTS, 20): 34 read (projects-rows.test.ts).
+    rows: { read: 60, written: 6 },
     summary:
       "Projects.ChartSave {name, kind: 'field', layout, xField, groupField, sumField, filter} or {name, kind: 'time', range, from, to, sumField, filter} (a writer's) → 201 {number}. 422 for a field that can't go there, or past MAX_CHARTS. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -426,6 +482,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/charts/:chartNumber(\\d+)",
     accepts: WRITE,
     subrequests: 4,
+    rows: { read: 60, written: 6 },
     summary:
       "A chart renamed (`name`), or with `kind` all of what it draws, as a Projects.ChartSave has it (a writer's) → {number}. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -435,6 +492,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/charts/:chartNumber(\\d+)",
     accepts: WRITE,
     subrequests: 4,
+    rows: { read: 60, written: 6 },
     summary:
       "A chart deleted (a writer's) → 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -444,6 +502,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/items/:itemId(\\d+)/convert",
     accepts: WRITE,
     subrequests: 7,
+    // 260 read with 50 fields (projects-rows.test.ts).
+    rows: { read: 350, written: 10 },
     summary:
       "Projects.ItemConvert {repoId, owner, repo} (convertProjectV2DraftIssueItemToIssue; a writer's): the draft opens an issue there as the caller, and the item, its id, place and values kept, is that issue → Projects.FramedItem. 422 for an item that isn't a draft. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the Repo's POST /issues (1), its POST /project-items/:n (1), the directory's logins (1).",
   },
@@ -453,6 +513,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/items/:itemId(\\d+)",
     accepts: READ,
     subrequests: 4,
+    // The item, its values and the fields they name: 171 read with 50 fields (projects-rows.test.ts).
+    rows: { read: 250, written: 0 },
     summary:
       "One item with its values. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -471,7 +533,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // place in the burn-up's log (3). Archiving or restoring reads the item's changes and writes a
     // row of the log's tree at each of 11 levels for each (#483): within this for an item changed
     // a few times.
-    rows: { read: 80, written: 110 },
+    rows: { read: 160, written: 110 },
   },
   {
     aspect: "projects",
@@ -496,6 +558,10 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/items/:itemId(\\d+)/position",
     accepts: WRITE,
     subrequests: 4,
+    // 291 read and 44 written with 50 fields (projects-rows.test.ts). A move that finds no room
+    // respreads the items around it (projects-sql.ts respread): RESPREAD_ITEMS (128) here, wider
+    // and rarer as a spot keeps filling, which tests/system/rows.json's `grows` says.
+    rows: { read: 400, written: 300 },
     summary:
       "Projects.ItemMove {after: item id | null, expect} (updateProjectV2ItemPosition; a writer's) → Projects.ChangedItem, or 409 conflict. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -505,6 +571,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/items/:itemId(\\d+)",
     accepts: WRITE,
     subrequests: 7,
+    // 352 read and 94 written with 50 fields (projects-rows.test.ts).
+    rows: { read: 450, written: 130 },
     summary:
       "The item goes, with its values (a writer's). 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), an issue's Repo forgetting the membership first (1), the directory's counts (1).",
   },
@@ -514,6 +582,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/workflows/auto-archive",
     accepts: WRITE,
     subrequests: 4,
+    rows: { read: 80, written: 8 },
     summary:
       "Projects.AutoArchiveSave {enabled, filter} (an admin's) → Projects.FramedWorkflows: GitHub's auto-archive, run by the object's alarm, at once and then every six hours. 422 for an empty filter, one that doesn't apply whole, or @me. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -523,6 +592,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/workflows/auto-add",
     accepts: WRITE,
     subrequests: 6,
+    // Every auto-add (at most MAX_AUTO_ADDS, 20): 95 read beside 20 (projects-rows.test.ts).
+    rows: { read: 130, written: 8 },
     summary:
       "Projects.AutoAddSave {repoId, owner, repo, filter, enabled} (an admin's who reads the repository) → 201 Projects.FramedWorkflows: its issues and pull requests the filter takes are added as they open or change. 422 past MAX_AUTO_ADDS, or for a filter that doesn't apply whole. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the repository (1, 2 when made off).",
   },
@@ -532,6 +603,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/workflows/auto-add/:autoAddNumber(\\d+)",
     accepts: WRITE,
     subrequests: 5,
+    rows: { read: 130, written: 8 },
     summary:
       "Projects.AutoAddPatch {filter, enabled} (an admin's; on, one who reads the repository) → Projects.FramedWorkflows. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the repository (1).",
   },
@@ -541,6 +613,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/workflows/auto-add/:autoAddNumber(\\d+)",
     accepts: WRITE,
     subrequests: 5,
+    rows: { read: 130, written: 8 },
     summary:
       "An auto-add deleted (an admin's) → Projects.FramedWorkflows; what it added stays. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the repository (1).",
   },
@@ -585,6 +658,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/views",
     accepts: WRITE,
     subrequests: 4,
+    // Every view, to number it (MAX_VIEWS): 119 read beside 50 (projects-rows.test.ts).
+    rows: { read: 200, written: 10 },
     summary:
       "Projects.ViewCreate (createProjectV2View; REST's POST …/views; a writer's; githost's own settings too, so a duplicate is one create) → 201 Projects.FramedView. 422 for a field that isn't here, can't be grouped by, or a second group field. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -594,6 +669,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/views/:viewNumber(\\d+)",
     accepts: READ,
     subrequests: 4,
+    rows: { read: 20, written: 0 },
     summary:
       "Projects.FramedView: one view by its number. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -627,6 +703,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/views/:viewNumber(\\d+)",
     accepts: WRITE,
     subrequests: 4,
+    rows: { read: 30, written: 6 },
     summary:
       "deleteProjectV2View (a writer's) → Projects.FramedView as it was; 422 for a Project's last view. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -636,6 +713,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/views/:viewNumber(\\d+)/grid",
     accepts: READ,
     subrequests: 4,
+    // See GRID_ROWS. A view with a filter or a sort reads the kept copy, which tests/system/rows.json's
+    // `grows` says.
+    rows: { read: GRID_ROWS, written: 0 },
     summary:
       "Projects.Grid: a board's or a table's one read (projects-grid.ts). The view, with the query's unsaved overrides (filter, sortBy, groupBy, verticalGroupBy), its items filtered, grouped by columns and paged per cell, \"No <field>\" first; or one cell's next page. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items, groups or cells.",
   },
@@ -656,6 +736,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/access",
     accepts: READ,
     subrequests: 4,
+    // Every collaborator: 106 read beside 100 (projects-rows.test.ts).
+    rows: { read: 50 + MAX_COLLABORATORS, written: 0 },
     summary:
       "Projects.FramedAccess (an admin's): every collaborator with their role, and the base role on the Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -665,6 +747,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/base-role",
     accepts: WRITE,
     subrequests: 4,
+    rows: { read: 50 + MAX_COLLABORATORS, written: 20 },
     summary:
       "{role: none | read | write | admin} (an admin's, an organization's Project): what every member may do here, recorded in the audit log → Projects.FramedAccess. 422 on a person's Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -674,6 +757,12 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/collaborators",
     accepts: WRITE,
     subrequests: 5,
+    // Every collaborator before and after, and a row and its index each changed: 323 read beside 100
+    // (projects-rows.test.ts).
+    rows: {
+      read: 100 + 3 * MAX_COLLABORATORS,
+      written: 20 + 4 * MAX_COLLABORATORS,
+    },
     summary:
       "updateProjectV2Collaborators (an admin's): {collaborators: [{id, login, type, role}]}, each a person's or an agent's role on this Project, or none to take it away → Projects.FramedCollaborators, every collaborator after it. A collaborator's role applies when it's higher than their standing gives. A retired agent's role is deleted first; a revoked one's is kept, unlisted; neither is given one (422). The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's agents (1).",
   },
@@ -696,6 +785,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/views/:viewNumber(\\d+)/page",
     accepts: READ,
     subrequests: 4,
+    // The grid's or the roadmap's (GRID_ROWS).
+    rows: { read: GRID_ROWS, written: 0 },
     summary:
       "Projects.ViewPage: a view page's one read (roadmap-ux). The roadmap's (as /roadmap) when the applied layout, the query's else the view's, is a roadmap; else the grid's (as /grid). Takes both queries; a board or table ignores startField, targetField, from and to. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
@@ -705,6 +796,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/views/:viewNumber(\\d+)/roadmap",
     accepts: READ,
     subrequests: 4,
+    // From the kept copy of the open items: 6 read (projects-rows.test.ts). Its first read after the
+    // object wakes reads the copy, which tests/system/rows.json's `grows` says.
+    rows: { read: 100, written: 0 },
     summary:
       "Projects.Roadmap: a roadmap's one read (projects-grid.ts roadmap). The grid's groups (one column), each with its span over the whole group and a page of rows with their start, target, marker dates and milestone; the iterations and milestones its markers draw. startField/targetField override the saved ones; from/to bound the milestones. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items or groups.",
   },

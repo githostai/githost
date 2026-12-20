@@ -6212,6 +6212,10 @@ describe("turn_end and turn_rest", () => {
         },
         reason: "review_requested",
         at: until,
+        // Words written there, which turn_end leaves out: it gives each ask's title.
+        mentions: [
+          { by: 101, passages: ["@mona/scout is this the right one?"] },
+        ],
       },
     ],
     more: false,
