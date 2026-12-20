@@ -651,20 +651,6 @@ interface ReviewPage extends ReviewFilters {
 }
 
 /**
- * A page of reviews, newest update first or longest waiting first, filtered in SQL, each with the
- * reader's rank. The update order is an index of one kind's entries (reviews_repo_updated in one
- * repository, reviews_kind_updated across them), so a list of both kinds merges the places of a page
- * of each, then reads the rows of those it lists.
- */
-function reviewsPage(sql: SqlStorage, q: ReviewPage): ReviewRow[] {
-  if (q.order === "waiting" || q.kind !== null) return kindPage(sql, q);
-  const keys = [...updatedKeys(sql, q, "issue"), ...updatedKeys(sql, q, "pull")]
-    .sort(newestFirst)
-    .slice(0, q.limit);
-  return reviewsByKeys(sql, { self: q.self, rank: q.rank, keys });
-}
-
-/**
  * What keeps a list in the update order past `after`. In one repository its id settles no tie, and
  * naming it would keep the number out of the index's range.
  */
@@ -683,43 +669,71 @@ function pastUpdated(
       };
 }
 
-/** The places of a page of one kind's entries, newest update first. */
-function updatedKeys(
-  sql: SqlStorage,
-  q: ReviewPage,
-  kind: Reviews.Entry["kind"],
-): ReviewUpdated[] {
-  const { where, args } = reviewsWhere({ ...q, kind });
+/**
+ * Whether a list in the update order walks both kinds merged (bothKinds). Not where a filter has an
+ * index of its own that finds its few entries: words or a type across repositories, or a parent.
+ */
+const walksBoth = (q: ReviewPage): boolean =>
+  q.order === "updated" &&
+  q.kind === null &&
+  q.narrow.parent === undefined &&
+  q.narrow.hasParent !== true &&
+  (q.repoId !== null || (q.match === null && q.narrow.type === undefined));
+
+/**
+ * Both kinds' entries in the update order, from past `after`: each kind's walk of its index
+ * (reviews_repo_updated in one repository, reviews_kind_updated across them), merged as they're read.
+ * The page's filters apply to what the merge yields, so it reads on only until the page is full,
+ * whichever kind they match: filtered inside, a walk of the kind that matches nothing would read all of
+ * it. Its LIMIT -1 is what keeps SQLite from moving them inside.
+ */
+function bothKinds(q: ReviewPage): {
+  readonly from: string;
+  readonly args: readonly (number | string)[];
+} {
+  const where: string[] = [];
+  const args: (number | string)[] = [];
+  if (q.repoId !== null) {
+    where.push("v.repo_id = ?");
+    args.push(q.repoId);
+  }
   if (q.after !== null) {
     const past = pastUpdated(q, q.after);
     where.push(past.where);
     args.push(...past.args);
   }
-  return sql
-    .exec<ReviewUpdated>(
-      "SELECT v.repo_id AS repoId, v.number, v.updated_at AS updatedAt FROM reviews AS v WHERE " +
-        where.join(" AND ") +
-        " ORDER BY v.updated_at DESC, v.repo_id DESC, v.number DESC LIMIT ?",
-      ...args,
-      q.limit,
-    )
-    .toArray();
+  rangeWhere(where, args, "v.updated_at", q.narrow.updated);
+  const walk = (kind: Reviews.Entry["kind"]): string =>
+    "SELECT v.rowid AS id, v.updated_at, v.repo_id, v.number FROM reviews AS v WHERE " +
+    [`v.kind = '${kind}'`, ...where].join(" AND ");
+  return {
+    from:
+      `FROM (${walk("issue")} UNION ALL ${walk("pull")} ` +
+      "ORDER BY updated_at DESC, repo_id DESC, number DESC LIMIT -1) AS k " +
+      "CROSS JOIN reviews AS v ON v.rowid = k.id ",
+    args: [...args, ...args],
+  };
 }
 
-/** A page of one kind's, or of the longest waiting. */
-function kindPage(sql: SqlStorage, q: ReviewPage): ReviewRow[] {
+/**
+ * A page of reviews, newest update first or longest waiting first, filtered in SQL, each with the
+ * reader's rank.
+ */
+function reviewsPage(sql: SqlStorage, q: ReviewPage): ReviewRow[] {
   const waiting = q.order === "waiting";
   // The longest waiting of one person's: walked from their own rows, so a page reads a page and
   // one more however many other pull requests are open. (Their newest first: personUpdated.)
   const person = waiting ? personOf(q) : null;
   const { where, args } = reviewsWhere(person?.rest ?? q);
-  const from = person === null ? "FROM reviews AS v " : PERSON_FROM;
+  const both = walksBoth(q) ? bothKinds(q) : null;
+  const from =
+    both?.from ?? (person === null ? "FROM reviews AS v " : PERSON_FROM);
   const order = person === null ? "v" : "p";
   if (person !== null) {
     where.unshift(...PERSON_WHERE);
     args.unshift(person.accountId, person.roles);
   }
-  if (q.after !== null) {
+  if (q.after !== null && both === null) {
     const past = waiting
       ? {
           where: `(${order}.waiting_since, ${order}.repo_id, ${order}.number) > (?, ?, ?)`,
@@ -743,8 +757,11 @@ function kindPage(sql: SqlStorage, q: ReviewPage): ReviewRow[] {
             ".repo_id, " +
             order +
             ".number LIMIT ?"
-          : " ORDER BY v.updated_at DESC, v.repo_id DESC, v.number DESC LIMIT ?"),
+          : both === null
+            ? " ORDER BY v.updated_at DESC, v.repo_id DESC, v.number DESC LIMIT ?"
+            : " ORDER BY k.updated_at DESC, k.repo_id DESC, k.number DESC LIMIT ?"),
       ...q.rank.args,
+      ...(both?.args ?? []),
       q.self ?? 0,
       ...args,
       q.limit,
