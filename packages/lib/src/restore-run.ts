@@ -153,6 +153,16 @@ interface RestoreLater {
     readonly chosen: unknown;
   }[];
   readonly leftOut: readonly string[];
+  /** Agents given all of an owner's repositories, given back after their grants. A run begun before it has none. */
+  readonly agentsAll?: readonly RestoreAllOf[] | undefined;
+}
+
+/** An agent holding all of a made owner's repositories, as the backup has it. */
+interface RestoreAllOf {
+  readonly owner: string;
+  readonly login: string;
+  readonly role: string;
+  readonly giverRoot: string | null;
 }
 
 /** What the Container says as it goes (RestoreEgress POST /progress). Each field it sends replaces what was kept. */
@@ -248,6 +258,13 @@ function parseFailures(v: unknown): RestoreFailure[] | undefined {
 const isNames = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every(isName);
 
+const isAllOf = (v: unknown): v is RestoreAllOf =>
+  isRecord(v) &&
+  isName(v["owner"]) &&
+  isName(v["login"]) &&
+  isName(v["role"]) &&
+  (v["giverRoot"] === null || isName(v["giverRoot"]));
+
 /** What the Container sent, checked, its errors scrubbed and cut; undefined for anything else. */
 function parseProgress(v: unknown): RestoreProgressBody | undefined {
   if (!isRecord(v)) return undefined;
@@ -293,7 +310,11 @@ function parseProgress(v: unknown): RestoreProgressBody | undefined {
       !isRecord(later) ||
       !isNames(later["leftOut"]) ||
       !Array.isArray(later["grants"]) ||
-      !later["grants"].every((g) => isRecord(g) && isName(g["login"]))
+      !later["grants"].every((g) => isRecord(g) && isName(g["login"])) ||
+      (later["agentsAll"] !== undefined &&
+        !(
+          Array.isArray(later["agentsAll"]) && later["agentsAll"].every(isAllOf)
+        ))
     )
       return undefined;
     out.later = {
@@ -303,6 +324,16 @@ function parseProgress(v: unknown): RestoreProgressBody | undefined {
         grant: g["grant"] ?? null,
         chosen: g["chosen"] ?? null,
       })),
+      ...(Array.isArray(later["agentsAll"])
+        ? {
+            agentsAll: later["agentsAll"].filter(isAllOf).map((h) => ({
+              owner: h.owner,
+              login: h.login,
+              role: h.role,
+              giverRoot: h.giverRoot,
+            })),
+          }
+        : {}),
     };
   }
   if (failed !== undefined) {
@@ -351,6 +382,7 @@ export type {
   RestoreCounts,
   RestoreFailure,
   RestoreLater,
+  RestoreAllOf,
   RestoreProgressBody,
   RestoreRepoState,
   RestoreResume,

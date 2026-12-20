@@ -52,6 +52,11 @@ async function receiveTenantMessage(
     case "reach/audit-names":
     case "reach/member-left":
     case "reach/forget":
+    case "reach/withdrawn":
+    case "reach/limited":
+    case "reach/made-copy":
+    case "reach/moved":
+    case "reach/retired":
     case "reach/owners":
     case "told/invited":
     case "told/role":

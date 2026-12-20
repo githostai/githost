@@ -12,6 +12,7 @@ import migration0020 from "../../migrations/packs/0020-tables.sql";
 import migration0021 from "../../migrations/packs/0021-roots-log.sql";
 import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
 import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
+import migration0024 from "../../migrations/packs/0024-receives-one-row.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -25,6 +26,12 @@ const packsMigrations: readonly Migration[] = [
     version: 23,
     name: "receives-by-expiry",
     sql: migration0023,
+  },
+  {
+    aspect: "packs",
+    version: 24,
+    name: "receives-one-row",
+    sql: migration0024,
   },
 ];
 
@@ -535,6 +542,14 @@ function setCount(sql: SqlStorage, name: string, n: number): void {
     );
 }
 
+/**
+ * A new receive's id. It begins with when it expires, so the table's key is in the order the sweep
+ * reads (selectExpiredReceives) and a push keeps no index for it; milliseconds keep 13 digits until
+ * 2286. The UUID is what nobody can guess.
+ */
+const receiveId = (exp: number): string =>
+  `r${String(exp)}-${crypto.randomUUID()}`;
+
 function insertReceive(sql: SqlStorage, r: ReceiveVal): void {
   sql.exec(
     "INSERT INTO receives (id, pack_key, reservation, exp, seal_hash, started_at, reserved, listed, upload_id, staged_by) " +
@@ -574,13 +589,15 @@ function setStagedBlob(
   now: number,
 ): boolean {
   return (
-    sql.exec(
-      "UPDATE receives SET blob = ? WHERE id = ? AND staged_by = ? AND blob IS NULL AND exp >= ?",
-      blob,
-      id,
-      by,
-      now,
-    ).rowsWritten === 1
+    sql
+      .exec(
+        "UPDATE receives SET blob = ? WHERE id = ? AND staged_by = ? AND blob IS NULL AND exp >= ? RETURNING id",
+        blob,
+        id,
+        by,
+        now,
+      )
+      .toArray().length > 0
   );
 }
 
@@ -675,7 +692,11 @@ function takeReceive(sql: SqlStorage, id: string): ReceiveVal | undefined {
       };
 }
 
-/** Up to `limit` receives past their expiry at `now`, the earliest first (receives_exp). */
+/**
+ * Up to `limit` receives past their expiry at `now`, the earliest first: by the key, which begins with
+ * it (receiveId). An id from before that is a plain UUID, which sorts first whenever it expires, so
+ * `exp` is asked too.
+ */
 function selectExpiredReceives(
   sql: SqlStorage,
   now: number,
@@ -683,7 +704,8 @@ function selectExpiredReceives(
 ): string[] {
   return sql
     .exec<{ id: string }>(
-      "SELECT id FROM receives WHERE exp < ? ORDER BY exp LIMIT ?",
+      "SELECT id FROM receives WHERE id < ? AND exp < ? ORDER BY id LIMIT ?",
+      `r${String(now)}`,
       now,
       limit,
     )
@@ -2452,6 +2474,7 @@ export {
   receiveReserved,
   receiveSeal,
   takeReceive,
+  receiveId,
   selectExpiredReceives,
   setStagedBlob,
   selectStaged,

@@ -58,7 +58,7 @@ if (Astro.request.method === "POST") {
       </div>
       <fieldset class="no-base">
         <legend>Base permissions</legend>
-        <p class="hint no-base-hint" id="org-base-hint">What every member can do in every repository of the organization. Teams and grants add to it; owners can change it later.</p>
+        <p class="hint no-base-hint" id="org-base-hint">What every member can do in every repository of the organization. Teams and direct access add to it; owners can change it later. Agents get nothing from it.</p>
         {BASE_ROLES.map((r) => (
           <label class="no-choice">
             <input type="radio" name="base" value={r.value} checked={base === r.value} aria-describedby="org-base-hint" />
