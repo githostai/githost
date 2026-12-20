@@ -1,9 +1,10 @@
-// Secret scanning on every write path (githost's wiki, How-a-leaked-githost-token-is-stopped; rev-auth's
-// condition 4): githost's own tokens found in what a write would store refuse it whole, by their form alone,
-// and each holder's Account ends them through auth's queue (githost-credential-leaked; repo never calls auth).
-// A push is refused by the engine as it decodes the pack (git-receive.ts); a merge, a suggestion or an object
-// made over the git database API by the engine's store (422 with `tokens`); a commit made here from files by
-// the Repo itself, over the request's own bytes, before anything is reserved.
+// Secret scanning on every write path (githost's wiki, How-a-leaked-githost-token-is-stopped):
+// githost's own tokens found in what a write would store refuse it whole, by their form alone, and
+// each holder's Account ends them through auth's queue (githost-credential-leaked; repo never calls
+// auth). A push is refused by the engine as it decodes the pack (git-receive.ts); a merge, a
+// suggestion or an object made over the git database API by the engine's store (422 with `tokens`);
+// a commit made here from files by the Repo itself, over the request's own bytes, before anything
+// is reserved.
 
 import type { TokensFound } from "@githost/engine/contract";
 import { credentialHash } from "@githost/lib/claims-cache";
@@ -98,7 +99,7 @@ async function inFiles(
  * The tokens a refused write held, put on githost-credential-leaked for each holder's Account to end: one
  * message per holder with its hashes (≤ MAX_LEAKS in all), in one sendBatch, and the owner's login read for
  * the words (1 D1 query). A holder hears the repository's name only when it's public or the holder wrote;
- * anyone else, that it was a repository on githost (rev-auth). A holder whose own agent wrote hears which
+ * anyone else, that it was a repository on githost. A holder whose own agent wrote hears which
  * one. `what`: "a push", "a commit", "a merge"; `refused`: nothing of it was kept, or
  * it wasn't stopped for them and may be there.
  * Whether they were sent.
@@ -179,7 +180,7 @@ const WHAT_ENDS: readonly string[] = [
 
 /**
  * The refusal a write throws once its tokens are sent (or couldn't be): 422 credential-found, saying where
- * each is and never whose it is or whether it's live (rev-auth: refused by form alone, so a write is no
+ * each is and never whose it is or whether it's live (refused by form alone, so a write is no
  * oracle for a live token).
  */
 function refusedFor(found: Found, sent: boolean, what: string): HttpError {

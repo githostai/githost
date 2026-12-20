@@ -91,7 +91,7 @@ import {
 import { overLimitWords } from "../repo/over-limit.ts";
 import type * as TenantPort from "../repo/tenant-port.ts";
 
-/** An import's refs/for refs: an import brings history, and opens no pull request (G-89). */
+/** An import's refs/for refs: an import brings history, and opens no pull request. */
 const REVIEWS_NOT_YET =
   "refs/for/* reviews aren't served by this host yet; push a branch and open a pull request";
 
@@ -134,7 +134,7 @@ const MAX_PUSH_BYTES = 100 * 1024 * 1024;
  * Reserved for a push whose client sent its body chunked (git does past http.postBuffer, 1 MiB):
  * its size is unknown until stored, and the settle charges what it stored. The reservation is a
  * guard on the quota, not the charge, so it needn't be the cap: reserving the cap refused small
- * pushes near the quota and let few pushes run at once (rev-git).
+ * pushes near the quota and let few pushes run at once.
  */
 const UNDECLARED_PUSH_BYTES = 16 * 1024 * 1024;
 /**
@@ -304,7 +304,7 @@ function tokenLocation(f: TokensFound): string[] {
 /**
  * What to tell someone whose push holds githost credentials, in GitHub's shape: a block for each, its locations,
  * and the URL where its pusher may allow it (`unblock`, its placeholder's page; null when there's none to give).
- * Never whose it is or whether it's live (rev-auth: the refusal is by form alone, so a push is no oracle for a
+ * Never whose it is or whether it's live (the refusal is by form alone, so a push is no oracle for a
  * live token).
  */
 function tokensWords(
@@ -769,7 +769,7 @@ function applyReceive(
       return end("storage limit", STORAGE_LIMIT, overLimit);
     // A pack a rewrite replaced: the rewrite dropped what was unreachable at its roots, and the
     // engine may have found this push's tip or a reference only there. Refused as stale, as the
-    // gateway does (reclaim_gone; rev-engine's E3): its copy lists it `merged`, which mustn't count.
+    // gateway does (reclaim_gone): its copy lists it `merged`, which mustn't count.
     const rewritten = PacksSql.selectRewritten(sql);
     if (o.used.some((k) => rewritten.has(k)))
       return end(
@@ -1113,7 +1113,7 @@ function applyReceive(
         },
         // The packs listed when the receive opened (main's state.packs): a pack listed since may
         // share objects with this one. Not `used`, the few the check relied on, which counted
-        // every push to a repository of two packs or more as duplicated (rev-engine's E5).
+        // every push to a repository of two packs or more as duplicated.
         {
           kind: "counted",
           duplicates: o.duplicates,
@@ -1195,7 +1195,7 @@ const keepsWorkflows = (u: Refs.Command): boolean =>
  * What a push that took commits back (a forced update or a deletion) tells the pusher, who may have
  * done it to remove a secret: until when githost keeps them, that anyone who reads the repository can
  * still get them meanwhile, where they're listed, and, if they held a secret, to change it first
- * and then remove them for good (rev-auth's line). Two lines however many refs, and none for a tip that
+ * and then remove them for good. Two lines however many refs, and none for a tip that
  * a branch, a tag or a merged pull request still shows: nothing is taken back there.
  */
 function keptLinks(
