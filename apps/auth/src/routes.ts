@@ -1578,8 +1578,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // (session-ops.ts turnUnheard, #470): the session row, the agent's state, its home told and
     // the unheard message queued, about 12 rows read and 6 written. That happens once per run, and
     // only when the plugin can't reach githost. A person learning their agent can't hear them is
-    // worth those rows. A normal append stays within 20 read and 6 written.
-    rows: { read: 32, written: 12 },
+    // worth those rows. A normal append stays within 20 read and 6 written. Measured with the mark:
+    // 32 read and 12 written, past the class floor; declared with a fifth over that.
+    rows: { read: 40, written: 15 },
   },
   {
     aspect: "budget",
