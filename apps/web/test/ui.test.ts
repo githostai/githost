@@ -669,6 +669,16 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
+    // Taking its budget away says what it spends from then: a person made it, so nothing limits it.
+    const without = await (
+      await get("/agents/ada/builder-1?tab=sessions&confirm=unbudget")
+    ).text();
+    assert.match(
+      without,
+      /id="unbudget"[\s\S]*Nothing limits what builder-1 spends from then on\.[\s\S]*value="unbudget"/,
+    );
+    // One that has a budget isn't offered another: Fund… adds to it.
+    assert.doesNotMatch(without, /Give it a budget…/);
     // What it's for, above its goal and apart from it; its form says who can read it.
     assert.match(
       ledger,
