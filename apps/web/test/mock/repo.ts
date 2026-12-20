@@ -3128,6 +3128,10 @@ export class RepoDomain {
     // The viewer's watches in atlas (the repository keeps them): src/ on main, and README.md on the
     // default branch (a file page's Watch shows it); a put answers with one made (the page doesn't
     // read it), a delete as done.
+    if (request.method === "PUT" && url.pathname === "/subscription")
+      return json({ subscribed: true, at: now });
+    if (request.method === "DELETE" && url.pathname === "/subscription")
+      return new Response(null, { status: 204 });
     if (request.method === "GET" && url.pathname === "/watches")
       return json({
         watches: [
@@ -4005,6 +4009,11 @@ const TENANTS: Record<
         updatedAt: now,
       });
     }
+    if (
+      method === "GET" &&
+      url.pathname === `/reach/members/${String(SCOUT)}/below`
+    )
+      return json({ agents: 3, more: false });
     if (method === "GET" && url.pathname === "/reach/members") {
       const after = Number(url.searchParams.get("after") ?? "0");
       const role = url.searchParams.get("role");
@@ -4212,7 +4221,8 @@ const TENANTS: Record<
           {
             accountId: LOOKOUT,
             role: "write",
-            sources: [{ kind: "maker", maker: SCOUT, role: "write" }],
+            sources: [{ kind: "direct", role: "write" }],
+            maker: SCOUT,
             refs: null,
             paths: null,
           },
@@ -4232,7 +4242,7 @@ const TENANTS: Record<
           .filter(
             (p) =>
               url.searchParams.get("affiliation") !== "direct" ||
-              p.sources.some((x) => x.kind === "direct" || x.kind === "maker"),
+              p.sources.some((x) => x.kind === "direct"),
           ),
         shutOut: [{ accountId: COURIER, maker: SCOUT }],
         next: null,
@@ -4278,6 +4288,19 @@ const TENANTS: Record<
     // A repository admin's direct grants and invitations; nothing is kept.
     if (/^\/reach\/access\/7\/\d+$/.test(url.pathname)) {
       if (method === "DELETE") return new Response(null, { status: 204 });
+      // lookout, the organization's own agent: its grant gives it write at most.
+      if (
+        url.pathname.endsWith("/1099511627790") &&
+        Reflect.get(Object(body), "role") === "admin"
+      )
+        return json(
+          {
+            type: "above-grant",
+            message:
+              "This agent's grant gives it at most write on any repository, so admin wouldn't last. Give its grant more first, or choose a lower role",
+          },
+          422,
+        );
       // A PUT answers the grant as it now stands, with the limits it didn't name as they were.
       if (method === "PUT")
         return json({
@@ -5357,6 +5380,19 @@ export class InboxDomain {
       /^\/mutes\/(repo|thread|subject)\/[^/]+$/.test(path)
     )
       return new Response(null, { status: 204 });
+    if (request.method === "PUT" && path === "/mutes/repo/7")
+      return json({
+        kind: "repo",
+        key: "7",
+        target: "7",
+        label: "acceptance/atlas",
+        repoId: 7,
+        until: null,
+        createdAt: now,
+      });
+    // ada watches all of atlas.
+    if (request.method === "GET" && path === "/subscriptions")
+      return json({ subscriptions: [{ repoId: 7, at: now - H }], next: null });
     if (path === "/messages") return json({ messageId: "m2" });
     if (
       request.method === "POST" &&

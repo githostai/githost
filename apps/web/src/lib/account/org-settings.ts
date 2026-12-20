@@ -303,6 +303,18 @@ export async function setMember(
   return m.state === "pending" ? "invited" : "set";
 }
 
+/** How many agents below `login` lose what they were given in the org if it's removed, counted to 100. */
+export async function holdersBelow(
+  s: Services,
+  org: OrgRef,
+  login: string,
+): Promise<Tenant.Reach.HoldersBelow> {
+  const id = await accountIdOf(s, login);
+  return onTenant(s, "tenant agents below", (t) =>
+    Tenant.holdersBelow(t, { tenantId: org.id }, id),
+  );
+}
+
 /** Removes `login` from the org, and so from its teams. */
 export async function removeMember(
   s: Services,

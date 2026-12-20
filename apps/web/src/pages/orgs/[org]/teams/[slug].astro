@@ -6,6 +6,7 @@
 // Every change is the org's Tenant's, on the viewer's seal (lib/account/org-settings.ts); its
 // refusals become Flashes. Subrequests: the org, the team by its slug, a page of its members named
 // in one directory call.
+import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import Blankslate from "../../../../components/Blankslate.astro";
 import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
@@ -53,7 +54,7 @@ if (Astro.request.method === "POST") {
         return go(`${login} joined ${team.name}.`);
       case "remove-team-member":
         await removeTeamMember(services, o, team.slug, login);
-        return go(`${login} left ${team.name}.`);
+        return go(form.get("agent") === null ? `${login} left ${team.name}.` : `${login} left ${team.name}. What it can reach hasn't changed.`);
       case "team-role": {
         const role = form.get("role") === "maintainer" ? "maintainer" : "member";
         await setTeamRole(services, o, team.slug, login, role);
@@ -79,7 +80,7 @@ if (Astro.request.method === "POST") {
       case "delete-team":
         if (!owner) return Astro.rewrite("/404");
         await deleteTeam(services, o, team.slug);
-        return go(`Team ${team.name} deleted. Its members keep their other access.`, teamPath(o.login));
+        return go(`Team ${team.name} deleted. The people on it keep their other access.`, teamPath(o.login));
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -133,7 +134,8 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           </div>
           {removing === m && (
             <Confirm id="remove-team-member" title={`Remove ${m.login} from ${team.name}?`} action={here} value="remove-team-member" confirm={`Remove ${m.login}`} cancel={back({})}>
-              They lose what the team gave them at once.
+              {m.type === "Bot" ? <>It stops counting as one of the team in rules and code owners. What it can reach stays the same: the team gave it no access. <AgentAccessNote /></> : "They lose what the team gave them at once, and their agents can do no more than they can."}
+              {m.type === "Bot" && <input slot="fields" type="hidden" name="agent" value="1" />}
               <input slot="fields" type="hidden" name="login" value={m.login} />
             </Confirm>
           )}
@@ -171,9 +173,10 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
         <form method="post" action={here} class="set-sheet set-add">
           <div class="field">
             <label for="team-member">Login of a member of {o.login}</label>
-            <input id="team-member" name="login" type="text" class="mono" autocomplete="off" spellcheck="false" />
+            <input id="team-member" name="login" type="text" class="mono" autocomplete="off" spellcheck="false" aria-describedby="team-member-hint" />
           </div>
           <Button type="submit" variant="primary" name="action" value="team-member">Add to team</Button>
+          <p class="hint" id="team-member-hint">An agent on the team counts in rules and code owners that name it, and gets no access from it. <AgentAccessNote /></p>
         </form>
       </section>
       <section class="set-sec" aria-labelledby="rename-h">
@@ -203,7 +206,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
             <select id="team-permission" name="permission">{PERMISSIONS.map((p) => <option value={p.key} selected={p.key === "push"}>{p.label}</option>)}</select>
           </div>
           <Button type="submit" name="action" value="team-repo">Add repository</Button>
-          <p class="hint" id="team-repo-hint">A repository’s Settings › Collaborators and teams lists its teams, and removes one.</p>
+          <p class="hint" id="team-repo-hint">A repository’s Settings › Collaborators and teams lists its teams, and removes one. The people on the team get this role; agents on it don’t. <AgentAccessNote /></p>
         </form>
       </section>
       <section class="set-sec" aria-labelledby="danger-h">
@@ -212,13 +215,13 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           <div class="set-row">
             <div class="set-row-main">
               <p class="set-row-h">Delete this team</p>
-              <p class="set-row-d">Its members lose what it gave them on every repository.</p>
+              <p class="set-row-d">The people on it lose what it gave them on every repository.</p>
             </div>
             {!deleting && <div class="set-row-side"><Button size="sm" variant="outline-danger" href={`${back({ confirm: "delete-team" })}#delete-team`}>Delete team…</Button></div>}
           </div>
           {deleting && (
             <Confirm id="delete-team" title={`Delete the ${team.name} team?`} action={here} value="delete-team" confirm={`Delete the ${team.name} team`} cancel={back({})}>
-              Its members lose what the team gave them, on every repository, at once. Their other access stays.
+              The people on it lose what the team gave them, on every repository, at once. Their other access stays. Agents on it keep what they were given themselves, and can do no more than the person they act for.
             </Confirm>
           )}
         </div>

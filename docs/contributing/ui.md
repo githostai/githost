@@ -312,7 +312,8 @@ A page makes a small, fixed number of subrequests, however much data there is. E
 included.
 
 - **The shell costs 2:** who's signed in, and the unread dot. It must not add calls. The repository's header takes `detail`
-  from the page, so pass it.
+  from the page, so pass it. `repoPage` reads it, and for someone signed in also starts one call beside the page's own:
+  whether they ignore the repository, for the header's Watch.
 - **No count may grow with data.** Never loop over repositories, items or pages. What each item needs comes in the list's own
   answer, or isn't shown. If a page needs another fact, try to get it from a read it already makes.
 - **A read that scans until it finds enough isn't bounded,** even if it usually stops early.
