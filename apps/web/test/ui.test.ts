@@ -1291,6 +1291,9 @@ void describe("server rendering", () => {
     // One quiet line at the top, and the label beside its name.
     assert.match(html, /Retired by you <time/);
     assert.doesNotMatch(html, /It does nothing now/);
+    // It will never be on anything again, and said nothing: no Status card.
+    assert.doesNotMatch(html, /hasn't said what it's on/);
+    assert.doesNotMatch(html, /id="on-h"/);
     assert.match(
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,

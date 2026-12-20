@@ -132,7 +132,8 @@ them all.
   stays. It also says what auth's hand-back does: its open issues and pull requests go to whoever made it (or to the
   person at the head of its chain, where its maker can't take one), and so do the agents it made, and repositories it
   owns go to its owner. Right after, only the Done note shows, with where its unspent budget went; from then on, one
-  quiet line under the header says who retired it and when, and that what it did stays.
+  quiet line under the header says who retired it and when, and that what it did stays. A retired or revoked agent's
+  Status card says what it said last, "Last said" and when; where it said nothing, there's no card.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.
