@@ -419,6 +419,26 @@ interface ArchiveSet {
   readonly archived: boolean;
 }
 
+/** One item's part of a ValuesSet. */
+interface ItemValueSet {
+  readonly itemId: number;
+  /** What it takes; null clears it. */
+  readonly value: ValueSet["value"];
+  /** What the page showed it holding: an item that holds something else now is left as it is. */
+  readonly was: ValueSet["value"];
+  /** Undo of a write that closed the issue: as ItemPatch.reopen. */
+  readonly reopen: number | null;
+}
+
+/**
+ * POST /items/values: one field's value on many items in one write, each its own (a table's paste,
+ * its clear, its Undo). At most MAX_PASTE.
+ */
+interface ValuesSet {
+  readonly fieldId: number;
+  readonly sets: readonly ItemValueSet[];
+}
+
 /** GET /archive: a page of the archived items, the latest archived first, and the words they match. */
 interface ArchiveQuery {
   /** Words a title holds, every one of them, in any case; empty for all. */
@@ -1628,6 +1648,18 @@ interface StatusTold {
   /** The issue's state now, when this closed or reopened it. */
   readonly issue: IssueState | null;
 }
+/** One item's part of a Project telling a Repo many Statuses: what StatusTold answers for one. */
+interface StatusTell {
+  readonly number: number;
+  readonly itemId: number;
+  readonly status: ItemStatus;
+  readonly close: boolean;
+  readonly reopen: number | null;
+}
+/** The Repo's answer to them (PUT /project-items/statuses/:projectId), one each, in their order. */
+interface StatusesTold {
+  readonly told: readonly StatusTold[];
+}
 /**
  * A write's answer: the item now, what it changed as it was (ItemBefore), and what auto-close did,
  * null when it had nothing to do (off, another Status, a pull request, an issue closed already).
@@ -1658,6 +1690,30 @@ type FramedArchive = FramedItems & {
 };
 /** The items a POST /archive changed, as they are now; one gone, or already so, isn't among them. */
 type FramedArchived = Framed & { readonly items: readonly ItemVal[] };
+/** An item a POST /items/values left holding what was asked, and what that did to its issue. */
+interface ItemValueWas {
+  readonly itemId: number;
+  /** What it held before: its Undo's `value`. */
+  readonly value: ValueSet["value"];
+  readonly autoClose: AutoClose | null;
+  /** When this write closed its issue: its Undo's `reopen`. */
+  readonly closedAt: number | null;
+  readonly reopened: Reopened | null;
+}
+
+/**
+ * What a POST /items/values did: the items that hold what was asked, as they are now, with what each
+ * held (`before`, in the same order; one that held it already is among them, unwritten). Left as they
+ * were: `changed`, which held something other than `was`, and `waiting`, whose issues are in more
+ * repositories than one write tells of a Status (MAX_PASTE_REPOS); asked again, they're next. One
+ * gone, or in a repository the caller doesn't read, is in none of them.
+ */
+type FramedValuesSet = Framed & {
+  readonly items: readonly ItemVal[];
+  readonly before: readonly ItemValueWas[];
+  readonly changed: readonly number[];
+  readonly waiting: readonly number[];
+};
 
 /** A page of a list: `after` the cursor of the last row shown; null at the end. */
 interface Page<T> {
@@ -1698,6 +1754,13 @@ const tooLarge = (open: number): string =>
   " for now. Views in the Project's order work.";
 /** The most issues one POST /items/batch adds (GitHub's Add item from repository). */
 const MAX_BATCH_ADD = 50;
+/** The most items one POST /items/values sets. */
+const MAX_PASTE = 50;
+/**
+ * The most repositories one POST /items/values tells of a Status, one call each: the route's calls
+ * stay fixed however many items are set.
+ */
+const MAX_PASTE_REPOS = 5;
 /** The longest title and body, GitHub's: an issue's. */
 const MAX_TITLE = 256;
 const MAX_BODY = 65_536;
@@ -1819,6 +1882,12 @@ export type {
   FramedItem,
   ArchiveQuery,
   ArchiveSet,
+  ItemValueSet,
+  ValuesSet,
+  ItemValueWas,
+  FramedValuesSet,
+  StatusTell,
+  StatusesTold,
   FramedArchive,
   FramedArchived,
   FramedItems,
@@ -1897,6 +1966,8 @@ export {
   MAX_ITEMS,
   FIELD_USE_COUNTED,
   MAX_BATCH_ADD,
+  MAX_PASTE,
+  MAX_PASTE_REPOS,
   MAX_OPTIONS,
   MAX_PAGE,
   MAX_TITLE,
