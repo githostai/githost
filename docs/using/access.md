@@ -298,9 +298,6 @@ Whoever holds a revoked token hears it in their Inbox: which token (its name, ne
 was found, and when it was revoked. A private repository is named only to the person who pushed it.
 Anyone else hears it was a repository on githost. If one of your own agents pushed it, you hear which.
 
-Not yet looked through: imports, and a mirror's fetch from its source. A
-token in one of those isn't found yet.
-
 ## What a reader can be sent
 
 Anyone who can read a repository can be sent every commit githost keeps for it, including those a
