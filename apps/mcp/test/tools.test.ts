@@ -7605,6 +7605,7 @@ function projectAnswer(s: Sent): Answer {
       body: {
         ...framed,
         role: "write",
+        unasked: false,
         page: { rows: [{ ...P_ITEM, archivedAt: 2 }], total: 4, after: "a1" },
       } satisfies Projects.FramedArchive,
     };
