@@ -1,9 +1,10 @@
 ---
 /**
  * Projects in an issue's sidebar: the Projects it's in, each with its Status there, as GitHub's issue
- * page shows them, and for someone with triage an Edit that adds it to one of the repository's
- * linked Projects (posting `action=project-add` to the issue's page). A Project that refuses says why
- * on the page. For triage, each Project's Status (or "No Status", the board's word) is a button that
+ * page shows them, and for someone with triage an Edit whose boxes are the Projects it's in (checked)
+ * and the repository's linked Projects it could join: Save adds and removes it to match, posting
+ * `action=project-save` to the issue's page (lib/projects/repo-projects.ts, savedProjects). A Project
+ * that refuses says why on the page. For triage, each Project's Status (or "No Status", the board's word) is a button that
  * opens that Project's options in place, fetched when pressed from the field's page
  * (pages/[owner]/[repo]/issues/[n]/projects/[project]/fields), which is also where it goes without
  * JavaScript. It's a server island, so the issue page keeps its own budget; it's placed only for
@@ -40,7 +41,7 @@ const rows: readonly DirectoryProject[] = inIt.map((x) => x.row);
 ---
 <section class="side-sec" aria-labelledby="side-projects">
   <h2 id="side-projects" class="side-h">Projects</h2>
-  {rows.length === 0 ? <p class="muted small">None yet</p> : (
+  {rows.length === 0 ? <p class="muted small side-none">None yet</p> : (
     <ul class="side-list">
       {rows.map((p) => { const st = statusOf.get(p.id) ?? null; return (
         <li class="sp-row">
@@ -55,20 +56,24 @@ const rows: readonly DirectoryProject[] = inIt.map((x) => x.row);
       ); })}
     </ul>
   )}
-  {canAdd && could.length > 0 && (
+  {canAdd && rows.length + could.length > 0 && (
     <details class="side-edit">
       <summary>Edit<span class="sr-only"> projects</span></summary>
       <form method="post" action={action} class="stack-sm">
-        <input type="hidden" name="action" value="project-add" />
-        <fieldset><legend class="sr-only">Add to a project</legend>
+        <input type="hidden" name="action" value="project-save" />
+        {rows.map((p) => <input type="hidden" name="listed" value={String(p.id)} />)}
+        <fieldset><legend class="sr-only">Projects this is in</legend>
+          {rows.map((p) => <label class="choice"><input type="checkbox" name="project" value={String(p.id)} checked />{p.title}</label>)}
           {could.map((p) => <label class="choice"><input type="checkbox" name="project" value={String(p.id)} />{p.title}</label>)}
         </fieldset>
-        <button type="submit" class="btn btn-sm">Add to project</button>
+        <button type="submit" class="btn btn-sm">Save</button>
       </form>
     </details>
   )}
 </section>
 <style>
+  /* While Edit is open its boxes say where it is, so "None yet" above them would contradict them. */
+  .side-sec:has(> .side-edit[open]) > .side-none { display: none; }
   .sp-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-pair) var(--space-inline); }
   .sp-field { position: relative; }
   .sp-status { color: var(--fg-muted); text-decoration: none; border-radius: var(--radius-control); padding: 0 var(--space-pair) /* spacing: a control's own padding */; }

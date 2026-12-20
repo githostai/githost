@@ -1,6 +1,6 @@
 // An issue's Projects in its sidebar, signed in as mara on the seeded team (scripts/look.ts --walk):
 // added to two Projects at once with its checkboxes, each showing "No Status" until it's placed, then
-// its Status in one set from a menu opened in place, at 1440 and 390, light and dark. Made-up words.
+// its Status in one set from a menu opened in place, then taken out of one by Save, at 1440 and 390, light and dark. Made-up words.
 import type { Walk } from "./look.ts";
 
 export default async function walk(w: Walk): Promise<void> {
@@ -34,8 +34,12 @@ export default async function walk(w: Walk): Promise<void> {
   await section().locator("summary").click();
   await section().getByRole("checkbox", { name: "Kiosk launch" }).check();
   await section().getByRole("checkbox", { name: "Spring upkeep" }).check();
+  check(
+    "None yet is hidden while its boxes are open",
+    !(await section().getByText("None yet").isVisible()),
+  );
   await four("side-projects-edit");
-  await section().getByRole("button", { name: "Add to project" }).click();
+  await section().getByRole("button", { name: "Save" }).click();
   await page.waitForURL(/#side-projects$/);
   check(
     "it says both were added",
@@ -77,4 +81,25 @@ export default async function walk(w: Walk): Promise<void> {
     ),
   );
   await four("side-projects-set");
+
+  // Save takes it out of a Project left unchecked, and keeps the other.
+  await section().locator("summary").click();
+  await section().getByRole("checkbox", { name: "Spring upkeep" }).uncheck();
+  await section().getByRole("button", { name: "Save" }).click();
+  await page.waitForURL(/#side-projects$/);
+  check(
+    "it says one was removed",
+    (await page.locator("main").innerText()).includes(
+      "Removed from 1 project.",
+    ),
+  );
+  check(
+    "Spring upkeep is gone and Kiosk launch stays",
+    (await section()
+      .getByRole("link", { name: "Spring upkeep", exact: true })
+      .count()) === 0 &&
+      (await section()
+        .getByRole("link", { name: "Kiosk launch", exact: true })
+        .count()) === 1,
+  );
 }
