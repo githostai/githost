@@ -397,7 +397,7 @@ const CODESPACE_MACHINE = {
 } as const;
 
 /** A listing row with nothing said: what a test spreads its own fields over. */
-const LISTED_ROW: Listing.Listed = {
+export const LISTED_ROW: Listing.Listed = {
   accountId: 0,
   login: "",
   name: "",
@@ -409,7 +409,7 @@ const LISTED_ROW: Listing.Listed = {
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "none", since: null, session: null },
+  run: { state: "none", since: null, session: null, resting: null },
   goal: null,
   held: null,
   stop: null,
@@ -441,7 +441,12 @@ function machinesListed(url: URL): Listing.Page {
       login,
       name: login === "helper" ? "Helper" : "",
       createdAt: 1_700_000_000_000,
-      run: { state: "asleep", since: 1_700_000_100_000, session: "s1" },
+      run: {
+        state: "asleep",
+        since: 1_700_000_100_000,
+        session: "s1",
+        resting: null,
+      },
       machine: { ...seen, mayOpen },
     }) satisfies Listing.Listed;
   const repo = url.searchParams.get("repo");

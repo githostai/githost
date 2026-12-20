@@ -392,6 +392,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         state !== undefined &&
         isIntOrNull(v.since) &&
         (v.session === null || (isStr(v.session) && v.session !== "")) &&
+        // Absent from a run its Account wrote before it said so.
+        (v.resting === undefined || isIntOrNull(v.resting)) &&
         (v.goal === null || (isStr(v.goal) && v.goal.length <= MAX_GOAL))
         ? {
             ...base,
@@ -400,6 +402,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             state,
             since: v.since,
             session: v.session,
+            resting: v.resting ?? null,
             goal: v.goal,
             stopped,
           }
@@ -901,7 +904,12 @@ function applyEvent(
       ListingSql.setRun(
         sql,
         e.accountId,
-        { state: e.state, since: e.since, session: e.session },
+        {
+          state: e.state,
+          since: e.since,
+          session: e.session,
+          resting: e.state === "running" ? e.resting : null,
+        },
         e.goal,
         e.stopped,
         e.at,

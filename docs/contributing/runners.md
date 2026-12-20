@@ -122,7 +122,8 @@ githostd reports when something changes, with a keepalive every few minutes. Mos
 
 - **Causes are githost's, never a vendor's.** Each is a row in `packages/lib/src/causes.ts`. Claude Code's signals become causes in one place, `turn_end` in `harness.rs`.
 - **The harness's own words never reach people.** They're part of the transcript, which few may read, while many may read why a session is asleep. githostd sends a fixed sentence for each cause, and `packages/lib/src/failed-turn.ts` drops anything else, since a runner is a program on somebody's computer.
-- **A session asleep is `waiting`, never failed,** even with its budget spent. Funding it carries it on.
+- **A session asleep is `waiting`, never failed,** even with its budget spent. Funding it carries it on. So is a running
+  one that has been between turns for 45 seconds, as its owner's lists are told.
 - **The model somebody chose and the one that ran are kept apart.** With one value, an inherited model would look chosen. githost keeps no list of models, so a mistyped one is accepted, and the session says so.
 - **Whether a Remote Control link is live is read from what Claude Code prints,** about once a minute, and reported only when it changes. Claude Code prints nothing about some drops, so githost can call a link live when it isn't. The causes are in `packages/lib/src/remote-control.ts`, and a test in `harness.rs` holds githostd's to that list.
 
