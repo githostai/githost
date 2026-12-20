@@ -242,7 +242,7 @@ async function spendOf(
     spend.may && typeof budgetId === "number" ? { ...spend, budgetId } : spend;
   const box = part("box");
   const name = part("name");
-  // The owner's own Codespaces secret (program projects/keys/notebooks/codespace-secrets.md), opened in memory for this
+  // The owner's own Codespaces secret (the wiki's Secrets-variables-and-the-instance), opened in memory for this
   // call only. A value pasted with a trailing newline is the same token.
   if (name !== "CLAUDE_CODE_OAUTH_TOKEN" && name !== "ANTHROPIC_API_KEY")
     throw new Error("githost answered a Claude credential with no name");

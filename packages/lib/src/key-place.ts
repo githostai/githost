@@ -1,5 +1,5 @@
-// Where a saved key may go, as a person says it and as a request is held to it (program
-// projects/keys/notebooks/where-a-key-lives.md). repo's keys Domain keeps a place beside each key and
+// Where a saved key may go, as a person says it and as a request is held to it (the wiki's
+// Secrets-variables-and-the-instance). repo's keys Domain keeps a place beside each key and
 // judges every use by it; the engine, which adds the key to the request, opens the key's box only for
 // the same hosts. Both read this one module, so neither can take a place to mean something else.
 //

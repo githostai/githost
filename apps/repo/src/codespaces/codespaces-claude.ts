@@ -1,5 +1,5 @@
 // The codespaces-claude aspect's wire types: the two places githost's own agent runtime reads a person's
-// Claude credentials from codespace secrets (program projects/keys/notebooks/codespace-secrets.md).
+// Claude credentials from codespace secrets (the wiki's Secrets-variables-and-the-instance).
 //
 // - The runtime credential: the agent owner's own CLAUDE_CODE_OAUTH_TOKEN, else ANTHROPIC_API_KEY, at the
 //   owner's account level, read by api on every spend so a rotation reaches running agents at their next call.

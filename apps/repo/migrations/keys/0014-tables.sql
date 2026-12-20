@@ -45,7 +45,7 @@ CREATE TABLE keys_saved (
   -- Null for every key saved here. Only a restore writes it, and only as `r<the source repository>.<number>`;
   -- saving the value again seals it under this repository's own id and clears it.
   sealed_as TEXT,
-  -- A key an agent saved (program projects/keys/notebooks/deploy-keys.md, "Can an agent save a key?"): `saver_home`
+  -- A key an agent saved (the wiki's Secrets-variables-and-the-instance): `saver_home`
   -- is the agent's home, its owner's Tenant, which keeps its chain; null when a person saved it. Such a key is given
   -- only by its saver, only to agents below it. Once the saver retires it's given by whoever was above the saver, or a
   -- person who administers the repository (keys-ops.ts requireGiver).
@@ -165,7 +165,7 @@ CREATE TABLE keys_asks (
   place TEXT NOT NULL,
   why TEXT NOT NULL,
   asked_at INTEGER NOT NULL,
-  -- Who was told of an ask (program projects/keys/notebooks/key-asks.md): the people Repo delivered it to, as
+  -- Who was told of an ask (the wiki's Secrets-variables-and-the-instance): the people Repo delivered it to, as
   -- [{id, login}], so a give or a decline settles each one's line, and a repeat ask tells nobody again.
   told TEXT NOT NULL DEFAULT '[]',
   UNIQUE (agent_id, name)

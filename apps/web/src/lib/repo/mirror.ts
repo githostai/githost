@@ -1,4 +1,4 @@
-// A repository's mirror (program projects/keys/notebooks/mirror.md; Repo's mirror aspect), as its Settings ›
+// A repository's mirror (the wiki's How-an-agent-uses-a-key-it-never-sees; Repo's mirror aspect), as its Settings ›
 // Mirror page reads and changes it, with the viewer's seal: where it pushes, the saved key it pushes with and
 // whose that is, and its last push. Repo decides who may (members:admin; setting it up, the key's giver alone).
 //

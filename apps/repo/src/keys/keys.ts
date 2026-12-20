@@ -1,5 +1,5 @@
 // The keys Domain's types: the keys people save for a repository (later, for an account), where each may
-// go, and which agents may use it (program projects/keys/notebooks/where-a-key-lives.md). An agent gets
+// go, and which agents may use it (the wiki's Secrets-variables-and-the-instance). An agent gets
 // the use of a key and never the key. One object for each repository that has keys, `r<repoId>`, apart
 // from the repository's own, so a program's requests never wait behind a push.
 import type {
