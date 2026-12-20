@@ -81,6 +81,7 @@ try {
   await api("POST", "/api/v3/user/repos", mara.token, {
     name: "harbor",
     description: "Berths, cranes and tugs: booking for one small harbor",
+    private: false,
   });
   await api("PUT", "/api/v3/repos/mara/harbor/contents/README.md", mara.token, {
     message: "Start the harbor",
