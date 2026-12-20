@@ -3,49 +3,14 @@
 // runs in the caller's transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/views/0001-views.sql";
-import migration0002 from "../../../migrations/views/0002-received.sql";
-import migration0003 from "../../../migrations/views/0003-received-limits.sql";
-import migration0004 from "../../../migrations/views/0004-received-grants.sql";
-import migration0005 from "../../../migrations/views/0005-actor-feed.sql";
-import migration0006 from "../../../migrations/views/0006-actor-kinds.sql";
-import migration0007 from "../../../migrations/views/0007-grants-public.sql";
-import migration0008 from "../../../migrations/views/0008-agent-reach.sql";
-import migration0009 from "../../../migrations/views/0009-agents-made.sql";
-import migration0010 from "../../../migrations/views/0010-words.sql";
+import migration0016 from "../../../migrations/views/0016-tables.sql";
 import { POSTED_SQL } from "../../events/excerpt.ts";
-import migration0011 from "../../../migrations/views/0011-actor-repo.sql";
-import migration0012 from "../../../migrations/views/0012-branches-and-tags.sql";
-import migration0013 from "../../../migrations/views/0013-agent-ids-int.sql";
-import migration0014 from "../../../migrations/views/0014-mention-words.sql";
-import migration0015 from "../../../migrations/views/0015-ended-branches.sql";
-import migration0016 from "../../../migrations/views/0016-actor-rows.sql";
 import type * as Feed from "../feed/feed.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Views from "./views.ts";
 
 const viewsMigrations: readonly Migration[] = [
-  { aspect: "views", version: 1, name: "views", sql: migration0001 },
-  { aspect: "views", version: 2, name: "received", sql: migration0002 },
-  { aspect: "views", version: 3, name: "received-limits", sql: migration0003 },
-  { aspect: "views", version: 4, name: "received-grants", sql: migration0004 },
-  { aspect: "views", version: 5, name: "actor-feed", sql: migration0005 },
-  { aspect: "views", version: 6, name: "actor-kinds", sql: migration0006 },
-  { aspect: "views", version: 7, name: "grants-public", sql: migration0007 },
-  { aspect: "views", version: 8, name: "agent-reach", sql: migration0008 },
-  { aspect: "views", version: 9, name: "agents-made", sql: migration0009 },
-  { aspect: "views", version: 10, name: "words", sql: migration0010 },
-  { aspect: "views", version: 11, name: "actor-repo", sql: migration0011 },
-  {
-    aspect: "views",
-    version: 12,
-    name: "branches-and-tags",
-    sql: migration0012,
-  },
-  { aspect: "views", version: 13, name: "agent-ids-int", sql: migration0013 },
-  { aspect: "views", version: 14, name: "mention-words", sql: migration0014 },
-  { aspect: "views", version: 15, name: "ended-branches", sql: migration0015 },
-  { aspect: "views", version: 16, name: "actor-rows", sql: migration0016 },
+  { aspect: "views", version: 16, name: "tables", sql: migration0016 },
 ];
 
 // ---- a home's sources ----
@@ -733,6 +698,37 @@ function selectWorkedIn(
     .map((r) => r.repoId);
 }
 
+/**
+ * The repositories `accountId` acted in that its home knows are public, the one it acted in last first:
+ * this Tenant's own, and those elsewhere it or `grantee` was added to. It steps from one repository to the next
+ * in the index, two seeks each and one for whether it's public, however much the agent did in each; past
+ * `most` it leaves out the oldest repositories.
+ */
+function selectPublicWorkedIn(
+  sql: SqlStorage,
+  accountId: number,
+  grantee: number,
+  most: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ readonly repoId: number }>(
+      "WITH RECURSIVE worked (id) AS (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 UNION ALL " +
+        "SELECT (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 AND repo_id < worked.id) " +
+        "FROM worked WHERE worked.id IS NOT NULL LIMIT ?3) " +
+        "SELECT w.id AS repoId FROM worked w WHERE w.id IS NOT NULL AND (" +
+        "EXISTS (SELECT 1 FROM repos r WHERE r.repo_id = w.id AND r.visibility = 'public') OR " +
+        "EXISTS (SELECT 1 FROM received_grants g WHERE g.account_id IN (?1, ?2) AND g.repo_id = w.id AND g.public = 1)) " +
+        "ORDER BY (SELECT MAX(at) FROM actor_feed WHERE account_id = ?1 AND repo_id = w.id) DESC LIMIT ?4",
+      accountId,
+      grantee,
+      most,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.repoId);
+}
+
 export {
   REWORD_ACTED,
   actedSummary,
@@ -742,6 +738,7 @@ export {
   selectActed,
   selectActedIn,
   selectWorkedIn,
+  selectPublicWorkedIn,
   selectPushesOf,
   pruneActed,
   anyActed,

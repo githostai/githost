@@ -1,20 +1,12 @@
 // The involved aspect's tables: involvement search's snapshots (what an item is called, never its text) and their full-text index. Only this
 // module writes them. A snapshot older than the one held is ignored.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/involved/0001-involved.sql";
-import migration0002 from "../../../migrations/involved/0002-excerpt.sql";
-import migration0003 from "../../../migrations/involved/0003-titles.sql";
-import migration0004 from "../../../migrations/involved/0004-fts-pgsz.sql";
-import migration0005 from "../../../migrations/involved/0005-author.sql";
+import migration0005 from "../../../migrations/involved/0005-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Inbox from "../inbox.ts";
 
 const involvedMigrations: readonly Migration[] = [
-  { aspect: "involved", version: 1, name: "involved", sql: migration0001 },
-  { aspect: "involved", version: 2, name: "excerpt", sql: migration0002 },
-  { aspect: "involved", version: 3, name: "titles", sql: migration0003 },
-  { aspect: "involved", version: 4, name: "fts-pgsz", sql: migration0004 },
-  { aspect: "involved", version: 5, name: "author", sql: migration0005 },
+  { aspect: "involved", version: 5, name: "tables", sql: migration0005 },
 ];
 
 /** Items a search or open-work list reaches at most, past which it says no next (as GitHub's search). */

@@ -253,7 +253,6 @@ export function roadmapSample(today: string): {
       closedAt: null,
       creator: ines,
       baseRole: "write",
-      folder: null,
       template: false,
       createdAt: T,
       updatedAt: T,

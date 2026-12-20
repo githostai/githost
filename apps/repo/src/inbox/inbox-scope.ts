@@ -19,7 +19,6 @@ const AREAS: Readonly<Record<Inbox.SubjectType, string | null>> = {
   Discussion: "issues.opened",
   PullRequest: "pulls.opened",
   Commit: "refs.updated",
-  File: "record.changed",
   Hook: "refs.updated",
   Release: "releases.published",
   CheckSuite: "suites.completed",

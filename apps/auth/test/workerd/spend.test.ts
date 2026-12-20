@@ -844,6 +844,43 @@ describe("usage", () => {
     expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 40 });
   });
 
+  it("writes the same activity once a minute, and a late report still doesn't win", async () => {
+    await world();
+    const says = async (
+      name: string,
+      at: number,
+      state: "working" | "idle",
+    ): Promise<unknown> => {
+      await report([{ ...turn(name, at, 1), state }]);
+      return await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          SessionSql.select(context.sql, {
+            accountId: ACCOUNTS.agent,
+            id: "s1",
+          })?.doing,
+      );
+    };
+    const first = await says("t1", 1_000, "working");
+    expect(first).toMatchObject({ activity: "working", activityAt: 1_000 });
+    // The same again within the minute isn't written.
+    expect(await says("t2", 41_000, "working")).toEqual(first);
+    // From before the one that wasn't written: late, so it says nothing of now.
+    expect(await says("t3", 31_000, "idle")).toEqual(first);
+    // A minute after what's stored, it's written; since when it has been working stays.
+    expect(await says("t4", 61_000, "working")).toEqual({
+      ...(first as object),
+      activityAt: 61_000,
+    });
+    // A change is written at once.
+    expect(await says("t5", 62_000, "idle")).toMatchObject({
+      activity: "idle",
+      activityAt: 62_000,
+    });
+    // Every turn was counted.
+    expect(await stateOf(ACCOUNTS.agent)).toMatchObject({ spent: 100 });
+  });
+
   it("takes a report from the agent itself only, within its bounds", async () => {
     await world();
     const asOwner = await call(

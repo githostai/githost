@@ -34,6 +34,7 @@ import { abilities, ownersOf } from "../../../../../lib/collab";
 import { after, failure, issueAction, pullAction } from "../../../../../lib/collab-forms";
 import { cursorAt, cursorLinks, withCursor } from "../../../../../lib/cursor-trail";
 import { plural, pullFilesPath, pullPath, repoParam } from "../../../../../lib/format";
+import { viewerCan } from "../../../../../lib/can";
 import { budgeted } from "../../../../../lib/diff-budget";
 import { diffView, withView } from "../../../../../lib/diff-view";
 import { editConflict } from "../../../../../lib/edit-conflict";
@@ -178,7 +179,7 @@ const total = listed.total ?? 0;
 ---
 <Layout title={`Files changed · ${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PullHeader me={Astro.locals.me?.name} canWeighIn={can.can_review.ok} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total ?? null} />
+    <PullHeader me={Astro.locals.me?.name} canWeighIn={can.can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total ?? null} />
     {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={page.pull.base.oid} />}
     {changes.read === null ? (
       <ChangesUnread what="files" unread={changes.unread} again={here} />
@@ -198,11 +199,11 @@ const total = listed.total ?? 0;
             <FileDiff split={dv.split} reach={{ kind: "pull", repo: name, number: pull.number }} change={lineChange} file={f} index={i} threads={ts.filter((t) => t.path === f.filename)} here={here} can={can} head={pull.head.sha} author={pull.user.login} open={openFile === String(i) ? openAt.join(":") : null} annotations={notesOf(f.filename)} pending={draft?.id ?? null} owners={owners} load={`${view(f.filename)}#f${i}`} moreOf={replies ? undefined : withReplies} />
           ))}
           {listed.last > 1 && <Pagination label="Changed file pages" page={pageNo} last={listed.last} href={filesPage} />}
-          <ReviewForm pull={pull} can={can} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />
+          <ReviewForm pull={pull} can={can} counts={viewerCan(repo, "pulls:review")} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />
         </section>
       </div>
     )}
-    {files.length === 0 && (changes.read !== null || changes.unread.why === "fork") && <ReviewForm pull={pull} can={can} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />}
+    {files.length === 0 && (changes.read !== null || changes.unread.why === "fork") && <ReviewForm pull={pull} can={can} counts={viewerCan(repo, "pulls:review")} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />}
   </div>
 </Layout>
 <style>

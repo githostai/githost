@@ -40,9 +40,6 @@ interface Props {
   row?: boolean;
   /** The base's required checks (…/pulls/:n/page): those get a Required label. */
   required?: RequiredCheck[];
-  /** Whom each agent acts for (lib/collab.ts ownersOf): "reported by builder-7 for ines". A check's
-   *  own `creator.agent_owner` comes first; this map covers rows from before CI kept it. */
-  owners?: Map<string, string>;
   /** Link each check to its job or target. Off for fixed example data (the front page). Default true. */
   link?: boolean | undefined;
   /** A commit with more check runs than one read (100): the slice Load more opened (`chunk`, its
@@ -58,7 +55,7 @@ interface Props {
    *  unless more than a page of them are, and then a row says how many more. */
   fold?: { href: string } | null;
 }
-const { repo, checks, statuses, level = 2, canApprove = false, row = false, required = [], owners = new Map(), link = true, chunk = [], more = null, rollup = null, fold = null } = Astro.props;
+const { repo, checks, statuses, level = 2, canApprove = false, row = false, required = [], link = true, chunk = [], more = null, rollup = null, fold = null } = Astro.props;
 const requiredNames = new Set(required.map((x) => x.context));
 // Required checks githost must run (app_id 15368): a report of one is shown, and never counts.
 const runnerOnly = new Set(required.filter((x) => x.app_id === RUNNER_APP_ID).map((x) => x.context));
@@ -165,7 +162,7 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
           <li class="check-row" data-more-chunk={ch ? "" : undefined} id={ch === "first" ? "checks-chunk" : undefined} tabindex={ch === "first" ? -1 : undefined}>
             <StateLabel kind="run" state={r.void ? "waiting" : r.state} label={r.void ? `${ciWord(r.state)} · not counted` : ciWord(r.state)} size="sm" />
             <span class="check-name">{href ? <a href={href}>{r.name}</a> : r.name}{requiredNames.has(r.name) && <> <Label size="sm">Required</Label></>}{r.void && <span class="check-void small"> · githost must run it</span>}{r.detail && <span class="muted small"> · {r.run ? r.detail : <q class="check-said">{r.detail}</q>}</span>}</span>
-            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login ?? owners.get(r.by.login)} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
+            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
             {canApprove && r.approve && (
               <form method="post" action={runPath(repo, r.approve)}><input type="hidden" name="action" value="approve" /><Button type="submit" size="sm" icon="check">Approve and run</Button></form>
             )}
@@ -190,7 +187,7 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
           <li class:list={["box-row", "check-row", { "check-ok": !r.void && order(r.state) >= 2 }]} data-more-chunk={ch ? "" : undefined} id={ch === "first" ? "checks-chunk" : undefined} tabindex={ch === "first" ? -1 : undefined}>
             <StateLabel kind="run" state={r.void ? "waiting" : r.state} label={r.void ? `${ciWord(r.state)} · not counted` : ciWord(r.state)} size="sm" />
             <span class="check-name">{href ? <a href={href}>{r.name}</a> : r.name}{requiredNames.has(r.name) && <> <Label size="sm">Required</Label></>}{r.void && <span class="check-void small"> · githost must run it</span>}{r.detail && <span class="muted small"> · {r.run ? r.detail : <q class="check-said">{r.detail}</q>}</span>}</span>
-            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login ?? owners.get(r.by.login)} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
+            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
             {canApprove && r.approve && (
               <form method="post" action={runPath(repo, r.approve)}><input type="hidden" name="action" value="approve" /><Button type="submit" size="sm" icon="check">Approve and run</Button></form>
             )}

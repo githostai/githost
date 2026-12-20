@@ -290,7 +290,7 @@ const OLDER_FIELDS = ["issue", "assuming", "answers"] as const;
 /**
  * A status's words with what an older caller sent beside them said in them, so its call works and
  * nothing it said is lost: the issue in parentheses, unless the words name it, then each thing it
- * was assuming as a sentence, as the migration said the kept ones (migrations/status/0006).
+ * was assuming as a sentence, as the migration said the kept ones (migrations/status).
  * `answers` named beliefs by number, for an ask that's gone, so it's dropped.
  */
 function wordsOf(

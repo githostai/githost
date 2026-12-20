@@ -35,3 +35,51 @@ void describe("what holds for an agent", () => {
       assert.deepEqual(Place.holds(choices), held, JSON.stringify(choices));
   });
 });
+
+void describe("where the next start goes", () => {
+  const next = (
+    holds: Place.Choice | null,
+    ran: Place.Ran | null,
+    computers: boolean,
+  ) => Place.nextOf({ holds, ran, computers });
+
+  void it("is where it last ran, else its owner's computers, else githost", () => {
+    assert.deepEqual(next(null, "githost", true), of("githost"));
+    assert.deepEqual(next(null, "computer", true), of("computer"));
+    assert.deepEqual(next(null, null, true), of("computer"));
+    assert.deepEqual(next(null, null, false), of("githost"));
+    assert.deepEqual(next(null, "githost", false), of("githost"));
+    assert.equal(next(null, "computer", false), Place.NO_COMPUTER);
+  });
+
+  void it("is what a person chose, whatever it ran on", () => {
+    const choices = [
+      of("githost"),
+      of("computer-or-githost"),
+      of("computer", "r1"),
+    ];
+    for (const choice of choices)
+      for (const ran of ["githost", "computer", null] as const)
+        assert.deepEqual(next(choice, ran, true), choice);
+    for (const ran of ["githost", "computer", null] as const)
+      assert.equal(next(of("computer"), ran, false), Place.NO_COMPUTER);
+  });
+
+  // It spends its owner's money: every other way there is a fault.
+  void it("is githost unasked only where it ran there, or never ran and there's no computer", () => {
+    for (const ran of ["githost", "computer", null] as const)
+      for (const computers of [true, false])
+        for (const holds of [null, of("computer"), of("computer", "r1")]) {
+          const to = next(holds, ran, computers);
+          const there = to !== Place.NO_COMPUTER && Place.onGithost(to.place);
+          const allowed =
+            holds === null &&
+            (ran === "githost" || (ran === null && !computers));
+          assert.equal(
+            there,
+            allowed,
+            JSON.stringify({ ran, computers, holds }),
+          );
+        }
+  });
+});

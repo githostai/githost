@@ -10,8 +10,6 @@ import type {
 } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
-import migration0006 from "../migrations/pulls/0006-verdicts.sql";
-import migration0007 from "../migrations/pulls/0007-thread-count.sql";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import { withHunks } from "../src/pulls/pulls-hunks.ts";
@@ -1569,108 +1567,6 @@ describe("pulls: each reviewer's standing review", () => {
   });
 });
 
-describe("pulls: a thread's reply count", () => {
-  it("counts live replies through adds, deletes and restores, and backfills at migration 7", async () => {
-    const out = await withCollab((access) => {
-      const n = open(access).number;
-      const say = (body: string, inReplyTo?: number) =>
-        PullsOps.commentOnLine(
-          access,
-          owner,
-          n,
-          inReplyTo === undefined
-            ? { path: "a.ts", line: 2, body }
-            : { path: "", line: 1, body, inReplyTo },
-          T0 + 1,
-        ).commentId;
-      const root = say("Why?");
-      const first = say("Because.", root);
-      say("Fair.", first);
-      const replies = () =>
-        PullsSql.selectThreads(access.context.sql, 1001, n, 0, 10, 10, 1 << 20)
-          .items[0]?.replies;
-      const three = replies();
-      PullsOps.deleteLineComment(access, owner, first, T0 + 2);
-      const afterDelete = replies();
-      // Deleting it again changes nothing.
-      PullsSql.markReviewCommentDeleted(
-        access.context.sql,
-        first,
-        T0 + 3,
-        OWNER,
-      );
-      const again = replies();
-      PullsOps.restoreVersion(
-        access,
-        owner,
-        { thingId: "review-comment/" + String(first), version: 1 },
-        T0 + 4,
-      );
-      const restored = replies();
-      const { sql } = access.context;
-      sql.exec("UPDATE review_threads SET live_count = 0");
-      sql.exec(
-        migration0007.slice(migration0007.indexOf("UPDATE review_threads")),
-      );
-      return { three, afterDelete, again, restored, backfilled: replies() };
-    });
-    expect(out.three).toBe(2);
-    expect(out.afterDelete).toBe(1);
-    expect(out.again).toBe(1);
-    expect(out.restored).toBe(2);
-    expect(out.backfilled).toBe(2);
-  });
-});
-
-describe("pulls: verdicts given before migration 6", () => {
-  it("backfills each reviewer's standing review from the reviews already there", async () => {
-    const out = await withCollab((access) => {
-      const n = open(access).number;
-      const other = acting(OTHER, "write");
-      const approval = PullsOps.submitReview(
-        access,
-        owner,
-        n,
-        { event: "APPROVE" },
-        T0 + 1,
-      );
-      PullsOps.submitReview(
-        access,
-        owner,
-        n,
-        { event: "COMMENT", body: "Also." },
-        T0 + 2,
-      );
-      const remark = PullsOps.submitReview(
-        access,
-        other,
-        n,
-        { event: "COMMENT", body: "Hm." },
-        T0 + 3,
-      );
-      const { sql } = access.context;
-      // As a pull stood before the migration: reviews, and no verdict rows.
-      sql.exec("DELETE FROM review_verdicts");
-      const backfill = migration0006.slice(
-        migration0006.indexOf("INSERT INTO review_verdicts"),
-      );
-      sql.exec(backfill);
-      const v = PullsSql.selectReviewerVerdicts(sql, 1001, n, 10);
-      return {
-        approval: approval.reviewId,
-        remark: remark.reviewId,
-        got: v.items.map((r) => [r.reviewId, r.state]),
-        total: v.total,
-      };
-    });
-    expect(out.got).toEqual([
-      [out.remark, "COMMENTED"],
-      [out.approval, "APPROVED"],
-    ]);
-    expect(out.total).toBe(2);
-  });
-});
-
 describe("pulls: a line comment on the head it was read at", () => {
   it("refuses a comment read at another head, and a review's comment on another commit", async () => {
     const out = await withCollab((access) => {
@@ -2412,9 +2308,9 @@ describe("pulls: the page read", () => {
       "You can't approve your own pull request.",
     );
     expect(out.author.viewer.pull.resolve.allowed).toBe(true);
-    // A verdict is pulls:review's, which asks write: a reader may comment, not approve.
+    // Whoever may comment may approve; a reader's doesn't count toward a merge, and dismisses nobody's.
     expect(out.reader.review.allowed).toBe(true);
-    expect(out.reader.approve.allowed).toBe(false);
+    expect(out.reader.approve.allowed).toBe(true);
     expect(out.reader.dismiss.allowed).toBe(false);
     expect(out.anonymous.review.hint).toBe("Sign in to review.");
   });
