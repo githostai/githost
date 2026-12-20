@@ -179,9 +179,10 @@ fn unsandboxed(why: &str) -> String {
         .unwrap_or_default();
     format!(
         "{why}\n\n\
-         So agents here would work without it. Each would still have a folder of its own, but nothing \
-         would hold its commands there: they could change any file you can, and reach any host on the \
-         network. When the sandbox runs here again, agents use it.\n\n"
+         You can still let agents work here, without the sandbox. Each would still get a folder of its own, \
+         but nothing would keep its commands in it: they could change any file you can, and reach any host \
+         on the network. Say no, and nothing here changes. Once the sandbox can start here, agents use it \
+         again by themselves, from the next time each starts or wakes.\n\n"
     )
 }
 

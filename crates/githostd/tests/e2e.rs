@@ -1226,14 +1226,24 @@ fn no_agent_starts_where_claude_codes_sandbox_cant() {
         ("refuses", "uid map"),
         ("missing", "install the packages `bubblewrap` and `socat`"),
     ] {
-        no_agent_starts(bwrap, says);
+        no_agent_starts(bwrap, says, false);
     }
+    // A yes to working without the sandbox doesn't cover what installing would put right.
+    no_agent_starts(
+        "missing",
+        "install the packages `bubblewrap` and `socat`",
+        true,
+    );
 }
 
 #[cfg(target_os = "linux")]
-fn no_agent_starts(bwrap: &str, says: &str) {
+fn no_agent_starts(bwrap: &str, says: &str, without_sandbox: bool) {
     let fake = Fake::start();
-    let r = start_runner(&fake, json!({}), json!({ "bwrap": bwrap }));
+    let r = start_runner(
+        &fake,
+        json!({ "without_sandbox": without_sandbox }),
+        json!({ "bwrap": bwrap }),
+    );
     fake.agent("ada", "unused-until-minted");
     fake.push_job(json!({
         "id": "j1", "kind": "start", "session": "s1", "message": "Hello.", "by": "owner",

@@ -1540,9 +1540,9 @@ fn home_as_tilde(said: &str, home: &Path) -> String {
 
 /// What a computer's page says while its agents run without Claude Code's sandbox, which can't run there,
 /// so whoever starts one knows (`check_sandbox`).
-const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't run on this computer, \
-                           so they can change any file this computer's person can and reach any host. The \
-                           person said yes to that when it joined.";
+const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't start on this \
+                           computer, so they can change any file the person who joined it can, and reach any \
+                           host. They said yes to that when it joined.";
 
 /// On a person's computer, Claude Code's tools that write files: off, so that every write goes
 /// through the shell, which the sandbox holds to the agent's folder.
@@ -3349,8 +3349,9 @@ impl Runner {
         crate::walls::claude_ready(&self.cfg.claude, &env)?;
         let without = match crate::walls::sandbox_runs(&env) {
             Ok(()) => false,
-            Err(_) if self.cfg.without_sandbox => true,
+            // What it runs on isn't installed: installing it brings the sandbox back, so it's said.
             Err(n @ crate::walls::NoSandbox::Missing(_)) => return Err(n.refusal()),
+            Err(_) if self.cfg.without_sandbox => true,
             Err(n) => {
                 return Err(format!(
                     "{}. To let agents run here without it, `githost-runner leave` and join again, which \

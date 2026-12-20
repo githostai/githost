@@ -430,9 +430,9 @@ fn where_the_sandbox_cant_run_the_question_says_so_and_its_yes_covers_it() {
     let plain = unwrapped(&said);
     for told in [
         "uid map",
-        "So agents here would work without it",
+        "You can still let agents work here, without the sandbox",
         "they could change any file you can, and reach any host",
-        "When the sandbox runs here again, agents use it",
+        "Once the sandbox can start here, agents use it again",
         "start agents on this computer (",
         "), without Claude Code's sandbox? [y/N]",
     ] {

@@ -541,10 +541,10 @@ fn sandbox_works_in(
 fn refusal(at: &str, why: &str, ubuntu: bool) -> String {
     match ubuntu {
         true => format!(
-            "Claude Code's sandbox can't start in {at} ({why}), because of a bug in Claude Code: it ignores \
-             `sandbox.seccomp.applyPath`, which would let its sandbox run under Ubuntu's restriction on user \
-             namespaces. It isn't a gap in githost's support for Ubuntu: \
-             https://githost.ai/githost/githost/issues/332"
+            "Claude Code's sandbox can't start on this computer: Ubuntu's restriction on user namespaces \
+             stops it ({at}: {why}). That's a bug in Claude Code, which ignores `sandbox.seccomp.applyPath`, \
+             the setting that would let its sandbox run under the restriction. It isn't a gap in githost's \
+             support for Ubuntu: https://githost.ai/githost/githost/issues/332"
         ),
         false => format!(
             "bubblewrap is installed, but Claude Code's sandbox can't start in {at} ({why}). \
