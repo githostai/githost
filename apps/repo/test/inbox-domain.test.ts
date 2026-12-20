@@ -6,7 +6,7 @@
 // Each test builds its world through the Domain's own routes. The ports are fakes on the instance
 // (as RepoDomain's tests set theirs): the clock, which a test moves past a settle window; the push
 // service; the wake queue; and the Tenant reads. The actor queue runs by calling the alarm.
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
   DurableObjectState,
@@ -3844,22 +3844,100 @@ describe("the agents' channel and the wake", () => {
     const d = ready.delivery;
     expect(d.threads).toHaveLength(1);
     expect(d.threads[0]).toMatchObject({ reason: "mention", unread: true });
-    // Unacked past its lease, it's offered again, with the same id.
+    // Not said twice on one channel; unacked for two minutes, the next is offered it, with the same id.
     await settle(name, 5 * 60_000);
-    await until(() => frames.length >= 3);
-    const again = frames[2];
+    expect(frames).toHaveLength(2);
+    const next = await openChannel(name);
+    await until(() => next.frames.length >= 2);
+    const again = next.frames[1];
     expect(again?.kind === "ready" ? again.delivery.deliveryId : null).toBe(
       d.deliveryId,
     );
     await ok(name, "POST", "/deliveries/" + d.deliveryId + "/ack", as("agent"));
     await ok(name, "POST", "/deliveries/" + d.deliveryId + "/ack", as("agent"));
     await settle(name, 5 * 60_000);
-    expect(frames).toHaveLength(3);
+    expect(next.frames).toHaveLength(2);
     expect(await statsOf(name, "agent")).toMatchObject({
       delivered: 1,
       taken: 1,
       takes: 1,
     });
+    ws.close(1000, "done");
+    next.ws.close(1000, "done");
+  });
+
+  /** Takes and acknowledges, with the Inbox's memory lost whenever `evict` says: its ports are given again. */
+  const taker = (
+    name: string,
+  ): {
+    readonly take: () => Promise<Inbox.Taken | null>;
+    readonly ack: (d: Inbox.Taken | null) => Promise<unknown>;
+    readonly evict: () => Promise<void>;
+  } => ({
+    take: async () =>
+      (
+        (await ok(
+          name,
+          "POST",
+          "/deliveries/take",
+          as("agent"),
+        )) as Inbox.TakeAnswer
+      ).delivery,
+    ack: (d) =>
+      ok(
+        name,
+        "POST",
+        "/deliveries/" + String(d?.deliveryId) + "/ack",
+        as("agent"),
+      ),
+    evict: () => evictDurableObject(env.InboxDomain.getByName(name)),
+  });
+
+  it("hears an acknowledgment after its memory went, by what the delivery's id names", async () => {
+    const name = await fresh("agent");
+    const { take, ack, evict } = taker(name);
+    for (const n of [1, 2])
+      await deliver(name, delivery(n, { event: "e" + String(n) }));
+    await settle(name);
+    const taken = await take();
+    expect(taken?.threads).toHaveLength(2);
+    await evict();
+    await ack(taken);
+    expect(await statsOf(name, "agent")).toMatchObject({ taken: 2, takes: 1 });
+    expect(await take()).toBeNull();
+    // Said again, it changes nothing.
+    await evict();
+    await ack(taken);
+    expect(await statsOf(name, "agent")).toMatchObject({ taken: 2, takes: 1 });
+    // Forgotten and never acknowledged, a line is offered again at once, under the same id.
+    await deliver(name, delivery(3, { event: "e3" }));
+    await settle(name);
+    const third = await take();
+    await evict();
+    expect((await take())?.deliveryId).toBe(third?.deliveryId);
+  });
+
+  it("remembers what it handed over while a channel is open, past an eviction of its memory", async () => {
+    const name = await fresh("agent");
+    const { take, ack } = taker(name);
+    await deliver(name, delivery(1, { event: "m1" }));
+    await settle(name);
+    const first = await take();
+    expect(first).not.toBeNull();
+    // The next poll's channel, opened while it's remembered: what's out isn't offered on it.
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    expect(frames[0]).toEqual({ kind: "hello", pending: 0 });
+    // As a hibernation leaves it: no memory, and the channel with its attachment.
+    await runInDurableObject(stubOf(name), (d: InboxDomain) => {
+      if (d.context !== undefined) delete d.context.handed;
+    });
+    expect(await take()).toBeNull();
+    await ack(first);
+    expect(await statsOf(name, "agent")).toMatchObject({ taken: 1, takes: 1 });
+    await settle(name, 5 * 60_000);
+    expect(await take()).toBeNull();
+    expect(frames).toHaveLength(1);
     ws.close(1000, "done");
   });
 
@@ -4165,7 +4243,7 @@ describe("taking without the channel, and a narrowed token", () => {
     await deliver(name, delivery(1, { event: "t1" }));
     await settle(name);
     const first = await takeAs(name, null);
-    expect(first.delivery?.deliveryId).toMatch(/^[0-9a-f]{16}$/);
+    expect(first.delivery?.deliveryId).toMatch(/^[0-9a-f]{12}$/);
     expect(first.delivery?.threads).toMatchObject([{ reason: "mention" }]);
     expect(await takeAs(name, null)).toEqual({ delivery: null });
     await ok(
@@ -6137,6 +6215,81 @@ describe("what an agent's line says changed", () => {
     const again = await call(name, "POST", path, as("agent")).then(takenIn);
     expect(again?.threads[0]?.change?.text).toBe("2 comments");
     expect(again?.deliveryId).not.toBe(lost?.deliveryId);
+  });
+
+  it("offers a line again whole when more folded into it and what the delivery said was forgotten", async () => {
+    const name = await fresh("agent");
+    const [assigned, one, two] = await told((access) => {
+      const n = issue(access);
+      assign(access, n, [A.agent], at + 1);
+      comment(access, n, "One", at + 2);
+      comment(access, n, "Two", at + 3);
+    });
+    if (assigned === undefined || one === undefined || two === undefined)
+      throw new Error("three deliveries");
+    await deliver(name, assigned);
+    await settle(name);
+    await hear(name);
+    await deliver(name, one);
+    await settle(name);
+    const path = "/deliveries/take";
+    const first = await call(name, "POST", path, as("agent")).then(takenIn);
+    expect(first?.threads[0]?.change?.text).toBe("1 comment");
+    await deliver(name, two);
+    await settle(name);
+    await evictDurableObject(env.InboxDomain.getByName(name));
+    await ok(
+      name,
+      "POST",
+      "/deliveries/" + String(first?.deliveryId) + "/ack",
+      as("agent"),
+    );
+    // Never counted as heard unsaid: both comments, and then nothing more.
+    expect(await hear(name)).toEqual([["assign", "2 comments"]]);
+    expect(await hear(name)).toEqual([]);
+  });
+
+  it("hears nothing of a later delivery when an older one of the same line is acknowledged late", async () => {
+    const name = await fresh("agent");
+    const [assigned, one, two] = await told((access) => {
+      const n = issue(access);
+      assign(access, n, [A.agent], at + 1);
+      comment(access, n, "One", at + 2);
+      comment(access, n, "Two", at + 3);
+    });
+    if (assigned === undefined || one === undefined || two === undefined)
+      throw new Error("three deliveries");
+    await deliver(name, assigned);
+    await settle(name);
+    await hear(name);
+    await deliver(name, one);
+    await settle(name);
+    const take = (): Promise<Inbox.Taken | null> =>
+      call(name, "POST", "/deliveries/take", as("agent")).then(takenIn);
+    const older = await take();
+    expect(older?.threads[0]?.change?.text).toBe("1 comment");
+    // Never acknowledged in time; another comes, and the next delivery says both.
+    await settle(name, 5 * 60_000);
+    await deliver(name, two);
+    await settle(name);
+    const newer = await take();
+    expect(newer?.threads[0]?.change?.text).toBe("2 comments");
+    const ack = (d: Inbox.Taken | null): Promise<unknown> =>
+      ok(
+        name,
+        "POST",
+        "/deliveries/" + String(d?.deliveryId) + "/ack",
+        as("agent"),
+      );
+    await ack(older);
+    // The newer one is still out, then offered again, whole.
+    expect(await take()).toBeNull();
+    await settle(name, 5 * 60_000);
+    const again = await take();
+    expect(again?.deliveryId).toBe(newer?.deliveryId);
+    await ack(again);
+    await settle(name, 5 * 60_000);
+    expect(await take()).toBeNull();
   });
 
   it("says a comment that was still settling when the delivery was taken, after its acknowledgment", async () => {

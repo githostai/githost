@@ -1,6 +1,6 @@
 // A backup's copy in a bucket: `pnpm backup upload` puts a whole backup folder (backup.ts's
 // backupAll) into an R2 or S3 bucket, and `pnpm backup download` brings one back out for
-// restore-all. The layout, under each instance's host name (docs/selfhost/backup.md, "Keep a copy in
+// keeping elsewhere. The layout, under each instance's host name (docs/selfhost/backup.md, "Keep a copy in
 // a bucket"):
 //
 //   <host>/index.json                        the backups, newest first, each with the githost SHA
@@ -89,7 +89,7 @@ export interface IndexEntry {
 }
 
 /** Each file of a backup and where it lies in the bucket (files.json). */
-interface FileList {
+export interface FileList {
   sha: string;
   at: string;
   /** `sha256`: hex. */
@@ -852,7 +852,7 @@ export async function addToIndex(
  * gives it, fetched again if it arrives changed, up to three times: its bytes. A backup made before
  * files.json gave sha256s fails here, and is read by the version of githost it records.
  */
-async function fetchListed(
+export async function fetchListed(
   target: Target,
   f: FileList["files"][number],
   file: string,
@@ -913,6 +913,19 @@ export async function download(
     throw new Error(
       `${host}/${entry.dir} has no files.json, so it can't be read back`,
     );
+  // Another backup's folder holds files this one doesn't list (a repository deleted since), which
+  // nothing here would remove, and an upload of the folder would send as this backup's.
+  const here = join(dir, "backup.json");
+  if (existsSync(here)) {
+    const was: unknown = Reflect.get(
+      Object(JSON.parse(readFileSync(here, "utf8"))),
+      "at",
+    );
+    if (was !== entry.at)
+      throw new Error(
+        `${dir} holds another backup (taken ${String(was)}), not ${entry.dir}: download into an empty folder`,
+      );
+  }
   const out = { fetched: 0, held: 0, bytes: 0 };
   await pool(list.files, 8, async (f) => {
     const file = join(dir, ...f.path.split("/"));

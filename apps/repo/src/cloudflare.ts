@@ -61,7 +61,7 @@ interface RepoEnv {
 
   /**
    * Which upload this code is (config/workers.ts `version`): its tag is the commit deployed. The
-   * Vitest pool binds none; `GET /version` answers null then.
+   * Vitest pool binds none.
    */
   readonly VERSION?: WorkerVersionMetadata | undefined;
   /** The commit a deploy uploaded from, as a plain variable a secret's change keeps when the version loses its tag (lib's code-version.ts). */
