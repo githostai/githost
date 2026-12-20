@@ -6299,6 +6299,7 @@ describe("turn_end and turn_rest", () => {
     turn: object | null,
     waiting: { status: number; body: unknown },
     watch: object | null = { repoId: 8, thing: "run/41", until },
+    ready: object = { groups: [], more: false },
   ) => ({
     account: (s: { path: string }) =>
       s.path === "/goal/turn"
@@ -6309,7 +6310,53 @@ describe("turn_end and turn_rest", () => {
     inbox: (s: { path: string }) =>
       s.path === "/watches/waiting"
         ? { status: 200, body: { waiting: watch } }
-        : NO_CONTENT,
+        : s.path.startsWith("/ready")
+          ? { status: 200, body: ready }
+          : NO_CONTENT,
+    reads: (s: Sent) => ({
+      status: 200,
+      body: {
+        asOf: 0,
+        unread: { names: [], ids: [9] },
+        found: ids(s).flatMap((repoId) =>
+          repoId === 8
+            ? [
+                {
+                  asked: "mona/kiosk",
+                  repo: {
+                    repoId,
+                    name: "kiosk",
+                    ownerLogin: "mona",
+                    visibility: "private",
+                    archived: false,
+                  },
+                },
+              ]
+            : [],
+        ),
+      },
+    }),
+  });
+  const ids = (s: Sent): readonly number[] =>
+    (s.body as { readonly ids: readonly number[] }).ids;
+  const review = (repoId: number, title: string) => ({
+    kind: "review",
+    repoId,
+    asks: [
+      {
+        kind: "review",
+        key: "pr|" + String(repoId),
+        repo: { repoId, tenantId: 1, visibility: "private" },
+        subject: {
+          type: "PullRequest",
+          title,
+          url: "/repos/" + String(repoId) + "/pulls/4",
+        },
+        reason: "review_requested",
+        at: until,
+      },
+    ],
+    more: false,
   });
 
   it("gives the goal with its page and what the agent waits on, and counts a nudge", async () => {
@@ -6356,8 +6403,60 @@ describe("turn_end and turn_rest", () => {
       ["account", "POST", "/goal/turn"],
       ["tenant", "GET", "/waiting"],
       ["inbox", "GET", "/watches/waiting"],
+      ["inbox", "GET", "/ready?limit=5&times=1&kinds=review%2Capproval%2Ckey"],
     ]);
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true } });
+  });
+
+  it("says what waits on the agent itself, as /user/ready would: nothing it can't read now, and no words of one unchecked", async () => {
+    const w = fakeWorld(
+      answers(
+        goal,
+        { status: 200, body: { waiting: [], lapsed: null } },
+        null,
+        {
+          groups: [
+            review(8, "Mend the index"),
+            review(7, "Lost since"),
+            review(9, "Unchecked"),
+          ],
+          more: false,
+        },
+      ),
+    );
+    const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+    const ready = at(r.body, "result", "structuredContent", "ready");
+    expect(ready).toEqual([
+      {
+        kind: "review",
+        title: "Mend the index",
+        url: expect.stringMatching(/\/mona\/kiosk\/pull\/4$/) as string,
+        since: "2026-12-18T09:00:00Z",
+      },
+    ]);
+    expect(w.repoCalls().filter((s) => s.to === "reads")).toHaveLength(1);
+    // Its goal's check doesn't rest on this read.
+    const facts = answers(goal, {
+      status: 200,
+      body: { waiting: [], lapsed: null },
+    });
+    const down = fakeWorld({
+      ...facts,
+      inbox: (s: { path: string }) =>
+        s.path.startsWith("/ready")
+          ? { status: 503, body: { type: "unavailable", message: "down" } }
+          : facts.inbox(s),
+    });
+    const said = await callTool(
+      down,
+      down.accounts.agent.token,
+      "turn_end",
+      {},
+    );
+    expect(at(said.body, "result", "structuredContent")).toMatchObject({
+      goal: { version: 3 },
+      ready: [],
+    });
   });
 
   it("with nothing pending, says whose answer never came, by name", async () => {
@@ -6391,6 +6490,7 @@ describe("turn_end and turn_rest", () => {
     expect(at(r.body, "result", "structuredContent")).toEqual({
       goal: null,
       waiting: [],
+      ready: [],
     });
     expect(none.repoCalls().map((s) => s.path)).toEqual(["/goal/turn"]);
     const down = fakeWorld(
