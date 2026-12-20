@@ -116,7 +116,7 @@ export async function batch(
  * A lookup by name or id: `qs` in one batch, and when a replica answered it and `missing` says it
  * found less than it was asked for, the same batch again on the primary, since a replica may not
  * have what another request made a moment ago. One subrequest; two only when a replica answered with
- * less, at most once a request. Where nothing says who answered (local development, tests), or the
+ * less, at most once a Reads. Where nothing says who answered (local development, tests), or the
  * primary did, its answer stands.
  */
 export async function found<const Q extends readonly Query<unknown[]>[]>(
@@ -142,6 +142,15 @@ async function answered(
 ): Promise<{ rows: unknown; replica: boolean }> {
   if (qs.length === 0) return { rows: [], replica: false };
   const s = session(r);
+  const [only] = qs;
+  if (qs.length === 1 && only !== undefined) {
+    // One statement runs as itself, as `query` does, not as a batch of one.
+    const one = await prepare(s, only).all();
+    return {
+      rows: [one.results],
+      replica: one.meta?.served_by_primary === false,
+    };
+  }
   const out = await s.batch(qs.map((q) => prepare(s, q)));
   return {
     rows: out.map((x) => x.results),
