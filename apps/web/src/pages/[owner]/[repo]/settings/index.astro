@@ -383,7 +383,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
   </div>
 </SettingsLayout>
 <style>
-  :global(.settings-flash) { margin-bottom: var(--space-4); }
+  :global(.settings-flash) { margin-bottom: var(--space-4); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
   .gen-facts { font-size: var(--text-sm); align-items: baseline; }
   .gen-rename { border-bottom: 1px solid var(--border-muted); }
   .gen-rename-row { display: flex; gap: var(--space-2); align-items: center; }

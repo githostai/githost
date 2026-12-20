@@ -113,7 +113,7 @@ if (!owners.includes(owner)) owner = me.name;
   .nr-choice { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--space-2); align-items: start; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); cursor: pointer; }
   .nr-choice:has(input:checked) { border-color: var(--fg-default); background: var(--bg-subtle); }
   .nr-choice input { margin: 3px 0 0; }
-  .nr-choice > :global(svg) { color: var(--fg-muted); margin-top: 2px; }
+  .nr-choice > :global(svg) { color: var(--fg-muted); margin-top: 2px; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .nr-choice-h { display: block; font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .nr-choice-d { display: block; font-size: var(--text-meta); color: var(--fg-muted); }
   .nr-foot { display: flex; justify-content: flex-end; padding-top: var(--space-4); border-top: 1px solid var(--border-muted); }
