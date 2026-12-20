@@ -39,6 +39,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/pitr",
     accepts: [service(["api"], "admin")],
     subrequests: 0,
+    // Served before the account's own state is read: the storage's bookmarks, no rows (spend.test.ts,
+    // "a point-in-time recovery's request").
+    rows: { read: 0, written: 0 },
     summary:
       "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days). Served before the account's own state is read.",
   },
@@ -48,6 +51,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/pitr/restart",
     accepts: [service(["api"], "admin")],
     subrequests: 0,
+    // It only aborts the object, before its state is read. The pool can't watch an abort, so this is by
+    // construction (lib pitr.ts postPitrRestart).
+    rows: { read: 0, written: 0 },
     summary:
       "End this session after /pitr, so the next request opens the recovered one. The call always fails.",
   },

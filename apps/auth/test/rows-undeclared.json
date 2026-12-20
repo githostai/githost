@@ -26,8 +26,6 @@
   "AccountDomain POST /device/look",
   "AccountDomain POST /machine/wake",
   "AccountDomain POST /machines/ask",
-  "AccountDomain POST /pitr",
-  "AccountDomain POST /pitr/restart",
   "AccountDomain POST /rate/late",
   "AccountDomain POST /runner/container",
   "AccountDomain PUT /caps",

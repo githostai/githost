@@ -1,5 +1,5 @@
 //! `githost-runner join <code>`: put this computer on githost, for the account whose page made the code
-//! (the wiki's How-a-persons-computer-runs-agents, "Joining with a code").
+//! (docs/contributing/runners.md, "Joining a computer").
 //!
 //! The person says yes twice: here, to letting that account's agents run on this computer, and on the
 //! page, to adding this computer to the account. Between them the computer holds a secret it made,
@@ -43,7 +43,15 @@ pub fn yes(question: &str) -> bool {
 
 /// Join with `code`, and the configuration it leaves in `home`. An error is for the person: it says
 /// what to do next. `trusts`: the caller marks the agents' folder as trusted after it, as the question says.
-pub fn join(home: &Path, host: &str, code: &str, trusts: bool) -> Result<config::Config, String> {
+/// `no_sandbox`: why Claude Code's sandbox can't run here, if it can't. Then what that means is said
+/// before the question, and the yes covers it (`Config::without_sandbox`): there's no second question.
+pub fn join(
+    home: &Path,
+    host: &str,
+    code: &str,
+    trusts: bool,
+    no_sandbox: Option<&str>,
+) -> Result<config::Config, String> {
     let site = site(host)?;
     if home.join("runner-token").exists() {
         let on = config::Config::load(home)
@@ -89,12 +97,18 @@ pub fn join(home: &Path, host: &str, code: &str, trusts: bool) -> Result<config:
          If you say yes, agents that {account} starts can run commands on this computer as you. They can \
          read what you can, such as your files and keys. What they do and read here is kept on \
          {site}, in their conversations, for the people who run those agents to read.\n\n\
-         {}\n\n\
+         {}{}\n\n\
          Say yes only if you got the code from {site} yourself.\n",
+        no_sandbox.map(unsandboxed).unwrap_or_default(),
         changes(home, trusts)
     );
     let said = yes(&format!(
-        "Let {account} start agents on this computer ({name})?"
+        "Let {account} start agents on this computer ({name}){}?",
+        if no_sandbox.is_some() {
+            ", without Claude Code's sandbox"
+        } else {
+            ""
+        }
     ));
     let told = http.join_answer(&offer.join, &secret, said);
     if !said {
@@ -133,6 +147,7 @@ pub fn join(home: &Path, host: &str, code: &str, trusts: bool) -> Result<config:
         cfg.account = Some(account.clone());
         cfg.organization = offer.account_type == "Organization";
         cfg.capacity = capacity;
+        cfg.without_sandbox = no_sandbox.is_some();
         let text = serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?;
         util::write_private(&home.join("config.json"), &text).map_err(|e| e.to_string())?;
         util::write_private(&home.join("runner-token"), token.as_bytes())
@@ -152,6 +167,23 @@ pub fn join(home: &Path, host: &str, code: &str, trusts: bool) -> Result<config:
         home.display()
     );
     Ok(cfg)
+}
+
+/// What it means for agents here to run without Claude Code's sandbox, which can't run, said before the
+/// question so the yes covers it.
+fn unsandboxed(why: &str) -> String {
+    let mut first = why.chars();
+    let why: String = first
+        .next()
+        .map(|c| c.to_uppercase().chain(first).collect())
+        .unwrap_or_default();
+    format!(
+        "{why}\n\n\
+         You can still let agents work here, without the sandbox. Each would still get a folder of its own, \
+         but nothing would keep its commands in it: they could change any file you can, and reach any host \
+         on the network. Say no, and nothing here changes. Once the sandbox can start here, agents use it \
+         again by themselves, from the next time each starts or wakes.\n\n"
+    )
 }
 
 /// What joining changes on this computer, said before it's asked. Claude Code's file is the person's own.
