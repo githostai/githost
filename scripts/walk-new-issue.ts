@@ -94,7 +94,9 @@ export default async function walk(w: Walk): Promise<void> {
   );
   // The issue's own sidebar names the Project it's in, then adds it to another.
   const projects = page.getByRole("region", { name: "Projects" });
-  await projects.getByText("Kiosk launch").waitFor();
+  await projects
+    .getByRole("link", { name: "Kiosk launch", exact: true })
+    .waitFor();
   check("the sidebar lists its Project", true);
   await projects.locator("summary").click();
   await projects.getByRole("checkbox", { name: "Spring upkeep" }).check();
@@ -102,7 +104,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/#side-projects$/);
   await page
     .getByRole("region", { name: "Projects" })
-    .getByText("Spring upkeep")
+    .getByRole("link", { name: "Spring upkeep", exact: true })
     .waitFor();
   check("the sidebar adds it to another", true);
   for (const width of [1440, 390]) {
