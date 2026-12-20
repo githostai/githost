@@ -38,6 +38,7 @@ import {
   withCollab,
 } from "./fixtures/collab-world.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import globCount from "../migrations/watches-repo/0004-glob-count.sql";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
 
 const A = "a".repeat(40);
@@ -376,9 +377,7 @@ describe("watches: a watch's writes", () => {
       sql.exec("DROP TRIGGER watch_glob_count_ai");
       sql.exec("DROP TRIGGER watch_glob_count_ad");
       sql.exec("DROP TABLE watch_glob_count");
-      const glob = WatchesSql.migrations.find((m) => m.version === 4);
-      if (glob === undefined) throw new Error("watches/4 is missing");
-      sql.exec(glob.sql);
+      sql.exec(globCount);
       expect(WatchesSql.countGlobs(sql)).toBe(6);
       WatchesOps.put(
         access,
