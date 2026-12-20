@@ -836,7 +836,7 @@ function readyGroup(
   },
   scope: Inbox.Scope | null,
 ): AskRow[] {
-  const scoped = scopeTerm(scope);
+  const scoped = scopeTerm(scope, "", q.repoId);
   return sql
     .exec<AskRow>(
       "SELECT key, repo, subject, reason, seen_facets AS seen, now_facets AS now, ask_at AS at FROM slots INDEXED BY slots_ask " +

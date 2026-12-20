@@ -8482,6 +8482,56 @@ describe("what's ready (GET /ready)", () => {
     ]);
   });
 
+  it("shows an agent what its grant lets it read, at the same cost however many repositories that names", async () => {
+    const name = await fresh("agent");
+    const asked = (
+      repoId: number,
+      visibility: "private" | "public",
+    ): Inbox.Delivery => ({
+      ...on(
+        repoId,
+        1,
+        10,
+        "review_requested",
+        { review: "1" },
+        { review: "0" },
+      ),
+      repo: { ...personRepo, repoId, visibility },
+    });
+    await deliver(name, asked(778, "private"));
+    await deliver(name, asked(779, "public"));
+    await settle(name);
+    const limited = (
+      repos: readonly number[],
+      scopes: Reach.AgentGrant["scopes"] = { pull_requests: "read" },
+    ): Reach.AgentGrant => ({
+      scopes,
+      repos,
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      makesRepos: false,
+    });
+    const shown = async (): Promise<readonly (number | null)[]> =>
+      (
+        (await ok(name, "GET", "/ready", as("agent"))) as Inbox.ReadyAnswer
+      ).groups.map((g) => g.repoId);
+    fake.grant = limited([778]);
+    expect(await shown()).toEqual([778, 779]);
+    // A public repository's shows to anyone; a private one's takes its repository and its permission.
+    fake.grant = limited([1]);
+    expect(await shown()).toEqual([779]);
+    fake.grant = limited([778], { contents: "write" });
+    expect(await shown()).toEqual([779]);
+    fake.grant = limited([778, 779]);
+    expect(await shown()).toEqual([778, 779]);
+    const two = await rowsOf(stubOf(name), shown);
+    fake.grant = limited(Array.from({ length: 100 }, (_, i) => 700 + i));
+    expect(await shown()).toEqual([778, 779]);
+    const hundred = await rowsOf(stubOf(name), shown);
+    expect(hundred).toEqual(two);
+  });
+
   it("reads the live asks by their index, with no sort or scan", async () => {
     const name = await fresh("person");
     await deliver(
