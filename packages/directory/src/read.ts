@@ -1471,13 +1471,20 @@ export interface ExportedAccount extends Omit<DirectoryAccount, "type"> {
  * every agent, and with it every agent's grant and every repository's record of what agents did
  * (sh-sysdog's drill, githost/program#366). A retired agent isn't listed: nothing can recreate it,
  * and GET /api/admin/accounts/:name doesn't serve it. Nor is one whose owner is retired.
+ *
+ * Account 1, the organization `acceptance`, is a row every directory starts with, which keeps its id
+ * and its login from anyone else. There's an account behind it only once the acceptance interface
+ * makes its first agent, and auth claims `acceptance-agents` in the directory just before that
+ * (agents-service.ts). Most instances never serve the interface, so until that login is there the
+ * row isn't listed: GET /api/admin/accounts/acceptance is a 404, which would fail the whole backup.
  */
 function exportQuery(after: string, limit: number): Query<ExportRow[]> {
   return {
     sql:
       "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v FROM (" +
       "SELECT id, login, login_lc, type, created_at, creator_id, revoked, retired_at, login_v " +
-      "FROM accounts WHERE login_lc > ?1" +
+      "FROM accounts WHERE login_lc > ?1 AND (id != 1 OR EXISTS " +
+      "(SELECT 1 FROM accounts WHERE login_lc = 'acceptance-agents'))" +
       " UNION ALL " +
       "SELECT g.id, a.login || '/' || g.name, a.login_lc || '/' || g.name_lc, 'Bot', " +
       "COALESCE(g.created_at, 0), g.maker_id, g.revoked, NULL, 0 " +
@@ -1488,12 +1495,6 @@ function exportQuery(after: string, limit: number): Query<ExportRow[]> {
   };
 }
 
-/**
- * Every account, and every live owned agent, by login_lc after `after` (exclusive), at most
- * EXPORT_PAGE, for the accounts export (docs/selfhost/backup.md): on the primary, so the export
- * misses nothing a write just made. One subrequest. `next` is the key the next page starts after,
- * if there is one.
- */
 /**
  * Which of `agents` answer to `person` now (answeringToQuery), on the primary, so a move just answered
  * is seen (githost#287).
@@ -1508,6 +1509,12 @@ export async function answeringTo(
   return new Set(rows.map((x) => x.id));
 }
 
+/**
+ * Every account, and every live owned agent, by login_lc after `after` (exclusive), at most
+ * EXPORT_PAGE, for the accounts export (docs/selfhost/backup.md): on the primary, so the export
+ * misses nothing a write just made. One subrequest. `next` is the key the next page starts after,
+ * if there is one.
+ */
 export async function exportAccounts(
   r: Reads,
   after = "",

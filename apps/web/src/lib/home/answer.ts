@@ -42,6 +42,7 @@ const OWN: Readonly<Record<string, string>> = {
   "role-unread": "stopped: it couldn't read its role",
   "memory-failed": "stopped: its memory couldn't be restored or saved",
   "turn-refused": "stopped: Claude refused its last turn",
+  unanswered: "didn't answer after its last start",
   "no-model": "stopped: its model wasn't found",
   "no-key": "stopped: there's no Claude secret for it to use",
   "wake-refused": "stopped, and couldn't be woken",
@@ -322,7 +323,7 @@ export function answerOf(i: {
       .map((t) => t.title);
     const named = [...branches, ...stopped];
     // What it doesn't name has its card under it, or is counted there with a link to Agents: a
-    // sentence here that names nothing would send the reader looking for it (design-chief).
+    // sentence here that names nothing would send the reader looking for it.
     const lead = named.some((t) => t.includes(":"))
       ? `${named.join(". ")}.`
       : `${clauses(named.map((t, k) => (k === 0 ? t : low(elide(t, named.slice(0, k))))))}.`;

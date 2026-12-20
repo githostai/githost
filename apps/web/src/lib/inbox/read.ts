@@ -39,7 +39,7 @@ export const numberOf = (t: Thread): string | null =>
     ? null
     : (/\/(?:pulls|issues)\/(\d+)$/.exec(t.subject.url)?.[1] ?? null);
 
-/** The UI names acceptance repositories by their bare name (lib/format.ts); goes when web drops them (plat-fetch's acceptance-urls). */
+/** The UI names acceptance repositories by their bare name (lib/format.ts). */
 const handleOf = (full: string): string =>
   full.startsWith("acceptance/") ? full.slice("acceptance/".length) : full;
 
@@ -82,7 +82,7 @@ export function pageOf(
   if (t.subject.type === "Release") return localOf(t.subject.html_url);
   // An agent's ask for a key opens on its own page, where it's given or declined.
   if (t.subject.type === "KeyAsk") return localOf(t.subject.html_url);
-  // GitHub's URL for accepting or declining (design-pages builds the page).
+  // GitHub's URL for accepting or declining (lib/format.ts has the page's address).
   if (t.subject.type === "RepositoryInvitation")
     return `${repoPath(r)}/invitations`;
   return repoPath(r);

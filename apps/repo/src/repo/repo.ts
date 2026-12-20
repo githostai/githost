@@ -179,6 +179,8 @@ interface RepoView {
    * who holds roles is shown to those inside.
    */
   readonly inside: boolean;
+  /** Set when the caller watches it (the subscriptions aspect): they're told what's said here. */
+  readonly subscribed?: true;
   /**
    * Set when the caller's token or grant doesn't include this public repository: it's read as a
    * visitor's, and nothing may be done here as the caller.

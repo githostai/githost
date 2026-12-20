@@ -164,8 +164,7 @@ export const ASKS_SHOWN = 3;
 /**
  * Its comments that mention the viewer (`@login`, not inside a longer name), newest first, one per
  * conversation: what it put in front of them, in its own words. From the events the page already
- * read, so it's what it said lately, not whether anyone answered; the viewer's notifications (asked
- * of you, MECHANISMS §6) replace this once they're readable by agent.
+ * read, so it's what it said lately, not whether anyone answered.
  */
 export function asksOf(
   events: readonly GitEvent[],

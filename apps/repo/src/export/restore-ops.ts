@@ -396,7 +396,7 @@ const DERIVED: readonly ((
  * aspects are made at the export's migrations, and from then until it's done the repository is the
  * restore's (RepoDomain answers it alone, and holds its queue). Then the rows, the aspects brought
  * forward, and what's derived, each in steps of at most CALL. The last records `repo.edited`, so the
- * directory and the Tenant take the restored description and default branch, settles the
+ * directory and the Tenant take the restored description, default branch and dates, settles the
  * reservation, and aborts the uploads never completed (at most MAX_OPEN_UPLOADS).
  */
 async function commit(
