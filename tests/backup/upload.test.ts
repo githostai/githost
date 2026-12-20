@@ -1,7 +1,7 @@
 // `node --test tests/backup/upload.test.ts`: backup-upload.ts against a bucket that speaks just
 // enough of the S3 API (HEAD, GET and PUT of an object, a PUT's sha256 checked and kept as R2 does),
 // in memory, locked as githost-backups is. The layout and index.json are
-// what a restore reads (the githost/githost wiki, Backups-and-restores), so they're pinned here.
+// what a restore reads (docs/selfhost/backup.md, "Scheduled backups"), so they're pinned here.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
