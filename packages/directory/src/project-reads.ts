@@ -156,6 +156,42 @@ export async function projectsByIds(
   return new Map(rows.map((row) => [row.id, project(row)]));
 }
 
+/** One of a team's Projects, with the role the team holds on it. */
+export interface TeamProject {
+  readonly project: DirectoryProject;
+  readonly role: string;
+}
+
+/**
+ * The Projects an organization's team is given a role on (project_teams), oldest first, a page of at
+ * most `limit` (≤ MAX_PROJECTS_PAGE) after the Project id `after`. Read along the key, so a page
+ * reads its own rows however many Projects the team has. One subrequest.
+ */
+export async function teamProjects(
+  r: Reads,
+  ownerId: number,
+  teamId: number,
+  page: { readonly after: number; readonly limit: number },
+): Promise<{ readonly rows: readonly TeamProject[]; readonly more: boolean }> {
+  const limit = Math.min(Math.max(page.limit, 1), MAX_PROJECTS_PAGE);
+  const rows = await query<ProjectRow & { readonly team_role: string }>(r, {
+    sql:
+      "SELECT " +
+      COLUMNS +
+      ", t.role AS team_role FROM project_teams t JOIN projects p ON p.id = t.project_id" +
+      " JOIN accounts a ON a.id = p.owner_id" +
+      " WHERE t.owner_id = ? AND t.team_id = ? AND t.project_id > ?" +
+      " ORDER BY t.project_id LIMIT ?",
+    params: [ownerId, teamId, page.after, limit + 1],
+  });
+  return {
+    rows: rows
+      .slice(0, limit)
+      .map((row) => ({ project: project(row), role: row.team_role })),
+    more: rows.length > limit,
+  };
+}
+
 /** The repositories a Project is linked to, by id (linkProjectV2ToRepository). One subrequest. */
 export async function linkedRepos(
   r: Reads,

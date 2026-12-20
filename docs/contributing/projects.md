@@ -129,6 +129,14 @@ reads the Project instead of whoever reads the repository. When text is needed, 
 read is null in REST and an error on the field in GraphQL, never an empty string. A draft's text lives nowhere but its
 Project.
 
+A team's role on an organization's Project lives in the Project (`team_collaborators`, ≤ `MAX_TEAM_COLLABORATORS`),
+where its admin is checked. Membership is the Tenant's: the standing call the Project makes on every request already
+carries the Project's team ids, and the Tenant answers which of them the caller is in (`ReachSql.teamsAmong`, joined
+with `teams`, so a deleted team counts for nothing), for a person inside the organization only, never an agent. So a
+team role costs no subrequest, and stays exact however many teams someone is in. The Project copies its teams to the
+directory (`project_teams`, keyed by owner, since team ids are an organization's own) for the team's page, which reads
+a page of them in one call. An export doesn't carry a Project's teams yet: an export has no way to name a team.
+
 Add item's presets (the `v` it posts) are its column's, lane's and slice's values and then what the view's
 filter names (lib/projects/filter-fills.ts): the filter is read by the Project's own parser
 (`@githost/repo/projects-filter` `parse`), so a qualifier means the same to the fill as to the view, and the page
