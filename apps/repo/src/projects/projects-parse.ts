@@ -1044,7 +1044,89 @@ function parseBurnupQuery(url: URL): Projects.BurnupQuery {
   };
 }
 
+/** A status update's day: YYYY-MM-DD, a real one; null or absent for none. */
+function statusDay(v: unknown, name: string): string | null {
+  if (v === null || v === undefined) return null;
+  return typeof v === "string" &&
+    DAY_RE.test(v) &&
+    new Date(v + "T00:00:00Z").toISOString().slice(0, 10) === v
+    ? v
+    : contract(name + " must be YYYY-MM-DD or null");
+}
+
+function statusOf(v: unknown): Projects.StatusUpdateStatus | null {
+  if (v === null || v === undefined) return null;
+  return (
+    Projects.STATUS_UPDATE_STATUSES.find((s) => s === v) ??
+    contract(
+      "status must be one of " +
+        Projects.STATUS_UPDATE_STATUSES.join(", ") +
+        ", or null",
+    )
+  );
+}
+
+function statusBody(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  const body = str(v, "body");
+  return body.length > Projects.MAX_STATUS_UPDATE_BODY
+    ? contract(
+        "body is at most " +
+          String(Projects.MAX_STATUS_UPDATE_BODY) +
+          " characters",
+      )
+    : body;
+}
+
+/** POST /status-updates: status, startDate, targetDate and body, each absent for none. */
+function parseStatusUpdateSave(b: Json): Projects.StatusUpdateSave {
+  return {
+    status: statusOf(b["status"]),
+    startDate: statusDay(b["startDate"], "startDate"),
+    targetDate: statusDay(b["targetDate"], "targetDate"),
+    body: statusBody(b["body"]),
+  };
+}
+
+/** PATCH /status-updates/:id: what's present changes; present and null clears it. */
+function parseStatusUpdatePatch(b: Json): Partial<Projects.StatusUpdateSave> {
+  const out: {
+    -readonly [
+      K in keyof Projects.StatusUpdateSave
+    ]?: Projects.StatusUpdateSave[K];
+  } = {};
+  if (b["status"] !== undefined) out.status = statusOf(b["status"]);
+  if (b["startDate"] !== undefined)
+    out.startDate = statusDay(b["startDate"], "startDate");
+  if (b["targetDate"] !== undefined)
+    out.targetDate = statusDay(b["targetDate"], "targetDate");
+  if (b["body"] !== undefined) out.body = statusBody(b["body"]);
+  return out;
+}
+
+/** GET /status-updates: `first` (1..MAX_STATUS_UPDATES_PAGE, 10 absent) and `after`, a page's cursor. */
+function parseStatusUpdatesQuery(url: URL): Projects.StatusUpdatesQuery {
+  const p = url.searchParams;
+  const raw = p.get("first");
+  const first = raw === null ? 10 : Number(raw);
+  if (
+    !Number.isSafeInteger(first) ||
+    first < 1 ||
+    first > Projects.MAX_STATUS_UPDATES_PAGE
+  )
+    return contract(
+      "first must be 1 to " + String(Projects.MAX_STATUS_UPDATES_PAGE),
+    );
+  const after = p.get("after");
+  if (after !== null && !/^[1-9]\d{0,15}$/.test(after))
+    return contract("after must be a page's cursor");
+  return { first, after };
+}
+
 export {
+  parseStatusUpdateSave,
+  parseStatusUpdatePatch,
+  parseStatusUpdatesQuery,
   parseBurnupQuery,
   parseGridQuery,
   parseCollaborators,
