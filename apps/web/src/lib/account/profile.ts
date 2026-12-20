@@ -56,6 +56,7 @@ import type {
   Goal,
   GoalSpend,
   LedgerEntry,
+  Role,
   Runner,
   Usage,
   Budget as WebBudget,
@@ -530,6 +531,8 @@ export interface AgentProfile {
    * (lib/said-to.ts), newest first; null when the read failed.
    */
   readonly saidTo: readonly SaidTo[] | null;
+  /** The role its newest session is in; null with none, or where the viewer can't read its repository. */
+  readonly role: Role | null;
   /** What its statuses, and those of the agents it made, point to (lib/status-links.ts). */
   readonly links: RefsNow;
   /** Its pull requests the viewer reads, newest updated first (agent-pulls.ts); null off the overview. */
@@ -1143,6 +1146,9 @@ export async function agentProfile(
     tab === "overview" && saidWhere !== null && halted === null
       ? readSaidTo(s, agent.id, saidWhere)
       : Promise.resolve([]);
+  const shownSessions = sessions.map((d) =>
+    sessionFrom(d, agent.login, loginOf),
+  );
   const mayDoNames = mayDoRepos(mayDoRead).flatMap((id) => repo(id) ?? []);
   // What its statuses and its goal name, each with its title and state: 1. Which of them the viewer sees is that
   // read's own to say.
@@ -1162,6 +1168,8 @@ export async function agentProfile(
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
   ]);
   const readable = await readableOf(s, [
+    // First, so a long list never cuts it: the role's line is shown only where this one is read.
+    ...shownSessions.slice(0, 1).flatMap((x) => x.role?.program ?? []),
     ...mayDoNames,
     ...rows.map((r) => r.repo),
     ...repoRows.map((r) => r.name),
@@ -1176,6 +1184,7 @@ export async function agentProfile(
     }),
   ]);
   const [saidToIt, links] = await Promise.all([saidToRead, linksRead]);
+  const roleNow = shownSessions[0]?.role ?? null;
   const reads = (n: string) => readable.has(n.toLowerCase());
   const shownRepos = repoRows.filter((r) => reads(r.name));
   const statusOf = (
@@ -1216,9 +1225,6 @@ export async function agentProfile(
     };
   };
   const current = sessions.find(isCurrent);
-  const shownSessions = sessions.map((d) =>
-    sessionFrom(d, agent.login, loginOf),
-  );
   return {
     agent,
     name: shownName(account.name, agent.login),
@@ -1259,6 +1265,7 @@ export async function agentProfile(
                 ? null
                 : loginOf(tree.creatorId),
           },
+    role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(goalView?.rest ?? null, loginOf),
     halt:
       halted === null

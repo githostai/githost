@@ -152,6 +152,17 @@ export default async function walk(w: Walk): Promise<void> {
   await says("the session runs on its role's model", "Sonnet 5.5, high effort");
   await says("and says its role", "program-lead");
   await four("session-in-role");
+  // Its page says the role beside its goal, linked to the file it was read from.
+  await open("/agents/harbor/surveyor");
+  const inRole = page.locator(".role-line a");
+  check(
+    "its page says its role",
+    (await inRole.innerText()) === "program-lead",
+  );
+  await four("agent-in-role");
+  await inRole.click();
+  await page.waitForLoadState();
+  await says("the link opens the role's file", "Keep the order of the work");
 
   // A goal in a repository with roles brings them in as it's typed. And picks by hand go before the role's.
   await open("/agents/harbor/plotter?tab=sessions&start=1");

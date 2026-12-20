@@ -44,6 +44,7 @@ import ProfileLayout from "../../layouts/ProfileLayout.astro";
 import SessionItem from "../../components/sessions/SessionItem.astro";
 import StopPanel from "../../components/sessions/StopPanel.astro";
 import GoalLine from "../../components/agents/GoalLine.astro";
+import RoleLine from "../../components/agents/RoleLine.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
@@ -575,6 +576,7 @@ const haltRunner = live === undefined ? null : (() => {
     <div class="pf">
       <SinceLooked agent={login} />
       {a.goal !== null && <GoalLine goal={a.goal} viewer={me.name} links={a.links} short={short} />}
+      {a.role !== null && <RoleLine role={a.role} />}
       {a.goal !== null && me.name !== null && !gone && !isSelf && (may.goal || a.goal.mayCall) && (
         <div id="goal" class="pf-goal-acts">
           <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={me.name.toLowerCase()} mayChange={may.goal} session={live === undefined ? "none" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none"} action={here} acted={goalActed} cancel={here} open={Astro.url.searchParams.get("goal") === "1" && tab === "overview" ? "change" : undefined} />

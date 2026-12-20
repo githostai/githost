@@ -1,0 +1,23 @@
+---
+/**
+ * The role an agent works in, beside its goal: one quiet line, its name linked to the file it was read
+ * from, at the commit it was read at, so a file since renamed or deleted still opens. The page passes
+ * one only to a viewer who reads that repository (lib/account/profile.ts `role`), and draws nothing else.
+ *
+ * @example <RoleLine role={{ role: "worker", program: "ines/maps", commit: "0123…", files: ["roles/worker.md"] }} />
+ */
+import type { Role } from "../../lib/sessions";
+import { blobPath } from "../../lib/format";
+
+interface Props {
+  role: Role;
+}
+const { role } = Astro.props;
+const file = role.files[0];
+---
+<p class="role-line"><span class="role-label">Role</span> <span>{file === undefined ? role.role : <a href={blobPath(role.program, role.commit, file)}>{role.role}</a>}, from {role.program}</span></p>
+<style>
+  .role-line { display: flex; gap: var(--space-2); align-items: baseline; margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
+  .role-line > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  .role-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
+</style>

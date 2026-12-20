@@ -743,11 +743,23 @@ void describe("server rendering", () => {
       /href="\/settings\/codespaces\/secrets\/new\?name=ANTHROPIC_API_KEY[^"]*"[^>]*target="_blank"/,
     );
     assert.doesNotMatch(start, /id="start-key"|name="key"/);
-    // It offers the roles of the first of its repositories that has any, by file name, none picked.
+    // Its role is beside its goal, linked to the file it was read from at the commit it was read at.
+    assert.match(
+      page,
+      /Role<\/span> <span[^>]*><a href="\/acceptance\/atlas\/blob\/(?:a1){20}\/roles\/worker\.md"[^>]*>worker<\/a>, from acceptance\/atlas</,
+    );
+    // Its start offers the roles in that repository, by file name, and goes on in its own unless told.
     assert.match(
       start,
-      /<option value="">No role<\/option>[\s\S]*?<option value="reviewer" data-model="claude-haiku-5-5"[^>]*>reviewer</,
+      /<option value="">No role<\/option>[\s\S]*?<option value="reviewer" data-model="claude-haiku-5-5"[^>]*>reviewer<[\s\S]*?<option value="worker" selected/,
     );
+    // A role from a repository ada can't read is said nowhere, and the form has no field that would
+    // take it away.
+    for (const path of ["", "?tab=sessions&start"]) {
+      const scout = await (await get(`/agents/acceptance/scout${path}`)).text();
+      assert.doesNotMatch(scout, /hopper\/diary|keeper/, path);
+      assert.doesNotMatch(scout, /<select id="start-role"(?![^>]* disabled)/);
+    }
     assert.match(start, /name="program"[^>]*value="acceptance\/atlas"/);
     // As a goal is typed: a repository's roles, and one without any or unreadable alike to the form.
     const roles = async (repo: string) => {

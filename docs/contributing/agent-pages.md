@@ -61,6 +61,8 @@ them all.
 
 - **Why it's resting** stands beside "Done for now": what it said it was waiting for as its turn ended. A reason the page
   doesn't know says nothing, since nothing is better than a guess.
+- **Its role** shows only to someone who reads the repository it comes from, and to anyone else the page says nothing of
+  it. It links the file at the commit it was read at, so one renamed or deleted since still opens.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
   asked for.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
