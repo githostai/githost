@@ -123,11 +123,11 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
   </div>
 </div>
 <style>
-  .diff-tree { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+  .diff-tree { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-columns); align-items: start; }
   @media (min-width: 64rem) { .diff-tree { grid-template-columns: 17rem minmax(0, 1fr); } }
-  .diff-files { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+  .diff-files { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
   .filelist { list-style: none; margin: 0; padding: 0; }
-  .filelist li { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+  .filelist li { display: flex; align-items: baseline; gap: var(--space-inline); min-width: 0; }
   /* A 24px target (WCAG 2.2 2.5.8): the row is the link's height, the type unchanged. */
   .filelist a { display: flex; align-items: baseline; min-width: 0; min-height: 24px; white-space: nowrap; }
   .filelist .dir, .filelist .name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

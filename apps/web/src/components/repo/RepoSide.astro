@@ -130,22 +130,22 @@ const ACCESS_SHOWN = 8;
 )}
 <style>
   .grants,
-  .activity { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+  .activity { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
   /* A feed entry: the mark in a gutter, "who did what" on line 1, when under the who on line 2.
      A hanging indent (the mark's 20px and its gap) keeps both lines on one left edge, the name's. */
   .activity li { --hang: calc(20px + var(--space-1)); padding-left: var(--hang); text-indent: calc(-1 * var(--hang)); /* spacing: the hang is the mark's width and the gap after it */ }
   .activity li > :global(*) { text-indent: 0; } /* inherited: the indent is the entry's first line only */
-  .facts .ref + .ref { margin-left: 0.3rem; }
+  .facts .ref + .ref { margin-left: var(--space-pair); }
   /* Access, added directly: a long name gives way (ellipsis, the full name in its title), never the role. */
-  .grant { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+  .grant { display: flex; align-items: baseline; gap: var(--space-inline); min-width: 0; }
   .grant > :global(.who) { flex: 0 1 auto; min-width: 0; }
   .grant > :global(.who > a) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grant > :global(:last-child) { flex: none; }
   /* Every sheet's head has the same air under it (the lists' own margin: 0 had canceled the stack's). */
   .panel > :is(h2, .section-head) { margin-bottom: 0; }
-  .panel > :is(h2, .section-head) + :is(ul, p, .about-clone, .facts) { margin-top: var(--space-4); }
-  .about-clone + .facts { margin-top: var(--space-4); }
+  .panel > :is(h2, .section-head) + :is(ul, p, .about-clone, .facts) { margin-top: var(--gap-rows); }
+  .about-clone + .facts { margin-top: var(--gap-rows); }
   .about-desc { margin: 0; }
-  .about-clone { display: flex; flex-direction: column; gap: var(--space-1); }
+  .about-clone { display: flex; flex-direction: column; gap: var(--space-pair); }
   .about-clone p { margin: 0; }
 </style>

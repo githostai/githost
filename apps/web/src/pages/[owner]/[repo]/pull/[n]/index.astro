@@ -454,14 +454,14 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
 <style>
   .threads-cut p { margin: 0; }
   /* A reviewer's state, then its one act (withdraw, or ask again) as a quiet icon button. */
-  .rv-state { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .rv-state { display: inline-flex; align-items: center; gap: var(--space-pair); }
   .rv-act { display: inline-flex; margin: 0; }
   .rv-btn { display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; }
   .rv-btn:hover { color: var(--fg-default); background: var(--bg-hover); }
   .rv-btn:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: 1px; }
   /* The merge station sits in the conversation's gutter (styles/components/conversation.css): its
      state on the rail, the panel beside it. */
-  .station-icon { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; margin-top: var(--space-3); border-radius: var(--radius-control); color: var(--fg-on-emphasis); background: var(--bg-neutral); box-shadow: 0 0 0 4px var(--bg-page); } /* ringed in the page, as every node on the rail, so the rail stops at its edge */
+  .station-icon { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; margin-top: var(--space-parts); border-radius: var(--radius-control); color: var(--fg-on-emphasis); background: var(--bg-neutral); box-shadow: 0 0 0 4px var(--bg-page); } /* ringed in the page, as every node on the rail, so the rail stops at its edge */
   .station-icon.tone-success { background: var(--bg-success-emphasis); }
   .station-icon.tone-danger { background: var(--bg-danger-emphasis); }
   .station-icon.tone-done { background: var(--bg-done-emphasis); }
@@ -478,16 +478,16 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
   @media (max-width: 47.99rem) {
     .gutter-item > .station-icon { display: none; }
   }
-  .ds-row { display: flex; align-items: baseline; gap: var(--space-2); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .ds-row { display: flex; align-items: baseline; gap: var(--space-inline); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .ds-row > :global(.ds-bar) { align-self: center; } /* a box among words: centered on them */ /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a bar centered on its words) */
-  .ds-bar { display: inline-flex; gap: 2px; margin-left: auto; }
+  .ds-bar { display: inline-flex; gap: 2px; margin-left: auto; } /* spacing: parts of one drawn control */
   .ds-b { width: 9px; height: 9px; border-radius: 2px; /* spacing: a data mark (a diff-stat block), not a corner */ background: var(--bg-neutral); }
   .ds-add.ds-b, .ds-b.ds-add { background: var(--bg-success-emphasis); }
   .ds-b.ds-del { background: var(--bg-danger-emphasis); }
   .ds-meta { font-size: var(--text-meta); color: var(--fg-muted); }
   .ds-meta a { color: inherit; }
-  .to-draft { margin-top: var(--space-2); }
+  .to-draft { margin-top: var(--space-inline); }
   .to-draft .btn-link { display: inline-flex; align-items: center; min-block-size: 1.5rem; padding: 0; font-size: var(--text-meta); } /* 24px: axe's target size */
-  .sessions li { display: flex; flex-direction: column; gap: 2px; }
-  .session-by { font-size: var(--text-meta); color: var(--fg-subtle); padding-left: calc(16px + var(--space-1)); }
+  .sessions li { display: flex; flex-direction: column; gap: var(--space-line); }
+  .session-by { font-size: var(--text-meta); color: var(--fg-subtle); padding-left: calc(16px + var(--space-pair)); } /* spacing: in line with the words after the mark above */
 </style>

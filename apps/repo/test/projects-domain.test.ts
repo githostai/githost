@@ -5114,6 +5114,86 @@ describe("its items follow their issues", () => {
     expect((await read()).historyFrom).toBe(5);
   });
 
+  it("starts a burn-up with more changes than it reads at the oldest one read, whatever range is asked, and says so", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Busy");
+    const P = projectOf(p.id);
+    const add = async (title: string) =>
+      (
+        await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/drafts", { title }),
+        )
+      ).item.itemId;
+    const busy = await add("Busy");
+    const quiet = await add("Quiet");
+    const DAY = 86_400_000;
+    const now = Date.now();
+    const added = now - 100 * DAY;
+    // Restored with its history: both added 100 days ago, though the items themselves say today. One
+    // then closes and opens again `times` times, ten minutes apart.
+    const history = (times: number) =>
+      runInDurableObject(P, (_o, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        sql.exec("DELETE FROM item_states");
+        for (const id of [busy, quiet])
+          sql.exec(
+            "INSERT INTO item_states (item_id, at, state, was) VALUES (?, ?, 'open', NULL)",
+            id,
+            added,
+          );
+        sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?) " +
+            "INSERT INTO item_states (item_id, at, state, was) SELECT ?, ? + (i + 1) * 600000, " +
+            "iif(i % 2 = 0, 'completed', 'open'), iif(i % 2 = 0, 'open', 'completed') FROM n",
+          times,
+          busy,
+          added,
+        );
+      });
+    const read = (query: string) =>
+      ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup?" + query));
+    const asked =
+      "range=custom&from=" + String(now - 120 * DAY) + "&to=" + String(now);
+
+    await history(Projects.MAX_STATE_ROWS + 1000);
+    // The oldest of the changes read: 1,000 after the first.
+    const oldest = added + 1001 * 600_000;
+    for (const query of [
+      "range=max",
+      asked,
+      // Of one that never changed, its add is as far past the changes read.
+      "range=max&filter=Quiet",
+    ]) {
+      const cut = await read(query);
+      expect([query, cut.cut, cut.from]).toEqual([query, oldest, oldest]);
+      expect(cut.points[0]?.at).toBeGreaterThanOrEqual(oldest);
+    }
+    // A range that starts after it isn't cut.
+    const later = now - 20 * DAY;
+    const recent = await read(
+      "range=custom&from=" + String(later) + "&to=" + String(now),
+    );
+    expect([recent.cut, recent.from]).toEqual([null, later]);
+
+    // As many changes as it reads, the two adds among them: every one, so nothing is cut.
+    await history(Projects.MAX_STATE_ROWS - 2);
+    for (const query of ["range=max", asked]) {
+      const whole = await read(query);
+      expect([query, whole.cut, whole.from]).toEqual([query, null, added]);
+    }
+
+    // An item with no history kept (a backup from before it was) starts the chart no earlier.
+    await history(2);
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "DELETE FROM item_states WHERE item_id = ?",
+        quiet,
+      );
+    });
+    const bare = await read("range=max");
+    expect([bare.cut, bare.from]).toEqual([null, added]);
+  });
+
   it("draws insights charts: counts or sums by a field, grouped and filtered; saved, changed and deleted", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Insights");

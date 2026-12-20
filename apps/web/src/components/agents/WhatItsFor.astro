@@ -45,7 +45,7 @@ const { bio, short, action, mayChange, typed } = Astro.props;
   </div>
 )}
 <style>
-  .wf { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-3); align-items: baseline; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
+  .wf { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); align-items: baseline; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   .wf-line { display: flex; gap: var(--space-inline); align-items: baseline; min-width: 0; margin: 0; }
   .wf-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   .wf-bio { min-width: 0; overflow-wrap: anywhere; }
@@ -55,7 +55,7 @@ const { bio, short, action, mayChange, typed } = Astro.props;
   .wf-open[open] > summary { text-decoration: none; }
   .wf-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); margin-top: var(--space-inline); }
   .wf-form label { color: var(--fg-default); }
-  .wf-form input { width: 100%; max-width: 72ch; padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); }
+  .wf-form input { width: 100%; max-width: 72ch; padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); } /* spacing: a control's own padding */
   .wf-hint, .wf-long { margin: 0; font-size: var(--text-meta); }
   .wf-long { color: var(--fg-danger); }
   .wf-send { display: flex; flex-wrap: wrap; gap: var(--space-inline); }

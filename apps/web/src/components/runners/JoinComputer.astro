@@ -112,15 +112,15 @@ const c = view?.computer ?? null;
   .jc p { margin: 0; }
   .jc-lead { font-size: var(--text-lg, 1.125rem); }
   .jc-meta { color: var(--fg-muted); font-size: var(--text-sm); }
-  .jc-who { margin: 0; display: grid; gap: var(--space-1); }
-  .jc-who div { display: grid; grid-template-columns: 6rem 1fr; gap: var(--space-2); }
+  .jc-who { margin: 0; display: grid; gap: var(--space-pair); }
+  .jc-who div { display: grid; grid-template-columns: 6rem 1fr; gap: var(--space-inline); }
   .jc-who dt { color: var(--fg-muted); }
   .jc-who dd { margin: 0; overflow-wrap: anywhere; }
-  .jc-words-box { padding: var(--space-3); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-inset); display: grid; gap: var(--space-1); }
+  .jc-words-box { padding: var(--space-parts); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-inset); display: grid; gap: var(--space-pair); }
   .jc-words-h { color: var(--fg-muted); font-size: var(--text-sm); }
   .jc-words { font-family: var(--font-mono, monospace); font-size: var(--text-xl, 1.5rem); overflow-wrap: anywhere; }
-  .jc-next { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .jc-next { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .jc-warn { font-weight: var(--fw-semibold, 600); }
   /* Not this computer and Add this computer side by side, the same size; only the yes is loud. */
-  .jc-foot { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-2); }
+  .jc-foot { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-inline); }
 </style>

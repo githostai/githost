@@ -280,10 +280,10 @@ const parts = dir === "" ? [] : dir.split("/");
 </script>
 <style>
   .up-top:not(:has(> :not(input))) { display: none; }
-  .up-where { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .up-where { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
   .up-path ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; font-size: var(--text-md); }
   .up-path li { overflow-wrap: anywhere; }
-  .up-path li + li::before { content: "/"; padding-inline: var(--space-1); color: var(--fg-muted); }
+  .up-path li + li::before { content: "/"; padding-inline: var(--space-pair); color: var(--fg-muted); }
   .up-path a { color: var(--fg-accent); text-decoration: none; }
   .up-path li:first-child a { font-weight: var(--fw-semibold); }
   .up-path a:hover { text-decoration: underline; }

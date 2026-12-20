@@ -416,25 +416,25 @@ const self = here();
   .nt-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
   .nt-actions form {
     margin: 0;
   }
   .note {
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--gap-rows);
   }
   .nt {
     display: grid;
     grid-template-columns: 14rem minmax(0, 1fr);
-    gap: var(--space-6);
+    gap: var(--gap-section);
     align-items: start;
   }
   /* The views and repositories: a quiet side list, the current one on the selected fill. */
   .nt-nav {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
+    gap: var(--gap-rows);
     position: sticky;
     top: var(--space-4);
   }
@@ -444,20 +444,20 @@ const self = here();
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 2px; /* spacing: between targets in a list, so each one's ground stands alone */
   }
   .nt-nav a {
     display: flex;
     align-items: baseline;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     min-height: 2rem;
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-inline);
     color: var(--fg-default);
     font-size: var(--text-sm);
     text-decoration: none;
     /* A tall target with its words on one baseline: the padding puts their line in its middle.
        No wrapping: a phone keeps the icon, words and count on one line. */
-    padding-block: max(0px, calc((2rem - 1lh) / 2));
+    padding-block: max(0px, calc((2rem - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
   }
   .nt-nav a > span:first-of-type {
     flex: 1;
@@ -477,8 +477,8 @@ const self = here();
     font-weight: var(--fw-medium);
   }
   .nt-nav-h {
-    margin: 0 0 var(--space-1);
-    padding: 0 var(--space-2);
+    margin: 0 0 var(--space-pair);
+    padding: 0 var(--space-inline);
     font-size: var(--text-meta);
     font-weight: var(--fw-semibold);
     color: var(--fg-muted);
@@ -492,7 +492,7 @@ const self = here();
   .nt-main,
   .groups {
     display: grid;
-    gap: var(--space-5);
+    gap: var(--gap-section);
   }
   /* A group never grows past its column for a line of words that doesn't wrap (a quote, a
      sender's newest message): those cut with an ellipsis instead. */
@@ -507,8 +507,8 @@ const self = here();
   .nt-group-head {
     display: flex;
     align-items: baseline;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--card-pad);
+    gap: var(--space-inline);
+    padding: var(--pad-row);
     background: var(--bg-subtle);
     border-bottom: 1px solid var(--border-default);
   }
@@ -521,9 +521,9 @@ const self = here();
   .nt-waiting {
     display: grid;
     grid-template-columns: 1.25rem minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--space-pair) var(--space-parts);
     align-items: start;
-    padding: var(--space-3) var(--card-pad);
+    padding: var(--pad-row);
     border-top: 1px solid var(--border-muted);
   }
   .nt-waiting:first-child {
@@ -531,13 +531,13 @@ const self = here();
   }
   .nt-waiting .n-kind {
     color: var(--fg-accent);
-    padding-top: 3px;
+    padding-top: 3px; /* spacing: sets it on the line beside it by eye */
   }
   .nt-waiting .n-body {
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-line);
   }
   .nt-waiting .n-said-by {
     margin: 0;
@@ -552,8 +552,8 @@ const self = here();
   }
   .nt-waiting .n-title,
   .nt-waiting .n-said-by :global(.who a) { /* global: this sentence's own line height sets the links' 24px targets: not a look Who has */
-    padding-block: 3px;
-    margin-block: -3px;
+    padding-block: 3px; /* spacing: a target or a chip around one line, without a taller line */
+    margin-block: -3px; /* spacing: gives back the room its target's padding takes */
   }
   .nt-waiting .n-title {
     color: var(--fg-default);
@@ -567,7 +567,7 @@ const self = here();
   .nt-waiting .n-meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 0 var(--space-2);
+    gap: 0 var(--space-inline);
     min-height: 24px;
     margin: 0;
     font-size: var(--text-meta);
@@ -576,7 +576,7 @@ const self = here();
   /* The dot ends the item it follows, so a wrapped line ends with one and never starts with one. */
   .nt-waiting .n-meta > :has(+ .n-dot)::after {
     content: "·" / "";
-    margin-inline-start: var(--space-2);
+    margin-inline-start: var(--space-inline);
     color: var(--fg-subtle);
   }
   .nt-waiting .n-actions :global(.n-ask) { /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (the row's Button) */
@@ -584,7 +584,7 @@ const self = here();
   }
   @media (max-width: 599.98px) {
     .nt-waiting {
-      padding: var(--space-3) var(--space-4);
+      padding: var(--pad-row);
     }
     .nt-waiting > :is(.n-body, .n-actions) {
       grid-column: 2 / -1;
@@ -592,7 +592,7 @@ const self = here();
   }
   .nt-rest {
     margin: 0;
-    padding: var(--space-3) var(--card-pad);
+    padding: var(--pad-row);
     border-top: 1px solid var(--border-muted);
   }
   .nt-group-n {
@@ -612,9 +612,9 @@ const self = here();
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--space-pair) var(--space-parts);
     min-height: 2.75rem;
-    padding: var(--space-3) var(--card-pad);
+    padding: var(--pad-row);
     cursor: pointer;
   }
   .nt-sender summary:hover {
@@ -638,7 +638,7 @@ const self = here();
   .nt-sender-last {
     flex-basis: 100%;
     min-width: 0;
-    padding-inline-start: 1.35em;
+    padding-inline-start: 1.35em; /* spacing: scales with its text */
     font-size: var(--text-sm);
     color: var(--fg-muted);
     overflow: hidden;
@@ -655,11 +655,11 @@ const self = here();
   @media (max-width: 47.99rem) {
     .nt {
       grid-template-columns: minmax(0, 1fr);
-      gap: var(--space-4);
+      gap: var(--gap-rows);
     }
     .nt-nav {
       position: static;
-      gap: var(--space-3);
+      gap: var(--space-parts);
     }
     /* The row scrolls in itself. Positioned, so each count's hidden " unread" (.sr-only, absolute)
        is placed and clipped in it: unpositioned, they sat past the page's edge, out of the row's
@@ -668,7 +668,7 @@ const self = here();
       position: relative;
       flex-direction: row;
       overflow-x: auto;
-      gap: var(--space-2);
+      gap: var(--space-inline);
     }
     /* Chips: controls, so the control radius; only the inline padding changes, as the block
        padding centers the words. */
@@ -677,7 +677,7 @@ const self = here();
       border: 1px solid var(--border-control);
       border-radius: var(--radius-control);
       background: var(--bg-canvas);
-      padding-inline: var(--space-3);
+      padding-inline: var(--space-3) /* spacing: a control's own padding */;
     }
     .nt-nav-h {
       padding: 0;
