@@ -1263,6 +1263,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
+    // One index range of the page (≤ 100): at most 110 rows read for a page of 100, the same at 1,000
+    // agents and at 3,000 (listing.test.ts, "reads a page in one index range"), and below's or
+    // creator's own row. 50 read and 15 written in repo's suite, where a first read fills the rows.
+    rows: { read: 160, written: 15 },
   },
   {
     aspect: "listing",

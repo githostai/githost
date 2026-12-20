@@ -61,7 +61,7 @@ import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReceivesOps from "../src/packs/receives-ops.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
-import { rowsOf } from "./rows-of.ts";
+import { ownRowsOf, rowsOf } from "./rows-of.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -2451,6 +2451,49 @@ describe("RepoService POST /git/receive", () => {
       { oid: B, ref: "refs/pull/1/head", agent_id: OWNER_ID },
     ]);
   });
+
+  // POST /provenance/sessions, measured with one commit and the most one attach names (#220).
+  for (const n of [1, 100])
+    it(`attaches a session to ${String(n)} commits within the route's rows`, async () => {
+      const r = await repository("private");
+      const commits = Array.from({ length: n }, (_, i) =>
+        (0xa00000 + i).toString(16).padStart(40, "0"),
+      );
+      const tip = commits.at(-1) ?? A;
+      const { engine } = fakeEngine((h) => stored(h, { commits }));
+      await push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref: "refs/heads/main", old: ZERO_OID, new: tip }],
+        engine,
+      );
+      const used = await ownRowsOf(domain(r.repoId), async () => {
+        const res = await domain(r.repoId).fetch(
+          "https://repo/provenance/sessions",
+          {
+            method: "POST",
+            headers: {
+              authorization:
+                "Bearer " +
+                (await testSeal({
+                  iss: "auth",
+                  key: TEST_KEYS.authPrivate,
+                  sub: OWNER,
+                })),
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              commits,
+              session: "https://claude.ai/code/session_01Rows",
+            }),
+          },
+        );
+        expect(await res.json()).toMatchObject({ ok: true });
+      });
+      // provenance-routes.ts: 40 / 8, and 5 / 2 a commit.
+      expect(used.read).toBeLessThanOrEqual(40 + 5 * n);
+      expect(used.written).toBeLessThanOrEqual(8 + 2 * n);
+    });
 
   it("attaches a session by API to the pusher's commits once, refusing others' and unknown ones by name", async () => {
     const r = await repository("private");
