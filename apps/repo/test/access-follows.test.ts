@@ -745,7 +745,11 @@ describe("leaving the organization", () => {
     );
   const leaving = async (id: number): Promise<unknown> =>
     ok(await owner(), "GET", `/reach/members/${String(id)}/leaving`);
-  const invited = (id: number, at: number, repoId = R3): Promise<void> =>
+  const invited = (
+    id: number,
+    at: number,
+    repoId: number = R3,
+  ): Promise<void> =>
     put(
       `INSERT INTO invitations (invite_id, kind, repo_id, invitee_id, role, invited_by, created_at, expires_at) VALUES (${String(id)}, 'repo', ${String(repoId)}, ${String(MEMBER)}, 'write', ${String(PERSON)}, ${String(at)}, ${String(Date.now() + 10 ** 9)})`,
     );
