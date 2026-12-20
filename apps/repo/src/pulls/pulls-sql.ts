@@ -643,7 +643,9 @@ function selectPull(
 
 /**
  * One page of pulls matching `query`, at most `limit`, keyset-paged on (sort key, number). Sessions
- * are left out (null), as GitHub's lists leave out per-pull detail.
+ * are left out (null), as GitHub's lists leave out per-pull detail. Unfiltered, the counts are the
+ * kept ones; the issue is joined only where the state or the order needs it, so a pull skipped in a list
+ * of every state by number is one row read.
  */
 function selectPulls(
   sql: SqlStorage,
@@ -666,19 +668,18 @@ function selectPulls(
     where.push("p.number IN (SELECT value FROM json_each(?))");
     values.push(JSON.stringify(query.numbers));
   }
-  const counts = IssuesSql.countStates(
-    sql,
-    "pulls p JOIN issues i ON i.number = p.number",
-    where,
-    values,
-  );
+  const joined = "pulls p JOIN issues i ON i.number = p.number";
+  const counts =
+    where.length === 0
+      ? IssuesSql.selectStateCounts(sql, "pulls")
+      : IssuesSql.countStates(sql, joined, where, values);
   const state = query.state ?? "open";
   if (state !== "all") {
     where.push("i.state = ?");
     values.push(state);
   }
-  const key =
-    (query.sort ?? "created") === "created" ? "p.number" : "i.updated_at";
+  const byNumber = (query.sort ?? "created") === "created";
+  const key = byNumber ? "p.number" : "i.updated_at";
   const desc = (query.direction ?? "desc") === "desc";
   const cursor =
     query.cursor === undefined
@@ -695,7 +696,8 @@ function selectPulls(
         PULL_COLUMNS +
         ", " +
         key +
-        " AS sortKey FROM pulls p JOIN issues i ON i.number = p.number" +
+        " AS sortKey FROM " +
+        (state === "all" && byNumber ? "pulls p" : joined) +
         (where.length > 0 ? " WHERE " + where.join(" AND ") : "") +
         " ORDER BY sortKey" +
         order +
@@ -2214,11 +2216,15 @@ function selectThreads(
   return { items, next: cut && last !== null ? String(last) : null };
 }
 
-/** Purge review comments tombstoned before `before`, at most `page`, with their reactions. */
+/**
+ * Purge review comments tombstoned before `before`, at most `page`, once their reactions are gone, at
+ * most `most` of those a step. Whether more are due.
+ */
 function purgeReviewComments(
   sql: SqlStorage,
   before: Repo.Millis,
   page: number,
+  most: number,
 ): boolean {
   const ids = sql
     .exec<{ commentId: number }>(
@@ -2230,13 +2236,8 @@ function purgeReviewComments(
     .map((r) => r.commentId);
   const now = ids.slice(0, page);
   if (now.length > 0) {
+    if (IssuesSql.purgeReactions(sql, "review-comment", now, most)) return true;
     const list = JSON.stringify(now);
-    sql
-      .exec(
-        "DELETE FROM reactions WHERE subject_kind = 'review-comment' AND subject_id IN (SELECT value FROM json_each(?)) RETURNING subject_id",
-        list,
-      )
-      .toArray();
     sql
       .exec(
         "DELETE FROM review_comments WHERE comment_id IN (SELECT value FROM json_each(?)) RETURNING comment_id",

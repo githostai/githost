@@ -20,6 +20,8 @@ interface PlansRun {
   /** The `github` context its jobs get, the run's id, number and attempt in it. */
   readonly github: Plan.JsonObject;
   readonly inputs: Plan.Json;
+  /** Its organization's variables as they were when it was planned; the repository's own go over them. */
+  readonly orgVars: Readonly<Record<string, string>>;
   /** The branch a checkout puts HEAD on; null leaves it detached. */
   readonly branch: string | null;
   /** Whether its jobs may have the repository's secrets. */

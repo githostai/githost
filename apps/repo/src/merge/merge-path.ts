@@ -377,7 +377,6 @@ async function mergePull(
   if (!held.ok)
     return refused(403, "over-limit", held.message, { planLimit: held.limit });
   const now = Date.now();
-  const id = crypto.randomUUID();
   const key =
     storageKey(repo.repoId) +
     "/" +
@@ -386,6 +385,7 @@ async function mergePull(
     crypto.randomUUID() +
     ".pack";
   const exp = now + REQUEST_GRANT_MS;
+  const id = PacksSql.receiveId(exp);
   context.storage.transactionSync(() => {
     PacksSql.insertReceive(context.sql, {
       id,
@@ -794,7 +794,6 @@ async function queueGroup(
   });
   if (!held.ok) return { ok: false, failed: overLimitWords(held) };
   const now = Date.now();
-  const id = crypto.randomUUID();
   const key =
     storageKey(repo.repoId) +
     "/" +
@@ -803,6 +802,7 @@ async function queueGroup(
     crypto.randomUUID() +
     ".pack";
   const exp = now + REQUEST_GRANT_MS;
+  const id = PacksSql.receiveId(exp);
   context.storage.transactionSync(() => {
     PacksSql.insertReceive(context.sql, {
       id,

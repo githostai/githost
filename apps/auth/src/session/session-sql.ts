@@ -215,11 +215,19 @@ const ACTIVITY_MS = 60_000;
  * ACTIVITY_MS of the last written isn't written (0 W), so `activityAt` can be that much behind;
  * `newest`, the latest time heard and not written, stands in for it, while it's within that minute of
  * what's stored.
+ *
+ * `call`: one call to Claude says so, and not a turn. Claude Code makes one after a turn is over, to name
+ * what state the session is in, so a call says working only while nothing has said either since the
+ * session last came up.
  */
 function setActivity(
   sql: SqlStorage,
   ref: Session.Ref,
-  said: { readonly state: Session.Activity; readonly at: number },
+  said: {
+    readonly state: Session.Activity;
+    readonly at: number;
+    readonly call: boolean;
+  },
   now: number,
   newest: number | null = null,
 ): boolean {
@@ -229,7 +237,8 @@ function setActivity(
         "activity = ?1, activityAt = ?3 " +
         "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) " +
         "AND NOT coalesce(?7 > ?3 AND ?7 >= activityAt AND ?7 < activityAt + ?6, 0) " +
-        "AND (activity IS NOT ?1 OR activityAt <= ?3 - ?6) RETURNING accountId",
+        "AND (activity IS NOT ?1 OR activityAt <= ?3 - ?6) " +
+        "AND NOT (?8 AND activity IS NOT NULL AND activitySince >= since) RETURNING accountId",
       said.state,
       now,
       said.at,
@@ -237,6 +246,7 @@ function setActivity(
       ref.id,
       ACTIVITY_MS,
       newest,
+      said.call ? 1 : 0,
     )
     .toArray();
   return written.length > 0;

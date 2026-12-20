@@ -25,7 +25,14 @@ const MERGE_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "The merge box for the caller (Merge.MergeBox): the gate (blockers, each with its reason and hint, the mergeable state, the methods), the methods the repository allows, auto-merge if on, and whether the caller may merge or turn on auto-merge. An agent's auto-merge or place in a merge queue, once it's stopped, is put down first (its home asked, ≤2). Whether the reviewers may still write, where the rule asks for reviews ≤1.",
-    rows: { read: 30, written: 0 },
+    // The api suite's costliest read 114: the pull and its check read before the call that asks whether
+    // its reviewers may write, and again after it, since a review may have changed meanwhile.
+    // `each`: an auto-merge or queue place put down, as GET /pulls/:number has it.
+    rows: {
+      read: 115,
+      written: 0,
+      each: { read: 60, written: 14, most: 2 },
+    },
   },
   {
     aspect: "merge",

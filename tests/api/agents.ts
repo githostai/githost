@@ -523,9 +523,9 @@ export async function agentsChecks(h: Helpers) {
         },
       );
       eq(minted.status, 201, "org owner mints");
-      // The org's agent lives in the org's tenant: as a member it reads the org's repositories by
-      // the base role, and once removed its very next read lacks them (the removal reaches that
-      // tenant in the removing request, not when the queue gets there).
+      // The org's agent, made with no grant, was given every repository there at the base role: being a
+      // member gives it nothing more. Once removed, its very next read lacks them (the removal reaches
+      // the org's tenant in the removing request, not when the queue gets there).
       const asBot = { auth: `Bearer ${minted.json.token}` };
       await ok("POST", v3(`/orgs/${org}/repos`), {
         auth: bearer(own),
@@ -556,15 +556,9 @@ export async function agentsChecks(h: Helpers) {
           auth: bearer(own),
         },
       );
-      // Retired: that removal takes its access away at once. An organization's own agent reads
-      // the org by the base role as the org's, member or not (it read before the PUT too), so the
-      // membership carries nothing to remove; the same removal for a person is v3.ts's ("not a
-      // member: 404").
-      eq(
-        await listed(),
-        [`${org}/inner`],
-        "an org's agent still reads by the base role",
-      );
+      // Everything it was given in the organization goes with it, in the same request. The same
+      // removal for a person is v3.ts's ("not a member: 404").
+      eq(await listed(), [], "taken off the organization, it reads nothing");
       // An organization's agent is revoked and restored by its owners, on /agents/:owner/:name.
       const bare = name;
       eq(
