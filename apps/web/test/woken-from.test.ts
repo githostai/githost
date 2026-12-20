@@ -158,7 +158,7 @@ void test("names each other cause the viewer reads, by its repository's name, an
       .map((p) => (p.kind === "text" ? p.text : p.cause.words + "…"))
       .join("");
   assert.equal(
-    w === null ? "" : said(wokenParts(w)),
+    said(wokenParts(w)),
     "a comment on…, a review request on…, your message… and 2 more",
   );
   // None the viewer reads: only how many.
@@ -172,9 +172,9 @@ void test("names each other cause the viewer reads, by its repository's name, an
     agent,
   });
   assert.deepEqual(none, { causes: [], count: 5 });
-  assert.equal(none === null ? "" : said(wokenParts(none)), "5 notifications");
+  assert.equal(said(wokenParts(none)), "5 notifications");
   assert.equal(
-    said(wokenParts({ causes: (w?.causes ?? []).slice(0, 2), count: 2 })),
+    said(wokenParts({ causes: w.causes.slice(0, 2), count: 2 })),
     "a comment on… and a review request on…",
   );
 });
