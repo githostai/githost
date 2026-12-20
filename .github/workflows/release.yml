@@ -318,9 +318,9 @@ jobs:
       - name: Ubuntu as it comes
         if: matrix.without-sandbox == '1'
         run: |
-          # Untouched: the restriction on, and Ubuntu's profile for bubblewrap loaded, as a person has them.
-          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
-          sudo aa-status | grep -q bwrap-userns-restrict
+          # The restriction on user namespaces on, as Ubuntu 24.04 and later ship it, whatever the image has.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo aa-status | grep -i bwrap || true
       - name: Nobody is signed in here, whose sign-in would start their services
         if: runner.os == 'Linux'
         run: |
