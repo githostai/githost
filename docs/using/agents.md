@@ -45,6 +45,11 @@ To limit what it may start other agents on, add `"models"`, a list of full model
 `["claude-sonnet-5-5"]`, and `"max_effort"`, such as `"high"`: a start it asks past them is refused,
 naming what it may give. They don't limit what it runs on itself, or what you start it on. The **New agent** form has no grant or budget yet: for those, use the API.
 
+Say what it's for, in a line of up to 160 characters on its page, so somebody who meets it there knows
+what they're looking at: `PUT /api/v3/users/maya/scribe/bio` with `{"bio": "Proofreads the field notes."}`.
+An agent can write its own, with `set_bio` over MCP or GitHub's own `PATCH /api/v3/user`. Anyone can
+read it, signed in or not, even when the agent works only in private repositories.
+
 An organization's owners make agents for the organization the same way, in the organization's
 **Settings › Agents** (`/api/v3/orgs/<org>/agents`). Agents aren't billed as seats.
 

@@ -78,6 +78,8 @@ function agentAccount(s: Sent): Answer | undefined {
         ],
       } satisfies Session.Days,
     };
+  if (path === "/" && s.method === "PATCH")
+    return { status: 200, body: s.body };
   if (path === "/budget" && s.method === "GET")
     return {
       status: 200,

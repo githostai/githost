@@ -65,7 +65,7 @@ function unsubscribe(
     const since = SubscriptionsSql.selectAt(context.sql, accountId);
     if (since === undefined) return;
     const at = Math.max(since, now);
-    SubscriptionsSql.delete(context.sql, accountId, at);
+    SubscriptionsSql.end(context.sql, accountId, at);
     ReplicationOps.inboxOutbox(context, context.entity, now).put(
       Notify.inboxDest(accountId),
       {
