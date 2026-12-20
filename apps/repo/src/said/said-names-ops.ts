@@ -35,7 +35,7 @@ async function namesOf(
   first: number | null,
 ): Promise<SaidNamed.Named> {
   const [named = "hidden"] = await SaidNamed.repos(
-    DirectoryRead.reads(context.env.directory),
+    context.directory,
     [{ text, issueRepo: null }],
     context.env.PUBLIC_ORIGIN,
   );
@@ -61,11 +61,7 @@ async function openAmong(
   });
   if (asked.length === 0) return open([]);
   const { env } = context;
-  const { repos } = await DirectoryRead.tenantsOf(
-    DirectoryRead.reads(env.directory),
-    [],
-    asked,
-  );
+  const { repos } = await DirectoryRead.tenantsOf(context.directory, [], asked);
   const of = new Map<number, number[]>();
   for (const id of asked) {
     const tenantId = repos.get(id);

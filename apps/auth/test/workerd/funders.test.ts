@@ -2,6 +2,7 @@
 // (platform-lead's ask): each funder's part is kept apart, a funder lowers it by its own part alone, a
 // person's lowering takes from the end of the order spend draws on, and a retire sends each funder
 // what's left of its part. No dollar is counted twice or lost.
+import { reads } from "@githost/directory/d1";
 import {
   env,
   runDurableObjectAlarm,
@@ -108,7 +109,10 @@ async function inAgent<T>(
 ): Promise<T> {
   return await runInDurableObject(stub(id), (instance) => {
     if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
-    const context = instance.initContext();
+    const context = instance.initContext(
+      reads(env.directory),
+      reads(env.signin),
+    );
     if (context === undefined) throw new Error("not constructed");
     return f(context);
   });

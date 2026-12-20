@@ -23,6 +23,8 @@ describe("export", () => {
       columns: ["name"],
       rows: [["main"]],
       next: null,
+      // Who its rows name only inside their JSON, by login (#197): nobody here.
+      people: [],
     });
     // Its digest, of the bytes as sent (RFC 9530), for backup.ts to hold the page to.
     const sum = new Uint8Array(

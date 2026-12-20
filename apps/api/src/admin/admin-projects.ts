@@ -23,7 +23,6 @@
 // Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), then the directory's page (1) or
 // one call to repo (1); a backup token's start is recorded at auth (1).
 import { instanceProjects } from "@githost/directory/project-reads";
-import { reads } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { INSTANCE_RESTORE } from "@githost/lib/restore-run";
 import * as ProjectsBackup from "@githost/repo/projects-backup-client";
@@ -122,7 +121,7 @@ async function getInstanceProjects(call: AdminCall): Promise<Response> {
       message: "after must be the id a page's link names",
     });
   const page = await instanceProjects(
-    reads(call.env.directory),
+    call.directory,
     Number(after),
     limitOf(url),
   );

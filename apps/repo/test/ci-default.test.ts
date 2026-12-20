@@ -5,6 +5,8 @@
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actBy, actOf, byOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { AGENT_IDS, JOB_ID } from "@githost/directory/read";
 import type * as Plan from "@githost/engine/plan";
@@ -129,7 +131,7 @@ async function moveMain(
 /** Run the queued ci/learn, ci/trigger and ci/schedule due by `now`, as the alarm would; how many. */
 async function drain(w: World, now: number): Promise<number> {
   return runInDurableObject(w.stub, async (instance: RepoDomain) => {
-    const context = instance.context;
+    const context = instance.view(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     let n = 0;
     for (; n < 100; n++) {
@@ -880,7 +882,7 @@ describe("the default branch's events", () => {
       ),
     ]);
     await runInDurableObject(w.stub, async (instance: RepoDomain) => {
-      const context = instance.context;
+      const context = instance.view(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await CiSecretsOps.putSecret(
         context,
@@ -965,7 +967,7 @@ describe("the default branch's events", () => {
 
     // Public, it's held, and the run says how to allow it.
     await runInDurableObject(w.stub, (instance: RepoDomain) => {
-      const context = instance.context;
+      const context = instance.view(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       context.entity = { ...context.entity, visibility: "public" };
       expect(CiTargetOps.pullTarget(context)).toEqual({
@@ -988,7 +990,7 @@ describe("the default branch's events", () => {
 
     // Allowed, the next pull event runs it.
     await runInDurableObject(w.stub, (instance: RepoDomain) => {
-      const context = instance.context;
+      const context = instance.view(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       expect(CiTargetOps.setPullTarget(context, { allowed: true })).toEqual({
         allowed: true,

@@ -12,7 +12,6 @@
 // What a name doesn't find here: a person or agent is the ghost, as in a repository's restore; a
 // repository keeps an id past any this instance gives (ELSEWHERE), so the status still says which
 // issue it was about and nobody can be shown it through that repository.
-import { reads } from "@githost/directory/d1";
 import {
   MAX_LOOKUP,
   ownersOfAgents,
@@ -21,7 +20,7 @@ import {
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { ELSEWHERE, GHOST_ID } from "../../export/restore-remap.ts";
-import { portsFromEnv } from "../../repo/ports.ts";
+import { directoryPort } from "../../repo/ports.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
@@ -65,7 +64,7 @@ async function page(
   { context }: Tenant.ContextAccess,
   after: number,
 ): Promise<StatusBackup.SavedPage> {
-  const { env, sql } = context;
+  const { env, sql, directory } = context;
   const found = StatusBackupSql.selectAfter(sql, after, Status.MAX_PAGE + 1);
   const rows = withinLookup(found.slice(0, Status.MAX_PAGE));
   const accounts = new Set(
@@ -78,8 +77,8 @@ async function page(
   const [logins, repos] = await Promise.all([
     accounts.size === 0
       ? new Map<number, string>()
-      : portsFromEnv(env).directory.logins([...accounts]),
-    reposByIds(reads(env.directory), [...new Set(rows.flatMap(reposOf))]),
+      : directoryPort(env, directory).logins([...accounts]),
+    reposByIds(directory, [...new Set(rows.flatMap(reposOf))]),
   ]);
   const login = (id: number | null): string | null =>
     id === null ? null : (logins.get(id) ?? null);
@@ -184,7 +183,7 @@ function parsePage(body: Json): readonly StatusBackup.SavedStatus[] {
  * another owner's agent here (an owner renamed since, say) is the ghost, as one that isn't here is.
  */
 async function here(
-  { env, entity }: Tenant.Context,
+  { env, entity, directory }: Tenant.Context,
   statuses: readonly StatusBackup.SavedStatus[],
 ): Promise<{
   readonly account: (login: string | null) => number | undefined;
@@ -216,7 +215,7 @@ async function here(
   const found =
     logins.size === 0
       ? Promise.resolve(new Map<string, number>())
-      : portsFromEnv(env).directory.ids([...logins], "retired-too");
+      : directoryPort(env, directory).ids([...logins], "retired-too");
   const speakers = statuses.flatMap((s) =>
     s.by === null ? [] : [s.by.toLowerCase()],
   );
@@ -224,7 +223,7 @@ async function here(
     found,
     found.then((ids) =>
       ownersOfAgents(
-        reads(env.directory),
+        directory,
         speakers.flatMap((l) => {
           const id = ids.get(l);
           return id === undefined ? [] : [id];
@@ -232,7 +231,7 @@ async function here(
       ),
     ),
     reposByNames(
-      reads(env.directory),
+      directory,
       names.map((full) => {
         const [owner = "", name = ""] = full.split("/");
         return { owner, name };

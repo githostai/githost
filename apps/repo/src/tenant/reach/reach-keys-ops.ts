@@ -13,7 +13,6 @@ import {
   isAgentId,
   type Named,
   namedByIdsWithRepos,
-  reads,
 } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -142,7 +141,7 @@ async function agentKeyUses(
   );
   // The repositories and who gave each key: one batch.
   const named = await namedByIdsWithRepos(
-    reads(env.directory),
+    context.directory,
     given.flatMap(({ keys }) => keys.map((k) => k.givenBy)),
     given.flatMap(({ repoId, keys }) => (keys.length === 0 ? [] : [repoId])),
   );
