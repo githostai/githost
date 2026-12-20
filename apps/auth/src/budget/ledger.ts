@@ -182,8 +182,6 @@ interface LedgerBooks {
    * once until then, so a sum too small to change it isn't news.
    */
   readonly eased: { soon: number; day: number };
-  /** The oldest spend not yet closed into its day; null: none. */
-  openSince: number | null;
   /** The oldest entry since `until`: once its day can't be spent into, it's closed. null: none. */
   oldest: number | null;
   /**
@@ -235,7 +233,6 @@ function newBooks(self: number, carry: LedgerCarry | null = null): LedgerBooks {
     exhaustedAt: null,
     fundedAt: 0,
     eased: { soon: 0, day: 0 },
-    openSince: null,
     oldest: null,
     asked: { soon: null, day: null, dayAt: 0 },
   };
@@ -249,7 +246,7 @@ function shareOf(books: LedgerBooks, agentId: number): LedgerShare {
   return share;
 }
 
-function addSpend(books: LedgerBooks, e: LedgerEntry, merged: boolean): void {
+function addSpend(books: LedgerBooks, e: LedgerEntry): void {
   const microUsd = -e.microUsd;
   // Late, to a day closed already: what it adds is carried there too (ledger-sql.ts merge).
   if (e.at < books.until) {
@@ -295,18 +292,13 @@ function addSpend(books: LedgerBooks, e: LedgerEntry, merged: boolean): void {
   if (e.id.startsWith(CLOSED)) return;
   const slot = Math.floor(e.at / SLOT_MS) * SLOT_MS;
   books.slots.set(slot, (books.slots.get(slot) ?? 0) + microUsd);
-  if (!merged && (books.openSince === null || e.at < books.openSince))
-    books.openSince = e.at;
 }
 
-/**
- * Add one entry to the sums: of this ledger's own money, or of an agent's share of it. `merged`: a spend
- * that's added to an entry of many calls, so it has no day to be closed into.
- */
-function add(books: LedgerBooks, e: LedgerEntry, merged = false): void {
+/** Add one entry to the sums: of this ledger's own money, or of an agent's share of it. */
+function add(books: LedgerBooks, e: LedgerEntry): void {
   if (e.at >= books.until && (books.oldest === null || e.at < books.oldest))
     books.oldest = e.at;
-  if (e.kind === "spend") addSpend(books, e, merged);
+  if (e.kind === "spend") addSpend(books, e);
   else {
     books.money.push(e);
     if (e.agentId === books.self) noteOwn(books, e);

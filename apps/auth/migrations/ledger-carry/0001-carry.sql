@@ -13,11 +13,11 @@ CREATE TABLE LedgerClose (
 ) STRICT, WITHOUT ROWID;
 
 -- What each agent spent from this budget on the days closed, read by key, never on a wake: by day and model,
--- by model alone (key ''), by goal and by rule (model ''; key '' for none said).
+-- by model alone (key ''), by session and model, and by goal and by rule (model ''; key '' for none said).
 CREATE TABLE LedgerCarried (
   accountId INTEGER NOT NULL,
   agentId INTEGER NOT NULL,
-  by TEXT NOT NULL CHECK (by IN ('day', 'model', 'goal', 'rule')),
+  by TEXT NOT NULL CHECK (by IN ('day', 'model', 'session', 'goal', 'rule')),
   key TEXT NOT NULL,
   model TEXT NOT NULL,
   -- Spent: positive.

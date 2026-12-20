@@ -293,7 +293,7 @@ function booksBefore(context: Account.Context, before: number): Ledger.Books {
 }
 
 /** What an agent spent from here on the days closed, by what (LedgerCarried). */
-type CarriedBy = "day" | "model" | "goal" | "rule";
+type CarriedBy = "day" | "model" | "session" | "goal" | "rule";
 
 /** One carried sum. */
 type Carried = {
@@ -340,6 +340,27 @@ function selectCarried(
           key,
         )
         .toArray();
+}
+
+/** An agent's carried sums by `by` for each of `keys` (a page of them, as a question names). */
+function selectCarriedKeys(
+  sql: SqlStorage,
+  accountId: number,
+  agentId: number,
+  by: CarriedBy,
+  keys: readonly string[],
+): Carried[] {
+  return sql
+    .exec<Carried>(
+      "SELECT " +
+        CARRIED +
+        " FROM LedgerCarried WHERE accountId = ? AND agentId = ? AND by = ? AND key IN (SELECT value FROM json_each(?))",
+      accountId,
+      agentId,
+      by,
+      JSON.stringify(keys),
+    )
+    .toArray();
 }
 
 /** An agent's carried days from `since` on, newest first: `limit` at most. */
@@ -410,9 +431,9 @@ function selectCarriedAgents(
 }
 
 /**
- * Add the spends `src` names (a CTE of accountId, agentId, at, lastAt, microUsd, goal, rule, model,
- * uncached, cached, output) to the carried sums: four statements, a row for each agent's day and model,
- * model, goal and rule among them.
+ * Add the spends `src` names (a CTE of accountId, agentId, at, lastAt, microUsd, session, goal, rule, model,
+ * uncached, cached, output) to the carried sums: five statements, a row for each agent's day and model,
+ * model, session and model, goal and rule among them.
  */
 function carry(sql: SqlStorage, src: string, ...params: unknown[]): void {
   const sums =
@@ -420,6 +441,7 @@ function carry(sql: SqlStorage, src: string, ...params: unknown[]): void {
   for (const [by, key, model, where] of [
     ["day", "date(at / 1000, 'unixepoch')", "coalesce(model, '')", ""],
     ["model", "''", "coalesce(model, '')", ""],
+    ["session", "session", "coalesce(model, '')", " WHERE session IS NOT NULL"],
     ["goal", "coalesce(goal, '')", "''", ""],
     ["rule", "rule", "''", " WHERE rule IS NOT NULL"],
   ] as const)
@@ -476,7 +498,7 @@ function closeDay(context: Account.Context, before: number): boolean {
     );
     carry(
       sql,
-      "WITH src AS (SELECT accountId, agentId, at, coalesce(lastAt, at) AS lastAt, microUsd, goal, rule, model, " +
+      "WITH src AS (SELECT accountId, agentId, at, coalesce(lastAt, at) AS lastAt, microUsd, session, goal, rule, model, " +
         "uncached, cached, output FROM Ledger WHERE accountId = ? AND at >= ? AND at < ? AND kind = 'spend')",
       accountId,
       from,
@@ -569,7 +591,7 @@ function merge(
     )
     .toArray();
   if (at < books.until) carryLate(context, books, at, e);
-  Ledger.add(books, at < books.until ? { ...e, at } : e, true);
+  Ledger.add(books, at < books.until ? { ...e, at } : e);
 }
 
 /**
@@ -602,13 +624,14 @@ function carryLate(
   books.carried.delete(e.agentId);
   carry(
     sql,
-    "WITH src (accountId, agentId, at, lastAt, microUsd, goal, rule, model, uncached, cached, output) " +
-      "AS (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?))",
+    "WITH src (accountId, agentId, at, lastAt, microUsd, session, goal, rule, model, uncached, cached, output) " +
+      "AS (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?))",
     accountId,
     e.agentId,
     at,
     e.at,
     e.microUsd,
+    e.session,
     e.goal,
     e.rule,
     e.model,
@@ -652,44 +675,6 @@ function append(context: Account.Context, given: Ledger.Entry): boolean {
   Ledger.add(books, e);
   save(context, books);
   return true;
-}
-
-/** Spends from before `until` that aren't closed into their days yet. */
-const OPEN =
-  "accountId = ? AND kind = 'spend' AND at < ? AND id NOT LIKE '" +
-  Ledger.CLOSED +
-  "%'";
-
-/**
- * Close the spends from before `until`: one entry for each day, agent, session, goal, rule and model,
- * in place of one a call. Nothing a page shows changes. For entries from before spends were added
- * together as they come (merge): it goes once none is left.
- */
-function closeDays(context: Account.Context, until: number): void {
-  const { accountId } = context.entity;
-  context.storage.transactionSync(() => {
-    context.sql
-      .exec(
-        "INSERT INTO Ledger (accountId, id, kind, at, lastAt, microUsd, agentId, session, goal, rule, model, uncached, cached, output) " +
-          "SELECT accountId, '" +
-          Ledger.CLOSED +
-          "' || json_array(date(at / 1000, 'unixepoch'), agentId, session, goal, rule, model), 'spend', " +
-          "min(at), max(at), sum(microUsd), agentId, session, goal, rule, model, sum(uncached), sum(cached), sum(output) " +
-          "FROM Ledger WHERE " +
-          OPEN +
-          " GROUP BY accountId, date(at / 1000, 'unixepoch'), agentId, session, goal, rule, model " +
-          "ON CONFLICT (accountId, id) DO UPDATE SET at = min(at, excluded.at), lastAt = max(coalesce(lastAt, at), excluded.lastAt), " +
-          "microUsd = microUsd + excluded.microUsd, uncached = uncached + excluded.uncached, " +
-          "cached = cached + excluded.cached, output = output + excluded.output RETURNING id",
-        accountId,
-        until,
-      )
-      .toArray();
-    context.sql
-      .exec("DELETE FROM Ledger WHERE " + OPEN, accountId, until)
-      .toArray();
-  });
-  kept.delete(context.storage);
 }
 
 /** Whose budget this agent spends from; undefined: it isn't set up. */
@@ -761,6 +746,7 @@ export {
   selectCarried,
   selectCarriedAgents,
   selectCarriedDays,
+  selectCarriedKeys,
   selectCarriedMost,
   merge,
   save,
@@ -772,7 +758,6 @@ export {
   setToldDue,
   append,
   booksOf,
-  closeDays,
   from,
   isSetUp,
   ledgerMigrations as migrations,

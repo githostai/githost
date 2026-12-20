@@ -440,10 +440,7 @@ function spentMore(
         isFirst(context, books, spends, e, "rule"),
       );
   }
-  if (
-    (books.openSince !== null && books.openSince < closesBefore(now)) ||
-    (books.oldest !== null && books.oldest < closesBefore(now))
-  )
+  if (books.oldest !== null && books.oldest < closesBefore(now))
     QueueSql.ensure<Budget.CloseMessage>(
       context.sql,
       { type: "budget/close" },
@@ -504,13 +501,11 @@ const closesBefore = (now: number): number =>
   Math.floor(now / Ledger.DAY_MS) * Ledger.DAY_MS - CLOSE_AFTER_MS;
 
 /**
- * The budget/close message: one entry a day for what was spent before then, and the oldest day no spend
- * can still come into closed (LedgerSql.closeDay); another is queued while more are. Local SQL only.
+ * The budget/close message: the oldest day no spend can still come into is closed (LedgerSql.closeDay);
+ * another is queued while more are. Local SQL only.
  */
 function receiveClose(context: Account.Context): void {
-  const before = closesBefore(Date.now());
-  LedgerSql.closeDays(context, before);
-  if (LedgerSql.closeDay(context, before))
+  if (LedgerSql.closeDay(context, closesBefore(Date.now())))
     QueueSql.enqueue<Budget.CloseMessage>(
       context.sql,
       { type: "budget/close" },
@@ -518,7 +513,7 @@ function receiveClose(context: Account.Context): void {
     );
 }
 
-/** The entry of this agent's own ledger a spend is added to: closeDays' own. */
+/** The entry of this agent's own ledger a spend is added to: one a day, agent, session, goal, rule and model. */
 const dayEntry = (e: Ledger.Entry): string =>
   Ledger.CLOSED +
   JSON.stringify([
@@ -1044,7 +1039,7 @@ const DAYS_PAGE = 400;
 
 /**
  * What `agentId` used from this budget, summed by `by` and model, newest first: the open days held, and
- * the days closed read by key (LedgerCarried). Sessions are of the open days only.
+ * the days closed read by key (LedgerCarried).
  */
 function usedHere(
   context: Account.Context,
@@ -1073,9 +1068,8 @@ function usedHere(
   };
   for (const u of Ledger.usedBy(books, agentId, keepOf(q)))
     put(q.by === "total" ? "" : (u[q.by] ?? ""), u);
-  if (q.by !== "session" && q.sessions === undefined)
-    for (const c of carriedFor(context, books.self, agentId, q))
-      put(q.by === "total" ? "" : c.key, c);
+  for (const c of carriedFor(context, books.self, agentId, q))
+    put(q.by === "total" ? "" : c.key, c);
   return [...sums.values()].sort((a, b) => b.lastAt - a.lastAt);
 }
 
@@ -1087,6 +1081,15 @@ function carriedFor(
   q: UsedQuery,
 ): LedgerSql.Carried[] {
   const { sql } = context;
+  // Sessions are carried by session alone: asked by session, or for a total of some.
+  if (q.sessions !== undefined)
+    return LedgerSql.selectCarriedKeys(
+      sql,
+      budgetId,
+      agentId,
+      "session",
+      q.sessions,
+    );
   if (q.by === "day" || (q.by === "total" && q.since !== undefined))
     return LedgerSql.selectCarriedDays(
       sql,
@@ -1160,6 +1163,18 @@ function parseUsed(params: URLSearchParams): UsedQuery & {
     });
   const sessions = params.get("sessions");
   const since = params.get("since");
+  // What's carried has no day for a goal or a session, so these would leave the days closed out.
+  if (
+    (by === "session" && sessions === null) ||
+    (sessions !== null && (since !== null || by === "day" || by === "goal")) ||
+    (by === "goal" && since !== null)
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message:
+        "by=session names its sessions; sessions are asked by total or session, with no since; by=goal takes no since",
+    });
   return {
     agentId,
     by,
@@ -1396,4 +1411,5 @@ export {
   closesBefore,
   tellRaised,
   usedOf,
+  parseUsed,
 };

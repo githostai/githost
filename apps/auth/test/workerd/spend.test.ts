@@ -474,7 +474,7 @@ describe("usage", () => {
     expect(stranger.status).toBe(403);
   });
 
-  it("closes days gone by into one entry each, and nothing a page reads changes", async () => {
+  it("closes days gone by, and nothing a page reads changes", async () => {
     await world();
     await funded(10_000_000);
     const now = Date.now();
@@ -557,10 +557,8 @@ describe("usage", () => {
       ),
     );
     await runs(ACCOUNTS.agent, "budget/close");
-    const after = await spends();
-    expect(after.filter((id) => id.startsWith("day:"))).toHaveLength(3);
-    expect(after).toContain("call:new");
-    expect(after).toHaveLength(4);
+    // The entries stay as they were: a closed day is carried, not rewritten.
+    expect(await spends()).toHaveLength(8);
     expect(await read()).toEqual(before);
     // The old day is closed too: what comes for it after counts on the days still open.
     const until = await inAgent(
@@ -679,6 +677,27 @@ describe("usage", () => {
       )
     ).body as Session.Goals;
     expect(goalsSaid.total).toBe(spent);
+    // A session's spend is carried too, and the questions a carry can't answer are refused.
+    const bySession = await inAgent(ACCOUNTS.agent, (context) =>
+      BudgetSpendOps.usedOf(context, "test", {
+        by: "session",
+        sessions: ["s0", "s1", "s2"],
+      }),
+    );
+    expect(bySession.reduce((sum, u) => sum + u.microUsd, 0)).toBe(spent);
+    for (const q of [
+      "by=goal&since=2026-01-01",
+      "by=day&sessions=s1",
+      "by=session",
+      "by=total&sessions=s1&since=2026-01-01",
+    ])
+      expect(
+        () =>
+          BudgetSpendOps.parseUsed(
+            new URLSearchParams("agentId=" + String(ACCOUNTS.agent) + "&" + q),
+          ),
+        q,
+      ).toThrow(/by=session names its sessions/);
     return await wakeRows();
   }
 
