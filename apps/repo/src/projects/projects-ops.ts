@@ -8,6 +8,7 @@ import * as Projects from "./projects.ts";
 import * as ProjectsBurnup from "./projects-burnup.ts";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as ProjectsGrid from "./projects-grid.ts";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as ProjectsSql from "./projects-sql.ts";
 import type {
   DurableObjectStorage,
@@ -1409,11 +1410,13 @@ async function setArchived(
   );
   // Read again after the waits: another write may have come between.
   const ids: number[] = [];
+  const tree: ProjectsSql.TreeChange[] = [];
   for (const had of ProjectsSql.selectItemsById(ctx.sql, p.items)) {
     if ((had.archivedAt !== null) === p.archived) continue;
-    archiveByHand(ctx, had, p.archived);
+    archiveByHand(ctx, had, p.archived, tree);
     ids.push(had.itemId);
   }
+  ProjectsSql.addToTree(ctx.sql, tree);
   if (ids.length > 0) {
     ProjectsSql.touchProject(ctx.sql, ctx.now);
     await recount(ctx);
@@ -2078,7 +2081,11 @@ async function archiveDue(
       if (!still.has(id)) ProjectsSql.dropArchiveKept(sql, id);
   }
   const pass = found.slice(0, Projects.MAX_ARCHIVE_PASS);
-  for (const i of pass) ProjectsSql.setArchived(sql, i.itemId, now, now);
+  const tree: ProjectsSql.TreeChange[] = [];
+  for (const i of pass) ProjectsSql.setArchived(sql, i.itemId, now, now, tree);
+  ProjectsSql.addToTree(sql, tree);
+  // The alarm's rows are held per item archived (routes.ts OBJECT_ROWS ProjectDomain's alarm `each`).
+  countItems(pass.length);
   ProjectsSql.setArchiveNext(
     sql,
     found.length > pass.length ? now : now + Projects.ARCHIVE_EVERY,
@@ -2547,17 +2554,20 @@ class ItemConflict extends Error {
 /**
  * An item archived or restored by someone, as it was (`had`). One restored while auto-archive is on is
  * kept from it, so it doesn't go straight back (archiveDue). Every write a person makes goes through here.
+ * Its logged changes go into `tree`, which the caller writes once (ProjectsSql.addToTree).
  */
 function archiveByHand(
   ctx: ProjectContext,
   had: Pick<Projects.ItemVal, "itemId" | "archivedAt">,
   archived: boolean,
+  tree: ProjectsSql.TreeChange[],
 ): void {
   ProjectsSql.setArchived(
     ctx.sql,
     had.itemId,
     archived ? (had.archivedAt ?? ctx.now) : null,
     ctx.now,
+    tree,
   );
   if (archived) ProjectsSql.dropArchiveKept(ctx.sql, had.itemId);
   else if (
@@ -2788,7 +2798,11 @@ async function patchItem(
     had = await assigned(ctx, had, readable, p.assignees);
   for (const s of sets)
     ProjectsSql.setValue(ctx.sql, itemId, s.fieldId, s.stored, ctx.now);
-  if (p.archived !== null) archiveByHand(ctx, had, p.archived);
+  if (p.archived !== null) {
+    const tree: ProjectsSql.TreeChange[] = [];
+    archiveByHand(ctx, had, p.archived, tree);
+    ProjectsSql.addToTree(ctx.sql, tree);
+  }
   if (p.draft !== null) {
     if (had.content.type !== "DraftIssue")
       invalid("only a draft's title and body are the Project's to change");
@@ -4154,11 +4168,24 @@ async function burnup(
   });
   const items = readableItems.filter(match);
   const { since, from: asked, to } = ProjectsBurnup.askedSpan(chart, ctx.now);
-  const states = ProjectsSql.selectStates(
-    ctx.sql,
-    since,
-    Projects.MAX_STATE_ROWS,
-  );
+  // A chart of every item, counted, read by someone who reads them all, is what the log keeps: from
+  // where it begins, every day is exact, and the walk reads only the changes from before it.
+  const countedFrom = ProjectsSql.logFrom(ctx.sql);
+  const logFrom =
+    (chart.filter ?? "").trim() === "" &&
+    chart.sumField === null &&
+    readableItems.length === live.length
+      ? countedFrom
+      : undefined;
+  const states =
+    logFrom === undefined
+      ? ProjectsSql.selectStates(ctx.sql, since, Projects.MAX_STATE_ROWS)
+      : ProjectsSql.selectStatesBefore(
+          ctx.sql,
+          since,
+          logFrom,
+          Projects.MAX_STATE_ROWS,
+        );
   const full = states.length >= Projects.MAX_STATE_ROWS;
   // Days before the first item have nothing to draw, so a range that reads every change starts there.
   // With more changes than it reads, that day is known only if each item's add was among them.
@@ -4175,13 +4202,23 @@ async function burnup(
   const from = cut ?? begins;
   // A custom range may end before the oldest change read: nothing in it is known.
   const unknown = from > to;
-  const drawn = ProjectsBurnup.burnupPoints({
-    items,
-    amountOf: ProjectsGrid.amounts(chart.sumField),
-    states,
-    from,
-    to,
-  });
+  const drawn =
+    logFrom === undefined
+      ? ProjectsBurnup.burnupPoints({
+          items,
+          amountOf: ProjectsGrid.amounts(chart.sumField),
+          states,
+          from,
+          to,
+        })
+      : ProjectsBurnup.loggedPoints({
+          now: countsNow(items),
+          logFrom,
+          states: counted(items, states),
+          from,
+          to,
+          changesAfter: (times) => ProjectsSql.changesAfter(ctx.sql, times),
+        });
   return {
     project,
     fields,
@@ -4194,10 +4231,47 @@ async function burnup(
     to,
     historyFrom: ProjectsSql.statesFrom(ctx.sql),
     cut,
+    countedFrom: countedFrom ?? null,
+    // Cut short with a filter or a sum: counting every item reads only the changes from before the log.
+    wholeWithout:
+      cut !== null &&
+      logFrom === undefined &&
+      countedFrom !== undefined &&
+      readableItems.length === live.length &&
+      ProjectsSql.countStatesBefore(
+        ctx.sql,
+        since,
+        countedFrom,
+        Projects.MAX_STATE_ROWS,
+      ) < Projects.MAX_STATE_ROWS,
     total: items.length,
     unread: live.length - readableItems.length,
     filterErrors: errors,
   };
+}
+
+/** What each state holds now, of `items`. */
+function countsNow(
+  items: readonly Projects.ItemVal[],
+): ProjectsSql.StateCounts {
+  const c: ProjectsSql.StateCounts = {
+    open: 0,
+    completed: 0,
+    not_planned: 0,
+    closed: 0,
+  };
+  for (const i of items)
+    if (i.content.type !== "Redacted") c[Projects.itemStateOf(i.content)] += 1;
+  return c;
+}
+
+/** The changes of `items` alone: an archived item's rows stay, and aren't counted. */
+function counted(
+  items: readonly Projects.ItemVal[],
+  states: readonly ProjectsSql.StateRow[],
+): ProjectsSql.StateRow[] {
+  const ids = new Set(items.map((i) => i.itemId));
+  return states.filter((r) => ids.has(r.item_id));
 }
 
 /** POST /charts: a writer's, as GitHub's charts are (MAX_CHARTS at most). Returns its number. */

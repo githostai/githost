@@ -255,7 +255,7 @@ A restore never mends the instance it runs on: it passes over every account that
 6. **Publish what should be public** ([Make repositories public again](#make-repositories-public-again)), before anyone works at either address.
 7. **Then either give the second instance the first one's address, or move people to the new one.**
    - **Take the address**, so clones, webhooks and links elsewhere keep working: `pnpm selfhost --host <the damaged instance's host> --prefix <the second's> --take-address-from <the damaged one's prefix>`, with the second's `--secrets-dir`, `--config` and `--namespace`. It changes nothing until you add `--confirm <the damaged one's prefix>`; then it quiets the damaged instance, keeping its data, and deploys the second at the address. [Giving an instance another one's address](deploy.md#giving-an-instance-another-ones-address) says what people see, what doesn't come across, and how to undo it.
-   - **Move people to the new address.** [A brand-new instance](#a-brand-new-instance) says what each account needs. Clones need the new URL (`git remote set-url`), webhooks elsewhere that point at the old address need changing, and people turn notifications on again on their devices.
+   - **Move people to the new address.** [A brand-new instance](#a-brand-new-instance) says what each account needs. Clones need the new URL (`git remote set-url`), webhooks elsewhere that point at the old address need changing, and people turn notifications on again on their devices. Commits made with the old address's noreply email won't link to their accounts at the new one. They keep their author's name and email.
 
    Either way, people sign in again and agents get new tokens, as after any restore.
 

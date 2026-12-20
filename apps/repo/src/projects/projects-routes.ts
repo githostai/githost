@@ -261,6 +261,10 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "Projects.ArchiveSet {items ≤ 100, archived} (a writer's): items archived, or brought back, in one write → Projects.FramedArchived, the ones it changed. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's counts (1).",
+    // 100 items of three changes each, an hour apart, measured 2,824 read and 2,327 written: the
+    // items and their indexes, and the burn-up's tree, a row a level for each change, summed across
+    // all 100 so the levels they share are written once (#483). An item changed more often writes more.
+    rows: { read: 3_200, written: 2_700 },
   },
   {
     aspect: "projects",
@@ -349,9 +353,12 @@ const PROJECTS_ROUTES: readonly Route[] = [
     summary:
       "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max, or custom with `from` and `to`), through `filter`, counted or `sumField` summed; or a saved `chart` over time with those changes; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
     // The changes in range, MAX_STATE_ROWS at most, one entry each of the covering item_states_at;
-    // the Project, its fields and the caller's role. The open items' copy is kept warm, as the
-    // Project page's is (its first read after a wake reads them whole). Estimated from the query.
-    rows: { read: 5_200, written: 0 },
+    // the Project, its fields and the caller's role. A chart the log serves (#483) reads, for each
+    // point, the log's row and at most 166 of removed_tree's, only those its archived and deleted
+    // items fill: 121 daily points at worst is 20,200, beside the changes from before the log. The
+    // open items' copy is kept warm, as the Project page's is (its first read after a wake reads them
+    // whole). Estimated from the queries; measured on #483.
+    rows: { read: 26_000, written: 0 },
   },
   {
     aspect: "projects",
@@ -455,7 +462,10 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // The answer is the item with all its values: 20, and 1 for each (≤ 50 fields). Writes are 2, and
     // 2 for each value set, up to all 50 in one call (docs/contributing/issues.md). A Status that changes reads what
     // it was (1) and writes the item's row once more (movedAt). Closing or reopening its issue
-    // adds its row read and written again, and its change of state for the burn-up (2).
+    // adds its row read and written again, and its change of state for the burn-up (2), with its
+    // place in the burn-up's log (3). Archiving or restoring reads the item's changes and writes a
+    // row of the log's tree at each of 11 levels for each (#483): within this for an item changed
+    // a few times.
     rows: { read: 80, written: 110 },
   },
   {

@@ -50,6 +50,8 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   items: { repo_id: "repo" },
   item_values: {},
   item_states: {},
+  state_log: {},
+  removed_tree: {},
   item_ids: {},
   views: {},
   collaborators: { account_id: "account" },
