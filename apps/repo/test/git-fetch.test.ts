@@ -10,7 +10,7 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { sealExpiry } from "@githost/lib/claims";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   type ConcatRequest,
   type Granted,
@@ -26,6 +26,7 @@ import {
 } from "@githost/lib/claims";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import { readPrefixes } from "../src/git/git-fetch.ts";
+import { coverFollowed } from "../src/git/git-service.ts";
 import * as GitSql from "../src/git/git-sql.ts";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -1060,5 +1061,93 @@ describe("readPrefixes", () => {
       ),
     ).toEqual(["r3", "r5", "r9"]);
     expect(readPrefixes([], "r9")).toEqual(["r9"]);
+  });
+});
+
+describe("whether a followed clone's reader may still read", () => {
+  /** RepoDomain's plan of the owner's clone of `widgets`, and whom its follow reads for. */
+  async function plannedReader(): Promise<Acts.Def> {
+    const res = await stub(921).fetch("https://repo/git/fetch", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + (await gitClaim(true)),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(fetchHead("widgets", { deepen: 1 })),
+    });
+    const plan: unknown = await res.json();
+    const reader = Acts.parse(
+      Reflect.get(Object(Reflect.get(Object(plan), "follow")), "reader"),
+    );
+    if (reader === undefined) throw new Error("the plan names no reader");
+    return reader;
+  }
+
+  const ask = async (claim: string, reader: Acts.Def) => {
+    const res = await stub(921).fetch("https://repo/git/still-reads", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + claim,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ reader }),
+    });
+    return { status: res.status, body: await res.json<unknown>() };
+  };
+
+  it("is asked by RepoService alone, of the account as it stands now", async () => {
+    const owner = await plannedReader();
+    expect(owner.accountId).toBe(OWNER.id);
+    const own = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "git-follow", anonymous: true },
+    });
+    expect(await ask(own, owner)).toEqual({
+      status: 200,
+      body: { reads: true },
+    });
+    for (const gone of [{ ...owner, accountId: 12, login: "gone" }, Acts.nobody])
+      expect(await ask(own, gone)).toEqual({
+        status: 200,
+        body: { reads: false },
+      });
+    expect((await ask(await gitClaim(true), owner)).status).toBe(403);
+  });
+
+  it("ends a long clone's follow once they may not", async () => {
+    const owner = await plannedReader();
+    const followed = async (reader: Acts.Def): Promise<string> => {
+      // The follow's first look at the clock is its start; every later one is 11 minutes on.
+      const start = Date.now();
+      const clock = vi
+        .spyOn(Date, "now")
+        .mockReturnValueOnce(start)
+        .mockReturnValueOnce(start)
+        .mockReturnValue(start + 11 * 60_000);
+      onTestFinished(() => {
+        clock.mockRestore();
+      });
+      const { engine } = fakeEngine();
+      const out = coverFollowed(env, engine.domain, "r921", {
+        reader,
+        prefix: "r921/cover-1700000000000-00000000-0000-4000-8000-000000000000",
+        plan: { hash: "d".repeat(64), part0: 8, size: 16, count: 2 },
+        head: {
+          grant: "unused",
+          scope: { packs: [] },
+        } as unknown as UploadPackHead,
+      });
+      const ended = await new Response(out).arrayBuffer().then(
+        () => "whole",
+        (e: unknown) => String(e),
+      );
+      clock.mockRestore();
+      return ended;
+    };
+    expect(await followed({ ...owner, accountId: 12, login: "gone" })).toMatch(
+      /can no longer be read/,
+    );
+    expect(await followed(owner)).toMatch(/never knew/);
   });
 });
