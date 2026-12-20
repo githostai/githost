@@ -45,6 +45,7 @@ import { fieldPath, isCustom } from "../../lib/projects/project-fields";
 import LinkedPulls from "./LinkedPulls.astro";
 import MoveMenu from "./MoveMenu.astro";
 import ReviewerList from "./ReviewerList.astro";
+import MultiSelectCell from "./MultiSelectCell.astro";
 import OptionDot from "./OptionDot.astro";
 import PickBar from "./PickBar.astro";
 import GroupFold from "./GroupFold.astro";
@@ -211,6 +212,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
                             </td>
                           );
                         }
+                        if (f.dataType === "MULTI_SELECT" && moves !== undefined) return <td class="pj-t-set"><MultiSelectCell row={r} field={f} action={moves.action} /></td>;
                         const v = valueOf(r, f);
                         // Text, number, date and iteration: edited in place too (GitHub edits any cell),
                         // posting op=set as it changes; empty clears it.
@@ -267,7 +269,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
         {moves !== undefined && (
           <tr class="pj-add-tr" data-list-end>
             <td colspan={span}>
-              <AddItem row action={moves.action} where={grouped ? g.name : undefined} presets={[...sliced, ...(moves.lane !== undefined && g.key !== "none" && settable(g.key) ? [{ fieldId: moves.lane.fieldId, key: g.key }] : [])]} field={moves.field?.fieldId} slot={`all ${g.key}`} />
+              <AddItem row action={moves.action} where={grouped ? g.name : undefined} presets={[...sliced, ...(moves.adds !== undefined && g.key !== "none" && settable(g.key) ? [{ fieldId: moves.adds.fieldId, key: g.key }] : [])]} field={moves.field?.fieldId} slot={`all ${g.key}`} />
             </td>
           </tr>
         )}

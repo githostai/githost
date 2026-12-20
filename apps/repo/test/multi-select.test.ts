@@ -167,8 +167,12 @@ describe("a multi-select field", () => {
     );
     expect(await set({ optionIds: [web, "nope"] })).toBe(422);
     expect(await set({ optionId: web })).toBe(422);
-    expect(await set({ raw: web })).toBe(422);
+    expect(await set({ raw: "nope" })).toBe(422);
     expect((await held(id, fieldId))[3]).toEqual([api]);
+    // As a form sends it, and says what it held: one string, a comma between, in any order.
+    expect(await set({ raw: `${web},${docs}` }, { raw: api })).toBe(200);
+    expect(await set({ raw: api }, { raw: `${docs},${web}` })).toBe(200);
+    expect(await set({ raw: web }, { raw: `${docs},${web}` })).toBe(409);
     expect(await set({ optionIds: [] })).toBe(200);
     expect((await held(id, fieldId))[3]).toBeUndefined();
   });

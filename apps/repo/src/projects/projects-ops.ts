@@ -1296,13 +1296,19 @@ async function setArchived(
   return { ...framed(ctx, items), items };
 }
 
-/** Two values as the same: by key, a text's line ends whichever way a form or a page spells them. */
+/**
+ * Two values as the same: by key, a text's line ends whichever way a form or a page spells them, and
+ * a multi-select's options in any order, a form's as one string (`{raw}`, its ids with commas between).
+ */
 function sameValue(
   a: Projects.ValueSet["value"],
   b: Projects.ValueSet["value"],
 ): boolean {
-  const key = (v: Projects.ValueSet["value"]) =>
-    heldKey(v)?.replace(/\r\n?/g, "\n");
+  const several = [a, b].some((v) => v !== null && "optionIds" in v);
+  const key = (v: Projects.ValueSet["value"]) => {
+    const k = heldKey(v);
+    return several ? k?.split(",").sort().join() : k?.replace(/\r\n?/g, "\n");
+  };
   return key(a) === key(b);
 }
 
@@ -2302,11 +2308,18 @@ function storedOf(
       return { kind: "option", text: id };
     }
     case "MULTI_SELECT": {
-      if (!("optionIds" in value))
+      // As one string, for a form or REST: the ids, a comma between.
+      const ids =
+        "optionIds" in value
+          ? value.optionIds
+          : typeof raw === "string"
+            ? raw.split(",").filter((id) => id !== "")
+            : undefined;
+      if (ids === undefined)
         return invalid(
           `${field.name} is a multi-select, which takes a list of options`,
         );
-      const chosen = new Set(value.optionIds);
+      const chosen = new Set(ids);
       for (const id of chosen)
         if (!field.options.some((o) => o.id === id))
           invalid(`${field.name} has no option ${id}`);
@@ -2447,10 +2460,10 @@ function itemHolds(
   holds: readonly Projects.ValueSet[],
   readable: Readable,
 ): void {
-  // By key, as a form sends it: an option or an iteration comes as its id, `{raw}`.
+  // As a form sends it: an option or an iteration comes as its id, `{raw}`.
   const held = (h: Projects.ValueSet): boolean => {
     const v = had.values.find((x) => x.fieldId === h.fieldId);
-    return heldKey(v === undefined ? null : valueSetOf(v)) === heldKey(h.value);
+    return sameValue(v === undefined ? null : valueSetOf(v), h.value);
   };
   if (holds.every(held)) return;
   const item = seen(readable, had);
@@ -2485,9 +2498,8 @@ function heldKey(v: Projects.ValueSet["value"]): string | null {
   if (v === null) return null;
   if ("raw" in v) return String(v.raw);
   if ("optionId" in v) return v.optionId;
-  // Whatever order they were chosen in; none is no value.
   if ("optionIds" in v)
-    return v.optionIds.length === 0 ? null : [...v.optionIds].sort().join();
+    return v.optionIds.length === 0 ? null : v.optionIds.join();
   if ("iterationId" in v) return v.iterationId;
   if ("text" in v) return v.text;
   if ("date" in v) return v.date;

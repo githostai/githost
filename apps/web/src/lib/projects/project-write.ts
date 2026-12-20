@@ -351,6 +351,8 @@ function setOf(
         : { bad: `${f.name} takes a date, YYYY-MM-DD` };
     case "SINGLE_SELECT":
       return { optionId: raw };
+    case "MULTI_SELECT":
+      return { optionIds: raw.split(",") };
     case "ITERATION":
       return { iterationId: raw };
     default:
@@ -363,6 +365,7 @@ const CUSTOM: ReadonlySet<FieldVal["dataType"]> = new Set([
   "NUMBER",
   "DATE",
   "SINGLE_SELECT",
+  "MULTI_SELECT",
   "ITERATION",
 ]);
 
