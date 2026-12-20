@@ -1,5 +1,7 @@
 // A run's step that ends many jobs at once: what it reads, and that each is ended as one alone is.
 import { describe, expect, it } from "vitest";
+import { policies } from "../src/ci/ci-actor.ts";
+import * as CiStepOps from "../src/ci/ci-step-ops.ts";
 import {
   A,
   type World,
@@ -76,17 +78,122 @@ describe("a step that skips many jobs", () => {
       { type: "runs.completed", jobs: 1, most: 1 },
     ]);
   });
+});
 
-  it("reads as much for each job however many there are", async () => {
-    const reads: number[] = [];
-    for (const n of [50, 200]) {
-      const w = await failed(n);
-      reads.push((await rowsOf(w.stub, () => drive(w))).read);
-    }
-    const [few = 0, many = 0] = reads;
-    // Four times the jobs; a step that read every job for each one ended would read sixteen.
-    expect(many, `${String(few)} for 50, ${String(many)} for 200`).toBeLessThan(
-      few * 5,
-    );
+type Jobs = NonNullable<Parameters<typeof workflow>[0]["jobs"]>;
+
+/** A run of `jobs`, the first started of which ended as `conclusion`, its next step to come. */
+async function after(
+  jobs: Jobs,
+  conclusion: "success" | "failure",
+  outputs?: Readonly<Record<string, string>>,
+): Promise<World> {
+  const w = await world();
+  w.files = [workflow({ jobs })];
+  await pushed(w, "refs/heads/main", ZERO, A);
+  await drive(w);
+  await ends(w, w.started[0]?.jobId ?? 0, conclusion, outputs);
+  return w;
+}
+
+/** One step of the run, by itself: what it read and wrote. */
+const stepped = (w: World) =>
+  rowsOf(w.stub, () =>
+    withAccess(w, ({ context }) => {
+      const { runId } = context.sql
+        .exec<{ runId: number }>("SELECT MAX(run_id) AS runId FROM ci_runs")
+        .one();
+      return CiStepOps.step(context, { type: "ci/step", runId }, Date.now());
+    }),
+  );
+
+const values = (n: number) => Array.from({ length: n }, (_, i) => String(i));
+const needing = (n: number): Jobs => ({
+  build: {},
+  test: { needs: ["build"], matrix: values(n) },
+});
+const quarter = (n: number) => Math.ceil(n / 4);
+
+describe("a ci/step's rows", () => {
+  // Each with what it counts for a matrix of `n`: the jobs read and started, by fours, and those
+  // ended or made.
+  const cases: readonly {
+    readonly name: string;
+    readonly run: (n: number) => Promise<World>;
+    readonly items: (n: number) => number;
+  }[] = [
+    {
+      name: "ending a matrix",
+      run: (n) => after(needing(n), "failure"),
+      items: (n) => quarter(n + 1) + n,
+    },
+    {
+      name: "starting one",
+      run: (n) => after(needing(n), "success"),
+      items: (n) => quarter(n + 1) + quarter(n),
+    },
+    {
+      name: "starting one whose jobs share a concurrency group",
+      run: (n) =>
+        after(
+          {
+            build: {},
+            test: {
+              needs: ["build"],
+              matrix: values(n),
+              concurrency: { group: "g", cancelInProgress: false },
+            },
+          },
+          "success",
+        ),
+      // The first runs, the last waits, and those between each gave way to the next.
+      items: (n) => quarter(n + 1) + quarter(n) + n - 2,
+    },
+    {
+      name: "making a late one",
+      run: (n) =>
+        after(
+          { build: {}, test: { needs: ["build"], matrix: "late" } },
+          "success",
+          { values: JSON.stringify(values(n)) },
+        ),
+      items: (n) => 1 + 1 + n + quarter(n),
+    },
+  ];
+  for (const c of cases)
+    it(`${c.name}: stay within its limit, and grow with the jobs`, async () => {
+      const ceiling = policies["ci/step"].rows;
+      if (ceiling?.each === undefined) throw new Error("no ceiling for each");
+      const reads: number[] = [];
+      for (const n of [25, 100]) {
+        const used = await stepped(await c.run(n));
+        reads.push(used.read);
+        expect(used.read, `read, ${String(n)}`).toBeLessThanOrEqual(
+          ceiling.read + ceiling.each.read * c.items(n),
+        );
+        expect(used.written, `written, ${String(n)}`).toBeLessThanOrEqual(
+          ceiling.written + ceiling.each.written * c.items(n),
+        );
+      }
+      const [few = 0, many = 0] = reads;
+      // Four times the jobs: a step that read them all for each one would read sixteen.
+      expect(many, `${String(few)}, ${String(many)}`).toBeLessThan(few * 5);
+    });
+
+  it("leave one job of a shared group running and the newest waiting", async () => {
+    const w = await cases[2]?.run(25);
+    if (w === undefined) throw new Error("no such case");
+    await drive(w);
+    const jobs = await jobsNow(w);
+    expect(jobs["test (0)"]?.conclusion).toBe(null);
+    expect(jobs["test (1)"]?.conclusion).toBe("cancelled");
+    expect(jobs["test (23)"]?.conclusion).toBe("cancelled");
+    expect(jobs["test (24)"]?.conclusion).toBe(null);
+    expect(w.started).toHaveLength(2);
+    expect(await runNow(w)).toMatchObject({ status: "in_progress" });
+    expect(await events(w)).toEqual([
+      { type: "checks.completed", jobs: 24, most: 1 },
+      { type: "jobs.completed", jobs: 24, most: 1 },
+    ]);
   });
 });

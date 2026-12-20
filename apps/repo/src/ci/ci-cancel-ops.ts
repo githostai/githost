@@ -52,19 +52,17 @@ function stopJob(
   return true;
 }
 
-/** Stop `job` of run `runId` (stopJob), and its run ends with it if it was the last. */
-function cancelJob(
+/** Bring up to date the runs whose jobs were ended, each once, after the last of them. */
+function settleRuns(
   access: Repo.ContextAccess,
-  runId: number,
-  job: Ci.CheckVal,
+  runIds: ReadonlySet<number>,
   now: number,
-  why?: CiJobsOps.Failure,
 ): void {
   const { sql, entity } = access.context;
-  const run = CiRunsSql.selectRun(sql, entity.repoId, runId);
-  if (run === undefined) return;
-  if (stopJob(access, run, job, now, why))
-    CiJobsOps.settleRun(access, run, now);
+  for (const runId of runIds) {
+    const run = CiRunsSql.selectRun(sql, entity.repoId, runId);
+    if (run !== undefined) CiJobsOps.settleRun(access, run, now);
+  }
 }
 
 /**
@@ -100,4 +98,4 @@ function cancelRun(
   return ended;
 }
 
-export { cancelJob, cancelRun, stopJob };
+export { cancelRun, settleRuns, stopJob };
