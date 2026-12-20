@@ -1,5 +1,5 @@
 // The audit log's types: who changed who may do what, through what, and the whole of it before and
-// after (program projects/platform/notebooks/audit-log.md; product-head's who-gave-access.md).
+// after (githost's wiki, How-the-audit-log-works; product-head's who-gave-access.md).
 //
 // Each object that holds access keeps a log of its own (audit-sql.ts), because an entry is written
 // in the transaction of the change or the change doesn't happen, and no transaction spans two
@@ -70,8 +70,13 @@ type AuditWhy =
   | "key-deleted"
   /** An agent whose maker was shut out, and is gone. */
   | "maker-shut-out"
-  /** A token whose maker left the organization that owns the agent it was made for. */
+  /**
+   * A token whose maker left the organization that owns the agent it was made for, or the stop of an
+   * agent they headed there.
+   */
   | "maker-left"
+  /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
+  | "adopted-above"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
   | "agent-retired"
   /** A revoked or retired agent's role on the repositories it made, taken back. */

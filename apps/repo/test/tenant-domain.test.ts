@@ -6,6 +6,7 @@
 // and Repo's streams, the base role, and an invitation accepted. Nothing is written behind its back
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
+import * as FactsSql from "../src/tenant/facts/facts-sql.ts";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ViewsOps from "../src/tenant/views/views-ops.ts";
 import * as RefusedReplayOps from "../src/tenant/ingest/refused-replay-ops.ts";
@@ -9748,10 +9749,10 @@ describe("the feed and reviews, as a reader sees them", () => {
           ),
         ];
         copies.forEach((e, i) =>
-          AuditSql.insertCopy(
+          AuditSql.insertCopies(
             state.storage.sql,
             "a" + String(A.agent),
-            { seq: i + 1, entry: e, names: [] },
+            [{ seq: i + 1, entry: e, names: [] }],
             now,
           ),
         );
@@ -13874,6 +13875,46 @@ describe("search facts", () => {
     expect(left).toBe(0);
   });
 
+  it("reads as many rows for each repository it clears however many wait", async () => {
+    await settle();
+    const stub = env.TenantDomain.getByName(t());
+    const cleared = async (n: number): Promise<number> => {
+      const marks = Array.from({ length: n }, (_, i) => ({
+        repoId: 900_000 + i,
+        version: 2,
+        rewrite: 0,
+      }));
+      await runInDurableObject(stub, (_i: unknown, s: DurableObjectState) => {
+        for (const m of marks)
+          FactsSql.markChanged(s.storage.sql, m.repoId, m.version);
+      });
+      const { read } = await rowsOf(stub, () =>
+        runInDurableObject(stub, (_i: unknown, s: DurableObjectState) => {
+          FactsSql.clearChanged(s.storage.sql, marks);
+          expect(FactsSql.pageChanged(s.storage.sql, 1)).toEqual([]);
+        }),
+      );
+      return read;
+    };
+    await cleared(1);
+    const ten = await cleared(10);
+    expect((await cleared(100)) - ten).toBeLessThanOrEqual(90 * 2);
+    // One that changed again, or is to be written afresh, stays.
+    await runInDurableObject(stub, (_i: unknown, s: DurableObjectState) => {
+      const { sql } = s.storage;
+      FactsSql.markChanged(sql, 900_001, 3);
+      FactsSql.markRewrite(sql, 900_002, 2);
+      FactsSql.clearChanged(sql, [
+        { repoId: 900_001, version: 2, rewrite: 0 },
+        { repoId: 900_002, version: 2, rewrite: 0 },
+      ]);
+      expect(FactsSql.pageChanged(sql, 10)).toEqual([
+        { repoId: 900_001, version: 3, rewrite: 0 },
+        { repoId: 900_002, version: 2, rewrite: 1 },
+      ]);
+    });
+  });
+
   it("runs a restarted backfill at the next wake, with no change to start it", async () => {
     await settle();
     const entry = () =>
@@ -16209,14 +16250,91 @@ describe("the record of who was given access", () => {
       .bind(A.person)
       .run();
     expect(await step()).toBe("mona");
-    // A day on, it was asked before, and still has no such account.
+    // Heard days ago, and the directory still has no such account.
     await runInDurableObject(
       env.TenantDomain.getByName(t()),
       (_: TenantDomain, state: DurableObjectState) => {
-        state.storage.sql.exec("UPDATE logins SET refreshed_at = 1");
+        state.storage.sql.exec("UPDATE audit_names SET since = 1");
       },
     );
     expect(await step()).toBeNull();
+  });
+
+  it("follows the name of somebody only a copied entry names, until their account is deleted", async () => {
+    const ids = Array.from({ length: 102 }, (_, i) => 5_000_001 + i);
+    const [first = 0] = ids;
+    const last = ids.at(-1) ?? 0;
+    await env.directory.batch(
+      ids.map((id) =>
+        env.directory
+          .prepare(
+            "INSERT INTO accounts (id, login, login_lc, type, created_at) VALUES (?1, ?2, ?2, 'User', 1)",
+          )
+          .bind(id, "p" + String(id)),
+      ),
+    );
+    // An agent of another owner's: the directory's accounts never hold one, and its name stays.
+    const agent = AGENT_IDS + 900 * BLOCK_SIZE;
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r" + String(REPOS.orgRepo),
+      copies: [...ids, agent]
+        .map((id, i) => ({
+          seq: 1 + i,
+          entry: JSON.stringify({ v: 1, what: "visibility" }),
+          names: [{ id, name: "p" + String(id) }],
+        }))
+        .slice(0, 100),
+    });
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r" + String(REPOS.orgRepo),
+      copies: [...ids.slice(100), agent].map((id, i) => ({
+        seq: 200 + i,
+        entry: JSON.stringify({ v: 1, what: "visibility" }),
+        names: [{ id, name: "p" + String(id) }],
+      })),
+    });
+    /** A day's walk: every page of it, and the one walk it leaves for the next day. */
+    const walk = (): Promise<(string | null)[]> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const waiting = () =>
+            sql
+              .exec<{ payload: string; scheduled: number }>(
+                "SELECT payload, scheduled FROM actor_queue WHERE type = 'reach/audit-names'",
+              )
+              .toArray();
+          expect(waiting()).toHaveLength(1);
+          sql.exec(
+            "UPDATE actor_queue SET scheduled = 0 WHERE type = 'reach/audit-names'",
+          );
+          for (let i = 0; i < 5; i++) await instance.alarm();
+          const left = waiting();
+          expect(left).toHaveLength(1);
+          expect(left[0]?.payload).toContain('"after":""');
+          expect(left[0]?.scheduled).toBeGreaterThan(Date.now() + 3600_000);
+          return [first, last, agent].map((id) =>
+            AuditSql.nameAt(sql, "account", id, Date.now() + 1000),
+          );
+        },
+      );
+    const agentName = "p" + String(agent);
+    expect(await walk()).toEqual([
+      "p" + String(first),
+      "p" + String(last),
+      agentName,
+    ]);
+    // One renamed, and one deleted: the directory keeps its row, marked.
+    await env.directory.batch([
+      env.directory
+        .prepare("UPDATE accounts SET login = 'renamed' WHERE id = ?")
+        .bind(first),
+      env.directory
+        .prepare("UPDATE accounts SET retired_at = 2, revoked = 1 WHERE id = ?")
+        .bind(last),
+    ]);
+    expect(await walk()).toEqual(["renamed", null, agentName]);
   });
 
   it("says what a purge took away, and that nobody did it by hand", async () => {
@@ -16345,6 +16463,27 @@ describe("the record of who was given access", () => {
       expect((await send(repoSvc("audit"), wrong)).status).toBe(400);
   });
 
+  it("looks each account up once, however many copies in a call name it", async () => {
+    const entry = JSON.stringify({ v: 1, what: "visibility" });
+    const send = (from: number, names: readonly number[]) => () =>
+      ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+        origin: "r" + String(REPOS.orgRepo),
+        copies: Array.from({ length: 10 }, (_, i) => ({
+          seq: from + i,
+          entry,
+          names: names.map((id) => ({ id, name: "n" + String(id) })),
+        })),
+      });
+    const stub = env.TenantDomain.getByName(t());
+    // The first run of a statement counts differently.
+    await send(100, [880])();
+    const none = await rowsOf(stub, send(200, []));
+    const known = await rowsOf(stub, send(300, [880]));
+    const heard = await rowsOf(stub, send(400, [881]));
+    expect(known).toEqual({ read: none.read + 1, written: none.written });
+    expect(heard.written).toBe(none.written + 2);
+  });
+
   it("sends copies to the Tenant each was written for, once, and waits for them", async () => {
     await runInDurableObject(
       env.TenantDomain.getByName(t()),
@@ -16379,8 +16518,8 @@ describe("the record of who was given access", () => {
           act: "a1",
           on: { kind: "key", id: "r7/k1" },
         });
-        AuditSql.insertCopy(sql, "k7", copy, 1);
-        AuditSql.insertCopy(sql, "k7", copy, 1);
+        AuditSql.insertCopies(sql, "k7", [copy], 1);
+        AuditSql.insertCopies(sql, "k7", [copy], 1);
         expect(
           sql.exec("SELECT 1 FROM audit_log WHERE origin = 'k7'").toArray(),
         ).toHaveLength(1);

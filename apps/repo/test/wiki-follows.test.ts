@@ -14,6 +14,7 @@ import { portsFromEnv } from "../src/repo/ports.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { wikiPort } from "../src/wiki/wiki-port.ts";
+import type * as Wiki from "../src/wiki/wiki.ts";
 import { addRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -43,6 +44,8 @@ const roleKey = (repoId: number, accountId: number): string =>
 /** Whether the repository tells its wiki, and whether the wiki can ask it. */
 let tells = false;
 let answers = true;
+/** What the repository said, kept back until a test lets it through; undefined: nothing is. */
+let hold: ((s: Wiki.Sync | null) => Promise<void>) | undefined;
 
 /** Whose storage stopped counting, in order; and the packs each repository has. */
 const gone: number[] = [];
@@ -54,6 +57,7 @@ beforeEach(() => {
   roles.clear();
   tells = false;
   answers = true;
+  hold = undefined;
 });
 
 const domain = (repoId: number): DurableObjectStub<RepoDomain> =>
@@ -134,10 +138,12 @@ async function wire(repoId: number): Promise<void> {
             : Promise.reject(new Error("not told, by this test")),
         purge: (wikiId, parentId) => wikis.purge(wikiId, parentId),
         share: (parentId, s) => wikis.share(parentId, s),
-        state: (parentId) =>
-          answers
-            ? wikis.state(parentId)
-            : Promise.reject(new Error("no answer, by this test")),
+        state: async (parentId) => {
+          if (!answers) throw new Error("no answer, by this test");
+          const s = await wikis.state(parentId);
+          await hold?.(s);
+          return s;
+        },
       },
     };
     instance.context = undefined;
@@ -335,6 +341,45 @@ describe("a wiki follows its repository", () => {
     expect(CLOSED).toContain(await status(null, p.wikiId));
   });
 
+  for (const first of ["older", "newer"] as const)
+    it(`asked twice at once, the ${first} answer first: the newer one holds`, async () => {
+      const p = await withWiki("private");
+      const heard: string[] = [];
+      const through = new Set<string>();
+      hold = async (s) => {
+        const said = s?.visibility ?? "gone";
+        heard.push(said);
+        while (!through.has(said)) await scheduler.wait(5);
+      };
+      const asked = async (n: number) => {
+        while (heard.length < n) await scheduler.wait(5);
+      };
+      // Each request hears the repository as it was when it asked: public, then private again.
+      expect(await edit(p, { visibility: "public" })).toBe(200);
+      const older = status(null, p.wikiId);
+      await asked(1);
+      expect(await edit(p, { visibility: "private" })).toBe(200);
+      const newer = status(null, p.wikiId);
+      await asked(2);
+      expect(heard).toEqual(["public", "private"]);
+      const order =
+        first === "older"
+          ? ([
+              ["public", older],
+              ["private", newer],
+            ] as const)
+          : ([
+              ["private", newer],
+              ["public", older],
+            ] as const);
+      for (const [said, answer] of order) {
+        through.add(said);
+        await answer;
+      }
+      expect((await stored(p)).visibility).toBe("private");
+      expect(CLOSED).toContain(await newer);
+    });
+
   it("a removed collaborator loses a private wiki, and can't write to it", async () => {
     const p = await withWiki("private");
     roles.set(roleKey(p.repoId, HELPER.id), "write");
@@ -362,6 +407,81 @@ describe("a wiki follows its repository", () => {
         base: null,
       }),
     ).toBe(404);
+  });
+
+  it("its kept tips are listed, restored and removed by whoever may the repository's", async () => {
+    const { repoId, wikiId } = await withWiki("public");
+    const asks = [
+      ["GET", "/refs/kept"],
+      ["GET", "/refs/kept/removed"],
+      ["POST", "/refs/kept/99/restore", {}],
+      // Not a full id, so it's let through (400) without starting a removal.
+      ["POST", "/refs/kept/removals", { commit: "short" }],
+      ["GET", "/refs/kept/removals/1"],
+      ["POST", "/refs/kept/removals/1/confirm", {}],
+      ["DELETE", "/refs/kept/99"],
+      ["DELETE", "/refs/kept"],
+    ] as const;
+    const all = async (id: number): Promise<readonly number[]> => {
+      const out: number[] = [];
+      for (const [method, path, body] of asks)
+        out.push(await status(HELPER, id, method, path, body));
+      return out;
+    };
+    // Reads: listed for a writer. 404 is a tip or removal that isn't there, told to who may ask.
+    const may = {
+      none: [403, 403, 403, 403, 403, 403, 403, 403],
+      read: [403, 403, 403, 403, 403, 403, 403, 403],
+      write: [200, 200, 404, 403, 403, 403, 403, 403],
+      admin: [200, 200, 404, 400, 404, 404, 404, 202],
+    } as const;
+    for (const role of ["none", "read", "write", "admin"] as const) {
+      // A role named for the wiki itself decides nothing: its repository's does.
+      roles.set(roleKey(wikiId, HELPER.id), "admin");
+      if (role !== "none") roles.set(roleKey(repoId, HELPER.id), role);
+      await wire(repoId);
+      await wire(wikiId);
+      expect([role, await all(repoId)]).toEqual([role, may[role]]);
+      expect([role, await all(wikiId)]).toEqual([role, may[role]]);
+    }
+  });
+
+  it("a private one's kept tips say nothing of it to someone with no role: the same 404 as no repository", async () => {
+    const { wikiId } = await withWiki("private");
+    const reads = [
+      ["GET", "/refs/kept"],
+      ["GET", "/refs/kept/removed"],
+      ["GET", "/refs/kept/removals/1"],
+    ] as const;
+    const writes = [
+      ["POST", "/refs/kept/99/restore"],
+      ["POST", "/refs/kept/removals"],
+      ["POST", "/refs/kept/removals/1/confirm"],
+      ["DELETE", "/refs/kept/99"],
+      ["DELETE", "/refs/kept"],
+    ] as const;
+    const asks = [
+      ...[...reads, ...writes].map((ask) => [HELPER, ...ask] as const),
+      // A signed-out write is 401 at the API, before any name is looked up.
+      ...reads.map((ask) => [null, ...ask] as const),
+    ];
+    for (const [who, method, path] of asks) {
+      const res = await call(
+        who,
+        wikiId,
+        method,
+        path,
+        method === "POST" ? {} : undefined,
+      );
+      const body: unknown = await res.json();
+      expect([who?.login, method, path, res.status, body]).toEqual([
+        who?.login,
+        method,
+        path,
+        404,
+        { type: "not-found", message: "Not Found" },
+      ]);
+    }
   });
 
   it("its repository can't be asked: closed to everyone, a public one too", async () => {

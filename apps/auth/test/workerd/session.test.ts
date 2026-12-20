@@ -1432,6 +1432,78 @@ describe("starting", () => {
     });
   });
 
+  /** The person's r1 taken off githost, and another computer of theirs, r3, registered. */
+  const laptopReplaced = (): Promise<void> =>
+    inAccount(ACCOUNTS.person, (context) => {
+      const { person } = ACCOUNTS;
+      RunnerSql.revoke(
+        context.sql,
+        { accountId: person, id: "r1" },
+        Date.now(),
+        "owner",
+      );
+      RunnerSql.insert(context.sql, {
+        accountId: person,
+        id: "r3",
+        name: "desk",
+        kind: "local",
+        capacity: 4,
+        hash: "hash-r3",
+        agentId: null,
+        createdBy: person,
+      });
+    });
+
+  it("a start after its computer was removed begins a new conversation on another, with its goal and role", async () => {
+    await world();
+    const first = await started({
+      runner: "r1",
+      role: { role: "lead", program: "mona/program" },
+    });
+    await move(moveOf(first, 1, "running"));
+    await laptopReplaced();
+    await move(
+      moveOf(first, 2, "ended", {
+        why: "its computer was removed",
+        incident: "computer-removed:r1",
+      }),
+    );
+    const next = await start({ resume: true, goal: null });
+    expect(next.status, JSON.stringify(next.body)).toBe(202);
+    expect(next.body).toMatchObject({
+      runner: "r3",
+      resumes: null,
+      goal: { repo: "mona/site", number: 7 },
+    });
+    expect(await newest()).toMatchObject({
+      guide: { role: "lead", program: "mona/program" },
+    });
+  });
+
+  it("a stopped session's computer removed since is passed over, unless it's the one asked for", async () => {
+    await world();
+    const first = await started({
+      runner: "r1",
+      role: { role: "lead", program: "mona/program" },
+    });
+    await move(moveOf(first, 1, "running"));
+    expect(
+      (await call(AGENT, await seal("person"), "DELETE", "/session", null))
+        .status,
+    ).toBe(204);
+    await move(moveOf(first, 2, "ended", { why: "stopped" }));
+    await laptopReplaced();
+    const there = await start({ resume: true, runner: "r1" });
+    expect(there.status).toBe(422);
+    expect(there.body).toMatchObject({ type: "no-runner" });
+    const next = await start({ resume: true });
+    expect(next.status, JSON.stringify(next.body)).toBe(202);
+    expect(next.body).toMatchObject({ runner: "r3", resumes: null });
+    expect(await newest()).toMatchObject({
+      guide: { role: "lead", program: "mona/program" },
+    });
+  });
+
   it("an undo of a renew's start puts the renewed session back, asleep; twice changes nothing", async () => {
     await world();
     const first = await started();
@@ -4416,6 +4488,27 @@ describe("a session's moments, for its supervisors", () => {
     expect((await toMaker()).slice(1)).toEqual([
       "mona/scout stopped without being asked",
     ]);
+    // Its computer taken off githost, before this one ran: one line with the others it ended.
+    const removed = await started();
+    await move(
+      moveOf(removed, 1, "ended", {
+        why: "its computer was removed",
+        incident: "computer-removed:r1",
+      }),
+    );
+    const lines = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((s) => s.path === "/deliver");
+    expect(lines.at(-1)?.body).toMatchObject({
+      subject: {
+        id: "computer-removed:r1",
+        title: "mona/scout ended: its computer was removed",
+        many: {
+          title: "{n} of your agents ended: their computer was removed",
+          uncounted: "Some of your agents ended: their computer was removed",
+        },
+      },
+    });
     // Its runner refuses a wake: failed, said once.
     const third = await started();
     const since = await mark();
@@ -4847,6 +4940,81 @@ describe("an agent whose session was canceled", () => {
     expect(await asking(AGENT + 7)).toEqual(none);
     expect(await asking(ACCOUNTS.stranger)).toEqual(none);
     expect(await newest()).toMatchObject({ state: "ended" });
+  });
+
+  it("reads no more rows however many sessions it has had, but for the start's own walk of those kept", async () => {
+    /** The rows the agent's account reads to answer one wake check. */
+    const rowsOf = async (
+      body: Partial<Session.WakeCheckBody>,
+    ): Promise<{ answer: unknown; read: number }> => {
+      const bearer = await serviceSeal("auth", "inbox/wake", { for: AGENT });
+      const caller = await callerOf(bearer);
+      return inAccount(AGENT, async (context) => {
+        const proto = Object.getPrototypeOf(context.sql) as {
+          exec: (...args: unknown[]) => { rowsRead: number };
+        };
+        const { exec } = proto;
+        const cursors: { rowsRead: number }[] = [];
+        proto.exec = function (this: unknown, ...args: unknown[]) {
+          const cursor = exec.apply(this, args);
+          cursors.push(cursor);
+          return cursor;
+        };
+        try {
+          const answer = await SessionOps.wakeCheck(
+            { context, caller, rid: "test" },
+            { authors: [ACCOUNTS.person], at: Date.now(), ...body },
+            Date.now(),
+          );
+          return {
+            answer,
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          };
+        } finally {
+          proto.exec = exec;
+        }
+      });
+    };
+    const reads = async (had: number): Promise<readonly number[]> => {
+      await world();
+      const id = await started();
+      // Those it had before, ended long since.
+      await inAccount(AGENT, (c) => {
+        const { columns } = c.sql
+          .exec<{ columns: string }>(
+            "SELECT group_concat(name) AS columns FROM pragma_table_info('Session') WHERE name NOT IN ('id', 'state', 'startedAt', 'endedAt')",
+          )
+          .one();
+        for (let i = 0; i < had; i++)
+          c.sql.exec(
+            `INSERT INTO Session (id, state, startedAt, endedAt, ${columns}) SELECT ?, 'ended', ?, ?, ${columns} FROM Session WHERE id = ?`,
+            "old-" + String(i),
+            1000 + i,
+            1001 + i,
+            id,
+          );
+      });
+      await move(moveOf(id, 1, "asleep"));
+      const woken = await rowsOf({});
+      expect(woken.answer).toMatchObject({ wake: true });
+      await move(moveOf(id, 2, "running"));
+      await cancel();
+      await move(moveOf(id, 3, "ended", { why: "stopped" }));
+      const idle = await rowsOf({});
+      expect(idle.answer).toEqual(none);
+      const on = await rowsOf({
+        asked: { by: ACCOUNTS.person, at: Date.now() + 1000 },
+      });
+      expect(on.answer).toEqual({ wake: false, why: "started" });
+      return [woken.read, idle.read, on.read];
+    };
+    const few = await reads(1);
+    const many = await reads(150);
+    // 12 R woken and 0 canceled; the first also makes the row of state the agent has from then on.
+    expect(Math.max(few[0] ?? 0, many[0] ?? 0)).toBeLessThanOrEqual(12);
+    expect([few[1], many[1]]).toEqual([0, 0]);
+    // A start lets go of the sessions past those it keeps, which it finds by walking them, once.
+    expect((many[2] ?? 0) - (few[2] ?? 0)).toBeLessThanOrEqual(150);
   });
 
   it("waits for its runner to finish, counting what came while it was stopping", async () => {
@@ -5684,6 +5852,40 @@ describe("a session's token", () => {
     expect((await principalIn(after)).grantVersion).toBe(
       ((await principalIn(before)).grantVersion ?? 0) + 1,
     );
+  });
+
+  it("ended because its computer was removed: its token is refused, and a seal verified before is stale", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    const minted = await call(
+      AGENT,
+      await runnerSeal("r1", "person"),
+      "GET",
+      "/session/token?session=" + id,
+      null,
+    );
+    const token = text(minted.body, "token");
+    const verify = () =>
+      call(AGENT, token, "POST", "/verify", {
+        aud: ["auth", "repo"],
+        rid: "t",
+        meter: null,
+      });
+    const before = text((await verify()).body, "seal");
+    await move(
+      moveOf(id, 2, "ended", {
+        why: "its computer was removed",
+        incident: "computer-removed:r1",
+      }),
+    );
+    expect((await verify()).status).toBe(401);
+    // The grant version moved on, so repo takes the seal from before as stale.
+    const now = await inAccount(
+      AGENT,
+      (c) => AgentsSql.selectGrant(c.sql, AGENT)?.version,
+    );
+    expect(now).toBe(((await principalIn(before)).grantVersion ?? 0) + 1);
   });
 
   it("a retired agent's stopping session keeps it for the hour after the retire", async () => {

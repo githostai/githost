@@ -458,6 +458,7 @@ function segmentsOf(path: string): string[] | undefined {
 const UNDER_USER = new Set([
   "sessions",
   "goal",
+  "bio",
   "statuses",
   "timeline",
   "tokens",
@@ -522,10 +523,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   // read of the directory, for a name that could be one's. It goes on as a repository that never was,
   // under a name none can have, so every route answers it exactly as it answers one: an answer of
   // its own would differ where a route asks a signed-out caller to sign in, and say the wiki is there.
+  // Kept tips (archived-refs, ours, not GitHub's) do take a wiki: a force push to one keeps the tip it
+  // replaced and says to have an administrator remove it. They find it by name as any repository, with
+  // no read more, and its own Repo object decides who may, on its repository's roles (repo/can.ts).
   if (
     a === "repos" &&
     b !== undefined &&
     c !== undefined &&
+    s[3] !== "archived-refs" &&
     /\.wiki$/i.test(c) &&
     // Not again for the name it goes on under, so a wiki asks the directory as often as any `.wiki` name.
     !c.startsWith("~") &&
@@ -649,6 +654,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await routeNotifications(call, routing.request.method, s);
   if (s.length === 2 && a === "user" && b === "notices")
     return await get(() => NotificationsOps.getNotices(call));
+  if (s.length === 2 && a === "user" && b === "ready")
+    return await get(() => NotificationsOps.getReady(call));
   // GitHub's Codespaces over agents' machines (rest/codespaces-ops.ts); its secrets are keys'.
   if (a === "user" && b === "codespaces") {
     const answer = await CodespacesOps.routeUserCodespaces(
@@ -852,6 +859,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return routing.request.method === "DELETE"
         ? await StatusesOps.deleteStatus(call, login, rest[0])
         : notAllowed();
+    if (what === "bio" && login.includes("/") && rest.length === 0)
+      return await SessionsOps.bioRoute(call, login);
     if (what === "model" && login.includes("/") && rest.length === 0)
       return await SessionsOps.modelRoute(call, login);
     if (what === "suspended" && login.includes("/") && rest.length === 0)

@@ -49,6 +49,7 @@ async function receiveTenantMessage(
     case "places/free":
       return PlacesActor.receive(access, message);
     case "reach/logins":
+    case "reach/audit-names":
     case "reach/member-left":
     case "reach/forget":
     case "reach/invited":

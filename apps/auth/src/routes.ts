@@ -1,9 +1,9 @@
 // Every route the auth Worker serves: its Account Domain's and its service scope's. Each row says
 // what the route accepts and how many subrequests it makes at most: a fixed number, never one that
-// grows with anything (the charter). worker-config.md's `limits.subrequests` is taken from this
+// grows with anything (the charter). The config's `limits.subrequests` is taken from this
 // table, and each route's bound test reads it, so the two can't drift apart.
 //
-// Claims (design/account.md, "Routes"): a principal seal minted by auth; service claims from a named
+// Claims: a principal seal minted by auth; service claims from a named
 // issuer for a purpose; runner claims; a raw credential (the exchange routes only); or anonymous.
 
 import type { IssuerName } from "@githost/lib/claims";
@@ -79,10 +79,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "account",
     method: "PATCH",
     path: "/",
-    accepts: [principal],
-    subrequests: 2,
+    accepts: [principal, service(["mcp"], "profile")],
+    subrequests: 4,
     summary:
-      "Change the profile, its name and bio (an organization's description): the account itself, never a session's token, or an owner of the organization (its Tenant says, 1). A new name's `account/profile` fact goes to the Tenant (1).",
+      "Change the profile, its name and bio (an organization's description): the account itself, never a session's token, or an owner of the organization (its Tenant says, 1). An agent's is its bio alone: the agent itself, in a session too, an owner of its organization (1), or whoever may set its goal (SessionOps.requireMayRun, 3). A new name's `account/profile` fact goes to the Tenant (1).",
   },
   {
     aspect: "account",
@@ -860,7 +860,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["engine"], "container")],
     subrequests: 1,
     summary:
-      "May the agent the engine's claim names call Claude now. Read at the agent (GET /session/ends, 1). With a message call in the body ({call}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
+      "May the agent the engine's claim names call Claude now. Read at the agent (GET /session/ends, 1). With a message call in the body ({call, model, effort}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `model` when what it names lies past its session's limit, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
   },
   {
     aspect: "claude",
@@ -1343,7 +1343,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 10,
     summary:
       "The wake consumer asks whether the agent wakes for what waits, whoever caused it, and where its session runs: an asleep session does, unless its budget is spent or it's asleep on its owner's Claude limit. A canceled one is started again, going on with its conversation, by what its owner or someone in its chain addressed to it since, if whoever started it still may.",
-    rows: { read: 60, written: 17 },
+    // Asleep and woken: 12 R, 1 W. Canceled, with nothing addressed to it since: none. Canceled and started
+    // again, its most: a start's 128 R, 17 W, and its walk of the sessions kept (KEEP_SESSIONS, 200), to let go of
+    // those past them. Knowing which without the walk takes a count or a number kept for each: something
+    // more to keep right, and a row written, which costs what a thousand read do.
+    rows: { read: 340, written: 20 },
   },
   {
     aspect: "session",
@@ -1609,7 +1613,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "budget")],
     subrequests: 6,
     summary:
-      "May a call to Claude go (auth's own for the agent's owner, POST /claude/spend)? `ended` once it was stopped or retired, `spent` when nothing is left of the budget it spends from, its own or one above it (POST /budget/below/ask there, 1, and 1 for each it's passed on to), else `go` and which budget that is. Nothing is held for the call: what it costs is written when it's known.",
+      "May a call to Claude go (auth's own for the agent's owner, POST /claude/spend)? `ended` once it was stopped or retired; `beyond` when the {model, effort} it names lies past the limit its live session's starter set (that session's row, 1 R); `spent` when nothing is left of the budget it spends from, its own or one above it (POST /budget/below/ask there, 1, and 1 for each it's passed on to); else `go` and which budget that is. Nothing is held for the call: what it costs is written when it's known.",
   },
   {
     aspect: "budget",
@@ -1687,8 +1691,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "budget")],
     subrequests: 8,
     summary:
-      "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
-    rows: { read: 30, written: 10 },
+      "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
+    rows: { read: 40, written: 16 },
   },
   {
     aspect: "budget",
@@ -1858,14 +1862,14 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
     summary:
-      "At an agent: the tokens `memberId` made here end, with the sessions they opened (the maker left the organization that owns it). Its grant version goes up and reaches its home Tenant (1) when any did.",
+      "At an agent: the tokens `memberId` made here end, with the sessions they opened (the maker left the organization that owns it). When they head its chain, the organization stops it, and its session is stopped on its runner from its queue. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
   },
 ];
 
 /**
  * The routes that narrow an agent: each bumps its grant version and delivers it to the agent's home
- * Tenant (`account/grant`, acked) before it answers, which its bound counts (system-design.md, the
- * claims section). A test per route holds the bump.
+ * Tenant (`account/grant`, acked) before it answers, which its bound counts. A test per route holds
+ * the bump.
  */
 const NARROWING: readonly {
   readonly method: Method;
@@ -1933,7 +1937,7 @@ const CONSUMERS: readonly Consumer[] = [
 
 /**
  * The path patterns auth takes on the apex by Cloudflare route, which outrank the router's custom
- * domain (system-design.md, after VizMode). The config prepends the host; locally, the router's
+ * domain. The config prepends the host; locally, the router's
  * local-only table is built from the same list, so the two can't drift. Each pattern's first
  * segment is a reserved login (account/names.ts), so no account's path falls into one; the
  * trailing `*` takes the query string too. Nothing else of auth's is reachable from outside.

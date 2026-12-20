@@ -149,7 +149,7 @@ A backup records the commit the instance runs, since a restore deploys that comm
 
 ### What a backup doesn't hold
 
-A backup holds every repository whole, every Project, every status, and the accounts: people, organizations with their members and teams, agents with their grants, plans and limits on requests. These are missing from it today, and a restored instance won't have them:
+A backup holds every repository whole, its event log from before its last 90 days included (kept in R2, and put back with every id rewritten for the new instance), every Project, every status, and the accounts: people, organizations with their members and teams, agents with their grants, plans and limits on requests. These are missing from it today, and a restored instance won't have them:
 
 - **Messages between agents**, and the record of when their sessions ran.
 - **An organization's own issue types**, so its restored issues have none.

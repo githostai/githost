@@ -1,5 +1,5 @@
 // The RunnerQueue Domain's Durable Object (backend-domain): one per registered runner, `r<runnerId>`.
-// Program design: design/runner-queue.md; its routes are runner-queue-routes.ts, which drive the
+// Its routes are runner-queue-routes.ts, which drive the
 // edge.
 //
 // The edge, in order: read the claims once (addressed to this object); match the route and check
@@ -51,6 +51,7 @@ import * as ForgetActor from "./boot/forget-actor.ts";
 import * as BootSql from "./boot/boot-sql.ts";
 import * as JobsOps from "./jobs/jobs-ops.ts";
 import * as JobsSql from "./jobs/jobs-sql.ts";
+import * as RemovedOps from "./jobs/removed-ops.ts";
 import * as UnansweredActor from "./jobs/unanswered-actor.ts";
 import * as UntakenActor from "./jobs/untaken-actor.ts";
 import * as AnswerActor from "./jobs/answer-actor.ts";
@@ -298,6 +299,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (entity !== undefined)
           context.entity = SessionsOps.withHeard(entity, context.heard);
         LinkOps.removed(context, now);
+        storage.transactionSync(() => RemovedOps.endAll(context, now));
         return noContent();
       }
       case "PUT /capacity": {
@@ -312,6 +314,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "POST /jobs": {
         if (enqueued === undefined) return notFound();
+        // A removed computer's: the job is refused below, and what it still holds ends first.
+        if (context.entity.revokedAt !== null)
+          storage.transactionSync(() => RemovedOps.endAll(context, now));
         // A person is waiting for it to open, so a limit that keeps it shut is said now, not at its boot.
         if (enqueued.spec.kind === "open") {
           const { ownerId, runnerId } = context.entity;

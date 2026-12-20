@@ -15,6 +15,7 @@
 // larger. So a total that didn't get there goes with the next, or within five minutes with budget/told,
 // and one sent twice changes nothing. A budget that says who to ask instead says what it has of each total
 // too, and only the rest goes on to the other.
+import { choiceBeyond } from "@githost/lib/grant";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -125,16 +126,18 @@ async function askBudget<A extends object>(
 
 /**
  * This agent's own share, as the budget above says it, in the caller's transaction. One that closed as the
- * agent retired isn't opened again: the budget above hasn't heard yet, and takes what's spent once it has.
+ * agent retired, or was taken away, isn't opened again: the budget above hasn't heard yet, and takes
+ * what's spent once it has.
  */
 function landShare(
   context: Account.Context,
   open: Ledger.Entry | undefined,
 ): void {
-  const { money, self } = LedgerSql.booksOf(context);
   if (
     open === undefined ||
-    money.some((e) => e.kind === "close" && e.agentId === self)
+    LedgerSql.booksOf(context).closedAt !== null ||
+    // It had this one, so it's over: an "own:" names the entry that gave it one.
+    LedgerSql.selectEntry(context, open.id.replace(/^own:/, "")) !== undefined
   )
     throw unreachable();
   BudgetMoneyOps.receive(context, open, Date.now());
@@ -883,13 +886,45 @@ async function tellCalls(
  * session and keeps its work itself, with no call to Claude. Then the one question, of the budget it
  * spends from.
  */
-async function ask(access: Account.ContextAccess): Promise<Budget.Asked> {
+async function ask(
+  access: Account.ContextAccess,
+  asks: Budget.AskBody,
+): Promise<Budget.Asked> {
   const ended = SessionOps.endedOf(access);
   if (ended.retiredAt !== null || ended.revokedAt !== null)
     return { kind: "ended", by: "retire" };
   if (ended.stoppedAt !== null) return { kind: "ended", by: "stop" };
+  const beyond = beyondLimit(access.context, asks);
+  if (beyond !== undefined) return { kind: "beyond", message: beyond };
   const { budgetId, spentAt } = await standing(access.context, access.rid);
   return spentAt === null ? { kind: "go", budgetId } : { kind: "spent" };
+}
+
+/**
+ * What a call asks for past the limit its live session's starter set (that starter's grant's models and
+ * effort as the session began), in words; undefined when it's within, or nothing limits it. Asked on
+ * every call, so the agent's own code can't call past it, whatever it sends. An effort githost doesn't
+ * know is past any limit; a call that names none is Claude's default, and passes. A grant changed
+ * since holds from its next session; a stop applies it at once.
+ */
+function beyondLimit(
+  context: Account.Context,
+  asks: Budget.AskBody,
+): string | undefined {
+  if (asks.model === null && asks.effort === null) return undefined;
+  const limit = SessionSql.selectLiveLimit(
+    context.sql,
+    context.entity.accountId,
+  );
+  if (limit === undefined) return undefined;
+  const beyond = choiceBeyond(limit, {
+    model: asks.model,
+    effort: asks.effort,
+  });
+  return beyond.length === 0
+    ? undefined
+    : "This session may not call Claude on this, so the call wasn't made: " +
+        beyond.join("; ");
 }
 
 /** What `agentId` used from this budget, summed by `by` and model, newest first. */
@@ -1042,6 +1077,9 @@ async function tellRaised(
   const page = raisedPage(books, message.after);
   let failed = false;
   try {
+    // Its own was taken away: what they spend from is what it spends from (1 call or more).
+    const now = await standing(context, crypto.randomUUID());
+    if (now.spentAt !== null) return;
     const access = await BudgetOps.budgetAccess(
       context,
       books.self,
@@ -1052,7 +1090,7 @@ async function tellRaised(
         BudgetClient.raisedAbove(
           access,
           { accountId: id },
-          { budgetId: books.self, left: Ledger.leftOf(books) },
+          { budgetId: books.self, left: Budget.headroomOf(now.state) },
         ),
       ),
     );

@@ -1,4 +1,4 @@
-// The merge tools (program design/mcp.md, "Pulls"): merge_pull_request and cancel_merge, onto the
+// The merge tools: merge_pull_request and cancel_merge, onto the
 // repository object's merge routes (repo/merge-client.ts) with S(mcp, collab) on the caller's seal.
 // `now` is MergePath's PUT /pulls/:n/merge; `auto` arms auto-merge, which merges as its enabler when
 // the gate passes (entering the base's merge queue instead, when the base has one); `queue` puts it
@@ -58,7 +58,7 @@ const mergePullRequest: Tool = {
   name: "merge_pull_request",
   title: "Merge a pull request",
   description:
-    "Merges a pull request as you. `when`: `now` merges it at once (refused, with every blocker and its hint, if the branch's rules aren't met yet); `auto` enables auto-merge, so it merges as you when its reviews and checks pass (through the base's merge queue, when it has one); `queue` puts it in the base branch's merge queue, which tests it on top of what's ahead and merges it with the branch's own method. `merge_method` (merge, squash or rebase; default merge) and the commit's title and message apply to now and auto. Give `sha`, the head you reviewed, and it merges only if the head is still that commit. You need merge rights on the base branch, and your path grants must cover what it changes.",
+    "Merges a pull request as you. `when`: `now` merges it at once (refused, with every blocker and its hint, if the branch's rules aren't met yet); `auto` enables auto-merge, so it merges as you when its reviews and checks pass (through the base's merge queue, when it has one); `queue` puts it in the base branch's merge queue, which tests it on top of what's ahead and merges it with the branch's own method. `merge_method` (merge, squash or rebase; default merge) and the commit's title and message apply to now and auto. Give `sha`, the head you reviewed, and it merges only if the head is still that commit. You need merge rights on the base branch, and your path grants must cover what it changes. If it's approved and you can't merge it, `@name` someone who can in a comment: nobody is told otherwise.",
   inputSchema: object(
     {
       repo: S.repo,

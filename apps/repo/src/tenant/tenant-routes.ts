@@ -155,11 +155,13 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names}]}. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
-    // Measured at 5 written an entry. The design's entry is 8 and 6.
+    // Its items are the entries (2 read, 6 written: the row, its four indexes and the sequence) and the
+    // accounts they name, each counted once (1 read; 2 written the first time this Tenant hears of it).
     rows: {
       read: 2,
-      written: 0,
-      each: { read: 2, written: 6, most: AUDIT_COPIES },
+      // The day's check of the names, queued with the first (audit-names.ts).
+      written: 4,
+      each: { read: 2, written: 6, most: 2 * AUDIT_COPIES },
     },
   },
   {

@@ -171,7 +171,7 @@ computer and your choice, but leave it `true` unless you'd give every agent ther
 | `GET …/runners`                       | The runners, by name: `{total_count, runners, removed}`. `removed` has the ones removed in the last 30 days, newest first, each with `removed_at` and `removed_by`: `owner`, or `self` for a computer that removed itself with `leave`.                                                                      |
 | `GET …/runners/<id>`                  | One runner, with when it last reported, its free disk, its live sessions, its folders and its 20 newest jobs (`"jobs_truncated": true` when it has more). `jobs_pruned_before` is null until retention has let a done job go (it keeps the newest 200); after that it's when the newest job let go finished. |
 | `PATCH …/runners/<id>` `{"capacity"}` | Change its capacity.                                                                                                                                                                                                                                                                                         |
-| `DELETE …/runners/<id>`               | Remove it: its credential stops at once. → 204. The computer can also remove itself, [below](#the-runner-protocol).                                                                                                                                                                                          |
+| `DELETE …/runners/<id>`               | Remove it: its credential stops at once, and within seconds every session on it ends, asleep ones too, with the cause `computer-removed`. → 204. The computer can also remove itself, [below](#the-runner-protocol).                                                                                         |
 
 ### Who may start agents on it
 
@@ -414,6 +414,12 @@ agent's own sessions aren't limited by it, and the sessions of the agents it sta
 they run on, through every sleep and wake. Only the next start, renew or choice the agent asks is
 held to the narrower grant.
 
+A session an agent started in githost's own container is held to that agent's grant, as it stood
+when the session started, on every call it makes to its model: a message that asks for a model or
+effort past it is refused as a `400` naming what's allowed, which ends the turn. That counts Claude
+Code's own small calls (titles, summaries) too. Where the grant leaves out the model Claude Code uses
+for them, `claude-haiku-5-5`, githost points them at the session's own model.
+
 `ran` is what its newest answer really ran on, `{"model", "effort"}`, which can differ: Claude Code runs
 an effort it doesn't know at `medium`, and one its model lacks at the next level down, and says neither.
 Its runner reads it from the conversation as a turn ends. An `effort` of `null` there means the model has
@@ -543,7 +549,7 @@ owner's Claude limit, or refused a wake), `ending` says why as a person reads it
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,
   `stop-unconfirmed`, `retired`, `revoked`, `closed` (its person closed it on their own machine), `renewed`, `budget`, `limit` (the model provider's usage
-  or rate limit), `machine-lost`, `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`, `machine-limit`,
+  or rate limit), `machine-lost`, `computer-removed` (the computer it was on was taken off githost), `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`, `machine-limit`,
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key: save a new one before starting it again), `disk-full`,
   `memory-failed`, `turn-refused`, `no-model` (there's no model by the name it was started with, or none
@@ -555,7 +561,8 @@ owner's Claude limit, or refused a wake), `ending` says why as a person reads it
 - `next` is the act beside it: `restart`, `fund`, `wait` (githost wakes it itself) or `none`.
 
 The person who made the agents hears it the same way: one cause, one line. Agents a runner's report
-ends without anyone asking (`machine-lost`), and agents waiting on the same Claude limit until the
+ends without anyone asking (`machine-lost`), those on a computer that was removed
+(`computer-removed`), and agents waiting on the same Claude limit until the
 same minute (`limit`), are told as one notification that counts them ("3 of your agents
 stopped at once…") and links the agents page, rather than one line each. An agent that made agents
 still hears about each one on its own line.
@@ -1009,21 +1016,31 @@ or narrow its grant.
   are left, names who lowered it too. An agent lowers the agents it made, never below what people gave
   them, and raises them out of its own budget. An organization's agent that funded another lowers it
   by its own part alone.
+- **Taken away.** The same `PUT` (or `set_budget`) with `"budget_usd": null`, by whoever may set it. The
+  agent then has what it would have had without one: made by an agent, it spends from its maker's budget
+  again, and so do the agents under it; made by a person, it has no limit. What's left goes back as a
+  lowering's does (`back_usd`), and what it spent stays spent. What it's over by comes out of its maker's
+  budget, as when it retires. One that had spent its budget goes on if the budget it spends from now has
+  something left. `resumed` is true when it goes on at once. An agent whose maker's budget takes over
+  goes on a moment later, when that budget has heard, and hears so then (reason `budget`). An agent takes
+  away a budget only when all of it came from money that agent may lower. One a person gave or set, a
+  person takes away.
 - **Whose money it is.** A budget is in parts: what each agent that funded it gave, and what people
   gave. `funded_by` in `GET /api/v3/users/<agent>/budget` lists each, oldest first. A lowering takes what
   people gave first (a person's lowering only), then the agents' parts, newest first. Each goes back to
   the budget it came out of (`back_usd` in the answer says how much did), whose headroom grows by it;
   people's simply stops being there.
-- **Returned on retire.** Only retiring hands a budget back: what's left returns to its maker's
+- **Returned on retire.** Retiring hands a budget back too: what's left returns to its maker's
   budget, what it spent stays spent, and the agents it made move up, those with a budget of their own
   keeping it. An agent a person made keeps what it had. Stopping is a pause: a stopped agent keeps its
   budget.
 - **Recorded.** `GET /api/v3/users/<agent>/budget` shows it, with a ledger row at each change
-  (`set`, `spend`, `allot`, `release`, `fund`, `return`, `returned`) and the state after it, newest
+  (`set`, `spend`, `allot`, `release`, `fund`, `return`, `returned`, `removed`) and the state after it, newest
   first. What an agent spent in one session on one day is one `spend` row, with its tokens by what they
   cost, at its latest use; `agent` names who spent it when it's another that spends from this budget. A change that isn't a
   spend also carries `before`, the state before it, so it reads on its own: a `set`'s `amount_usd` is
   the new number and `before.budget_usd` the old one ("Lowered to $2.00 by ines" on its page); a
+  `removed`'s is what was left when its budget was taken away, and its `budget_usd` is null; a
   `returned`'s `amount_usd` is what came back to this agent, and its `spent_usd` less `before`'s is
   what the retired agent spent of what this one gave it. `before` is null for a spend and for the
   first row. The agent's own `whoami`, over MCP, shows its budget too.

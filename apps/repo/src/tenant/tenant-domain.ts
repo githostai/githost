@@ -2346,12 +2346,13 @@ class TenantDomain extends DurableObject<Env> {
             UsageOps.prune(sql, now);
             // The largest repositories, named, for an over-limit refusal's advice. One deleted and
             // not yet gone has left the listing, and goes for good by its id.
-            const largest = UsageOps.largestRepos(sql).map((r) => ({
-              name:
-                DirectorySql.selectRepo(sql, r.repoId)?.name ??
-                "deleted repository " + String(r.repoId),
-              bytes: r.bytes,
-            }));
+            const largest = (): UsageOps.LargestRepo[] =>
+              UsageOps.largestRepos(sql).map((r) => ({
+                name:
+                  DirectorySql.selectRepo(sql, r.repoId)?.name ??
+                  "deleted repository " + String(r.repoId),
+                bytes: r.bytes,
+              }));
             return UsageOps.reserve(sql, body, largest, now);
           }),
         );

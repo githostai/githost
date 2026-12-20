@@ -73,6 +73,11 @@ export interface Use extends Rows {
   readonly items: number;
   /** The trace it ran in: an action's requests and every call they made share one; each alarm starts its own. */
   readonly trace?: string | undefined;
+  /**
+   * In the trace of a Workers Queue's batch: the trace its message was sent in, null when that was
+   * before the window (readWindow). Undefined in any other trace.
+   */
+  readonly sentBy?: string | null | undefined;
   /** The messages it asked to run outside its parts, queued or joined (lib row-meter-part messageHash). */
   readonly queued?: readonly string[] | undefined;
   /** What waited in its object's actor queue when it ended, by message type; undefined for an object without one. */
@@ -743,22 +748,82 @@ const ATTRIBUTES = [
   "queued",
 ] as const;
 
+/** The most spans readRows reads at once, well under the trace query's 10,000. */
+const PAGE = 5_000;
+
 const SQL = `
 SELECT start_ms AS start, trace_id AS trace, ${ATTRIBUTES.map((a) => `json_extract(attributes, '$."rows.${a}"') AS "${a}"`).join(", ")}
-FROM spans WHERE name = 'rows' AND start_ms >= ? ORDER BY start_ms`;
+FROM spans WHERE name = 'rows' AND start_ms >= ? ORDER BY start_ms LIMIT ${String(PAGE)}`;
 
 /**
- * The most rows the serve's trace query answers (Miniflare's collector MAX_QUERY_ROWS): it stops there
- * and says nothing, so an answer that long may be cut short.
- */
-const TRACE_ROWS = 10_000;
-
-/**
- * Every `rows` span on the counting serve at `base` from `since` (trace ms) on, in order. Throws when
- * the trace answers TRACE_ROWS of them: the rest were cut off, and a use missing from a cut answer
- * would pass unmeasured.
+ * Every `rows` span on the counting serve at `base` from `since` (trace ms) on, in order, read PAGE at
+ * a time: the trace query answers at most 10,000 (Miniflare's collector MAX_QUERY_ROWS) and says
+ * nothing when it stops there, so one answer for a whole suite would leave uses out unmeasured.
  */
 export async function readRows(base: string, since = 0): Promise<Use[]> {
+  const uses: Use[] = [];
+  for (let from = since; ;) {
+    const page = await readPage(base, from);
+    if (page.length < PAGE) return [...uses, ...page];
+    // A full page may end partway through its last millisecond: keep what's before it, and read that
+    // millisecond again from the start of the next page.
+    const last = page[page.length - 1]?.start ?? from;
+    const before = page.filter((u) => u.start < last);
+    if (before.length === 0)
+      throw new Error(
+        `the serve's trace has ${String(PAGE)} or more rows spans in the one millisecond ${String(last)}: they can't be read in pages`,
+      );
+    uses.push(...before);
+    from = last;
+  }
+}
+
+/** Each Workers Queue send and batch from `since` on: a batch's root span is `queue`, in a trace of its own. */
+const QUEUE_SQL = `
+SELECT name, trace_id AS trace FROM spans
+WHERE name IN ('queue', 'queue_send') AND start_ms >= ? ORDER BY start_ms, name DESC LIMIT ${String(PAGE)}`;
+
+/**
+ * The trace each batch's message was sent in, by the batch's own. The collector keeps no message's id
+ * and no queue's name, so it's the nearest send before the batch, which starts a few ms after it on a
+ * local serve: two sends within those few ms may be taken for each other.
+ */
+export function batchSenders(
+  spans: readonly { readonly name: string; readonly trace: string }[],
+): Map<string, string | null> {
+  const senders = new Map<string, string | null>();
+  let sent: string | null = null;
+  for (const s of spans)
+    if (s.name === "queue_send") sent = s.trace;
+    else senders.set(s.trace, sent);
+  return senders;
+}
+
+/** readRows for an action's window, with what sent each queue's batch (Use.sentBy), for causedUses. */
+export async function readWindow(base: string, since: number): Promise<Use[]> {
+  const uses = await readRows(base, since);
+  const res = await fetch(base + COUNT_QUERY, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sql: QUEUE_SQL, params: [since] }),
+  });
+  const body: unknown = await res.json();
+  const rows = field(field(body, "result"), "rows");
+  if (!Array.isArray(rows) || rows.length >= PAGE)
+    throw new Error(
+      `the serve's trace answered ${String(res.status)} for a window's queues: ${JSON.stringify(body).slice(0, 300)}`,
+    );
+  const senders = batchSenders(
+    rows.map((row: unknown) => {
+      const cells: readonly unknown[] = Array.isArray(row) ? row : [];
+      return { name: String(cells[0]), trace: String(cells[1]) };
+    }),
+  );
+  return uses.map((u) => ({ ...u, sentBy: senders.get(u.trace ?? "") }));
+}
+
+/** One page of readRows: at most PAGE spans from `since` (trace ms) on, in order of start. */
+async function readPage(base: string, since: number): Promise<Use[]> {
   const res = await fetch(base + COUNT_QUERY, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -771,10 +836,6 @@ export async function readRows(base: string, since = 0): Promise<Use[]> {
   if (!Array.isArray(columns) || !Array.isArray(rows))
     throw new Error(
       `the serve's trace answered ${String(res.status)}: ${JSON.stringify(body).slice(0, 300)} (is it a counting serve, GITHOST_COUNT_SUBREQUESTS=1?)`,
-    );
-  if (rows.length >= TRACE_ROWS)
-    throw new Error(
-      `the serve's trace answered ${String(rows.length)} rows spans from ${String(since)} on, as many as it gives: later ones were cut off. Read a narrower window (readRows's since).`,
     );
   const at = (name: string): number => columns.indexOf(name);
   const uses: Use[] = [];
@@ -1188,15 +1249,23 @@ export function formatLeft(left: Readonly<Record<string, number>>): string {
  * through the alarms, each queued message one of those asked to run, followed through what those
  * messages ask for in turn. An alarm that ran any such message is counted with the other objects its
  * trace reached; its messages that something else asked for are left out, and so is an alarm none of
- * whose messages the action asked for: background that happened to run in the window. Errs high: a
- * message the action joined counts as its own, and a mixed alarm's calls elsewhere count whole.
+ * whose messages the action asked for: background that happened to run in the window. A Workers Queue's
+ * batch has a trace of its own too, and counts when what sent its message did. Errs high: a
+ * message the action joined counts as its own, and a mixed alarm's calls elsewhere count whole. It can
+ * err low in one way: a batch carries no name for its sender, so it's put to the nearest send before
+ * it, and one put to the wrong send is left out of the action that caused it.
  */
 export function causedUses(uses: readonly Use[]): Use[] {
   const alarmTraces = new Set(
     uses.filter((u) => u.kind === "alarm").map((u) => u.trace),
   );
   const own = (u: Use): boolean =>
-    u.trace !== undefined && !alarmTraces.has(u.trace);
+    u.trace !== undefined &&
+    u.sentBy === undefined &&
+    !alarmTraces.has(u.trace);
+  const batchTraces = new Set(
+    uses.filter((u) => u.sentBy !== undefined).map((u) => u.trace),
+  );
   const asked = new Set<string>();
   const ask = (hs: readonly string[] | undefined): void => {
     for (const h of hs ?? []) asked.add(h);
@@ -1222,6 +1291,19 @@ export function causedUses(uses: readonly Use[]): Use[] {
         causedParts.set(u, mine);
         causedTraces.add(u.trace);
         ask(p.queued);
+        grew = true;
+      }
+    }
+    for (const u of uses) {
+      const by = u.sentBy ?? undefined;
+      if (by === undefined || causedTraces.has(u.trace)) continue;
+      // Sent by a request of the action's, whether or not it reached a metered object itself, or by
+      // an alarm or another batch that counts.
+      if (
+        causedTraces.has(by) ||
+        (!alarmTraces.has(by) && !batchTraces.has(by))
+      ) {
+        causedTraces.add(u.trace);
         grew = true;
       }
     }

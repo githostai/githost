@@ -1,4 +1,4 @@
-// Who a request is (program design/api.md, "A request"): the bearer it presents, turned into auth's
+// Who a request is: the bearer it presents, turned into auth's
 // principal seal once and cached by the credential's sha256. Identity only: what the principal may
 // do is each Domain's (or, for an administrator's route, auth's) to decide.
 import type { IssuerName, Principal } from "@githost/lib/claims";

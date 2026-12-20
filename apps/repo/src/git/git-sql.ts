@@ -25,7 +25,7 @@ const LAST = String.fromCodePoint(0x10ffff);
  * would think it has it, so wouldn't send it, or would ask for it. `repoId`: this repository's.
  * A fork pull's head is here once it's stored (fork_pull_heads, forks-copy.ts), or kept as its fork
  * was deleted (`head_kept_at`, migrations/pulls 0014): GitHub keeps the ref too. `forks`: before
- * that too, while its head repository lends it (forks.md, fork reads), for upload-pack, whose fetch
+ * that too, while its head repository lends it, for upload-pack, whose fetch
  * of one borrows the head's packs (git-fetch.ts). Never for the clones' cover, which is of this
  * repository's own packs. A push is told of the refs alone (RefsSql.selectForPush). With `prefixes`, only refs under one of them (ls-refs' ref-prefix), each a
  * range of the names' index, so a narrow fetch reads only the refs it names. ref-prefix only ever

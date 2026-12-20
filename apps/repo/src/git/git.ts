@@ -28,6 +28,8 @@ import type * as PushHooks from "../pushhooks/pushhooks.ts";
 
 /** A fetch, a clone or an upload-pack advertisement. */
 const GIT_FETCH: Accept = { iss: ["git"], purpose: "fetch" };
+/** RepoService's, asking whether a followed clone's reader may still read (`/git/still-reads`). */
+const GIT_FOLLOW = { iss: ["repo"], purpose: "git-follow" } as const;
 /** A push, or its advertisement. */
 const GIT_PUSH: Accept = { iss: ["git"], purpose: "push" };
 
@@ -64,8 +66,9 @@ type EngineCall = {
   /**
    * The flight's follow grant and its scope, where the build may go to R2 for a reader nothing
    * is judged for: the follow's opens use it, for FOLLOW_CAP_MS, where `engine`'s lasts 10 minutes.
+   * `reader`: whom it reads for, asked of RepoDomain again as it goes; null for a job.
    */
-  follow?: { grant: string; scope: GrantScope };
+  follow?: { grant: string; scope: GrantScope; reader: Acts.Def | null };
   /**
    * Which reader builds it (git/readers.ts): the fork network's id when the repository is in
    * one, so a fork and its parent share a reader's cache, else its own storage key.
@@ -74,11 +77,13 @@ type EngineCall = {
 };
 
 /**
- * Where a waiting clone follows its cover as the engine writes it (program cover-flight.md): the
+ * Where a waiting clone follows its cover as the engine writes it: the
  * parts' prefix, `<repo>/cover-<ms>-<uuid>`, each part `<prefix>/<n>`, and the flight plan the
  * cover is written to. Followed as a clone's flight is (follow.ts), through EngineDomain.
  */
 interface CoverFollow {
+  /** Whom it reads for, asked of RepoDomain again as it goes (`/git/still-reads`); null for a job. */
+  readonly reader: Acts.Def | null;
   readonly prefix: string;
   readonly plan: FlightPlan;
   /** The read grant the follow opens with: EngineDomain's /flight/follow checks it, as a plan's. */
@@ -94,6 +99,8 @@ interface CoverFollow {
 type FetchWait = {
   wait: {
     jobId: string;
+    /** Whom the clone reads for; null for a job. */
+    reader: Acts.Def | null;
     stream: StreamLine["stream"];
     follow?: CoverFollow | undefined;
   };
@@ -127,7 +134,7 @@ interface ReceiveStart {
 }
 
 /**
- * A push's pack outgrew what RepoService holds (push-via-r2.md): the receive's upload, asked for
+ * A push's pack outgrew what RepoService holds: the receive's upload, asked for
  * once RepoService has seen that, whatever git declared. Answered `{uploadId}`.
  */
 interface ReceiveStage {
@@ -248,7 +255,7 @@ interface ReceiveCommit {
    */
   readonly repoPath: string | null;
   /**
-   * The pack was written to R2 at the receive's key before the engine saw it (push-via-r2.md): it's
+   * The pack was written to R2 at the receive's key before the engine saw it: it's
    * there whatever the engine answered, so it's garbage unless this commit lists it.
    */
   readonly staged: boolean;
@@ -314,6 +321,7 @@ export {
   anonymous,
   opened,
   GIT_FETCH,
+  GIT_FOLLOW,
   GIT_PUSH,
   RECEIVE_CAPABILITIES,
   refusalOf,

@@ -819,6 +819,11 @@ function tenantHandler(
   throw notFound();
 }
 
+/** mona/old: archived, so only an invitation or a key there still asks. */
+export const ARCHIVED = 4002;
+/** A repository whose owner couldn't be read just now: `readable` names it in `unread`. */
+export const UNASKED = 4003;
+
 /** What `readable` answers by id: SECRET is left out, as a repository the reader can't see. */
 const READABLE: ReadonlyMap<number, Directory.RepoEntry> = new Map([
   [KIOSK, entry(KIOSK, "kiosk", MONA, "mona", "public")],
@@ -826,6 +831,7 @@ const READABLE: ReadonlyMap<number, Directory.RepoEntry> = new Map([
   [DOCS, entry(DOCS, "docs", ORG, "octo-org", "private")],
   [BLANK, entry(BLANK, "blank", HUBBER, "hubber", "private")],
   [4001, entry(4001, "web", MONA, "mona", "public")],
+  [ARCHIVED, entry(ARCHIVED, "old", MONA, "mona", "public")],
 ]);
 
 /** Each merged search read's URL, in order: what a test's search asked. */
@@ -904,10 +910,15 @@ function readsHandler(
     });
     return {
       asOf: 0,
-      unread: { names: [], ids: [] },
+      unread: {
+        names: [],
+        ids: (Array.isArray(ids) ? ids : []).flatMap((id: unknown) =>
+          id === UNASKED ? [UNASKED] : [],
+        ),
+      },
       found: [...found, ...named].map((f) => ({
         ...f,
-        repo: { ...f.repo, archived: false },
+        repo: { ...f.repo, archived: f.repo.repoId === ARCHIVED },
       })),
     } satisfies ReadableAnswer;
   }
@@ -926,9 +937,12 @@ function readsHandler(
   }
   if (method === "GET" && url.pathname === "/reads/reviews") {
     READS_ASKED.push(url);
+    // Pages by cursor as repo's reads do: `i<n>` resumes after the first n.
+    const from = Number(url.searchParams.get("cursor")?.slice(1) ?? "0");
+    const to = from + Number(url.searchParams.get("limit") ?? "30");
     return {
-      reviews: REVIEWS.slice(0, Number(url.searchParams.get("limit") ?? "30")),
-      cursor: null,
+      reviews: REVIEWS.slice(from, to),
+      cursor: to < REVIEWS.length ? "i" + String(to) : null,
       total: { count: REVIEWS.length, capped: false },
     };
   }
@@ -1115,6 +1129,109 @@ function inboxPage<T>(xs: readonly T[], url: URL, next: string) {
   return { items, next: items.length === limit ? next : null };
 }
 
+/** One ask of Mona's Inbox's GET /ready, in `repoId`. */
+const readyAsk = (
+  kind: Inbox.AskKind,
+  repoId: number | null,
+  type: Inbox.SubjectType,
+  path: string,
+  title: string,
+  at: number,
+): Inbox.ReadyAsk => ({
+  kind,
+  key: kind + "|" + String(repoId) + "|" + path,
+  repo:
+    repoId === null ? null : { repoId, tenantId: MONA, visibility: "public" },
+  subject: {
+    type,
+    title,
+    url: repoId === null ? path : "/repos/" + String(repoId) + path,
+  },
+  reason: kind === "review" ? "review_requested" : kind,
+  at: Date.UTC(2026, 0, at),
+});
+
+/**
+ * Mona's GET /ready: her agent stopped; a review in mona/kiosk; one in a repository she no longer
+ * reads; a mention and an invitation in archived mona/old; a mention where the owner wasn't asked.
+ */
+export const READY: Inbox.ReadyAnswer = {
+  groups: [
+    {
+      kind: "failed",
+      repoId: null,
+      asks: [
+        readyAsk(
+          "failed",
+          null,
+          "AccountNotice",
+          "/mona/helper",
+          "helper stopped",
+          1,
+        ),
+      ],
+      more: false,
+    },
+    {
+      kind: "review",
+      repoId: KIOSK,
+      asks: [readyAsk("review", KIOSK, "PullRequest", "/pulls/4", "Fix it", 2)],
+      more: true,
+    },
+    {
+      kind: "review",
+      repoId: SECRET,
+      asks: [
+        readyAsk("review", SECRET, "PullRequest", "/pulls/1", "Hidden", 3),
+      ],
+      more: false,
+    },
+    {
+      kind: "invitation",
+      repoId: ARCHIVED,
+      asks: [
+        readyAsk(
+          "invitation",
+          ARCHIVED,
+          "RepositoryInvitation",
+          "/invitations",
+          "Join",
+          4,
+        ),
+      ],
+      more: false,
+    },
+    {
+      kind: "mention",
+      repoId: ARCHIVED,
+      asks: [readyAsk("mention", ARCHIVED, "Issue", "/issues/2", "Old", 5)],
+      more: true,
+    },
+    {
+      kind: "invitation",
+      repoId: SECRET,
+      asks: [
+        readyAsk(
+          "invitation",
+          SECRET,
+          "RepositoryInvitation",
+          "/invitations",
+          "Join the secret",
+          5,
+        ),
+      ],
+      more: false,
+    },
+    {
+      kind: "mention",
+      repoId: UNASKED,
+      asks: [readyAsk("mention", UNASKED, "Issue", "/issues/9", "Unasked", 6)],
+      more: false,
+    },
+  ],
+  more: true,
+};
+
 function inboxHandler(calls: InboxCall[]): Handler {
   return (object, method, url, body) => {
     calls.push({ object, method, path: url.pathname + url.search, body });
@@ -1142,6 +1259,7 @@ function inboxHandler(calls: InboxCall[]): Handler {
         next: page.next,
       } satisfies Inbox.ThreadsAnswer;
     }
+    if (key === "GET /ready") return READY;
     if (key === "GET /threads" && p.length === 2) return thread(p[1]);
     if (key === "POST /threads" && p[1] === "read") return null;
     if (key === "POST /threads" && p.length === 3) {

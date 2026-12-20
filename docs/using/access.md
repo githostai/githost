@@ -284,11 +284,14 @@ force push or a deletion replaced, which it keeps for 90 days ([Kept tips](../ap
 A clone can contain them, and any of them can be fetched by SHA. Nothing goes to a reader that they
 couldn't already read.
 
+**So a force push removes nothing, and neither does deleting a branch.** If you pushed a secret, change
+it first, where it was issued. Then force it off every branch and tag that has it, and have an
+administrator of the repository [remove the commit](../api/archived-refs.md#removing-a-commit).
+
 When those 90 days end, githost stops keeping the commits. That ends retention. It isn't a removal,
 and until storage is cleaned up a new clone can still contain them. The instance's storage holds an
-old copy for a week after that, which nobody can clone or fetch. To take something out on
-purpose, such as a secret, remove it ([Removing one for good](../api/archived-refs.md#removing-one-for-good)):
-a removal is deliberate, and storage is rewritten without them.
+old copy for a week after that, which nobody can clone or fetch. A removal doesn't wait for any of
+that: storage is rewritten without the commits.
 
 ## Protect a branch
 

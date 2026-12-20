@@ -1,5 +1,5 @@
-// A clone's cover in the Workers runtime (packs/cover-ops.ts; program design/clone-cover.md,
-// design/cover-base.md): a full clone of a repository whose live packs can't be streamed asks for a
+// A clone's cover in the Workers runtime (packs/cover-ops.ts): a full clone of a repository whose
+// live packs can't be streamed asks for a
 // base of the default branch, which no clone waits for, then a rest beyond it, which clones wait for
 // on the line stream, and streams both with the packs listed since. A rest is dropped once a pack it
 // was built from leaves the list or any ref moves away from what it holds; a base only once its own
@@ -1878,7 +1878,7 @@ describe("a whole cover built as a flight", () => {
     });
   });
 
-  it("leaves each part garbage when it fails, every part a flight may have when it never said", async () => {
+  it("leaves its parts garbage in one row when it fails, every part a flight may have when it never said", async () => {
     await messy(974, []);
     const w = await asked(974);
     await finish(974, w.jobId, { ok: false, error: "out of disk" });
@@ -1892,9 +1892,9 @@ describe("a whole cover built as a flight", () => {
         )
         .toArray()
         .map((r) => r.key);
-      expect(keys).toHaveLength(40);
-      expect(keys).toContain(prefix + "/0");
-      expect(keys).toContain(prefix + "/39");
+      expect(keys).toEqual([prefix + "/*40"]);
+      // Named still, so the orphan sweep leaves its parts to collect.
+      expect(PacksSql.selectNamed(c.sql, [prefix])).toEqual(new Set([prefix]));
     });
   });
 });

@@ -1,5 +1,5 @@
-// The engine's size, by the repository's object count and pack bytes (program
-// projects/platform/notebooks/engine-ceiling.md). A push's memory is
+// The engine's size, by the repository's object count and pack bytes (githost's
+// wiki, Where-git-work-runs-as-repositories-grow). A push's memory is
 // about 100 MiB plus 200 bytes an object it indexes, and serving barely depends on the count. The
 // disk holds every live pack, and beside them at once a merge's output and pushes staged (a clone
 // the engine serves streams to R2 as it is written, and takes no disk). So at each container start the repository's size picks the
@@ -174,9 +174,8 @@ export function grown(known: EngineSize, headers: Headers): EngineSize {
 
 /**
  * Push bytes an engine takes in before it is restarted: half its memory. On macOS the engine's
- * anonymous memory grew by about a pack's size per push and stayed (program notebook
- * engine-ceiling.md, "Unexplained: anonymous memory that stays"), so a run of big pushes inside one
- * idle window could exhaust a basic engine. Until the first deploy's RssAnon check says whether
+ * anonymous memory grew by about a pack's size per push and stayed, so a run of big pushes inside
+ * one idle window could exhaust a basic engine. Until the first deploy's RssAnon check says whether
  * Linux keeps it too, the Engine DO restarts an engine past this, between requests.
  */
 export function restartAfter(c: EngineClass): number {

@@ -166,6 +166,46 @@ beforeEach(async () => {
   await setMembers("org", ["person"], ["person"]);
 });
 
+describe("what an agent says it's for", () => {
+  const BIO = { bio: " Keeps clones fast as repositories grow.\n" };
+  const KEPT = "Keeps clones fast as repositories grow.";
+
+  it("is its own to write, or whoever may set its goal's; never a stranger's, a sibling's without agents: write, or on a fine-grained token", async () => {
+    const a = await ofOrg("a", A_GRANT);
+    const b = await ofOrg("b", B_GRANT);
+    const write = async (seal: string, body: unknown = BIO): Promise<Answer> =>
+      await send(b.id, seal, "PATCH", "/", body);
+    const own = await write(await sealOf(b));
+    expect([own.status, field(own.body, "bio")]).toEqual([200, KEPT]);
+    // The person it answers to, and an agent that may set its goal.
+    const person = await principalSeal("person", "session");
+    expect(field((await write(person, { bio: "" })).body, "bio")).toBe("");
+    const sibling = await write(await sealOf(a));
+    expect([sibling.status, field(sibling.body, "bio")]).toEqual([200, KEPT]);
+    // An owner of the organization outside its chain, and no member who isn't one.
+    await setMembers("org", ["person", "stranger"], ["person", "stranger"]);
+    const other = await principalSeal("stranger", "session");
+    expect((await write(other)).status).toBe(200);
+    await setMembers("org", ["person"], ["person", "stranger"]);
+    // Nobody else; a sibling without agents: write, the other way round.
+    const stranger = await principalSeal("stranger", "session");
+    expect((await write(stranger)).status).toBe(404);
+    const back = await send(a.id, await sealOf(b), "PATCH", "/", BIO);
+    expect(back.status).toBe(404);
+    const fine = await principalSeal("person", "fine-grained");
+    expect((await write(fine)).status).toBe(403);
+    // Its name is nobody's to change here: one can pass for somebody else's.
+    for (const seal of [await sealOf(b), person]) {
+      const named = await write(seal, { name: "The owner", bio: "x" });
+      expect(named.status).toBe(422);
+    }
+    expect((await write(person, { bio: "x".repeat(161) })).status).toBe(422);
+    // Anyone reads it.
+    const shown = await stub(b.id).fetch("https://auth/");
+    expect(field(await shown.json(), "bio")).toBe(KEPT);
+  });
+});
+
 describe("an organization's agent with agents: write", () => {
   it("starts, steers, wakes and retires a sibling with more than it has, but widens none past a person's choice", async () => {
     const a = await ofOrg("a", A_GRANT);
