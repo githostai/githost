@@ -1,0 +1,81 @@
+---
+title: Work that happens later
+description: "For contributors: a Durable Object's own queue: which call to use, what happens when a handler fails, and what to check again after an await."
+order: 6
+---
+
+# Work that happens later
+
+Each Durable Object has a queue in its own SQLite, for work that must be ordered or must wait: telling another object something, retrying a call, sweeping at a set time. A change queues its work in the same transaction, so neither happens without the other. The object's alarm is the queue's only consumer and runs one message at a time. Work that needs neither order nor a schedule stays off the queue.
+
+The rules are at the top of `packages/lib/src/queue.ts`. The rows are in `queue-sql.ts`, and running them is in `queue-ops.ts`.
+
+## One row per message, not per request
+
+A message is its type and its payload, and that pair is its key. Asking again for work that's already waiting joins the row that waits, usually without writing anything. So the payload decides what counts as the same work:
+
+- **Work that covers everything up to now,** such as checking a pull request again, keeps the same payload each time, and one run answers every request.
+- **Work where each request matters,** such as a charge, puts an id in the payload.
+
+| Call       | When the same message already waits                                                                                              |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `enqueue`  | It runs at the earliest time asked, and once more at the latest. A time between the two gets no run of its own                   |
+| `ensure`   | It runs at the earliest time asked. For work whose own row says when it's due: run early, its handler asks again                 |
+| `replace`  | It runs at exactly this time, earlier or later. For work whose due time can move later                                           |
+| `delete`   | The waiting message is taken back                                                                                                |
+| `together` | Runs a transaction, and puts what it queues for now in one row. Each message still runs, fails and is budgeted as one of its own |
+
+A message asked for while it runs goes again afterward, because what it read may be out of date.
+
+## Adding a message type
+
+1. **Declare its policy beside it:** its kind (below) and why, the most subrequests one run makes (`cost`), and the rows it reads and writes (`rows`). An alarm runs a message only while its cost still fits the alarm's budget (`ALARM_BUDGETS` in `apps/repo/src/routes.ts`). One that costs more than the whole budget would never run, and `apps/repo/test/alarms.test.ts` fails.
+2. **End the handler's `switch` in `default: return unknownMessage(message)`,** so a type left out doesn't compile.
+3. **Ship the handler one deploy before anything queues the message.** For a few minutes after a deploy, objects on the old code [run beside the new](../../ARCHITECTURE.md#old-and-new-code-side-by-side).
+4. **Test that running it twice ends the same as running it once.** A handler's writes commit at each await, and its message is deleted only after it returns, so an object that dies between the two runs it again. Where an effect must happen exactly once, call `QueueSql.finish(sql)` last in the transaction that has the effect, and the message goes with it.
+
+To retire a type, stop queuing it first, and remove its handler a deploy later with a migration that deletes its waiting rows. Such a migration doesn't see messages inside a `together` row.
+
+## When a handler fails
+
+**Every type declares a kind:**
+
+- **May be dropped:** losing it costs nothing the next cause won't redo, such as a pointer to rows behind a cursor. Its handler may throw.
+- **Must not be lost:** its handler never lets a throw out. It records the failure in its own rows and arranges what comes next: a message scheduled for later, or moving past an item it records as refused.
+
+**A throw is consent to be dropped.** A malformed payload or one bad item in a batch fails the same way every time, so check for it. The engine being down, or another object refusing, is something to expect and record. That leaves bugs, and a bug doesn't fix itself in an hour, so the attempts end after about two minutes: six of them, from two seconds and doubling.
+
+| What happened                                                                | What the queue does                                                                                              |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| A handler throws                                                             | Its lane waits with it: every message of the same aspect, the part of the type before the `/`. Other lanes go on |
+| Its last attempt fails, and it may be dropped                                | It's dropped, and logged `DROPPED`                                                                               |
+| Its last attempt fails, and it must not be lost                              | It's kept, stops holding its lane, and is tried every six hours and logged `STUCK` until a deploy fixes it       |
+| The object dies while running it                                             | That counts as an attempt, so a message that runs out of memory every time is bounded too                        |
+| The running code doesn't know its type, or its cost is over the whole budget | It's kept, and logged `NEVER RUNS`, until code that can run it is deployed                                       |
+
+**Order holds within an aspect, never between two.** A handler that needs another aspect's work done reads it again, or is queued by it. Don't loosen this by letting later messages pass a failed one, or by asking each type to say whether its order matters. Both were tried. The answer depends on what every other handler reads, and a wrong one passes the tests and corrupts state only when something fails in production.
+
+**A mark for work that mustn't pile up** ("due at", or dirty beside a cursor) goes in the aspect's own row, and whatever sets it calls `ensure`. A handler that may be dropped clears the mark in its first transaction, before anything that can fail. Cleared only at the end, the mark would outlive a dropped message: every later cause would find it set, and the work would never run again.
+
+## An operation with several parts
+
+It's one message pointing at a row that records which parts are done, as retiring an agent is (`apps/auth/src/tree`). As separate messages, one part could be dropped while the others went on, and nothing could undo the whole. If a part fails for good, the handler undoes what was done or, where that's impossible, drives the rest to the end.
+
+A long operation either holds its lane or yields. **Holding,** it runs in one message, and everything in its lane waits. **Yielding,** it does one bounded step and queues the next, and whatever runs between the steps has to be right against the half-done state. Requests can see it half done either way.
+
+## After an await, read again
+
+An object does one thing at a time only until it waits for something other than its own storage. While it awaits another object, the engine, R2, D1 or `fetch`, any request and the alarm can run to the end. SQL statements and `transactionSync` never yield. githost doesn't lock an object around such a wait, because an engine call can take seconds and every push would queue behind it. So:
+
+- **A write after an await relies on nothing read before it,** unless it reads it again in its own `transactionSync`.
+- **That goes for cursors and marks too,** which is where it's most often missed. Write a cursor with a compare (`WHERE after = ?`), so a restart asked for meanwhile wins. If a mark set before a send says it was sent, clear it when the send fails.
+- **Pass a value another call could change as an argument,** not in a field of the instance.
+- **Use `blockConcurrencyWhile` only at start-up.** It stops every event, and resets the object after 30 seconds.
+
+Where a file's awaits matter, it opens with an "Interleaving" comment: each await, what can run meanwhile, and what's read again after. Add yours to it. To test one, patch the binding so the competing call runs inside the await, and assert what must hold.
+
+## The alarm
+
+Every fetch and every alarm ends in `scheduleNextAlarm`, which sets the alarm for the first message due. Don't call `setAlarm` yourself. Moving an alarm that's already due cancels a delivery on its way, and Cloudflare retries a failed alarm only if nobody has moved it since.
+
+The queue remembers in memory what's due and which alarm is set, so a request with nothing to queue costs no rows (`apps/repo/test/queue-rows.test.ts` holds what each step costs). A test that imitates a wake, or deletes the alarm, calls `QueueSql.forget(sql)` afterward, or the queue goes on believing in an alarm that's gone.
