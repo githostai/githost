@@ -2890,7 +2890,7 @@ describe("lists", () => {
       {
         repoId: 603,
         name: "charlie",
-        ownerId: A.agent,
+        ownerId: A.person,
         at: 2000,
         v: "private",
       },
@@ -3034,7 +3034,7 @@ describe("lists", () => {
     expect(out.many).toEqual(out.few);
   });
 
-  it("orders by name case-insensitively by default, newest first by created, and one owner's alone", async () => {
+  it("orders by name case-insensitively by default, newest first by created, and nothing for an owner with none", async () => {
     expect(names(await list(as("person"), "limit=100"))).toEqual([
       "alpha",
       "Bravo",
@@ -3054,7 +3054,13 @@ describe("lists", () => {
       names(
         await list(as("person"), "ownerId=" + String(A.person) + "&limit=100"),
       ),
-    ).toEqual(["alpha", "Bravo", "kiosk"]);
+    ).toEqual(["alpha", "Bravo", "charlie", "kiosk"]);
+    // An agent owns none: what it makes is its owner's.
+    expect(
+      names(
+        await list(as("person"), "ownerId=" + String(A.agent) + "&limit=100"),
+      ),
+    ).toEqual([]);
     const first = await list(as("person"), "sort=created&limit=1");
     expect(first.repos[0]).toMatchObject({ name: "Bravo", createdAt: 3000 });
   });
@@ -3188,13 +3194,14 @@ describe("lists", () => {
 
   it("bounds an agent by each link of its chain, by its grant, and by an expired grant to nothing", async () => {
     // Agents hold their owner's repositories by explicit grants (A-339).
-    await ok(
-      tenantName("person"),
-      "PUT",
-      "/reach/access/601/" + String(A.agent),
-      as("person"),
-      { role: "admin", refs: null, paths: null },
-    );
+    for (const id of [601, 603])
+      await ok(
+        tenantName("person"),
+        "PUT",
+        "/reach/access/" + String(id) + "/" + String(A.agent),
+        as("person"),
+        { role: "admin", refs: null, paths: null },
+      );
     const chained = await listSealed(
       { ...principal("agent"), chain: [A.stranger] },
       "limit=100",
