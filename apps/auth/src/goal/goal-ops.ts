@@ -374,7 +374,11 @@ function viewFor(access: Account.ContextAccess): Goal.View {
             version: goal.version,
             claim,
           },
-    lastCall: goal.lastCall,
+    // Cleared, the last call is said only when it judged that goal, not one set before it.
+    lastCall:
+      state === "cleared" && goal.lastCall?.version !== goal.version
+        ? null
+        : goal.lastCall,
     mayCall:
       id !== undefined &&
       id !== accountId &&
