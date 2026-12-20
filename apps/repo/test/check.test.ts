@@ -223,6 +223,19 @@ describe("the connectivity check (POST /packs/check, GET /packs/check/:id)", () 
     expect(done.status).toBe(200);
     expect(await done.json()).toEqual({ id, ...value });
 
+    // A check from before its answer counted these is still answered, as it was recorded.
+    const { set_apart_total: _, set_apart: __, names: ___, ...older } = value;
+    await inRepo(9301, (c) => {
+      c.sql.exec(
+        "UPDATE pack_jobs SET result = ? WHERE job_id = ?",
+        JSON.stringify({ ok: true, kind: "check", value: older }),
+        id,
+      );
+    });
+    const before = await check(9301, "GET", id);
+    expect(before.status).toBe(200);
+    expect(await before.json()).toEqual({ id, ...older });
+
     expect((await check(9301, "GET", "nope")).status).toBe(404);
     // The slot is free again.
     expect((await check(9301, "POST")).status).toBe(202);
