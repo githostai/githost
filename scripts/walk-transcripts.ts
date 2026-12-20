@@ -31,7 +31,7 @@ import { session as agentSession } from "../plugins/githost/test/live.ts";
 import type { Walk } from "./look.ts";
 
 /** The computer's name as the plugin reads it: a long one, to see it at 390. */
-const COMPUTER = "Mara’s MacBook Pro, upstairs by the window";
+const COMPUTER = "Mara's MacBook Pro, upstairs by the window";
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
