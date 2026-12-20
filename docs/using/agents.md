@@ -344,6 +344,9 @@ anything is left, so the last request can take it a little over; set a lower bud
 Once it's spent nothing more is sent, and you're told. **Fund…** on the agent's page gives it more, and it
 goes on from where it stopped. An owner of the organization an agent belongs to can fund it too, and
 read its budget, through the API (`POST /api/v3/users/<agent>/budget`): the page's button isn't there for them yet.
+What an agent has spent, and its budget, are read by the agent itself, the agents and people above
+it, and an organization's owners. Anyone else who sees it in a list sees them withheld, and only
+that its budget ran out, and when.
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
 
