@@ -1409,11 +1409,13 @@ async function setArchived(
   );
   // Read again after the waits: another write may have come between.
   const ids: number[] = [];
+  const tree: ProjectsSql.TreeChange[] = [];
   for (const had of ProjectsSql.selectItemsById(ctx.sql, p.items)) {
     if ((had.archivedAt !== null) === p.archived) continue;
-    archiveByHand(ctx, had, p.archived);
+    archiveByHand(ctx, had, p.archived, tree);
     ids.push(had.itemId);
   }
+  ProjectsSql.addToTree(ctx.sql, tree);
   if (ids.length > 0) {
     ProjectsSql.touchProject(ctx.sql, ctx.now);
     await recount(ctx);
@@ -2078,7 +2080,9 @@ async function archiveDue(
       if (!still.has(id)) ProjectsSql.dropArchiveKept(sql, id);
   }
   const pass = found.slice(0, Projects.MAX_ARCHIVE_PASS);
-  for (const i of pass) ProjectsSql.setArchived(sql, i.itemId, now, now);
+  const tree: ProjectsSql.TreeChange[] = [];
+  for (const i of pass) ProjectsSql.setArchived(sql, i.itemId, now, now, tree);
+  ProjectsSql.addToTree(sql, tree);
   ProjectsSql.setArchiveNext(
     sql,
     found.length > pass.length ? now : now + Projects.ARCHIVE_EVERY,
@@ -2547,17 +2551,20 @@ class ItemConflict extends Error {
 /**
  * An item archived or restored by someone, as it was (`had`). One restored while auto-archive is on is
  * kept from it, so it doesn't go straight back (archiveDue). Every write a person makes goes through here.
+ * Its logged changes go into `tree`, which the caller writes once (ProjectsSql.addToTree).
  */
 function archiveByHand(
   ctx: ProjectContext,
   had: Pick<Projects.ItemVal, "itemId" | "archivedAt">,
   archived: boolean,
+  tree: ProjectsSql.TreeChange[],
 ): void {
   ProjectsSql.setArchived(
     ctx.sql,
     had.itemId,
     archived ? (had.archivedAt ?? ctx.now) : null,
     ctx.now,
+    tree,
   );
   if (archived) ProjectsSql.dropArchiveKept(ctx.sql, had.itemId);
   else if (
@@ -2788,7 +2795,11 @@ async function patchItem(
     had = await assigned(ctx, had, readable, p.assignees);
   for (const s of sets)
     ProjectsSql.setValue(ctx.sql, itemId, s.fieldId, s.stored, ctx.now);
-  if (p.archived !== null) archiveByHand(ctx, had, p.archived);
+  if (p.archived !== null) {
+    const tree: ProjectsSql.TreeChange[] = [];
+    archiveByHand(ctx, had, p.archived, tree);
+    ProjectsSql.addToTree(ctx.sql, tree);
+  }
   if (p.draft !== null) {
     if (had.content.type !== "DraftIssue")
       invalid("only a draft's title and body are the Project's to change");

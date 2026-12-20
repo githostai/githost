@@ -1597,11 +1597,10 @@ function insertItem(
   if (row === undefined) throw new Error("item insert returned no row");
   const state = Projects.itemStateOf(c);
   sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was, logged_at) VALUES (?, ?, ?, NULL, ?)",
+    "INSERT INTO item_states (item_id, at, state, was, logged) VALUES (?, ?, ?, NULL, 1)",
     row.item_id,
-    at,
-    state,
     logChange(sql, at, state, null, false),
+    state,
   );
   const stored: ItemRow = {
     item_id: row.item_id,
@@ -1643,16 +1642,15 @@ function recordState(
     )
     .toArray();
   const removed = item !== undefined && item.archived_at !== null;
-  // A second change in the same millisecond keeps the row's `was` and its place in the log, so the
-  // row still reads as the two changes together.
+  // Kept at the time it's logged at, so the row and the log agree. A second change logged in the same
+  // millisecond keeps the row's `was`: it reads as the two changes together, as the log sums them.
   sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was, logged_at) VALUES (?, ?, ?, ?, ?) " +
+    "INSERT INTO item_states (item_id, at, state, was, logged) VALUES (?, ?, ?, ?, 1) " +
       "ON CONFLICT (item_id, at) DO UPDATE SET state = excluded.state",
     itemId,
-    at,
+    logChange(sql, at, state, was ?? null, removed),
     state,
     was ?? null,
-    logChange(sql, at, state, was ?? null, removed),
   );
   if (was !== undefined && (was === "open") !== (state === "open"))
     itemMoved(sql, itemId, at);
@@ -1762,50 +1760,56 @@ function changeOf(
   return c;
 }
 
-/** The span of removed_tree's nodes: a logged time, in milliseconds, is below 2^42 until 2109. */
-const TREE_SPAN = 2 ** 42;
-const WORD = 2 ** 32;
+/** removed_tree's levels: level L sums by time / 16^L, so the top one holds every change till 2527. */
+const TREE_FAN = 16;
+const TREE_LEVELS = 11;
+const TOP = TREE_LEVELS - 1;
 
-/** The lowest bit set in `i`, above 32 bits too, which JavaScript's bitwise operators can't reach. */
-function lowBit(i: number): number {
-  const lo = i % WORD;
-  if (lo !== 0) return (lo & -lo) >>> 0;
-  const hi = Math.floor(i / WORD);
-  return ((hi & -hi) >>> 0) * WORD;
-}
+/** A logged change taken out of the counts (or put back, negated) at its time. */
+type TreeChange = { readonly at: number; readonly change: StateCounts };
 
-/** The most nodes a statement upserts: five values each, within a statement's 100. */
-const TREE_CHUNK = 20;
+/** The most rows a statement upserts: six values each, within a statement's 100. */
+const TREE_CHUNK = 16;
 
-/** Adds each change at its logged time to removed_tree: the nodes covering it, summed before writing. */
-function addToTree(
-  sql: SqlStorage,
-  changes: readonly { readonly at: number; readonly change: StateCounts }[],
-): void {
-  const nodes = new Map<number, StateCounts>();
+/**
+ * Adds the changes to removed_tree: a row a level each, summed first, so changes that share a level's
+ * bucket write it once. Rows written: about one a change at the lowest levels, and fewer above.
+ */
+function addToTree(sql: SqlStorage, changes: readonly TreeChange[]): void {
+  const rows = new Map<
+    string,
+    { level: number; bucket: number; n: StateCounts }
+  >();
   for (const { at, change } of changes)
-    for (let i = at; i <= TREE_SPAN; i += lowBit(i)) {
-      const n = nodes.get(i) ?? noCounts();
-      n.open += change.open;
-      n.completed += change.completed;
-      n.not_planned += change.not_planned;
-      n.closed += change.closed;
-      nodes.set(i, n);
+    for (
+      let level = 0, span = 1;
+      level < TREE_LEVELS;
+      level += 1, span *= TREE_FAN
+    ) {
+      const bucket = Math.floor(at / span);
+      const key = String(level) + ":" + String(bucket);
+      const row = rows.get(key) ?? { level, bucket, n: noCounts() };
+      row.n.open += change.open;
+      row.n.completed += change.completed;
+      row.n.not_planned += change.not_planned;
+      row.n.closed += change.closed;
+      rows.set(key, row);
     }
-  const all = [...nodes];
+  const all = [...rows.values()];
   for (let k = 0; k < all.length; k += TREE_CHUNK) {
     const chunk = all.slice(k, k + TREE_CHUNK);
     sql.exec(
-      "INSERT INTO removed_tree (node, open, completed, not_planned, closed) VALUES " +
-        chunk.map(() => "(?, ?, ?, ?, ?)").join(", ") +
-        " ON CONFLICT (node) DO UPDATE SET open = open + excluded.open, completed = completed + excluded.completed, " +
+      "INSERT INTO removed_tree (level, bucket, open, completed, not_planned, closed) VALUES " +
+        chunk.map(() => "(?, ?, ?, ?, ?, ?)").join(", ") +
+        " ON CONFLICT (level, bucket) DO UPDATE SET open = open + excluded.open, completed = completed + excluded.completed, " +
         "not_planned = not_planned + excluded.not_planned, closed = closed + excluded.closed",
-      ...chunk.flatMap(([node, n]) => [
-        node,
-        n.open,
-        n.completed,
-        n.not_planned,
-        n.closed,
+      ...chunk.flatMap((r) => [
+        r.level,
+        r.bucket,
+        r.n.open,
+        r.n.completed,
+        r.n.not_planned,
+        r.n.closed,
       ]),
     );
   }
@@ -1826,7 +1830,7 @@ function logChange(
   const [last] = sql
     .exec<{ at: number }>("SELECT at FROM state_log ORDER BY at DESC LIMIT 1")
     .toArray();
-  const loggedAt = last === undefined ? at : Math.max(at, last.at);
+  const loggedAt = Math.max(at, last?.at ?? 0, 0);
   const change = changeOf(state, was, 1);
   // On conflict the row there is the last, so what the insert would have written is the sum.
   sql.exec(
@@ -1846,27 +1850,25 @@ function logChange(
 }
 
 /**
- * An item no longer counted (`sign` 1: archived or deleted) or counted again (-1: restored): its logged
- * changes go into removed_tree, or come out. Rows read and written: its changes, about 21 nodes each.
+ * An item's logged changes, to take it out of the counts (`sign` 1: archived or deleted) or put it
+ * back (-1: restored) through addToTree. Rows read: its changes.
  */
-function uncount(sql: SqlStorage, itemId: number, sign: 1 | -1): void {
-  const rows = sql
+function loggedChanges(
+  sql: SqlStorage,
+  itemId: number,
+  sign: 1 | -1,
+): TreeChange[] {
+  return sql
     .exec<{
+      at: number;
       state: Projects.ItemState;
       was: Projects.ItemState | null;
-      logged_at: number;
     }>(
-      "SELECT state, was, logged_at FROM item_states WHERE item_id = ? AND logged_at IS NOT NULL",
+      "SELECT at, state, was FROM item_states WHERE item_id = ? AND logged = 1",
       itemId,
     )
-    .toArray();
-  addToTree(
-    sql,
-    rows.map((r) => ({
-      at: r.logged_at,
-      change: changeOf(r.state, r.was, sign),
-    })),
-  );
+    .toArray()
+    .map((r) => ({ at: r.at, change: changeOf(r.state, r.was, sign) }));
 }
 
 /** When the log begins: its first change's time; undefined before any change is logged. */
@@ -1887,46 +1889,67 @@ function loggedBy(sql: SqlStorage, t: number): StateCounts {
   return row === undefined ? noCounts() : { ...row };
 }
 
-/** removed_tree's sum of the changes logged at or before `t`: the nodes its prefix names. */
+type SumRow = {
+  open: number | null;
+  completed: number | null;
+  not_planned: number | null;
+  closed: number | null;
+};
+
+const SUMS =
+  "SELECT sum(open) AS open, sum(completed) AS completed, sum(not_planned) AS not_planned, sum(closed) AS closed FROM removed_tree WHERE ";
+
+const summed = (row: SumRow | undefined): StateCounts => ({
+  open: row?.open ?? 0,
+  completed: row?.completed ?? 0,
+  not_planned: row?.not_planned ?? 0,
+  closed: row?.closed ?? 0,
+});
+
+/**
+ * removed_tree's sum of the changes logged at or before `t`: at each level, the buckets before t's
+ * own under the same parent (and at level 0, t's own). At most 166 rows, one range a level.
+ */
 function removedBy(sql: SqlStorage, t: number): StateCounts {
-  const nodes: number[] = [];
-  for (let i = Math.min(Math.floor(t), TREE_SPAN); i > 0; i -= lowBit(i))
-    nodes.push(i);
-  if (nodes.length === 0) return noCounts();
+  if (t < 0) return noCounts();
+  const ranges: number[] = [];
+  for (
+    let level = 0, span = 1;
+    level < TREE_LEVELS;
+    level += 1, span *= TREE_FAN
+  ) {
+    const own = Math.floor(t / span);
+    const first = level === TOP ? 0 : Math.floor(own / TREE_FAN) * TREE_FAN;
+    const last = level === 0 ? own : own - 1;
+    if (last >= first) ranges.push(level, first, last);
+  }
   const [row] = sql
-    .exec<{
-      open: number | null;
-      completed: number | null;
-      not_planned: number | null;
-      closed: number | null;
-    }>(
-      "SELECT sum(open) AS open, sum(completed) AS completed, sum(not_planned) AS not_planned, sum(closed) AS closed " +
-        "FROM removed_tree WHERE node IN (" +
-        nodes.map(() => "?").join(", ") +
-        ")",
-      ...nodes,
+    .exec<SumRow>(
+      SUMS +
+        Array.from(
+          { length: ranges.length / 3 },
+          () => "(level = ? AND bucket BETWEEN ? AND ?)",
+        ).join(" OR "),
+      ...ranges,
     )
     .toArray();
-  return {
-    open: row?.open ?? 0,
-    completed: row?.completed ?? 0,
-    not_planned: row?.not_planned ?? 0,
-    closed: row?.closed ?? 0,
-  };
+  return summed(row);
 }
 
 /**
  * For each time, what the changes after it did to the items counted now: every change logged since,
  * less those of the items not counted. What a state held then is what it holds now less this. Exact
  * for any time; before the log (logFrom) it's every logged change, and the walk reads the rest. Rows
- * read: about 22 a time, and 22 once.
+ * read: the log's row and at most 166 of removed_tree's a time, and the log's last and its top level once.
  */
 function changesAfter(
   sql: SqlStorage,
   times: readonly number[],
 ): StateCounts[] {
   const logged = loggedBy(sql, Number.MAX_SAFE_INTEGER);
-  const removed = removedBy(sql, TREE_SPAN);
+  const removed = summed(
+    sql.exec<SumRow>(SUMS + "level = ?", TOP).toArray()[0],
+  );
   return times.map((t) => {
     const l = loggedBy(sql, t);
     const r = removedBy(sql, t);
@@ -2053,11 +2076,16 @@ function setDraft(
   );
 }
 
+/**
+ * An item archived (`archivedAt`) or restored (null). Its logged changes go into `tree`, or come out,
+ * for the caller to write once for all it archives (addToTree), so the levels they share are written once.
+ */
 function setArchived(
   sql: SqlStorage,
   itemId: number,
   archivedAt: number | null,
   at: number,
+  tree: TreeChange[],
 ): void {
   const [had] = sql
     .exec<{ archived_at: number | null }>(
@@ -2072,7 +2100,7 @@ function setArchived(
     itemId,
   );
   if (had !== undefined && (had.archived_at !== null) !== (archivedAt !== null))
-    uncount(sql, itemId, archivedAt !== null ? 1 : -1);
+    tree.push(...loggedChanges(sql, itemId, archivedAt !== null ? 1 : -1));
   liveChanged(sql, itemId, (was) => {
     if (archivedAt !== null) return undefined;
     if (was !== undefined) return { ...was, updatedAt: at };
@@ -2420,7 +2448,8 @@ function deleteItem(sql: SqlStorage, itemId: number): boolean {
     )
     .toArray();
   // Its changes stay in the log, so it leaves the counts as an archived item does: for good.
-  if (gone !== undefined && gone.archived_at === null) uncount(sql, itemId, 1);
+  if (gone !== undefined && gone.archived_at === null)
+    addToTree(sql, loggedChanges(sql, itemId, 1));
   sql.exec("DELETE FROM item_values WHERE item_id = ?", itemId);
   sql.exec("DELETE FROM item_states WHERE item_id = ?", itemId);
   liveChanged(sql, itemId, () => undefined);
@@ -3198,7 +3227,7 @@ function setCollaborators(
       );
 }
 
-export type { StateCounts, StateRow };
+export type { StateCounts, StateRow, TreeChange };
 export {
   selectCollaboratorRole,
   setBaseRole,
@@ -3231,6 +3260,7 @@ export {
   selectStates,
   selectStatesBefore,
   changesAfter,
+  addToTree,
   logFrom,
   statesFrom,
   fieldNamed,

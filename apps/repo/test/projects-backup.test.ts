@@ -840,7 +840,7 @@ describe("a Project's backup", () => {
     // Nor the burn-up's log (projects/26): no tables of it, and no change with a place in it.
     const states = copy.tables["item_states"];
     if (states === undefined) throw new Error("no item states in the copy");
-    const unlogged = states.columns.filter((c) => c !== "logged_at");
+    const unlogged = states.columns.filter((c) => c !== "logged");
     const { state_log: _log, removed_tree: _tree, ...before } = copy.tables;
     const old: Copy = {
       manifest: {

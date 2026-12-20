@@ -10,6 +10,18 @@ import type * as Projects from "../src/projects/projects.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
 import { rowsOf } from "./rows-of.ts";
 
+/** An item archived or restored, its burn-up tree written: what the ops around setArchived do. */
+function archiveOne(
+  sql: SqlStorage,
+  itemId: number,
+  archivedAt: number | null,
+  at: number,
+): void {
+  const tree: ProjectsSql.TreeChange[] = [];
+  ProjectsSql.setArchived(sql, itemId, archivedAt, at, tree);
+  ProjectsSql.addToTree(sql, tree);
+}
+
 const CREATOR = { id: 1, login: "p1", type: "User" } as const;
 const option = (id: string) => ({
   id,
@@ -193,7 +205,7 @@ describe("open_values: each open item's column in each field", () => {
           archived.delete(id);
         } else if (what === 2) {
           const back = archived.has(id);
-          ProjectsSql.setArchived(sql, id, back ? null : step + 2, step + 2);
+          archiveOne(sql, id, back ? null : step + 2, step + 2);
           if (back) archived.delete(id);
           else archived.add(id);
         } else if (what === 3) {
@@ -315,14 +327,12 @@ describe("open_values: each open item's column in each field", () => {
       ProjectsSql.setValue(sql, id, status, { kind: "option", text: "b" }, 2),
     );
     const move = await cost((sql) => ProjectsSql.moveItem(sql, id, undefined));
-    const archive = await cost((sql) => ProjectsSql.setArchived(sql, id, 3, 3));
-    const restore = await cost((sql) =>
-      ProjectsSql.setArchived(sql, id, null, 4),
-    );
+    const archive = await cost((sql) => archiveOne(sql, id, 3, 3));
+    const restore = await cost((sql) => archiveOne(sql, id, null, 4));
     // The value's row, its place in the index, and the two columns' counts. Archiving or restoring
-    // also moves the item's one logged change in or out of the burn-up's tree: at most 43 nodes,
-    // which a change at the 1 ms these are stamped with takes (one now takes about 21; #483).
-    const TREE = 43;
+    // also moves the item's one logged change in or out of the burn-up's tree: a row at each of its
+    // 11 levels, each read as it's added to (#483).
+    const TREE = 11;
     expect(set.written).toBeLessThanOrEqual(4);
     expect(move.written).toBeLessThanOrEqual(4);
     expect(archive.written).toBeLessThanOrEqual(6 + TREE);

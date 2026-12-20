@@ -160,8 +160,10 @@ A chart of every item, counted rather than summed, read by someone who can read 
 that limit (#483). Each change is also logged in `state_log`, a running total of what each state gained and lost, so a day
 is what each state holds now less what the changes since did: the last row at or before it, one seek. Archiving or deleting
 an item takes it out of every day, which would rewrite every later total, so its logged changes go into `removed_tree`
-instead, a Fenwick tree over their logged times that the chart subtracts. A day reads about 22 rows whatever the history,
-and taking an item out or putting it back writes about 22 for each of its changes. Changes from before the log began
+instead, sums of their logged changes by time at eleven levels (level L by time / 16^L), which the chart subtracts. A day
+reads the log's row and at most 166 of the tree's, whatever the history. Taking an item out or putting it back writes a
+row a level for each of its changes, summed first across everything one request or one auto-archive pass takes, so the
+levels they share are written once. Writes cost far more than reads, so the tree is wide rather than deep. Changes from before the log began
 (migration 0026) aren't in it: those days are walked from where the log begins, with the same limit and note. A filter,
 a sum, or an item the reader can't read takes the walk, since the totals count every item.
 
