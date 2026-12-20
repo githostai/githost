@@ -1861,7 +1861,9 @@ function parseRestoredStop(value: unknown): Agents.RestoredStop | null {
  * restoring administrator's, whose act this is. A person here with the same login is never taken
  * for them: who may lift a person's or an owner's stop is judged by rank alone, so their id would
  * only put a stranger's name in the audit log. The stop an organization put as the agent's creator left
- * is this organization's again, so an adopt lifts it (StopOps.isCreatorLeft).
+ * is this organization's again, so an adopt lifts it (StopOps.isCreatorLeft). One put before the
+ * organization was renamed names its old login, so it's the administrator's: an owner lifts it by
+ * starting the agent again, not by adopting it.
  */
 function restoredStop(
   context: Account.Context,
