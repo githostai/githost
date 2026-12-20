@@ -527,6 +527,7 @@ async function routeCi(
           },
           perPage,
           page,
+          Parse.queryInt(url, "cursor"),
         ),
       );
     }
