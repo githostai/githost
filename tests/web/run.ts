@@ -14600,6 +14600,52 @@ jobs:
         ),
         "a role wasn't taken away",
       );
+      // A team of the organization given a role, listed on the team's page, and taken away.
+      const crew = await b.post("/orgs/pt-tools/teams", { name: "crew" });
+      expect(crew.status === 303, `make the crew team: ${crew.status}`);
+      expect(
+        shows(
+          await give({
+            action: "team-add",
+            team: "no-such-team",
+            role: "read",
+          }),
+          "There's no team no-such-team.",
+        ),
+        "an unknown team wasn't named",
+      );
+      const teamed = await give({
+        action: "team-add",
+        team: "crew",
+        role: "write",
+      });
+      expect(
+        shows(teamed, "Members of the crew team have the Write role here.") &&
+          (teamed.split('id="pja-teams-h"')[1] ?? "").includes(">crew<"),
+        "a team wasn't given a role, or isn't listed",
+      );
+      const withTeam = await b.get(accessAt);
+      inBudget(accessAt, withTeam);
+      v = await audit(accessAt, withTeam.html);
+      expect(v.length === 0, v.join("\n    "));
+      const crewPage = await b.get("/orgs/pt-tools/teams/crew");
+      expect(
+        crewPage.status === 200 &&
+          (crewPage.html.split('id="team-projects-h"')[1] ?? "").includes(
+            `href="${base}"`,
+          ),
+        "the team's page doesn't list the Project",
+      );
+      inBudget("/orgs/pt-tools/teams/crew", crewPage);
+      v = await audit("/orgs/pt-tools/teams/crew", crewPage.html);
+      expect(v.length === 0, v.join("\n    "));
+      expect(
+        shows(
+          await give({ action: "team-remove", team: "crew" }),
+          "The crew team no longer has a role here.",
+        ),
+        "a team's role wasn't taken away",
+      );
 
       // The item panel: a draft's title opens it.
       const paneAt = `${base}/views/1?pane=issue&itemId=${draft}`;

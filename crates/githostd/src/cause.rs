@@ -42,7 +42,8 @@ pub enum Cause {
     SandboxFailed,
     /// No sign-in for the model.
     Credential,
-    /// The harness died on its own.
+    /// Asleep: the harness died in the middle of its turn with nobody stopping it. Its session is
+    /// kept, and githost wakes it to carry on, until it's happened too often in a row.
     HarnessFailed,
     /// Its conversation or folder is gone from this machine.
     MachineLost,
@@ -146,7 +147,7 @@ impl Cause {
                 "Every command it ran failed: its sandbox can't run on this computer."
             }
             Cause::Credential => "It has no working sign-in for the model.",
-            Cause::HarnessFailed => "Its harness stopped on its own.",
+            Cause::HarnessFailed => "Its harness crashed in the middle of its turn.",
             Cause::MachineLost => "Its conversation or folder is gone from the machine it ran on.",
             Cause::MachineStopped => {
                 "Its machine stopped in the middle of its turn; its session is kept, asleep."

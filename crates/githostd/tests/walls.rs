@@ -1413,13 +1413,12 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     // The version the agents' image has, so there's a newer one to update to.
     let dockerfile =
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Dockerfile")).unwrap();
-    let old: String = dockerfile
-        .split("@anthropic-ai/claude-code@")
-        .nth(1)
-        .unwrap()
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.')
-        .collect();
+    let old = dockerfile
+        .lines()
+        .find_map(|l| l.strip_prefix("ARG CLAUDE_CODE="))
+        .filter(|v| v.split('.').count() == 3 && v.split('.').all(|n| n.parse::<u32>().is_ok()))
+        .expect("crates/githostd/Dockerfile names Claude Code's version as ARG CLAUDE_CODE=<x.y.z>")
+        .to_string();
     assert!(
         as_them(Path::new("bash"))
             .args([
@@ -1432,6 +1431,12 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
             .unwrap()
             .success(),
         "Claude Code's installer"
+    );
+    // Without an older copy there's nothing for their session to update to, and nothing here would be tried.
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        person.join(".local/share/claude/versions").join(&old),
+        "Claude Code's installer put {old} there"
     );
     let file = person.join(".claude.json");
     let mut own: Value = std::fs::read(&file)
@@ -1484,7 +1489,9 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         let to = std::fs::read_link(&link).unwrap();
         if !updated || !to.starts_with(person.join(".local/share/claude/versions")) {
             wrong.push(format!(
-                "{login}: their own session updates their own copy: {was:?}, then {to:?}"
+                "{login}: their own session updates their own copy: {was:?}, then {to:?} (if Claude Code has no \
+                 release newer than {old}, nothing here is tried: an older ARG CLAUDE_CODE in the Dockerfile, or a \
+                 newer release, puts that right)"
             ));
         }
         let has = std::fs::read_to_string(person.join("env-project")).unwrap_or_default();
