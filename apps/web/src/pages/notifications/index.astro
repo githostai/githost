@@ -159,7 +159,6 @@ for (const t of shown.filter(isMessage)) {
   senders.set(from, [...(senders.get(from) ?? []), t]);
 }
 const messages = [...senders].map(([from, list]) => ({ from, list, unread: list.filter((t) => t.unread).length }));
-const messageCount = messages.reduce((n, m) => n + m.list.length, 0);
 const note = flash(Astro.url);
 
 const inbox = [...new Set(recent.map((t) => t.repository.full_name))].sort();
@@ -358,7 +357,6 @@ const self = here();
         <section class="nt-group" aria-labelledby="g-messages">
           <div class="nt-group-head">
             <h2 id="g-messages">Messages</h2>
-            <span class="nt-group-n">{messageCount}{listed.next !== null ? "+" : ""}</span>
           </div>
           <ul class="nt-rows nt-senders">
             {messages.map((m) => {
@@ -387,7 +385,6 @@ const self = here();
         <section class="nt-group" aria-labelledby="g-info">
           <div class="nt-group-head">
             <h2 id="g-info">{readyAll.length > 0 ? "For your information" : "Where you take part"}</h2>
-            <span class="nt-group-n">{infoLines.length}</span>
           </div>
           <ul class="nt-rows">
             {infoLines.map(([t, also]) => <NoticeRow thread={t} also={also} back={self} whose={whose} short={short} archived={over.has(t.id)} mutable={t.repository !== null || t.repository_hidden !== undefined} />)}
@@ -521,10 +518,6 @@ const self = here();
     margin: 0;
     padding: var(--pad-row);
     border-top: 1px solid var(--border-muted);
-  }
-  .nt-group-n {
-    font-size: var(--text-meta);
-    color: var(--fg-subtle);
   }
   .nt-rows {
     list-style: none;
