@@ -130,13 +130,34 @@ async function spare(access: Account.ContextAccess): Promise<Budget.Spare> {
   // One whose session was stopped takes nothing until it's started again; one that never had a
   // session here may be working elsewhere, and hears.
   const stopped = session.state === "none" && session.since !== null;
-  const { state, spentAt } = await BudgetSpendOps.standing(context, access.rid);
+  const { budgetId, state, spentAt } = await BudgetSpendOps.standing(
+    context,
+    access.rid,
+  );
   const left = Budget.headroomOf(state);
   return {
     login: entity.login,
     able: !BudgetOps.isHalted(context) && spentAt === null && !stopped,
+    budgetId,
     spare: left === null ? null : Math.max(0, left),
   };
+}
+
+/**
+ * GET /budget/above: the budget this agent spends from once it has none of its own, for a person who
+ * may give it one or take it away: they answer for it, so for what's above it too. Its maker's own, or
+ * the one its maker spends from (1, and what that asks).
+ */
+async function next(access: Account.ContextAccess): Promise<Budget.NextAnswer> {
+  await BudgetOps.requireFunder(access);
+  const { context } = access;
+  const { creatorId } = BudgetOps.treeOf(context);
+  if (!isAgentId(creatorId)) return { next: null };
+  const { budgetId, spare: left } = await BudgetClient.getSpare(
+    await BudgetOps.budgetAccess(context, context.entity.accountId, access.rid),
+    { accountId: creatorId },
+  );
+  return { next: left === null ? null : { budgetId, left } };
 }
 
 /** What the agent has left and how long that is, for whoever is told. */
@@ -366,4 +387,4 @@ async function tellSelf(
   });
 }
 
-export { noteLow, noteSpent, spare, tellLow, tellSpent };
+export { next, noteLow, noteSpent, spare, tellLow, tellSpent };

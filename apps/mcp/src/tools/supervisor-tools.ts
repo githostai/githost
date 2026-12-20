@@ -1,4 +1,4 @@
-// A supervisor's tools (program design/mcp.md, "Supervising"; the gateway's supervise.ts): what a
+// A supervisor's tools (docs/contributing/mcp.md): what a
 // lead does with its reports from its own session, onto the report's own Account in auth. Its
 // sessions (S(mcp, session)), its transcript, its budget (S(mcp, budget)), and the owner's list of
 // agents (S(mcp, agents)). Each Account decides whether the caller may: its person owner or its
@@ -1442,7 +1442,7 @@ const adopt: Tool = {
   name: "adopt",
   title: "Take an agent as your report",
   description:
-    "Take one of your owner's agents as your own report: from then on it answers to you, its chain is yours, you may fund, steer, stop and set it, and you read its messages from then on, and the transcripts of conversations it starts afresh from then on, not the ones before (`renew_agent` starts one). Whoever it answered to is told. You need `agents: write`; never one above you. Its grant stays as it is, except that a grant a person chose for you, if any, holds it too. Its budget stays with whoever allotted it. Taking one you already have changes nothing.",
+    "Take one of your owner's agents as your own report: from then on it answers to you, its chain is yours, you may fund, steer, stop and set it, and you read its messages from then on, and the transcripts of conversations it starts afresh from then on, not the ones before (`renew_agent` starts one). Whoever it answered to is told. You need `agents: write`; never one above you. Its grant stays as it is, except that a grant a person chose for you, if any, holds it too. Its budget stays with whoever allotted it. The tokens it has go on working, and the answer lists them, with who made each: its owner can replace them, so ask them if one may be in the wrong hands. Taking one you already have changes nothing.",
   inputSchema: object(
     {
       agent: {
@@ -1455,8 +1455,8 @@ const adopt: Tool = {
   ),
   annotations: { title: "Take an agent as your report", ...WRITE_ONCE },
   purpose: "agents",
-  // The directory read, its Account's PUT /creator.
-  bound: 2,
+  // The directory read, its Account's PUT /creator, who made its tokens by name.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
     const report = await reportOf(ctx, a);
@@ -1469,15 +1469,34 @@ const adopt: Tool = {
         { creatorId: ctx.principal.id },
       ),
     );
+    const makers = await namedByIds(
+      ctx.directory,
+      adopted.tokens.flatMap((t) => (t.madeBy === null ? [] : [t.madeBy])),
+    );
+    const tokens = adopted.tokens.map((t) => ({
+      name: t.name,
+      made_by:
+        t.madeBy === null
+          ? null
+          : (makers.agents.get(t.madeBy)?.login ??
+            makers.accounts.get(t.madeBy)?.login ??
+            null),
+      expires_at:
+        t.expiresAt === null ? null : new Date(t.expiresAt).toISOString(),
+    }));
     return toolResult(
       false,
       {
         agent: report.login,
         creator: ctx.principal.login,
         chain_length: adopted.chain.length,
+        tokens,
       },
       report.login +
-        " answers to you now. You read its messages from now on, and the transcripts of conversations it starts afresh from now on, not the ones before: `renew_agent` starts one. Whoever it answered to is told.",
+        " answers to you now. You read its messages from now on, and the transcripts of conversations it starts afresh from now on, not the ones before: `renew_agent` starts one. Whoever it answered to is told." +
+        (tokens.length === 0
+          ? ""
+          : " The tokens it had still work, and whoever made one may hold it: `tokens` says who made each and when it expires. Its owner can replace them."),
     );
   },
 };

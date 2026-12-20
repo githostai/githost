@@ -254,6 +254,7 @@ const making = {
       makesRepos: false,
     },
     budget: null,
+    tokenId: null,
   },
   status: 403,
   answer: { type: "forbidden", message: "Only an agent makes an agent here" },
@@ -421,8 +422,9 @@ const adopt = {
     accountId: ACCOUNTS.agent,
     creatorId: ACCOUNTS.person,
     chain: [ACCOUNTS.person],
+    tokens: [],
   },
-  match: ["accountId", "creatorId", "chain"],
+  match: ["accountId", "creatorId", "chain", "tokens"],
 } satisfies Fixture<Agents.CreatorBody, Agents.Adopted>;
 
 const memberLeft = {
@@ -441,6 +443,13 @@ const memberLeft = {
   status: 204,
   answer: null,
   match: [],
+} satisfies Fixture<Agents.MemberLeftBody, null>;
+
+const ownerDemoted = {
+  ...memberLeft,
+  name: "an owner of the organization became a member: its walk of their tokens starts",
+  route: "/agents/owner-demoted",
+  path: "/agents/owner-demoted",
 } satisfies Fixture<Agents.MemberLeftBody, null>;
 
 const rebuild = {
@@ -499,6 +508,7 @@ const AGENTS_FIXTURES = {
   replaceTokens,
   adopt,
   memberLeft,
+  ownerDemoted,
   treeNear,
   treeFar,
   narrowGrant,

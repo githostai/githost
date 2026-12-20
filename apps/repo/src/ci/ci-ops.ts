@@ -13,8 +13,6 @@ import { isWebUrl } from "../repo/web-url.ts";
 import type * as Ci from "./ci.ts";
 import * as CiSql from "./ci-sql.ts";
 
-/** GitHub's bound: statuses per commit and context. */
-const MAX_STATUSES_PER_CONTEXT = 1000;
 /** Names and contexts, at most (GitHub's check run name). */
 const MAX_NAME = 255;
 /** A check run's output text fields, at most (GitHub's 65535). */
@@ -32,7 +30,7 @@ const MAX_OUTPUT_TITLE = 1024;
  * runs (MAX_JOBS each), so only someone's API posts could grow a commit's checks without end.
  */
 const MAX_CHECKS_PER_COMMIT = 1000;
-/** Statuses at one commit, every context's together, at most (MAX_STATUSES_PER_CONTEXT is each's). */
+/** Statuses at one commit, every context's together, at most. */
 const MAX_STATUSES_PER_COMMIT = 1000;
 
 /** Annotations one write adds, at most (GitHub's 50 a request). */
@@ -457,19 +455,6 @@ function createStatus(
       .one().n;
     if (all >= MAX_STATUSES_PER_COMMIT)
       invalid("sha", `has ${String(MAX_STATUSES_PER_COMMIT)} statuses already`);
-    const { n } = ctx.sql
-      .exec<{ n: number }>(
-        "SELECT COUNT(*) AS n FROM (SELECT 1 FROM ci_statuses WHERE oid = ? AND context = ? LIMIT ?)",
-        at,
-        context,
-        MAX_STATUSES_PER_CONTEXT,
-      )
-      .one();
-    if (n >= MAX_STATUSES_PER_CONTEXT)
-      invalid(
-        "context",
-        `has ${String(MAX_STATUSES_PER_CONTEXT)} statuses at this commit already`,
-      );
     const made = CiSql.insertStatus(
       ctx.sql,
       ctx.entity.repoId,
@@ -502,7 +487,6 @@ function createStatus(
 
 export {
   MAX_ANNOTATIONS_PER_WRITE,
-  MAX_STATUSES_PER_CONTEXT,
   MAX_STATUSES_PER_COMMIT,
   MAX_CHECKS_PER_COMMIT,
   createCheck,
