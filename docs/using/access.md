@@ -70,7 +70,10 @@ its owners see:
 
 - **People:** **Invite member** by their login, as a member or an owner. They get an
   [invitation](#invitations), and belong once they accept it. Changing a role or removing someone
-  takes effect at once, and removing them takes them out of its teams too.
+  takes effect at once. Removing them takes every role they have there: their teams', and the repositories
+  they were given directly. Their agents lose theirs too. To let them keep the repositories, check
+  **Keep the repositories they were given directly** as you remove them. They keep the repositories they
+  were given directly, and lose what came from a team.
 - **Teams:** under **New team**, name one and choose **Create team**. Its page adds members of the
   organization, and gives it a role on a repository. Everyone in the team has that role there.
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
@@ -190,6 +193,13 @@ githost. Its credential works only at the MCP server, and you end it under
 Revoking a token stops the token. It doesn't undo what someone did with it, or end what they made
 with it. Go through these in order: the first three are ways to be you, so close them before the
 rest. Remove whatever you don't recognize.
+
+If you think someone got into your account, and not only that one token leaked, close the first three
+together: unlink any account that isn't yours under **Settings › Sign-in methods**, then choose **Sign
+out everywhere** there. It ends every token, web session and connected app you have, the browser you
+press it in included, so you'll make new tokens for what still needs them. Make sure an account is
+linked first: with none, only an administrator's sign-in link gets you back in. Your agents keep
+working, so go on at step 4.
 
 1. **The token.** Revoke it under **Settings › Tokens**. It can work for up to 60 seconds more. Web
    sessions it opened end with it.

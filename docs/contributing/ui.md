@@ -74,6 +74,14 @@ A label or a ref names a value. It's never something to press.
 A view has one `primary` button, for what the view is for. Merge is the only green one. Anything destructive is
 `outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address.
 
+Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
+what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it".
+
+Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one
+agent and archiving are `neutral`, with a quiet head and the default button. Signing out everywhere, revoking a token or
+an agent with the agents it made, and deleting a repository stay red. A deleted repository can be restored for 90 days,
+but everybody loses it at once, and nothing brings it back after that.
+
 ### Menus and floating panels
 
 A floating panel is a `Popover`, which is the browser's own `popover="auto"`, and `Menu` is one that holds a list. The
@@ -166,6 +174,9 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
   `NOT_PROSE`.
 - **Text not yet sent stays in its box.** Give the box `data-keep="<its name on the page>"` and it's kept in the browser tab
   (`lib/box-keep.ts`) until it's sent, canceled (`data-keep-cancel`) or the person signs out.
+- **Markdown has Write and Preview.** Put a conversation's text area in `components/MarkdownBox.astro`: its preview is drawn by
+  `pages/[owner]/[repo]/preview.astro` with the component a posted comment uses, and the text area stays in its form. Give it
+  `original`, the lines a suggestion would replace, on a line's comment.
 - **Two people may be editing it.** Send what the form was based on as `<field>_was`. The object that stores the text compares
   it in its own transaction and answers 409, and the page shows both versions (`lib/edit-conflict.ts`).
 - **Focus the outcome** when the page comes back: `Flash focus`.

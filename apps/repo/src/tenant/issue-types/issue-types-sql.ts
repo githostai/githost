@@ -129,8 +129,47 @@ function remove(sql: SqlStorage, typeId: number): void {
     .toArray();
 }
 
+/** The last number given to a type, a deleted one's included. */
+function selectLastId(sql: SqlStorage): number {
+  return (
+    sql
+      .exec<{ seq: number }>(
+        "SELECT seq FROM sqlite_sequence WHERE name = 'issue_types'",
+      )
+      .toArray()[0]?.seq ?? 0
+  );
+}
+
+/** A backup's types in place of what's here, under their own numbers, the next one's after `last`. The caller's transaction. */
+function replaceAll(
+  sql: SqlStorage,
+  types: readonly IssueTypes.Val[],
+  last: number,
+): void {
+  sql.exec("DELETE FROM issue_types");
+  for (const t of types)
+    sql.exec(
+      "INSERT INTO issue_types (type_id, name, description, color, is_enabled, created_at, updated_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+      t.typeId,
+      t.name,
+      t.description,
+      t.color,
+      t.isEnabled ? 1 : 0,
+      t.createdAt,
+      t.updatedAt,
+    );
+  // The migration's own three have given the table its row here.
+  sql.exec(
+    "UPDATE sqlite_sequence SET seq = ? WHERE name = 'issue_types'",
+    last,
+  );
+}
+
 export {
   migrations,
+  selectLastId,
+  replaceAll,
   selectAll,
   selectOne,
   selectNamed,

@@ -291,7 +291,7 @@ async function askSiteAdmin(
  * an id (on any credential, a fine-grained token's included) ever opens these reads. That claim carries no seal of theirs: api sends it for the instance's
  * scheduled backup, which holds no credential (api's admin/instance-export.ts), and for its reads
  * alone. The id is held to the same test as a person's (their Account's row, 1), never taken on
- * api's word. Only GET /, /rate, /grant and /plan/usage ask this, the reads whose rows take that
+ * api's word. Only GET /, /rate, /caps, /grant and /plan/usage ask this, the reads whose rows take that
  * claim; a write asks isSiteAdmin, which never counts it.
  */
 async function isSiteAdminReading(
@@ -557,6 +557,7 @@ function parseCreateBody(body: unknown): Account.CreateBody {
     body;
   const { creatorId, chain } = body;
   if (!isId(accountId)) throw invalid("accountId: a positive integer");
+  const createdAt = parseCreatedAt(body["createdAt"]);
   // The directory claimed the login first (its rules); this is the shape check a forged body meets.
   // The acceptance agents' holder takes its reserved login, which no one else may.
   if (
@@ -579,7 +580,7 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         throw invalid("a person has no owner");
       if (grant !== undefined || creatorId !== undefined || chain !== undefined)
         throw invalid("grant, creatorId, chain: agents only");
-      return { accountId, login, type, name, bio };
+      return { accountId, login, type, name, bio, createdAt };
     case "Organization":
       // No owner: the acceptance org (directory id 1), or a site administrator's (auth checked).
       if (!(isId(firstOwner) || firstOwner === null))
@@ -587,7 +588,7 @@ function parseCreateBody(body: unknown): Account.CreateBody {
       if (ownerId !== undefined) throw invalid("ownerId: agents only");
       if (grant !== undefined || creatorId !== undefined || chain !== undefined)
         throw invalid("grant, creatorId, chain: agents only");
-      return { accountId, login, type, name, bio, firstOwner };
+      return { accountId, login, type, name, bio, firstOwner, createdAt };
     case "Bot":
       if (!isId(ownerId)) throw invalid("ownerId: an agent's owner, by id");
       if (firstOwner !== undefined)
@@ -605,10 +606,19 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         budgetId: parseBudgetId(body["budgetId"]),
         ...parsePlaceholder(body["placeholder"], grant, body["budget"]),
         ...parseStop(body["stop"]),
+        createdAt,
       };
     default:
       throw invalid("type: User, Organization or Bot");
   }
+}
+
+/** When an account was made, as a restore gives it: a time in ms, never ahead; absent: now. */
+function parseCreatedAt(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !isId(value) || value > Date.now())
+    throw invalid("createdAt: a time, in milliseconds, not ahead");
+  return value;
 }
 
 /** A restore's stop an agent is constructed with (Stop.Mark); absent or null: none. */
@@ -727,7 +737,7 @@ function newAccount(body: Account.CreateBody, now: number): Account.Val {
     name: body.name,
     siteAdmin: false,
     bio: body.type === "Bot" ? "" : (body.bio ?? ""),
-    createdAt: now,
+    createdAt: body.createdAt ?? now,
     revokedAt: null,
     retiredAt: null,
     placeholder: false,

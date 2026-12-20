@@ -224,9 +224,10 @@ describe("POST /repos", () => {
         },
       ),
     ).toMatchObject({ actor: OTHER, payload: { restore: true } });
-    // No creator to judge, and no maker given a role: it's the owner's.
+    // No creator to judge, and no maker given a role: it's the owner's. How many it may have doesn't
+    // refuse it (usage-ops reserve), since that can have been set below what it had.
     expect(tenant.reserves.map((r) => r.body)).toEqual([
-      { repoId, bytes: 0, use: "push", repo: true },
+      { repoId, bytes: 0, use: "push", repo: true, restored: true },
     ]);
     expect((await create(await claim(), body, tenant)).status).toBe(422);
   });

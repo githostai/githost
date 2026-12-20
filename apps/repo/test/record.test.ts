@@ -1104,7 +1104,7 @@ describe("a repository's devcontainer.json (GET /record/devcontainer)", () => {
     expect(none.calls).toHaveLength(2);
   });
 
-  it("costs rows of its own a fixed few, and writes none (MECHANISMS §8: a start ≤ 20 R)", async () => {
+  it("costs rows of its own a fixed few, and writes none (docs/contributing/runners.md: a start ≤ 20 R)", async () => {
     // Rows per use: the read's own statements, at its worst layout (a named config: three engine
     // calls). The default branch's ref (1), and each engine call's grant reads the live packs (1 each
     // here: live state, which pack upkeep bounds, never history). The request's per-wake floor is the

@@ -3571,6 +3571,74 @@ describe("threads: settling, counts and reads", () => {
     expect((await threadsOf(name, "stranger")).threads).toHaveLength(2);
   });
 
+  it("settles a folded line when its cause is over, and makes none where there wasn't one (githost#229)", async () => {
+    const name = await fresh("stranger");
+    const lost = (agent: number) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event: "lost:" + String(agent) }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:r1:1000",
+          title:
+            "studio went offline: agent-" + String(agent) + " stopped with it",
+          url: "/agents/stranger/agent-" + String(agent),
+          many: {
+            title: "studio went offline: {n} of your agents stopped with it",
+            url: "/agents",
+          },
+        },
+        reason: "account",
+        actor: { accountId: agent, kind: "Bot", ownerId: null },
+      });
+    const back = (id: string, event: string) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id,
+          title: "studio is back online",
+          url: "/settings/runners/r1",
+        },
+        reason: "account",
+        actor: null,
+        settled: true,
+      });
+    await lost(2 ** 40 + 1);
+    await lost(2 ** 40 + 2);
+    expect(await unread(name, "stranger")).toBe(1);
+    await back("runner-lost:r1:1000", "back:r1:2000");
+    expect(await unread(name, "stranger")).toBe(0);
+    // Read, so no longer gone wrong, and saying what's so now.
+    expect(
+      (await threadsOf(name, "stranger", "?all=true")).threads,
+    ).toMatchObject([
+      {
+        unread: false,
+        subject: {
+          title: "studio is back online",
+          url: "/settings/runners/r1",
+        },
+      },
+    ]);
+    // A computer back whose going stopped nobody: no line is made.
+    await back("runner-lost:r1:3000", "back:r1:4000");
+    expect(
+      (await threadsOf(name, "stranger", "?all=true")).threads,
+    ).toHaveLength(1);
+    // Settling is for a folded account notice alone.
+    const refused = await call(name, "POST", "/deliver", auth("deliver"), {
+      ...delivery(0, { event: "back:x" }),
+      repo: null,
+      subject: { type: "AccountNotice", title: "x", url: "/x" },
+      reason: "account",
+      actor: null,
+      settled: true,
+    });
+    expect(refused.status).toBe(400);
+  });
+
   it("refuses a delivery sealed for another account, and takes one sealed for its own (repo's key asks)", async () => {
     const name = await fresh("stranger");
     const forPerson = await call(
@@ -7874,7 +7942,7 @@ describe("what's ready (GET /ready)", () => {
       Array.from({ length: 17 }, (_, i) => 9001 + i),
     );
     expect(got.more).toBe(true);
-    // MECHANISMS.md's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
+    // The design's "Ready for them": at most 20 entries, ≤ 60 rows read, 0 written (58 here). An
     // ask's own writes, against main before asks (rows read / written): a review request delivered
     // 14/12 → 14/13 and a mention 11/6 → 11/7, the ask's index entry; a comment on a subject whose ask
     // stands 12/5 either way, since a write names the ask only when it changes; a thread read 7/3 → 8/3.

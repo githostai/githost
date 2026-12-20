@@ -75,7 +75,13 @@ interface Classes {
 }
 
 /** The repository's (export-tables.ts); a Project's are its own (projects/projects-export.ts). */
-const REPOSITORY: Classes = { exported: EXPORTED, notExported: NOT_EXPORTED };
+const REPOSITORY: Classes = {
+  exported: EXPORTED,
+  notExported: NOT_EXPORTED,
+  // Who deleted it, which its manifest says (export-ops.ts): restored through these people, as the
+  // rest of its rows are.
+  peopleIn: ["SELECT by_id AS id FROM repo_deletion"],
+};
 
 /** The tables the Domain has that the classification names neither way (export-tables.ts). */
 function unclassified(sql: SqlStorage, classes = REPOSITORY): string[] {

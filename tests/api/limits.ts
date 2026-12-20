@@ -6,7 +6,7 @@
 // Octokit's throttling plugin reacting to the headers.
 //
 // The accounts it tests have tiny caps (CAPS), set through the administrator's form
-// (PATCH /api/v3/admin/users/:login/rate_limit), so the system runs as it's deployed. A window is an
+// (PATCH /api/admin/users/:login/rate_limit), so the system runs as it's deployed. A window is an
 // hour, so none ends here: auth's own tests (apps/auth/test) move the clock past one. A page view's
 // 429 is web's (apps/web/test/ui.test.ts).
 //   node tests/api/limits.ts --serve
@@ -536,7 +536,7 @@ async function main() {
         (
           await call(
             "PATCH",
-            v3(`/admin/users/${encodeURIComponent(acc.name)}/rate_limit`),
+            `/api/admin/users/${encodeURIComponent(acc.name)}/rate_limit`,
             {
               auth: bearer(pia),
               body: { rate_limit: { core: 100 } },
@@ -558,7 +558,7 @@ async function main() {
       );
       const adm = await call<RateCaps>(
         "PATCH",
-        v3(`/admin/users/${encodeURIComponent(acc.name)}/rate_limit`),
+        `/api/admin/users/${encodeURIComponent(acc.name)}/rate_limit`,
         {
           auth: bearer(system.admin),
           body: { rate_limit: { core: 100, writes_per_minute: 1 } },

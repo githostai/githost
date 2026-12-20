@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
   createAccount,
+  markAgent,
   putAgent,
   setRetired,
   setRevoked,
@@ -11,6 +12,7 @@ import { reads, type Writer } from "../src/d1.ts";
 import {
   agentsBelow,
   agentsBelowQuery,
+  madeBelow,
   orgsUntold,
   orgsWithoutOwner,
   ownedAlone,
@@ -183,5 +185,40 @@ void describe("organizations' owners in the directory", () => {
       [],
       plan,
     );
+  });
+
+  void it("lists the agents below a person, newest first by when they were made, and paged", async () => {
+    const w = fresh();
+    const [ann, ben] = [await person(w, "ann"), await person(w, "ben")];
+    const acme = await org(w, "acme");
+    const agent = async (
+      id: number,
+      ownerId: number,
+      name: string,
+      makerId: number,
+      at: number,
+    ): Promise<number> =>
+      (await putAgent(w, { id: AGENT_IDS + id, ownerId, name, makerId }, at))
+        .id;
+    // Made in an order their ids don't follow.
+    const lead = await agent(9, acme, "lead", ann, 10);
+    await agent(1, ann, "late", ann, 30);
+    await agent(5, acme, "below", lead, 20);
+    await agent(7, acme, "bens", ben, 40);
+    await markAgent(w, lead, { revoked: true, retired: false, at: 50 });
+    const first = await madeBelow(w.reads, ann, null, 2);
+    assert.deepEqual(
+      first.agents.map((a) => [a.login, a.createdAt, a.revoked]),
+      [
+        ["ann/late", 30, false],
+        ["acme/below", 20, false],
+      ],
+    );
+    const rest = await madeBelow(w.reads, ann, first.next, 2);
+    assert.deepEqual(
+      rest.agents.map((a) => [a.login, a.revoked]),
+      [["acme/lead", true]],
+    );
+    assert.equal(rest.next, null);
   });
 });

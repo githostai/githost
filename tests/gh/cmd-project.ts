@@ -429,14 +429,14 @@ export default async function project(t: GhCtx) {
         await t.repoAdmin(
           { ...owner, token: t.ownerSession },
           "PUT",
-          `/api/v3/admin/accounts/${login}/caps`,
+          `/api/admin/accounts/${login}/caps`,
           { organizations: 100 },
         );
       // Its writes come in a burst, past the 80 a minute an account has.
       await t.repoAdmin(
         owner,
         "PATCH",
-        `/api/v3/admin/users/${login}/rate_limit`,
+        `/api/admin/users/${login}/rate_limit`,
         { rate_limit: UNTHROTTLED },
       );
       for (const org of orgs) {

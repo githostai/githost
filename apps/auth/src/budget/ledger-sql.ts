@@ -351,7 +351,7 @@ function closeDays(context: Account.Context, until: number): void {
           "FROM Ledger WHERE " +
           OPEN +
           " GROUP BY accountId, date(at / 1000, 'unixepoch'), agentId, session, goal, rule, model " +
-          "ON CONFLICT (accountId, id) DO UPDATE SET lastAt = max(coalesce(lastAt, at), excluded.lastAt), " +
+          "ON CONFLICT (accountId, id) DO UPDATE SET at = min(at, excluded.at), lastAt = max(coalesce(lastAt, at), excluded.lastAt), " +
           "microUsd = microUsd + excluded.microUsd, uncached = uncached + excluded.uncached, " +
           "cached = cached + excluded.cached, output = output + excluded.output RETURNING id",
         accountId,

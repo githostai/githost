@@ -21,9 +21,11 @@ import * as AdminRefused from "./admin/admin-refused.ts";
 import * as AdminAccountBackup from "./admin/admin-account-backup.ts";
 import * as AdminOwners from "./admin/admin-owners.ts";
 import * as AdminOrgs from "./admin/admin-orgs.ts";
+import * as AdminWaiting from "./admin/admin-waiting.ts";
 import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminMachines from "./admin/admin-machines.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
+import * as AdminSettings from "./admin/admin-settings.ts";
 import * as AdminStatuses from "./admin/admin-statuses.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
@@ -249,6 +251,12 @@ async function routeAdminOrgs(
     return method === "PUT"
       ? await AdminOrgs.putRestoredMember(call, org, name)
       : notAllowed();
+  if (s.length === 2 && area === "invitations")
+    return get
+      ? await AdminWaiting.getOrgInvitations(call, org)
+      : method === "POST"
+        ? await AdminWaiting.postInvitations(call, { org })
+        : notAllowed();
   if (s.length === 2 && area === "teams")
     return get
       ? await AdminOrgs.getTeams(call, org)
@@ -300,6 +308,15 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await AdminStatuses.postAdminStatuses(call, s[1])
         : notAllowed();
+  if (
+    s.length === 3 &&
+    s[0] === "accounts" &&
+    s[1] !== undefined &&
+    s[2] === "settings"
+  )
+    return routing.request.method === "POST"
+      ? await AdminSettings.postAdminSettings(call, s[1])
+      : notAllowed();
   // One account as a backup carries it (an agent's `owner/name` as one segment, `owner%2Fname`).
   // One account as a backup carries it, and put back from one (an agent's `owner/name` as one
   // segment, `owner%2Fname`).
@@ -318,6 +335,67 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "POST"
       ? await AdminAccounts.postAccountRevoke(call, s[1])
       : notAllowed();
+  const method = routing.request.method;
+  const [what, named, of, then] = s;
+  // The events an account's Tenant refused, read and applied again (admin/admin-refused.ts).
+  if (what === "accounts" && named !== undefined && of === "refused") {
+    if (s.length === 3)
+      return get ? await AdminRefused.getRefused(call, named) : notAllowed();
+    if (s.length === 4 && then === "replay")
+      return method === "POST"
+        ? await AdminRefused.postReplay(call, named)
+        : notAllowed();
+    return notFound();
+  }
+  // An account's caps (admin-caps.ts), plan (admin-account-backup.ts), places and machines: each a
+  // GET and a PUT.
+  if (s.length === 3 && what === "accounts" && named !== undefined) {
+    const pair =
+      of === "caps"
+        ? ([AdminCaps.getAdminCaps, AdminCaps.putAdminCaps] as const)
+        : of === "plan"
+          ? ([
+              AdminAccountBackup.getAdminPlan,
+              AdminAccountBackup.putAdminPlan,
+            ] as const)
+          : of === "places"
+            ? ([
+                AdminPlaces.getAdminPlaces,
+                AdminPlaces.putAdminPlaces,
+              ] as const)
+            : of === "machines"
+              ? ([
+                  AdminMachines.getAdminMachines,
+                  AdminMachines.putAdminMachines,
+                ] as const)
+              : undefined;
+    if (pair !== undefined)
+      return get
+        ? await pair[0](call, named)
+        : method === "PUT"
+          ? await pair[1](call, named)
+          : notAllowed();
+  }
+  if (
+    s.length === 3 &&
+    what === "users" &&
+    named !== undefined &&
+    of === "rate_limit"
+  )
+    return method === "PATCH"
+      ? await AdminAccountBackup.patchRateLimit(call, named)
+      : notAllowed();
+  // How much reached someone: an agent's `owner/name` as one segment or two.
+  if (what === "users" && s.at(-1) === "notification-stats") {
+    return s.length === 3 || (s.length === 4 && !(named ?? "").includes("/"))
+      ? get
+        ? await AdminNotifyStats.getNotificationStats(
+            call,
+            s.slice(1, -1).join("/"),
+          )
+        : notAllowed()
+      : notFound();
+  }
   if (s.length === 2 && s[0] === "export" && s[1] === "accounts")
     return get ? await AdminLists.getAccountsExport(call) : notAllowed();
   if (s.length === 1 && s[0] === "backup")
@@ -446,6 +524,17 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "PUT"
       ? await AdminGrants.putRestoredGrant(call, full, login)
       : notAllowed();
+  if (
+    s.length === 3 &&
+    area === "repos" &&
+    full !== undefined &&
+    (grants === "invitations" || grants === "makers")
+  )
+    return routing.request.method !== "POST"
+      ? notAllowed()
+      : grants === "makers"
+        ? await AdminWaiting.postMakers(call, full)
+        : await AdminWaiting.postInvitations(call, { repo: full });
   return notFound();
 }
 
@@ -570,98 +659,6 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await post(() => PrincipalsOps.postImpersonationToken(call, c));
   if (s.length === 2 && a === "admin" && b === "organizations")
     return await post(() => PrincipalsOps.postAdminOrganization(call));
-  // The events an account's Tenant refused, read and applied again (admin/admin-refused.ts).
-  if (
-    a === "admin" &&
-    b === "accounts" &&
-    c !== undefined &&
-    s[3] === "refused" &&
-    (s.length === 4 || (s.length === 5 && s[4] === "replay"))
-  ) {
-    const m = routing.request.method;
-    return s.length === 4 && m === "GET"
-      ? await AdminRefused.getRefused(adminCall(routing), c)
-      : s.length === 5 && m === "POST"
-        ? await AdminRefused.postReplay(adminCall(routing), c)
-        : notAllowed();
-  }
-  // An administrator's caps on what one account makes (admin/admin-caps.ts).
-  if (
-    s.length === 4 &&
-    a === "admin" &&
-    b === "accounts" &&
-    c !== undefined &&
-    s[3] === "caps"
-  ) {
-    const m = routing.request.method;
-    return m === "GET"
-      ? await AdminCaps.getAdminCaps(adminCall(routing), c)
-      : m === "PUT"
-        ? await AdminCaps.putAdminCaps(adminCall(routing), c)
-        : notAllowed();
-  }
-  // An administrator's plan and rate caps for one account (admin/admin-account-backup.ts).
-  if (
-    s.length === 4 &&
-    a === "admin" &&
-    b === "accounts" &&
-    c !== undefined &&
-    s[3] === "plan"
-  ) {
-    const m = routing.request.method;
-    return m === "GET"
-      ? await AdminAccountBackup.getAdminPlan(adminCall(routing), c)
-      : m === "PUT"
-        ? await AdminAccountBackup.putAdminPlan(adminCall(routing), c)
-        : notAllowed();
-  }
-  if (
-    s.length === 4 &&
-    a === "admin" &&
-    b === "accounts" &&
-    c !== undefined &&
-    s[3] === "places"
-  ) {
-    const m = routing.request.method;
-    return m === "GET"
-      ? await AdminPlaces.getAdminPlaces(adminCall(routing), c)
-      : m === "PUT"
-        ? await AdminPlaces.putAdminPlaces(adminCall(routing), c)
-        : notAllowed();
-  }
-  if (
-    s.length === 4 &&
-    a === "admin" &&
-    b === "accounts" &&
-    c !== undefined &&
-    s[3] === "machines"
-  ) {
-    const m = routing.request.method;
-    return m === "GET"
-      ? await AdminMachines.getAdminMachines(adminCall(routing), c)
-      : m === "PUT"
-        ? await AdminMachines.putAdminMachines(adminCall(routing), c)
-        : notAllowed();
-  }
-  if (
-    s.length === 4 &&
-    a === "admin" &&
-    b === "users" &&
-    c !== undefined &&
-    s[3] === "rate_limit"
-  )
-    return routing.request.method === "PATCH"
-      ? await AdminAccountBackup.patchRateLimit(adminCall(routing), c)
-      : notAllowed();
-  // How much reached someone: an agent's `owner/name` as one segment or two.
-  if (a === "admin" && b === "users" && s.at(-1) === "notification-stats") {
-    const login = s.slice(2, -1).join("/");
-    return s.length === 4 || (s.length === 5 && !(c ?? "").includes("/"))
-      ? routing.request.method === "GET"
-        ? await AdminNotifyStats.getNotificationStats(adminCall(routing), login)
-        : notAllowed()
-      : notFound();
-  }
   if (a === "notifications")
     return await routeNotifications(call, routing.request.method, s);
   if (s.length === 2 && a === "user" && b === "notices")
@@ -1136,6 +1133,13 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
           : RestOps.getOrgMembership(call, b, d),
       );
     }
+    if (
+      s.length === 4 &&
+      c === "outside_collaborators" &&
+      d !== undefined &&
+      method === "PUT"
+    )
+      return await OrgV3Ops.putOutsideCollaborator(call, b, d);
     if (s.length === 4 && c === "agents" && d !== undefined)
       return method === "PATCH"
         ? await OrgV3Ops.patchOrgAgent(call, b, d)

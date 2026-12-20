@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// githostd's edge against a served githost (MECHANISMS.md §7, §8): what githostd reports of an
+// githostd's edge against a served githost (docs/contributing/runners.md): what githostd reports of an
 // agent's run, and when, as people and agents meet it through the API, with the rows each use
 // writes counted (a counting serve, tests/system/rows.ts).
 //   node tests/runner/githostd-edge.ts --serve    (serves its own counting host on a free port)

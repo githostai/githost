@@ -21,10 +21,15 @@ import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as CreatorPath from "@githost/lib/creator-path";
+import { countItems } from "@githost/lib/row-meter-part";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
 import { reads } from "@githost/directory/d1";
-import { AGENT_IDS, accountByLogin, isAgentId } from "@githost/directory/read";
+import {
+  AGENT_IDS,
+  accountByLoginNow,
+  isAgentId,
+} from "@githost/directory/read";
 import { putAgent, markAgent, takeIdBlock } from "@githost/directory/accounts";
 import * as TenantClient from "@githost/repo/tenant";
 import * as AccountClient from "../account/account-client.ts";
@@ -1367,6 +1372,13 @@ interface Maker extends Lineage {
   readonly tokenEnd: number | null;
   /** A restore's: the stop that stood on it, made with it (restoreOwned). Absent: none. */
   readonly stop?: Stop.Mark | undefined;
+  /**
+   * A restore's: it was the owner's already, so the most agents an owner may have, or its plan allows,
+   * doesn't refuse it. Either can have been set below what the owner had. Absent: a new agent.
+   */
+  readonly restored?: true | undefined;
+  /** A restore's: when it was made, as the backup has it (never ahead). Absent: now. */
+  readonly createdAt?: number | undefined;
 }
 
 /** An owned agent made, with its first token when one was asked for. */
@@ -1640,7 +1652,10 @@ async function makeOwned(
   const inserted = held === undefined;
   if (held === undefined) {
     const most = CapsOps.capOf(context, "agents");
-    if (AgentsSql.selectLiveCount(context.sql) >= most)
+    if (
+      lineage.restored !== true &&
+      AgentsSql.selectLiveCount(context.sql) >= most
+    )
       throw new HttpError({
         status: 422,
         type: "too_many_agents",
@@ -1660,7 +1675,7 @@ async function makeOwned(
           login +
           " was a retired agent's name: a name isn't given to another agent",
       });
-    PlanOps.requireAgentRoom(context);
+    if (lineage.restored !== true) PlanOps.requireAgentRoom(context);
     if (owner.type === "Organization") await requireNoTeam(access, body.name);
     const accountId = await nextId(context);
     // After the await: the name may have been taken meanwhile.
@@ -1675,7 +1690,7 @@ async function makeOwned(
       name: body.name,
       displayName: body.displayName ?? body.name,
       creatorId,
-      createdAt: now,
+      createdAt: lineage.createdAt ?? now,
       placeholder: false,
     });
   }
@@ -1724,6 +1739,7 @@ async function makeOwned(
         budget: body.budget,
         budgetId,
         ...(lineage.stop === undefined ? {} : { stop: lineage.stop }),
+        createdAt: lineage.createdAt,
       },
     );
   } catch (error) {
@@ -1761,6 +1777,7 @@ async function makeOwned(
       name: body.name,
       makerId: creatorId,
     },
+    lineage.createdAt ?? now,
   );
   // For its creator, who the token is recorded as made by (it ends if they leave its org).
   const token = firstToken
@@ -1836,7 +1853,7 @@ function parseStandingLost(body: unknown): Agents.MemberLeftBody {
 /** POST /agents/restore's body: main's restore fields (scripts/backup.ts), 422 when malformed. */
 function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, displayName, creator, grant, token, stopped } = body;
+  const { name, displayName, creator, grant, token, stopped, createdAt } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -1853,7 +1870,14 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (grant !== null && grant !== "pending" && grant !== "empty")
     throw invalid('grant: null, "pending" or "empty"');
   if (typeof token !== "boolean") throw invalid("token: true or false");
+  if (
+    createdAt !== undefined &&
+    createdAt !== null &&
+    (!isId(createdAt) || createdAt > Date.now())
+  )
+    throw invalid("createdAt: null or a time in ms, not ahead");
   return {
+    createdAt: createdAt ?? null,
     name,
     displayName,
     creator: creator === "" ? null : creator,
@@ -1967,7 +1991,8 @@ async function restoredLineage(
     return creator.toLowerCase() === owner.login.toLowerCase()
       ? { creatorId: owner.accountId, chain: [owner.accountId] }
       : undefined;
-  const person = await accountByLogin(reads(context.env.directory), creator);
+  // Whether they may make an agent is decided from them as they stand now.
+  const person = await accountByLoginNow(reads(context.env.directory), creator);
   return person !== undefined &&
     person.type === "User" &&
     !person.revoked &&
@@ -2022,6 +2047,8 @@ async function restoreOwned(
       ...lineage,
       tokenId: null,
       tokenEnd: null,
+      restored: true,
+      ...(body.createdAt === null ? {} : { createdAt: body.createdAt }),
       ...(body.stopped === null
         ? {}
         : {
@@ -2192,7 +2219,8 @@ async function makePlaceholder(
         name: body.name,
         displayName: body.name,
         creatorId: org.accountId,
-        createdAt: now,
+        // The identity's time, as its own Account shows it.
+        createdAt: body.createdAt ?? now,
         placeholder: true,
       });
   }
@@ -2320,19 +2348,8 @@ async function listAgents(
     skip,
   );
   const page = rows.slice(0, limit);
-  const listings = AgentsSql.selectListings(
-    context.sql,
-    page.map((a) => a.accountId),
-  );
   return {
-    agents: await listedOf(
-      access,
-      reader,
-      page.flatMap((a) => {
-        const one = listings.get(a.accountId);
-        return one === undefined ? [] : [one];
-      }),
-    ),
+    agents: await listedOf(access, reader, page),
     next: rows.length > limit ? (page.at(-1)?.name ?? null) : null,
     total:
       creatorId === null
@@ -2341,12 +2358,13 @@ async function listAgents(
   };
 }
 
-/** A page's size from ?limit=: DEFAULT_PAGE, at most MAX_PAGE. */
+/** A page's size from ?limit=: DEFAULT_PAGE, at most MAX_PAGE. What it reads is held to it (the route's `each`). */
 function limitOf(params: URLSearchParams): number {
   const limitText = params.get("limit");
   const limit = limitText === null ? DEFAULT_PAGE : Number(limitText);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PAGE)
     throw invalid("limit: 1 to " + MAX_PAGE);
+  countItems(limit);
   return limit;
 }
 
@@ -2457,11 +2475,22 @@ async function listTree(
     (me !== under && !AgentsSql.isBelow(context.sql, under, me))
       ? await requireOwnerReader(access)
       : null;
+  // Whether the caller made an agent, or one above it: its maker comes before it on the page, so this is
+  // read once for each maker that isn't on it.
+  const mine = new Map<number, boolean>();
+  const isMine = (r: AgentsSql.InTree, caller: number): boolean => {
+    let made = r.creatorId === caller || mine.get(r.creatorId);
+    if (made === undefined) {
+      made = AgentsSql.isBelow(context.sql, r.creatorId, caller);
+      mine.set(r.creatorId, made);
+    }
+    mine.set(r.accountId, made);
+    return made;
+  };
   // Whether the caller may start one, as StopOps.standingOf would judge it, from what's read here.
   const mayStart = (r: AgentsSql.InTree): boolean => {
     if (principal === undefined) return false;
-    if (principal.kind === "agent")
-      return AgentsSql.isBelow(context.sql, r.accountId, principal.id);
+    if (principal.kind === "agent") return isMine(r, principal.id);
     if (reader === "self") return true;
     if (reader === null) return false;
     // A connector acts for a person, never as an organization's owner.
@@ -2483,17 +2512,10 @@ async function listTree(
     limit,
   );
   const page = rows.slice(0, limit);
-  const listings = AgentsSql.selectListings(
-    context.sql,
-    page.map((r) => r.accountId),
-  );
   const listed = await listedOf(
     access,
     reader,
-    page.flatMap((r) => {
-      const one = listings.get(r.accountId);
-      return one === undefined ? [] : [one];
-    }),
+    page.map((r) => ({ ...r, created: r.children })),
   );
   const byId = new Map(listed.map((l) => [l.key.accountId, l]));
   return {

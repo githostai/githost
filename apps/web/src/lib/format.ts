@@ -351,6 +351,10 @@ export const sessionPath = (login: string, id: string) =>
 /** Runners in settings: yours (`/settings/runners`) or an organization's (`/orgs/<org>/settings/runners`); one runner with `id`. */
 export const runnersPath = (org?: string | null, id?: string | null) =>
   `${org !== undefined && org !== null && org !== "" ? `/orgs/${seg(org)}/settings/runners` : "/settings/runners"}${id !== undefined && id !== null && id !== "" ? `/${seg(id)}` : ""}`;
+/** The agents `login`, a person, made, and those those made: a site administrator's list. */
+export const agentsMadeByPath = (login: string): string =>
+  `/agents?${new URLSearchParams({ everyone: "1", by: login })}`;
+
 /** An account's page when its kind is known: an agent's at agentPath, anyone else's at profilePath. */
 export const accountPath = (login: string, kind?: string | null) =>
   kind === "agent" || kind === "Bot" ? agentPath(login) : profilePath(login);

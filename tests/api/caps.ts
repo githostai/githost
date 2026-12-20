@@ -77,7 +77,7 @@ async function run(system: System): Promise<void> {
 
   const admin = system.admin;
   const tess = await system.person("tess");
-  const caps = "/api/v3/admin/accounts/tess/caps";
+  const caps = "/api/admin/accounts/tess/caps";
 
   await check(
     "a site administrator changes one account's limit signed in, and not with a token; anyone else gets 404",

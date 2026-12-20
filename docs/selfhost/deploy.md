@@ -485,16 +485,16 @@ organization's, has one plan: the `default` until it's changed.
 - **A mistake in `PLANS` fails requests** rather than quietly running with no limits.
 
 A site administrator sets an account's plan with
-`PUT /api/v3/admin/accounts/<login>/plan {"plan": "paid"}`.
+`PUT /api/admin/accounts/<login>/plan {"plan": "paid"}`.
 
 **How much runs at once** is separate from plans: 20 workflow jobs and 20 agents' sessions for each
 account. A site administrator changes either with
-`PUT /api/v3/admin/accounts/<login>/places {"jobs": 100, "sessions": 100}`
+`PUT /api/admin/accounts/<login>/places {"jobs": 100, "sessions": 100}`
 ([Billing in the API](../api/billing.md)).
 
 **What cloud machines may cost** is separate too, and there's no limit until you set one. A site
 administrator sets the most an account's agents and codespaces may cost a month with
-`PUT /api/v3/admin/accounts/<login>/machines {"limit_usd": 50}`. At the limit nothing new starts on a
+`PUT /api/admin/accounts/<login>/machines {"limit_usd": 50}`. At the limit nothing new starts on a
 cloud machine. Their time is counted at an hourly rate for each size: Cloudflare's prices above with
 the CPU busy all the time, so the count runs a little ahead of your bill. To count at other rates, set
 `MACHINE_RATES` on the `repo` Worker, in dollars an hour:
