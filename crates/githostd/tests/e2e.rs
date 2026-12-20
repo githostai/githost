@@ -1766,6 +1766,8 @@ fn a_runner_that_lost_its_record_takes_back_asleep_sessions_from_githost() {
 fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
     let fake = Fake::start();
     fake.agent("finn", "x");
+    // Its first three pieces arrive changed: each is sent again, and what githost keeps is whole.
+    fake.state.0.lock().unwrap().change_pieces = 3;
     let r = start_runner(&fake, json!({}), json!({}));
     std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
     std::fs::write(
@@ -1803,6 +1805,7 @@ fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
             .any(|c| c.2["state"] == "asleep"),
         "it went to sleep first"
     );
+    assert_eq!(fake.state.0.lock().unwrap().change_pieces, 0);
     fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": { "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" }, "session": "s-finn-1" }));
     assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
 }

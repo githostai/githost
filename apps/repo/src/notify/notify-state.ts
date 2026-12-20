@@ -122,7 +122,9 @@ function titleBefore(event: Events.Val): string | undefined {
 function commentsOf(sql: SqlStorage, row: IssuesSql.IssueRow): number {
   return (
     row.comments +
-    (row.isPull === 0 ? 0 : PullsSql.countReviewComments(sql, row.number))
+    (row.isPull === 0
+      ? 0
+      : PullsSql.selectReviewCounts(sql, row.number).comments)
   );
 }
 
