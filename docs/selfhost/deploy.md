@@ -327,10 +327,9 @@ because signing a link doesn't count as use. Imports and CI logs need it, so don
 
 ### Read replicas
 
-Almost every page and API call reads the directory. A deploy turns on D1's read replicas for `<prefix>-directory` and
-`<prefix>-facts`, so a reader far from the databases' region is answered from a copy near them. They cost nothing beyond
+Almost every page and API call reads the directory. A deploy turns on D1's read replicas for `<prefix>-directory`, so a reader far from the databases' region is answered from a copy near them. They cost nothing beyond
 the rows read. A copy can be a moment behind; githost reads the primary wherever a read has to see a write just made,
-such as a repository just created. `<prefix>-signin` stays on its primary alone: signing in writes there anyway.
+such as a repository just created. `<prefix>-signin` stays on its primary alone, since signing in writes there anyway, and so does `<prefix>-facts` for now.
 
 To keep them off, set `"readReplicas": false` in `githost.config.jsonc` and deploy. Every deploy applies the setting.
 Turning them off can take some hours to finish, so it isn't a quick way back.
