@@ -64,9 +64,11 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     summary:
       "A fetch's plan and its pack grant (FetchHead → FetchPlan): stored packs to stream, the engine's call, or a refusal. Read is required. 1 call (can()'s reach), and a loan from each fork pull's head repository whose head it wants (≤ 8, git-fetch.ts MAX_LENT); except a fork pull's own run's: the engine asked whether this repository holds the wants no ref is at (1), the head's loan (1), and when that's refused, whether this repository holds the run's commit (1).",
     // What a stored pack answers reads 9 and writes nothing. The rest is a clone nothing stored can
-    // serve: it asks for the cover the clones after it stream, its row, its heads' and the two
-    // messages that build it (measured at 90 and 12), once for each cover however many clones wait.
-    rows: { read: 108, written: 15 },
+    // serve: it asks for the cover the clones after it stream, its row, its heads' (a row for every
+    // 20,000, cover-sql.ts HEADS_PER_PART) and the two messages that build it, once for each cover
+    // however many clones wait. The most past the floor: 68 read, 8 written in the api suite, 46 and
+    // 8 in the git suite; a quarter again for what varies.
+    rows: { read: 100, written: 12 },
   },
   {
     aspect: "git",
