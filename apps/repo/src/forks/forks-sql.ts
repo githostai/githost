@@ -7,6 +7,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0008 from "../../migrations/forks/0008-tables.sql";
 import migration0009 from "../../migrations/forks/0009-recount.sql";
+import migration0010 from "../../migrations/forks/0010-recounted.sql";
 import pullHeads0001 from "../../migrations/fork-pull-heads/0001-fork-pull-heads.sql";
 import pullHeads0002 from "../../migrations/fork-pull-heads/0002-roots-log.sql";
 import type * as Pulls from "../pulls/pulls.ts";
@@ -16,6 +17,7 @@ import type * as Forks from "./forks.ts";
 const forksMigrations: readonly Migration[] = [
   { aspect: "forks", version: 8, name: "tables", sql: migration0008 },
   { aspect: "forks", version: 9, name: "recount", sql: migration0009 },
+  { aspect: "forks", version: 10, name: "recounted", sql: migration0010 },
   {
     aspect: "fork-pull-heads",
     version: 1,
@@ -213,12 +215,6 @@ function markForkGone(sql: SqlStorage, repoId: number, gone: boolean): void {
   if (setForkGone(sql, repoId, gone)) countFork(sql, gone ? -1 : 1);
 }
 
-/** Forks `repoIds` were deleted: each row says so, and the public ones leave the count in one write. */
-function markForksGone(sql: SqlStorage, repoIds: readonly number[]): void {
-  const left = repoIds.filter((id) => setForkGone(sql, id, true)).length;
-  if (left > 0) countFork(sql, -left);
-}
-
 /** Fork `repoId`'s row says whether it's deleted: true when that changed and it's public, so the count moves. */
 function setForkGone(sql: SqlStorage, repoId: number, gone: boolean): boolean {
   const [row] = sql
@@ -248,41 +244,6 @@ function selectOwnForkCount(sql: SqlStorage, viewer: number): number {
     )
     .toArray();
   return row?.n ?? 0;
-}
-
-/** Whether the one recount (forks/recount) is still to be queued. One row. */
-function recountDue(sql: SqlStorage): boolean {
-  return (
-    sql
-      .exec("SELECT 1 FROM fork_count WHERE one = 1 AND recounted = 0")
-      .toArray().length > 0
-  );
-}
-
-function setRecounted(sql: SqlStorage): void {
-  sql.exec("UPDATE fork_count SET recounted = 1 WHERE one = 1");
-}
-
-/**
- * A page of fork rows by id, after `after`, those already marked gone among them: leaving them out here
- * would read past any number of them to fill a page.
- */
-function selectForkPage(
-  sql: SqlStorage,
-  after: number,
-  limit: number,
-): {
-  readonly repoId: number;
-  readonly createdAt: number;
-  readonly gone: number;
-}[] {
-  return sql
-    .exec<{ repoId: number; createdAt: number; gone: number }>(
-      "SELECT repo_id AS repoId, created_at AS createdAt, gone FROM forks WHERE repo_id > ? ORDER BY repo_id LIMIT ?",
-      after,
-      limit,
-    )
-    .toArray();
 }
 
 /** GitHub's forks_count: this repository's public direct forks not deleted. One row. */
@@ -526,12 +487,8 @@ export {
   insertFork,
   isHeld,
   markForkGone,
-  markForksGone,
-  recountDue,
   selectForkCount,
-  selectForkPage,
   selectOwnForkCount,
-  setRecounted,
   letGo,
   parseCursor,
   selectForks,

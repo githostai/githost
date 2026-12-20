@@ -297,7 +297,9 @@ function translate(
     case "repo.created":
       return [created(repo), facts(sql, repo)];
     case "repo.edited": {
-      const out: Outgoing[] = [];
+      // A restore from a backup brings the date it was created, which only its creation sends.
+      const out: Outgoing[] =
+        event.payload["restore"] === true ? [created(repo)] : [];
       if (
         event.payload.renamedFrom !== null &&
         event.payload.renamedFrom !== undefined
@@ -407,4 +409,13 @@ function translate(
   return out;
 }
 
-export { NONE_ADDED, checks, created, facts, feedRef, review, translate };
+export {
+  NONE_ADDED,
+  checks,
+  created,
+  facts,
+  feedRef,
+  label,
+  review,
+  translate,
+};
