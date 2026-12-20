@@ -4,7 +4,6 @@
 // claim from the other one, and auth's for another account. A start's read takes api's `codespaces-start`,
 // which api makes only from auth's answer about the agent the engine named.
 import { principal, service, type Route } from "@githost/lib/route-table";
-import * as Codespaces from "./codespaces.ts";
 
 const MANAGE = [
   service(["repo"], "codespaces"),
@@ -80,7 +79,7 @@ const CODESPACES_ROUTES: readonly Route[] = [
       each: {
         read: 1,
         written: 3,
-        most: Codespaces.MAX_SELECTED + Codespaces.MAX_SELECTED_AGENTS,
+        most: 2_000 /* MAX_SELECTED + MAX_SELECTED_AGENTS */,
       },
     },
   },
@@ -116,7 +115,7 @@ const CODESPACES_ROUTES: readonly Route[] = [
     rows: {
       read: 1_300,
       written: 1_300,
-      each: { read: 1, written: 3, most: Codespaces.MAX_SELECTED },
+      each: { read: 1, written: 3, most: 1_000 /* MAX_SELECTED */ },
     },
   },
   {
@@ -162,7 +161,7 @@ const CODESPACES_ROUTES: readonly Route[] = [
     rows: {
       read: 130,
       written: 10,
-      each: { read: 3, written: 3, most: Codespaces.EXPORT_PAGE },
+      each: { read: 3, written: 3, most: 40 /* EXPORT_PAGE */ },
     },
   },
   {
@@ -198,7 +197,7 @@ const CODESPACES_ROUTES: readonly Route[] = [
     rows: {
       read: 10,
       written: 10,
-      each: { read: 2, written: 3, most: Codespaces.MAX_SECRETS },
+      each: { read: 2, written: 3, most: 100 /* MAX_SECRETS */ },
     },
   },
   {
@@ -224,7 +223,7 @@ const CODESPACES_ROUTES: readonly Route[] = [
     rows: {
       read: 1_300,
       written: 1_300,
-      each: { read: 1, written: 3, most: Codespaces.MAX_SELECTED_AGENTS },
+      each: { read: 1, written: 3, most: 1_000 /* MAX_SELECTED_AGENTS */ },
     },
   },
   {
