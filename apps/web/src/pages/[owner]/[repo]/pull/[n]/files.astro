@@ -45,7 +45,7 @@ import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pullChanges } from "../../../../../lib/repo/pull-changes";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
-import { laterReplies, threads, withMore, type Thread } from "../../../../../lib/threads";
+import { laterReplies, threads, withMore, type Thread, withResolved } from "../../../../../lib/threads";
 
 const name = repoParam(Astro.params);
 const n = Astro.params.n!;
@@ -173,7 +173,7 @@ const notesMore = notes ? notes.total_count - notes.annotations.length + notes.d
 // Your pending review's comments sit on their lines with everyone's, labeled (only you get them).
 // Whom each agent here acts for, so its comments read "builder-1 for ada", as on the conversation.
 const owners = ownersOf(undefined, [pull.user, ...comments.map((c) => c.user)]);
-const ts = withMore(threads([...comments, ...(pending?.comments ?? [])], pull.head.sha), laterReplies(data.ts.items));
+const ts = withResolved(withMore(threads([...comments, ...(pending?.comments ?? [])], pull.head.sha), laterReplies(data.ts.items)), data.ts.items, who);
 const draft = pending === null ? null : { id: pending.review.id, comments: pending.comments.length };
 const open = Astro.url.searchParams.get("line");
 const [openFile, ...openAt] = (open ?? "").split(":");

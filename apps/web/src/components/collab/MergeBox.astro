@@ -109,11 +109,15 @@ const sourceRow = (): Row => {
 // wait on someone approving it, not on a runner, so they're never said to be running.
 const held = checks.some((c) => c.conclusion === "action_required");
 const pendingWords = held ? "Required checks waiting for approval" : "Required checks running";
+// A required check nothing has reported at this head isn't running: it's waiting to be reported
+// (GitHub's "Expected"), which a reader fixes differently from waiting on a run.
+const unreported = (b: Blocker): boolean => blockerChecks(b).length > 0 && blockerChecks(b).every((n) => !checks.some((c) => c.name === n) && !statuses.some((x) => x.context === n));
+const waitWords = (b: Blocker): string => (held ? pendingWords : unreported(b) ? (blockerChecks(b).length === 1 ? "Required check not reported yet" : "Required checks not reported yet") : pendingWords);
 const rowOf = (b: Blocker): Row =>
   b.rule === "required_check_source"
     ? sourceRow()
     : b.rule === "required_status_checks"
-    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : pendingWords, names: blockerChecks(b), tail: "" }
+    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : waitWords(b), names: blockerChecks(b), tail: unreported(b) && !held ? "Nothing has reported it at this head yet." : "" }
     : b.rule === "strict"
       ? { cls: "wait", icon: "alert", lead: "", names: [], tail: pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
       : { cls: "wait", icon: "alert", lead: "", names: [], tail: `${b.reason.charAt(0).toUpperCase()}${b.reason.slice(1)}: ${b.hint}.` };
