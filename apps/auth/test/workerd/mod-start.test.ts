@@ -1,6 +1,7 @@
 // A repository's mod starting an agent (`$.start`): auth's half. The consumer asks the agent's Account
 // (POST /session/mod), which starts it as whoever landed register.ts, or says why not, once per key;
 // the answer goes back to the repository's hook run (POST /push-hooks/start-answer).
+import { reads } from "@githost/directory/d1";
 import type * as Inbound from "@githost/lib/inbound";
 import {
   env,
@@ -49,7 +50,10 @@ function inAccount<R>(
     async (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       return await run(context);
     },

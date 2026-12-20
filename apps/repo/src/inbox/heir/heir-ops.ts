@@ -46,7 +46,7 @@ async function forward(
   const { accountId } = context.entity;
   const addressed = deliveries.filter(isAddressed);
   if (addressed.length === 0) return;
-  const heir = await context.ports.heir.of(accountId);
+  const heir = await context.ports.heir.of(context.directory, accountId);
   if (heir === null) return;
   const meant = addressed
     // Its own doing: it knows, but what it holds still changes.
@@ -85,7 +85,7 @@ async function forwardMessage(
   from: { readonly meantFor: number | null; readonly id: string | null },
 ): Promise<Inbox.MessageAnswer> {
   const { accountId } = context.entity;
-  const heir = await context.ports.heir.of(accountId);
+  const heir = await context.ports.heir.of(context.directory, accountId);
   if (heir === null) return ThreadsOps.noOne();
   if (heir.id === sender.id)
     throw new HttpError({

@@ -161,69 +161,70 @@ const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !==
     <ListNote />
 
     {filtered && <p class="small">Showing issues {desc}. <a href={repoIssuesPath(name, { state: f.state, sort: f.sort })}>Clear filters</a></p>}
-    <ListSheet caption={caption} empty={list.rows.length === 0} picks={picks}>
-      {picks && <PickBar slot="pick" id="pick" action={`${projectsPath(name)}/add`} back={Astro.url.pathname + Astro.url.search} noun="issues" />}
-      <ListState slot="tabs" label="Issue state" items={[
-        { label: "Open", href: at({ state: "open" }), icon: "issue-opened", count: nOpen, current: f.state === "open" },
-        { label: "Closed", href: at({ state: "closed" }), icon: "issue-closed", count: nClosed, current: f.state === "closed" },
-        { label: "All", href: at({ state: "all" }), current: f.state === "all" },
-      ]} />
-      <div slot="filters" class="filter-menus">
-        <Menu label={f.label ? `Label: ${f.label}` : "Label"} caret align="end" summaryClass="btn btn-sm" open={sl !== null && sl.q !== ""}>
-          <p class="menu-head" id="filter-labels">Filter by label</p>
-          {sl && <MenuFilter name="labels_q" value={sl.q} label="Find a label" shown={labels.items.length} total={sl.total} noun={["label", "labels"]} hash="filter-labels" focus={sl.q !== ""} />}
-          <ul class="menu-list">
-            {f.label && <li><a href={at({ label: undefined })}><Icon name="x" />Any label</a></li>}
-            {labels.items.length === 0 && <li class="menu-note">No labels yet</li>}
-            {labels.items.map((l) => <li><a href={at({ label: l.name })} aria-current={f.label === l.name ? "true" : undefined}><IssueLabel label={l} /></a></li>)}
-          </ul>
-        </Menu>
-        <Menu label={f.assignee ? `Assignee: ${assigneeTitle(f.assignee)}` : "Assignee"} caret align="end" summaryClass="btn btn-sm" open={sa !== null && sa.q !== ""}>
-          <p class="menu-head" id="filter-assignees">Filter by assignee</p>
-          {sa && <MenuFilter name="assignees_q" value={sa.q} label="Find someone" shown={people.items.length} total={sa.total} noun={["person", "people"]} hash="filter-assignees" focus={sa.q !== ""} />}
-          <ul class="menu-list">
-            {f.assignee && <li><a href={at({ assignee: undefined })}><Icon name="x" />Anyone or no one</a></li>}
-            <li><a href={at({ assignee: "none" })} aria-current={f.assignee === "none" ? "true" : undefined}>Assigned to no one</a></li>
-            {people.items.map((u) => <li><a href={at({ assignee: u.login })} aria-current={f.assignee === u.login ? "true" : undefined}><IdentityMark name={u.login} kind={kindOf(u)} size={16} />{u.login}<span class="kind">{u.type === "Bot" ? "agent" : "user"}</span></a></li>)}
-          </ul>
-        </Menu>
-        <Menu label={f.milestone ? `Milestone: ${milestoneTitle(f.milestone)}` : "Milestone"} caret align="end" summaryClass="btn btn-sm" open={sm !== null && sm.q !== ""}>
-          <p class="menu-head" id="filter-milestones">Filter by milestone</p>
-          {sm && <MenuFilter name="milestones_q" value={sm.q} label="Find a milestone" shown={milestones.items.length} total={sm.total} noun={["milestone", "milestones"]} hash="filter-milestones" focus={sm.q !== ""} />}
-          <ul class="menu-list">
-            {f.milestone && <li><a href={at({ milestone: undefined })}><Icon name="x" />Any milestone</a></li>}
-            <li><a href={at({ milestone: "none" })} aria-current={f.milestone === "none" ? "true" : undefined}>No milestone</a></li>
-            {milestones.items.map((m) => <li><a href={at({ milestone: String(m.number) })} aria-current={f.milestone === String(m.number) ? "true" : undefined}>{m.title}{m.state === "closed" && <span class="kind">closed</span>}</a></li>)}
-          </ul>
-        </Menu>
-        <Menu label={`Sort: ${order.label}`} caret align="end" summaryClass="btn btn-sm">
-          <p class="menu-head">Sort by</p>
-          <ul class="menu-list">
-            {ORDERS.map((o) => <li><a href={at({ sort: o === ORDERS[0] ? undefined : o.key })} aria-current={o === order ? "true" : undefined}>{o === order ? <Icon name="check" /> : <span class="menu-check" aria-hidden="true" />}{o.label}</a></li>)}
-          </ul>
-        </Menu>
-      </div>
-      <Blankslate slot="empty" level={2} icon="issue-opened" title={filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
-        {bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
-        {startsHere && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
-      </Blankslate>
-      {list.rows.map((i) => (
-        <ListRow kind="issue" class="issue-row" state={i.state} href={hrefOf(i)} title={i.title} pick={pickOf(i.number)}>
-          <Fragment slot="labels">{i.labels.map((l) => <IssueLabel label={labelNamed(l)} href={at({ label: l })} />)}</Fragment>
-          <Fragment slot="meta">
-            {/* One phrase, so on a phone it wraps between words and the number never sits on a line alone. */}
-            <span>#{i.number}{i.blocked && <> · <Blocked /></>} · opened{i.created !== null && <> <Time at={ms(i.created)} /></>} by {i.author.login !== null ? <Who name={i.author.login} kind={i.author.kind} size={16} /> : i.author.name}</span>
-          </Fragment>
-          {i.assignees.length > 0 || i.comments > 0 ? (
-            <Fragment slot="side">
-              {i.assignees.length > 0 && <span class="people" title={`Assigned to ${i.assignees.join(", ")}`}><span class="sr-only">Assigned to {i.assignees.join(", ")}</span>{i.assignees.slice(0, 3).map((a) => <IdentityMark name={a} kind={kindFor(a)} size={20} />)}</span>}
-              {i.comments > 0 && <a class="comments" href={`${hrefOf(i)}#comments`}><Icon name="comment" inline />{i.comments}<span class="sr-only"> comments</span></a>}
+    <Pagination label="Issue pages" newest={paging.newest} newer={paging.newer} older={paging.older}>
+      <ListSheet caption={caption} empty={list.rows.length === 0} picks={picks}>
+        {picks && <PickBar slot="pick" id="pick" action={`${projectsPath(name)}/add`} back={Astro.url.pathname + Astro.url.search} noun="issues" />}
+        <ListState slot="tabs" label="Issue state" items={[
+          { label: "Open", href: at({ state: "open" }), icon: "issue-opened", count: nOpen, current: f.state === "open" },
+          { label: "Closed", href: at({ state: "closed" }), icon: "issue-closed", count: nClosed, current: f.state === "closed" },
+          { label: "All", href: at({ state: "all" }), current: f.state === "all" },
+        ]} />
+        <div slot="filters" class="filter-menus">
+          <Menu label={f.label ? `Label: ${f.label}` : "Label"} caret align="end" summaryClass="btn btn-sm" open={sl !== null && sl.q !== ""}>
+            <p class="menu-head" id="filter-labels">Filter by label</p>
+            {sl && <MenuFilter name="labels_q" value={sl.q} label="Find a label" shown={labels.items.length} total={sl.total} noun={["label", "labels"]} hash="filter-labels" focus={sl.q !== ""} />}
+            <ul class="menu-list">
+              {f.label && <li><a href={at({ label: undefined })}><Icon name="x" />Any label</a></li>}
+              {labels.items.length === 0 && <li class="menu-note">No labels yet</li>}
+              {labels.items.map((l) => <li><a href={at({ label: l.name })} aria-current={f.label === l.name ? "true" : undefined}><IssueLabel label={l} /></a></li>)}
+            </ul>
+          </Menu>
+          <Menu label={f.assignee ? `Assignee: ${assigneeTitle(f.assignee)}` : "Assignee"} caret align="end" summaryClass="btn btn-sm" open={sa !== null && sa.q !== ""}>
+            <p class="menu-head" id="filter-assignees">Filter by assignee</p>
+            {sa && <MenuFilter name="assignees_q" value={sa.q} label="Find someone" shown={people.items.length} total={sa.total} noun={["person", "people"]} hash="filter-assignees" focus={sa.q !== ""} />}
+            <ul class="menu-list">
+              {f.assignee && <li><a href={at({ assignee: undefined })}><Icon name="x" />Anyone or no one</a></li>}
+              <li><a href={at({ assignee: "none" })} aria-current={f.assignee === "none" ? "true" : undefined}>Assigned to no one</a></li>
+              {people.items.map((u) => <li><a href={at({ assignee: u.login })} aria-current={f.assignee === u.login ? "true" : undefined}><IdentityMark name={u.login} kind={kindOf(u)} size={16} />{u.login}<span class="kind">{u.type === "Bot" ? "agent" : "user"}</span></a></li>)}
+            </ul>
+          </Menu>
+          <Menu label={f.milestone ? `Milestone: ${milestoneTitle(f.milestone)}` : "Milestone"} caret align="end" summaryClass="btn btn-sm" open={sm !== null && sm.q !== ""}>
+            <p class="menu-head" id="filter-milestones">Filter by milestone</p>
+            {sm && <MenuFilter name="milestones_q" value={sm.q} label="Find a milestone" shown={milestones.items.length} total={sm.total} noun={["milestone", "milestones"]} hash="filter-milestones" focus={sm.q !== ""} />}
+            <ul class="menu-list">
+              {f.milestone && <li><a href={at({ milestone: undefined })}><Icon name="x" />Any milestone</a></li>}
+              <li><a href={at({ milestone: "none" })} aria-current={f.milestone === "none" ? "true" : undefined}>No milestone</a></li>
+              {milestones.items.map((m) => <li><a href={at({ milestone: String(m.number) })} aria-current={f.milestone === String(m.number) ? "true" : undefined}>{m.title}{m.state === "closed" && <span class="kind">closed</span>}</a></li>)}
+            </ul>
+          </Menu>
+          <Menu label={`Sort: ${order.label}`} caret align="end" summaryClass="btn btn-sm">
+            <p class="menu-head">Sort by</p>
+            <ul class="menu-list">
+              {ORDERS.map((o) => <li><a href={at({ sort: o === ORDERS[0] ? undefined : o.key })} aria-current={o === order ? "true" : undefined}>{o === order ? <Icon name="check" /> : <span class="menu-check" aria-hidden="true" />}{o.label}</a></li>)}
+            </ul>
+          </Menu>
+        </div>
+        <Blankslate slot="empty" level={2} icon="issue-opened" title={filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
+          {bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
+          {startsHere && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
+        </Blankslate>
+        {list.rows.map((i) => (
+          <ListRow kind="issue" class="issue-row" state={i.state} href={hrefOf(i)} title={i.title} pick={pickOf(i.number)}>
+            <Fragment slot="labels">{i.labels.map((l) => <IssueLabel label={labelNamed(l)} href={at({ label: l })} />)}</Fragment>
+            <Fragment slot="meta">
+              {/* One phrase, so on a phone it wraps between words and the number never sits on a line alone. */}
+              <span>#{i.number}{i.blocked && <> · <Blocked /></>} · opened{i.created !== null && <> <Time at={ms(i.created)} /></>} by {i.author.login !== null ? <Who name={i.author.login} kind={i.author.kind} size={16} /> : i.author.name}</span>
             </Fragment>
-          ) : null}
-        </ListRow>
-      ))}
-    </ListSheet>
-    <Pagination label="Issue pages" newest={paging.newest} newer={paging.newer} older={paging.older} />
+            {i.assignees.length > 0 || i.comments > 0 ? (
+              <Fragment slot="side">
+                {i.assignees.length > 0 && <span class="people" title={`Assigned to ${i.assignees.join(", ")}`}><span class="sr-only">Assigned to {i.assignees.join(", ")}</span>{i.assignees.slice(0, 3).map((a) => <IdentityMark name={a} kind={kindFor(a)} size={20} />)}</span>}
+                {i.comments > 0 && <a class="comments" href={`${hrefOf(i)}#comments`}><Icon name="comment" inline />{i.comments}<span class="sr-only"> comments</span></a>}
+              </Fragment>
+            ) : null}
+          </ListRow>
+        ))}
+      </ListSheet>
+    </Pagination>
   </div>
 </Layout>
 <style>

@@ -182,6 +182,10 @@ interface Team {
 interface Account {
   login: string;
   type: string;
+  /** Its id on the instance the backup came from. */
+  id?: number;
+  /** Its ids on the instances before that, oldest first (#197): a restore adds `id` to them. */
+  formerIds?: number[];
   name?: string;
   bio?: string;
   baseRole?: string;
@@ -1818,6 +1822,59 @@ export interface AccountsResume {
   readonly onMade: (login: string) => Promise<void>;
 }
 
+/** The ids an account had before the instance it's restored onto, its id there last (#197). */
+function formerIdsOf(a: Account): number[] {
+  return [...(a.formerIds ?? []), ...(a.id === undefined ? [] : [a.id])];
+}
+
+/**
+ * The directory's id ranges (packages/directory/src/read.ts, which the backup's image doesn't carry):
+ * a person's or an organization's below AGENT_IDS, an owned agent's from it, and from
+ * LEGACY_AGENT_IDS an agent's made before agents' ids were kept under 2^31, a range no id is given
+ * from any more.
+ */
+const AGENT_IDS = 2 ** 30;
+const LEGACY_AGENT_IDS = 2 ** 40;
+
+/**
+ * Every id this instance gives from now on above every id the backup holds (#197): its accounts',
+ * the ids they had before, and those its repositories' people tables name (retired agents and deleted
+ * accounts among them). So a commit's noreply address that names a backup's id never names someone
+ * made here since. Before any account is made; the same again changes nothing.
+ */
+async function raiseIdsPast(
+  c: Client,
+  from: BackupReader,
+  repos: readonly string[],
+): Promise<{ account: number; agent: number }> {
+  const ids = readFileSync(join(from.root, "accounts.jsonl"), "utf8")
+    .split("\n")
+    .filter((l) => l !== "")
+    .slice(1)
+    .flatMap((l) => formerIdsOf(JSON.parse(l) as Account));
+  for (const full of repos) {
+    const text = await from.file(full, "tables/people.jsonl");
+    if (text === null) continue;
+    const [h, ...rows] = text.split("\n").filter((l) => l !== "");
+    const at = (JSON.parse(h!) as { columns: string[] }).columns.indexOf("id");
+    for (const r of rows) {
+      const id = (JSON.parse(r) as unknown[])[at];
+      if (typeof id === "number") ids.push(id);
+    }
+  }
+  const above = { account: 0, agent: 0 };
+  for (const id of ids)
+    if (id < AGENT_IDS) above.account = Math.max(above.account, id);
+    else if (id < LEGACY_AGENT_IDS) above.agent = Math.max(above.agent, id);
+  const r = await c.req("POST", "/api/admin/ids-above", {
+    body: above,
+    ok: [204],
+    again: true,
+  });
+  await r.arrayBuffer();
+  return above;
+}
+
 export async function restoreAccounts(
   c: Client,
   file: string,
@@ -1927,6 +1984,8 @@ export async function restoreAccounts(
                 token: false,
                 // When it was made, as the source had it (#197): its page and lists show it.
                 createdAt: a.createdAt ?? null,
+                // Its ids before this instance (#197): a commit's noreply address naming one is its.
+                formerIds: formerIdsOf(a),
                 ...(a.type === "Bot" ? { restore: tree(a) } : {}),
               },
             );
@@ -2836,6 +2895,11 @@ export async function restoreAll(
   let later = resumed.later;
   const made = new Set([...resumed.made].map((l) => l.toLowerCase()));
   if (hasAccounts && later === null) {
+    await raiseIdsPast(
+      c,
+      from,
+      from.repositories.filter((n) => !interfaceOwn(n)),
+    );
     const a = await restoreAccounts(c, accountsFile, {
       made: resumed.made,
       onMade: (login) => say({ made: [login] }),

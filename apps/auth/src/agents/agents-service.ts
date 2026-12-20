@@ -7,7 +7,7 @@
 // holder makes the agent (1). On first use the holder has no directory row (claimed here, 1, and
 // read again on a race, 1) and no Account: an answer of 404 constructs it and the acceptance org
 // (whose Tenant holds the repositories), then asks again (3). At most 7.
-import { Conflict, reads } from "@githost/directory/d1";
+import { Conflict, type Reads } from "@githost/directory/d1";
 import { createAccount } from "@githost/directory/accounts";
 import { accountByLogin } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -80,8 +80,7 @@ async function construct(
 }
 
 /** The holder's id: its directory row, claimed on first use (a race claims it once). */
-async function holderOf(env: Env): Promise<Account.Ref> {
-  const r = reads(env.directory);
+async function holderOf(r: Reads): Promise<Account.Ref> {
   const found = await accountByLogin(r, ACCEPTANCE_AGENTS);
   if (found !== undefined) return { accountId: found.id };
   try {
@@ -101,11 +100,12 @@ async function holderOf(env: Env): Promise<Account.Ref> {
 /** POST /service/acceptance/agents: the agent, its id and its first token. */
 async function postAcceptanceAgent(
   env: Env,
+  directory: Reads,
   request: Request,
   rid: string,
 ): Promise<Response> {
   const body = parseBody(await AccountOps.readJson(request));
-  const holder = await holderOf(env);
+  const holder = await holderOf(directory);
   let made: Agents.Created;
   try {
     made = await makeAgent(env, rid, holder, body);

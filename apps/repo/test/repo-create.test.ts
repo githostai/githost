@@ -3,6 +3,7 @@
 // slot's settle is construction's queued message, run here by draining the Domain's queue.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -168,7 +169,7 @@ async function drain(repoId: number, tenant: FakeTenant): Promise<void> {
     domain(repoId),
     async (instance: RepoDomain, state: DurableObjectState) => {
       // The context the construction made carries the Worker's ports: rebuilt with the fake's.
-      const ports = instance.portsOf();
+      const ports = instance.portsOf(reads(env.directory));
       instance.ports = { ...ports, tenant: tenant.port };
       instance.context = undefined;
       state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
@@ -343,7 +344,7 @@ describe("POST /repos", () => {
     if (!isCreated(home.body)) throw new Error("not a create's answer");
     const { repoId } = home.body;
     const told = await runInDurableObject(domain(repoId), (d: RepoDomain) => {
-      const context = d.initContext();
+      const context = d.initContext(reads(env.directory));
       return context === undefined
         ? []
         : ReplicationOps.pending(context).map((r): unknown =>

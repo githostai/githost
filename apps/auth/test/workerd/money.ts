@@ -1,4 +1,5 @@
 // An agent's budget written straight into its ledger, for tests about something else that need one.
+import { reads } from "@githost/directory/d1";
 import { env, runInDurableObject } from "cloudflare:test";
 
 import * as Account from "../../src/account/account.ts";
@@ -80,7 +81,10 @@ async function inAccount<T>(
     (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       return f(context);
     },

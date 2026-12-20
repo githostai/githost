@@ -11,13 +11,18 @@
  */
 import type { Pane } from "../../lib/projects/item-pane";
 import type { ProjectCan } from "../../lib/projects/project-page";
-import { draftMark, type PaneRefused } from "../../lib/projects/item-pane";
+import { draftMark, PANE_COMMENTS, type PaneRefused } from "../../lib/projects/item-pane";
 import Body from "../collab/Body.astro";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
 import TitleText from "../TitleText.astro";
-import { issuePath, pullPath } from "../../lib/format";
+import ItemFields from "./ItemFields.astro";
+import { ownOf } from "../../lib/projects/item-fields";
+import { keyName, keyOn } from "../../lib/projects/moves";
+import { issuePath, profilePath, pullPath } from "../../lib/format";
+import IdentityMark from "../IdentityMark.astro";
+import Time from "../Time.astro";
 
 interface Props {
   item: Pane;
@@ -46,6 +51,8 @@ const link = facts === undefined ? undefined : (c.type === "PullRequest" ? pullP
 const editing = draft !== undefined && (can.write || refused !== undefined);
 const typed = refused?.typed;
 const was = draft === undefined ? "" : await draftMark(draft);
+// Its own fields, set together here by a writer, read by anyone else.
+const own = ownOf(framed);
 const unsaved = draft !== undefined && typed !== undefined && (typed.title !== draft.title || typed.body !== draft.body);
 ---
 <aside class="pj-pane" id="pj-pane" aria-labelledby="pj-pane-h" data-pj-pane tabindex="-1" data-focus-on-load>
@@ -101,10 +108,37 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
     <>
       <p class="small"><span class:list={["pj-pane-state", facts.state]}>{facts.merged ? "Merged" : facts.state === "open" ? "Open" : "Closed"}</span>{facts.author !== null && <span class="muted"> · opened by {facts.author.login}</span>}</p>
       {framed.text === undefined ? <p class="muted">Its description couldn't be read just now.</p> : <Body text={framed.text} html={framed.html} empty="No description." />}
-      {link !== undefined && <p><Button href={link}>Open {c.type === "PullRequest" ? "pull request" : "issue"}</Button></p>}
+      {framed.comments !== undefined && framed.comments.length > 0 && (
+        <section class="pj-pane-sec" aria-labelledby="pj-pane-comments-h">
+          <h3 id="pj-pane-comments-h" class="pj-pane-sub">{framed.comments.length === PANE_COMMENTS ? `The last ${PANE_COMMENTS} comments` : framed.comments.length === 1 ? "1 comment" : `${framed.comments.length} comments`}</h3>
+          <ol class="pj-pane-comments">
+            {framed.comments.map((m) => (
+              <li class="pj-pane-comment">
+                <p class="small muted pj-pane-by"><IdentityMark name={m.login} kind={m.kind} size={16} /><a href={profilePath(m.login)}>{m.login}</a> <a href={link === undefined ? undefined : `${link}#issuecomment-${m.id}`}><Time at={m.at} /></a></p>
+                <Body text={m.text} html={m.html} empty="No text." />
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {link !== undefined && <p><Button href={link}>{framed.comments !== undefined && framed.comments.length > 0 ? "Open it to reply" : `Open ${c.type === "PullRequest" ? "pull request" : "issue"}`}</Button></p>}
     </>
   ) : (
     <p class="muted">You can't read the repository it's in.</p>
+  )}
+  {c.type !== "Redacted" && own.fields.length > 0 && (
+    <section class="pj-pane-sec" aria-labelledby="pj-pane-fields-h">
+      <h3 id="pj-pane-fields-h" class="pj-pane-sub">Fields</h3>
+      {can.write ? (
+        <ItemFields at={own} action={action} hidden={[["back", back], ["op", "fields"]]} />
+      ) : (
+        <dl class="pj-pane-dl">
+          {own.fields.map(({ field: f, value }) => (
+            <div><dt>{f.name}</dt><dd class:list={[value === "" && "muted"]}>{value === "" ? "None" : keyName(f, keyOn(item, f.fieldId))}</dd></div>
+          ))}
+        </dl>
+      )}
+    </section>
   )}
   {draft === undefined && typed !== undefined && (typed.title !== "" || typed.body !== "") && (
     <section class="pj-pane-sec" aria-labelledby="pj-pane-typed-h">
@@ -171,4 +205,11 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
   .pj-pane-state.open { color: var(--fg-open, var(--fg-success)); }
   .pj-pane-state.closed { color: var(--fg-done); }
   @media (max-width: 767px) { .pj-pane { width: 100vw; border-inline-start: 0; padding-inline: var(--gap-rows); } }
+  .pj-pane-dl { display: grid; gap: var(--space-inline); margin: 0; }
+  .pj-pane-dl > div { display: grid; grid-template-columns: minmax(6rem, 40%) 1fr; gap: var(--space-inline); }
+  .pj-pane-comments { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--gap-rows); }
+  .pj-pane-comment { display: grid; gap: var(--space-inline); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
+  .pj-pane-by { margin: 0; display: flex; align-items: center; gap: var(--space-pair); flex-wrap: wrap; }
+  .pj-pane-dl dt { font-size: var(--text-sm); color: var(--fg-muted); }
+  .pj-pane-dl dd { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 </style>

@@ -10,8 +10,8 @@
 // too, with theirs shown beside it; saving again replaces theirs.
 //
 // Bounds, in subrequests: the panel's read, beside the view's, is the item (1) and, for an issue or
-// pull request, what it says now (1: the Project keeps no copy of its text) and that as HTML (3 at
-// most); a view with the panel open drops a Load more's cell (its page). A write: the
+// pull request, what it says now (1: the Project keeps no copy of its text) with its last comments
+// (1, together), who wrote them (1) and all of that as HTML (3 at most, one render); a view with the panel open drops a Load more's cell (its page). A write: the
 // directory's number (1), then one PATCH (1), and one more when only something else about the item
 // changed meanwhile; a convert also names the repository in the directory (1), then the convert (1).
 // Refused, the view with its panel is read after it (3, and the text's 4 when the draft has become
@@ -25,8 +25,10 @@ import {
   type FramedItem,
   type GridRow,
 } from "@githost/repo/projects";
-import { bodies } from "../repo/collab";
+import * as IssuesClient from "@githost/repo/issues-client";
+import { bodies, onRepo, people } from "../repo/collab";
 import type { Services } from "../services/request";
+import { listed, ownOf, postedOf, saveItemFields } from "./item-fields";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
@@ -60,11 +62,27 @@ export interface Pane extends FramedItem {
   readonly text: string | undefined;
   /** That as HTML; undefined when there's none, or it couldn't be rendered (the text is shown). */
   readonly html: string | undefined;
+  /** Its last comments, oldest first; undefined for a draft, or when they can't be read. */
+  readonly comments: readonly PaneComment[] | undefined;
 }
 
+/** One of an issue's comments, as the panel shows it. */
+export interface PaneComment {
+  readonly id: number;
+  readonly login: string;
+  readonly kind: "Bot" | "User" | "Organization";
+  readonly at: number;
+  readonly text: string;
+  readonly html: string | undefined;
+}
+
+/** How many of its last comments the panel shows: the rest are on its own page. */
+export const PANE_COMMENTS = 10;
+
 /**
- * An issue's text as its own page shows it, its references read as its repository's. The panel
- * opens without it: someone may read a repository's issues and not its code, which renders them.
+ * An issue's texts (its description, then its comments) as its own page shows them, references read
+ * as its repository's, in one render. The panel opens without them: someone may read a repository's
+ * issues and not its code, which renders them.
  */
 async function rendered(
   s: Services,
@@ -73,14 +91,18 @@ async function rendered(
     readonly owner: string;
     readonly repo: string;
   },
-  text: string | undefined,
-): Promise<string | undefined> {
-  if (text === undefined || text.trim() === "") return undefined;
+  texts: readonly (string | undefined)[],
+): Promise<readonly (string | undefined)[]> {
+  if (texts.every((t) => t === undefined || t.trim() === "")) return [];
   try {
     const full = `${at.owner}/${at.repo}`;
-    return (await bodies(s, { repoId: at.repoId, full }, [text]))[0];
+    return await bodies(
+      s,
+      { repoId: at.repoId, full },
+      texts.map((t) => (t === undefined || t.trim() === "" ? undefined : t)),
+    );
   } catch {
-    return undefined;
+    return [];
   }
 }
 
@@ -96,12 +118,51 @@ export async function readPane(
     );
     const facts = contentFacts(got.item.content);
     if (facts === undefined)
-      return { ...got, text: undefined, html: undefined };
-    const texts = await onProject(s, "project item text", (a) =>
-      ProjectsClient.texts(a, projectId, [got.item]),
-    );
+      return { ...got, text: undefined, html: undefined, comments: undefined };
+    // Its text from the Project, and its last comments from its repository, together; a comment
+    // the viewer can't read leaves the panel without them, not without the rest.
+    const [texts, last] = await Promise.all([
+      onProject(s, "project item text", (a) =>
+        ProjectsClient.texts(a, projectId, [got.item]),
+      ),
+      onRepo(s, "repo issue comments", (a) =>
+        IssuesClient.listLastComments(
+          a,
+          facts.repoId,
+          facts.number,
+          PANE_COMMENTS,
+        ),
+      ).catch((e: unknown) => {
+        if (e instanceof HttpError && e.status < 500) return undefined;
+        throw e;
+      }),
+    ]);
     const text = texts.get(itemId);
-    return { ...got, text, html: await rendered(s, facts, text) };
+    const listed = last?.items ?? [];
+    const who =
+      listed.length === 0
+        ? undefined
+        : await people(
+            s,
+            listed.map((c) => c.author.accountId),
+          );
+    const html = await rendered(s, facts, [text, ...listed.map((c) => c.body)]);
+    return {
+      ...got,
+      text,
+      html: html[0],
+      comments:
+        last === undefined
+          ? undefined
+          : listed.map((c, i) => ({
+              id: c.commentId,
+              login: who?.(c.author.accountId).login ?? "ghost",
+              kind: who?.(c.author.accountId).type ?? "User",
+              at: c.createdAt,
+              text: c.body,
+              html: html[i + 1],
+            })),
+    };
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) return undefined;
     throw e;
@@ -271,6 +332,24 @@ export async function paneWrite(
   const kept = () =>
     saved ? "Your draft is saved, but not converted." : "Nothing was changed.";
   try {
+    // The item's own fields, set together (components/projects/ItemFields.astro).
+    if (op === "fields") {
+      const got = await onProject(s, "project item", (a) =>
+        ProjectsClient.item(a, found.id, itemId),
+      );
+      const { posted, was: shown } = postedOf(form);
+      const done = await saveItemFields(s, ownOf(got), posted, shown);
+      if ("bad" in done) return refused(422, `Nothing was saved: ${done.bad}`);
+      return {
+        to: said(
+          back,
+          "done",
+          done.changed.length === 0
+            ? "Nothing changed."
+            : `Set ${listed(done.changed)}.`,
+        ),
+      };
+    }
     if (op !== "draft" && op !== "convert")
       return refused(422, "Nothing was changed.");
     if (typed.title === "")

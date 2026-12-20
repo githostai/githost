@@ -22,7 +22,7 @@ import type {
   SqlStorage,
   SqlStorageValue,
 } from "@cloudflare/workers-types";
-import { reads, type Writer } from "@githost/directory/d1";
+import type { Reads, Writer } from "@githost/directory/d1";
 import * as DirectoryProjects from "@githost/directory/projects";
 import { reposByNames, MAX_LOOKUP } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -45,7 +45,7 @@ import { ELSEWHERE, GHOST_ID } from "../export/restore-remap.ts";
 import * as RestoreSql from "../export/restore-sql.ts";
 import * as ProjectItemsClient from "../project-items/project-items-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
-import { portsFromEnv } from "../repo/ports.ts";
+import { directoryPort } from "../repo/ports.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
 import { wakeBy } from "./projects-export.ts";
 import { REPOSITORIES } from "./projects-export-sql.ts";
@@ -150,8 +150,9 @@ function shapeOf(
     : invalid(409, refused);
 }
 
-const directoryWriter = (env: Env): Writer => ({
-  reads: reads(env.directory),
+/** The directory's writer, through `directory`: the unit of work's Reads. */
+const directoryWriter = (directory: Reads): Writer => ({
+  reads: directory,
   expected: DIRECTORY_MIGRATIONS,
 });
 
@@ -302,6 +303,7 @@ function rowHere(
  */
 async function rows(
   env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   id: string,
   table: string,
@@ -329,14 +331,14 @@ async function rows(
         : [];
     });
     if (asked.length === 0) return { staged: 0 };
-    const { directory } = portsFromEnv(env);
+    const port = directoryPort(env, directory);
     const logins = asked.map((a) => a.login);
     // Retired agents too: an item's history names whoever acted.
     const [all, live] = await Promise.all([
-      directory.ids(logins, "retired-too"),
-      directory.ids(logins),
+      port.ids(logins, "retired-too"),
+      port.ids(logins),
     ]);
-    const named = await directory.logins([...new Set(all.values())]);
+    const named = await port.logins([...new Set(all.values())]);
     return storage.transactionSync(() => {
       let staged = 0;
       for (const { source, login } of asked) {
@@ -366,7 +368,7 @@ async function rows(
         ? [{ source, owner, name, linked: cell(r, "linked") === 1 }]
         : [];
     });
-    const found = await reposByNames(reads(env.directory), asked);
+    const found = await reposByNames(directory, asked);
     return storage.transactionSync(() => {
       let staged = 0;
       asked.forEach((a, i) => {
@@ -420,7 +422,7 @@ const CALL: RestoreSql.Budget = { rows: 2_000, bytes: 4 << 20 };
  * to repeat: the rows go in once.
  */
 async function commit(
-  env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   id: string,
   params: {
@@ -497,7 +499,7 @@ async function commit(
   if (!step.done) return { ...step, repositories: [] };
   // This githost's own from here, as any object comes on its next start.
   params.build();
-  await tellDirectory(env, sql);
+  await tellDirectory(directory, sql);
   return {
     done: true,
     rows: step.rows,
@@ -561,9 +563,9 @@ const committing = (sql: SqlStorage): boolean =>
   ProjectsRestoreSql.phaseOf(sql) === "rows";
 
 /** The directory's row as the Project now is: what lists show of it, its counts and its status (3). */
-async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
+async function tellDirectory(directory: Reads, sql: SqlStorage): Promise<void> {
   const p = ProjectsSql.selectProject(sql) ?? noSuchRestore();
-  const w = directoryWriter(env);
+  const w = directoryWriter(directory);
   await DirectoryProjects.setProject(
     w,
     p.id,
@@ -595,6 +597,7 @@ async function tellDirectory(env: Env, sql: SqlStorage): Promise<void> {
  */
 async function repository(
   env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   id: string,
   repoId: number,
@@ -631,7 +634,7 @@ async function repository(
   );
   if (linked)
     await DirectoryProjects.setLink(
-      directoryWriter(env),
+      directoryWriter(directory),
       project.id,
       repoId,
       true,
@@ -643,7 +646,7 @@ async function repository(
  * and the whole object.
  */
 async function drop(
-  env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   id: string,
   built: boolean,
@@ -657,7 +660,7 @@ async function drop(
     return;
   }
   await DirectoryProjects.releaseProject(
-    directoryWriter(env),
+    directoryWriter(directory),
     found.restoring.id,
   );
   await storage.deleteAlarm();
@@ -666,7 +669,7 @@ async function drop(
 
 /** The alarm's: a restore a day old ends as drop() ends it; a younger one is looked at again then. */
 async function expire(
-  env: Env,
+  directory: Reads,
   storage: DurableObjectStorage,
   built: boolean,
 ): Promise<void> {
@@ -674,7 +677,7 @@ async function expire(
   const open = ProjectsRestoreSql.selectRestore(sql);
   if (open === undefined) return;
   if (open.until > Date.now()) return wakeBy(storage, open.until);
-  await drop(env, storage, open.id, built);
+  await drop(directory, storage, open.id, built);
 }
 
 /** RepoService's POST body for this object (projects-service.ts). */

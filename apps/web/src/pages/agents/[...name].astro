@@ -22,6 +22,8 @@ import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
+import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
+import { chooseForAgent } from "../../lib/account/machines";
 import WaitingWhy from "../../components/agents/WaitingWhy.astro";
 import StatusText from "../../components/StatusText.astro";
 import WithLinks from "../../components/statuses/WithLinks.astro";
@@ -163,6 +165,17 @@ if (Astro.request.method === "POST") {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
+  }
+  // Where its transcripts from one of the viewer's computers go, for it alone (components/agents/ItsTranscripts.astro).
+  if (action === "transcripts") {
+    const machine = field("machine");
+    const choice = field("transcripts");
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#tr-h`, 303);
+    if (machine === "" || (choice !== "follow" && choice !== "githost" && choice !== "machine")) return backTo({ failed: "Choose where its transcripts go." });
+    const short = name.slice(name.indexOf("/") + 1);
+    const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice);
+    if (m === null) return backTo({ failed: `Only the person whose computer it is chooses where ${short}'s transcripts from it go.` });
+    return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name} follow what you chose for that computer again.` : choice === "githost" ? `${short}'s transcripts from ${m.name} go to githost, whatever you choose for the computer.` : `Nothing more of ${short}'s from ${m.name} is sent, whatever you choose for the computer. What was sent already stays until it's deleted.` });
   }
   // Whether it makes and starts agents (components/agents/MayDo.astro), on the version its reader saw.
   if (action === "starts") {
@@ -331,6 +344,17 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
   }
+  // Retire… (githost#507): for good. Its open work goes back to its owner, the agents it made to its creator.
+  if (action === "retire") {
+    const why = field("why");
+    try {
+      await agentAct(s, name, { kind: "retire", reason: why === "" ? null : why.slice(0, 500) });
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is retired. It does nothing from now on, and nobody can start it again. What it did stays.` })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "retire", failed: `It wasn't retired: ${e.message}.` })}#retire`, 303);
+    }
+  }
   if (startRefused === null && goalActed === null && bioTyped === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     await agentAct(s, name, { kind: "revoke" });
@@ -380,7 +404,7 @@ const retired = a?.retired ?? null;
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
 // page weighs what the agent is doing.
-const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, grant: false };
+const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, retire: false, grant: false };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -440,7 +464,7 @@ const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (start
 // an organization's agent it has none for, whether the viewer is an owner who may set one.
 const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.owner, org: a.agent.ownerType === "Organization", mine: a.agent.ownerType !== "Organization" && a.agent.owner === me.name };
 // Whether a form on the page is open: its button is the page's one primary, and the message box's goes quiet.
-const formOpen = sessionForm !== null || giveForm || fundForm || unbudget || (tab === "overview" && (Astro.url.searchParams.get("starts") !== null || Astro.url.searchParams.get("goal") === "1"));
+const formOpen = sessionForm !== null || giveForm || fundForm || unbudget || (tab === "overview" && (Astro.url.searchParams.get("starts") !== null || Astro.url.searchParams.get("transcripts") !== null || Astro.url.searchParams.get("goal") === "1"));
 const startClaude = (sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
 const signedIn = me.kind === "user" && me.signedIn === true;
 const maySet = startOwner !== null && signedIn && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
@@ -601,7 +625,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
+    <AgentHeader slot="header" {...head} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
@@ -644,6 +668,21 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
         </Fragment>
         Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it has ends, its work saved first. The agents it started keep working.
+      </Confirm>
+    </div>
+  )}
+  {retired === null && head !== null && head.mayRetire && confirm === "retire" && (
+    <div class="profile-flash">
+      <Confirm id="retire" level={2} title={`Retire ${short}?`} action={here} value="retire" confirm={`Retire ${short}`} cancel={here}>
+        <Fragment slot="fields">
+          <div class="field">
+            <label for="retire-why">Why? <span class="hint">(optional)</span></label>
+            <textarea id="retire-why" name="why" rows="2" maxlength="500" aria-describedby="retire-why-hint"></textarea>
+            <span class="hint" id="retire-why-hint">Kept with it, and told to whoever it hands its work to.</span>
+          </div>
+        </Fragment>
+        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. A session it has ends, its work saved first.</p>
+        <p>Its open issues and pull requests go to {head.creator ?? head.person ?? "whoever made it"}, who made it{madeCount !== null && madeCount > 0 && `, and so do the ${agentsWord(madeCount)} it made`}{head.person !== null && head.creator !== null && head.person !== head.creator && `. Where ${head.creator} can't take one, ${head.person} does`}. Repositories it owns go to {head.org ?? head.person ?? "its owner"}. Any of its budget it hasn't spent goes back to the agent that gave it, where an agent did.</p>
       </Confirm>
     </div>
   )}
@@ -769,6 +808,12 @@ const haltRunner = live === undefined ? null : (() => {
           <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} />
         </section>
       )}
+      {retired === null && a.transcripts.length > 0 && (
+        <section aria-labelledby="tr-h" class="pf-sec">
+          <div class="pf-head"><h2 id="tr-h">Its transcripts</h2></div>
+          <ItsTranscripts {short} labelledby="tr-h" machines={a.transcripts} page={here} open={Astro.url.searchParams.get("transcripts")} />
+        </section>
+      )}
       {a.started.length > 0 && (
         <section aria-labelledby="started-h" class="pf-sec">
           <div class="pf-head"><h2 id="started-h">Agents it started</h2><a class="pf-more" href={`/agents/tree?${new URLSearchParams({ under: login })}`}>Its team</a></div>
@@ -876,37 +921,39 @@ const haltRunner = live === undefined ? null : (() => {
     <section aria-labelledby="repos-h" class="stack-sm">
       <h2 id="repos-h" class="sr-only">Repositories</h2>
       {everywhere && <Flash title="All repositories.">{name} is an administrator: they can read and change every repository.{listed !== null && listed.rows.length > 0 && " The ones listed are where they also hold a grant."}</Flash>}
-      {listed === null ? a !== null && (sess !== null ? (
-        /* Its home lists them to the people it works for, who read its sessions too: refused, the read failed. */
-        <CouldntRead what={`${short}'s repositories`} />
-      ) : (
-        /* Its home doesn't list them to this viewer. The rule is said, not whether it holds back any. */
-        <Blankslate icon="repo" title="No repositories you can see">An agent's repositories are listed for the people it works for.</Blankslate>
-      )) : listed.rows.length === 0 ? (
-        everywhere || listed.next !== null ? null : <Blankslate icon="repo" title="No repositories you can see">{who} has no access to a repository you can read.</Blankslate>
-      ) : (
-        <Box flush>
-          <ul class="box-rows">
-            {listed.rows.map((r) => (
-              <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main"><a href={repoPath(r.name)}>{r.name}</a></span><span class="box-row-side pf-role">{r.effective ? (ROLE[r.role] ?? r.role) : <>{ROLE[r.role] ?? r.role} · <a href={`${repoPath(r.name)}/people`}>granted</a></>}</span></li>
-            ))}
-          </ul>
-        </Box>
-      )}
-      {partial && <p class="pf-stats-note">Only repositories you can see are listed here.</p>}
-      {listed !== null && <Pagination label="Repository pages" newest={at !== null ? withParam(Astro.url, "after", null) : undefined} older={listed.next !== null ? withParam(Astro.url, "after", listed.next) : undefined} />}
+      <Pagination label="Repository pages" newest={listed !== null && at !== null ? withParam(Astro.url, "after", null) : undefined} older={listed !== null && listed.next !== null ? withParam(Astro.url, "after", listed.next) : undefined}>
+        {listed === null ? a !== null && (sess !== null ? (
+          /* Its home lists them to the people it works for, who read its sessions too: refused, the read failed. */
+          <CouldntRead what={`${short}'s repositories`} />
+        ) : (
+          /* Its home doesn't list them to this viewer. The rule is said, not whether it holds back any. */
+          <Blankslate icon="repo" title="No repositories you can see">An agent's repositories are listed for the people it works for.</Blankslate>
+        )) : listed.rows.length === 0 ? (
+          everywhere || listed.next !== null ? null : <Blankslate icon="repo" title="No repositories you can see">{who} has no access to a repository you can read.</Blankslate>
+        ) : (
+          <Box flush>
+            <ul class="box-rows">
+              {listed.rows.map((r) => (
+                <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main"><a href={repoPath(r.name)}>{r.name}</a></span><span class="box-row-side pf-role">{r.effective ? (ROLE[r.role] ?? r.role) : <>{ROLE[r.role] ?? r.role} · <a href={`${repoPath(r.name)}/people`}>granted</a></>}</span></li>
+              ))}
+            </ul>
+          </Box>
+        )}
+        {partial && <p class="pf-stats-note">Only repositories you can see are listed here.</p>}
+      </Pagination>
     </section>
   )}
 
   {tab === "activity" && (
     <section aria-labelledby="act-h" class="stack-sm">
       <h2 id="act-h" class="sr-only">Activity</h2>
-      {events.length === 0 ? (
-        activityOlder !== undefined ? <Blankslate icon="pulse" title="Nothing here you can see">None of {who}'s acts on this page are in a repository you can read. Older ones may be.</Blankslate> : <Blankslate icon="pulse" title="No activity yet">{who} hasn't pushed, reviewed or commented in a repository you can see.</Blankslate>
-      ) : (
-        <ActivityFeed client:visible live={at === null} initial={[...events]} cursor={tail} src={feedTail} agent={login} label={`${name}'s events, newest first`} />
-      )}
-      <Pagination label="Activity pages" newest={at !== null ? tabPath("activity") : undefined} older={activityOlder} />
+      <Pagination label="Activity pages" newest={at !== null ? tabPath("activity") : undefined} older={activityOlder}>
+        {events.length === 0 ? (
+          activityOlder !== undefined ? <Blankslate icon="pulse" title="Nothing here you can see">None of {who}'s acts on this page are in a repository you can read. Older ones may be.</Blankslate> : <Blankslate icon="pulse" title="No activity yet">{who} hasn't pushed, reviewed or commented in a repository you can see.</Blankslate>
+        ) : (
+          <ActivityFeed client:visible live={at === null} initial={[...events]} cursor={tail} src={feedTail} agent={login} label={`${name}'s events, newest first`} />
+        )}
+      </Pagination>
     </section>
   )}
   {tab === "sessions" && (
