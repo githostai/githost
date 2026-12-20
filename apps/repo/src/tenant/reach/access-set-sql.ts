@@ -1,5 +1,5 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
-// The access set's rows in the repository owner's Tenant (MECHANISMS.md §2; migrations/access-set): an agent's
+// The access set's rows in the repository owner's Tenant (docs/contributing/access.md; migrations/access-set): an agent's
 // creator path on its collaborator rows, its "all of <owner>'s repositories" row, and withdrawal
 // marks with the cascade's cursor. The rank that reads them is reach-sql.ts's agentRank.
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";

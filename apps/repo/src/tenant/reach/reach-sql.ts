@@ -185,7 +185,7 @@ function pathPrefixes(column: string): string {
 }
 
 /**
- * What withdrawal marks leave of an agent's row `x` on `r` (MECHANISMS.md §2's cascade): a mark on
+ * What withdrawal marks leave of an agent's row `x` on `r` (docs/contributing/access.md cascade): a mark on
  * this repository (`repoMarks`: a collaborator row's, never an "all of" row's, which one repository
  * taken away leaves standing), or on every one here (0), at a prefix of the row's path and made since the row
  * was given, caps it at its role (null: nothing). One on every repository takes an "all of" row, so it
@@ -238,7 +238,7 @@ function allRank(x: string): string {
 }
 
 /**
- * An agent's rank where `r` is a `repos` row (MECHANISMS.md §2): a repository it owns; else its own
+ * An agent's rank where `r` is a `repos` row (docs/contributing/access.md): a repository it owns; else its own
  * collaborator row, which decides alone, above or below "all of"; else nothing where it's kept out
  * (shut_out); else its "all of <owner>'s repositories" row. Each as withdrawal marks leave it.
  * Never a team, the base role, membership or the agents above it. It binds the account four times

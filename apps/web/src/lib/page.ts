@@ -1,5 +1,6 @@
 import type { AstroGlobal } from "astro";
 import { HttpError } from "@githost/lib/http-error";
+import { alreadyFound } from "./already-found";
 import { ApiError } from "./api-error";
 
 /**
@@ -31,6 +32,21 @@ export async function load<T>(
         : Astro.redirect("/signin", 303);
     throw e;
   }
+}
+
+/**
+ * load, for reads about what the page has already found (its repository, by repoPage, say): one that
+ * answers 404, or 401 to a stranger, is an error the page says and offers to try again
+ * (alreadyFound), never "Page not found", which would tell its reader the thing is gone and a crawler
+ * to drop it. Signed in, a 401 is still the session's end, sent to sign in. `what` names the reads in
+ * the error, as "This repository's releases".
+ */
+export function loadFound<T>(
+  Astro: AstroGlobal,
+  what: string,
+  fn: () => Promise<T>,
+): Promise<T | Response> {
+  return load(Astro, () => alreadyFound(Astro.locals.me !== null, what, fn));
 }
 
 /** The result of a form POST, carried across the redirect in the query string. */

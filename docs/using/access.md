@@ -207,7 +207,7 @@ rest. Remove whatever you don't recognize.
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers.** A token can't add a computer: that takes you, signed in yourself, and a yes on the
-   computer. Still, remove any you don't recognize under **Settings › Where agents run**, and in each
+   computer. Still, remove any you don't recognize under **Settings › Runners**, and in each
    organization's settings. A computer receives the session tokens of the agents it runs.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
@@ -236,7 +236,7 @@ every one, and ends the live ones itself, except these:
 - **A computer's key** (`ghn_`) goes on working, because ending it would cut off every agent on that
   computer. End it yourself by [taking the computer off githost](agents.md): stop `githost-runner run`, then
   run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
-  **Settings › Where agents run**.
+  **Settings › Runners**.
 - **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token
   that opened it, and within 12 hours at most.
 - **One-time codes,** a connected app's (`ghc_`) and an agent's browser sign-in (`ghb_`), aren't ended: each

@@ -3,7 +3,8 @@
 // and rejected events go with the feed's window.
 // Pruning goes in bounded steps, however much a day wrote: one step deletes at most PRUNE_PAGE rows
 // of each table in one transaction, with no call. A full page queues the next step at once, and
-// one that comes up short leaves the next look a day away while anything prunable remains.
+// one that comes up short leaves the next look a day away while anything prunable remains. The review
+// index is walked whole, open entries too, a page a step, and the next step goes on where it stopped.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as FeedSql from "../feed/feed-sql.ts";
@@ -21,14 +22,23 @@ const PRUNE_EVERY_MS = 24 * 3600_000;
 /** The most rows of each table one prune deletes. */
 const PRUNE_PAGE = 1000;
 
-/** Queue a prune for `at`, unless one is due by then: the mark is retention_state's due time. */
-function arm(context: Tenant.Context, at: number): void {
+/**
+ * Queue a prune for `at`, unless one is due by then: the mark is retention_state's due time. `reviews`:
+ * where its walk of the review index goes on.
+ */
+function arm(
+  context: Tenant.Context,
+  at: number,
+  reviews?: ReviewsSql.PruneWalk | null,
+): void {
   const due = RetentionSql.selectPruneDue(context.sql);
   if (due !== null && due <= at) return;
   RetentionSql.setPruneDue(context.sql, at);
   QueueSql.enqueue(
     context.sql,
-    { type: "retention/prune" },
+    reviews === undefined
+      ? { type: "retention/prune" }
+      : { type: "retention/prune", reviews },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
   );
 }
@@ -39,20 +49,30 @@ function written(context: Tenant.Context, now: number): void {
     arm(context, now + PRUNE_EVERY_MS);
 }
 
-/** `retention/prune`, one step: clear the mark, prune a page of each, and queue the next. */
-function prune(context: Tenant.Context, now: number): void {
+/**
+ * `retention/prune`, one step: clear the mark, prune a page of each, and queue the next. `walk`: where
+ * the review index's walk goes on (absent: it starts; null: it's done this round).
+ */
+function prune(
+  context: Tenant.Context,
+  now: number,
+  walk?: ReviewsSql.PruneWalk | null,
+): void {
   const { sql } = context;
   context.storage.transactionSync(() => {
     RetentionSql.setPruneDue(sql, null);
     const cutoff = now - KEEP_MS;
+    const reviews =
+      walk === null
+        ? null
+        : ReviewsSql.pruneClosed(sql, cutoff, walk, PRUNE_PAGE).after;
     const full = [
       FeedSql.pruneEvents(sql, cutoff, PRUNE_PAGE),
-      ReviewsSql.pruneClosed(sql, cutoff, PRUNE_PAGE),
       IngestSql.pruneRejected(sql, cutoff, PRUNE_PAGE),
       ViewsSql.pruneActed(sql, cutoff, PRUNE_PAGE),
       WaitingOps.prune(context, now, PRUNE_PAGE),
     ].some((n) => n === PRUNE_PAGE);
-    if (full) arm(context, now);
+    if (full || reviews !== null) arm(context, now, reviews);
     else if (
       FeedSql.anyEvents(sql) ||
       ReviewsSql.anyClosed(sql) ||

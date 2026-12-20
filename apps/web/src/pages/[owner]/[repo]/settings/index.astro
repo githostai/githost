@@ -383,6 +383,8 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
   </div>
 </SettingsLayout>
 <style>
+  /* Arrived at from About's "Add a description": its label stays in view above it. */
+  #about-description { scroll-margin-block-start: 6rem; }
   :global(.settings-flash) { margin-bottom: var(--gap-rows); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
   .gen-facts { font-size: var(--text-sm); align-items: baseline; }
   .gen-rename { border-bottom: 1px solid var(--border-muted); }

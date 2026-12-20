@@ -644,7 +644,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory once for an agent's path where neither its row nor this Tenant holds it.
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (MECHANISMS.md §2).",
+      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (docs/contributing/access.md).",
     rows: { read: 18, written: 10 },
   },
   {
@@ -654,7 +654,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "made-copy")],
     subrequests: 0,
     summary:
-      "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (MECHANISMS.md §2).",
+      "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (docs/contributing/access.md).",
     // About 28 read and 13 written a repository, and the last page reads each row its maker has.
     rows: { read: 800, written: 400 },
   },
@@ -1026,7 +1026,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "The owner's listing rows (MECHANISMS.md §1), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, MECHANISMS.md §8). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
+      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
   },
   {
     aspect: "listing",
@@ -1051,7 +1051,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // incident stopped a single agent, which it names.
     rows: { read: 70, written: 0 },
     summary:
-      "What stopped the owner's agents that nobody chose, by cause and what it's about (MECHANISMS.md, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
+      "What stopped the owner's agents that nobody chose, by cause and what it's about (the wiki's What-the-main-pages-read, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
   },
   {
     aspect: "listing",

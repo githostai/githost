@@ -1,4 +1,4 @@
--- How far each base branch's walk has come (MECHANISMS.md §5, "When a base moves"): which open pull
+-- How far each base branch's walk has come (docs/contributing/pull-requests.md#when-a-base-moves): which open pull
 -- requests can still merge is worked out again only where the base's move can have changed it.
 --
 -- covered: the tip the last walk reached; null when none has, so the next checks everyone. began: when

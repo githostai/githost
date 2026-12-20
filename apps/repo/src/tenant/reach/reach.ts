@@ -528,7 +528,7 @@ interface Invitation extends InvitationCreate {
 interface Source {
   /**
    * `grant`: an organization's agent in one of its repositories, whose grant is its role.
-   * `all`: an agent given "all of <owner>'s repositories" at a role (MECHANISMS.md §2).
+   * `all`: an agent given "all of <owner>'s repositories" at a role (docs/contributing/access.md).
    */
   readonly kind: "owner" | "org" | "team" | "direct" | "grant" | "all";
   /** The team's slug, for `team` only. */

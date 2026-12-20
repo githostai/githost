@@ -4,12 +4,14 @@ import { policies } from "../src/ci/ci-actor.ts";
 import * as CiStepOps from "../src/ci/ci-step-ops.ts";
 import {
   A,
+  B,
   type World,
   ZERO,
   drive,
   ends,
   jobsNow,
   pushed,
+  step,
   runNow,
   withAccess,
   world,
@@ -189,6 +191,50 @@ describe("a ci/step's rows", () => {
     const used = await stepped(w);
     expect(used.read).toBeLessThanOrEqual(
       ceiling.read + ceiling.each.read * quarter(101),
+    );
+  });
+
+  it("count another push's run that a job of a shared group makes give way", async () => {
+    const ceiling = policies["ci/step"].rows;
+    if (ceiling?.each === undefined) throw new Error("no ceiling for each");
+    const g = { group: "g", cancelInProgress: false };
+    const n = 200;
+    const w = await world();
+    // A build that never ends, a large matrix waiting for it, and two jobs of one group.
+    w.files = [
+      workflow({
+        jobs: {
+          build: {},
+          test: { needs: ["build"], matrix: values(n) },
+          hold: { concurrency: g },
+          wait: { concurrency: g },
+        },
+      }),
+    ];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    // The next push's run: its jobs of the group end the first run's waiting one, and its own.
+    await pushed(w, "refs/heads/main", A, B);
+    await step(w);
+    const used = await stepped(w);
+    const jobs = n + 3;
+    // Its jobs read and made ready, the two it stops, and both runs settled.
+    const items = quarter(jobs + 1) + quarter(3) + 2 + 2 * quarter(jobs);
+    expect(used.read, String(used.read)).toBeLessThanOrEqual(
+      ceiling.read + ceiling.each.read * items,
+    );
+  });
+
+  it("stay within its limit for a run that's over", async () => {
+    const ceiling = policies["ci/step"].rows;
+    if (ceiling?.each === undefined) throw new Error("no ceiling for each");
+    const w = await after(needing(200), "failure");
+    await drive(w);
+    expect(await runNow(w)).toMatchObject({ status: "completed" });
+    // Its plans are cleared.
+    const used = await stepped(w);
+    expect(used.read).toBeLessThanOrEqual(
+      ceiling.read + ceiling.each.read * quarter(256),
     );
   });
 

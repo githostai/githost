@@ -9,6 +9,7 @@ import migration0020 from "../../migrations/projects/0020-no-folder.sql";
 import migration0021 from "../../migrations/projects/0021-status-updates.sql";
 import migration0022 from "../../migrations/projects/0022-moved-at.sql";
 import migration0023 from "../../migrations/projects/0023-no-seeding.sql";
+import migration0024 from "../../migrations/projects/0024-charts-over-time.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -23,6 +24,12 @@ const projectsMigrations: readonly Migration[] = [
   },
   { aspect: "projects", version: 22, name: "moved-at", sql: migration0022 },
   { aspect: "projects", version: 23, name: "no-seeding", sql: migration0023 },
+  {
+    aspect: "projects",
+    version: 24,
+    name: "charts-over-time",
+    sql: migration0024,
+  },
 ];
 
 // ---- the Project ----
@@ -2553,27 +2560,64 @@ function deleteStatusUpdate(sql: SqlStorage, id: number): boolean {
 type ChartRow = {
   number: number;
   name: string;
-  layout: Projects.ChartLayout;
-  x_field: number;
+  layout: Projects.ChartLayout | null;
+  x_field: number | null;
   group_field: number | null;
+  time_range: Projects.BurnupRange | null;
+  time_from: number | null;
+  time_to: number | null;
   sum_field: number | null;
   filter: string | null;
 };
 
-const chartOf = (r: ChartRow): Projects.ChartVal => ({
-  number: r.number,
-  name: r.name,
-  layout: r.layout,
-  xField: r.x_field,
-  groupField: r.group_field,
-  sumField: r.sum_field,
-  filter: r.filter,
-});
+/** The table's checks keep one of the two: a field and a layout, or a range over time. */
+function chartOf(r: ChartRow): Projects.ChartVal {
+  const both = {
+    number: r.number,
+    name: r.name,
+    sumField: r.sum_field,
+    filter: r.filter,
+  };
+  if (r.x_field !== null && r.layout !== null)
+    return {
+      ...both,
+      kind: "field",
+      layout: r.layout,
+      xField: r.x_field,
+      groupField: r.group_field,
+    };
+  return {
+    ...both,
+    kind: "time",
+    range: r.time_range ?? "2w",
+    from: r.time_from,
+    to: r.time_to,
+  };
+}
+
+/** What a chart draws, as CHART_COLUMNS takes it. */
+const chartValues = (c: Projects.ChartSave): (string | number | null)[] =>
+  c.kind === "field"
+    ? [
+        c.name,
+        c.layout,
+        c.xField,
+        c.groupField,
+        null,
+        null,
+        null,
+        c.sumField,
+        c.filter,
+      ]
+    : [c.name, null, null, null, c.range, c.from, c.to, c.sumField, c.filter];
+
+const CHART_COLUMNS =
+  "name, layout, x_field, group_field, time_range, time_from, time_to, sum_field, filter";
 
 function selectCharts(sql: SqlStorage): Projects.ChartVal[] {
   return sql
     .exec<ChartRow>(
-      "SELECT number, name, layout, x_field, group_field, sum_field, filter FROM charts ORDER BY number",
+      "SELECT number, " + CHART_COLUMNS + " FROM charts ORDER BY number",
     )
     .toArray()
     .map(chartOf);
@@ -2586,14 +2630,11 @@ function insertChart(
 ): number {
   return sql
     .exec<{ number: number }>(
-      "INSERT INTO charts (number, name, layout, x_field, group_field, sum_field, filter, created_at, updated_at) " +
-        "VALUES ((SELECT coalesce(max(number), 0) + 1 FROM charts), ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
-      c.name,
-      c.layout,
-      c.xField,
-      c.groupField,
-      c.sumField,
-      c.filter,
+      "INSERT INTO charts (number, " +
+        CHART_COLUMNS +
+        ", created_at, updated_at) " +
+        "VALUES ((SELECT coalesce(max(number), 0) + 1 FROM charts), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
+      ...chartValues(c),
       at,
       at,
     )
@@ -2607,13 +2648,10 @@ function updateChart(
   at: number,
 ): void {
   sql.exec(
-    "UPDATE charts SET name = ?, layout = ?, x_field = ?, group_field = ?, sum_field = ?, filter = ?, updated_at = ? WHERE number = ?",
-    c.name,
-    c.layout,
-    c.xField,
-    c.groupField,
-    c.sumField,
-    c.filter,
+    "UPDATE charts SET (" +
+      CHART_COLUMNS +
+      ", updated_at) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) WHERE number = ?",
+    ...chartValues(c),
     at,
     number,
   );

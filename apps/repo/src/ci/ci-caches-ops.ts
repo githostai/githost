@@ -135,6 +135,28 @@ const field = (body: unknown, name: string): unknown =>
     ? Reflect.get(body, name)
     : undefined;
 
+/**
+ * What each part of an upload hashes to, as its runner lists them to complete it: `[{size, sha256}]`, part
+ * 1 first. Null when none says, from a runner that doesn't; 400 when only some do, or one can't be read.
+ */
+function hashesOf(raw: unknown): readonly Ci.CacheHash[] | null {
+  if (!Array.isArray(raw)) return fail(400, "parts is a list");
+  if (raw.every((p: unknown) => field(p, "sha256") === undefined)) return null;
+  return raw.map((p: unknown) => {
+    const size = field(p, "size");
+    const sha256 = field(p, "sha256");
+    if (
+      typeof size !== "number" ||
+      !Number.isSafeInteger(size) ||
+      size <= 0 ||
+      size > CACHE_PART ||
+      !validVersion(sha256)
+    )
+      return fail(400, "a part's size and sha256 (64 hex digits) go together");
+    return { size, sha256 };
+  });
+}
+
 /** The repository's cap: its usage policy, else MAX_CACHE_BYTES. */
 const capOf = (context: Repo.Context): number =>
   CiCachesSql.selectPolicy(context.sql) ?? MAX_CACHE_BYTES;
@@ -170,6 +192,10 @@ function lookup(
             scope: hit.scope,
             size: hit.size,
             exact: i === 0,
+            parts:
+              hit.parts === null
+                ? []
+                : (JSON.parse(hit.parts) as readonly Ci.CacheHash[]),
           },
         };
       }
@@ -387,9 +413,10 @@ function part(
 }
 
 /**
- * POST …/caches/:cacheId/complete {uploadId, size}: the size R2 holds once RepoService completed
- * the upload. Ready, its bytes settled, when it's the size reserved; else failed, its hold released,
- * and `{remove: true}` tells RepoService to delete what arrived.
+ * POST …/caches/:cacheId/complete {uploadId, size, parts}: the size R2 holds once RepoService completed
+ * the upload, and what each part hashes to (hashesOf), or null. Ready, its bytes settled, when it's the
+ * size reserved and its parts add up to it; else failed, its hold released, and `{remove: true}` tells
+ * RepoService to delete what arrived.
  */
 function complete(
   context: Repo.Context,
@@ -402,8 +429,10 @@ function complete(
   if (c.uploadId === null || field(body, "uploadId") !== c.uploadId)
     fail(403, "uploadId isn't this cache entry's upload", "forbidden");
   const size = field(body, "size");
+  const parts = hashesOf(field(body, "parts") ?? []);
+  const said = parts?.reduce((sum, p) => sum + p.size, 0) ?? c.size;
   return context.storage.transactionSync(() => {
-    if (size !== c.size) {
+    if (size !== c.size || said !== c.size) {
       CiCachesSql.setStatus(context.sql, id, "failed");
       ReleasesActor.enqueueSettle(
         context,
@@ -419,11 +448,15 @@ function complete(
           "the entry was reserved as " +
           String(c.size) +
           " bytes, and " +
-          String(size) +
+          String(size === c.size ? said : size) +
           " arrived",
       };
     }
-    CiCachesSql.setStatus(context.sql, id, "ready");
+    CiCachesSql.setReady(
+      context.sql,
+      id,
+      parts === null ? null : JSON.stringify(parts),
+    );
     ReleasesActor.enqueueSettle(
       context,
       "cache:" + String(id),
@@ -565,6 +598,7 @@ export {
   cacheKey,
   complete,
   download,
+  hashesOf,
   list,
   lookup,
   part,

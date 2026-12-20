@@ -1570,7 +1570,7 @@ async function tenantFeedAgents(
 }
 
 /**
- * `GET /agents/listing`: a page of the owner's listing rows (MECHANISMS.md §1), in tree order (or
+ * `GET /agents/listing`: a page of the owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), in tree order (or
  * the subtree below `below`, an id or a name), newest change first (or only those ready), by when
  * each last spoke (or only those `creator` made), or those with a machine (or a repository's).
  */
