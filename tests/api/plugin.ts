@@ -7,7 +7,10 @@ import assert from "node:assert/strict";
 import {
   Courier,
   Desk,
+  keeper,
   Meter,
+  resend,
+  type Store,
   deskPort,
   goalSection,
   guideSection,
@@ -363,6 +366,73 @@ export async function run(t: Helpers): Promise<void> {
           [opus?.uncached_input_tokens, opus?.cached_input_tokens],
           [1300, 5000],
           "counted once",
+        );
+
+        // A session killed mid-report (githost#541): one report counted but its answer lost, a turn
+        // after it never sent. Past 64 more counted turns, from another process, the next session here
+        // sends what the first kept on disk: githost counts only what it hadn't.
+        const held = new Map<string, unknown>();
+        const store: Store = {
+          get: async (k) => structuredClone(held.get(k)),
+          set: async (k, v) => void held.set(k, structuredClone(v)),
+          delete: async (k) => void held.delete(k),
+          keys: async () => [...held.keys()],
+        };
+        let cut: "no" | "answer" | "all" = "no";
+        const killed = new Meter(
+          async (session, turns) => {
+            if (cut === "all") throw new Error("killed");
+            const budget = await report(session, turns);
+            if (cut === "answer") throw new Error("killed before the answer");
+            return budget;
+          },
+          () => started.id,
+          undefined,
+          undefined,
+          keeper({ store }),
+        );
+        const sonnet = (input: number) => ({
+          model: "claude-sonnet-5-5",
+          input_tokens: input,
+          output_tokens: 0,
+        });
+        killed.add(sonnet(1000), undefined);
+        await killed.completed();
+        cut = "answer";
+        killed.add(sonnet(2000), undefined);
+        await killed.completed();
+        cut = "all";
+        killed.add(sonnet(4000), undefined);
+        await killed.completed();
+        const other = new Meter(report, () => started.id);
+        for (let i = 0; i < 70; i++) {
+          other.add({ ...sonnet(1), model: "claude-haiku-5-5" }, undefined);
+          await other.completed();
+        }
+        const fresh = new Meter(report, () => started.id);
+        const me = { writer: fresh.writer, runOf: async () => undefined };
+        assert.equal(await resend(store, report, me), 1);
+        assert.equal(held.size, 0, "nothing left on disk");
+        // And sent again, however late: nothing more.
+        await report(started.id, sends.flat());
+        const after = await ok<{
+          sessions: {
+            id: string;
+            reported_usage: {
+              models: { model: string; uncached_input_tokens: number }[];
+            } | null;
+          }[];
+        }>("GET", `/api/v3/users/${encodeURIComponent(scribe)}/sessions`, {
+          auth: bearer(maya),
+        });
+        const models = after.sessions.find((x) => x.id === started.id)
+          ?.reported_usage?.models;
+        assert.deepEqual(
+          ["claude-sonnet-5-5", "claude-haiku-5-5"].map(
+            (m) => models?.find((x) => x.model === m)?.uncached_input_tokens,
+          ),
+          [7000, 70],
+          "each turn counted once, the one whose answer was lost too",
         );
         await own.client.close();
       } finally {
