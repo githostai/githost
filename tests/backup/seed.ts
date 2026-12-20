@@ -311,9 +311,7 @@ export async function seed({
     name: string,
     isAdmin: boolean,
   ): Promise<SeedPrincipal> => {
-    await api("POST", "/api/principals", {
-      name,
-      kind: "user",
+    await api("PUT", `/api/admin/accounts/${encodeURIComponent(name)}`, {
       admin: isAdmin,
       token: false,
     });
@@ -355,7 +353,10 @@ export async function seed({
   // rotate an agent's token, so rot keeps its first one.
   const rot = await accAgent("rot");
   const gone = await accAgent("gone");
-  await api("DELETE", `/api/principals/${encodeURIComponent(gone.name)}/token`); // revoked
+  await api(
+    "POST",
+    `/api/admin/accounts/${encodeURIComponent(gone.name)}/revoke`,
+  ); // revoked
   gone.revoked = true;
   Object.assign(m.principals, {
     ada,

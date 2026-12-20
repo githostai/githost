@@ -1,6 +1,6 @@
 /**
  * A conversation's timeline as entries, in time order, for the issue and pull request pages to
- * draw (projects/design/conversation/COMPONENTS.md on project/design: one Entry from two loaders).
+ * draw (one Entry from two loaders; githost#394).
  * Each loader keeps its own filters, with their reasons; the pages draw what it gives them. The
  * opening isn't an entry here: each page draws its subject's description first.
  */
