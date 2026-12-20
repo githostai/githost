@@ -46,6 +46,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static STOP: AtomicBool = AtomicBool::new(false);
+/// The runner has stopped (`run` returned): what Windows' console handler waits for when the console
+/// closes or the person signs out, as the process ends as soon as the handler returns.
+#[cfg(windows)]
+static DONE: AtomicBool = AtomicBool::new(false);
 
 #[cfg(unix)]
 extern "C" fn on_signal(_: libc::c_int) {
@@ -65,10 +69,24 @@ fn on_stop() {
 #[cfg(windows)]
 fn on_stop() {
     use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-    unsafe extern "system" fn handler(_: u32) -> windows_sys::core::BOOL {
+    use windows_sys::Win32::System::Console::{
+        CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
+    };
+    unsafe extern "system" fn handler(event: u32) -> windows_sys::core::BOOL {
         STOP.store(true, Ordering::Relaxed);
-        // Handled: the system doesn't end the process at once, and the runner stops in its own time
-        // (closing a console or signing out allows it a few seconds).
+        // Ctrl-C and Ctrl-Break: handled, and the runner stops in its own time. The console closing,
+        // signing out and shutting down end the process as soon as this returns, whatever it returns,
+        // after about 5 seconds (20 for a shutdown) at most: so it returns when the runner has
+        // stopped, or just before the system would end it anyway.
+        let within = match event {
+            CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT => std::time::Duration::from_millis(4500),
+            CTRL_SHUTDOWN_EVENT => std::time::Duration::from_secs(19),
+            _ => return 1,
+        };
+        let until = std::time::Instant::now() + within;
+        while !DONE.load(Ordering::Relaxed) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         1
     }
     // SAFETY: a handler that only stores to an atomic, for the process's life.
@@ -416,9 +434,16 @@ fn run(home: PathBuf, in_container: bool) {
         }
         r2.stop_by_signal();
     });
-    r.run().unwrap_or_else(|e| die(e));
+    let ran = r.run();
+    #[cfg(windows)]
+    DONE.store(true, Ordering::Relaxed);
+    ran.unwrap_or_else(|e| die(e));
     if let Some(exe) = r.switch_to() {
         drop(_lock);
+        // This process stays on Windows, waiting for the new version: it lets go of the helpers' port,
+        // which sessions go on asking at, for the new one to bind.
+        #[cfg(windows)]
+        githostd::helper::close();
         switch(&exe);
     }
     if !in_container {

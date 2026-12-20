@@ -290,6 +290,7 @@ fn processes() -> Vec<Proc> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use crate::util::Real;
     #[cfg(unix)]
     fn folder(tag: &str) -> std::path::PathBuf {

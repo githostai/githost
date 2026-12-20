@@ -37,7 +37,7 @@ pub fn trusted(file: &Path, root: &Path) -> bool {
     std::fs::read(file)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .map(|v| v["projects"][root.display().to_string()]["hasTrustDialogAccepted"] == json!(true))
+        .map(|v| v["projects"][key(root)]["hasTrustDialogAccepted"] == json!(true))
         .unwrap_or(false)
 }
 
@@ -58,8 +58,19 @@ pub fn trust(file: &Path, root: &Path) -> Result<Outcome, String> {
     trust_with(file, root, || {})
 }
 
+/// A folder as Claude Code names it in `projects`: on Windows with `/` between its names
+/// (`C:/Users/a/agents`), which it writes and looks for whichever way the path came.
+fn key(root: &Path) -> String {
+    let k = root.display().to_string();
+    if cfg!(windows) {
+        k.replace('\\', "/")
+    } else {
+        k
+    }
+}
+
 fn trust_with(file: &Path, root: &Path, before_rename: impl FnMut()) -> Result<Outcome, String> {
-    let key = root.display().to_string();
+    let key = key(root);
     merge_with(
         file,
         |v| {

@@ -1235,6 +1235,16 @@ fn claude_code_says_whether_anyone_is_signed_in() {
             .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
             .collect();
         env.push(("HOME".into(), d.display().to_string()));
+        // What Windows' own programs need to start, as githostd gives claude (runner::env_kept).
+        if cfg!(windows) {
+            env.extend(
+                githostd::runner::WINDOWS_ENV
+                    .iter()
+                    .filter(|k| **k != "USERPROFILE")
+                    .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))),
+            );
+            env.push(("USERPROFILE".into(), d.display().to_string()));
+        }
         env.push(("CLAUDE_CONFIG_DIR".into(), config.display().to_string()));
         env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         let out = githostd::walls::signed_out(&claude, &env);
