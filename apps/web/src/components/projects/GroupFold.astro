@@ -19,12 +19,12 @@ const { name, group } = Astro.props;
 ---
 <button type="button" class="gf" aria-expanded="true" data-fold={group} hidden><Icon name="chevron-right" class="gf-i" /><span class="sr-only">Fold {name}</span></button>
 <style>
-  .gf { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; margin-inline: -4px var(--space-1); padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; vertical-align: middle; }
+  .gf { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; margin-inline: -4px var(--space-pair); padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-muted); cursor: pointer; vertical-align: middle; } /* spacing: gives back the room its target's padding takes */
   .gf[hidden] { display: none; }
   .gf:hover { background: var(--bg-hover); color: var(--fg-default); }
   .gf :global(.gf-i) { transition: rotate .12s; }
   .gf[aria-expanded="true"] :global(.gf-i) { rotate: 90deg; }
-  @media (pointer: coarse) { .gf { width: 44px; height: 44px; margin-inline: -12px 0; } }
+  @media (pointer: coarse) { .gf { width: 44px; height: 44px; margin-inline: -12px 0; } } /* spacing: a control's own anatomy */
   @media (prefers-reduced-motion: reduce) { .gf :global(.gf-i) { transition: none; } }
 </style>
 <script>
@@ -39,20 +39,27 @@ const { name, group } = Astro.props;
     b.closest("[data-fold-box]")?.toggleAttribute("data-folded", on);
     b.setAttribute("aria-expanded", String(!on));
   };
-  for (const b of document.querySelectorAll<HTMLButtonElement>("button[data-fold]")) {
+  const draw = () => {
+    for (const b of document.querySelectorAll<HTMLButtonElement>("button[data-fold]")) {
+      fold(b, folded.has(b.dataset.fold ?? ""));
+      b.hidden = false;
+    }
+  };
+  draw();
+  // A view drawn again in place (ProjectDrag, ProjectOwners) brings new buttons.
+  document.addEventListener("pj:swapped", draw);
+  document.addEventListener("click", (e) => {
+    const b = e.target instanceof Element ? e.target.closest<HTMLButtonElement>("button[data-fold]") : null;
+    if (b === null) return;
     const group = b.dataset.fold ?? "";
-    fold(b, folded.has(group));
-    b.hidden = false;
-    b.addEventListener("click", () => {
-      const on = b.getAttribute("aria-expanded") === "true";
-      fold(b, on);
-      if (on) folded.add(group);
-      else folded.delete(group);
-      try {
-        sessionStorage.setItem(key, JSON.stringify([...folded]));
-      } catch {
-        // Not remembered; it's folded until the page is drawn again.
-      }
-    });
-  }
+    const on = b.getAttribute("aria-expanded") === "true";
+    fold(b, on);
+    if (on) folded.add(group);
+    else folded.delete(group);
+    try {
+      sessionStorage.setItem(key, JSON.stringify([...folded]));
+    } catch {
+      // Not remembered; it's folded until the page is drawn again.
+    }
+  });
 </script>

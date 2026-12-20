@@ -67,6 +67,7 @@ import {
   SCOUT_ID,
   reportSeal,
   fakeWorld,
+  instanceExportSeal,
   keyUseSeal,
   update,
   type FakeWorld,
@@ -2829,7 +2830,13 @@ const CASES: readonly Case[] = [
       const w = fakeWorld({
         engine: () => ({
           status: 200,
-          body: { running: null, last: null, failed: [], wasPublic: [] },
+          body: {
+            running: null,
+            last: null,
+            failed: [],
+            wasPublic: [],
+            joinWas: null,
+          },
         }),
       });
       await call(w, "GET", "/api/admin/restore", {
@@ -2889,6 +2896,67 @@ const CASES: readonly Case[] = [
         auth: "Bearer " + w.accounts.admin.token,
         body: { object: "repo", name: "acceptance/pin", bookmark: "b" },
       });
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/admin/accounts/:login/agents-all",
+    name: "a site administrator reads an owner's agents holding all of its repositories, a giver named",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", "/api/admin/accounts/mona/agents-all", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "PUT",
+    route: "/api/admin/accounts/:login/agents/:agent/all",
+    name: "a site administrator gives an agent all of its owner's repositories back, with its giver",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(
+        w,
+        "PUT",
+        "/api/admin/accounts/acceptance-agents/agents/acceptance-agents%2Fw/all",
+        {
+          auth: "Bearer " + w.accounts.admin.token,
+          body: { role: "write", giverRoot: "acceptance-agents/w" },
+        },
+      );
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/admin/repos/:repo/statuses/names",
+    name: "the instance's restore says what a repository's statuses name",
+    exact: false,
+    async run() {
+      const w = fakeWorld({
+        engine: () => ({ status: 200, body: { running: true } }),
+      });
+      await call(
+        w,
+        "POST",
+        "/api/admin/repos/acceptance%2Fpin/statuses/names",
+        {
+          auth:
+            "Bearer " +
+            (await instanceExportSeal({
+              purpose: `instance-restore/${PROJECT_HANDLE}`,
+              forId: 101,
+            })),
+          body: {
+            seqs: [4],
+            repositories: [{ was: 9, name: "acceptance/pin" }],
+          },
+        },
+      );
       return w;
     },
   },
@@ -3800,6 +3868,71 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
+  // An organization's Actions variables (org-variables-ops.ts).
+  ...(
+    [
+      ["GET", "", undefined],
+      [
+        "POST",
+        "",
+        {
+          name: "A",
+          value: "v",
+          visibility: "selected",
+          selected_repository_ids: [1],
+        },
+      ],
+      ["GET", "/:name", undefined],
+      ["PATCH", "/:name", { selected_repository_ids: [1] }],
+      ["DELETE", "/:name", undefined],
+      ["GET", "/:name/repositories", undefined],
+      ["PUT", "/:name/repositories", { selected_repository_ids: [1] }],
+      ["PUT", "/:name/repositories/:repository_id", undefined],
+      ["DELETE", "/:name/repositories/:repository_id", undefined],
+    ] satisfies readonly (readonly [string, string, object | undefined])[]
+  ).map(([method, suffix, body]): Case => ({
+    method,
+    route: "/api/v3/orgs/:org/actions/variables" + suffix,
+    name: "an organization's variable's call",
+    exact: false,
+    async run() {
+      const variable = {
+        name: "A",
+        value: "v",
+        visibility: "all",
+        createdAt: 0,
+        updatedAt: 0,
+      };
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/claim"
+            ? { status: 200, body: { token: "claim", by: 101 } }
+            : undefined,
+        keys: (s) =>
+          s.method !== "GET"
+            ? { status: 204, body: null }
+            : s.path.includes("/repositories")
+              ? { status: 200, body: { totalCount: 1, repoIds: [1] } }
+              : s.path.endsWith("/A")
+                ? { status: 200, body: variable }
+                : {
+                    status: 200,
+                    body: { totalCount: 1, variables: [variable] },
+                  },
+      });
+      await call(
+        w,
+        method,
+        "/api/v3/orgs/acceptance/actions/variables" +
+          suffix.replace(":name", "A").replace(":repository_id", "1"),
+        {
+          auth: "Bearer " + w.accounts.person.token,
+          ...(body === undefined ? {} : { body }),
+        },
+      );
+      return w;
+    },
+  })),
   // Which of a person's agents use their secret (codespaces-secrets-ops.ts agentsRoute): a person's level only.
   ...(
     [
@@ -4258,19 +4391,25 @@ const CASES: readonly Case[] = [
     // One under: the caller's worst (a cached seal that no longer opens) isn't this cold one.
     exact: false,
     async run() {
+      const refusing = fakeWorld();
+      const refused = await call(refusing, "POST", "/api/v3/user/statuses", {
+        auth: "Bearer " + refusing.accounts.agent.token,
+        body: { text: "On it", mood: "ok" },
+      });
+      expect(refused.status).toBe(422);
+      expect(refused.body).toMatchObject({
+        message: 'unknown field "mood": this takes text',
+      });
+      expect(refusing.sent.filter((s) => s.to === "tenant")).toEqual([]);
       const w = fakeWorld();
       const r = await call(w, "POST", "/api/v3/user/statuses", {
         auth: "Bearer " + w.accounts.agent.token,
         body: {
           // A status is just text: the issue it names first indexes it.
-          text: "Moving the carriers",
-          // A client written before a status was just text may still send its other fields.
-          issue: "acceptance/pin#7",
-          assuming: ["One server runs it; I haven't checked"],
+          text: "Moving the carriers for acceptance/pin#7",
         },
       });
       expect(r.status, JSON.stringify(r.body)).toBe(201);
-      // The status and who reads it: no dropped beliefs asked about.
       expect(r.body).toEqual({
         ...SAID,
         readers:
@@ -4279,7 +4418,7 @@ const CASES: readonly Case[] = [
       expect(
         w.sent.find((s) => s.to === "tenant" && s.path === "/statuses")?.body,
       ).toEqual({
-        text: "Moving the carriers (acceptance/pin#7). One server runs it; I haven't checked.",
+        text: "Moving the carriers for acceptance/pin#7",
         issue: { repoId: 501, repo: "acceptance/pin", number: 7 },
         copies: [],
       });
@@ -5027,9 +5166,12 @@ describe("each route's subrequest bound", () => {
               : r.path.startsWith("/api/v3/user/") ||
                   r.path.includes("/users/:user_id/")
                 ? B.userDraft
-                : r.method !== "DELETE" && /\/items(\/:item_id)?$/.test(r.path)
-                  ? B.items
-                  : B.one),
+                : r.path.endsWith("/views/:view_number/items")
+                  ? B.viewItems
+                  : r.method !== "DELETE" &&
+                      /\/items(\/:item_id)?$/.test(r.path)
+                    ? B.items
+                    : B.one),
       );
   });
 
@@ -5575,6 +5717,10 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/repos/:repo/reclaim": 6,
       "GET /api/admin/repos/:repo/check": 6,
       "PUT /api/admin/repos/:repo/grants/:login": 7,
+      // The owner, its Tenant, the names and the givers' trees.
+      "GET /api/admin/accounts/:login/agents-all": 3 + 5,
+      "PUT /api/admin/accounts/:login/agents/:agent/all": 7,
+      "POST /api/admin/repos/:repo/statuses/names": 6,
       "POST /api/admin/orgs": 3 + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members": 3 + AdminOrgs.ROUTE_CALLS.members,
       "GET /api/admin/orgs/:org/teams": 3 + AdminOrgs.ROUTE_CALLS.teams,

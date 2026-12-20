@@ -1267,15 +1267,16 @@ function deleteDependency(
   countLink(sql, blocked, blocking, -1);
 }
 
-/** The numbers of the issues `number` blocks: at most MAX_DEPENDENCIES. */
+/** The numbers of the issues `number` blocks, lowest first: at most MAX_DEPENDENCIES. */
 function selectBlockedNumbers(sql: SqlStorage, number: number): number[] {
   return sql
     .exec<{ readonly blocked: number }>(
-      "SELECT blocked FROM issue_dependencies WHERE blocking = ? ORDER BY blocked",
+      "SELECT blocked FROM issue_dependencies WHERE blocking = ?",
       number,
     )
     .toArray()
-    .map((r) => r.blocked);
+    .map((r) => r.blocked)
+    .sort((a, b) => a - b);
 }
 
 /** What blocks `number` and what it blocks, the latest linked first: at most MAX_DEPENDENCIES each. */
@@ -2879,6 +2880,79 @@ function selectCommenters(
     .map((r) => r.accountId);
 }
 
+/** At most `limit` issues and pulls past `after`, by number. */
+function selectNumbersAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM issues WHERE number > ? ORDER BY number LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.number);
+}
+
+/** At most `limit` labels past `after`, by id, the deleted ones too: an issue may still carry one. */
+function selectLabelIdsAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ labelId: number }>(
+      "SELECT label_id AS labelId FROM labels WHERE label_id > ? ORDER BY label_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.labelId);
+}
+
+/** One person an issue has had, and where a page of them goes on: its number, then `id`. */
+interface PersonRow {
+  readonly [column: string]: number;
+  readonly number: number;
+  /** The comment's id, or the account mentioned. */
+  readonly id: number;
+  readonly accountId: number;
+}
+
+/** At most `limit` comments past `after` (an issue's number, then a comment's id) and who wrote each. */
+function selectCommentersAfter(
+  sql: SqlStorage,
+  after: readonly [number, number],
+  limit: number,
+): PersonRow[] {
+  return sql
+    .exec<PersonRow>(
+      "SELECT number, comment_id AS id, CASE WHEN deleted_at IS NULL THEN author_id ELSE 0 END AS accountId " +
+        "FROM issue_comments WHERE (number, comment_id) > (?, ?) ORDER BY number, comment_id LIMIT ?",
+      ...after,
+      limit,
+    )
+    .toArray();
+}
+
+/** At most `limit` mentions past `after` (an issue's number, then an account). */
+function selectMentionedAfter(
+  sql: SqlStorage,
+  after: readonly [number, number],
+  limit: number,
+): PersonRow[] {
+  return sql
+    .exec<PersonRow>(
+      "SELECT number, account_id AS id, account_id AS accountId FROM issue_mentions " +
+        "WHERE (number, account_id) > (?, ?) ORDER BY number, account_id LIMIT ?",
+      ...after,
+      limit,
+    )
+    .toArray();
+}
+
 // ---- subscriptions ----
 
 /**
@@ -3861,6 +3935,92 @@ function failClosing(
     .one();
 }
 
+/** A closed issue or a merged pull request, as issues-finished.ts judges it. */
+interface FinishedRow {
+  readonly number: number;
+  readonly isPull: number;
+  readonly title: string;
+  readonly authorId: number;
+  readonly createdAt: number;
+  readonly mergedAt: number | null;
+  readonly closedAt: number | null;
+  readonly closedById: number | null;
+  readonly stateReason: string | null;
+}
+
+/** The closed among the `among` issues and pull requests changed last. */
+function selectLastClosed(sql: SqlStorage, among: number): FinishedRow[] {
+  return sql
+    .exec<FinishedRow & Record<string, number | string | null>>(
+      "SELECT number, isPull, title, authorId, createdAt, mergedAt, closedAt, closedById, stateReason FROM (" +
+        "SELECT number, is_pull AS isPull, title, author_id AS authorId, created_at AS createdAt, merged_at AS mergedAt, " +
+        "closed_at AS closedAt, closed_by_id AS closedById, state_reason AS stateReason, state " +
+        "FROM issues ORDER BY updated_at DESC LIMIT ?) WHERE state = 'closed'",
+      among,
+    )
+    .toArray();
+}
+
+/** What closed issue `number` at `at`: a commit, a pull request, or neither. */
+function selectClosedWith(
+  sql: SqlStorage,
+  number: number,
+  at: number,
+): { readonly commitOid: string | null; readonly pull: number | null } {
+  return (
+    sql
+      .exec<{ commitOid: string | null; pull: number | null }>(
+        "SELECT json_extract(data, '$.commitOid') AS commitOid, json_extract(data, '$.pull') AS pull " +
+          "FROM issue_events WHERE number = ? AND at = ? AND event = 'closed' ORDER BY event_id DESC LIMIT 1",
+        number,
+        at,
+      )
+      .toArray()[0] ?? { commitOid: null, pull: null }
+  );
+}
+
+/** The first `length` characters of what `author` wrote on `number` nearest to `at`, no more than `within` from it. */
+function selectWordsAt(
+  sql: SqlStorage,
+  q: {
+    readonly number: number;
+    readonly author: number;
+    readonly at: number;
+    readonly within: number;
+    readonly length: number;
+  },
+): string | undefined {
+  // The nearest on each side, each the first its index gives, so nothing is sorted.
+  const near = (side: string, from: number, to: number) =>
+    sql
+      .exec<{ words: string; createdAt: number }>(
+        "SELECT substr(body, 1, ?) AS words, created_at AS createdAt FROM issue_comments " +
+          "WHERE number = ? AND deleted_at IS NULL AND created_at BETWEEN ? AND ? AND author_id = ? " +
+          side,
+        q.length,
+        q.number,
+        from,
+        to,
+        q.author,
+      )
+      .toArray()[0];
+  const before = near(
+    "ORDER BY created_at DESC, comment_id DESC LIMIT 1",
+    q.at - q.within,
+    q.at,
+  );
+  const after = near(
+    "ORDER BY created_at, comment_id LIMIT 1",
+    q.at + 1,
+    q.at + q.within,
+  );
+  if (before === undefined || after === undefined)
+    return (before ?? after)?.words;
+  return q.at - before.createdAt <= after.createdAt - q.at
+    ? before.words
+    : after.words;
+}
+
 /** Whether `commit` has already closed issue `number` (a page read again closes nothing twice). */
 function closedByCommit(
   sql: SqlStorage,
@@ -4029,7 +4189,7 @@ function withMentionedPage<
   };
 }
 
-export type { LabelOrder, MentionHeard };
+export type { FinishedRow, LabelOrder, MentionHeard };
 export {
   KEPT_FOR_GOOD,
   insertMentioned,
@@ -4052,6 +4212,9 @@ export {
   failClosing,
   deleteClosing,
   closedByCommit,
+  selectLastClosed,
+  selectClosedWith,
+  selectWordsAt,
   referencedByCommit,
   issuesMigrations as migrations,
   armSweep,
@@ -4150,6 +4313,10 @@ export {
   selectLastCommentAt,
   selectAuthorHistory,
   selectCommenters,
+  selectLabelIdsAfter,
+  selectNumbersAfter,
+  selectCommentersAfter,
+  selectMentionedAfter,
   selectParticipants,
   selectReactionCounts,
   selectReactions,

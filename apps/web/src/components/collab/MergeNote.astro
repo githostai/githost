@@ -14,5 +14,5 @@ const { note } = Astro.props;
 {note && <div class="mb-note"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash></div>}
 <style>
   /* An open box has no padding of its own (its rows bring theirs). */
-  :global(.mb-open) > .mb-note { padding: var(--space-3) var(--card-pad); }
+  :global(.mb-open) > .mb-note { padding: var(--pad-row); }
 </style>

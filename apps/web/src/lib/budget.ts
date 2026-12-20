@@ -142,7 +142,7 @@ const LOGGED = 40;
  * One line per signed-in page, logged when its body has streamed (Workers Logs): its route, who
  * viewed it, its time to headers and to its last byte, and each call as [what, asked at, ms], in
  * the order asked. A component that reads while it renders finishes after the headers, so
- * Server-Timing can't name it; this can. Read for #393: is each start page under a second for the
+ * Server-Timing can't name it; this can. Read for program#393: is each start page under a second for the
  * person who leads the agents, and if not, which calls in a row made it slow. The viewer's login
  * and the calls' paths (an internal id, a login) are in it on purpose, to trace one person's slow
  * page: it belongs in Workers Logs, for operators, and is never copied anywhere public.

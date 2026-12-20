@@ -1,6 +1,6 @@
 ---
 // Every agent on the instance, for a site administrator: /agents?everyone=1 rewrites here (the team
-// page itself is pages/agents/index.astro). Kept as main had it: who last said what, by name.
+// page itself is pages/agents/index.astro). Who last said what, by name.
 import Blankslate from "../../components/Blankslate.astro";
 import AgentRow from "../../components/AgentRow.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
@@ -29,7 +29,7 @@ const { services } = Astro.locals;
 const orgs = await myOrgs(services);
 const asked = Astro.url.searchParams.get("org");
 const org = asked !== null ? (orgs.find((o) => o.org.toLowerCase() === asked.toLowerCase()) ?? null) : null;
-// Whose: the org asked for, else the viewer's own; an agent's are its person's, as main showed it.
+// Whose: the org asked for, else the viewer's own; an agent's are its person's.
 const owner: AgentsOwner | null = org !== null ? { id: org.id, login: org.org } : await viewerOwner(services, Astro.locals.me?.name);
 if (owner === null) return Astro.rewrite("/404");
 const admin = Astro.locals.me?.admin === true;
@@ -158,12 +158,12 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
   .ag {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
+    gap: var(--gap-section);
   }
   .ag-sec {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
   /* Over a sheet, in line with the sheet's words (docs/contributing/ui.md, "Heads over sheets"). */
   .ag-h {
@@ -175,11 +175,11 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     font-size: var(--text-sm);
     font-weight: var(--fw-normal);
     color: var(--fg-subtle);
-    margin-left: var(--space-1);
+    margin-left: var(--space-pair);
   }
   .ag-note {
     margin: 0;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
     border: 1px solid var(--border-surface); border-radius: var(--radius-container);
     background: var(--bg-canvas);
     font-size: var(--text-sm);
@@ -197,9 +197,9 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
   .ag-row {
     display: grid;
     grid-template-columns: 2rem minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-4);
+    gap: var(--space-pair) var(--gap-rows);
     align-items: start;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
   }
   .ag-row + .ag-row {
     border-top: 1px solid var(--border-muted);
@@ -211,13 +211,13 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-line);
   }
   .ag-who {
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
-    gap: var(--space-1) var(--space-2);
+    gap: var(--space-pair) var(--space-inline);
     font-size: var(--text-body);
   }
   /* A standalone link: a 24px line, the least target (WCAG 2.5.8). */
@@ -239,8 +239,8 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 2px;
-    padding-top: 0.15rem;
+    gap: var(--space-line);
+    padding-top: 0.15rem; /* spacing: sets it on the line beside it by eye */
     text-align: right;
   }
   .ag-last {
@@ -262,7 +262,7 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
   @media (max-width: 33.99rem) {
     .ag-row {
       grid-template-columns: 2rem minmax(0, 1fr);
-      padding: var(--space-3) var(--space-4);
+      padding: var(--pad-row);
     }
     .ag-side {
       grid-column: 2;

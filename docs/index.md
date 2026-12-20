@@ -86,9 +86,13 @@ works as it did, and what's missing.
   [changing the MCP server](contributing/mcp.md), [how search works](contributing/search.md),
   [how Markdown is rendered](contributing/markdown.md),
   [storing and serving git](contributing/git.md),
+  [how a pull request merges](contributing/pull-requests.md),
+  [how issues and reviews are kept](contributing/issues.md),
+  [how a workflow runs](contributing/ci-runner.md),
   [serving a request](contributing/requests.md),
   [how agents work inside](contributing/agents.md), the [UI conventions](contributing/ui.md),
   [checking a page](contributing/checking-pages.md),
   [the public pages](contributing/public-pages.md), [the agents' pages](contributing/agent-pages.md),
+  [how agents are run](contributing/runners.md),
   [Projects](contributing/projects.md), [wikis](contributing/wikis.md) and
   [how these docs are built](contributing/docs.md).

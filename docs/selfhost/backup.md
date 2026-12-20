@@ -1,7 +1,7 @@
 ---
 title: Backups
 description: "Getting a repository's data out whole, putting it back, backing up an instance, and what to do on a bad day."
-order: 4
+order: 5
 ---
 
 # Backups
@@ -77,7 +77,7 @@ Treat an export like the repository itself. It holds private code, issues and lo
 
 ## What a restored repository has
 
-A restore ([Restoring](#restoring)) puts each repository's export into a new, empty repository: it checks the export's files, uploads the packs and objects, sends the rows in pages, and then commits. The commit replaces the repository's tables in bounded steps, however large it is, and the repository answers nothing else until it's done. A backup is restored with the version of githost that made it. To move it to a newer version, restore it first, then upgrade.
+A restore ([Restoring](#restoring)) puts each repository's export into a new, empty repository: it checks the export's files, uploads the packs and objects, sends the rows in pages, and then commits. The commit replaces the repository's tables in bounded steps, however large it is, and the repository answers nothing else until it's done. A backup is restored with the version of githost that made it. To move it to a newer version, restore it first, then upgrade. One exception: the accounts file is format 3 since agents' roles moved into each account (December 2026), and only format 3 is read. An older accounts file is refused whole, before anything is made, and restoring it on the version that made it and then upgrading doesn't help either: the upgrade doesn't carry the roles agents had, so they would come back with none. Take a new backup on this version.
 
 The restored repository has everything the export had, with these differences:
 
@@ -96,11 +96,9 @@ The restored repository has everything the export had, with these differences:
 - **Automatic merges don't come back.** A pull request that was set to merge when ready waits for someone to ask again.
 - **Release assets that were still uploading** at the export don't come back. Upload them again.
 - **A backup taken before a commit was removed still has it**, and restoring it brings the commit back: remove it again afterwards ([Removing a commit](../api/archived-refs.md#removing-a-commit)).
-- Search and the cross-repository lists catch up on their own, from the restored repository's state: issue and comment text is searchable at once, code and commits once the search queue has walked the restored git data.
+- **Search and the lists across repositories catch up on their own.** In the restored repository itself, issues and comments are there and searchable at once. Its owner's lists and search across repositories are told of every label, issue and pull request after that, a page at a time, so a large repository's fill in over the minutes after the restore says it's done. Nobody is notified again, and no webhook or workflow runs for them. Code and commits are searchable once the search queue has walked the restored git data.
 
 ## Back up every repository
-
-**Not working yet on most instances:** a whole backup ends as failed unless the instance has served githost's own test interface, as githost.ai has. The fix is on its way ([#172](https://githost.ai/githost/githost/issues/172)). Exporting one repository, above, works.
 
 ```sh
 GITHOST_URL=https://git.example.com GITHOST_TOKEN=<instance backup token> pnpm backup backup ./backups
@@ -110,7 +108,7 @@ Give the job an **instance backup token**, not your own full-access one. A site 
 
 This exports every repository into `./backups/<owner>/<name>/`, four at a time, each one's packs, tables and stored objects six at a time. Each request is bounded, and the client begins at most 40 a second (`BACKUP_PER_SECOND` changes it), under the limit githost puts on a credential's requests (500 each 10 seconds). Almost all of a backup is small requests, so how many go at once, not bandwidth, is what decides how long it takes. A repository's previous backup is replaced only once its new export is complete. A backup into a directory that already holds one fetches only the git packs that are new: a pack never changes once written, so one already there is hard-linked into the new backup, after its bytes are checked against the recorded sha256 and git's own checksum. A pack that fails either is fetched again, and so is every pack on a disk that takes no hard links. If a pack fails git's checksum as the server sends it, the server's copy is damaged: the backup keeps it, says so, and lists it under `damaged` in the export's `contents.json` and `storeDamaged` in `backup.json`. `backups/backup.json` lists what was backed up and what failed, and the command exits non-zero if anything failed. Run it from a machine you trust, on a schedule (cron, a CI job), and keep older copies the way you keep any backup: a daily snapshot of the directory works, and one that keeps hard links (`cp -al`, `rsync --link-dest`) costs only what changed.
 
-With an administrator's token it backs up the **accounts** first, into `backups/accounts.jsonl` (`pnpm backup accounts <file>` does only that). The first line says the format and when it was taken, with the instance's sign-in settings: its name, join policy (mode, domains, verified email) and invites (who invited whom, and who used each). It leaves out who claimed the instance, since the instance you restore onto has its own first administrator. Then there is one JSON line per account, agents included (each by its `owner/name`; an agent already retired isn't listed, since nothing could make it again): its login, type, name, bio, owner (for an agent), whether it's a site administrator or revoked, an organization's base role, members and teams (with each team's maintainers), an agent's rate-limit caps, its creator and grant (repositories by name) and the ceiling a person chose for it, with who chose it and when, the plan set for a user or organization (when plans are configured; none means the default), and the sign-in identities linked to a user (provider, issuer, subject, email, when linked and last used). It holds **no token, session or secret of any kind**: githost keeps only hashes of those, and the export doesn't include even the hashes. Each account is one bounded request (an organization adds one per page of members and one per team).
+With an administrator's token it backs up the **accounts** first, into `backups/accounts.jsonl` (`pnpm backup accounts <file>` does only that). The first line says the format and when it was taken, with the instance's sign-in settings: its name, join policy (mode, domains, verified email) and invites (who invited whom, and who used each). It leaves out who claimed the instance, since the instance you restore onto has its own first administrator. Then there is one JSON line per account, agents included (each by its `owner/name`; an agent already retired isn't listed, since nothing could make it again): its login, type, name, bio, owner (for an agent), whether it's a site administrator or revoked, an organization's base role, members and teams (with each team's maintainers), an agent's rate-limit caps, its creator and grant (repositories by name) and the ceiling a person chose for it, with who chose it and when, a person's or organization's agents holding all of its repositories, each with its role, the plan set for a user or organization (when plans are configured; none means the default), and the sign-in identities linked to a user (provider, issuer, subject, email, when linked and last used). It holds **no token, session or secret of any kind**: githost keeps only hashes of those, and the export doesn't include even the hashes. Each account is one bounded request (an organization adds one per page of members and one per team).
 
 With an administrator's token it backs up the **Projects** after the repositories whose issues they hold, each into `backups/_projects/<owner>/<number>/`: its description and README, fields, views, items, drafts, values, who it's shared with, and the names of the repositories its items are in. Every Project on the instance is in it, private ones and their drafts included. An item that is an issue or a pull request is kept as which one it is and what the Project shows of it, never its text, which is in its repository's own backup. `backup.json` lists them under `projects`.
 
@@ -175,13 +173,13 @@ The engine starts a Container for it, on the backup's image. It reads the backup
 
 What the restore trusts is the bucket. The checksums show a file arrived as the backup wrote it, and that the backup is whole (its `verify.json`), but not who wrote it: a backup can make accounts, link their sign-in identities and send invitations, so whatever is in the instance's own bucket is taken as the instance's. That's sound because only the instance and whoever holds its Cloudflare account can write there, and whoever holds the account holds the instance already. So never copy a backup into the bucket that the instance didn't make, or that you didn't take from it yourself.
 
-`GET /api/admin/restore` shows how it's going, in counts: the step it's on (`accounts`, `retired`, `repositories`, `grants`, `done`), accounts made and already there, repositories back and failed of how many, and the bytes read. It names what failed, with the error, and when it ends, how it ended. The instance's administration page shows the same while it runs. A repository's rows go in a bounded step at a time, however large it is, and until the last step the repository answers nothing else (503). If its Container stops before it's done (a deploy, a lost machine), the engine starts it again, up to five times, and it goes on from where it was: whatever is back is passed over, a repository whose rows had begun to go in goes on from the next step, and one still being sent is begun again. If the restore ends while a repository's rows are going in, that repository is emptied again, a step at a time, within a day. When it ends, the administrator who started it gets a message from it, in their inbox. A backup of 68 repositories and 4 GB takes about an hour. The counts move when a repository finishes, so a large one can look stalled for many minutes.
+`GET /api/admin/restore` shows how it's going, in counts: the step it's on (`accounts`, `retired`, `repositories`, `grants`, `done`), accounts made and already there, repositories back and failed of how many, and the bytes read. It names what failed, with the error, and when it ends, how it ended. A repository's rows go in a bounded step at a time, however large it is, and until the last step the repository answers nothing else (503). If its Container stops before it's done (a deploy, a lost machine), the engine starts it again, up to five times, and it goes on from where it was: whatever is back is passed over, a repository whose rows had begun to go in goes on from the next step, and one still being sent is begun again. If the restore ends while a repository's rows are going in, that repository is emptied again, a step at a time, within a day. When it ends, the administrator who started it gets a message from it, in their inbox. A backup of 68 repositories and 4 GB takes about an hour. The counts move when a repository finishes, so a large one can look stalled for many minutes.
 
-The order: first the accounts (users, then organizations, then agents, whose owners must exist by then, then members, teams, sign-in identities and revocations). They're made through the same calls an administrator would use, so events, the cross-repository lists and owners' agent lists all follow. Then the retired agents the repositories' rows name (below), then each repository under its own name, with the agents that were shut out of it and its collaborators and team grants, by login and slug, then each wiki into its repository, then each Project under its own number (its items follow the repositories that came back), then agents' grants, and last the instance's name, join policy and invites, set to the backup's. An instance that was open to joining opens only once everything it holds is back, and its repositories are still private until you make them public again (below). An account whose login is already taken is left as it is, and so is any repository that isn't empty. The acceptance interface's own accounts (`acceptance`, `acceptance-agents` and its agents) and the repositories and Projects they own are its fixtures, which a new instance makes for itself: they're left out and counted.
+The order: first the accounts (users, then organizations, then agents, whose owners must exist by then, then members, teams, sign-in identities and revocations). They're made through the same calls an administrator would use, so events, the cross-repository lists and owners' agent lists all follow. Then the retired agents the repositories' rows name (below), then each repository under its own name, with the agents that were shut out of it and its collaborators and team grants, by login and slug, then each wiki into its repository, then each Project under its own number (its items follow the repositories that came back), then agents' grants, and last the instance's name, the domains in its join policy and its invites, set to the backup's. Only people with an invitation can join, and every repository is private, until you open them again (below). An account whose login is already taken is left as it is, and so is any repository that isn't empty. The acceptance interface's own accounts (`acceptance`, `acceptance-agents` and its agents) and the repositories and Projects they own are its fixtures, which a new instance makes for itself: they're left out and counted.
 
 ### A brand-new instance
 
-Deploy it ([Installing](index.md)), and claim it with the login you had in the backup, so the restore finds your account already there and leaves it, and your site role, as they are. Keep joining closed. Start the restore, publish what you mean to ([below](#make-repositories-public-again)), and then let people in.
+Deploy it ([Installing](index.md)), and claim it with the login you had in the backup, so the restore finds your account already there and leaves it, and your site role, as they are. Start the restore, publish what you mean to ([below](#make-repositories-public-again)), and then [let people join again](#let-people-join-again).
 
 Nobody has a working credential after a restore, and some of what agents need isn't backed up yet. **Agents' budgets and spending, their sessions, goals and transcripts, runners, and inboxes don't come back.** So after a restore no agent runs until its owner gives it a new token. Give it a budget again too: an agent without one has no limit on what it spends.
 
@@ -192,6 +190,8 @@ Account by account:
 - **Agents get new tokens** from their owners, on the agent's page or with `POST /api/v3/agents/:owner/:name/token`. Revoked accounts stay revoked.
 - **Agents come back no wider than they were.** The backup says who made each agent and its grant, with repositories by name. A restore makes agents after their creators, so each one's chain is rebuilt, and gives back grants last, once their repositories are restored. Where it can't be sure, it fails closed: an agent whose creator isn't on the new instance (or couldn't have made it), or whose grant names a repository that didn't come back, gets an empty grant (no access), and the restore lists it under its failures. An administrator can set its grant once (`PUT /api/admin/accounts/:agent/grant`, only while it is still empty), or its creator makes it again. A ceiling a person chose for an agent comes back with its grant, still that person's, so only a person who manages the agent widens it past that. It counts as that person's only if a person by that login is the agent's owner or in its chain on the new instance, since a login there may be someone else's. Otherwise it's attributed to the agent's owner when that's a person, else to the administrator restoring it. It's never dropped, since an agent without its ceiling would be wider than it was.
 - **An agent still counts as its maker where its own tree gave it its role.** When an agent of the same tree gave an agent its role on a repository, a required review counts the agent as its maker, so it can't approve its maker's work. grants.json names that tree's first agent as `giverRoot`, and the restore gives the grant back with it. The restore takes a `giverRoot` only if it is the agent itself or an agent above it, by who made each. Any other would let the agent count as someone it isn't. A grant whose giver didn't come back is refused and listed under the restore's failures, rather than given as a person's.
+- **An agent comes back with the access it holds now.** Taking an agent's access away reaches the agents it made in the background, a page at a time. A backup taken meanwhile carries what each of them holds, not what's still being taken: an agent whose role is being lowered comes back at the lower role, and one whose role is being taken away doesn't get it back.
+- **"All of an owner's repositories" comes back too.** Each person's or organization's line in accounts.jsonl lists its agents that hold all of its repositories, as `agentsAll`: each agent's login, its role and its `giverRoot`, as grants.json has them. The restore gives each back after the repositories and the grants, so an agent shut out of a repository stays out of it.
 - **Stopped agents stay stopped.** A restore makes an agent that was stopped already stopped, so it's never on the new instance unstopped: who stopped it (by their login then), when, and why, as its page shows them. Who may start it again is who could before: a person's stop is lifted by a person who may run the agent (or an owner of its organization), an organization owner's only by an owner, and an agent's by that agent, one above it, or a person. One the organization stopped because its creator left stays stopped too, until an owner adopts it or starts it again.
 - **Agents shut out of a repository stay out.** A restore shuts them out again before it gives anyone access. Any it couldn't is listed under its failures, and can get back in through the agent that made it: read the failures, and shut it out yourself, before you open the instance.
 
@@ -210,10 +210,33 @@ Account by account:
 
 - **Each is its agent's again,** by login, and only if that agent is the owner's here. One by an agent that isn't on the new instance, or whose login now names another owner's agent, shows the ghost. Who made the agent is read from the new instance, not the backup.
 - **One about a repository this restore didn't put back** keeps its words and names the issue, but isn't shown in any repository here.
+- **One that names other repositories too** is shown on its repository's pages again once each of them is back, to whoever may see them all, as before. If one didn't come back, only the agent's owner and those around it see the status.
+- **On a public repository, strangers don't see statuses from before the restore.** The backup doesn't say whether each was already theirs to read when it was said, so it stays with the people who have a role there.
 - **An account with statuses of its own on the new instance keeps those,** and the backup's are listed under the failures: they'd have to go before newer ones.
 - **Only the restore puts statuses back.** It names a status's repository by the name it restored that repository under, and the instance takes that name as given: it doesn't keep which repository a restored one was. So the request is the restore's alone, refused to anyone else, a site administrator's own token included.
 
 Account ids are the new instance's own. Names are what carries over (see "Authorship is kept as text", above).
+
+### In place of a damaged instance
+
+A restore never mends the instance it runs on: it passes over every account that's already there and every repository that holds anything. So when an instance's data is damaged, restore onto a second one, in the same Cloudflare account, and leave the first as it is until you've seen what came back.
+
+1. **Have people stop working in the damaged instance.** Nothing done after the backup comes across.
+2. **Choose the backup,** one made before the damage. `<host>/index.json` in the `githost-backups` bucket lists them. Each folder is named for when it was made and the commit it ran: `backups/20261219T041200Z-85d5f77732ab` was made by `85d5f77732ab`.
+3. **Deploy a second instance from that commit** ([Installing](index.md)), with a `--host`, `--prefix`, `--secrets-dir` and `--namespace` of its own. Its sign-in providers need its own callback URLs. Claim it with the login you had in the backup.
+4. **Restore onto it,** with `host` set to the damaged instance's name and `dir` to the backup you chose. Always name `dir`: the default is the newest verified backup, which may have been made after the damage.
+
+   ```sh
+   curl -X POST -H "Authorization: Bearer $GITHOST_TOKEN" https://git2.example.com/api/admin/restore \
+     -d '{"host": "git.example.com", "dir": "backups/20261219T041200Z-85d5f77732ab"}'
+   ```
+
+5. **Look at what came back.** `GET /api/admin/restore` names what failed, and [`pnpm backup compare`](#what-to-rehearse-on-your-instance) checks the rest, in a version that has it.
+6. **Move people to the new address.** [A brand-new instance](#a-brand-new-instance) says what each account needs. Clones need the new URL (`git remote set-url`), webhooks elsewhere that point at the old address need changing, and people turn notifications on again on their devices.
+
+**Missing: giving the second instance the first one's address** ([#465](https://githost.ai/githost/githost/issues/465)). `pnpm selfhost` refuses it, and nobody has done it another way.
+
+**Saved keys and repositories' Codespaces secrets may not open there.** They're sealed to the first instance's `KEYS_PRIVATE_KEYS`, and the second makes its own. Nobody has tried carrying the first one's over, so expect to set them again.
 
 ### Make repositories public again
 
@@ -232,19 +255,22 @@ curl -X POST -H "Authorization: Bearer $GITHOST_TOKEN" \
 - A wiki is public when its repository is.
 - A repository that was internal to its organization comes back private too, and isn't in the list.
 
+### Let people join again
+
+After a restore only people with an invitation can join, whatever the backup's policy was. Its domains and open invitations are back. If it let more people in, `GET /api/admin/restore` says so in `joinWas`: `open` for anyone, or `domains` for anyone with an email at one of its domains. Set that again in the instance's sign-in settings ([Signing in](signin.md)) once you've looked at what came back.
+
 ### Missing
 
-- **When accounts were made, and a repository's last push.** Every account shows the day of the restore. A repository's own page shows when it was made, but lists show the day of the restore.
-- **Some statuses on a repository.** One whose words hold something like `owner/name` besides its own repository isn't shown there after a restore. Its agent's owner still has it.
-- **Joining left closed.** A restore puts back the backup's join policy, so an instance that was open is open again as soon as the restore ends.
+- **When accounts were made.** Every account shows the day of the restore.
 - **One repository, or one account, on its own.** A restore is of a whole backup. To bring back one repository, recover it with point-in-time recovery (below) within 30 days; past that there's no way yet but a whole restore onto a second instance.
+- **A page for a restore.** It's started and followed through the API only. When it ends, whoever started it gets a message.
 - **A restore a person stops.** Only its time limit (24 hours) or five stops of its Container end one early.
 
 ## On a bad day
 
 In order, from the least to the most drastic:
 
-1. **A bad upgrade.** Don't roll back the Workers: older code would serve data the newer release has already changed, and nothing promises it can read it. The way back is a backup taken before the upgrade, restored onto the release that wrote it.
+1. **A bad upgrade.** Don't roll back the Workers: older code would serve data the newer release has already changed, and nothing promises it can read it. The way back is a backup taken before the upgrade, restored onto a fresh instance of the version that wrote it: [In place of a damaged instance](#in-place-of-a-damaged-instance).
 2. **A branch or tag force-pushed or deleted by mistake.** Nothing is lost for 90 days. githost keeps every tip a force push or a deletion replaces. Anyone who can write to the repository can list them, and anyone who may push the ref can put one back, as a new branch or over the old one ([Archived refs](../api/archived-refs.md)):
 
    ```sh
@@ -303,18 +329,36 @@ In order, from the least to the most drastic:
 
      Source: Cloudflare, _SQLite-backed Durable Object Storage_, point-in-time recovery.
 
-   - **The D1 databases** ([Where the data lives](#where-the-data-lives)), each on its own: `npx wrangler d1 time-travel restore <prefix>-directory --timestamp=<unix time>`, then the same for `<prefix>-facts` and `<prefix>-signin`. Retention is 30 days on Workers Paid, 7 on Free. The restore overwrites the database in place and prints a bookmark that undoes it. Restore it to the same moment as the objects you recover, so names and ids agree. Source: Cloudflare, _D1 Time Travel_.
-6. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) on the version the latest backup records, and restore it from that backup ([A brand-new instance](#a-brand-new-instance)). If the account itself is gone, the new instance is in the account that holds the copy, which restores from its own bucket the same way.
+   - **The D1 databases** ([Where the data lives](#where-the-data-lives)), each on its own: `<prefix>-directory`, `<prefix>-facts` and `<prefix>-signin`. The command takes a database's id, which the list shows:
+
+     ```sh
+     export CLOUDFLARE_AUTH_PROFILE=githost
+     pnpm exec cf d1 list
+     pnpm exec cf d1 time-travel restore <database id> --timestamp 2026-12-10T09:00:00Z
+     ```
+
+     Retention is 30 days on Workers Paid, 7 on Free. The restore overwrites the database in place and prints a bookmark that undoes it. Restore it to the same moment as the objects you recover, so names and ids agree. Source: Cloudflare, _D1 Time Travel_.
+6. **Older than 30 days, or the account is gone.** Set up a new instance ([Installing](index.md)) on the version the backup you choose records, and restore it from that backup ([A brand-new instance](#a-brand-new-instance)). If the account itself is gone, the new instance is in the account that holds the copy, which restores from its own bucket the same way.
 
 ## What to rehearse on your instance
 
 githost's tests prove that an export is consistent and whole, and that a restore brings back everything it holds, on the same instance and on a second one (`tests/backup/`, and the export tests). githost.ai's own backup has been restored whole onto a second instance too. Every repository passed `git fsck` with its refs where they were, and every agent had the grant it had before.
 
-**Rehearse a restore on a second instance**, not on yours. In the same Cloudflare account it can read your instance's backups from the bucket as they are: give your instance's name as `host`. It holds everything your instance does, so keep joining closed, close it again as soon as the restore ends, and take the instance down when you've looked. That run didn't have these in it, so look at them in yours: people signing in through their provider, invitations, teams, and plans.
+**Rehearse a restore on a second instance**, not on yours. In the same Cloudflare account it can read your instance's backups from the bucket as they are: give your instance's name as `host`. It holds everything your instance does, so leave joining closed, and take the instance down when you've looked.
+
+To check that everything came back, back up the second instance too, then compare the two folders:
+
+```sh
+pnpm backup compare ./backup-restored ./backup-of-the-second-instance
+```
+
+It compares every account and agent's grant, every ref, who has access to each repository, and how many rows each table, Project and account's statuses have, and runs `git fsck` on each repository. It says what differs and exits non-zero if anything does. To get the backup you restored onto your machine, use `pnpm backup download`.
+
+githost.ai's own restore didn't have these in it, so look at them in yours: people signing in through their provider, invitations, teams, and plans.
 
 These can't be run locally either, so rehearse them on an instance you can lose:
 
 - Durable Object point-in-time recovery: locally, `pnpm backup pitr` reaches the object and is refused, because workerd keeps no history. That the recovered object serves, and that `undo` restores it, can only be shown on Cloudflare. The same goes for D1 Time Travel.
 - `wrangler rollback` of a real deployment onto migrated state.
 
-**Next:** [Data retention](retention.md): what an instance keeps forever, and what expires.
+**Next:** [Watching an instance](watch.md): knowing within minutes when it stops serving.

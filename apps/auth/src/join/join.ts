@@ -1,5 +1,5 @@
-// The join aspect of the Account Domain: adding a computer with a code (the wiki's
-// How-a-persons-computer-runs-agents, "Joining with a code"). The account's page makes the code, the
+// The join aspect of the Account Domain: adding a computer with a code
+// (docs/contributing/runners.md, "Joining a computer"). The account's page makes the code, the
 // computer answers it, and both sides say yes; then the computer collects its credential.
 
 /** How long a code lasts. */
@@ -91,6 +91,8 @@ interface JoinAnswerBody {
 interface JoinAnswered {
   readonly join: string;
   readonly account: string;
+  /** Which settings list its computers: a person's own, or the organization's. */
+  readonly accountType: "Organization" | "User";
   readonly words: readonly string[];
   /** Seconds left: the computer's clock may be wrong. */
   readonly expiresIn: number;

@@ -1,5 +1,4 @@
-// The session aspect's ops (the wiki's What-a-runner-says-about-a-session and
-// How-agents-sleep-and-wake; ported from the gateway's Account session methods and
+// The session aspect's ops (docs/contributing/runners.md; ported from the gateway's Account session methods and
 // src/runners/sessions-routes.ts). At an agent's own object: its sessions on its owner's runners,
 // the record of what is; the runner's RunnerQueue (repo) holds what githost wants there, and is told
 // by its typed client only. At an owner's object: each agent's compact state as told (PUT
@@ -371,6 +370,20 @@ async function requireMayRun(
 }
 
 /**
+ * Who may say what an agent is for (its bio): the agent itself, in a session too, since a bio gives
+ * nothing to anyone; an owner of its organization; or whoever may set its goal (requireMayRun).
+ */
+async function requireMayDescribe(
+  access: Account.ContextAccess,
+  now: number,
+): Promise<void> {
+  AccountOps.requireFullCredential(access);
+  if (AccountOps.isSelf(access) || (await AccountOps.isOrgOwner(access)))
+    return;
+  await requireMayRun(access, "change the bio of", now);
+}
+
+/**
  * Who may read its sessions: the agent itself, its person owner, its chain (still a member, 1), an
  * owner of its organization (1), or a deputy of it (2), as may read its budget. 404 otherwise.
  */
@@ -518,8 +531,9 @@ function requireMaySetRemoteControl(
 /**
  * Recompute the agent's compact state from its sessions: the newest not ended (a renew's new one
  * over the one it stops), `unheard` for a running one nothing takes for, else `none` since the last
- * ended. When it changed, the owner is to hear it: the listed mark is set, and the one
- * session/listed message queued if it wasn't. Call it in the transaction of the change.
+ * ended. Its home hears each change. Its owner hears only that the computer it runs on changed: then the
+ * listed mark is set, and the one session/listed message queued if it wasn't. Call it in the
+ * transaction of the change.
  */
 function recompact(context: Account.Context): void {
   const { sql } = context;
@@ -538,7 +552,6 @@ function recompact(context: Account.Context): void {
   const row = SessionSql.ensureState(sql, accountId);
   // Held by a spent budget only while it's asleep: anything else it does is past that.
   const heldAt = next.state === "asleep" ? row.heldAt : null;
-  if (heldAt !== row.heldAt) SessionSql.setHeld(sql, accountId, heldAt);
   const stopped = stoppedOf(context, heldAt);
   const said = stopped === null ? null : JSON.stringify(stopped);
   const before = Session.compactOfRow(row);
@@ -546,14 +559,47 @@ function recompact(context: Account.Context): void {
     before.state !== next.state ||
     before.since !== next.since ||
     before.session !== next.session;
-  if (!moved && said === row.stopped) return;
-  if (said !== row.stopped) SessionSql.setStopped(sql, accountId, said);
-  if (moved) {
-    SessionSql.writeCompact(sql, accountId, next);
-    relist(context);
-    if (next.state === "none") BudgetToldOps.ended(context);
-  }
+  const told = moved || said !== row.stopped;
+  if (!told && heldAt === row.heldAt) return;
+  const listed =
+    moved &&
+    context.entity.type === "Bot" &&
+    computerAt(context, before) !== computerAt(context, next);
+  SessionSql.writeState(sql, accountId, {
+    compact: next,
+    stopped: said,
+    heldAt,
+    listed,
+  });
+  if (listed && row.listedDirty === 0) queueListed(context);
+  if (!told) return;
+  if (moved && next.state === "none") BudgetToldOps.ended(context);
   recordRun(context, next, stopped);
+}
+
+/**
+ * The computer a live session is on, whose load its owner counts by it (RunnerPlacement); null when none
+ * is live, or it's on no registered computer: in githost's own container, or a person's own session.
+ */
+function computerOf(session: Session.Val | undefined): string | null {
+  return session === undefined ||
+    session.place === "codespace" ||
+    Machine.onMachine(session.runner)
+    ? null
+    : session.runner;
+}
+
+/** As computerOf, for a compact state; undefined: its session's row is gone, so nobody can say. */
+function computerAt(
+  { sql, entity }: Account.Context,
+  { state, session }: Session.Compact,
+): string | null | undefined {
+  if (session === null || state === "none" || state === "stopping") return null;
+  const kept = SessionSql.select(sql, {
+    accountId: entity.accountId,
+    id: session,
+  });
+  return kept === undefined ? undefined : computerOf(kept);
 }
 
 /**
@@ -768,18 +814,22 @@ function retell(access: Account.ContextAccess): void {
 }
 
 /**
- * The owner is to hear where the agent's live session runs (its compact state changed): the listed
- * mark is set and the generation goes up, and the one session/listed message is queued if the mark
- * wasn't set. Call it in the transaction of the change. Nothing for an account that isn't an agent.
+ * The owner is to hear again where the agent's live session runs: the listed mark is set and the
+ * generation goes up, and the one session/listed message is queued if the mark wasn't set. Call it in a
+ * transaction. Nothing for an account that isn't an agent.
  */
 function relist(context: Account.Context): void {
   if (context.entity.type !== "Bot") return;
   if (SessionSql.markListed(context.sql, context.entity.accountId))
-    QueueSql.enqueue(
-      context.sql,
-      { type: "session/listed" },
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
+    queueListed(context);
+}
+
+function queueListed(context: Account.Context): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/listed" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
 }
 
 /**
@@ -1621,6 +1671,7 @@ async function startAs(
         cause,
         place: container === null ? "computer" : "codespace",
         limit: was.limit,
+        startKey: key,
         // On a person's own sign-in, its calls don't pass githost's door.
         metered:
           container !== null &&
@@ -1630,7 +1681,6 @@ async function startAs(
       },
       now,
     );
-    if (key !== undefined) SessionSql.setStartKey(sql, ref, key);
     // Its machine, as its codespace shows it (program#394): a container keeps its size until a start
     // names another; a computer is no machine of githost's.
     SessionSql.setMachineSize(
@@ -4067,7 +4117,8 @@ function machineSaid(
   machine: Session.Machine,
 ): Session.MachineListed | null {
   const { size, state, since, idleMinutes, repoId } = machine;
-  if (size === null) return null;
+  // A start in a container keeps all three at once.
+  if (size === null || state === null || since === null) return null;
   return {
     size,
     loginOf: SessionSql.selectRemoteControlBy(sql, accountId) ?? null,
@@ -5076,6 +5127,59 @@ async function tellMaker(
   await tellAbout(access, agent, to, title, kind, now, fold);
 }
 
+/**
+ * The person who answers for the agent: the first up its chain, else its owner. Work left on its
+ * computer is theirs to get back; an agent above it can't reach there.
+ */
+function personOf(context: Account.Context, agent: Account.BotDef): number {
+  const chain = AgentsSql.selectTree(context.sql, agent.accountId)?.chain;
+  return chain?.find((id) => !isAgentId(id)) ?? agent.ownerId;
+}
+
+/** The most repositories a line names; the rest are counted. */
+const LEFT_NAMED = 3;
+
+/**
+ * Work an ended session left that its runner couldn't push, said once as it ends; undefined when
+ * there's none. `skipped` alone isn't said: a clone that was never githost's to push is left where it
+ * is by design. Why each failed is on its session (`kept`), and never in the line.
+ */
+function leftLine(
+  agent: Account.BotDef,
+  kept: readonly Inbound.KeptWork[] | null,
+): string | undefined {
+  const failed = (kept ?? []).filter((k) => k.result === "failed");
+  if (failed.length === 0) return undefined;
+  const unpushed = failed.filter((k) => k.repo !== Inbound.WHOLE_FOLDER);
+  const folderLost = unpushed.length < failed.length;
+  // Nothing refused a push: what's only in the folder may be a clone githost was never asked to take.
+  if (unpushed.length === 0)
+    return (
+      agent.login +
+      "'s session ended and its folder couldn't be saved, so anything it hadn't pushed may be lost"
+    );
+  const names = unpushed.flatMap((k) => {
+    const name = k.repository ?? (k.repo === "." ? undefined : k.repo);
+    return name === undefined ? [] : [name];
+  });
+  const more = names.length - LEFT_NAMED;
+  const where =
+    names.length === 0
+      ? ""
+      : " in " +
+        names.slice(0, LEFT_NAMED).join(", ") +
+        (more > 0 ? " and " + String(more) + " more" : "");
+  return (
+    agent.login +
+    "'s session ended with work" +
+    where +
+    " that couldn't be pushed" +
+    (folderLost
+      ? ", and its folder couldn't be saved, so that work may be lost"
+      : ": it's only in the agent's folder where it ran")
+  );
+}
+
 /** What tellAbout says that asks nothing of a person: it reaches them as information. */
 const INFORMATION: ReadonlySet<string> = new Set(["resumed", "waiting"]);
 
@@ -5701,8 +5805,7 @@ async function sessionMoved(
   // Set inside the write below: a property, since a closure's assignment to a `let` isn't seen here.
   const caught = { up: false, notRenewed: false, resaid: false };
   const moved = context.storage.transactionSync(() => {
-    if (!SessionSql.advanceMoveSeq(context.sql, ref, body.seq))
-      return undefined;
+    if (body.seq <= session.lastMoveSeq) return undefined;
     // A renewal that didn't start: its runner never said it ended the old session, so that one goes
     // back from the stopping its renew put it in (`Inbound.NOT_RENEWED`). Not if the agent was
     // stopped, revoked or retired since, or another session of its is live: that stopping stands.
@@ -5739,14 +5842,23 @@ async function sessionMoved(
       session.resumes !== null
     )
       SessionSql.setResumed(context.sql, ref, body.why);
+    const says = momentOf(session, body, until);
+    const toldBefore = SessionSql.isMomentTold(context.sql, ref);
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       why: body.state === "ended" ? body.why : null,
       nativeId: body.nativeId,
       workdir: body.workdir,
       kept: body.kept,
+      said: {
+        seq: body.seq,
+        until,
+        refused: body.why,
+        moment: says !== undefined,
+      },
     });
-    if (after?.state === "asleep")
-      SessionSql.setWakeRefused(context.sql, ref, body.why);
+    // Nothing moved: only that this one was heard, so a retry of it changes nothing.
+    if (after === undefined)
+      SessionSql.advanceMoveSeq(context.sql, ref, body.seq);
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
     if (
       after === undefined &&
@@ -5759,12 +5871,6 @@ async function sessionMoved(
       SessionSql.setWakeRefused(context.sql, ref, body.why);
       caught.resaid = true;
     }
-    if (after !== undefined)
-      SessionSql.setWaitsUntil(
-        context.sql,
-        ref,
-        after.state === "asleep" ? until : null,
-      );
     // Put back to work: whoever made it, told its renewal didn't start, hears this one goes on. One
     // put back to sleep did no work, so nobody's told it's back at it. The revert already moved it,
     // so the move after it changes nothing: what it was asleep on (a wait, a refusal) stays.
@@ -5774,7 +5880,7 @@ async function sessionMoved(
         : undefined
       : after === undefined && !caught.resaid
         ? undefined
-        : momentOf(session, body, until);
+        : says;
     // A session its home hasn't been told of (it began before githost kept moments) is said to be at
     // work at its next move, so it isn't read as no session at all.
     if (
@@ -5782,7 +5888,7 @@ async function sessionMoved(
       (moment !== undefined ||
         after.state === "running" ||
         after.state === "asleep") &&
-      SessionSql.markMomentTold(context.sql, ref, now) &&
+      !toldBefore &&
       moment === undefined
     ) {
       moment = { moment: "resumed", why: null, until: null, detail: null };
@@ -5804,6 +5910,9 @@ async function sessionMoved(
     // What it ran on, even on a move that changed nothing else: told each time it changes.
     if (body.ran !== undefined && body.ran !== null)
       SessionSql.setRan(context.sql, ref, body.ran);
+    // Whether its link is live, likewise.
+    if (body.remoteControlLink !== undefined && body.remoteControlLink !== null)
+      SessionSql.setRemoteControlLink(context.sql, ref, body.remoteControlLink);
     // A new link, even on a move that changed nothing else: a moment for its timeline, without the
     // link, which only the login's person reads (withLink). A respawn's same link changes nothing.
     const linked =
@@ -5886,6 +5995,17 @@ async function sessionMoved(
     Ending.momentEnding({ ...moment, by: null })?.cause === "stop-unconfirmed"
   )
     await tellStopUnconfirmed(access, context.entity, moment, now);
+  const left =
+    moved?.state === "ended" ? leftLine(context.entity, body.kept) : undefined;
+  if (left !== undefined)
+    await tellAbout(
+      access,
+      context.entity,
+      personOf(context, context.entity),
+      left,
+      "unsaved",
+      now,
+    );
   const backAsleep = caught.notRenewed && body.state === "asleep";
   if (moved?.state !== "asleep" && !backAsleep && !caught.resaid) return;
   if (body.why !== null && !backAsleep) {
@@ -6345,10 +6465,10 @@ const isFinalRefusal = (error: unknown): boolean =>
   error.status !== 429;
 
 /**
- * The session/listed message, at the agent: tell its owner its compact state and the runner its live
- * session is on, as they stand when this runs (1), for the owner's RunnerPlacement alone. It retires
- * with step 5/6, when placement moves onto run transitions: its state for the owner's lists is the
- * home Tenant's (account/run, account/spend, account/grant), so no field goes back on it. Must not be lost: the listed mark stays set until the owner has the generation
+ * The session/listed message, at the agent: tell its owner its compact state and the computer its live
+ * session is on (computerOf), as they stand when this runs (1), for the owner's RunnerPlacement alone: its
+ * state for the owner's lists is the home Tenant's (account/run, account/spend, account/grant). Must
+ * not be lost: the listed mark stays set until the owner has the generation
  * this told, so a push that fails stays pending. The mark clears only when the PUT landed (or was
  * refused for good, as a 404 for an owner that doesn't list it) and the generation is still the one
  * sent; else this queues its own successor (now after a change meanwhile, with backoff after a
@@ -6378,7 +6498,7 @@ async function tellListed(
     agentId: agent.accountId,
     generation: row.listedGeneration,
     compact: Session.compactOfRow(row),
-    runner: live?.runner ?? null,
+    runner: computerOf(live),
   };
   let told: boolean;
   try {
@@ -6755,6 +6875,7 @@ export {
   tellUnheard,
   isFinalRefusal,
   refreshAgent,
+  requireMayDescribe,
   requireMayRun,
   readsBrief,
   isReader,

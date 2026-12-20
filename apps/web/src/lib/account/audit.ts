@@ -138,6 +138,14 @@ const FIELD: Readonly<Record<string, string>> = {
   savedBy: "Saved by",
   savedAt: "Saved",
 };
+/** A goal's states in words (auth's goal.ts); one not listed reads as its own word. */
+const GOAL_STATE: Readonly<Record<string, string>> = {
+  working: "working on it",
+  says_done: "says it’s done",
+  idle: "resting",
+  done: "done",
+  cleared: "cleared",
+};
 /** A grant's own words for a field, where another kind's differ: a choice's effort is what it runs at. */
 const GRANT_FIELD: Readonly<Record<string, string>> = {
   models: "Can start agents on",
@@ -222,6 +230,8 @@ function valueWords(
   if (typeof v === "number" && k.endsWith("By")) return named(v);
   if (typeof v === "number" && k === "allotted")
     return `$${(v / 1e6).toFixed(2)}`;
+  if (what === "goal" && k === "state" && typeof v === "string")
+    return GOAL_STATE[v] ?? v;
   if (typeof v === "string")
     return k === "role" || k === "base" ? (roleWord(v) ?? v) : v;
   if (Array.isArray(v) && v.every((x) => typeof x === "string"))

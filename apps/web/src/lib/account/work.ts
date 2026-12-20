@@ -4,6 +4,7 @@
 import type { GitEvent } from "../api";
 import { queueRef } from "../feed.ts";
 import { commitsPath, issuePath, pullPath } from "../format.ts";
+import { statusWords } from "../status-html.ts";
 
 export interface WorkRow {
   /** What it did, in a word: Merged, Opened, Approved, Commented, Pushed… */
@@ -14,9 +15,9 @@ export interface WorkRow {
   readonly title: string;
   readonly href: string;
   readonly repo: string;
-  /** What it said, for a comment: its first words, as the drawing's "Said" row quotes them. */
+  /** What it said, for a comment: its first words, without their Markdown's marks. */
   readonly said?: string | undefined;
-  /** The comment whole, where `said` is only its start: the row opens it in place. */
+  /** The comment whole, in its Markdown, where `said` is only its start: the row opens it in place. */
   readonly whole?: string | undefined;
   /** The pull request's or issue's number; undefined for a branch. */
   readonly number?: number | undefined;
@@ -72,7 +73,7 @@ export function workOf(
 const SAID_CHARS = 160;
 
 /**
- * A comment's first paragraph as one line, cut at a word, and the whole comment where that's less
+ * A comment's first paragraph as one line of plain words, cut at a word, and the whole comment where that's less
  * than all of it (a closing "but I haven't checked X" is what a cut loses, so it's one press away);
  * undefined for none.
  */
@@ -81,13 +82,15 @@ function saidOf(
 ): { said: string; whole: string | undefined } | undefined {
   if (body === null) return undefined;
   const all = body.trim();
-  const first = (all.split(/\n\s*\n/)[0] ?? "").replace(/\s+/g, " ").trim();
+  const line = (text: string): string =>
+    statusWords(text).replace(/\s+/g, " ").trim();
+  const first = line(all.split(/\n\s*\n/)[0] ?? "");
   if (first === "") return undefined;
   const cut =
     first.length <= SAID_CHARS
       ? first
       : `${first.slice(0, SAID_CHARS).slice(0, Math.max(first.slice(0, SAID_CHARS).lastIndexOf(" "), SAID_CHARS / 2))}…`;
-  return { said: cut, whole: cut === all ? undefined : all };
+  return { said: cut, whole: cut === line(all) ? undefined : all };
 }
 
 function rowOf(e: GitEvent): WorkRow | null {
@@ -164,8 +167,7 @@ export const ASKS_SHOWN = 3;
 /**
  * Its comments that mention the viewer (`@login`, not inside a longer name), newest first, one per
  * conversation: what it put in front of them, in its own words. From the events the page already
- * read, so it's what it said lately, not whether anyone answered; the viewer's notifications (asked
- * of you, MECHANISMS §6) replace this once they're readable by agent.
+ * read, so it's what it said lately, not whether anyone answered.
  */
 export function asksOf(
   events: readonly GitEvent[],

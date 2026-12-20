@@ -409,6 +409,45 @@ function noteAsk(
   AsksSql.writePending(sql, key, [...pending, ask]);
 }
 
+/** The facets that say something is asked of the principal until it's answered or withdrawn: "1" or "0". */
+const STANDING: ReadonlySet<string> = new Set(["review", "assigned"]);
+
+/** In `now`, the tag of a review nobody asked for by name: the author's answer to theirs asks it (answered). */
+const BY_ANSWER = "answer";
+
+/**
+ * Whether `value` asks again for what the principal put away with Done (at `done`). Withdrawn and asked
+ * again before it settled, it would compare the same and say nothing, while what's ready shows it
+ * (asks.ts): put away, it's a new ask, and rings as one. Without a Done it stays silent. Asked by name
+ * of what only the author's answer asked so far, it rings too: that one never did.
+ */
+const askedAnew = (
+  k: string,
+  value: string,
+  v: number,
+  seen: Held[string] | undefined,
+  now: Held[string] | undefined,
+  done: number,
+): boolean =>
+  STANDING.has(k) &&
+  value === "1" &&
+  seen?.[0] === "1" &&
+  v > done &&
+  (seen[1] <= done || now?.[2] === BY_ANSWER);
+
+/**
+ * The author's answer asks for the review again: whoever was asked for one gave it, and the pull
+ * request has waited on its reviewers since (NotifyRecord.recordTurn, which tells them only where
+ * theirs wasn't an approval). From there it's a review asked for like any other (asks.ts), so Done and
+ * whose move it is work as they do for one. Held as seen: the answer had its own notification.
+ */
+function answered(seen: Held, now: Held): void {
+  const { review, turn } = now;
+  if (review?.[0] !== "0" || turn?.[0] !== "1" || turn[1] <= review[1]) return;
+  now.review = ["1", turn[1], BY_ANSWER];
+  seen.review = ["1", turn[1], "r"];
+}
+
 /**
  * Fold a delivery into its slot (the principal's own repository notification, or a subject with no
  * repository). Returns the slot's deadline when one is pending, undefined when nothing is. Call
@@ -440,6 +479,8 @@ function deliverSlot(
     }
     const n0 = now[k];
     if (n0 === undefined || n0[1] < st.v) {
+      if (askedAnew(k, value, st.v, seen[k], n0, row?.askDone ?? 0))
+        seen[k] = ["0", st.v - 1, "r"];
       now[k] = [value, st.v, reason];
       moved = true;
     }
@@ -540,13 +581,16 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   const now = SlotsSql.heldOf(row.now);
   for (const [k, n] of Object.entries(now))
     if (n[1] <= st.v) seen[k] = [n[0], n[1], "r"];
-  for (const [k, value] of Object.entries(st.now)) {
+  for (const [k, to] of Object.entries(st.now)) {
     const s0 = seen[k];
-    if (s0 === undefined || s0[1] < st.v) seen[k] = [value, st.v, "r"];
     const n0 = now[k];
+    // A review nobody asked them for answers no request, so its author's answer asks nothing of them.
+    const value = k === "review" && n0 === undefined ? "" : to;
+    if (s0 === undefined || s0[1] < st.v) seen[k] = [value, st.v, "r"];
     if (n0 === undefined || n0[1] < st.v)
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
+  answered(seen, now);
   const open = differing(seen, now).length > 0;
   SlotsSql.look(sql, key, seen, now, t, open, rowAsk(row, seen, now));
   if (open) return;
@@ -639,6 +683,36 @@ function rewriteSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   ThreadsSql.withdraw(sql, key);
   SlotsSql.settleNothing(sql, key, t);
   AsksSql.forget(sql, key);
+}
+
+/**
+ * Facets that are so and are no news (`quiet`): held as seen, so nothing settles or rings for them, and
+ * what's ready follows (1 row read and 1 written, and slots_ask's entry where the ask comes or goes).
+ * Nothing on a subject this Inbox has no slot for, and an older one arriving late changes nothing.
+ */
+function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
+  const sql = context.sql;
+  const key = keyOf(d);
+  const row = SlotsSql.select(sql, key);
+  if (row === undefined) return;
+  const st = stateOf(d);
+  const seen = SlotsSql.heldOf(row.seen);
+  const now = SlotsSql.heldOf(row.now);
+  let moved = false;
+  for (const [k, value] of Object.entries(st.now)) {
+    const n0 = now[k];
+    if (
+      n0 !== undefined &&
+      (n0[1] > st.v || (n0[1] === st.v && n0[0] === value))
+    )
+      continue;
+    seen[k] = [value, st.v, "r"];
+    now[k] = [value, st.v, row.reason];
+    moved = true;
+  }
+  if (!moved) return;
+  answered(seen, now);
+  SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), t);
 }
 
 /** The pushes waiting for an unread line say what it says now. */
@@ -2040,6 +2114,7 @@ export {
   ack,
   deliverSlot as deliver,
   differing,
+  quietSlot as quiet,
   lookSlot as look,
   mayWait,
   messageState,

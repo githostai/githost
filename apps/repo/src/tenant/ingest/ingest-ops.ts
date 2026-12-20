@@ -20,6 +20,8 @@ import * as FeedSql from "../feed/feed-sql.ts";
 import * as MadeOps from "../reach/made-ops.ts";
 import { grantOf, stopOf } from "../reach/reach-grant.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
+import * as AccessSetOps from "../reach/access-set-ops.ts";
+import * as AccessSetSql from "../reach/access-set-sql.ts";
 import * as ReachOps from "../reach/reach-ops.ts";
 import * as Reach from "../reach/reach.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
@@ -425,8 +427,8 @@ function parseEvent(v: unknown): StreamEvent | null {
       const repoId: unknown = Reflect.get(m, "repoId");
       const loginOf: unknown = Reflect.get(m, "loginOf");
       return isAgentSize(size) &&
-        (state === null || isMachineState(state)) &&
-        isIntOrNull(since) &&
+        isMachineState(state) &&
+        isInt(since) &&
         (idle === null || isIdleMinutes(idle)) &&
         isIntOrNull(repoId) &&
         isIntOrNull(loginOf)
@@ -693,6 +695,22 @@ function parseEvent(v: unknown): StreamEvent | null {
         text: v.text.slice(0, SEARCH_TEXT),
       };
     }
+    case "review/people":
+      return isInt(v.repoId) &&
+        isInt(v.number) &&
+        isIds(v.mentioned) &&
+        v.mentioned.length <= Ingest.MAX_PEOPLE &&
+        isIds(v.commenters) &&
+        v.commenters.length <= Ingest.MAX_PEOPLE
+        ? {
+            ...base,
+            type: v.type,
+            repoId: v.repoId,
+            number: v.number,
+            mentioned: v.mentioned,
+            commenters: v.commenters,
+          }
+        : null;
     case "review/removed":
       return isInt(v.repoId) && isInt(v.number)
         ? { ...base, type: v.type, repoId: v.repoId, number: v.number }
@@ -811,6 +829,7 @@ function applyEvent(
     case "repo/tags-replaced":
     case "feed/event":
     case "feed/reworded":
+    case "review/people":
     case "review/removed":
     case "wiki/page":
     case "wiki/page-removed":
@@ -955,6 +974,8 @@ function applyEvent(
       ReachSql.deleteAgentKeys(sql, e.accountId);
       // A repository's collaborators stop listing it as its maker's.
       MadeOps.gone(context, e.accountId);
+      // Its own rows here go with it (MECHANISMS.md §2).
+      AccessSetOps.retired(context, e.accountId, e.at);
       ReachOps.retired(context, e.accountId, Date.now());
       // And every other organization's that counts it as a member.
       ViewsOps.retired(context, e.accountId, Date.now());
@@ -962,7 +983,8 @@ function applyEvent(
     case "account/session":
       TimelineSql.insertSession(sql, e);
       return true;
-    case "account/chain":
+    case "account/chain": {
+      const was = AccessSetSql.selectLineage(sql, e.accountId);
       // An unreadable chain is kept as none: only the agent and the home's owners read its pages.
       DirectorySql.setChain(
         sql,
@@ -978,7 +1000,17 @@ function applyEvent(
         e.accountId,
         e.chain === "unreadable" ? null : e.chain,
       );
+      // As it's made, it's given its maker's rows, or its grant's (MECHANISMS.md §2).
+      AccessSetOps.chained(
+        context,
+        e.accountId,
+        e.chain === "unreadable" ? null : e.chain,
+        was === undefined,
+        Date.now(),
+      );
+      AccessSetOps.moved(context, e.accountId, was, Date.now());
       return e.chain !== "unreadable";
+    }
     case "account/grant":
       ReachOps.putGrant(context, e.accountId, e, Date.now());
       ListingSql.setStop(
@@ -1151,6 +1183,9 @@ function applyEvent(
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);
       RetentionOps.written(context, Date.now());
       return true;
+    case "review/people":
+      ReviewsSql.keptPeople(sql, e.repoId, e.number, e.mentioned, e.commenters);
+      return true;
     case "review/removed":
       ReviewsSql.removeReview(sql, e.repoId, e.number);
       WaitingOps.closed(context, e.repoId, e.number);
@@ -1252,6 +1287,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "feed/event",
   "feed/reworded",
   "review/upsert",
+  "review/people",
   "review/removed",
   "wiki/page",
   "wiki/page-removed",

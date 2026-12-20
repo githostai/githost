@@ -3,7 +3,7 @@
 // repository" behind the Confirm pattern (?confirm=delete), where the viewer types owner/name.
 // Shown only to who may change settings; the Danger zone only to who may administer it
 // (lib/can.ts). On the Repo object with the viewer's seal (lib/repo/settings.ts), which decides
-// who may. The acceptance org's repositories stay private and undeleted here, as on main: the
+// who may. The acceptance org's repositories stay private and undeleted here: the
 // acceptance battery uses them. The Danger zone also changes visibility (?confirm=visibility).
 import CloneUrl from "../../../../components/CloneUrl.astro";
 import BoxWas from "../../../../components/BoxWas.astro";
@@ -383,13 +383,13 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
   </div>
 </SettingsLayout>
 <style>
-  :global(.settings-flash) { margin-bottom: var(--space-4); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
+  :global(.settings-flash) { margin-bottom: var(--gap-rows); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a Flash) */
   .gen-facts { font-size: var(--text-sm); align-items: baseline; }
   .gen-rename { border-bottom: 1px solid var(--border-muted); }
-  .gen-rename-row { display: flex; gap: var(--space-2); align-items: center; }
+  .gen-rename-row { display: flex; gap: var(--space-inline); align-items: center; }
   .gen-rename-row input { flex: 1; min-width: 0; max-width: 24rem; }
   .gen-name { font-weight: var(--fw-medium); }
-  .gen-pulls fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-  .gen-pulls legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .gen-pulls fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }
+  .gen-pulls legend { padding: 0; margin-bottom: var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .gen-pulls .choice { font-size: var(--text-sm); }
 </style>

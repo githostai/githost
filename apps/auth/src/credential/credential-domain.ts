@@ -156,6 +156,7 @@ async function deleteCredentials(
   access: Account.ContextAccess,
 ): Promise<Response> {
   AccountOps.requireNotSession(access);
+  AccountOps.requireFullCredential(access);
   if (!AccountOps.isSelf(access) && !(await AccountOps.isSiteAdmin(access)))
     throw new HttpError({
       status: 403,

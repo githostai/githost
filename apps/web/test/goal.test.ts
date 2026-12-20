@@ -1,5 +1,5 @@
 // A goal as a person types it in a form, and as the pages show it: an issue, words, or an issue
-// with words after it (product-head, 2026-12-16: goals can be plain text). A file is never a goal.
+// with words after it. A file is never a goal.
 import { strict as assert } from "node:assert";
 import { describe, test } from "node:test";
 import {

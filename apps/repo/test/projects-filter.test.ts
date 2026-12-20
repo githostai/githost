@@ -92,6 +92,10 @@ function issue(
         labels: [],
         milestone: null,
         parent: null,
+        parentTitle: null,
+        draft: false,
+        linkedPulls: [],
+        reviewers: [],
         subIssues: { total: 0, completed: 0 },
         createdAt: NOW - 30 * DAY,
         updatedAt: NOW,
@@ -104,6 +108,7 @@ function issue(
     archivedAt: null,
     createdAt: 0,
     updatedAt: 0,
+    movedAt: null,
     values,
   };
 }

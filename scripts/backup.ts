@@ -10,6 +10,7 @@
 //                                   <dir>/accounts.jsonl)
 //   accounts <file>                 the instance's accounts only (an administrator's token)
 //   verify  <dir>                   check an export's files against its contents.json
+//   compare <backup> <copy>         a backup against one of the instance it was restored onto
 //   upload <dir> <host> [sha] | download <host> <dir> [backups/<stamp>-<sha12>]
 //                                   a copy of a backup into a bucket, or out of one to keep elsewhere
 //
@@ -62,6 +63,7 @@ import {
 } from "./backup-statuses.ts";
 import { env } from "./env.ts";
 import type {
+  JoinWas,
   RestoreCounts,
   RestoreFailure,
   RestoreLater,
@@ -114,7 +116,7 @@ export interface Contents {
 interface Manifest {
   id: string;
   /** The repository as the export's githost had it. */
-  repo: { visibility: string };
+  repo: { id: number; visibility: string };
   /** Each pack's key and its length, which its download must come to. */
   packs: { key: string; bytes: number }[];
   /** `unknown`: githost didn't know the table; its rows are in the copy, and a restore leaves them there. */
@@ -185,6 +187,17 @@ interface Account {
   rateLimit?: unknown;
   identities?: { provider: string }[];
   revoked?: boolean;
+  /**
+   * A person's or organization's agents holding "all of" its repositories, as each holds it now: giverRoot
+   * the first agent of the agent's own tree that gave it, or null. A backup from before it has none.
+   */
+  agentsAll?: AllOf[];
+}
+/** "All of <owner>'s repositories", as an owner's account line holds it. */
+interface AllOf {
+  login: string;
+  role: string;
+  giverRoot: string | null;
 }
 interface Signin {
   name: string;
@@ -229,6 +242,8 @@ export interface AccountsRestored {
   leftOut: string[];
   failed: AccountFailure[];
   grants: AgentGrant[];
+  /** Each made owner's agents' "all of" rows, given back once the agents' repositories are. */
+  agentsAll: (AllOf & { owner: string })[];
 }
 
 /**
@@ -1481,14 +1496,15 @@ export async function* pages<T>(
   }
 }
 
-// 2: an agent's creator (login) and grant (repositories by owner/name), so a restore rebuilds the
-// agent tree no wider than it was. 1 is still read, failing closed where it can't tell (restoreAccounts).
-// Since 2026-12-17 an agent's line also carries `chosen`, the ceiling a person chose for it, which a
-// restore gives back with its grant (PUT /api/admin/accounts/:login/grant's `chosen`, the chooser's
-// login read there, one gone since given to the agent's owner or the restoring administrator); a line
-// without it had none to keep. Since 2026-12-19 it also carries `stopped`, the stop that stood on it,
-// which a restore makes it with; a line without it is from before, and can't say (restoreAccounts).
-const ACCOUNTS_FORMAT = 2;
+// 3: an agent's creator (login), grant (repositories by owner/name) and `chosen`, the ceiling a person
+// chose for it, which a restore gives back with its grant (PUT /api/admin/accounts/:login/grant's
+// `chosen`); and, on an owner's line, `agentsAll`: its agents holding all of its repositories, given
+// back once the repositories are (PUT /api/admin/accounts/:owner/agents/:agent/all). Since 2026-12-19 an
+// agent's line also carries `stopped`, the stop that stood on it, which a restore makes it with; a line
+// without it is from before, and can't say (restoreAccounts). Only 3 is read:
+// an older backup has no `agentsAll`, and the roles it gave agents are kept another way, so it is
+// refused whole, before anything is made.
+const ACCOUNTS_FORMAT = 3;
 
 /**
  * Export the instance's accounts (an administrator's token) into `file`, one JSON line each:
@@ -1539,6 +1555,26 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
             ((await r.json()) as { assignment?: { plan: string } | null })
               .assignment ?? null;
         else await r.arrayBuffer();
+        // Its agents holding all of its repositories, a page at a time.
+        const held: AllOf[] = [];
+        for (let after = 0; ;) {
+          const page = await c.json<{
+            agents: AllOf[];
+            unnamed: number[];
+            next: number | null;
+          }>(
+            "GET",
+            `/api/admin/accounts/${encodeURIComponent(a.login)}/agents-all?after=${after}`,
+          );
+          held.push(...page.agents);
+          for (const id of page.unnamed)
+            log(
+              `backup: accounts: agent ${id}, holding all of an owner's repositories, has no name here (or its giver hasn't), so that isn't in the backup`,
+            );
+          if (page.next === null) break;
+          after = page.next;
+        }
+        if (held.length > 0) a.agentsAll = held;
       }
       if (a.type === "Organization") {
         const org = `/api/admin/orgs/${encodeURIComponent(a.login)}`;
@@ -1595,7 +1631,7 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
  * The acceptance interface's own accounts (lower case): its fixtures, which a new instance makes for
  * itself. A restore leaves them out, with the repositories they own, and counts them.
  */
-const INTERFACE_OWN: ReadonlySet<string> = new Set([
+export const INTERFACE_OWN: ReadonlySet<string> = new Set([
   "acceptance",
   "acceptance-agents",
 ]);
@@ -1608,20 +1644,20 @@ const INTERFACE_OWN: ReadonlySet<string> = new Set([
  * and an administrator gives agents new tokens. Returns {made, existing, failed}.
  */
 /**
- * The instance's sign-in settings and invites from the head of `file` (accounts.jsonl): its name, who
- * may join and the invitations outstanding. Last in a restore (restoreAll), after the repositories,
- * Projects and grants, so an instance that was open to joining opens only once what it holds is back;
- * the repositories stay private until the administrator makes them public again. After the accounts'
- * identities too, which would use the invitations up again. Never the claim: the instance has its own.
+ * The instance's sign-in settings and invites from the head of `file` (accounts.jsonl): its name, its
+ * domains and the invitations outstanding. Joining stays by invitation, whatever the backup had:
+ * nobody has looked at what came back yet, and a second instance may never be meant to open. Answers
+ * who could join before, when that was more, for the administrator to set again. After the accounts'
+ * identities, which would use the invitations up again. Never the claim: the instance has its own.
  */
 export async function restoreSignin(
   c: Client,
   file: string,
-): Promise<AccountFailure[]> {
+): Promise<{ failed: AccountFailure[]; joinWas?: JoinWas }> {
   const first = readFileSync(file, "utf8").split("\n", 1)[0] ?? "{}";
   const s = (JSON.parse(first) as { signin?: Signin }).signin;
   const failed: AccountFailure[] = [];
-  if (s === undefined) return failed;
+  if (s === undefined) return { failed };
   const login = "(sign-in settings)";
   const step = async (what: string, f: () => Promise<unknown>) => {
     try {
@@ -1636,7 +1672,7 @@ export async function restoreSignin(
   await step("join policy", () =>
     c.json("PUT", "/api/admin/signin", {
       body: {
-        join: s.join,
+        join: "invite",
         domains: s.domains,
         verifiedEmail: s.verifiedEmail,
       },
@@ -1646,7 +1682,9 @@ export async function restoreSignin(
     await step(`invite ${i.email}`, () =>
       c.json("POST", "/api/admin/signin/invites", { body: i }),
     );
-  return failed;
+  return s.join === "open" || s.join === "domains"
+    ? { failed, joinWas: s.join }
+    : { failed };
 }
 
 /**
@@ -1669,9 +1707,9 @@ export async function restoreAccounts(
     format: number;
     signin?: Signin;
   };
-  if (head.format !== ACCOUNTS_FORMAT && head.format !== 1)
+  if (head.format !== ACCOUNTS_FORMAT)
     throw new Error(
-      `accounts format ${head.format}: this githost reads 1 and ${ACCOUNTS_FORMAT}`,
+      `accounts format ${head.format}: this githost reads only ${ACCOUNTS_FORMAT}, which backups from this version write`,
     );
   // The acceptance interface's agents and their holder aren't restored: `acceptance-agents` is a
   // reserved name no create takes, and the interface that makes them (POST /acceptance/agents) takes
@@ -1685,7 +1723,8 @@ export async function restoreAccounts(
   const made: string[] = [],
     existing: string[] = [],
     failed: AccountFailure[] = [],
-    grants: AgentGrant[] = [];
+    grants: AgentGrant[] = [],
+    agentsAll: (AllOf & { owner: string })[] = [];
   const step = async (
     a: { login: string },
     what: string,
@@ -1735,23 +1774,14 @@ export async function restoreAccounts(
     ...all.filter((a) => a.type === "Organization"),
     ...bots,
   ];
-  // What a restore tells the server about an agent (V2: it fails closed). Format 2 says who made it
-  // and whether it had a grant (set once its repositories are back: restoreAll). Format 1 can't: a
-  // person's agent is capped by its person anyway; an organization's comes back with no access.
-  const tree = (a: Account) => {
-    if (head.format >= 2)
-      return {
-        creator: a.creator ?? null,
-        grant: a.grant !== undefined && a.grant !== null ? "pending" : null,
-        // Made stopped, as it was: never here unstopped (#197).
-        stopped: a.stopped ?? null,
-      };
-    const login = a.owner ?? "";
-    const owner = login !== "" ? byLogin.get(login.toLowerCase()) : undefined;
-    return owner?.type === "Organization"
-      ? { creator: null, grant: "empty" }
-      : undefined;
-  };
+  // What a restore tells the server about an agent: who made it, and whether it had a grant (set
+  // once its repositories are back: restoreAll).
+  const tree = (a: Account) => ({
+    creator: a.creator ?? null,
+    grant: a.grant !== undefined && a.grant !== null ? "pending" : null,
+    // Made stopped, as it was: never here unstopped (#197).
+    stopped: a.stopped ?? null,
+  });
   for (const a of order)
     await step(a, "create", async () => {
       const ok =
@@ -1773,9 +1803,7 @@ export async function restoreAccounts(
                 fullName: a.name,
                 bio: a.bio,
                 token: false,
-                ...(a.type === "Bot" && tree(a) !== undefined
-                  ? { restore: tree(a) }
-                  : {}),
+                ...(a.type === "Bot" ? { restore: tree(a) } : {}),
               },
             );
       if (ok !== null) fresh.add(a.login);
@@ -1793,13 +1821,6 @@ export async function restoreAccounts(
           login: a.login,
           step: "creator",
           error: `its creator ${a.creator} isn't here, or can't have made it: restored with no access (an administrator grants it: PUT /api/admin/accounts/${a.login}/grant)`,
-        });
-      else if (r?.grant === "empty")
-        failed.push({
-          login: a.login,
-          step: "creator",
-          error:
-            "format 1 can't say who made it: restored with no access (an org owner adopts it, or an administrator grants it)",
         });
       else if (r?.grant === "pending")
         grants.push({
@@ -1883,7 +1904,12 @@ export async function restoreAccounts(
         ),
       );
   }
-  return { made, existing, leftOut, failed, grants };
+  // Only an owner made here: one that was here already keeps what it holds.
+  for (const a of all)
+    if (fresh.has(a.login))
+      for (const held of a.agentsAll ?? [])
+        agentsAll.push({ owner: a.login, ...held });
+  return { made, existing, leftOut, failed, grants, agentsAll };
 }
 
 /**
@@ -1916,6 +1942,47 @@ export async function regrantAgents(
         login: g.login,
         step: "grant",
         error: `${text.slice(0, 200)}: left with no access`,
+      });
+      break;
+    }
+  }
+  return failed;
+}
+
+/**
+ * Give restored agents "all of" their owners' repositories back, with the giver the backup names, after
+ * their own grants: the shut-out rows are back by then, so none gets into a repository it was kept out
+ * of. An agent whose makers the owner's Tenant doesn't know yet (503) is asked again for up to 30 s. One
+ * that isn't given back stays with what its own rows give, and is listed.
+ */
+export async function restoreAgentsAll(
+  c: Client,
+  held: readonly (AllOf & { owner: string })[],
+): Promise<AccountFailure[]> {
+  const failed: AccountFailure[] = [];
+  for (const h of held) {
+    for (const t0 = Date.now(); ;) {
+      const r = await c.req(
+        "PUT",
+        `/api/admin/accounts/${encodeURIComponent(h.owner)}/agents/${encodeURIComponent(h.login)}/all`,
+        {
+          body: {
+            role: h.role,
+            ...(h.giverRoot !== null ? { giverRoot: h.giverRoot } : {}),
+          },
+          ok: [200, 404, 422, 503],
+        },
+      );
+      const text = await r.text();
+      if (r.status === 200) break;
+      if (r.status === 503 && Date.now() - t0 < 30_000) {
+        await new Promise((d) => setTimeout(d, 500));
+        continue;
+      }
+      failed.push({
+        login: h.login,
+        step: "all-of",
+        error: `${text.slice(0, 200)}: not given all of ${h.owner}'s repositories`,
       });
       break;
     }
@@ -2362,12 +2429,76 @@ async function nameRetired(
   return { named, unnamed };
 }
 
+/** What one request says of restored statuses at most: api's MAX_AT_ONCE. */
+const NAMES_AT_ONCE = 100;
+
+/**
+ * Say which repositories the statuses in `full` name, once every one is back: until then a status that
+ * names another isn't shown to anyone. By the id the backup has, which `byId` gives the name of for each
+ * repository this restore put back, and never by the words, whose name may be another's by now. One whose
+ * repository didn't come back stays hidden. Sent again, it changes nothing. Whether there were any.
+ */
+export async function nameStatuses(
+  c: Client,
+  from: Pick<BackupReader, "file">,
+  full: string,
+  byId: ReadonlyMap<number, string>,
+): Promise<boolean> {
+  const text = await from.file(full, "tables/said.jsonl");
+  if (text === null) return false;
+  const [h, ...rows] = text.split("\n").filter(Boolean);
+  if (h === undefined) return false;
+  const { columns } = JSON.parse(h) as { columns: string[] };
+  const [seqAt, namesAt] = [columns.indexOf("seq"), columns.indexOf("names")];
+  // A backup from before a status's names were kept.
+  if (seqAt < 0 || namesAt < 0) return false;
+  const path = `/api/admin/repos/${encodeURIComponent(full)}/statuses/names`;
+  let any = false;
+  let seqs: number[] = [];
+  let named = new Map<number, string>();
+  const send = async (): Promise<void> => {
+    if (seqs.length === 0) return;
+    await c.json("POST", path, {
+      body: {
+        seqs,
+        repositories: [...named].map(([was, name]) => ({ was, name })),
+      },
+      again: true,
+    });
+    seqs = [];
+    named = new Map();
+  };
+  for (const r of rows) {
+    const row = JSON.parse(r) as unknown[];
+    const names = row[namesAt];
+    if (typeof names !== "string" || names === "") continue;
+    const theirs = (JSON.parse(names) as number[]).flatMap((id) => {
+      const name = byId.get(id);
+      return name === undefined ? [] : [[id, name] as const];
+    });
+    if (theirs.length === 0) continue;
+    if (
+      seqs.length === NAMES_AT_ONCE ||
+      new Set([...named.keys(), ...theirs.map(([id]) => id)]).size >
+        NAMES_AT_ONCE
+    )
+      await send();
+    any = true;
+    seqs.push(row[seqAt] as number);
+    for (const [id, name] of theirs) named.set(id, name);
+  }
+  await send();
+  return any;
+}
+
 /** What a restore came to: its counts, and by name what failed and what the backup had public. */
 export interface RestoreOutcome {
   readonly counts: RestoreCounts;
   readonly failed: readonly RestoreFailure[];
   /** Public in the backup and back whole: each made public again by name (POST …/restore/publish). */
   readonly wasPublic: readonly string[];
+  /** Who could join before, when that was more than by invitation, which a restore leaves it at. */
+  readonly joinWas?: JoinWas | undefined;
 }
 
 /**
@@ -2415,6 +2546,7 @@ export async function restoreAll(
         chosen: g.chosen ?? null,
       })),
       leftOut: a.leftOut,
+      agentsAll: a.agentsAll,
     };
     later = kept;
     await say({
@@ -2533,6 +2665,29 @@ export async function restoreAll(
       });
     }
   }
+  // Then what each one's statuses name, which may be any of those just put back. Each is kept as
+  // `_names/<owner>/<name>` among the run's states.
+  const ours = order.filter((n) => back.has(n) && parentOf(n) === undefined);
+  const byId = new Map<number, string>();
+  for (const name of ours) {
+    const m = await from.file(name, "manifest.json");
+    if (m !== null) byId.set((JSON.parse(m) as Manifest).repo.id, name);
+  }
+  for (const name of ours) {
+    const key = `_names/${name}`;
+    const was = states.get(key);
+    if (was?.state === "done" || was?.state === "failed") continue;
+    try {
+      if (await nameStatuses(c, from, name, byId))
+        await say({ repos: { [key]: { state: "done" } } });
+    } catch (e) {
+      const error = (e as Error).message;
+      await say({
+        repos: { [key]: { state: "failed", error } },
+        failed: [fail(`what the statuses in ${name} name`, error)],
+      });
+    }
+  }
   // Then the Projects, whose items are issues of the repositories just put back. Each is kept as
   // `_projects/<owner>/<number>` among the run's states.
   for (const name of projects) {
@@ -2576,7 +2731,9 @@ export async function restoreAll(
   await say({ step: "grants", counts });
   const grantFailures = (
     await regrantAgents(c, (later?.grants ?? []) as AgentGrant[])
-  ).map((f) => fail(`${f.login}: ${f.step}`, f.error));
+  )
+    .concat(await restoreAgentsAll(c, later?.agentsAll ?? []))
+    .map((f) => fail(`${f.login}: ${f.step}`, f.error));
   // Public in the backup and back whole, by each manifest. A wiki that didn't come back leaves its
   // repository incomplete: it stays private until someone has looked.
   const wasPublicWhole: string[] = [];
@@ -2587,18 +2744,25 @@ export async function restoreAll(
     if (m !== null && (JSON.parse(m) as Manifest).repo.visibility === "public")
       wasPublicWhole.push(name);
   }
-  // Who may join, last: an instance that was open opens once what it holds is back (restoreSignin).
-  const signinFailures = hasAccounts
-    ? (await restoreSignin(c, accountsFile)).map((f) =>
-        fail(`${f.login}: ${f.step}`, f.error),
-      )
-    : [];
+  // The sign-in settings, last, joining left by invitation (restoreSignin).
+  const signin = hasAccounts
+    ? await restoreSignin(c, accountsFile)
+    : { failed: [] };
+  const signinFailures = signin.failed.map((f) =>
+    fail(`${f.login}: ${f.step}`, f.error),
+  );
   await say({
     counts,
     failed: [...grantFailures, ...signinFailures],
     wasPublic: wasPublicWhole,
+    joinWas: signin.joinWas,
   });
-  return { counts, failed, wasPublic: wasPublicWhole };
+  return {
+    counts,
+    failed,
+    wasPublic: wasPublicWhole,
+    joinWas: signin.joinWas,
+  };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -2705,9 +2869,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const p = await verifyExport(resolve(a));
       log(p.length > 0 ? p.join("\n") : "whole");
       if (p.length > 0) process.exit(1);
+    } else if (cmd === "compare" && a !== undefined && b !== undefined) {
+      // Here and not above: backup-compare.ts reads this module.
+      const { compareBackups } = await import("./backup-compare.ts");
+      const r = await compareBackups(resolve(a), resolve(b), log);
+      for (const line of r.differs) log(line);
+      if (r.extra.length > 0) log(`only in the copy: ${r.extra.join(", ")}`);
+      log(
+        `compared ${String(r.accounts)} accounts, ${String(r.repositories)} repositories with ${String(r.refs)} refs, ${String(r.projects)} Projects and ${String(r.statuses)} statuses: ${r.differs.length === 0 ? "everything is there" : `${String(r.differs.length)} differ`}`,
+      );
+      if (r.differs.length > 0) process.exit(1);
     } else
       die(
-        "usage: backup export <owner/name> <dir> | backup <dir> | accounts <file> | verify <dir> | upload <dir> <host> [sha] | download <host> <dir> [backups/<stamp>-<sha12>] | pitr <repo|account> <name> --at <time> | --bookmark <b>",
+        "usage: backup export <owner/name> <dir> | backup <dir> | accounts <file> | verify <dir> | compare <backup dir> <copy dir> | upload <dir> <host> [sha] | download <host> <dir> [backups/<stamp>-<sha12>] | pitr <repo|account> <name> --at <time> | --bookmark <b>",
       );
   } catch (e) {
     die((e as Error).message);

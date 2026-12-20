@@ -186,9 +186,22 @@ leaves an empty strip on a wide window, and the page reads as broken. `Document.
 
 ### Spacing
 
-Every padding, margin and gap is one of the levels in `styles/tokens.css`, such as `--pad-row` and `--gap-section`. Components
-have no outer margin: the stack around them spaces them. A control's own padding keeps its value with its reason beside it, in a
-`/* spacing: … */` comment. `node tests/ui/spacing.ts` lists what's off the levels.
+Every padding, margin and gap is one of the levels in `styles/tokens.css`. A level is a meaning, not a number: choosing one
+says what two things are to each other.
+
+- `--space-line`: the lines of one label, such as a title over its meta line.
+- `--space-pair`: an icon and its own word.
+- `--space-inline`: things in a line.
+- `--space-parts`: the parts of one thing, such as a row's lead, words and side, or a form's fields.
+- `--gap-rows`: items in a stack, and a page's head or row of tabs over its content.
+- `--gap-columns`: columns, a page's or a row's.
+- `--gap-section`: sections, and the blocks of a page.
+- `--pad-row` and `--pad-sheet`: inside a row, and inside a sheet's head, body and foot. They share one inset,
+  `--pad-inline`.
+
+Components have no outer margin: the stack around them spaces them. A control's own padding keeps its value with its reason
+beside it, in a `/* spacing: … */` comment, as do a nudge that sets an icon on its line and the marks of a drawing.
+`apps/web/test/spacing.test.ts` fails on anything that's neither, and `node tests/ui/spacing.ts` lists it.
 
 ### Sheet
 
@@ -295,7 +308,8 @@ A page makes a small, fixed number of subrequests, however much data there is. E
 included.
 
 - **The shell costs 2:** who's signed in, and the unread dot. It must not add calls. The repository's header takes `detail`
-  from the page, so pass it.
+  from the page, so pass it. `repoPage` reads it, and for someone signed in also starts one call beside the page's own:
+  whether they ignore the repository, for the header's Watch.
 - **No count may grow with data.** Never loop over repositories, items or pages. What each item needs comes in the list's own
   answer, or isn't shown. If a page needs another fact, try to get it from a read it already makes.
 - **A read that scans until it finds enough isn't bounded,** even if it usually stops early.

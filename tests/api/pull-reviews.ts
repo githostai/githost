@@ -194,6 +194,67 @@ async function main(system: System): Promise<void> {
     },
   );
 
+  for (const done of [false, true])
+    await check(
+      `a review that asked for changes is ready for its reviewer again once the author pushes${done ? ", Done pressed in between" : ""}`,
+      async () => {
+        const pull = await opened();
+        /** Whether `pull` is ready for gus, waited for: the Inbox hears a little after the write. */
+        const readyIs = async (want: boolean, when: string) => {
+          const until = Date.now() + 60_000;
+          for (;;) {
+            const r = await send(gus, "GET", "/user/ready?kinds=review");
+            if (r.status === 200 && r.text.includes(`${pull}"`) === want)
+              return;
+            expect(
+              Date.now() < until,
+              `${when}, it's ${want ? "not " : ""}ready: ${r.text}`,
+            );
+            await new Promise((again) => setTimeout(again, 250));
+          }
+        };
+        const notificationOf = async (of: string): Promise<string> => {
+          const until = Date.now() + 60_000;
+          for (;;) {
+            const r = await send(gus, "GET", "/notifications?all=true");
+            const thread = list(r.json).find((t) =>
+              String(obj(t["subject"])["url"]).endsWith(of),
+            );
+            if (thread !== undefined) return String(idOf(thread));
+            expect(Date.now() < until, "gus has no notification of it");
+            await new Promise((again) => setTimeout(again, 250));
+          }
+        };
+        await ok(pia, 201, "POST", `${pull}/requested_reviewers`, {
+          reviewers: [gus.login],
+        });
+        await readyIs(true, "asked");
+        // Done is pressed on the notification, which comes once the request has settled.
+        const notified = done ? await notificationOf(pull) : "";
+        await ok(gus, 200, "POST", `${pull}/reviews`, {
+          event: "REQUEST_CHANGES",
+          body: "Say which number.",
+        });
+        await readyIs(false, "changes asked for");
+        if (done) {
+          const r = await send(
+            gus,
+            "DELETE",
+            `/notifications/threads/${notified}`,
+          );
+          expect(r.status === 204, `Done → ${String(r.status)}: ${r.text}`);
+        }
+        const branch = `topic-${String(n)}`;
+        writeFileSync(join(work, "a.txt"), `one\nTWO, ${branch}\nthree\n`);
+        await git(work, "commit", "-qam", "Say which");
+        await git(work, "push", "-q", system.remote(repo, pia), branch);
+        await readyIs(true, "the author having pushed");
+        // Approved, it asks nothing more.
+        await ok(gus, 200, "POST", `${pull}/reviews`, { event: "APPROVE" });
+        await readyIs(false, "approved");
+      },
+    );
+
   await check("a pending review discarded leaves nothing", async () => {
     const pull = await opened();
     const review = idOf(
