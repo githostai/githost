@@ -351,7 +351,8 @@ before(async () => {
   });
   base = (await server.ready).origin;
   await seedDirectory(server);
-  const deadline = Date.now() + 60_000;
+  // Minutes, not seconds: on a machine running many suites at once it starts slowly.
+  const deadline = Date.now() + 240_000;
   for (;;) {
     try {
       // A page that makes no call.
@@ -640,11 +641,11 @@ void describe("server rendering", () => {
     // Words to it: a message by default, or a comment on atlas#3, where its status says the work is.
     assert.match(
       on,
-      /role="tab"[^>]*aria-selected="true"[^>]*>Message <small[^>]*>private<\/small></,
+      /role="tab"[^>]*aria-selected="true"[^>]*>Message <small[^>]*>\(private\)<\/small></,
     );
     assert.match(
       on,
-      /role="tab"[^>]*>Comment on #3 <small[^>]*>(anyone can read it|not private)<\/small></,
+      /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
     );
     // What it's for, one quiet line at the top, set by the viewer; opened, its issue and its brief.
     assert.match(
@@ -668,6 +669,15 @@ void describe("server rendering", () => {
     assert.match(
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
+    );
+    // What it's for, above its goal and apart from it; its form says who can read it.
+    assert.match(
+      ledger,
+      /class="wf-bio"[^>]*>Keeps the books balanced\.<[\s\S]*class="goal-label"/,
+    );
+    assert.match(
+      ledger,
+      /name="bio"[^>]*value="Keeps the books balanced\."[\s\S]*Anyone can read it, signed in or not/,
     );
     assert.doesNotMatch(ledger, /See the March sheet/);
     // Who else reads a message: everyone above it, by name, the viewer left out.
@@ -852,7 +862,7 @@ void describe("server rendering", () => {
     assert.match(confirm, /Revoke builder-1 and the 2 agents it made\?/);
     assert.match(
       confirm,
-      /ledger-bot and helper\. Their tokens and sessions end at once; each is restored on its own page, with Restore…/,
+      /ledger-bot and helper\. Their tokens and sessions end at once; Restore… on its own page brings each one back\./,
     );
     // Its button says what it does: builder-1 and the two it made.
     assert.match(confirm, /Revoke all 3/);
@@ -2481,8 +2491,8 @@ void describe("server rendering", () => {
       page,
       /Branches<\/dt><dd[^>]*><a href="\/acceptance\/legacy\/branches"[^>]*>1<\/a>/,
     );
-    // Its log is empty: no pushes listed.
-    assert.match(page, /No pushes yet\./);
+    // Its log is empty: no Recent activity.
+    assert.doesNotMatch(page, /id="activity-h"/);
     // identify, the unread count, the repository (2), refs (2), log, pulls, README, who is added
     // directly: no one to name, so no directory batch.
     assert.equal(res.headers.get("x-githost-web-subrequests"), "11");
@@ -3916,6 +3926,8 @@ void describe("server rendering", () => {
     const people = await get("/orgs/acceptance/people");
     assert.match(people, /href="\/ada"[^>]*>ada<\/a>/);
     assert.match(people, /grace/);
+    // This page doesn't read the base role, so it says nothing of it: never "No access".
+    assert.doesNotMatch(people, /Base permissions/);
     // An agent is named owner/name and marked as one; a pending invitation isn't a member yet.
     assert.match(
       people,
@@ -5058,11 +5070,11 @@ void describe("server rendering", () => {
     // Under the live log, words to it: a comment on its goal, posting back here, saying who reads it.
     assert.match(
       live,
-      /role="tab"[^>]*>Comment on #3 <small[^>]*>(anyone can read it|not private)<\/small></,
+      /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
     );
     assert.match(
       live.replace(/<[^>]+>/g, ""),
-      /Only you, builder-1 and those above it can read this\./,
+      /Only you and builder-1 can read this\./,
     );
     assert.match(
       live,

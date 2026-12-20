@@ -2010,7 +2010,7 @@ describe("its fields and items", () => {
       },
     });
     expect(tooLong.status).toBe(422);
-    expect(JSON.stringify(tooLong.body)).toContain("at most 98 days");
+    expect(JSON.stringify(tooLong.body)).toContain("1 to 98 days");
     // A 90-day iteration started 60 days ago, and 10 shorter ones started since (the last active).
     const iterations = [
       { title: "Long", startDate: dayFrom(-60), duration: 90 },
@@ -5106,77 +5106,92 @@ describe("its items follow their issues", () => {
     );
     expect(used.written).toBe(0);
 
-    // A Project from before its history was kept is marked, and its alarms seed each
-    // item's past. Until they have, the chart says it's being read, and draws nothing.
-    const before = () =>
+    // One whose history began after its items did says when.
+    expect((await read()).historyFrom).toBeNull();
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec("UPDATE project SET states_from = 5");
+    });
+    expect((await read()).historyFrom).toBe(5);
+  });
+
+  it("starts a burn-up with more changes than it reads at the oldest one read, whatever range is asked, and says so", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Busy");
+    const P = projectOf(p.id);
+    const add = async (title: string) =>
+      (
+        await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/drafts", { title }),
+        )
+      ).item.itemId;
+    const busy = await add("Busy");
+    const quiet = await add("Quiet");
+    const DAY = 86_400_000;
+    const now = Date.now();
+    const added = now - 100 * DAY;
+    // Restored with its history: both added 100 days ago, though the items themselves say today. One
+    // then closes and opens again `times` times, ten minutes apart.
+    const history = (times: number) =>
       runInDurableObject(P, (_o, state: DurableObjectState) => {
         const sql = state.storage.sql;
         sql.exec("DELETE FROM item_states");
+        for (const id of [busy, quiet])
+          sql.exec(
+            "INSERT INTO item_states (item_id, at, state, was) VALUES (?, ?, 'open', NULL)",
+            id,
+            added,
+          );
         sql.exec(
-          "UPDATE project SET states_from = CAST(strftime('%s', 'now') AS INTEGER) * 1000, states_after = 0 WHERE EXISTS (SELECT 1 FROM items)",
+          "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?) " +
+            "INSERT INTO item_states (item_id, at, state, was) SELECT ?, ? + (i + 1) * 600000, " +
+            "iif(i % 2 = 0, 'completed', 'open'), iif(i % 2 = 0, 'open', 'completed') FROM n",
+          times,
+          busy,
+          added,
         );
       });
-    await before();
-    const early = await read();
-    expect([early.reading, early.points]).toEqual([true, []]);
-    await runDurableObjectAlarm(P);
-    const seeded = await read();
-    expect(seeded.reading).toBe(false);
-    expect(seeded.historyFrom).not.toBeNull();
-    expect(seeded.points.at(-1)).toMatchObject({ open: 2, notPlanned: 1 });
-    const statesOf = async (itemId: number) =>
-      (await rowsOfItem(itemId)).map((r) => [r.state, r.was]);
-    expect(await statesOf(a)).toEqual([["open", null]]);
-    expect(await statesOf(b)).toEqual([
-      ["open", null],
-      ["not_planned", "open"],
-    ]);
-    // One that changes before its page comes keeps its past, and isn't seeded twice.
-    await before();
-    await told(na, { state: "closed" });
-    await runDurableObjectAlarm(P);
-    expect(await statesOf(a)).toEqual([
-      ["open", null],
-      ["completed", "open"],
-    ]);
-    expect((await read()).points.at(-1)).toMatchObject({
-      open: 1,
-      completed: 1,
-      notPlanned: 1,
-    });
-  });
+    const read = (query: string) =>
+      ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup?" + query));
+    const asked =
+      "range=custom&from=" + String(now - 120 * DAY) + "&to=" + String(now);
 
-  it("seeds a large Project's past a page at a time, each item once", async () => {
-    const p = await makeProject(OWNER, "p4801", OWNER, "Large past");
-    const left = await runInDurableObject(
-      projectOf(p.id),
-      (_o, state: DurableObjectState) => {
-        const sql = state.storage.sql;
-        sql.exec(
-          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1100) " +
-            "INSERT INTO items (item_id, content_type, facts, title, position, creator, created_at, updated_at) " +
-            "SELECT i, 'DraftIssue', '{\"title\":\"d\",\"body\":\"\"}', 'd', i, '{}', i, i FROM n",
-        );
-        sql.exec("UPDATE project SET states_after = 0");
-        const pages: [number, boolean][] = [];
-        for (let k = 0; k < 4; k++) {
-          ProjectsSql.fillItemStates(sql);
-          pages.push([
-            sql
-              .exec<{ n: number }>("SELECT count(*) AS n FROM item_states")
-              .one().n,
-            ProjectsSql.itemStatesPending(sql),
-          ]);
-        }
-        return pages;
-      },
+    await history(Projects.MAX_STATE_ROWS + 1000);
+    // The oldest of the changes read: 1,000 after the first.
+    const oldest = added + 1001 * 600_000;
+    for (const query of [
+      "range=max",
+      asked,
+      // Of one that never changed, its add is as far past the changes read.
+      "range=max&filter=Quiet",
+    ]) {
+      const cut = await read(query);
+      expect([query, cut.cut, cut.from]).toEqual([query, oldest, oldest]);
+      expect(cut.points[0]?.at).toBeGreaterThanOrEqual(oldest);
+    }
+    // A range that starts after it isn't cut.
+    const later = now - 20 * DAY;
+    const recent = await read(
+      "range=custom&from=" + String(later) + "&to=" + String(now),
     );
-    expect(left).toEqual([
-      [500, true],
-      [1000, true],
-      [1100, false],
-      [1100, false],
-    ]);
+    expect([recent.cut, recent.from]).toEqual([null, later]);
+
+    // As many changes as it reads, the two adds among them: every one, so nothing is cut.
+    await history(Projects.MAX_STATE_ROWS - 2);
+    for (const query of ["range=max", asked]) {
+      const whole = await read(query);
+      expect([query, whole.cut, whole.from]).toEqual([query, null, added]);
+    }
+
+    // An item with no history kept (a backup from before it was) starts the chart no earlier.
+    await history(2);
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "DELETE FROM item_states WHERE item_id = ?",
+        quiet,
+      );
+    });
+    const bare = await read("range=max");
+    expect([bare.cut, bare.from]).toEqual([null, added]);
   });
 
   it("draws insights charts: counts or sums by a field, grouped and filtered; saved, changed and deleted", async () => {

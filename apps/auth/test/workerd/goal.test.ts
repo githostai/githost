@@ -154,6 +154,7 @@ describe("an agent's goal", () => {
     expect((await call("person", "GET", "/goal")).body).toEqual({
       goal: null,
       lastCall: null,
+      met: null,
       mayCall: false,
       rest: null,
     });
@@ -296,6 +297,11 @@ describe("an agent's goal", () => {
     expect((await judge("done")).body).toMatchObject({
       goal: null,
       lastCall: { verdict: "done" },
+      met: null,
+    });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      goal: null,
+      met: { sentence: WORDS.sentence, issue: WORDS.issue },
     });
     expect((await live())?.goal).toBeNull();
     expect((await claim()).status).toBe(409);

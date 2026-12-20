@@ -9,6 +9,7 @@
 // to 5 min, never thrown.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { storageKey } from "../git/git-fetch.ts";
@@ -93,6 +94,8 @@ async function collect(context: Repo.Context): Promise<void> {
         : await context.ports.forks.release(networkId, repoId, own);
     const keys = [...deletable, ...segments];
     if (keys.length > 0) await context.ports.engine.deletePacks(repo, keys);
+    // Each row deleted is one of the message's items (packs-actor.ts's rows for packs/collect).
+    countItems(page.rows.length);
     context.storage.transactionSync(() => {
       PacksSql.deleteGarbage(sql, page.rows);
       PacksSql.setCount(sql, "collect-failures", 0);

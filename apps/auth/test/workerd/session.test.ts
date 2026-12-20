@@ -6440,6 +6440,56 @@ function listedQueued(
     });
 }
 
+describe("a session's move, on its own row", () => {
+  it("is one update, however much it says, and one told again writes nothing", async () => {
+    await world();
+    const id = await started();
+    const ref = { accountId: AGENT, id };
+    const seen: string[] = [];
+    await runInDurableObject(stubOf("agent"), (instance, state) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const sql = instance.context?.sql ?? state.storage.sql;
+      const exec = sql.exec.bind(sql);
+      Object.defineProperty(sql, "exec", {
+        configurable: true,
+        value: (query: string, ...bindings: unknown[]) => {
+          if (query.startsWith("UPDATE Session SET")) seen.push(query);
+          return exec(query, ...bindings);
+        },
+      });
+    });
+    const updates = async (
+      message: Inbound.SessionMovedMessage,
+    ): Promise<string[]> => {
+      seen.length = 0;
+      await move(message);
+      return [...seen];
+    };
+    expect(await updates(moveOf(id, 1, "running"))).toHaveLength(1);
+    const until = Date.now() + 3_600_000;
+    const limited = moveOf(id, 2, "asleep", { until });
+    expect(await updates(limited)).toHaveLength(1);
+    expect(await updates(limited)).toHaveLength(0);
+    expect(
+      await inAccount(AGENT, (c) => {
+        const s = SessionSql.select(c.sql, ref);
+        return [s?.state, s?.waitsUntil, s?.lastMoveSeq];
+      }),
+    ).toEqual(["asleep", until, 2]);
+    expect(await updates(moveOf(id, 3, "running"))).toHaveLength(1);
+    const why =
+      "its last turn failed: The model refused its last turn, and would refuse it again.";
+    expect(await updates(moveOf(id, 4, "asleep", { why }))).toHaveLength(1);
+    expect(
+      await inAccount(AGENT, (c) => {
+        const s = SessionSql.select(c.sql, ref);
+        return [s?.waitsUntil, s?.wakeRefused, s?.lastMoveSeq];
+      }),
+    ).toEqual([null, why, 4]);
+  });
+});
+
 describe("where an agent runs, told to its owner", () => {
   it("is told as it starts and as it ends, and never as it sleeps and wakes where it was", async () => {
     await world();

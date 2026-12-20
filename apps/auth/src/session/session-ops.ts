@@ -370,6 +370,20 @@ async function requireMayRun(
 }
 
 /**
+ * Who may say what an agent is for (its bio): the agent itself, in a session too, since a bio gives
+ * nothing to anyone; an owner of its organization; or whoever may set its goal (requireMayRun).
+ */
+async function requireMayDescribe(
+  access: Account.ContextAccess,
+  now: number,
+): Promise<void> {
+  AccountOps.requireFullCredential(access);
+  if (AccountOps.isSelf(access) || (await AccountOps.isOrgOwner(access)))
+    return;
+  await requireMayRun(access, "change the bio of", now);
+}
+
+/**
  * Who may read its sessions: the agent itself, its person owner, its chain (still a member, 1), an
  * owner of its organization (1), or a deputy of it (2), as may read its budget. 404 otherwise.
  */
@@ -5793,8 +5807,7 @@ async function sessionMoved(
   // Set inside the write below: a property, since a closure's assignment to a `let` isn't seen here.
   const caught = { up: false, notRenewed: false, resaid: false };
   const moved = context.storage.transactionSync(() => {
-    if (!SessionSql.advanceMoveSeq(context.sql, ref, body.seq))
-      return undefined;
+    if (body.seq <= session.lastMoveSeq) return undefined;
     // A renewal that didn't start: its runner never said it ended the old session, so that one goes
     // back from the stopping its renew put it in (`Inbound.NOT_RENEWED`). Not if the agent was
     // stopped, revoked or retired since, or another session of its is live: that stopping stands.
@@ -5831,14 +5844,23 @@ async function sessionMoved(
       session.resumes !== null
     )
       SessionSql.setResumed(context.sql, ref, body.why);
+    const says = momentOf(session, body, until);
+    const toldBefore = SessionSql.isMomentTold(context.sql, ref);
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       why: body.state === "ended" ? body.why : null,
       nativeId: body.nativeId,
       workdir: body.workdir,
       kept: body.kept,
+      said: {
+        seq: body.seq,
+        until,
+        refused: body.why,
+        moment: says !== undefined,
+      },
     });
-    if (after?.state === "asleep")
-      SessionSql.setWakeRefused(context.sql, ref, body.why);
+    // Nothing moved: only that this one was heard, so a retry of it changes nothing.
+    if (after === undefined)
+      SessionSql.advanceMoveSeq(context.sql, ref, body.seq);
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
     if (
       after === undefined &&
@@ -5851,12 +5873,6 @@ async function sessionMoved(
       SessionSql.setWakeRefused(context.sql, ref, body.why);
       caught.resaid = true;
     }
-    if (after !== undefined)
-      SessionSql.setWaitsUntil(
-        context.sql,
-        ref,
-        after.state === "asleep" ? until : null,
-      );
     // Put back to work: whoever made it, told its renewal didn't start, hears this one goes on. One
     // put back to sleep did no work, so nobody's told it's back at it. The revert already moved it,
     // so the move after it changes nothing: what it was asleep on (a wait, a refusal) stays.
@@ -5866,7 +5882,7 @@ async function sessionMoved(
         : undefined
       : after === undefined && !caught.resaid
         ? undefined
-        : momentOf(session, body, until);
+        : says;
     // A session its home hasn't been told of (it began before githost kept moments) is said to be at
     // work at its next move, so it isn't read as no session at all.
     if (
@@ -5874,7 +5890,7 @@ async function sessionMoved(
       (moment !== undefined ||
         after.state === "running" ||
         after.state === "asleep") &&
-      SessionSql.markMomentTold(context.sql, ref, now) &&
+      !toldBefore &&
       moment === undefined
     ) {
       moment = { moment: "resumed", why: null, until: null, detail: null };
@@ -6859,6 +6875,7 @@ export {
   tellUnheard,
   isFinalRefusal,
   refreshAgent,
+  requireMayDescribe,
   requireMayRun,
   readsBrief,
   isReader,
