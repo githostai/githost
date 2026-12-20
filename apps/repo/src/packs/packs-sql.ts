@@ -1287,11 +1287,8 @@ function replaceLive(
   clear = true,
 ): void {
   // Only what changed is written: most packs a scan counts are as the last one found them. `at` is
-  // then when a pack's row was last changed.
-  sql.exec(
-    "DELETE FROM pack_live WHERE key NOT IN (SELECT value FROM json_each(?))",
-    JSON.stringify(scanned.map((p) => p.key)),
-  );
+  // then when a pack's row was last changed. No row is left over to delete: a pack's goes when it
+  // leaves the list (deletePack, replaceInPlace), and a scan counts every pack listed as it began.
   for (const p of scanned) {
     sql.exec(
       "INSERT INTO pack_live (key, bytes, live, hidden, unreachable, duplicates, at) VALUES (?, ?, ?, ?, ?, ?, ?) " +

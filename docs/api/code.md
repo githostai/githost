@@ -295,7 +295,8 @@ above), and `repo:` (at most one; without it, every repository you can read). An
 Newest update first (no `sort`, or `sort=updated`), it pages to GitHub's 1,000 results: follow
 the `Link` header's `next`, as `gh` and Octokit do. Past the first page its `page=` is a long
 number naming where the last page stopped, kept for ten minutes; an older one is refused (422),
-and a search started again from page 1 goes on. Plain `page=2`, `3` and so on work within the
+and a search started again from page 1 goes on. If the next page couldn't be kept, you still get
+this one, with no `next` and `incomplete_results: true`. Plain `page=2`, `3` and so on work within the
 first 100. `sort=created` or `comments`, or `order=asc`, orders the 100 most recently updated
 matches, so `incomplete_results` is `true` when more matched, and two `repo:` repositories keep to
 the first 100 too: going further would need an index per sort. Without

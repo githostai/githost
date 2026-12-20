@@ -56,7 +56,7 @@ if (git("status", "--porcelain", "--untracked-files=no") !== "") {
 }
 const baseSha = git("rev-parse", "--short=8", `${base}^{commit}`);
 const headSha = git("rev-parse", "--short=8", "HEAD");
-const branch = git("symbolic-ref", "-q", "--short", "HEAD");
+const branch = git("branch", "--show-current"); // "" on a detached HEAD
 const back = branch !== "" ? branch : git("rev-parse", "HEAD");
 const work = join(root, ".ui-same");
 const harness = join(work, "harness"),
