@@ -1591,3 +1591,168 @@ export function trailRule({ tolerance = 1.5 } = {}): Inset[] {
   }
   return out;
 }
+
+// Overlapping text (githost/githost#408): two runs of words drawn over each other, such as a label
+// under a button, a chip over a title, or a truncation that spills into the next column. Every
+// visible text node's line fragments are measured (a Range's client rects: each fragment's glyph
+// box), cut to what its scrolling or clipping ancestors let show, and narrowed to its core (the
+// middle half of its height, less a pixel at each side), so lines set tighter than their font's
+// ascent and descent, and letters that kern into their neighbor, don't read as overlapping. Two
+// cores of different text nodes that intersect fail.
+//
+// Not measured: what the eye can't see (hidden, transparent, clipped to nothing, .sr-only,
+// data-ui-hidden), text inside a form field (its value is drawn by the field), and what's meant to
+// sit on top: an element marked `data-ui-layered` (with a comment saying why) and everything in it.
+// Nor is a panel against the page it opens over: words are compared within one layer, and a dialog, a
+// popover, a <details>' positioned panel (a menu: the gate opens them all at once) and anything fixed
+// or sticky is a layer of its own.
+//
+// `overlapRule()` returns [{ selector, text, offset }]: the two texts, and how many px they share
+// across (offset).
+export function overlapRule({ shrink = 0.25 } = {}): Inset[] {
+  const out: Inset[] = [];
+  interface Box {
+    node: Text;
+    layer: Element | null;
+    l: number;
+    t: number;
+    r: number;
+    b: number;
+  }
+  const describe = (e: Element): string => {
+    const parts: string[] = [];
+    for (
+      let n: Element | null = e;
+      n !== null && n !== document.body && parts.length < 3;
+      n = n.parentElement
+    ) {
+      const cls = [...n.classList].slice(0, 2).join(".");
+      parts.unshift(n.tagName.toLowerCase() + (cls !== "" ? `.${cls}` : ""));
+    }
+    return parts.join(" > ");
+  };
+  const transparent = (c: string): boolean =>
+    c === "transparent" || /rgba\([^)]*,\s*0\)$/.test(c) || /\/\s*0\)$/.test(c);
+  // The box an element's overflow clips its descendants to, intersected up the tree.
+  const clips = new Map<Element, DOMRect | null>();
+  const clipOf = (e: Element | null): DOMRect | null => {
+    if (e === null || e === document.documentElement) return null;
+    const known = clips.get(e);
+    if (known !== undefined) return known;
+    const up = clipOf(e.parentElement);
+    const s = getComputedStyle(e);
+    let own: DOMRect | null = null;
+    if (s.overflowX !== "visible" || s.overflowY !== "visible") {
+      const r = e.getBoundingClientRect();
+      own = new DOMRect(
+        r.left + e.clientLeft,
+        r.top + e.clientTop,
+        e.clientWidth,
+        e.clientHeight,
+      );
+    }
+    let c = up;
+    if (own !== null && up !== null) {
+      const l = Math.max(own.left, up.left),
+        t = Math.max(own.top, up.top);
+      c = new DOMRect(
+        l,
+        t,
+        Math.max(0, Math.min(own.right, up.right) - l),
+        Math.max(0, Math.min(own.bottom, up.bottom) - t),
+      );
+    } else if (own !== null) c = own;
+    clips.set(e, c);
+    return c;
+  };
+  // The nearest panel an element is in, or null on the page itself.
+  const layers = new Map<Element, Element | null>();
+  const layerOf = (e: Element | null): Element | null => {
+    if (e === null) return null;
+    const known = layers.get(e);
+    if (known !== undefined) return known;
+    const at = getComputedStyle(e).position;
+    const own =
+      e.matches("dialog, [popover]") ||
+      at === "fixed" ||
+      at === "sticky" ||
+      (at === "absolute" &&
+        e.tagName !== "SUMMARY" &&
+        e.parentElement?.tagName === "DETAILS");
+    const layer = own ? e : layerOf(e.parentElement);
+    layers.set(e, layer);
+    return layer;
+  };
+  const boxes: Box[] = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+    const node = n as Text;
+    if (node.data.trim() === "") continue;
+    const el = node.parentElement;
+    if (el === null) continue;
+    if (
+      el.closest(
+        "script, style, noscript, template, textarea, select, option, .sr-only, [data-ui-hidden], [data-ui-layered]",
+      ) !== null
+    )
+      continue;
+    if (
+      !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    )
+      continue;
+    const s = getComputedStyle(el);
+    // Words drawn in no color (a mirror behind a field) don't show, unless a fill shows through them.
+    const fill = s.webkitTextFillColor !== "" ? s.webkitTextFillColor : s.color;
+    if (
+      transparent(fill) &&
+      !/text/.test(`${s.backgroundClip} ${s.webkitBackgroundClip}`)
+    )
+      continue;
+    const clip = clipOf(el);
+    range.selectNodeContents(node);
+    for (const q of range.getClientRects()) {
+      if (q.width < 1 || q.height < 1) continue;
+      const inset = q.height * shrink;
+      let l = q.left + 1,
+        r = q.right - 1,
+        t = q.top + inset,
+        b = q.bottom - inset;
+      if (clip !== null) {
+        l = Math.max(l, clip.left);
+        r = Math.min(r, clip.right);
+        t = Math.max(t, clip.top);
+        b = Math.min(b, clip.bottom);
+      }
+      if (r - l > 0.5 && b - t > 0.5)
+        boxes.push({ node, layer: layerOf(el), l, t, r, b });
+    }
+  }
+  range.detach();
+  // Sweep down the page: each box against those that start above its bottom.
+  boxes.sort((a, z) => a.t - z.t);
+  const seen = new Set<string>();
+  const label = (b: Box): string => {
+    const words = b.node.data.trim().replace(/\s+/g, " ");
+    return `${describe(b.node.parentElement as Element)} "${words.length > 30 ? `${words.slice(0, 30)}…` : words}"`;
+  };
+  for (let i = 0; i < boxes.length; i++) {
+    const a = boxes[i] as Box;
+    for (let j = i + 1; j < boxes.length; j++) {
+      const z = boxes[j] as Box;
+      if (z.t >= a.b) break;
+      if (z.node === a.node || z.layer !== a.layer) continue;
+      const across = Math.min(a.r, z.r) - Math.max(a.l, z.l);
+      if (across <= 0) continue;
+      const key = `${label(a)}|${label(z)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        selector: label(a),
+        text: `over ${label(z)}`,
+        offset: Math.round(across * 10) / 10,
+      });
+    }
+  }
+  return out;
+}
