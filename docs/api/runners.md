@@ -987,8 +987,9 @@ or narrow its grant.
   the budget is spent. An agent that's stopped or retired is refused too. While the budget can't be
   read, Claude Code hears a 503 and tries again.
 - **When githost can't be reached,** a session a runner started keeps its own count from what githost last said, and waits if
-  githost never said. What it couldn't report is kept on disk, in the plugin's store, and the next
-  session on that computer sends it, so a session that dies meanwhile loses none of it. githost takes
+  githost never said. Each turn is kept on disk, in the plugin's store, from when it closes until
+  githost has counted it, and the next session on that computer sends what's there, so a session that
+  dies meanwhile loses none of it ([what's kept where](../using/claude-code-plugin.md#what-a-session-used)). githost takes
   each set only for its own agent, and what it never takes in a week is dropped. A revoked agent
   can't report, so what it kept is lost: it's counted short, never over.
 - **No plugin, no run.** A runner says in its report whether it can keep a budget (`budgets`): githost-runner

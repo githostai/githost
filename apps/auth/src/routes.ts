@@ -1361,11 +1361,15 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/wake",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 10,
-    // Measured in auth's own tests (rows-from-units.ts): at most 4 read and 0 written past the floor.
-    rows: { read: 20, written: 0 },
+    // mayRun (2), the budget it spends from (7), and the wake (1), or in its place a move's: who
+    // started it (1), whether they still may (≤ 2), the owner's runner pick (1), the gone computer's
+    // queue asked (1), and githost's container (1).
+    subrequests: 15,
+    // Measured in auth's own tests (rows-from-units.ts), a move to another computer among them: at most
+    // 15 read and 0 written past the floor.
+    rows: { read: 30, written: 0 },
     summary:
-      "Wake the agent's asleep session now (mayRun, an administrator's check 1): RunnerQueue's wake. Not while it's out of money: nor while the budget above it that it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to). Renew is POST /session with `fresh`.",
+      "Wake the agent's asleep session now (mayRun, an administrator's check 1): RunnerQueue's wake. One asleep on a computer that went offline starts on another the person who started it may use, where one is online with room, in a new conversation, and the old one stops (githost#237). Not while it's out of money: nor while the budget above it that it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to). Renew is POST /session with `fresh`.",
   },
   {
     aspect: "session",
