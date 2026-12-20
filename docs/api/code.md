@@ -113,7 +113,7 @@ objects or 1 GiB of them that nothing has come to point at; past that, making an
 a ref reaches some or they expire.
 
 **Sizes.** A blob's or a tree's request is at most 6 MiB, about 4 MiB of content in Base64; 413 past
-it. GitHub takes blobs of 100 MB here: githost doesn't yet, so push larger files with git.
+it. GitHub takes blobs of 100 MB here; push larger files with git.
 
 ### `GET /api/v3/repos/{owner}/{repo}/commits?sha=<ref>&path=<path>&per_page=30&page=1`
 
