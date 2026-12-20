@@ -140,7 +140,7 @@ async function toldHome(): Promise<unknown[]> {
 
 /** Its runner tells its machine's state, as of `at`. */
 const told = (
-  state: "Starting" | "Available" | "Failed",
+  state: "Queued" | "Starting" | "Available" | "Failed",
   at: number,
   idleMinutes: number | null,
 ): Promise<void> =>
@@ -221,6 +221,41 @@ describe("an agent's codespace (program#394)", () => {
     const stop = await call("agent", "person", "POST", "/codespace/stop");
     expect(stop.status).toBe(409);
     expect(field(stop.body, "type")).toBe("agent-working");
+  });
+
+  it("says its session waits for a place, until it has one", async () => {
+    await world();
+    await startInContainer("standard-2");
+    const session = async (): Promise<unknown> =>
+      (await call("agent", "person", "GET", "/session")).body;
+    expect(await session()).not.toHaveProperty("queued");
+    const at = Date.now() + 1_000;
+    await told("Queued", at, null);
+    expect(await session()).toMatchObject({ state: "starting", queued: true });
+    // Asked for again while it waits: it still does.
+    await inAccount(AGENT, ({ sql }) => {
+      sql.exec(
+        "UPDATE Session SET state = 'asleep' WHERE accountId = ?",
+        AGENT,
+      );
+    });
+    const woken = await call("agent", "person", "POST", "/codespace/start");
+    expect(woken.status, JSON.stringify(woken.body)).toBeLessThan(300);
+    expect(await session()).toMatchObject({ state: "asleep", queued: true });
+    // Another session, on a computer, waits for no place, whatever its old machine still says.
+    const onPlace = (place: string): Promise<void> =>
+      inAccount(AGENT, ({ sql }) => {
+        sql.exec(
+          "UPDATE Session SET place = ? WHERE accountId = ?",
+          place,
+          AGENT,
+        );
+      });
+    await onPlace("computer");
+    expect(await session()).not.toHaveProperty("queued");
+    await onPlace("codespace");
+    await told("Starting", at + 2, null);
+    expect(await session()).not.toHaveProperty("queued");
   });
 
   it("is told to its home once for each change, and as it stands when its owner asks", async () => {

@@ -3,7 +3,7 @@
 // value's total. The method is the dataviz skill's: color follows the group (its place in the
 // field's order, never its rank), one axis, a legend for two or more series.
 
-import type { Insights } from "@githost/repo/projects";
+import type { FieldType, FieldVal, Insights } from "@githost/repo/projects";
 
 /** The categorical slots (--viz-1 … --viz-8 in the component); a ninth group and on fold into Other. */
 export const SLOTS = 8;
@@ -46,6 +46,17 @@ export function ticksOf(
     ticks.push(Number(t.toPrecision(12)));
   return { top, ticks };
 }
+
+const UNGROUPABLE: ReadonlySet<FieldType> = new Set<FieldType>([
+  "TITLE",
+  "REVIEWERS",
+  "LINKED_PULL_REQUESTS",
+  "SUB_ISSUES_PROGRESS",
+]);
+
+/** Whether a chart can put a field along its X axis, or group by it. */
+export const goesAcross = (f: FieldVal): boolean =>
+  !UNGROUPABLE.has(f.dataType);
 
 /** A number as an axis or a label writes it: in full under 10,000, compact past it. */
 export function numberText(n: number): string {

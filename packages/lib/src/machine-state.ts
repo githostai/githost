@@ -1,8 +1,10 @@
 // The states of an agent's machine, which is its codespace (MECHANISMS.md §8): GitHub's codespace words.
 // Told on a transition only: githostd says what it knows from inside (`Available`, `ShuttingDown`),
 // the engine's word that the container is gone makes it `Shutdown`, or `Failed` when nobody asked.
+// `Queued`: asked for, and waiting for a place among its owner's agents running at once.
 
 const MACHINE_STATES = [
+  "Queued",
   "Starting",
   "Available",
   "ShuttingDown",

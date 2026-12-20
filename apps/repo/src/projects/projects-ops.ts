@@ -3908,12 +3908,15 @@ async function viewItems(
 
 // ---- insights ----
 
-/** The chart a Project shows before any is saved: its items by Status, a column each. */
-function defaultChart(fields: readonly Projects.FieldVal[]): Projects.ChartVal {
+/** The chart a Project shows before any of a field is saved: its items by Status, a column each. */
+function defaultChart(
+  fields: readonly Projects.FieldVal[],
+): Projects.FieldChart & Projects.ChartNamed {
   const status = fields.find(
     (f) => f.name === "Status" && f.dataType === "SINGLE_SELECT",
   );
   return {
+    kind: "field",
     number: 0,
     name: "Status",
     layout: "column",
@@ -3926,6 +3929,18 @@ function defaultChart(fields: readonly Projects.FieldVal[]): Projects.ChartVal {
   };
 }
 
+/** The chart over time every Project has, saved or not (GitHub's default). */
+const BURN_UP: Projects.TimeChart & Projects.ChartNamed = {
+  kind: "time",
+  number: 0,
+  name: "Burn up",
+  range: "2w",
+  from: null,
+  to: null,
+  sumField: null,
+  filter: null,
+};
+
 /** A saved chart as read: a field since deleted falls back (X to the default's, the rest to none). */
 function resolveChart(
   fields: readonly Projects.FieldVal[],
@@ -3933,35 +3948,47 @@ function resolveChart(
 ): Projects.ChartVal {
   const has = (id: number | null): boolean =>
     id !== null && fields.some((f) => f.fieldId === id);
+  const sumField = has(c.sumField) ? c.sumField : null;
+  if (c.kind === "time") return { ...c, sumField };
   return {
     ...c,
     xField: has(c.xField) ? c.xField : defaultChart(fields).xField,
     groupField: has(c.groupField) ? c.groupField : null,
-    sumField: has(c.sumField) ? c.sumField : null,
+    sumField,
   };
 }
 
 /** 422 unless X and the grouping are groupable fields here (not the same one) and the sum a number field. */
-function checkChart(
+function checkDrawn(
   fields: readonly Projects.FieldVal[],
-  c: Projects.ChartSave,
-): Projects.ChartSave {
+  c: Projects.ChartDrawn,
+): void {
   const groupable = (id: number, what: string): void => {
     const f = fields.find((x) => x.fieldId === id);
     if (f === undefined) invalid(`${what} is not a field of this Project`);
     else if (UNGROUPABLE.has(f.dataType))
       invalid(`a chart can't put ${f.name} on ${what}`);
   };
-  groupable(c.xField, "the X axis");
-  if (c.groupField !== null) {
-    groupable(c.groupField, "its grouping");
-    if (c.groupField === c.xField)
-      invalid("a chart groups by a field other than its X axis");
+  if (c.kind === "field") {
+    groupable(c.xField, "the X axis");
+    if (c.groupField !== null) {
+      groupable(c.groupField, "its grouping");
+      if (c.groupField === c.xField)
+        invalid("a chart groups by a field other than its X axis");
+    }
   }
   if (c.sumField !== null) {
     const f = fields.find((x) => x.fieldId === c.sumField);
     if (f?.dataType !== "NUMBER") invalid("a chart sums a number field");
   }
+}
+
+/** A chart to save: what it draws checked, and its name given and trimmed. */
+function checkChart(
+  fields: readonly Projects.FieldVal[],
+  c: Projects.ChartSave,
+): Projects.ChartSave {
+  checkDrawn(fields, c);
   if (c.name.trim() === "") invalid("a chart has a name");
   if (c.name.length > Projects.MAX_VIEW_NAME)
     invalid("the chart's name is too long");
@@ -3971,12 +3998,24 @@ function checkChart(
 /**
  * GitHub's Insights (current charts): one chart drawn from this object's items (the saved chart
  * `q.chart`, the default when none is saved, the query's unsaved changes applied), and every saved
- * chart for the list. Redacted before filtering, as a view's read is. The Tenant (1), whatever the items.
+ * chart for the list. A saved one over time is the burn-up's to draw. Redacted before filtering, as a view's read is. The Tenant (1), whatever the items.
  */
 async function insights(
   ctx: ProjectContext,
   q: Projects.InsightsQuery,
-): Promise<Projects.Insights> {
+): Promise<Projects.Insights | Projects.Burnup> {
+  const asked = ProjectsSql.selectCharts(ctx.sql).find(
+    (c) => c.number === q.chart,
+  );
+  if (asked?.kind === "time" && q.xField === null)
+    return burnup(ctx, {
+      chart: asked.number,
+      range: null,
+      from: null,
+      to: null,
+      sumField: q.sumField,
+      filter: q.filter,
+    });
   const live = copied(ctx);
   const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
   // One the caller can't read has no values to them: counted, it would stand under "No Status".
@@ -3987,23 +4026,33 @@ async function insights(
   const charts = ProjectsSql.selectCharts(ctx.sql).map((c) =>
     resolveChart(named, c),
   );
+  const ofField = charts.filter((c) => c.kind === "field");
   const saved =
-    q.chart === null || q.chart === 0
-      ? (charts[0] ?? defaultChart(named))
+    q.chart === null
+      ? (ofField[0] ?? defaultChart(named))
       : (charts.find((c) => c.number === q.chart) ?? notFound());
-  const drawn: Projects.ChartVal = {
-    ...saved,
-    layout: q.layout ?? saved.layout,
-    xField: q.xField ?? saved.xField,
-    groupField: q.groupField === null ? saved.groupField : q.groupField.field,
-    sumField: q.sumField === null ? saved.sumField : q.sumField.field,
-    filter:
-      q.filter === null ? saved.filter : q.filter === "" ? null : q.filter,
+  // One over time with a field put on its X axis is a column chart of the same items.
+  const base: Projects.FieldChart & Projects.ChartNamed =
+    saved.kind === "field"
+      ? saved
+      : {
+          ...defaultChart(named),
+          number: saved.number,
+          name: saved.name,
+          sumField: saved.sumField,
+          filter: saved.filter,
+        };
+  const drawn: Projects.FieldChart & Projects.ChartNamed = {
+    ...base,
+    layout: q.layout ?? base.layout,
+    xField: q.xField ?? base.xField,
+    groupField: q.groupField === null ? base.groupField : q.groupField.field,
+    sumField: q.sumField === null ? base.sumField : q.sumField.field,
+    filter: q.filter === null ? base.filter : q.filter === "" ? null : q.filter,
   };
   // With the iterations the drawn filter names by title (an older sprint's).
   const fields = ProjectsSql.fieldsTitled(ctx.sql, named, [drawn.filter]);
-  const { number: _n, ...save } = drawn;
-  checkChart(fields, save);
+  checkDrawn(fields, drawn);
   return {
     project,
     fields,
@@ -4022,7 +4071,7 @@ async function insights(
 }
 
 /**
- * GitHub's burn-up: the filter's items open, completed, not planned and closed over the range, as
+ * GitHub's burn-up, or a saved chart over time: the filter's items open, completed, not planned and closed over the range, as
  * projects-burnup.ts walks them back. Redacted before filtering, as insights() is. Rows read: the copy
  * of the open items (MAX_COPIED_ITEMS at most), and the changes in range, MAX_STATE_ROWS at most down
  * item_states_at. The Tenant (1), whatever the items.
@@ -4037,14 +4086,39 @@ async function burnup(
     .map((i) => seen(readable, i))
     .filter((i) => i.content.type !== "Redacted");
   const named = fieldsWith(ctx.sql, readableItems);
-  const fields = ProjectsSql.fieldsTitled(ctx.sql, named, [q.filter]);
-  const { match, errors } = ProjectsFilter.compile(q.filter ?? "", {
+  const charts = ProjectsSql.selectCharts(ctx.sql).map((c) =>
+    resolveChart(named, c),
+  );
+  const saved =
+    q.chart === null
+      ? BURN_UP
+      : (charts.find((c) => c.number === q.chart) ?? notFound());
+  // One of a field with Time put on its X axis is a burn-up of the same items.
+  const base: Projects.TimeChart & Projects.ChartNamed =
+    saved.kind === "time"
+      ? saved
+      : {
+          ...BURN_UP,
+          number: saved.number,
+          name: saved.name,
+          sumField: saved.sumField,
+          filter: saved.filter,
+        };
+  const chart: Projects.TimeChart & Projects.ChartNamed = {
+    ...base,
+    ...(q.range === null ? {} : { range: q.range, from: q.from, to: q.to }),
+    sumField: q.sumField === null ? base.sumField : q.sumField.field,
+    filter: q.filter === null ? base.filter : q.filter === "" ? null : q.filter,
+  };
+  const fields = ProjectsSql.fieldsTitled(ctx.sql, named, [chart.filter]);
+  checkDrawn(fields, chart);
+  const { match, errors } = ProjectsFilter.compile(chart.filter ?? "", {
     fields,
     callerLogin: ctx.caller?.login,
     now: ctx.now,
   });
   const items = readableItems.filter(match);
-  const { since, from: asked, to } = ProjectsBurnup.askedSpan(q, ctx.now);
+  const { since, from: asked, to } = ProjectsBurnup.askedSpan(chart, ctx.now);
   const states = ProjectsSql.selectStates(
     ctx.sql,
     since,
@@ -4066,15 +4140,19 @@ async function burnup(
   const from = cut ?? begins;
   // A custom range may end before the oldest change read: nothing in it is known.
   const unknown = from > to;
-  const drawn = ProjectsBurnup.burnupPoints({ items, states, from, to });
+  const drawn = ProjectsBurnup.burnupPoints({
+    items,
+    amountOf: ProjectsGrid.amounts(chart.sumField),
+    states,
+    from,
+    to,
+  });
   return {
     project,
     fields,
     role,
-    range: q.range,
-    charts: ProjectsSql.selectCharts(ctx.sql).map((c) =>
-      resolveChart(named, c),
-    ),
+    chart,
+    charts,
     step: drawn.step,
     points: unknown ? [] : drawn.points,
     from,
@@ -4102,22 +4180,25 @@ async function createChart(
   return number;
 }
 
-/** PATCH /charts/:n: a writer's; what's left out stays. */
+/** PATCH /charts/:n: a writer's, its name or what it draws. */
 async function patchChart(
   ctx: ProjectContext,
   number: number,
-  p: Partial<Projects.ChartSave>,
+  p: Projects.ChartPatch,
 ): Promise<number> {
   await allowed(ctx, "write");
   const fields = ProjectsSql.selectFields(ctx.sql);
   const now =
     ProjectsSql.selectCharts(ctx.sql).find((c) => c.number === number) ??
     notFound();
-  const { number: _n, ...was } = resolveChart(fields, now);
+  const name = p.name ?? now.name;
   ProjectsSql.updateChart(
     ctx.sql,
     number,
-    checkChart(fields, { ...was, ...p }),
+    checkChart(fields, {
+      ...(p.drawn ?? resolveChart(fields, now)),
+      name,
+    }),
     ctx.now,
   );
   ProjectsSql.touchProject(ctx.sql, ctx.now);

@@ -222,6 +222,7 @@ function endingOut(
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
     waitsUntil: s.waitsUntil ?? null,
+    queued: s.queued,
     exhausted: false,
     by: renewer ?? login(s.endedBy),
     place: s.place,
