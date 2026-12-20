@@ -1,6 +1,6 @@
 ---
 /**
- * An agent's page header (journey 3, projects/design/journeys/j3-agent): its name; its state in one
+ * An agent's page header (the wiki's An-agents-page): its name; its state in one
  * line, with how its newest session started (lib/started.ts) and whose it is where that isn't the
  * viewer; what it may use, in a line; its spend against its budget; then the one act people take
  * often (Change goal, or Start a session, where the page doesn't offer it itself) and More for the rarer ones (Renew, Stop, Fund,
@@ -66,8 +66,8 @@ interface Props {
   tokens: string | null;
   /** The viewer may revoke it (its person or chain, not itself). */
   mayRevoke: boolean;
-  /** Revoked: where it's restored (its owner's Settings › Agents), for those who may. */
-  restore?: string | null | undefined;
+  /** Revoked: Restore… is offered, for those who may (auth's check). */
+  mayRestore?: boolean | undefined;
   /** Where Change goal opens its goal's form: the overview's, where its goal is known; else the Sessions tab's. */
   goalAt?: string | null | undefined;
   /** The page itself offers Change goal beside the goal it changes (the overview's goal line, the Sessions tab), so the header doesn't repeat it. */
@@ -83,7 +83,7 @@ interface Props {
   /** Its name's heading level: the page's title (1), or lower where the page has a title of its own (a session's). */
   level?: 1 | 2 | 3 | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, restore = null, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1 } = Astro.props;
 const here = agentPath(login);
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
@@ -144,7 +144,7 @@ const left = budget !== null ? Math.max(0, budget.headroom ?? (budget.budget ?? 
 const actsSlot = Astro.slots.has("acts") ? (await Astro.slots.render("acts")).trim() : "";
 // More only with something in it: a reader who may do nothing here sees no menu at all.
 const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (!gone && (keys !== null || holds || willHold));
-const hasActs = steer || hasMore || actsSlot !== "";
+const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
 ---
 <header class="ah">
   <div class="ah-top">
@@ -168,7 +168,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
       </p>
       {usesLine !== null && !gone && <p class="ah-uses">{usesLine}</p>}
       {revoked && !retired && (
-        <p class="ah-uses ink-links">{personRevoked && person !== null ? <>{person}'s account was revoked, and the agents they made with it, so it can't start a session. Only a site administrator can restore it, through the API (<code>POST /api/v3/agents/{login}/restore</code>): no page offers it yet.</> : <>It's revoked, so it can't start a session. {restore !== null ? <>Restore it in <a href={restore}>Settings › Agents</a>.</> : "Its owner can restore it."}</>}</p>
+        <p class="ah-uses ink-links">{personRevoked && person !== null ? <>{person}'s account was revoked, and the agents they made with it, so it can't start a session.{!mayRestore && " Only a site administrator can restore it."}</> : <>It's revoked, so it can't start a session.{!mayRestore && " Its owner can restore it."}</>}</p>
       )}
     </div>
     <div class="ah-side">
@@ -190,6 +190,7 @@ const hasActs = steer || hasMore || actsSlot !== "";
           <Button type="submit" size="sm" name="action" value="wake" icon="play">Wake</Button>
         </form>
       )}
+          {mayRestore && <Button size="sm" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">

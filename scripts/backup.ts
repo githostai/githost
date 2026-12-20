@@ -1691,8 +1691,13 @@ export async function restoreAccounts(
       failed.push({ login: a.login, step: what, error: (e as Error).message });
     }
   };
-  const create = async (a: Account, path: string, body: unknown) => {
-    const r = await c.req("POST", path, { body, ok: [201, 409] });
+  const create = async (
+    a: Account,
+    method: "POST" | "PUT",
+    path: string,
+    body: unknown,
+  ) => {
+    const r = await c.req(method, path, { body, ok: [201, 409] });
     const out =
       r.status === 201
         ? ((await r.json()) as {
@@ -1743,25 +1748,28 @@ export async function restoreAccounts(
     await step(a, "create", async () => {
       const ok =
         a.type === "Organization"
-          ? await create(a, "/api/admin/orgs", {
+          ? await create(a, "POST", "/api/admin/orgs", {
               // With no owner yet: its members come back in a later step, its owners among them.
               login: a.login,
               fullName: a.name,
               bio: a.bio,
               baseRole: a.baseRole,
             })
-          : await create(a, "/api/principals", {
-              name: a.login,
-              kind: a.type === "Bot" ? "agent" : "user",
-              admin: a.siteAdmin,
-              owner: a.owner ?? undefined,
-              fullName: a.name,
-              bio: a.bio,
-              token: false,
-              ...(a.type === "Bot" && tree(a) !== undefined
-                ? { restore: tree(a) }
-                : {}),
-            });
+          : // A person by login, an agent by its `owner/name`, as the backup has them.
+            await create(
+              a,
+              "PUT",
+              `/api/admin/accounts/${encodeURIComponent(a.login)}`,
+              {
+                admin: a.siteAdmin,
+                fullName: a.name,
+                bio: a.bio,
+                token: false,
+                ...(a.type === "Bot" && tree(a) !== undefined
+                  ? { restore: tree(a) }
+                  : {}),
+              },
+            );
       if (ok !== null) fresh.add(a.login);
       const r = ok?.restore;
       if (r?.creator === "unresolved")
@@ -1853,8 +1861,8 @@ export async function restoreAccounts(
     if (a.revoked === true)
       await step(a, "revoke", () =>
         c.req(
-          "DELETE",
-          `/api/principals/${encodeURIComponent(a.login)}/token`,
+          "POST",
+          `/api/admin/accounts/${encodeURIComponent(a.login)}/revoke`,
           { ok: [200] },
         ),
       );
@@ -2323,10 +2331,14 @@ async function nameRetired(
       continue;
     }
     // 409: an agent here has or had the name, and the rows take it.
-    const r = await c.req("POST", "/api/principals", {
-      body: { name: login, kind: "agent", owner, placeholder: true },
-      ok: [200, 201, 409, 422],
-    });
+    const r = await c.req(
+      "PUT",
+      `/api/admin/accounts/${encodeURIComponent(login)}`,
+      {
+        body: { placeholder: true },
+        ok: [200, 201, 409, 422],
+      },
+    );
     await r.arrayBuffer();
     if (r.status === 422) unnamed++;
     else named++;

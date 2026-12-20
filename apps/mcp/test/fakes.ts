@@ -672,10 +672,27 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
   const inbox = options.inbox ?? (() => NO_CONTENT);
   const reads =
     options.reads ??
-    (() => ({
-      status: 200,
-      body: { repos: [], cursor: null } satisfies Reads.ReposAnswer,
-    }));
+    ((s: Sent) =>
+      s.path === "/reads/readable"
+        ? // Every repository asked by id is read, as its own name.
+          {
+            status: 200,
+            body: {
+              asOf: 0,
+              unread: { names: [], ids: [] },
+              found: (
+                (s.body as { readonly ids?: readonly number[] } | null)?.ids ??
+                []
+              ).map((repoId) => ({
+                asked: "mona/r" + String(repoId),
+                repo: { repoId },
+              })),
+            },
+          }
+        : {
+            status: 200,
+            body: { repos: [], cursor: null } satisfies Reads.ReposAnswer,
+          });
   const repo = options.repo ?? (() => NO_CONTENT);
   const tenant = options.tenant ?? (() => NO_CONTENT);
   const project = options.project ?? (() => NO_CONTENT);

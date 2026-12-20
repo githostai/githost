@@ -1,8 +1,8 @@
-// Which model an agent runs on and how hard it thinks (program projects/product/notebooks/models.md):
-// chosen by whoever starts it, in its harness's own words, so a new model or another harness's levels
-// need nothing here. What nobody chose comes from its role's file, else from the agent that made it,
-// else from DEFAULT_RUNS_ON (auth's session-ops.ts runsOnFor), and each session records what it got
-// and where that came from.
+// Which model an agent runs on and how hard it thinks (the wiki's Agents-and-their-goals, "Model and
+// effort"): chosen by whoever starts it, in its harness's own words, so a new model or another
+// harness's levels need nothing here. What nobody chose comes from its role's file, else from the
+// agent that made it, else from DEFAULT_RUNS_ON (auth's session-ops.ts runsOnFor), and each session
+// records what it got and where that came from.
 
 /** A model and an effort as somebody chose them: null where nobody did. */
 interface ModelChoice {

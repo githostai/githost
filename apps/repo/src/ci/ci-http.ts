@@ -26,6 +26,7 @@ import * as CiTargetOps from "./ci-target-ops.ts";
 import { CI_ROUTES } from "./ci-routes.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
+import * as CiPumpOps from "./ci-pump-ops.ts";
 import * as CiStopOps from "./ci-stop-ops.ts";
 import * as CiCachesOps from "./ci-caches-ops.ts";
 import * as CiSql from "./ci-sql.ts";
@@ -381,6 +382,9 @@ async function routeCi(
       const jobId = runningJob(access, params, now);
       const report = CiJobsOps.parseJobReport(await readBody(request));
       const answer = CiJobsOps.reportJob(access, jobId, report, now);
+      // Over: its keys end before it hears so, and before the pump comes to stop it.
+      if (report.status === "completed")
+        await CiPumpOps.endKeys(access.context, jobId);
       // Its own report stands; then one whose agent was stopped ends here.
       if (report.status !== "completed" && !answer.cancel)
         return json({

@@ -160,6 +160,8 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name]/codespace.astro": 2,
   // What you and an agent have written to each other (lib/account/exchange.ts, 7), plus the shell's 2.
   "agents/[...name]/messages.astro": 9,
+  // Restore…: the agent by login and its restore (lib/account/profile.ts agentRestore, 2), plus the shell's 2; refused, a redirect to its page.
+  "agents/[...name]/restore.astro": 4,
   // A session (lib/account/sessions.ts sessionPage, 15): the agent by name, the session and the two it follows, the agent
   // itself (auth's page read) and what it may use (2), for its header, the transcript's first page, the names, the owner's runners,
   // its activity (its acts, 4) and the issue it was woken from; then its goal's repository and title (2), plus the shell's 2.
@@ -199,6 +201,14 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/projects/index.astro": 8,
   "users/[user]/projects/index.astro": 5,
   "orgs/[org]/projects/[n]/index.astro": 4,
+  // A Project's status updates (lib/projects/status-updates.ts): the shell's 2, the Project (1), a page
+  // of its updates (1). A post, an edit or a delete is the Project (1) and the write (1), then redirects.
+  "orgs/[org]/projects/[n]/updates.astro": 4,
+  "users/[user]/projects/[n]/updates.astro": 4,
+  // Export view data (lib/projects/view-export.ts): the Project (1), and the whole view in one read
+  // from its object (1), whatever the number of items. A file, so no shell.
+  "orgs/[org]/projects/[n]/views/[v]/export.ts": 2,
+  "users/[user]/projects/[n]/views/[v]/export.ts": 2,
   "orgs/[org]/projects/[n]/views/[v].astro": 9,
   "orgs/[org]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
   "users/[user]/projects/[n]/index.astro": 4,

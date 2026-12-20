@@ -772,7 +772,7 @@ void describe("server rendering", () => {
     assert.match(confirm, /Revoke builder-1 and the 2 agents it made\?/);
     assert.match(
       confirm,
-      /ledger-bot and helper\. Their tokens and sessions end at once; you can restore them from <a class="nowrap" href="\/settings\/agents"[^>]*>Settings › Agents/,
+      /ledger-bot and helper\. Their tokens and sessions end at once; each is restored on its own page, with Restore…/,
     );
     // Its button says what it does: builder-1 and the two it made.
     assert.match(confirm, /Revoke all 3/);
@@ -811,13 +811,42 @@ void describe("server rendering", () => {
       sessions,
       /What it was set on[\s\S]*?href="\/acceptance\/atlas\/issues\/3"[^>]*>atlas#3<\/a>[\s\S]*?\$1\.25[\s\S]*?Not said: no goal was set[\s\S]*?\$0\.30/,
     );
-    // A revoked agent's card says so, and where it's restored.
+    // A revoked agent's header says why it can't start one, and offers the way back to whoever
+    // may restore it: here, behind a confirmation.
     const old = await (await get("/agents/ada/old-bot")).text();
-    assert.match(old, /href="\/settings\/agents"[^>]*>Settings › Agents/);
-    // Its header says why it can't start one, and the way back (old main's, design-head's ending).
     assert.match(
       old,
-      /It(?:'|&#39;)s revoked, so it can(?:'|&#39;)t start a session\. Restore it in <a href="\/settings\/agents"[^>]*>Settings › Agents<\/a>\./,
+      /It(?:'|&#39;)s revoked, so it can(?:'|&#39;)t start a session\.<\/p>/,
+    );
+    assert.match(
+      old,
+      /href="\/agents\/ada\/old-bot\?confirm=restore#restore"[^>]*>[\s\S]*?Restore…/,
+    );
+    const toRestore = await (
+      await get("/agents/ada/old-bot?confirm=restore")
+    ).text();
+    assert.match(
+      toRestore,
+      /id="restore"[\s\S]*?Restore old-bot\?[\s\S]*?It gets a new token, shown once\.[\s\S]*?action="\/agents\/ada\/old-bot\/restore"[\s\S]*?value="restore"/,
+    );
+    // Restored, a page of its own shows its new token this once, in the page and in no address.
+    const restored = await fetch(`${base}/agents/ada/old-bot/restore`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "restore" }),
+      headers: {
+        ...as(SESSION),
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(restored.status, 200);
+    const shown = await restored.text();
+    assert.match(shown, /<h1[^>]*>old-bot is restored</);
+    assert.match(shown, /shown only this once/);
+    assert.match(
+      shown,
+      /aria-label="Token for ada\/old-bot"|Token for ada\/old-bot/,
     );
     assert.match(old, /class="state [^"]*"[^>]*><svg[^]*?<\/svg>Revoked</);
     assert.doesNotMatch(old, /Start a session…/);

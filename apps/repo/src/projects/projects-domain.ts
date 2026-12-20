@@ -196,7 +196,7 @@ async function standingOf(
 /** The ports a request reaches through, on the caller's seal. */
 function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
   const directory = reads(env.directory);
-  const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS.length };
+  const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS };
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
     standing: (ownerId, repos) =>
@@ -531,7 +531,7 @@ class ProjectDomain extends DurableObject<Env> {
       await DirectoryProjects.setCounts(
         {
           reads: reads(this.env.directory),
-          expected: DIRECTORY_MIGRATIONS.length,
+          expected: DIRECTORY_MIGRATIONS,
         },
         project.id,
         {
@@ -544,7 +544,7 @@ class ProjectDomain extends DurableObject<Env> {
         await DirectoryProjects.setProject(
           {
             reads: reads(this.env.directory),
-            expected: DIRECTORY_MIGRATIONS.length,
+            expected: DIRECTORY_MIGRATIONS,
           },
           project.id,
           {

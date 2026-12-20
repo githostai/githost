@@ -90,6 +90,8 @@ const GONE_AFTER_MS = 5 * 60_000;
  * listen (own-transcripts' cap: a person shouldn't be shown a wrong "running" for long).
  */
 const GONE_STEPS_MS: readonly number[] = [5 * 60_000, 10 * 60_000, 15 * 60_000];
+/** The longest of them: a judgment armed within it will judge gone in time. */
+const GONE_LAST_STEP_MS = Math.max(...GONE_STEPS_MS);
 /**
  * A line handed to a listening session and not acknowledged for this long: the session listens but
  * doesn't take it in (githost#337). Long: the plugin acknowledges once the text entered the session,
@@ -506,7 +508,13 @@ function stopListening(context: Ctx.Context, at: number): void {
   const row = WakeSql.select(context.sql);
   if (row === undefined || row.tookAt === null) return;
   if (anyWaiting(context)) armJudge(context, at + LISTEN_GAP_MS);
-  else if (row.goneAt === null && !QueueSql.waits(context.sql, JUDGE))
+  // One armed already judges gone too, and re-arms its steps: a long-poll's closes, one a poll, write
+  // nothing. Only one that runs within the steps counts: a delivery's unheard look, hours on, doesn't,
+  // or a machine gone would show running for hours.
+  else if (
+    row.goneAt === null &&
+    !QueueSql.waits(context.sql, JUDGE, at + GONE_AFTER_MS + GONE_LAST_STEP_MS)
+  )
     armJudge(context, at + GONE_AFTER_MS);
 }
 
