@@ -277,6 +277,19 @@ const SUITES: Suite[] = [
     ],
     prebuilt: true,
   },
+  // Every other system test (pnpm test:system less the two above), each file on a serve of its own, so one at a time.
+  {
+    name: "system",
+    cmd: [
+      node,
+      "--test",
+      "--test-concurrency=1",
+      ...filesOf("tests/system/*.test.ts").filter(
+        (f) => !/\/rows(-hold)?\.test\.ts$/.test(f),
+      ),
+    ],
+    prebuilt: true,
+  },
   // The backup test (tests/backup/run.ts): scripts/backup.ts's export and restore end to end, on a
   // seeded instance and onto a second, empty one. Same version only: there is no data migration.
   { name: "backup", cmd: [node, "tests/backup/run.ts"], prebuilt: true },
