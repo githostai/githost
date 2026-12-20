@@ -23,6 +23,8 @@ import SideDependencies from "./SideDependencies.astro";
 import type { Tally } from "../../lib/paging";
 import type { RefusedRelationship } from "../../lib/collab-forms";
 import RelationField from "./RelationField.astro";
+// Drawn by the Projects section's Status menus, fetched into the page, so its styles have to be on it.
+import "./FieldChoice.astro";
 interface Props {
   repo: string;
   issue: Issue | Pull;
