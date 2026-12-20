@@ -23,7 +23,7 @@ interface Props {
   /** The page's own URL, where its forms post. */
   back: string;
   /** Whom an agent acts for, said only where it isn't obvious (the page decides). */
-  whose: (actor: { readonly login: string; readonly owner?: string | undefined }) => { forWhom?: string; saidFor?: string };
+  whose: (actor: { readonly login: string; readonly owner?: string | undefined }) => { forWhom: string | undefined; obvious: ReadonlySet<string> };
   /** Offer Mute: for what's only information, never for what's ready for you. */
   mutable?: boolean;
   /** Older threads the same as this one (the same subject's title, in the same place): one line. */
