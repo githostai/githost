@@ -73,6 +73,13 @@ type Knobs = {
   resumeCopy?: boolean;
   /** With resumeCopy: no `note:` line, as Claude Code 2.1.348 makes a copy for flags given again. */
   copyQuietly?: boolean;
+  /**
+   * How many resumes of a stopped session find it still taken for running, and go on in a copy, as
+   * Claude Code 2.1.348 now and then does just after a stop.
+   */
+  stopLags?: number;
+  /** A conversation somebody has open in a terminal of their own: listed with the session's id. */
+  window?: { sessionId: string; pid: number };
   failStart?: boolean;
   skipMcp?: boolean;
   /** A resumed session writes nothing to its conversation: it has yet to begin a turn. */
@@ -731,6 +738,9 @@ function agents(argv: string[]): number {
     })
     .filter((x) => all || x.live || x.working)
     .map((x) => x.o);
+  const w = knobs.window;
+  if (w !== undefined && alive(w.pid))
+    out.push({ ...w, cwd: "/", kind: "interactive", status: "idle" });
   process.stdout.write(JSON.stringify(out) + "\n");
   return 0;
 }
@@ -794,7 +804,14 @@ function resume(a: Parsed, target: string): number {
     );
     return 0;
   }
-  const copy = knobs.resumeCopy === true;
+  // One whose process died with nobody stopping it is still "working" to Claude Code 2.1.348, which
+  // then goes on in a copy (10 of 10 on Linux, 2026-12-20).
+  const died = r0.state === "working";
+  const asked = readFileSync(join(dir, "resumes"), "utf8")
+    .split("\n")
+    .filter((x) => x === target).length;
+  const taken = died || asked <= (knobs.stopLags ?? 0);
+  const copy = knobs.resumeCopy === true || taken;
   const row = withRoster((rows) => {
     let r: Row = rows.find((x) => x.id === r0.id) ?? r0;
     if (copy) {
@@ -830,7 +847,11 @@ function resume(a: Parsed, target: string): number {
     if (r !== undefined) r.pid = pid;
   });
   // Claude Code 2.1.348 says nothing of a copy it makes for flags given again.
-  if (copy && knobs.copyQuietly !== true)
+  if (taken)
+    process.stderr.write(
+      `note: session ${r0.id} is already running in the background, so this started a copy as ${row.id}. \`claude attach ${r0.id}\` opens the original.\n`,
+    );
+  else if (copy && knobs.copyQuietly !== true)
     process.stdout.write(
       `note: continuing as a copy, session ${row.sessionId}\n`,
     );

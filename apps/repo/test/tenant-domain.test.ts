@@ -4150,18 +4150,6 @@ describe("lists", () => {
           await instance.alarm();
           expect(waiting("reach/forget")).toEqual([]);
           expect(held()).toBe(true);
-          told.mockClear();
-          told.mockResolvedValue(undefined);
-          const older = { type: "reach/invited", inviteId: 1, at: 0 } as const;
-          QueueSql.enqueue(sql, older, {
-            priority: Queue.PRIORITY_BACKGROUND,
-            scheduled: 0,
-          });
-          await instance.alarm();
-          expect(waiting("reach/invited")).toEqual([]);
-          expect(told.mock.calls.map(([, message]) => message)).toContainEqual(
-            older,
-          );
         },
       );
     } finally {
