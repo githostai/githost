@@ -122,11 +122,19 @@ function afterJob(sql: SqlStorage, now: number): void {
   if (due !== undefined && due !== null) stepAt(sql, Math.max(now, due));
 }
 
-/** GET /mirror's answer. */
-function view(sql: SqlStorage, defaultBranch: string): Mirror.View | null {
+/**
+ * GET /mirror's answer at `now`. A push is pending while it runs or is wanted within DELAY_MS; a try
+ * again after a failure, RETRY_MS on, isn't pending but `retryAt`, so the failure is what it shows.
+ */
+function view(
+  sql: SqlStorage,
+  defaultBranch: string,
+  now: number,
+): Mirror.View | null {
   const row = MirrorSql.select(sql);
   if (row === undefined) return null;
   const running = PacksSql.selectRunningKind(sql) === "mirror";
+  const soon = row.dueAt !== null && row.dueAt <= now + DELAY_MS;
   return {
     remote: row.remote,
     key: { name: row.keyName },
@@ -134,7 +142,8 @@ function view(sql: SqlStorage, defaultBranch: string): Mirror.View | null {
     setBy: row.setBy,
     setAt: row.setAt,
     lastPush: row.lastPush,
-    pending: row.dueAt !== null || running,
+    pending: running || soon,
+    retryAt: running || soon ? null : row.dueAt,
   };
 }
 
@@ -189,7 +198,7 @@ async function put(
   return context.storage.transactionSync(() => {
     const created = MirrorSql.put(sql, remote, name, setBy, now);
     wantAt(sql, now);
-    const v = view(sql, context.entity.defaultBranch);
+    const v = view(sql, context.entity.defaultBranch, now);
     if (v === null) throw new Error("mirror: not kept");
     return { view: v, created };
   });
@@ -209,8 +218,9 @@ function remove(context: Repo.Context): void {
 function pushNow(context: Repo.Context): Mirror.View {
   const { sql } = context;
   return context.storage.transactionSync(() => {
-    wantAt(sql, Date.now());
-    const v = view(sql, context.entity.defaultBranch);
+    const now = Date.now();
+    wantAt(sql, now);
+    const v = view(sql, context.entity.defaultBranch, now);
     if (v === null)
       throw new HttpError({
         status: 404,
