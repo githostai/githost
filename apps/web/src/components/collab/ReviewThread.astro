@@ -109,7 +109,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
   {t.resolved !== undefined && (
     <summary class="thread-resolved">
       <Icon name="check" />
-      <span class="tr-said">Resolved by <Who name={t.resolved.by.login} kind={kindOf(t.resolved.by)} /> <Time at={t.resolved.at} /></span>
+      <span class="tr-said">Resolved by <b class="tr-who">{t.resolved.by.login}</b> <Time at={t.resolved.at} /></span>
       <span class="tr-show" aria-hidden="true"><span class="tr-open">Show</span><span class="tr-close">Hide</span></span>
     </summary>
   )}
@@ -255,6 +255,8 @@ const Fold = t.resolved !== undefined ? "details" : "div";
   .thread-resolved::-webkit-details-marker { display: none; }
   .thread-resolved :global(.octicon) { color: var(--fg-success); }
   .tr-said { flex: 1 1 12rem; min-width: 0; }
+  /* A summary holds no links (nested-interactive): the name is plain ink here, a link in the thread. */
+  .tr-who { color: var(--fg-default); font-weight: var(--fw-medium); }
   .tr-show { color: var(--fg-accent); }
   .tr-show .tr-close, .thread-fold[open] .tr-show .tr-open { display: none; }
   .thread-fold[open] .tr-show .tr-close { display: inline; }

@@ -293,7 +293,7 @@ export default async function walk(w: Walk): Promise<void> {
     }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
-  await fold.locator("summary").focus();
+  await fold.locator("summary.thread-resolved").focus();
   await page.keyboard.press("Enter");
   check("Enter opens it", (await fold.getAttribute("open")) !== null);
   await fold.getByRole("button", { name: "Unresolve conversation" }).focus();
