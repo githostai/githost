@@ -1905,6 +1905,91 @@ describe("restore", () => {
     });
   });
 
+  it("restores an export from before issues/25 and 26, with issue paths and an import record, without them", async () => {
+    const src = await repository("private");
+    await sql(src.repoId, (s) => {
+      s.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 1), (2, 'file', 1)",
+      );
+      s.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (1, 0, 't', ?, 'OWNER', 'open', 1, 1)",
+        OWNER_ID,
+      );
+    });
+    const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    type Page = { columns: string[]; rows: unknown[][] };
+    const pages = new Map<string, Page>();
+    for (const { name } of made.tables)
+      pages.set(
+        name,
+        await body<Page>(
+          await call(src.name, "GET", `/${made.id}/tables/${name}`),
+        ),
+      );
+    // The same export as a githost at issues/24 wrote it: issue_numbers with its paths, and the
+    // import record's two tables with a row each.
+    const numbers = pages.get("issue_numbers")!;
+    pages.set("issue_numbers", {
+      columns: [...numbers.columns, "path"],
+      rows: numbers.rows.map((r, i) => [...r, i === 0 ? "issues/one.md" : "issues/two.md"]),
+    });
+    pages.set("issue_imports", {
+      columns: ["number", "path", "by_id", "at", "walked", "done", "peeled", "tip"],
+      rows: [[1, "issues/one.md", OWNER_ID, 1, null, 1, "[]", null]],
+    });
+    pages.set("issue_import_credits", {
+      columns: ["part", "number", "sha", "source", "credit", "mapped_in"],
+      rows: [["issue/1", 1, A, "scout <scout@agents.invalid>", "placeholder", null]],
+    });
+    const m: Manifest = {
+      ...made,
+      migrations: made.migrations.filter(
+        (k) => k !== "issues/25" && k !== "issues/26",
+      ),
+      tables: [
+        ...made.tables.map((t) =>
+          t.name === "issue_numbers"
+            ? { ...t, columns: [...t.columns, "path"] }
+            : t,
+        ),
+        { name: "issue_imports", columns: pages.get("issue_imports")!.columns, rows: 1, ids: { by_id: "account" } },
+        { name: "issue_import_credits", columns: pages.get("issue_import_credits")!.columns, rows: 1, ids: {} },
+      ],
+    };
+    const dst = await repository("private");
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const [table, p] of pages)
+      if (p.rows.length > 0)
+        await body(
+          await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
+        );
+    await body(await restore(dst.name, "POST", `/${id}/commit`));
+    expect(
+      await sql(dst.repoId, (s) => ({
+        numbers: s
+          .exec("SELECT * FROM issue_numbers ORDER BY number")
+          .toArray(),
+        issues: s.exec("SELECT number, title FROM issues").toArray(),
+        imports: s
+          .exec(
+            "SELECT name FROM sqlite_master WHERE name IN ('issue_imports', 'issue_import_credits')",
+          )
+          .toArray(),
+      })),
+    ).toEqual({
+      numbers: [
+        { number: 1, kind: "issue", at: 1 },
+        { number: 2, kind: "file", at: 1 },
+      ],
+      issues: [{ number: 1, title: "t" }],
+      imports: [],
+    });
+  });
+
   it("leaves every table as a new repository has it", async () => {
     const schema = (repoId: number): Promise<unknown[]> =>
       sql(repoId, (s) =>
