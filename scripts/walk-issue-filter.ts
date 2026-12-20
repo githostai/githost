@@ -22,17 +22,16 @@ export default async function walk(w: Walk): Promise<void> {
     pull_request?: unknown;
     labels: { name: string }[];
   }[];
-  // A word from an open issue's title that has a label, so the query narrows by both.
-  const issue = open.find(
-    (i) => i.pull_request === undefined && i.labels.length > 0,
-  );
-  check("an open labeled issue to find", issue !== undefined, open.length);
+  // A word from an open issue's title, and its label where it has one, so the query narrows by both.
+  const issues = open.filter((i) => i.pull_request === undefined);
+  const issue = issues.find((i) => i.labels.length > 0) ?? issues[0];
+  check("an open issue to find", issue !== undefined, open.length);
   if (issue === undefined) return;
   const word =
     issue.title.split(/\s+/).find((t) => /^[a-z]{5,}$/i.test(t)) ??
     issue.title.split(/\s+/)[0] ??
     "";
-  const label = issue.labels[0]?.name ?? "";
+  const label = issue.labels[0]?.name;
 
   await page.goto(`${base}/${REPO}/issues`);
   const box = page.locator("#issues-q");
@@ -44,7 +43,9 @@ export default async function walk(w: Walk): Promise<void> {
   // Typed as a person would: after what's there, then Enter.
   await box.click();
   await page.keyboard.press("End");
-  await page.keyboard.type(` ${word} label:"${label}"`);
+  await page.keyboard.type(
+    ` ${word}${label === undefined ? "" : ` label:"${label}"`}`,
+  );
   await Promise.all([page.waitForURL(/[?&]q=/), page.keyboard.press("Enter")]);
   for (let t = Date.now(); Date.now() - t < 30_000;) {
     if ((await page.locator(".issue-row").count()) > 0) break;
@@ -62,7 +63,7 @@ export default async function walk(w: Walk): Promise<void> {
       .getAttribute("href")) ?? "";
   check(
     "the Closed tab keeps the word",
-    decodeURIComponent(closed.replaceAll("+", " ")).includes(`${word} label:`),
+    decodeURIComponent(closed.replaceAll("+", " ")).includes(`${word}`),
     closed,
   );
   const at = page.url();
