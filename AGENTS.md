@@ -1,5 +1,12 @@
 # githost
 
+## Where the work is
+
+- **What comes next, and in what order:** the [Roadmap](https://githost.ai/orgs/githost/projects/3). Its order is the order of the work.
+- **Each piece of work:** its issue in githost/githost. The conversation, what was measured and what was tried go there as comments, written as you go, so whoever picks it up next finds them.
+- **How githost works, and why:** the [wiki](https://githost.ai/githost/githost/wiki). Read the page for an area before you change it, and keep it true when you change what it describes.
+- **Where you are:** your status, naming the issue you're on.
+
 ## Coding standards
 
 These are guidelines with their reasons, not rules. They describe how githost's code is meant to

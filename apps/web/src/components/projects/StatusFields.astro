@@ -1,0 +1,47 @@
+---
+/**
+ * A status update's fields, blank for a new one or holding `u`'s: its status (or none), its start and
+ * target dates, and a note in Markdown (lib/projects/status-form.ts reads them).
+ *
+ * @example <StatusFields u={update} />
+ */
+import type { StatusUpdateVal } from "@githost/repo/projects";
+import { MAX_BODY, STATUSES } from "../../lib/projects/status-form";
+import StatusBadge from "./StatusBadge.astro";
+
+interface Props {
+  u: StatusUpdateVal | undefined;
+}
+const { u } = Astro.props;
+const id = `sf-${u === undefined ? "new" : String(u.id)}`;
+---
+<fieldset class="sf-status">
+  <legend class="sf-label">Status</legend>
+  <label><input type="radio" name="status" value="" checked={(u?.status ?? null) === null} /><span class="muted">No status</span></label>
+  {STATUSES.map((s) => <label><input type="radio" name="status" value={s} checked={u?.status === s} /><StatusBadge status={s} /></label>)}
+</fieldset>
+<div class="sf-dates">
+  <div class="field">
+    <label class="sf-label" for={`${id}-start`}>Start date</label>
+    <input id={`${id}-start`} class="input" type="date" name="startDate" value={u?.startDate ?? ""} />
+  </div>
+  <div class="field">
+    <label class="sf-label" for={`${id}-target`}>Target date</label>
+    <input id={`${id}-target`} class="input" type="date" name="targetDate" value={u?.targetDate ?? ""} />
+  </div>
+</div>
+<div class="field">
+  <label class="sf-label" for={`${id}-body`}>Note <span class="muted">(Markdown)</span></label>
+  <textarea id={`${id}-body`} class="input sf-body" name="body" rows="5" maxlength={MAX_BODY} placeholder="What's done, what's next, and what's in the way">{u?.body ?? ""}</textarea>
+</div>
+<style>
+  .sf-label { font-weight: var(--fw-semibold); }
+  .sf-status { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; border: 0; }
+  .sf-status legend { margin-bottom: var(--space-1); padding: 0; }
+  .sf-status label { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 28px; cursor: pointer; }
+  .sf-status input { margin: 0; }
+  .sf-dates { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+  .sf-dates .field { min-width: 10rem; }
+  .sf-body { width: 100%; resize: vertical; }
+  @media (pointer: coarse) { .sf-status label { min-height: 44px; } }
+</style>

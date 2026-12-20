@@ -1,4 +1,4 @@
-// A Project view's page, read (program projects/design/projects-ux/VIEWS.md, "One read per page"):
+// A Project view's page, read (the wiki's How-a-Projects-page-works):
 // the Project's number named in the directory, then, at once, the view's page with the address's
 // overrides (GET /views/:n/page: the Grid or the roadmap, by the layout applied), which carries the
 // view tabs and the caller's role too.

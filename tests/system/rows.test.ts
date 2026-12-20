@@ -18,9 +18,10 @@
 //   that reaches several objects is also held as a whole"). Each object's ceiling allows for all
 //   its callers, so their sum is looser than the action. Each such action runs alone on the grown
 //   repository, once to warm and then WHOLE_RUNS times with the serve quiet (no alarm for rows.ts's QUIET_MS)
-//   before and after. Each use and queued message it reached, on every object, is counted at the
-//   least it cost in any run, and one that some run didn't have isn't counted but printed: that
-//   total is held to its `rows`. Where it costs more than the design's figure today, `rows` is today's cost and a
+//   before and after. Each run counts what the action caused, on every object: its requests' traces,
+//   and the queued messages they asked for, followed through the alarms that ran them (causedUses);
+//   background that lands in its window is printed, not counted. Its costliest run is held to its
+//   `rows`, and every use any run reached to its own ceiling. Where it costs more than the design's figure today, `rows` is today's cost and a
 //   margin, and its `design` is listed every run.
 // - **Read through an index** (MECHANISMS.md rule 4). The meter reads each statement's plan the
 //   first time its class runs it (lib query-plan.ts). One that sorts or groups with no index giving
@@ -53,7 +54,9 @@ import {
   formatSkipped,
   growthUntested,
   holdCeilings,
-  leastEach,
+  causedUses,
+  mostOf,
+  notCaused,
   ownCost,
   planKeys,
   planProblems,
@@ -68,6 +71,9 @@ import {
   type Use,
   useKey,
   wholeShares,
+  formatLeft,
+  leftQueued,
+  waitingBefore,
 } from "./rows.ts";
 import { startWorld, type World } from "./rows-world.ts";
 import { alarmsQuiet } from "./subrequests.ts";
@@ -88,15 +94,21 @@ const LONG_POLL_S = 2;
 const LISTENS = 3;
 
 /**
- * How often an action held whole is measured. Each use and message it reached is held at the least it
- * cost in any run, and one that some run didn't have isn't counted (leastEach): background work on its
- * own timer lands in some runs' windows, about one in three, and isn't the action's.
+ * How often an action held whole is measured. Each run counts what the action caused (causedUses: its
+ * requests' traces, and the queued messages they asked for, followed through the alarms that ran
+ * them), so background that lands in a window isn't the action's; every run is held, at its most.
  */
 const WHOLE_RUNS = 3;
 
 /** What rows.json holds: the growth main already has, with its reasons. */
 interface Recorded {
   readonly grows: Readonly<Record<string, string>>;
+  /**
+   * What each action may leave queued past its window, by message type, with why that's chosen: any
+   * other type it leaves is printed as a question, and a listed one it no longer leaves as a line to
+   * delete.
+   */
+  readonly left: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 let world: World | undefined;
@@ -244,32 +256,76 @@ void describe("rows read and written per use", () => {
     const notEvery: string[] = [];
     // Every use these runs reached, the ones left out of an action's total included.
     const actionUses: Use[] = [];
+    // What each action left queued past its window, run by run (formatLeft).
+    const leftBy = new Map<string, Record<string, number>[]>();
     for (const { name, act, rows, design, apart } of w.actions(LONG_POLL_S)) {
       if (rows === undefined) continue;
       // Warm first, as rows-actions.ts does: the design's figure is a use's, not a machine's start.
       await act();
       const runs: Share[][] = [];
+      const lefts: Record<string, number>[] = [];
+      const background: Share[] = [];
       for (let i = 0; i < WHOLE_RUNS; i++) {
         await actionsQuiet(w.base);
         const since = await traceNow(w.base);
+        const before = await waitingBefore(w.base, since);
         await act();
         await actionsQuiet(w.base);
         const uses = await readRows(w.base, since);
         actionUses.push(...uses);
-        runs.push(wholeShares(uses, apart));
+        const caused = causedUses(uses);
+        runs.push(wholeShares(caused, apart));
+        background.push(...wholeShares(notCaused(uses, caused), apart));
+        lefts.push(leftQueued(before, uses));
       }
-      const { sometimes, ...least } = leastEach(runs);
-      costs.push({ name, ...least, rows, design });
-      if (sometimes.length > 0)
+      leftBy.set(name, lefts);
+      costs.push({ name, ...mostOf(runs), rows, design });
+      if (background.length > 0)
         notEvery.push(
-          `${name}: ${sometimes.map((s) => `${s.key} ${String(s.read)} R ${String(s.written)} W`).join("; ")}`,
+          `${name}: ${background.map((s) => `${s.key} ${String(s.read)} R ${String(s.written)} W`).join("; ")}`,
         );
     }
     console.log(
       `actions held whole (${String(costs.length)}):\n${costs.map((c) => `${c.name}: ${String(c.read)} R ${String(c.written)} W, may ${String(c.rows.read)} R ${String(c.rows.written)} W`).join("\n")}`,
     );
     console.log(
-      `not in every run of the action, so not counted (at the most one cost):\n${notEvery.length === 0 ? "none" : notEvery.join("\n")}`,
+      `in an action's window but not caused by it (background), so not counted:\n${notEvery.length === 0 ? "none" : notEvery.join("\n")}`,
+    );
+    // What an action leaves for later is chosen, or a question; never a failure here.
+    const { left: chosen } = readRecorded();
+    const leftLines: string[] = [];
+    const questions: string[] = [];
+    for (const [name, lefts] of leftBy) {
+      const same = lefts.every(
+        (l) => formatLeft(l) === formatLeft(lefts[0] ?? {}),
+      );
+      const said = same
+        ? formatLeft(lefts[0] ?? {})
+        : lefts.map(formatLeft).join(" | ");
+      leftLines.push(`${name}: ${said}${same ? "" : " (run by run)"}`);
+      // By type alone: the meter adds why one waits (" (overdue)", " (retrying)", …) for the line above.
+      const types = new Set(
+        lefts
+          .flatMap((l) => Object.keys(l))
+          .map((t) => t.replace(/ \(.*\)$/, "")),
+      );
+      const listed = chosen[name] ?? {};
+      for (const t of [...types].sort())
+        if (!Object.hasOwn(listed, t))
+          questions.push(
+            `${name}: leaves ${t}, which rows.json's \`left\` doesn't list: put off on purpose (list it with why), or work the action should finish?`,
+          );
+      for (const t of Object.keys(listed).sort())
+        if (!types.has(t))
+          questions.push(
+            `${name}: no longer leaves ${t}: delete its line in rows.json's \`left\``,
+          );
+    }
+    console.log(
+      `left queued past each action's window (rows.json \`left\`):\n${leftLines.join("\n")}`,
+    );
+    console.log(
+      `left queued, not as rows.json says (a question, not a failure):\n${questions.length === 0 ? "none" : questions.join("\n")}`,
     );
     const above = actionsAboveDesign(costs);
     console.log(
@@ -328,6 +384,7 @@ void describe("rows read and written per use", () => {
                 a.localeCompare(b),
               ),
             ),
+            left: recorded.left,
           },
           null,
           2,
@@ -355,15 +412,21 @@ function readPlans(): Readonly<Record<string, string>> {
 function readRecorded(): Recorded {
   try {
     const v: unknown = JSON.parse(readFileSync(TABLE, "utf8"));
-    const grows: unknown =
-      typeof v === "object" && v !== null ? Reflect.get(v, "grows") : undefined;
+    const get = (k: string): unknown =>
+      typeof v === "object" && v !== null ? Reflect.get(v, k) : undefined;
+    const grows = get("grows");
+    const left = get("left");
     return {
       grows:
         typeof grows === "object" && grows !== null
           ? (grows as Recorded["grows"])
           : {},
+      left:
+        typeof left === "object" && left !== null
+          ? (left as Recorded["left"])
+          : {},
     };
   } catch {
-    return { grows: {} };
+    return { grows: {}, left: {} };
   }
 }

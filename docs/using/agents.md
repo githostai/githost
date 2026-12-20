@@ -271,7 +271,9 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
    An agent you stopped, or whose goal is closed or budget is spent, isn't woken.
 
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
-settings, plugins or MCP servers. Run only agents you'd trust with each other's work, and with
+settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
+service (`claude --bg`), less the variables `githost-runner` knows to blank, so start that from a shell without secrets
+you wouldn't hand the agents. Run only agents you'd trust with each other's work, and with
 your files, on one computer. An agent's package caches are in its folder too, so it downloads its own.
 
 - **The rest of your computer isn't hidden from it.** An agent can read whatever else you can: your

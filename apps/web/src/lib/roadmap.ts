@@ -1,5 +1,5 @@
 /**
- * The roadmap's arithmetic (projects/design/roadmap-ux/DIRECTION.md on the program repository): days,
+ * The roadmap's arithmetic (githost/program#111): days,
  * the window a zoom draws around a date, each item's span, the ruler, and the words for dates. Pure,
  * so the page and its tests share it. A day is a whole number: days since 1970-01-01, in UTC, because
  * the dates in the files are calendar dates with no time or zone.
