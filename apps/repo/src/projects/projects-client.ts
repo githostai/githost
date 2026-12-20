@@ -728,6 +728,23 @@ async function updateCollaborators(
   ).json<Projects.FramedCollaborators>();
 }
 
+/** A view's export (GET /views/:n/export): every item it shows, ungrouped, with the visible fields' values. */
+async function exportOf(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  number: number,
+  q: Projects.GridQuery,
+): Promise<Projects.Grid> {
+  return (
+    await callProject(
+      access,
+      projectId,
+      "GET",
+      "/views/" + seg(number) + "/export?" + gridParams(q).toString(),
+    )
+  ).json<Projects.Grid>();
+}
+
 /** A view page (GET /views/:n/page): the roadmap or the grid, by the applied layout. */
 async function pageOf(
   access: Projects.ProjectAccess,
@@ -786,6 +803,7 @@ async function viewItems(
 export type { ItemWrite };
 export {
   gridOf as grid,
+  exportOf as viewExport,
   pageOf as page,
   accessOf as access,
   setBaseRole,

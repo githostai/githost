@@ -3399,6 +3399,45 @@ async function grid(
 }
 
 /**
+ * GitHub's "Export view data": every item the view shows under the query's filter, sort and slice,
+ * in one group and one cell, each row with the visible fields' values, read in one call whatever the
+ * items (≤ MAX_ITEMS). The fast paths of grid aren't taken: each reads a page, and this is the whole.
+ * The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).
+ */
+async function exportView(
+  ctx: ProjectContext,
+  number: number,
+  query: Projects.GridQuery,
+): Promise<Projects.Grid> {
+  const live = copied(ctx);
+  const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
+  const views = ProjectsSql.selectViews(ctx.sql);
+  const view = views.find((v) => v.number === number) ?? notFound();
+  // Redacted before filtering, so a filter can't find what the caller can't read.
+  const items = live.map((i) => seen(readable, i));
+  const fields = fieldsWith(ctx.sql, items, [query.filter ?? view.filter]);
+  checkView(fields, { ...view, sortBy: query.sortBy ?? view.sortBy });
+  return ProjectsGrid.grid({
+    project,
+    fields,
+    view,
+    query: {
+      ...query,
+      layout: "table",
+      groupBy: [],
+      verticalGroupBy: [],
+      page: { groups: { after: null } },
+    },
+    items,
+    callerLogin: ctx.caller?.login,
+    now: ctx.now,
+    role,
+    views,
+    whole: true,
+  });
+}
+
+/**
  * A roadmap's one read (projects-grid.ts roadmap): the grid's, one column, with bars, spans, marker
  * dates, iterations and milestones. The Tenant (1), whatever the items.
  */
@@ -3766,6 +3805,7 @@ export {
   page,
   roadmap,
   viewItems,
+  exportView,
   createView,
   deleteView,
   patchView,
