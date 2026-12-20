@@ -1036,12 +1036,65 @@ describe("a table the classification doesn't name", () => {
   });
 });
 
+/** How many of `type` wait in a repository's queue. */
+const queued = (repoId: number, type: string): Promise<number> =>
+  sql(
+    repoId,
+    (s) =>
+      s.exec("SELECT 1 FROM actor_queue WHERE type = ?", type).toArray().length,
+  );
+
 describe("restore", () => {
   /** Inboxes no account has, so what's sent to one is held: the target's item, and the source's. */
   const OWED_TO = 990_001;
   const UNSENT = JSON.stringify([
     { to: 990_002, item: { type: "inbox/delivery", n: 2 } },
   ]);
+
+  it("counts who watches from the rows it restores, whichever version made the backup", async () => {
+    const src = await repository("private");
+    await sql(src.repoId, (s) =>
+      s.exec(
+        "INSERT INTO repo_subscriptions (account_id, at, ended) VALUES (?, 1, NULL), (?, 1, 2)",
+        OWNER_ID,
+        OWNER_ID + 1,
+      ),
+    );
+    const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    type Page = { columns: string[]; rows: unknown[][] };
+    const pages = new Map<string, Page>();
+    for (const { name } of made.tables)
+      pages.set(
+        name,
+        await body<Page>(
+          await call(src.name, "GET", `/${made.id}/tables/${name}`),
+        ),
+      );
+    const restored = async (m: Manifest): Promise<unknown> => {
+      const dst = await repository("private");
+      await payer(dst.repoId);
+      const { id } = await body<{ id: string }>(
+        await restore(dst.name, "POST", "", { manifest: m }),
+        201,
+      );
+      for (const [table, p] of pages)
+        if (p.rows.length > 0)
+          await body(
+            await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
+          );
+      await body(await restore(dst.name, "POST", `/${id}/commit`));
+      return sql(dst.repoId, (s) =>
+        s.exec("SELECT watching FROM repo_subscription_count").toArray(),
+      );
+    };
+    expect(made.migrations).toContain("repo-subscriptions/3");
+    expect(await restored(made)).toEqual([{ watching: 1 }]);
+    // As a githost from before the count wrote it.
+    const older = made.migrations.filter((k) => k !== "repo-subscriptions/3");
+    expect(await restored({ ...made, migrations: older })).toEqual([
+      { watching: 1 },
+    ]);
+  });
 
   it("restores an export into an empty repository, its ids this instance's", async () => {
     const src = await repository("private");
@@ -1304,6 +1357,9 @@ describe("restore", () => {
     // A scan due at once: no reachable set came with it, so reads by id wait on the first one here.
     const due = await sql(dst.repoId, (s) => PacksSql.selectWork(s, "reclaim"));
     expect(due).toBeLessThanOrEqual(Date.now());
+    // Its issues and pulls are told to its owner's lists, which have nothing of them, from the queue.
+    expect(await queued(dst.repoId, "replication/retell")).toBe(1);
+    expect(await queued(dst.repoId, "wiki/index")).toBe(0);
     // The bytes it stored, reserved at the payer before the rows went live.
     expect(reserved).toEqual([4]);
     expect(
@@ -1666,6 +1722,9 @@ describe("restore", () => {
         );
     }
     await body(await at(`/${id}/commit`));
+    // Its pages are told by its index, which nothing else would start before its first search.
+    expect(await queued(made.wikiId, "wiki/index")).toBe(1);
+    expect(await queued(made.wikiId, "replication/retell")).toBe(0);
     // Its next request, whoever's, finds what its repository is.
     const asked = await post(made.wikiId, "/wiki/pages", forAdmin);
     expect(asked.status).toBe(401);

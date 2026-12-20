@@ -1289,7 +1289,7 @@ describe("a budget running low", () => {
     ]);
     // $7 in five minutes is $84 an hour: $3 is about two minutes of that, said as five.
     expect(await titles(ACCOUNTS.agent)).toEqual([
-      "Budget: you have $3.00 left, about 5 minutes at your pace. The person you work for has been told. If you need more to finish, tell them how much, and what's waiting on it",
+      "Budget: you have $3.00 left, about 5 minutes at your pace. You stop when that's spent, until it's raised. The person you work for has been told. If you need more to finish, tell them how much, and what's waiting on it",
     ]);
     const seen = await call(
       ACCOUNTS.agent,
@@ -1356,7 +1356,7 @@ describe("a budget running low", () => {
     expect(await titles(ACCOUNTS.agent)).toEqual([
       "mona/child" +
         String(LOW) +
-        " has $2.00 left, about 5 minutes at its pace. Add to its budget to keep it going",
+        " has $2.00 left, about 5 minutes at its pace. It stops when that's spent. Add to its budget to keep it going",
     ]);
     expect(String((await titles(LOW))[0])).toContain(
       "mona/scout has been told",
@@ -1376,7 +1376,7 @@ describe("a budget running low", () => {
     expect(await titles(ACCOUNTS.agent)).toEqual([
       "mona/child" +
         String(LOWER) +
-        " has $2.00 left, about 5 minutes at its pace. " +
+        " has $2.00 left, about 5 minutes at its pace. It stops when that's spent. " +
         maker +
         " can't cover it: add to " +
         maker +
@@ -1412,6 +1412,21 @@ describe("a budget running low", () => {
     expect(await titles(ACCOUNTS.person)).toEqual([]);
   });
 
+  it("says the agents that spend from it stop too", async () => {
+    await world();
+    await funded(20e6);
+    await child(LOW, ACCOUNTS.agent);
+    await spends(LOW, 14);
+    await tells(ACCOUNTS.agent);
+    const [low] = await titles(ACCOUNTS.person);
+    expect(low).toContain(
+      "so it may stop before tomorrow, and so may the agents that spend from its budget. Add to its budget",
+    );
+    expect(String((await titles(ACCOUNTS.agent))[0])).toContain(
+      "You stop when that's spent, until it's raised, and so do the agents that spend from your budget. ",
+    );
+  });
+
   it("tells the person when no agent above can cover it", async () => {
     await world();
     await funded(25e6);
@@ -1423,7 +1438,7 @@ describe("a budget running low", () => {
     expect(await titles(ACCOUNTS.person)).toEqual([
       "mona/child" +
         String(LOW) +
-        " has $2.00 left, about 5 minutes at its pace. No agent above it can cover it. Add to its budget to keep it going",
+        " has $2.00 left, about 5 minutes at its pace. It stops when that's spent. No agent above it can cover it. Add to its budget to keep it going",
     ]);
   });
 });

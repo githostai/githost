@@ -272,6 +272,7 @@ function parseItemsQuery(url: URL): Projects.ItemsQuery {
     first,
     after: url.searchParams.get("after") ?? undefined,
     texts: url.searchParams.get("texts") === "1",
+    whole: url.searchParams.get("whole") === "1",
   };
 }
 
@@ -309,12 +310,12 @@ const MAX_WORDS = 20;
 
 /** GET /archive: `?query` words of a title, `?first`, `?after`. */
 function parseArchiveQuery(url: URL): Projects.ArchiveQuery {
-  const { first, after } = parseItemsQuery(url);
+  const { first, after, whole } = parseItemsQuery(url);
   const words = (url.searchParams.get("query") ?? "")
     .slice(0, Projects.MAX_TITLE)
     .split(/\s+/)
     .filter((w) => w !== "");
-  return { words: words.slice(0, MAX_WORDS), first, after };
+  return { words: words.slice(0, MAX_WORDS), first, after, whole };
 }
 
 /** POST /archive. */
@@ -982,6 +983,7 @@ function parseViewItemsQuery(url: URL): Projects.ViewItemsQuery {
     first,
     after: url.searchParams.get("after"),
     texts: url.searchParams.get("texts") === "1",
+    whole: url.searchParams.get("whole") === "1",
   };
 }
 
