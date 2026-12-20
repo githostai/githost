@@ -214,6 +214,12 @@ describe("GET /page", () => {
       lastCall: { verdict: "done" },
       met: { sentence: "Ship the agents page", issue: { number: 3 } },
     });
+    // An administrator may clear it, and may not read it: clearing one already met doesn't say its words.
+    const admin = await principalSeal("admin", "session");
+    expect(await goalOf(admin)).toBe(404);
+    const cleared = await send(agent.id, admin, "PUT", "/goal", { goal: null });
+    expect(cleared.status).toBeLessThan(300);
+    expect(await cleared.json()).toMatchObject({ goal: null, met: null });
     const nothing = { goal: null, lastCall: null, met: null, rest: null };
     expect(await goalOf(beside)).toMatchObject(nothing);
     expect((await pageOf(agent.id, beside)).goal).toMatchObject({
