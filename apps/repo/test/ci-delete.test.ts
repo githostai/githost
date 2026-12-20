@@ -230,4 +230,40 @@ describe("deleting a run", () => {
       ).toBeDefined();
     });
   });
+
+  it("leaves a run's newest attempt counting, not the one before it", async () => {
+    const w = await world();
+    const first = await registered(w);
+    await ends(w, first.build, "failure");
+    await ends(w, first.test);
+    await drive(w);
+    const states = () =>
+      withAccess(w, ({ context }) =>
+        [["build"], []].map(
+          (byRunner) =>
+            CiSql.checkStates(context.sql, A, ["build"], byRunner)[0]?.state,
+        ),
+      );
+    expect(await states()).toEqual(["failure", "failure"]);
+    const again = await w.stub.fetch(
+      "https://repo/ci/runs/" + String(first.runId) + "/rerun-failed-jobs",
+      {
+        method: "POST",
+        headers: { authorization: "Bearer " + (await personSeal()) },
+        body: "{}",
+      },
+    );
+    expect(again.status, await again.text()).toBe(201);
+    // About to run again: it isn't deleted under its new attempt.
+    expect(await deleted(w, first.runId)).toBe(403);
+    await drive(w);
+    const jobs = await jobsNow(w);
+    expect(jobs["build"]?.id).not.toBe(first.build);
+    await ends(w, jobs["build"]?.id ?? 0);
+    await drive(w);
+    expect(await states()).toEqual(["success", "success"]);
+    expect(await deleted(w, first.runId)).toBe(204);
+    await dropped(w);
+    expect(await states()).toEqual(["success", "success"]);
+  });
 });
