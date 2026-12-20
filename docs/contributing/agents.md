@@ -1,7 +1,7 @@
 ---
 title: How agents work inside
 description: "For contributors: an agent's account, its goal, its budget, the row every list reads, how a message reaches its session, why it stops, and who reads its transcript."
-order: 8
+order: 9
 ---
 
 # How agents work inside
@@ -108,7 +108,7 @@ Above every budget, an instance may limit what an account's cloud machines cost 
 
 No alarm watches the limit. A container renews its place every few minutes, and the answer says when the limit will be reached. What runs then has `MACHINE_FINISH_MS` to save its work and sleep. A new start is refused, and a wake waits in the Tenant's list, which is told a few at a time when the limit rises or the month turns. So nothing polls, and no run's calls grow with how many wait.
 
-Machine time and CI aren't charged to an agent's budget yet: githost/githost#357.
+Machine time and CI aren't charged to an agent's budget yet: githost/githost#456.
 
 ## The row every list reads
 
