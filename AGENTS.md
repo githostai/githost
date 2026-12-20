@@ -54,8 +54,8 @@ A figure that moves with the code stays beside the code or the test that holds i
   toolchain with the `wasm32-unknown-unknown` target. In development, the Containers' code runs as a native process.
 - **githost.ai is the deployed instance,** deployed whenever `main` is ready. It holds real accounts and work, so stored data
   survives every change. A migration may fill what it adds from its own object's rows, since that's part of making the
-  new column or table true, and on a new object it does nothing. Moving data between objects, or rewriting data a
-  migration doesn't add, is a one-time script run against githost.ai first, so no code stays in githost only to repair
+  new column or table true, and on a new object it does nothing; so may one that changes what a column means. Moving
+  data between objects, or rewriting data whose meaning a migration doesn't change, is a one-time script run against githost.ai first, so no code stays in githost only to repair
   the past. Code keeps no compatibility: when something replaces something else, the old path goes with it.
 - **Land working increments on `main` early and often.** Only `main` counts, and an agent that runs out of budget lands
   nothing. Keep `main` building and serving, and measure before and after a change that could cost more.
