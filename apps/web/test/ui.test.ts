@@ -519,6 +519,12 @@ void describe("server rendering", () => {
       section("wrong-h"),
       /<h3[^>]*>2 agents are out of budget<\/h3>[\s\S]*?The money comes from scout\.[\s\S]*?href="\/agents\/acceptance\/scout\?tab=sessions&(?:amp;|#38;)?fund=1"[^>]*>Fund scout</,
     );
+    // It stands alone, so its act is the page's one loud button.
+    assert.match(
+      section("wrong-h"),
+      /<a class="btn btn-sm btn-primary" href="\/agents\/acceptance\/scout\?tab=sessions&(?:amp;|#38;)?fund=1"[^>]*>Fund scout</,
+    );
+    assert.equal(html.match(/btn-primary/g)?.length, 1);
     assert.match(
       text(section("spend-h")),
       /\$6\.30 today so far ?Three times the usual, about \$2\.00 a day/,

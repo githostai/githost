@@ -45,7 +45,11 @@ const actOf = (t: Trouble) =>
   : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: sessionsPath(t.act.agent, { start: "1" }) }
   : t.agent !== null ? { text: `Open ${nameOf(t.agent)}`, verb: "Open", href: agentPath(t.agent) }
   : { text: t.incident.agents_count === 1 ? "See it on Agents" : "See them on Agents", verb: "See", href: "/agents" };
-/** One trouble is the page's opening line word for word: its entry says the rest, and its title only to a screen reader. */
+/**
+ * One trouble is the page's opening line word for word: its entry says the rest, its title only to a
+ * screen reader, and its act is the page's one loud button. Where several are wrong none is loud, since
+ * making one loud would rank them and the opening line doesn't.
+ */
 const alone = troubles.length + failing.length === 1 && more === 0;
 const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
 ---
@@ -63,8 +67,8 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
               ? <>On it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
               : "No open issue or pull request mentions it yet."}</p>
             <p class="tr-act">{f.on !== null
-              ? <a class="btn btn-sm" href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
-              : <a class="btn btn-sm" href={checkHref(f)}>See why</a>}</p>
+              ? <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
+              : <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={checkHref(f)}>See why</a>}</p>
           </div>
         </li>
       ))}
@@ -84,7 +88,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
               {t.agent !== null && words !== undefined && (
                 <p class="tr-said ink-links"><a href={agentPath(t.agent)}><IdentityMark name={t.agent} kind="agent" size={16} /> {nameOf(t.agent)}</a> was on: “{words}”</p>
               )}
-              {act !== null && <p class="tr-act">{alone ? <a class="btn btn-sm" href={act.href}>{act.text}</a> : <a class="btn btn-sm" href={act.href} aria-label={act.text}><span class="tr-act-whole">{act.text}</span><span class="tr-act-verb" aria-hidden="true">{act.verb}</span></a>}</p>}
+              {act !== null && <p class="tr-act">{alone ? <a class="btn btn-sm btn-primary" href={act.href}>{act.text}</a> : <a class="btn btn-sm" href={act.href} aria-label={act.text}><span class="tr-act-whole">{act.text}</span><span class="tr-act-verb" aria-hidden="true">{act.verb}</span></a>}</p>}
             </div>
           </li>
         ); })}
