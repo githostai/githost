@@ -296,13 +296,35 @@ async function bodyChecked(
   if (media === "multipart/form-data") {
     const parts = partsChecked();
     return {
-      sent: new Request(request, {
-        body: request.body.pipeThrough(parts.stream),
-      }),
+      sent: new Request(request, { body: lengthKept(request, parts.stream) }),
       named: parts.named,
     };
   }
   return { sent: request, named: none };
+}
+
+/**
+ * `request`'s body through `through`, with its length kept when it says one: a stream piped through a
+ * transform has none, so Cloudflare would send it chunked, which some upload endpoints refuse (presigned
+ * uploads). A body cut off short of its length still fails, as a cut-off one must.
+ */
+function lengthKept(
+  request: Request,
+  through: TransformStream,
+): ReadableStream<Uint8Array> {
+  const body = request.body ?? new ReadableStream();
+  const piped: ReadableStream<Uint8Array> = body.pipeThrough(through);
+  const said = request.headers.get("content-length");
+  const length = said === null ? NaN : Number(said);
+  // Cloudflare's; Node's tests have none, and nothing there sends chunked.
+  const Fixed = (
+    globalThis as {
+      readonly FixedLengthStream?: new (length: number) => TransformStream;
+    }
+  ).FixedLengthStream;
+  if (!Number.isSafeInteger(length) || length < 0 || Fixed === undefined)
+    return piped;
+  return piped.pipeThrough(new Fixed(length));
 }
 
 /** A JSON object's top-level names; none for anything else, which no service reads a method from. */
