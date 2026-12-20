@@ -486,6 +486,9 @@ pub struct Offer {
     pub join: String,
     /// Whose code it is: the account whose agents would run here.
     pub account: String,
+    /// `Organization` or `User`, as GitHub says it.
+    #[serde(default)]
+    pub account_type: String,
     /// The same three on the page, so the person can tell this computer from another.
     pub words: Vec<String>,
     /// Seconds until the code runs out: not a time, since this computer's clock may be wrong.

@@ -34,8 +34,11 @@ export function follow(els: Iterable<HTMLElement>): (paused: boolean) => void {
     s.at = at;
     for (const m of s.moves) m.currentTime = at * s.length;
   };
+  // In a window as tall as the page there's nothing to scroll, so a picture is whole.
   const want = (s: Scene) =>
-    paused ? 1 : Math.max(0, Math.min(1, (scrollY - s.from) / (s.to - s.from)));
+    paused || s.to <= s.from
+      ? 1
+      : Math.max(0, Math.min(1, (scrollY - s.from) / (s.to - s.from)));
 
   const frame = (now: number) => {
     const step = 1 - Math.exp(-Math.min(now - last, 100) / EASE);
