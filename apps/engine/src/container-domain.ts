@@ -64,7 +64,7 @@ import {
   standInOf,
 } from "./agent-container-stand-in.ts";
 import { pipeShell } from "./machine-shell.ts";
-import { SpendOutbox } from "./spend-outbox.ts";
+import { SpendOutbox, checkThenDrain } from "./spend-outbox.ts";
 import { meterRows } from "@githost/lib/row-meter";
 
 /** repo's seal on a boot, acting for the agent (routes.ts CONTAINER_ROUTES). */
@@ -257,7 +257,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       alarmAt: async (ms) => {
         if (kv.get(FORGOTTEN) !== undefined) return;
         this.checkAt = ms;
-        if (this.outbox.waits) await this.alarmBy(ms ?? Date.now() + OWED_MS);
+        if (this.outbox.waits()) await this.alarmBy(ms ?? Date.now() + OWED_MS);
         else if (ms === null) await ctx.storage.deleteAlarm();
         else await ctx.storage.setAlarm(ms);
       },
@@ -328,11 +328,15 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       return;
     }
     if (kv.get(FORGOTTEN) === "due") return;
-    await this.outbox.drain();
-    const { checkAt } = this;
-    if (checkAt === undefined || (checkAt !== null && checkAt <= Date.now()))
-      await this.life?.check();
-    else if (checkAt !== null) await this.alarmBy(checkAt);
+    await checkThenDrain({
+      checkAt: this.checkAt,
+      now: Date.now(),
+      check: async () => {
+        await this.life?.check();
+      },
+      checkLater: (ms) => this.alarmBy(ms),
+      drain: () => this.outbox.drain(),
+    });
   }
 
   /** Have the alarm go at `ms`, or sooner if it's already set for sooner. */

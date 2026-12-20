@@ -124,7 +124,8 @@ const USED_MS = 30_000;
  * What one call to Claude used, as Claude's answer said, told to the agent's record: the agent's
  * spend (claude-usage.ts), numbered `seq` in `stream` (spend-outbox.ts), so it's counted once
  * however often it's told; or that the stream is over, and its number needn't be kept. One call.
- * "refused" when githost won't take it, however often it's told; throws when it's away or busy.
+ * "refused" when githost won't take it, however often it's told, "unproven" when it's the claim it
+ * doesn't take; throws when it's away or busy.
  */
 async function used(
   githost: AgentGithost,
@@ -132,7 +133,7 @@ async function used(
   what:
     | (AgentUsed & { readonly stream: string; readonly seq: number })
     | { readonly over: string },
-): Promise<"taken" | "refused"> {
+): Promise<"taken" | "refused" | "unproven"> {
   const response = await callAs(
     githost,
     of,
@@ -144,6 +145,7 @@ async function used(
   await response.body?.cancel();
   const { status } = response;
   if (response.ok) return "taken";
+  if (status === 401 || status === 403) return "unproven";
   if (
     status >= 400 &&
     status < 500 &&

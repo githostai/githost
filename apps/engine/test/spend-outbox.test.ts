@@ -3,7 +3,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SyncKvStorage } from "@cloudflare/workers-types";
-import { PAGE, SpendOutbox, type Told } from "../src/spend-outbox.ts";
+import {
+  PAGE,
+  SpendOutbox,
+  type Told,
+  checkThenDrain,
+} from "../src/spend-outbox.ts";
 
 const OF = { runnerId: "runner-a", ownerId: 101, agentId: 7 };
 const used = (call: string) => ({
@@ -70,7 +75,7 @@ function githost() {
           told.push(seq);
           await Promise.resolve();
           if (g.says === "away") throw new Error("away");
-          if (g.says === "refused") return "refused";
+          if (g.says === "refused" || g.says === "unproven") return g.says;
           if (seq > (marks.get(stream) ?? 0)) {
             marks.set(stream, seq);
             counted.push(call);
@@ -114,7 +119,7 @@ void describe("SpendOutbox", () => {
     assert.equal(seen.written - first, 20);
     assert.equal(g.counted.length, 11);
     assert.deepEqual(g.wakes, []);
-    assert.equal(outbox.waits, false);
+    assert.equal(outbox.waits(), false);
     // The newest, and the stream's name.
     assert.equal(rows.size, 2);
   });
@@ -132,14 +137,14 @@ void describe("SpendOutbox", () => {
       outbox.keep(OF, used(call));
       await outbox.drain();
     }
-    assert.ok(outbox.waits);
+    assert.ok(outbox.waits());
     outbox = g.over(kv);
     g.says = "taken";
     await outbox.drain();
     assert.deepEqual(g.counted, ["c1", "c2", "c3", "c4"]);
     // One that starts again tells the newest again, which counts nothing, and numbers on from it.
     outbox = g.over(kv);
-    assert.ok(outbox.waits);
+    assert.ok(outbox.waits());
     outbox.keep(OF, used("c5"));
     await outbox.drain();
     assert.deepEqual(g.counted, ["c1", "c2", "c3", "c4", "c5"]);
@@ -174,7 +179,64 @@ void describe("SpendOutbox", () => {
     outbox.keep(OF, used("c2"));
     await outbox.drain();
     assert.deepEqual(g.counted, ["c2"]);
-    assert.equal(outbox.waits, false);
+    assert.equal(outbox.waits(), false);
+  });
+
+  void it("keeps a report whose claim githost doesn't take for a day, then lets it go", async () => {
+    const { kv } = storage();
+    const g = githost();
+    const outbox = g.over(kv);
+    g.says = "unproven";
+    for (const call of ["c1", "c2"]) outbox.keep(OF, used(call));
+    await outbox.drain();
+    assert.deepEqual(g.told, [1]);
+    assert.ok(outbox.waits());
+    g.pass(23 * 3_600_000);
+    await outbox.drain();
+    assert.deepEqual(g.told, [1, 1]);
+    g.says = "taken";
+    await outbox.drain();
+    assert.deepEqual(g.counted, ["c1", "c2"]);
+    outbox.keep(OF, used("c3"));
+    g.says = "unproven";
+    g.pass(2 * 3_600_000);
+    await outbox.drain();
+    assert.equal(outbox.waits(), false);
+    assert.deepEqual(g.counted, ["c1", "c2"]);
+  });
+
+  void it("checks the container before it sends what waits, and sends it though the check fails", async () => {
+    const done: string[] = [];
+    const alarm = (checkAt: number | null | undefined, fails = false) =>
+      checkThenDrain({
+        checkAt,
+        now: 100,
+        check: async () => {
+          await new Promise((ok) => setTimeout(ok, 5));
+          done.push("checked");
+          if (fails) throw new Error("the check failed");
+        },
+        checkLater: async (ms) => {
+          await Promise.resolve();
+          done.push("later " + String(ms));
+        },
+        drain: async () => {
+          await Promise.resolve();
+          done.push("sent");
+        },
+      });
+    await alarm(100);
+    await alarm(undefined);
+    await alarm(200);
+    await alarm(null);
+    await assert.rejects(alarm(50, true), /the check failed/);
+    assert.deepEqual(done, [
+      ...["checked", "sent"],
+      ...["checked", "sent"],
+      ...["later 200", "sent"],
+      "sent",
+      ...["checked", "sent"],
+    ]);
   });
 
   void it("keeps one for a report handed over twice, and sends those kept while it sends", async () => {

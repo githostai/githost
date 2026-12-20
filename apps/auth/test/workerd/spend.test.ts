@@ -1011,6 +1011,52 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect((await door({ ...nth(1), seq: 0 })).status).toBe(422);
   });
 
+  it("counts a numbered report in the rows it writes anyway: the number costs none of its own", async () => {
+    await world();
+    await funded(1e6);
+    await metered();
+    type Cursor = ReturnType<Account.Context["sql"]["exec"]>;
+    const cursors: Cursor[] = [];
+    await inAgent(ACCOUNTS.agent, ({ sql }) => {
+      const exec = sql.exec.bind(sql);
+      Object.defineProperty(sql, "exec", {
+        configurable: true,
+        value: (query: string, ...bindings: unknown[]): Cursor => {
+          const cursor = exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      });
+    });
+    const rows = async (body: unknown): Promise<readonly number[]> => {
+      cursors.length = 0;
+      expect((await door(body)).status).toBe(200);
+      return [
+        cursors.reduce((n, c) => n + c.rowsRead, 0),
+        cursors.reduce((n, c) => n + c.rowsWritten, 0),
+      ];
+    };
+    const stream = "0b0e7c1a-1111-4222-8333-444455556666";
+    // The first call of a day makes its entry; those after it add to it.
+    await rows(used("r0", 1));
+    const plain = await rows(used("r1", 1));
+    const first = await rows({ ...used("r2", 1), stream, seq: 1 });
+    const later = await rows({ ...used("r3", 1), stream, seq: 2 });
+    expect([first, later]).toEqual([plain, plain]);
+    expect(plain[1]).toBeLessThanOrEqual(2);
+    // Told again, its number says so: nothing is written.
+    expect((await rows({ ...used("r3", 1), stream, seq: 2 }))[1]).toBe(0);
+    // Counted before by its id alone, it still moves the mark.
+    expect((await door({ ...used("r3", 1), stream, seq: 3 })).status).toBe(200);
+    expect(
+      await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          LedgerSql.selectCounting(context.sql, ACCOUNTS.agent).marks,
+      ),
+    ).toEqual({ [stream]: 3 });
+  });
+
   it("keeps what a call cost until the budget that let it go can be told", async () => {
     const MID = 1_099_511_700_003;
     await world();

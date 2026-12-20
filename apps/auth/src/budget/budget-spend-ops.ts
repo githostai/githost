@@ -632,7 +632,15 @@ function count(
           LedgerSql.selectEntry(context, e.id) === undefined,
       )
       .map((e) => ({ ...e, at: countsAt(e.at, now) }));
-    if (fresh.length === 0) return;
+    if (fresh.length === 0) {
+      // Counted by its id: the mark moves all the same, so whatever is at or before it is counted.
+      if (mark !== undefined)
+        LedgerSql.setMarks(context.sql, self, {
+          ...marks,
+          [mark.stream]: mark.seq,
+        });
+      return;
+    }
     const change = {
       own: -sumOf(fresh),
       counted: [

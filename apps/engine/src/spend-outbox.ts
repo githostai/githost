@@ -4,6 +4,13 @@
 // them and sends them in that order, one at a time, trying the first again until it's answered. So the
 // Account keeps one number for each stream, and knows one told again by it (auth's SpendTold.marks).
 //
+// The order has a cost: a report githost keeps failing on holds up every later one of its agent's, which
+// stay uncounted meanwhile. Each try is logged, where passing over it would lose money without a word.
+//
+// Numbers are never used twice under one stream. If this object were ever restored to an earlier moment
+// it would, and auth would take new reports for counted ones: a restore has to drop STREAM, so the next
+// report begins another. Nothing restores one today.
+//
 // In storage, two rows written a report: itself, and the one before it deleted. The newest stays after
 // it's answered, since its number is what the next counts from; an object that starts again sends it
 // once more, which changes nothing.
@@ -23,10 +30,11 @@ interface Stream {
 }
 
 /**
- * How a report went. `refused`: githost won't take it, however often it's told. Away, or not now, is a
- * throw.
+ * How a report went. `refused`: githost won't take it, however often it's told. `unproven`: it doesn't
+ * take the engine's word for whose it is, which says nothing of the report: the two Workers' keys may
+ * not agree for now. Away, or not now, is a throw.
  */
-type Told = "taken" | "refused";
+type Told = "taken" | "refused" | "unproven";
 
 interface Ports {
   readonly kv: SyncKvStorage;
@@ -53,6 +61,8 @@ const PAGE = 20;
 /** How long a report githost didn't take waits for the alarm. A new one tries at once, whatever it is. */
 const AGAIN_MS = 15_000;
 const AGAIN_MAX_MS = 2 * 60_000;
+/** How old an unproven report gets before it's let go. */
+const UNPROVEN_MS = 24 * 60 * 60_000;
 
 class SpendOutbox {
   readonly #ports: Ports;
@@ -67,7 +77,7 @@ class SpendOutbox {
   }
 
   /** Whether anything may be waiting: the newest counts, until this object has heard it's answered. */
-  get waits(): boolean {
+  waits(): boolean {
     return this.#next() !== undefined;
   }
 
@@ -89,7 +99,7 @@ class SpendOutbox {
    * Never throws for a report githost didn't take: it's tried again at `wakeAt`.
    */
   async drain(): Promise<void> {
-    while (this.waits && this.#draining === undefined) {
+    while (this.waits() && this.#draining === undefined) {
       this.#draining = this.#drain();
       let more: boolean;
       try {
@@ -111,7 +121,7 @@ class SpendOutbox {
     const stream = kv.get<Stream>(STREAM);
     if (stream === undefined) return true;
     await this.drain();
-    if (this.waits) return false;
+    if (this.waits()) return false;
     try {
       await over(stream.of, stream.id);
     } catch (error) {
@@ -119,7 +129,7 @@ class SpendOutbox {
       return false;
     }
     // Kept while that was asked: still to send, and the stream with it.
-    if (this.waits) return false;
+    if (this.waits()) return false;
     const newest = this.#newest();
     if (newest !== undefined) kv.delete(keyOf(newest.seq));
     kv.delete(STREAM);
@@ -136,12 +146,14 @@ class SpendOutbox {
       if (next === undefined) return true;
       try {
         const told = await tell(stream.of, stream.id, next.seq, next.used);
-        if (told === "refused")
+        if (told === "unproven" && now() - next.used.at < UNPROVEN_MS)
+          throw new Error("githost doesn't take the engine's claim");
+        if (told !== "taken")
           console.error(
             JSON.stringify({
               event: "claude-used",
               agent: stream.of.agentId,
-              refused: true,
+              lost: told,
               ...next.used,
             }),
           );
@@ -160,7 +172,7 @@ class SpendOutbox {
       this.#answered = next.seq;
       if (this.#newest()?.seq !== next.seq) kv.delete(keyOf(next.seq));
     }
-    if (this.waits) await wakeAt(now());
+    if (this.waits()) await wakeAt(now());
     return false;
   }
 
@@ -185,5 +197,27 @@ class SpendOutbox {
   }
 }
 
+/**
+ * The object's one alarm, for the container's check and the reports: the check first if it's due, since
+ * it ends a silent or overdue container, and a drain can wait on githost for minutes. The reports are
+ * sent whether or not the check failed. `checkAt` undefined: nobody remembers, so it's due.
+ */
+async function checkThenDrain(alarm: {
+  readonly checkAt: number | null | undefined;
+  readonly now: number;
+  readonly check: () => Promise<void>;
+  readonly checkLater: (ms: number) => Promise<void>;
+  readonly drain: () => Promise<void>;
+}): Promise<void> {
+  const { checkAt, now } = alarm;
+  try {
+    if (checkAt === undefined || (checkAt !== null && checkAt <= now))
+      await alarm.check();
+    else if (checkAt !== null) await alarm.checkLater(checkAt);
+  } finally {
+    await alarm.drain();
+  }
+}
+
 export type { Ports, Told };
-export { PAGE, SpendOutbox };
+export { PAGE, SpendOutbox, checkThenDrain };
