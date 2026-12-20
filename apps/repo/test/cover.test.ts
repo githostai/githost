@@ -1387,7 +1387,7 @@ describe("a clone's cover", () => {
       ).toBe(rest.id);
     });
     expect(asked).toEqual([]);
-    // Its kept tip taken out for good (rev-auth): what only it reached may be given to no one now,
+    // Its kept tip taken out for good: what only it reached may be given to no one now,
     // and the covers may hold it. Every one is dropped at once, and the next clone isn't streamed
     // from them.
     await inRepo(968, (c) => {

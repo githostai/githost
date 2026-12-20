@@ -55,8 +55,7 @@ export async function run(t: Helpers) {
   });
   const V = (r: string) =>
     `/api/v3/repos/${r.includes("/") ? r : `acceptance/${r}`}`;
-  // The ref log, as REST's activity feed (the legacy /acceptance/repos/:r/log is acceptance-org only,
-  // parity G-381), oldest first.
+  // The ref log, as REST's activity feed, oldest first.
   const LOG = async (r: string) =>
     (
       await ok<ActivityRow[]>("GET", `${V(r)}/activity?direction=asc`, {
@@ -139,8 +138,8 @@ export async function run(t: Helpers) {
         body: { name: forkName },
       });
       eq(taken.status, 422, `taken: ${taken.text}`);
-      // The list is the forks you may see: a private parent's fork is its forker's (parity G-fork-13,
-      // docs/api/releases.md), so the parent's writer sees none.
+      // The list is the forks you may see: a private parent's fork is its forker's
+      // (docs/api/releases.md), so the parent's writer sees none.
       eq(
         (
           await ok<ForkEntry[]>("GET", `${V(repo)}/forks`, {
@@ -150,7 +149,7 @@ export async function run(t: Helpers) {
         0,
         "the parent's writer sees no private fork",
       );
-      // The 202 carries `parent` (docs/api/releases.md; rev-wire, #20).
+      // The 202 carries `parent` (docs/api/releases.md, #20).
       eq(r.json.parent?.full_name, `acceptance/${repo}`, "the 202's parent");
       eq(
         fp.forkee.default_branch,
@@ -362,8 +361,6 @@ export async function run(t: Helpers) {
   await check(
     "forks: many pushes repack the fork (borrowed packs merged), clones stay whole",
     async () => {
-      // Retired: the packs wait read GET forks/network, main's operator view; the system doesn't
-      // serve it (parity G-113, rev-git 2026-12-15). Clones staying whole is what's left to check.
       // merge-upstream moved the fork's main above (a merge commit): take it before pushing on.
       await git(fdir, "fetch", "-q", "origin");
       await git(fdir, "reset", "-q", "--hard", "origin/main");

@@ -234,11 +234,6 @@ export async function graphqlChecks(t: Helpers) {
     heads[b] = await git(w, "rev-parse", "HEAD");
   }
 
-  // Retired: "the pull's view on a repository CI has never seen names it as CI's routes do" and the
-  // view bundle below: both read GET /pulls/:n/view, the old gateway's bundle, which the system
-  // doesn't serve (G-464's /api shapes gave way to GitHub's routes); what it bundled, each route
-  // answers on its own, checked in this part and in collab.
-
   await check(
     "graphql: viewer, repository, and refusals (outsider NOT_FOUND as GitHub words it; 401s)",
     async () => {

@@ -349,7 +349,7 @@ function selectBy(sql: SqlStorage, repoId: number, runId: number): Events.By {
   return { act: row.act, foreign: row.fork === 1 || stranger };
 }
 
-/** A run, its suite, and its number: the workflow's next. */
+/** A run, its suite, and its number: the workflow's next, past any a deleted run had. */
 function insertRun(
   sql: SqlStorage,
   repoId: number,
@@ -372,8 +372,9 @@ function insertRun(
     .exec<{ runId: number }>(
       "INSERT INTO ci_runs (workflow_id, run_number, title, event, head_oid, head_branch, actor_id, " +
         "actor_owner_id, triggering_actor_id, triggering_actor_owner_id, status, suite_id, pulls, created_at, " +
-        "updated_at, started_at, act, no_secrets) VALUES (?1, (SELECT COALESCE(MAX(run_number), 0) + 1 " +
-        "FROM ci_runs WHERE workflow_id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?13, ?14, ?15) " +
+        "updated_at, started_at, act, no_secrets) VALUES (?1, (SELECT MAX(w.deleted_number, " +
+        "COALESCE((SELECT MAX(run_number) FROM ci_runs WHERE workflow_id = ?1), 0)) + 1 " +
+        "FROM ci_workflows w WHERE w.workflow_id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?13, ?14, ?15) " +
         "RETURNING run_id AS runId",
       run.workflowId,
       run.title,

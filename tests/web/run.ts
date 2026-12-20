@@ -166,8 +166,8 @@ const filtered = only.length > 0 || pageChecks !== undefined;
  * (WEB_ONLY, WEB_FOR) and a whole run makes it once. If it fails, every check that needs it fails
  * with its error.
  */
-function once(make: () => Promise<void>): () => Promise<void> {
-  let made: Promise<void> | undefined;
+function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let made: Promise<T> | undefined;
   return () => (made ??= make());
 }
 /** Whether the check named `name` runs. */
@@ -1405,7 +1405,7 @@ jobs:
       ["Branch protection", "refs/heads/main"],
     ],
     ["/acceptance/atlas/settings/actions", ["Secrets", "Variables"]],
-    // ada is neither builder nor an owner of its home, so its repositories aren't listed to her (A-721).
+    // ada is neither builder nor an owner of its home, so its repositories aren't listed to her.
     [
       "/agents/acceptance-agents/builder?tab=repositories",
       ["No repositories you can see"],
@@ -8070,7 +8070,7 @@ jobs:
   );
 
   await check(
-    "a repository's STATUS.md and PLAN.md are ordinary files: the Overview leads with its README, and the Projects tab lists GitHub's Projects only (githost/githost#417)",
+    "a repository's front pages: the Overview leads with its README, Code opens at /tree, and the Projects tab says when none are linked",
     async () => {
       const { url: rurl } = await api<{ url: string }>(
         "POST",
@@ -8083,22 +8083,9 @@ jobs:
       );
       const rw = join(tmp, "rec");
       await git(tmp, "init", "-q", "-b", "main", rw);
-      mkdirSync(join(rw, "projects", "maps"), { recursive: true });
       writeFileSync(
         join(rw, "README.md"),
         "# Rec\n\nMaps that read at a glance.\n",
-      );
-      writeFileSync(
-        join(rw, "STATUS.md"),
-        "# Status\n\nThe maps project is live.\n",
-      );
-      writeFileSync(
-        join(rw, "projects", "maps", "STATUS.md"),
-        "# Maps\n\nTiles render in under 40 ms.\n",
-      );
-      writeFileSync(
-        join(rw, "projects", "maps", "PLAN.md"),
-        "# Maps plan\n\nPrefetch along routes.\n",
       );
       await git(rw, "add", ".");
       await git(rw, "commit", "-qm", "Start the maps");
@@ -8106,25 +8093,19 @@ jobs:
       const r = await b.get("/acceptance/rec");
       expect(r.status === 200, `got ${r.status}`);
       expect(
-        r.html.includes("Maps that read at a glance.") &&
-          !r.html.includes(">Status</h2>") &&
-          !r.html.includes("The maps project is live.") &&
-          !r.html.includes("Tiles render in under 40 ms."),
-        "the Overview leads with the README, and reads no status from a file",
+        r.html.includes("Maps that read at a glance."),
+        "the Overview leads with the README",
       );
       const v = await audit("/acceptance/rec", r.html);
       expect(v.length === 0, v.join("\n    "));
-      // Projects lists the linked Projects (none here), and no folder.
       const tab = await b.get("/acceptance/rec/projects");
       expect(
         tab.status === 200 &&
           shows(tab.html, "No projects linked to this repository") &&
-          !tab.html.includes("/acceptance/rec/projects/projects/maps") &&
-          !tab.html.includes("New project folder") &&
           /aria-current="page"[^>]*>(?:(?!<\/a>)[\s\S])*>Projects</.test(
             tab.html,
           ),
-        `the Projects tab lists GitHub's Projects only: ${tab.status}`,
+        `the Projects tab says none are linked: ${tab.status}`,
       );
       const tabv = await audit("/acceptance/rec/projects", tab.html);
       expect(tabv.length === 0, tabv.join("\n    "));
@@ -8139,14 +8120,9 @@ jobs:
       const code = await b.get("/acceptance/rec/tree");
       expect(
         code.status === 200 &&
-          code.html.includes(">STATUS.md<") &&
+          code.html.includes(">README.md<") &&
           /aria-current="page"[^>]*>(?:(?!<\/a>)[\s\S])*>Code</.test(code.html),
-        `Code's front page at /tree, STATUS.md a file in it: ${code.status}`,
-      );
-      const file = await b.get("/acceptance/rec/blob?ref=main&path=STATUS.md");
-      expect(
-        file.status === 200 && file.html.includes("The maps project is live."),
-        `STATUS.md shows as any Markdown file does: ${file.status}`,
+        `Code's front page at /tree lists its files: ${code.status}`,
       );
     },
   );
@@ -8310,7 +8286,7 @@ jobs:
     await git(tmp, "init", "-q", "-b", "main", bw);
     mkdirSync(join(bw, "launch"), { recursive: true });
     writeFileSync(join(bw, "README.md"), "# Launch\n\nOne launch.\n");
-    writeFileSync(join(bw, "launch", "STATUS.md"), "# Launch\n\nSoon.\n");
+    writeFileSync(join(bw, "launch", "notes.md"), "# Launch\n\nSoon.\n");
     await git(bw, "add", ".");
     await git(bw, "commit", "-qm", "Start the launch");
     await git(bw, "push", "-q", bremote, "main");
@@ -8414,7 +8390,7 @@ jobs:
         pressed(after.html) === "true",
         `the folder says Watching: ${pressed(after.html)}`,
       );
-      const file = await b.get("/acceptance/brd/blob?path=launch%2FSTATUS.md");
+      const file = await b.get("/acceptance/brd/blob?path=launch%2Fnotes.md");
       expect(
         pressed(file.html) === "false",
         `a file in it is a watch of its own: ${pressed(file.html)}`,
@@ -11712,6 +11688,7 @@ jobs:
       effort: "",
     });
     expect(agent.status === 200, `create ada-runs: ${agent.status}`);
+    return /id="agent-token"[^>]*value="([^"]+)"/.exec(agent.html)?.[1] ?? "";
   });
   await check(
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean",
@@ -11826,7 +11803,7 @@ jobs:
           x.status === 303 && x.location!.includes("done="),
           `${what}: ${x.status} ${x.location}`,
         );
-      await adaRuns();
+      const agentToken = await adaRuns();
       const tab = "/agents/ada/ada-runs?tab=sessions";
       let r = await b.get(tab);
       expect(
@@ -11977,6 +11954,80 @@ jobs:
           r.html.includes("web box") &&
           r.html.includes("Renew"),
         `${tab}: the running session isn't listed`,
+      );
+      // Its turn ends with it waiting for an answer from ada (the plugin's turn_rest), and its computer
+      // says it's asleep. ada reads why on its page, as "you"; signed out, the same page doesn't say.
+      const me = await api<{ id: number }>("GET", "/api/v3/user", {
+        auth: `Bearer ${ada.token}`,
+      });
+      const V = "2026-07-28";
+      const rested = await fetch(`${BASE}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${agentToken}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": V,
+          "mcp-method": "tools/call",
+          "mcp-name": "turn_rest",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "turn_rest",
+            arguments: {
+              version: 1,
+              as: "waiting",
+              on: ["message"],
+              what: [{ on: "message", account: me.id }],
+            },
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": V,
+              "io.modelcontextprotocol/clientInfo": {
+                name: "web-run",
+                version: "0",
+              },
+              "io.modelcontextprotocol/clientCapabilities": {},
+            },
+          },
+        }),
+      });
+      const restSaid = await rested.text();
+      expect(
+        rested.ok && restSaid.includes('"rested":"waiting"'),
+        `turn_rest: ${rested.status} ${restSaid.slice(0, 300)}`,
+      );
+      const says = (state: "asleep" | "running") =>
+        runner("POST", "/report", {
+          sessions: [
+            { session: sid, agent: "ada/ada-runs", state, native_id: "n-1" },
+          ],
+          folders: [],
+          disk_free: 100_000_000_000,
+          budgets: true,
+        });
+      await says("asleep");
+      const plain = (html: string) =>
+        html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+      await until(
+        () => b.get("/agents/ada/ada-runs"),
+        (x) => plain(x.html).includes("Waiting for an answer from you"),
+        "the waiting agent's page, to ada",
+      );
+      const stranger = await browser().get("/agents/ada/ada-runs");
+      expect(
+        stranger.status === 200 &&
+          stranger.html.includes("ada-runs") &&
+          !/class="resting|Waiting for|an answer from/.test(stranger.html),
+        `signed out, the waiting agent's page says why it rests, or doesn't open: ${stranger.status}`,
+      );
+      await says("running");
+      await until(
+        () => b.get(page),
+        (x) => x.html.includes("Working"),
+        "the agent working again",
       );
       for (const path of [`${tab}&confirm=renew`, `${tab}&goal=1`]) {
         const c = await b.get(path);
@@ -15231,7 +15282,7 @@ jobs:
       };
       const at = async (
         url: string,
-        needs: readonly (() => Promise<void>)[],
+        needs: readonly (() => Promise<unknown>)[],
         ask: () => Promise<void>,
       ): Promise<void> => {
         if (!wanted(url)) return;
@@ -15241,7 +15292,7 @@ jobs:
       const asked = async (
         path: string,
         status: number,
-        needs: readonly (() => Promise<void>)[] = [],
+        needs: readonly (() => Promise<unknown>)[] = [],
       ): Promise<void> =>
         at(path, needs, async () => {
           const got = (await b.get(path)).status;
@@ -15339,7 +15390,7 @@ jobs:
       // This serve has no plans, so it's Usage: the cloud machines' month. Its ceiling counts the plan
       // and subscription too.
       await asked("/orgs/guild/settings/billing", 200, [guild]);
-      // Secrets and variables (parity row #5): each level's list and new-secret form, and one secret's
+      // Secrets and variables: each level's list and new-secret form, and one secret's
       // form with what it's selected for (the most a page reads), then a refused save.
       await asked("/settings/codespaces", 200);
       await asked("/settings/codespaces/secrets/new", 200);

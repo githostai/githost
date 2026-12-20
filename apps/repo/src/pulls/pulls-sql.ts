@@ -683,17 +683,8 @@ function selectPulls(
       ? undefined
       : IssuesSql.decodeCursor(query.cursor);
   if (cursor !== undefined) {
-    where.push(
-      "(" +
-        key +
-        (desc ? " < ?" : " > ?") +
-        " OR (" +
-        key +
-        " = ? AND p.number" +
-        (desc ? " < ?" : " > ?") +
-        "))",
-    );
-    values.push(cursor.key, cursor.key, cursor.number);
+    where.push("(" + key + ", p.number)" + (desc ? " < " : " > ") + "(?, ?)");
+    values.push(cursor.key, cursor.number);
   }
   const order = desc ? " DESC" : " ASC";
   const rows = sql
