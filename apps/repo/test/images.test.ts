@@ -463,6 +463,128 @@ describe("images", () => {
     await other.text();
   });
 
+  it("counts a deleted image against its uploader's day, its row kept until the day passes", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    const now = Date.now();
+    await sqlOf(stub, (sql) => {
+      for (let i = 0; i < MAX_UPLOADS_A_DAY - 1; i++)
+        ImagesSql.insertImage(sql, {
+          repoId,
+          imageId: crypto.randomUUID(),
+          type: "image/png",
+          bytes: 1,
+          uploader: { accountId: STRANGER, ownerId: null },
+          now: now - 1000,
+        });
+    });
+    const last = await (await upload(STRANGER, repoId, PNG)).json<Images.Val>();
+    expect(await remove(stub, STRANGER, last.imageId)).toBe(204);
+    const capped = await upload(STRANGER, repoId, PNG);
+    expect(capped.status).toBe(429);
+    await capped.text();
+    // Gone from every read, and from a second delete.
+    const gone = await read(await sealOf(STRANGER), repoId, last.imageId);
+    expect(gone.status).toBe(404);
+    await gone.text();
+    expect(await remove(stub, STRANGER, last.imageId)).toBe(404);
+    expect(await queued(stub, "images/forget")).toEqual([
+      { type: "images/forget", imageId: last.imageId },
+    ]);
+    const scheduled = await sqlOf(
+      stub,
+      (sql) =>
+        sql
+          .exec<{ scheduled: number }>(
+            "SELECT scheduled FROM actor_queue WHERE type = 'images/forget'",
+          )
+          .one().scheduled,
+    );
+    expect(scheduled).toBe(last.createdAt + 24 * 3600_000);
+    // The forget deletes the row; one that isn't gone it leaves.
+    const rows = await sqlOf(stub, (sql) => {
+      ImagesSql.forgetGone(sql, last.imageId);
+      return sql
+        .exec<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM images WHERE uploader_id = ?",
+          STRANGER,
+        )
+        .one().n;
+    });
+    expect(rows).toBe(MAX_UPLOADS_A_DAY - 1);
+  });
+
+  it("answers a 304 for an unchanged image without reading its bytes, and checks access first", async () => {
+    const f = fakes();
+    const repoId = nextRepo++;
+    await repo(repoId, f, "private");
+    const { imageId } = await (
+      await upload(OWNER, repoId, PNG)
+    ).json<Images.Val>();
+    const first = await read(await sealOf(OWNER), repoId, imageId);
+    const etag = first.headers.get("ETag")!;
+    await first.arrayBuffer();
+    const path = "/repos/" + String(repoId) + "/images/" + imageId;
+    const again = await service(await sealOf(OWNER), "GET", path, {
+      headers: { "If-None-Match": etag },
+    });
+    expect(again.status).toBe(304);
+    expect(again.headers.get("ETag")).toBe(etag);
+    expect(await again.text()).toBe("");
+    // A stale ETag gets the bytes.
+    const changed = await service(await sealOf(OWNER), "GET", path, {
+      headers: { "If-None-Match": '"stale"' },
+    });
+    expect(changed.status).toBe(200);
+    expect(new Uint8Array(await changed.arrayBuffer())).toEqual(PNG);
+    // Someone who can't read the repository learns nothing from the ETag.
+    const stranger = await service(await sealOf(STRANGER), "GET", path, {
+      headers: { "If-None-Match": etag },
+    });
+    expect(stranger.status).toBe(404);
+    await stranger.text();
+  });
+
+  it("says which images the caller may delete: their own, or all of them with triage", async () => {
+    const f = fakes(new Map([[TRIAGER, "triage"]]));
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, f);
+    const mine = await (await upload(STRANGER, repoId, PNG)).json<Images.Val>();
+    const theirs = await (await upload(OTHER, repoId, PNG)).json<Images.Val>();
+    const ids = [mine.imageId, theirs.imageId, crypto.randomUUID()];
+    const ask = async (auth: string, body: unknown): Promise<Response> =>
+      stub.fetch("https://repo/images/deletable", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + auth,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    const answer = async (auth: string): Promise<string[]> => {
+      const res = await ask(auth, { ids });
+      expect(res.status).toBe(200);
+      return (await res.json<{ ids: string[] }>()).ids.sort();
+    };
+    expect(await answer(await sealOf(STRANGER))).toEqual([mine.imageId]);
+    expect(await answer(await sealOf(TRIAGER))).toEqual(
+      [mine.imageId, theirs.imageId].sort(),
+    );
+    expect(await answer(await signedOut())).toEqual([]);
+    expect(await remove(stub, STRANGER, mine.imageId)).toBe(204);
+    expect(await answer(await sealOf(STRANGER))).toEqual([]);
+
+    const tooMany = await ask(await sealOf(STRANGER), {
+      ids: Array.from({ length: 101 }, () => crypto.randomUUID()),
+    });
+    expect(tooMany.status).toBe(422);
+    await tooMany.text();
+    const notIds = await ask(await sealOf(STRANGER), { ids: ["x"] });
+    expect(notIds.status).toBe(400);
+    await notIds.text();
+  });
+
   it("takes the reserve and the complete from RepoService's own claim only", async () => {
     const f = fakes();
     const repoId = nextRepo++;
