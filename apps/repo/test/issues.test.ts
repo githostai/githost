@@ -1409,7 +1409,7 @@ describe("issues: link facts", () => {
 });
 
 describe("issues: a comment's reach", () => {
-  it("asks the first five mentioned to look now, whoever comments, with no choice to make", async () => {
+  it("asks the first five a writer mentions to look now, with no choice to make, and no one for a reader", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
       const n = IssuesOps.openIssue(
@@ -1478,14 +1478,14 @@ describe("issues: a comment's reach", () => {
     expect(out.writerStored).toBe(
       JSON.stringify(Object.fromEntries(five.map((id) => [String(id), "now"]))),
     );
-    // A reader's mention asks as a writer's does.
-    expect(out.reader).toEqual(out.writer);
-    expect(out.readerStored).toBe(out.writerStored);
+    // A reader's mention asks no one: everyone it tells is only sent it, and it waits for their next turn.
+    expect(out.reader).toBeUndefined();
+    expect(out.readerStored).toBe(null);
     expect(out.plain).toBe(false);
     expect(out.reread).toEqual(out.writer);
     expect(out.payloads).toEqual([
       Object.fromEntries(five.map((id) => [String(id), "now"])),
-      Object.fromEntries(five.map((id) => [String(id), "now"])),
+      { "*": "send" },
       undefined,
     ]);
     // The feed's excerpt: the trimmed body, cut at 280 code points and marked when cut.

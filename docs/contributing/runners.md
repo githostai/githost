@@ -21,7 +21,7 @@ A report is compared with the first and written to the second. A session goes `s
 
 **Leaving a session out of a report never ends it.** An asleep session is only a process that exited, and a githostd that has just restarted doesn't list it. Left out, a running session becomes asleep. Only one reported `ended`, with a reason, ends.
 
-**A session keeps its token until it has ended,** because its unpushed work is saved with it, to `ended/<agent>/<time>`: a branch an agent may create but never move or delete. The token can't make or rotate tokens, which would outlive it. An expired one has to be answered 401, because that's when Claude Code asks its `headersHelper` for a new one.
+**A session keeps its token until it has ended,** because its unpushed work is saved with it, to `ended/<agent>/<time>`: a branch an agent may create but never move or delete. The token can't make or rotate tokens, which would outlive it. An expired one has to be answered 401, because that's when Claude Code asks its `headersHelper` for a new one. When the runner can't give one (it's stopped, or leaving), the helper still gives a header, one githost refuses. With none, Claude Code would ask githost's server with no credential and, refused, go looking for a sign-in, recording what it found in the person's own store of sign-ins, where nothing of githost's belongs.
 
 ## Where an agent runs
 
@@ -143,6 +143,8 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 ## Building and releasing githost-runner
 
 `release.yml` is started by hand, with a version. It installs the packed program with Homebrew on machines without Rust, and takes it from joining to leaving against a served githost. Run with `draft`, it then leaves a draft release for a person to publish. Its tag is `runner-v<version>`, because `v…` tags are the server's releases.
+
+Beside that, it follows the guide (`tests/runner/guide.ts`) the way somebody who already uses Claude Code would. Claude Code is installed by its own installer, with a hook, a plugin, a trusted project and a background session of the person's own running throughout. The commands come from `docs/using/agents.md` itself, in its order. Every difference left in the home folder after `leave`, and again after `brew uninstall` with the agents' folders deleted, has to have a reason, or it's a fault. On a Mac it checks the Keychain by entry name too. The release waits for it. On Linux it walks a system like Debian or Fedora, without Ubuntu's restriction on user namespaces or its own profile for bubblewrap, since the guide says agents don't work on Ubuntu 24.04 and later yet.
 
 - **A download can be checked as ours.** A release has `SHA256SUMS` and GitHub's signed record of the workflow and commit that built each archive (`gh attestation verify`). Only a release says a plain version, and any other build says `-dev`.
 - **Homebrew installs it from a tap of ours.** The formula holds the sums, and on Linux it brings what Claude Code's sandbox needs, bubblewrap and socat. A script for Linux without Homebrew is missing ([#334](https://githost.ai/githost/githost/issues/334)).
