@@ -1886,6 +1886,18 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     ],
     [
       "GET",
+      "/api/admin/accounts/:login/audit",
+      "/api/admin/accounts/mona/audit",
+      undefined,
+    ],
+    [
+      "GET",
+      "/api/admin/accounts/:login/audit/names",
+      "/api/admin/accounts/mona/audit/names?after=0",
+      undefined,
+    ],
+    [
+      "GET",
       "/api/v3/orgs/:org/audit-log",
       "/api/v3/orgs/acceptance/audit-log?what=role&why=repository-made",
       undefined,
@@ -1925,6 +1937,16 @@ const WAITING = {
 const RESTORE_CASES: readonly Case[] = (
   [
     ["/accounts/:login/statuses", "/accounts/mona/statuses", { statuses: [] }],
+    [
+      "/accounts/:login/audit",
+      "/accounts/mona/audit",
+      {
+        top: 0,
+        entries: [],
+        names: [],
+        named: { account: {}, repository: {}, team: {}, project: {} },
+      },
+    ],
     [
       "/accounts/:login/settings",
       "/accounts/mona/settings",
@@ -5787,6 +5809,9 @@ describe("each route's subrequest bound", () => {
       // The caller's, auth's site-admin, the directory, the Tenant.
       "GET /api/admin/accounts/:login/statuses": 6,
       "POST /api/admin/accounts/:login/statuses": 6,
+      "GET /api/admin/accounts/:login/audit": 6,
+      "GET /api/admin/accounts/:login/audit/names": 6,
+      "POST /api/admin/accounts/:login/audit": 6,
       "POST /api/admin/accounts/:login/settings": 6,
       "GET /api/admin/orgs/:org/invitations": 7,
       "POST /api/admin/orgs/:org/invitations": 6,

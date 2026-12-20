@@ -133,8 +133,9 @@ hyphen.
 
 ### Separators
 
-A "·" belongs to the item after it, and is clipped where that item starts a line, so no line starts or ends with one.
-`CommitWho` is the pattern.
+Put `facts-line` on a line of facts ("Closed 2 h ago · by ines"), with each fact in an element of its own, and write no "·".
+The class draws one before each fact but the first, and clips it where that fact starts a line, so no line starts or ends
+with one. A `ListRow`'s meta line has it already.
 
 ## Times
 
@@ -222,8 +223,9 @@ What you read and act on sits on sheets (`.sheet`, `Box`), and the page is the g
 
 ### Heads over sheets
 
-A sheet's title stands above it, inset so that its words line up with the sheet's (`styles/components/section-head.css`). A
-band inside a sheet's top holds tabs, filters or a file's name, never a bare title.
+A page's title starts at the page's edge, and speaks for everything under it. A sheet's title stands above it, inset so that
+its words line up with the sheet's (`styles/components/section-head.css`). A band inside a sheet's top holds tabs, filters or a
+file's name, never a bare title.
 
 ### Curvature
 

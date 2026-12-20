@@ -209,6 +209,14 @@ function tenantPort(env: Env): Tenant.Port {
       );
       return answer.teams;
     },
+    async startable(homeId, body) {
+      const ref = { tenantId: homeId };
+      return TenantClient.startable(
+        await tenantAccess(env, ref, "startable"),
+        ref,
+        body,
+      );
+    },
     async expandTeams(orgId, slugs, actorId, after) {
       const ref = { tenantId: orgId };
       return TenantClient.expandTeams(
