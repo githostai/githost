@@ -393,7 +393,7 @@ async function signature(
 /**
  * `GET /feed/pull`: one page for the merge, ranked for the reader as its own read would rank it
  * (each scans at most 2,000 rows), with the reader's signature and the Tenant's epoch. Repositories
- * by name, reviews by last update, events newest first: the orders the merge merges by.
+ * in the order asked, reviews by last update, events newest first: the orders the merge merges by.
  */
 async function pull(
   context: Tenant.Context,
@@ -412,24 +412,8 @@ async function pull(
         reader,
         {
           ownerId: null,
-          sort: "name",
-          direction: "asc",
-          cursor: q.cursor,
-          limit: q.limit,
-        },
-        now,
-      );
-      return { repos: page.repos, cursor: page.next, ...ranked };
-    }
-    case "recent":
-    case "pushed": {
-      const page = await DirectoryOps.listRepos(
-        context,
-        reader,
-        {
-          ownerId: null,
-          sort: q.kind === "pushed" ? "pushed" : "updated",
-          direction: "desc",
+          sort: q.order?.sort ?? "name",
+          direction: q.order?.direction ?? "asc",
           cursor: q.cursor,
           limit: q.limit,
         },

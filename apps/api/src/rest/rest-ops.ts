@@ -441,7 +441,7 @@ function roleOf(url: URL): MemberRoleFilter | undefined {
 /**
  * `?sort=` and `?direction=` of an account's repositories, as GitHub names them: `full_name`,
  * `created`, `updated` or `pushed` (absent: the list's own default, `full_name` for a user's and
- * `created` for an org's, as GitHub's), and `asc` or `desc` (absent: the sort's own default). The
+ * the caller's own, `created` for an org's, as GitHub's), and `asc` or `desc` (absent: the sort's own default). The
  * Link header's next keeps them, and the cursor it carries is good only for them.
  */
 function repoOrderOf(url: URL, fallback: RepoOrder["sort"]): RepoOrder {
@@ -517,7 +517,11 @@ async function getUserRepos(call: RestCall, login: string): Promise<Response> {
 /** @route GET /api/v3/user/repos */
 async function getViewerRepos(call: RestCall): Promise<Response> {
   const deps = await depsOf(call);
-  const page = await Users.accountRepos(deps, pageQueryOf(call.url));
+  const page = await Users.accountRepos(
+    deps,
+    pageQueryOf(call.url),
+    repoOrderOf(call.url, "name"),
+  );
   return pageResponse(deps.origin, call.url, page);
 }
 

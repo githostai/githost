@@ -191,17 +191,20 @@ export async function userRepos(
 
 /**
  * `GET /user/repos`: the repositories the caller reads, their own and those their orgs and grants
- * reach, from repo's merged reads. None for an anonymous caller (0 calls). Calls: repo
+ * reach, from repo's merged reads, in `order` (GitHub's `sort` and `direction`). None for an anonymous caller (0 calls). Calls: repo
  * readRepos, then directory accountsByIds for the page's owners (2).
  */
 export async function accountRepos(
   deps: Deps,
   q: PageQuery,
+  order: RepoOrder = BY_NAME,
 ): Promise<Page<ReturnType<typeof repoListShape>>> {
   const { limit, skip } = spanOf(q, MAX_MERGED_SKIP);
   const after = keyOf(q, "reads");
   if (deps.viewer === undefined) return emptyPage();
   const answer = await readRepos(deps.reads, {
+    sort: order.sort,
+    ...(order.direction === null ? {} : { direction: order.direction }),
     cursor: after ?? null,
     limit,
     skip,
