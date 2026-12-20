@@ -108,7 +108,7 @@ The interfaces:
 
 - [GitHub's REST API](v3.md): The GitHub-shaped endpoints under /api/v3: conditional requests, webhooks, notifications, users, organizations and repositories.
 - [GraphQL](graphql.md): POST /api/graphql: the part of GitHub's schema githost answers.
-- [GitHub CLI](gh.md): Pointing gh at githost: its two transport paths, what works, and what doesn't.
+- [GitHub CLI](gh.md): Pointing gh at githost: its two transport paths, and the commands that work against githost.
 - [MCP server](mcp.md): POST /mcp: connecting an MCP client, its tools and the routes they call, and connecting as yourself.
 
 Each part's endpoints:

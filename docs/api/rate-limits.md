@@ -85,6 +85,6 @@ Anonymous callers get `Limit`, `Reset` and `Resource`; `Remaining` (0) and `Used
 - for an anonymous caller, the binding: 1 call where there were none;
 - for a signed-out page, the binding, in place of the signed-in shell's two calls.
 
-A conditional request that answers anything but 304 makes one more call, the late charge. It runs after the response, best effort: if it fails, that request goes uncharged, which costs one request of an hour's allowance at most. An unknown `/api/v3` path now authenticates (1 call), so its 404 is charged and carries the headers.
+A conditional request that answers anything but 304 makes one more call, the late charge. It runs after the response, best effort: if it fails, that request goes uncharged, which costs one request of an hour's allowance at most. An unknown `/api/v3` path authenticates (1 call), so its 404 is charged and carries the headers.
 
 **In githost's tests.** Nothing overrides the defaults. A suite gives an account its own limits through the administrator's form: tiny ones to meet them (tests/api/limits.ts), or high ones to write in bulk as one account (tests/api/unthrottle.ts).

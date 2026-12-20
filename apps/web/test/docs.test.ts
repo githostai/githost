@@ -89,13 +89,13 @@ void test("a shot becomes a figure with light, dark and phone cuts, its caption 
   );
 });
 
-void test("a shot that wasn't made is reported, and the page says what goes there", () => {
+void test("a shot that wasn't made is reported, and the page shows nothing in its place", () => {
   const t = transform(
     '<p><img src="../shots/nope.webp" alt="Nothing yet"></p>',
     ctx(),
   );
   assert.deepEqual(t.missingShots, ["nope"]);
-  assert.match(t.html, /Screenshot to come: Nothing yet/);
+  assert.equal(t.html, "");
 });
 
 void test("code blocks get a language label and a copy button (shown by script)", () => {

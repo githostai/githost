@@ -3,11 +3,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { RESOURCES } from "../../config/all-resources.ts";
 import {
+  keyFor,
   makeKeys,
   withNewSigningKeys,
   withSavedKeysOf,
 } from "../../config/keys.ts";
+import { WORKERS } from "../../config/workers.ts";
 import { stripeCredentials } from "./secrets.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "githost-secrets-test-"));
@@ -90,5 +93,42 @@ void test("an instance takes only what opens saved keys from another's, and sign
   assert.throws(
     () => withSavedKeysOf(mine, { ...theirs, shared: half }),
     /no key for what people saved/,
+  );
+});
+
+void test("with another's saved keys, every Worker that opens or seals a saved key is deployed with the other's key, and nothing else of it", () => {
+  // What --saved-keys-from deploys (selfhost-system.ts keysFor, then keyFor for each Worker's declared
+  // secrets and vars): the engine opens a restored key with the other instance's private half, and repo
+  // and the engine seal with its public half, so a key carried across opens on the new instance.
+  const mine = makeKeys("new.example.com");
+  const theirs = makeKeys("git.example.com");
+  const next = withSavedKeysOf(mine, theirs);
+  const given = new Map<string, string[]>();
+  for (const w of WORKERS) {
+    const r = RESOURCES[w.role]("production");
+    for (const name of [...r.secrets, ...Object.keys(r.vars)]) {
+      if (name !== "KEYS_PRIVATE_KEYS" && name !== "KEYS_PUBLIC_KEYS") continue;
+      assert.equal(
+        keyFor(next, w.role, name),
+        theirs.shared[name],
+        `${w.role} ${name}`,
+      );
+      given.set(name, [...(given.get(name) ?? []), w.role]);
+    }
+    // Its signing keys stay its own: with the other's, it would accept what the other signed.
+    assert.equal(
+      keyFor(next, w.role, "SERVICE_KEYS"),
+      keyFor(mine, w.role, "SERVICE_KEYS"),
+      w.role,
+    );
+  }
+  // The engine opens saved keys, so it must be among those given the private half.
+  assert.ok(
+    given.get("KEYS_PRIVATE_KEYS")?.includes("engine") === true,
+    JSON.stringify([...given]),
+  );
+  assert.ok(
+    (given.get("KEYS_PUBLIC_KEYS")?.length ?? 0) > 0,
+    JSON.stringify([...given]),
   );
 });
