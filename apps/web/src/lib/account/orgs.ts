@@ -169,13 +169,15 @@ async function readOrgOf(
   });
   // How the viewer stands is the Tenant's to say: an agent inside has no member row.
   const viewerRole = viewer === null || which === null ? null : which.caller;
-  const base =
+  // Null where the page didn't ask for it: a role nobody read isn't "no access".
+  const baseRole =
     opts.base && viewerRole !== null
       ? await s.withSeal(async (on) => {
           s.budget.spend("tenant get");
-          return (
-            await Tenant.get(await tenantAccess(s, on), { tenantId: org.id })
-          ).base;
+          return baseRoleOf(
+            (await Tenant.get(await tenantAccess(s, on), { tenantId: org.id }))
+              .base,
+          );
         })
       : null;
   return {
@@ -187,7 +189,7 @@ async function readOrgOf(
     createdAt: profile.createdAt,
     publicRepos: null,
     viewerRole,
-    baseRole: viewerRole === null ? null : baseRoleOf(base),
+    baseRole,
   };
 }
 

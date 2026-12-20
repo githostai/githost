@@ -3835,6 +3835,8 @@ void describe("server rendering", () => {
     const people = await get("/orgs/acceptance/people");
     assert.match(people, /href="\/ada"[^>]*>ada<\/a>/);
     assert.match(people, /grace/);
+    // This page doesn't read the base role, so it says nothing of it: never "No access".
+    assert.doesNotMatch(people, /Base permissions/);
     // An agent is named owner/name and marked as one; a pending invitation isn't a member yet.
     assert.match(
       people,
