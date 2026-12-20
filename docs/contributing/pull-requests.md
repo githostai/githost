@@ -103,4 +103,4 @@ People delete forks, often right after opening a pull request. So the base repos
 - **Not every head can be copied.** If the fork then goes, the pull request stays with its conversation, says its commits are gone with the fork, and can't merge. It isn't closed: that's for people to decide.
 - **What a fork says carries its own sequence number,** so a late message about an earlier deletion changes nothing.
 
-Whether [a fork's workflow run waits for approval](ci-runner.md) is decided for each run from what the author may do then, and never from `author_association`, which is set once.
+Whether [a fork's workflow run waits for approval](ci-runner.md#a-forks-pull-request) is decided for each run from what the author may do then, and never from `author_association`, which is set once.
