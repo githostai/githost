@@ -388,6 +388,27 @@ pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), St
     sandbox_works(env)
 }
 
+/// The version `claude --version` says, in the environment a session would have, if it says one.
+pub fn claude_version(claude: &str, env: &[(String, String)]) -> Option<String> {
+    let out = std::process::Command::new(claude)
+        .arg("--version")
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let said = String::from_utf8_lossy(&out.stdout);
+    out.status
+        .success()
+        .then(|| {
+            said.split_whitespace()
+                .next()
+                .and_then(crate::util::a_version)
+        })
+        .flatten()
+}
+
 /// Whether Claude Code says nobody is signed in to it, in the environment a session would have (`claude
 /// auth status`). Only a plain no counts. It can be wrong (a Mac's keychain is locked to someone who came in
 /// over ssh), so this is told to the person and never stops an agent.
@@ -495,13 +516,40 @@ fn sandbox_works_in(
         return Ok(());
     }
     let said = String::from_utf8_lossy(&tried.stderr);
-    Err(format!(
-        "bubblewrap is installed, but Claude Code's sandbox can't start in {at} ({}). \
-         https://code.claude.com/docs/en/sandbox-troubleshooting says what to change{}. On Ubuntu 24.04 \
-         and later this is known, and not yet solved: https://githost.ai/githost/githost/issues/332",
+    Err(refusal(
+        &at,
         said.lines().last().unwrap_or("it gave no reason").trim(),
-        elsewhere(bwrap).unwrap_or_default()
+        ubuntu_restricts(),
     ))
+}
+
+/// What to tell the person when bubblewrap at `at` can't start Claude Code's sandbox. Where Ubuntu's
+/// restriction on user namespaces is what stops it, every way round it known today weakens the rest of the
+/// computer or the agents' walls, so the refusal says so and asks for no change (#332). Elsewhere Claude
+/// Code's troubleshooting page has the fix.
+#[cfg(target_os = "linux")]
+fn refusal(at: &str, why: &str, ubuntu: bool) -> String {
+    match ubuntu {
+        true => format!(
+            "bubblewrap is installed, but Claude Code's sandbox can't start in {at} ({why}). Ubuntu's \
+             restriction on user namespaces stops it, and every way round it known today weakens the rest of \
+             this computer or the agents' walls, so githost doesn't ask you to take one. Why, and what would \
+             fix it: https://githost.ai/githost/githost/issues/332"
+        ),
+        false => format!(
+            "bubblewrap is installed, but Claude Code's sandbox can't start in {at} ({why}). \
+             https://code.claude.com/docs/en/sandbox-troubleshooting says what to change"
+        ),
+    }
+}
+
+/// Whether Ubuntu's restriction on user namespaces is in force here: its switch is on, or its profile for
+/// bubblewrap is loaded, which holds the system's bubblewrap whatever the switch says.
+#[cfg(target_os = "linux")]
+fn ubuntu_restricts() -> bool {
+    let on = std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+        .is_ok_and(|v| v.trim() == "1");
+    on || Path::new("/etc/apparmor.d/bwrap-userns-restrict").exists()
 }
 
 /// Where a system's own programs are, whatever an agent's PATH says.
@@ -537,24 +585,6 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
         }
     }
     found
-}
-
-/// What to add for a bubblewrap that isn't the system's. Ubuntu lets one start by its path, and that
-/// page's AppArmor profile names only the system's. Homebrew's path has its version in it, which an
-/// upgrade changes.
-#[cfg(target_os = "linux")]
-fn elsewhere(bwrap: &Path) -> Option<String> {
-    if bwrap == Path::new("/usr/bin/bwrap") {
-        return None;
-    }
-    let at = bwrap.to_str()?;
-    let at = match at.split_once("/Cellar/bubblewrap/") {
-        Some((brew, _)) => format!("{brew}/Cellar/bubblewrap/*/bin/bwrap"),
-        None => at.to_string(),
-    };
-    Some(format!(
-        ". Where its AppArmor profile says /usr/bin/bwrap, write {at}, which is the one here"
-    ))
 }
 
 /// On a Mac the sandbox is the system's own, always there.
@@ -654,15 +684,25 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn homebrews_bubblewrap_is_named_for_the_profile_whatever_its_version() {
-        assert_eq!(elsewhere(Path::new("/usr/bin/bwrap")), None);
-        let says = elsewhere(Path::new(
-            "/home/linuxbrew/.linuxbrew/Cellar/bubblewrap/0.11.0/bin/bwrap", // paths-ok: Homebrew's own
-        ))
-        .unwrap();
+    fn on_ubuntu_the_refusal_asks_for_no_change_that_weakens_the_computer() {
+        let ubuntu = refusal(
+            "/usr/bin/bwrap",
+            "setting up uid map: Permission denied",
+            true,
+        );
         assert!(
-            says.contains("/home/linuxbrew/.linuxbrew/Cellar/bubblewrap/*/bin/bwrap,"), // paths-ok
-            "{says}"
+            ubuntu.contains("issues/332") && ubuntu.contains("uid map"),
+            "{ubuntu}"
+        );
+        assert!(!ubuntu.contains("sandbox-troubleshooting"), "{ubuntu}");
+        let other = refusal(
+            "/usr/bin/bwrap",
+            "No permissions to create new namespace",
+            false,
+        );
+        assert!(
+            other.contains("sandbox-troubleshooting") && !other.contains("332"),
+            "{other}"
         );
     }
 

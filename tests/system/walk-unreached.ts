@@ -30,6 +30,12 @@ const BACK_SECS = 120;
  * first connect (three, over a few seconds), so what's walked is a connect that failed for good.
  */
 const SHUT_SECS = 60;
+/**
+ * GITHOST_WALK_OPEN_AFTER=<seconds>: open the way that long after the agent is woken, whatever githost
+ * says meanwhile, and walk a start that should never be marked: one where the runner waits for mcp
+ * before it starts Claude Code.
+ */
+const OPEN_AFTER = Number(process.env.GITHOST_WALK_OPEN_AFTER ?? "");
 /** How long, once the way is open, it's given to come back by itself before its person restarts it. */
 const BY_ITSELF_SECS = 30;
 
@@ -252,32 +258,25 @@ function inside(): void {
 const unheard = (s: unknown): boolean =>
   typeof field(s, "unheard_since") === "string";
 
-try {
-  if (!ready)
-    throw new Error(
-      "serve exited before ready:\n" + said.slice(-60).join("\n"),
-    );
-  ({ token, session } = await claimFirstAdminSession(BASE, code, PERSON));
-  await keepModelSecret(rest);
-  await rest("POST", "/user/repos", { name: "shop", auto_init: true });
-  const login = String(
-    field(
-      await rest("POST", "/user/agents", {
-        name: "unreached",
-        grant: {
-          permissions: { contents: "write", issues: "write" },
-          repositories: [SHOP],
-        },
-      }),
-      "login",
-    ),
-  );
-  await rest("POST", `/users/${encodeURIComponent(login)}/sessions`, {
-    message: "RUN sleep 20",
+/** The way opens partway through the runner's wait for mcp: the agent should start, reach githost and work. */
+async function walkOpened(login: string): Promise<void> {
+  await sleep(OPEN_AFTER * 1000);
+  await new Promise<void>((ok) => relay.listen(relayPort, "127.0.0.1", ok));
+  console.log(`${clock()}  the way to mcp is open`);
+  let marked = false;
+  const ran = await watch(login, BACK_SECS, (s) => {
+    if (unheard(s)) marked = true;
+    return printed() > 0;
   });
-  console.log(
-    `${clock()}  runners are told MCP is at ${RELAY}, where nothing listens`,
+  check(
+    `it reaches githost and runs what it was asked (after ${String(ran?.toFixed(1) ?? "more than " + String(BACK_SECS))} s)`,
+    ran !== null,
   );
+  check("and githost never said it wasn't getting through", !marked);
+}
+
+/** The way stays shut until githost has marked the agent, and 60 s after: whether it recovers once it opens. */
+async function walkMarked(login: string): Promise<void> {
   const marked = await watch(login, UP_SECS, unheard);
   check(
     `githost says it isn't getting what's sent to it (after ${String(marked?.toFixed(1) ?? "more than " + String(UP_SECS))} s)`,
@@ -366,6 +365,35 @@ try {
   console.log(
     `${clock()}  its session: ${JSON.stringify(await sessionOf(login)).slice(0, 400)}`,
   );
+}
+
+try {
+  if (!ready)
+    throw new Error(
+      "serve exited before ready:\n" + said.slice(-60).join("\n"),
+    );
+  ({ token, session } = await claimFirstAdminSession(BASE, code, PERSON));
+  await keepModelSecret(rest);
+  await rest("POST", "/user/repos", { name: "shop", auto_init: true });
+  const login = String(
+    field(
+      await rest("POST", "/user/agents", {
+        name: "unreached",
+        grant: {
+          permissions: { contents: "write", issues: "write" },
+          repositories: [SHOP],
+        },
+      }),
+      "login",
+    ),
+  );
+  await rest("POST", `/users/${encodeURIComponent(login)}/sessions`, {
+    message: "RUN sleep 20",
+  });
+  console.log(
+    `${clock()}  runners are told MCP is at ${RELAY}, where nothing listens`,
+  );
+  await (OPEN_AFTER > 0 ? walkOpened(login) : walkMarked(login));
 } catch (e) {
   failed = true;
   console.error(e);

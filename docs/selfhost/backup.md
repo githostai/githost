@@ -379,7 +379,7 @@ To check that everything came back, back up the second instance too, then compar
 pnpm backup compare ./backup-restored ./backup-of-the-second-instance
 ```
 
-It compares every account and agent's grant, every ref, who has access to each repository, how many rows each table, Project and account's statuses have, and every audit entry, by when, who by name, what and why, and runs `git fsck` on each repository. It says what differs and exits non-zero if anything does. To get the backup you restored onto your machine, use `pnpm backup download`.
+It compares every account and agent's grant, every ref, who has access to each repository, each row of every table, Project and account's statuses by its values, and every audit entry, by when, who by name, what and why, and runs `git fsck` on each repository. A restore writes rows of its own, so more rows are fine; a row of the backup's that isn't there, or is there with other values, is a difference. Ids are each instance's own, so rows are matched by what they are, not by id. It says what differs, and lists what it doesn't compare and why: the ids, who may see a repository or Project before it's published, tables it can't read by row, and a repository's git data where the folder came without its packs. It exits non-zero if anything differs. To get the backup you restored onto your machine, use `pnpm backup download`.
 
 githost.ai's own restore didn't have these in it, so look at them in yours: people signing in through their provider, invitations, teams, and plans.
 

@@ -82,7 +82,7 @@ async function orgVariablesRoute(
   const claimed = await CodespacesAuth.claim(
     { AccountDomain: call.env.AccountDomain, token: o.seal },
     { accountId: o.accountId },
-    { write },
+    { for: "variables", write },
   );
   const keys = { KeysDomain: call.env.KeysDomain, token: claimed.token };
   const directory = call.directory;

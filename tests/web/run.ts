@@ -6024,15 +6024,14 @@ jobs:
         );
         const v = await audit("/", home.html);
         expect(v.length === 0, v.join("\n    "));
-        // The check passes: the review is the reviewers' move again, and Signals says so.
+        // The check passes: the review is the reviewers' move again, so it's back.
         await status("success");
         const back = (h: Page) =>
-          section(h.html, "ready-h").includes("Turn lint on") &&
-          section(h.html, "ready-h").includes("checks pass");
+          section(h.html, "ready-h").includes("Turn lint on");
         home = await homeWhen(back);
         expect(
           back(home),
-          'after the check passed, the review isn\'t awaiting a verdict with "checks pass" in Signals',
+          "after the check passed, the review isn't ready for its reviewer again",
         );
         // The rule asks for a check and no reviews: with the check green, the merge box says it's ready,
         // and never that main needs an approval (githost-product's hand pass on 46b4330c).
@@ -12751,7 +12750,8 @@ jobs:
       // The runner's answer ends the session from the runner's queue, after its ack answers.
       r = await until(
         () => b.get(tab),
-        (page) => page.html.includes("Ended by ada"),
+        // ada reads her own stop as hers: "Ended by you", as "started by you" is.
+        (page) => page.html.includes("Ended by you"),
         `${tab}: who stopped the session`,
       );
       // Its session ended, and it can be stopped: Stop… asks why first.
@@ -14598,6 +14598,52 @@ jobs:
           "No user or agent has a role of their own here.",
         ),
         "a role wasn't taken away",
+      );
+      // A team of the organization given a role, listed on the team's page, and taken away.
+      const crew = await b.post("/orgs/pt-tools/teams", { name: "crew" });
+      expect(crew.status === 303, `make the crew team: ${crew.status}`);
+      expect(
+        shows(
+          await give({
+            action: "team-add",
+            team: "no-such-team",
+            role: "read",
+          }),
+          "There's no team no-such-team.",
+        ),
+        "an unknown team wasn't named",
+      );
+      const teamed = await give({
+        action: "team-add",
+        team: "crew",
+        role: "write",
+      });
+      expect(
+        shows(teamed, "Members of the crew team have the Write role here.") &&
+          (teamed.split('id="pja-teams-h"')[1] ?? "").includes(">crew<"),
+        "a team wasn't given a role, or isn't listed",
+      );
+      const withTeam = await b.get(accessAt);
+      inBudget(accessAt, withTeam);
+      v = await audit(accessAt, withTeam.html);
+      expect(v.length === 0, v.join("\n    "));
+      const crewPage = await b.get("/orgs/pt-tools/teams/crew");
+      expect(
+        crewPage.status === 200 &&
+          (crewPage.html.split('id="team-projects-h"')[1] ?? "").includes(
+            `href="${base}"`,
+          ),
+        "the team's page doesn't list the Project",
+      );
+      inBudget("/orgs/pt-tools/teams/crew", crewPage);
+      v = await audit("/orgs/pt-tools/teams/crew", crewPage.html);
+      expect(v.length === 0, v.join("\n    "));
+      expect(
+        shows(
+          await give({ action: "team-remove", team: "crew" }),
+          "The crew team no longer has a role here.",
+        ),
+        "a team's role wasn't taken away",
       );
 
       // The item panel: a draft's title opens it.

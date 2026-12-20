@@ -45,6 +45,12 @@ const listingMigrations: readonly Migration[] = [
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
+/** A stop's reason as stored: none given (null, or only spaces, as a stop with no reason is kept) is absent. */
+function whyOf(stored: string | null): string | undefined {
+  const why = stored?.trim() ?? "";
+  return why === "" ? undefined : why;
+}
+
 function nameOf(login: string): string {
   return login.split("/").at(-1) ?? login;
 }
@@ -212,7 +218,7 @@ function fromRow(r: Row): Listing.Row {
     stop:
       r.stoppedAt === null
         ? null
-        : { at: r.stoppedAt, by: r.stoppedBy ?? "", why: r.stoppedWhy ?? "" },
+        : { at: r.stoppedAt, by: r.stoppedBy ?? "", why: whyOf(r.stoppedWhy) },
     incident: IncidentSql.countedOf({
       ...r,
       stoppedAt: null,

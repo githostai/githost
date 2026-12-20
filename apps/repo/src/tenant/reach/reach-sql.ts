@@ -1064,6 +1064,27 @@ function teamRepos(
     .toArray();
 }
 
+/**
+ * Which of `teams` the account is in here, of teams that exist: a Project's teams, asked by its
+ * standing call (tenant-projects-ops.ts standingWith). Bounded by `teams`, so exact however many
+ * teams the account is in.
+ */
+function teamsAmong(
+  sql: SqlStorage,
+  accountId: number,
+  teams: readonly number[],
+): number[] {
+  return sql
+    .exec<{ readonly teamId: number }>(
+      "SELECT tm.team_id AS teamId FROM team_members tm JOIN teams t ON t.team_id = tm.team_id" +
+        " WHERE tm.account_id = ? AND tm.team_id IN (SELECT value FROM json_each(?))",
+      accountId,
+      JSON.stringify(teams),
+    )
+    .toArray()
+    .map((r) => r.teamId);
+}
+
 /** The account's teams in this org (for protection's team bypass); empty for a non-member. */
 function teamsOf(sql: SqlStorage, accountId: number): number[] {
   return sql
@@ -2510,6 +2531,7 @@ export {
   selectTeamMemberRole,
   slugWasAnotherTeams,
   teamsOf,
+  teamsAmong,
   ownsHere,
   hasAccess,
   putTeamGrant,

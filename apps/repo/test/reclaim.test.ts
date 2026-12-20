@@ -1196,6 +1196,11 @@ describe("reclaim", () => {
       expect(PacksSql.selectForgetNow(c.sql, new Set([p1]), at + 1)).toEqual(
         [],
       );
+      // A list kept without the recent row (from before it, or restored without it) is judged by
+      // its keys' garbage rows: held back within the hold all the same.
+      c.sql.exec("DELETE FROM pack_work WHERE name = 'forget-recent'");
+      expect(PacksSql.selectForgetNow(c.sql, none, at - 60_000)).toEqual([]);
+      expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
       // Its garbage row gone, deleted from R2 long since: named still, until the engine says so.
       c.sql.exec("DELETE FROM pack_garbage WHERE key = ?", p1);
       expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);

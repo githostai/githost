@@ -254,6 +254,7 @@ async function accountRoute(
     { AccountDomain: call.env.AccountDomain, token: o.seal },
     { accountId: o.accountId },
     {
+      for: "codespaces",
       write,
       // Every write that names a secret names it to auth, its selection's included: which machines get a
       // subscriber's credential is as much the site administrator's call as its value.

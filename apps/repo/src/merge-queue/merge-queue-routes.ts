@@ -27,6 +27,8 @@ const MERGE_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "Add the pull to its base's merge queue (pulls:merge on the base): {expectedHead?, jump?}. A jump goes to the front, only for someone who may bypass the rule. 403 when a path-limited caller's grants don't cover the pull's changes (forks/lend 1 for a fork's head, the engine's dry run 1). 503 when whether the pull's reviewers may still write can't be read (their Tenant, ≤1). 422 when the base has no queue, its grouping isn't ALLGREEN, the pull isn't ready (its own required checks included), or the queue is full. 200 with MergeQueue.EntryVal; already queued answers its entry, unless an agent stopped since entered it, whose entry goes first (its home asked, ≤2).",
+    // Rows: measured at most 131 R / 32 W past the floor (rows, system and api suites, 2026-12-20: api-2 122/30, api-3 131/32), and a quarter more.
+    rows: { read: 180, written: 42 },
   },
   {
     aspect: "merge-queue",
@@ -36,6 +38,8 @@ const MERGE_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Take the pull out of the queue (MANUAL): its enqueuer or author with pulls:write, anyone else with pulls:merge on the base. Every group behind it is rebuilt. 204, also when it wasn't queued.",
+    // Rows: measured at most 126 R / 32 W past the floor (rows, system and api suites, 2026-12-20: api-2 126/32), and a quarter more.
+    rows: { read: 170, written: 42 },
   },
   {
     aspect: "merge-queue",
@@ -45,6 +49,8 @@ const MERGE_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1 + MAX_PAGE_ASKS,
     summary:
       "A base's merge queue (?branch=): the rule's configuration with its required checks, and its entries in order with their groups (MergeQueue.QueueVal). The entries of agents stopped since they entered them go first (≤8 agents' homes asked).",
+    // Rows: measured at most 49 R / 0 W past the floor (rows, system and api suites, 2026-12-20: api-2 49/0, api-3 22/0), and a quarter more.
+    rows: { read: 80, written: 0 },
   },
 ];
 
