@@ -27,6 +27,12 @@
 // and fills what it keeps in memory, so it's held to a wake's allowance besides (ObjectRows' `wake`).
 // One that records a migration, whichever it is, is marked `rows.migrated`: that's paid once per object.
 // `countItems(n)` says how many items a batch brought (`rows.items`), for a ceiling's `each`.
+// `noteQueued(type, key)` says the invocation (or the message part it's in) asked for a message to run
+// (`rows.queued`, and a part's `queued`), and the drain names each part's message (`ran`), both as short
+// hashes: so a reader follows the work an action set off through the alarms that ran it.
+// When an invocation ends, what waits in its object's actor queue is read, by message type, a group's
+// steps each counted as its own (`rows.waiting`, JSON): an action's rows are measured until the work it
+// queued has run, and what it leaves for later is the difference in what waits before and after it.
 // `meterPart(label, fn)` gives a stretch of an invocation a subtotal of its own: the actor queue's
 // drain labels each message by type, so an alarm's rows split by message kind.
 //
@@ -149,6 +155,23 @@ function scalar(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * What waits in the object's actor queue (lib queue-sql.ts), by message type, as JSON: each row's own
+ * type, and each step of a group (type "queue/group", whose payload lists its steps). Read through the
+ * unpatched exec, so it counts nowhere; undefined for an object without the queue.
+ */
+function waitingOf(sql: object): string | undefined {
+  const row = scalar(
+    sql,
+    "SELECT json_group_object(t, n) AS waiting FROM (SELECT t, count(*) AS n FROM (" +
+      "SELECT type AS t FROM actor_queue WHERE type <> 'queue/group' UNION ALL " +
+      "SELECT json_extract(s.value, '$.message.type') AS t FROM actor_queue q, json_each(q.payload, '$.steps') s " +
+      "WHERE q.type = 'queue/group') GROUP BY t)",
+  );
+  const waiting = row?.["waiting"];
+  return typeof waiting === "string" ? waiting : undefined;
 }
 
 /** The tables whose writes reach a full-text index: each FTS5 table, and each table a trigger copies into one. */
@@ -408,6 +431,7 @@ function emit(
   object: string,
   request: Request | undefined,
   meter: Meter,
+  waiting: string | undefined,
 ): void {
   settle(meter);
   const total = { ...meter.direct };
@@ -456,7 +480,7 @@ function emit(
     total,
     meter.parts,
     meter.plans,
-    meter,
+    { ...meter, waiting },
     [
       ...[...named.values()]
         .sort(
@@ -501,7 +525,9 @@ function span(
   total: Tally,
   parts: ReadonlyMap<string, Tally>,
   plans: ReadonlyMap<string, readonly PlanKind[]>,
-  marks: Pick<Meter, "first" | "migrated" | "items">,
+  marks: Pick<Meter, "first" | "migrated" | "items" | "queued"> & {
+    readonly waiting?: string | undefined;
+  },
   top: readonly Named[] = [],
 ): void {
   tracing.enterSpan("rows", (s) => {
@@ -516,6 +542,10 @@ function span(
     if (marks.first) s.setAttribute("rows.first", true);
     if (marks.migrated) s.setAttribute("rows.migrated", true);
     if (marks.items > 0) s.setAttribute("rows.items", marks.items);
+    if (marks.queued.length > 0)
+      s.setAttribute("rows.queued", JSON.stringify(marks.queued));
+    if (marks.waiting !== undefined)
+      s.setAttribute("rows.waiting", marks.waiting);
     if (total.fts > 0) s.setAttribute("rows.fts", total.fts);
     if (parts.size > 0)
       s.setAttribute("rows.parts", JSON.stringify(Object.fromEntries(parts)));
@@ -613,7 +643,7 @@ function meterRows(
             before,
             new Map(),
             new Map(),
-            { first: false, migrated: false, items: 0 },
+            { first: false, migrated: false, items: 0, queued: [] },
           );
         const meter: Meter = {
           cursors: [],
@@ -628,12 +658,20 @@ function meterRows(
           first: !met.has(this),
           migrated: false,
           items: 0,
+          queued: [],
         };
         met.add(this);
         const request =
           name === "fetch" && args[0] instanceof Request ? args[0] : undefined;
         const done = (): void => {
-          emit(cls.name, kind, state.object, request, meter);
+          emit(
+            cls.name,
+            kind,
+            state.object,
+            request,
+            meter,
+            waitingOf(state.storage.sql),
+          );
         };
         let result: unknown;
         try {

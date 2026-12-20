@@ -71,9 +71,18 @@ export interface Use extends Rows {
   readonly migrated: boolean;
   /** The batch items it counted outside its parts (lib countItems): what its ceiling's `each` is for. */
   readonly items: number;
+  /** The trace it ran in: an action's requests and every call they made share one; each alarm starts its own. */
+  readonly trace?: string | undefined;
+  /** The messages it asked to run outside its parts, queued or joined (lib row-meter-part messageHash). */
+  readonly queued?: readonly string[] | undefined;
+  /** What waited in its object's actor queue when it ended, by message type; undefined for an object without one. */
+  readonly waiting?: Waiting | undefined;
   /** The trace's start, ms. */
   readonly start: number;
 }
+
+/** Queued messages by type, and how many of each. */
+export type Waiting = Readonly<Record<string, number>>;
 
 /** A statement a plan flags: its text (one line, cut short) and what it does without an index. */
 export interface Plan {
@@ -117,6 +126,10 @@ export interface Part extends Rows {
   /** The batch items those runs counted. */
   readonly items: number;
   readonly ceiling: RowCeiling | undefined;
+  /** The queued messages those runs ran (lib row-meter-part messageHash). */
+  readonly ran?: readonly string[] | undefined;
+  /** The messages those runs asked to run, queued or joined (messageHash). */
+  readonly queued?: readonly string[] | undefined;
 }
 
 /** What a use is counted under: its class and route, or its class and kind. */
@@ -726,10 +739,12 @@ const ATTRIBUTES = [
   "first",
   "migrated",
   "items",
+  "waiting",
+  "queued",
 ] as const;
 
 const SQL = `
-SELECT start_ms AS start, ${ATTRIBUTES.map((a) => `json_extract(attributes, '$."rows.${a}"') AS "${a}"`).join(", ")}
+SELECT start_ms AS start, trace_id AS trace, ${ATTRIBUTES.map((a) => `json_extract(attributes, '$."rows.${a}"') AS "${a}"`).join(", ")}
 FROM spans WHERE name = 'rows' AND start_ms >= ? ORDER BY start_ms`;
 
 /**
@@ -791,6 +806,12 @@ export async function readRows(base: string, since = 0): Promise<Use[]> {
       first: num("first") === 1,
       migrated: num("migrated") === 1,
       items: num("items"),
+      waiting: waitingOf(str("waiting")),
+      trace: str("trace"),
+      queued: (() => {
+        const q = str("queued");
+        return q === undefined ? [] : hashesOf(JSON.parse(q));
+      })(),
       start,
     });
   }
@@ -937,9 +958,17 @@ function partsOf(v: unknown): Record<string, Part> {
       items: n("items"),
       ceiling:
         typeof c === "object" && c !== null ? (c as RowCeiling) : undefined,
+      ran: hashesOf(field(r, "ran")),
+      queued: hashesOf(field(r, "queued")),
     };
   }
   return out;
+}
+
+function hashesOf(v: unknown): string[] {
+  return Array.isArray(v)
+    ? v.filter((h): h is string => typeof h === "string")
+    : [];
 }
 
 function plansOf(text: string | undefined): Plan[] {
@@ -1061,4 +1090,224 @@ export async function actionsQuiet(base: string): Promise<void> {
     throw new Error(
       `the serve's alarms ran on for two minutes without a ${String(QUIET_MS)} ms gap: an action's work would be measured cut short`,
     );
+}
+
+function waitingOf(text: string | undefined): Waiting | undefined {
+  if (text === undefined) return undefined;
+  const v: unknown = JSON.parse(text);
+  if (typeof v !== "object" || v === null) return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(v))
+    if (typeof n === "number" && n > 0) out[k] = n;
+  return out;
+}
+
+/** An object's key among the uses: its class and name (or id). */
+const objectKey = (u: Pick<Use, "class" | "object">): string =>
+  `${u.class} ${u.object}`;
+
+/**
+ * What waited in each object's actor queue before trace time `since`, as its last invocation before
+ * then left it: the state an action's window starts from.
+ */
+export async function waitingBefore(
+  base: string,
+  since: number,
+): Promise<Map<string, Waiting>> {
+  const sql = `
+SELECT cls, obj, waiting FROM (
+  SELECT json_extract(attributes, '$."rows.class"') AS cls, json_extract(attributes, '$."rows.object"') AS obj,
+    json_extract(attributes, '$."rows.waiting"') AS waiting,
+    ROW_NUMBER() OVER (PARTITION BY json_extract(attributes, '$."rows.class"'), json_extract(attributes, '$."rows.object"') ORDER BY start_ms DESC) AS n
+  FROM spans WHERE name = 'rows' AND start_ms < ? AND json_extract(attributes, '$."rows.waiting"') IS NOT NULL
+) WHERE n = 1`;
+  const res = await fetch(base + COUNT_QUERY, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sql, params: [since] }),
+  });
+  const body: unknown = await res.json();
+  const result: unknown = field(body, "result");
+  const columns = field(result, "columns");
+  const rows = field(result, "rows");
+  if (!Array.isArray(columns) || !Array.isArray(rows))
+    throw new Error(
+      `the serve's trace answered ${String(res.status)}: ${JSON.stringify(body).slice(0, 300)}`,
+    );
+  const at = (name: string): number => columns.indexOf(name);
+  const out = new Map<string, Waiting>();
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue;
+    const cls: unknown = row[at("cls")];
+    const obj: unknown = row[at("obj")];
+    const waiting: unknown = row[at("waiting")];
+    const w = waitingOf(typeof waiting === "string" ? waiting : undefined);
+    if (typeof cls === "string" && w !== undefined)
+      out.set(
+        objectKey({ class: cls, object: typeof obj === "string" ? obj : "" }),
+        w,
+      );
+  }
+  return out;
+}
+
+/**
+ * What a window's `uses` left queued, by message type: for each object they ran in, what waited when
+ * its last invocation of them ended, past what waited before them (`before`, waitingBefore). A message
+ * queued before the window and still waiting is its own, not this window's; one that ran is gone.
+ */
+export function leftQueued(
+  before: ReadonlyMap<string, Waiting>,
+  uses: readonly Use[],
+): Record<string, number> {
+  const after = new Map<string, Waiting>();
+  for (const u of [...uses].sort((a, b) => a.start - b.start))
+    if (u.waiting !== undefined) after.set(objectKey(u), u.waiting);
+  const left: Record<string, number> = {};
+  for (const [key, now] of after) {
+    const was = before.get(key) ?? {};
+    for (const [type, n] of Object.entries(now)) {
+      const more = n - (was[type] ?? 0);
+      if (more > 0) left[type] = (left[type] ?? 0) + more;
+    }
+  }
+  return left;
+}
+
+/** `left` as a line: each type with its count, sorted, or "nothing". */
+export function formatLeft(left: Readonly<Record<string, number>>): string {
+  const entries = Object.entries(left).sort(([a], [b]) => a.localeCompare(b));
+  return entries.length === 0
+    ? "nothing"
+    : entries.map(([t, n]) => `${t} ×${String(n)}`).join(", ");
+}
+
+/**
+ * What of a window's `uses` the action caused: every invocation in the traces its own requests began
+ * (an action's request and every call it made share a trace; an alarm begins one of its own), and,
+ * through the alarms, each queued message one of those asked to run, followed through what those
+ * messages ask for in turn. An alarm that ran any such message is counted with the other objects its
+ * trace reached; its messages that something else asked for are left out, and so is an alarm none of
+ * whose messages the action asked for: background that happened to run in the window. Errs high: a
+ * message the action joined counts as its own, and a mixed alarm's calls elsewhere count whole.
+ */
+export function causedUses(uses: readonly Use[]): Use[] {
+  const alarmTraces = new Set(
+    uses.filter((u) => u.kind === "alarm").map((u) => u.trace),
+  );
+  const own = (u: Use): boolean =>
+    u.trace !== undefined && !alarmTraces.has(u.trace);
+  const asked = new Set<string>();
+  const ask = (hs: readonly string[] | undefined): void => {
+    for (const h of hs ?? []) asked.add(h);
+  };
+  for (const u of uses)
+    if (own(u)) {
+      ask(u.queued);
+      for (const p of Object.values(u.parts)) ask(p.queued);
+    }
+  // An alarm's message counts once the action asked for it; what it asks for counts in turn, so go
+  // round until nothing more is found.
+  const causedTraces = new Set<string | undefined>();
+  const causedParts = new Map<Use, Set<string>>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const u of uses) {
+      if (u.kind !== "alarm") continue;
+      for (const [label, p] of Object.entries(u.parts)) {
+        const mine = causedParts.get(u) ?? new Set<string>();
+        if (mine.has(label) || !(p.ran ?? []).some((h) => asked.has(h)))
+          continue;
+        mine.add(label);
+        causedParts.set(u, mine);
+        causedTraces.add(u.trace);
+        ask(p.queued);
+        grew = true;
+      }
+    }
+    for (const u of uses)
+      if (
+        u.kind !== "alarm" &&
+        causedTraces.has(u.trace) &&
+        !own(u) &&
+        (u.queued ?? []).some((h) => !asked.has(h))
+      ) {
+        ask(u.queued);
+        for (const p of Object.values(u.parts)) ask(p.queued);
+        grew = true;
+      }
+  }
+  return uses.flatMap((u): Use[] => {
+    if (own(u)) return [u];
+    if (!causedTraces.has(u.trace)) return [];
+    if (u.kind !== "alarm") return [u];
+    const mine = causedParts.get(u);
+    if (mine === undefined) return [];
+    // The alarm with only the messages the action asked for, and its own share beside them.
+    const parts = Object.fromEntries(
+      Object.entries(u.parts).filter(([label]) => mine.has(label)),
+    );
+    const left = Object.entries(u.parts).filter(([label]) => !mine.has(label));
+    return [
+      {
+        ...u,
+        parts,
+        read: u.read - sum(left.map(([, p]) => p.read)),
+        written: u.written - sum(left.map(([, p]) => p.written)),
+        statements: u.statements - sum(left.map(([, p]) => p.statements)),
+      },
+    ];
+  });
+}
+
+/** The uses of `uses` that `caused` (causedUses) leaves out, whole, or an alarm's messages it didn't count. */
+export function notCaused(uses: readonly Use[], caused: readonly Use[]): Use[] {
+  const kept = new Map(
+    caused.map((u) => [`${u.trace ?? ""} ${useKey(u)} ${String(u.start)}`, u]),
+  );
+  return uses.flatMap((u): Use[] => {
+    const c = kept.get(`${u.trace ?? ""} ${useKey(u)} ${String(u.start)}`);
+    if (c === undefined) return [u];
+    const parts = Object.fromEntries(
+      Object.entries(u.parts).filter(([label]) => !(label in c.parts)),
+    );
+    if (Object.keys(parts).length === 0) return [];
+    // Only the left-out messages: the alarm's own share went with the action.
+    const ps = Object.values(parts);
+    return [
+      {
+        ...u,
+        parts,
+        read: sum(ps.map((p) => p.read)),
+        written: sum(ps.map((p) => p.written)),
+        statements: sum(ps.map((p) => p.statements)),
+      },
+    ];
+  });
+}
+
+/**
+ * An action's cost over several runs, each counted by cause: the most any run read and the most any
+ * wrote (each its own run's), with the shares of the run that cost the most in all.
+ */
+export function mostOf(runs: readonly (readonly Share[])[]): {
+  readonly read: number;
+  readonly written: number;
+  readonly shares: Share[];
+} {
+  const totals = runs.map((r) => ({
+    read: sum(r.map((s) => s.read)),
+    written: sum(r.map((s) => s.written)),
+    shares: [...r],
+  }));
+  const top = totals.reduce<(typeof totals)[number] | undefined>(
+    (a, b) =>
+      a === undefined || b.read + b.written > a.read + a.written ? b : a,
+    undefined,
+  );
+  return {
+    read: Math.max(0, ...totals.map((t) => t.read)),
+    written: Math.max(0, ...totals.map((t) => t.written)),
+    shares: top?.shares ?? [],
+  };
 }
