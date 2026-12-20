@@ -28,7 +28,9 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -512,8 +514,12 @@ async function main(): Promise<void> {
   mkdirSync(stand, { recursive: true });
   for (const program of ["bwrap", "socat"])
     writeFileSync(join(stand, program), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  // Run by a path of its own, as Homebrew's link is: an upgrade changes what it leads to.
+  const ranAs = join(tmp, "bin", "githost-runner");
+  mkdirSync(dirname(ranAs), { recursive: true });
+  symlinkSync(githostd, ranAs);
   const startGithostd = (): ChildProcess => {
-    const proc = spawn(githostd, ["run", "--home", home], {
+    const proc = spawn(ranAs, ["run", "--home", home], {
       env: {
         ...process.env,
         PATH: `${stand}:${process.env.PATH ?? ""}`,
@@ -1562,6 +1568,77 @@ async function main(): Promise<void> {
       );
       await until("the condition gone from the page", 30, async () =>
         (await computerPage()).includes(SAYS) ? undefined : true,
+      );
+    },
+  );
+
+  await check(
+    "versions: the page says what runs, and an upgrade where it was run from is taken up once",
+    async () => {
+      const said = (await computerPage()).replace(/<[^>]*>/g, " ");
+      must(
+        /githost-runner\s+\d+\.\d+\.\d+/.test(said) &&
+          /Claude Code\s+2\.1\.348/.test(said),
+        `the page doesn't say the versions: ${grep(said, "Claude Code")}`,
+      );
+      // Its keepalive, which is when it reads what's installed, made short, and started again with it.
+      const cfgNow = JSON.parse(
+        readFileSync(join(home, "config.json"), "utf8"),
+      ) as Record<string, unknown>;
+      writeFileSync(
+        join(home, "config.json"),
+        JSON.stringify({ ...cfgNow, report_secs: 10 }, null, 2),
+      );
+      const pid = must1(current.pid, "githostd has no pid");
+      process.kill(pid, "SIGTERM");
+      await until("it stops", 60, async () =>
+        current.exitCode !== null ? true : undefined,
+      );
+      current = startGithostd();
+      await until("back online", 60, async () =>
+        (await runnerView()).online ? true : undefined,
+      );
+      // An upgrade that says it's 9.9.9 and runs as the same program: it's taken up once, by the same
+      // process, and the page then says which is installed and which runs.
+      const lying = join(tmp, "bin", "lying");
+      writeFileSync(
+        lying,
+        `#!/bin/sh\n[ "$1" = --version ] && { echo 'githost-runner 9.9.9'; exit 0; }\nexec '${githostd}' "$@"\n`,
+        { mode: 0o755 },
+      );
+      const swap = (to: string): void => {
+        const next = `${ranAs}.next`;
+        symlinkSync(to, next);
+        renameSync(next, ranAs);
+      };
+      swap(lying);
+      const upgraded = (): number =>
+        readFileSync(join(home, "records.jsonl"), "utf8")
+          .split("\n")
+          .filter((l) => l.includes('"stopped":"upgraded"')).length;
+      await until("it goes on as what's installed", 90, async () =>
+        upgraded() === 1 ? true : undefined,
+      );
+      await until("the page says 9.9.9 is installed", 90, async () =>
+        (await computerPage()).includes(
+          "githost-runner 9.9.9 is installed on this computer",
+        )
+          ? true
+          : undefined,
+      );
+      must(current.exitCode === null, "githostd ended as it switched");
+      await until("online after it", 60, async () =>
+        (await runnerView()).online ? true : undefined,
+      );
+      // Several keepalives on, it hasn't tried again.
+      await sleep(35_000);
+      must(upgraded() === 1, `it switched ${upgraded()} times`);
+      // Put back: what's installed is what runs, and the page no longer says otherwise.
+      swap(githostd);
+      await until("the notice gone from the page", 90, async () =>
+        (await computerPage()).includes("is installed on this computer")
+          ? undefined
+          : true,
       );
     },
   );

@@ -1363,8 +1363,10 @@ void describe("server rendering", () => {
     // Her organizations (2), the team, which of their repositories she reads, plus the shell's.
     assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 7);
     const page = await res.text();
-    // A stop she made herself is hers: "you", never her login.
-    assert.match(page, /Stopped by you: the ledger moved to books/);
+    // A stop she made herself is hers: "you", never her login. Its chip says stopped, so the
+    // line under it starts "By", and doesn't say stopped twice.
+    assert.match(page, /By you: the ledger moved to books/);
+    assert.doesNotMatch(page, /Stopped by you/);
     // Words however old; where she may not read them, that, and never that there are none.
     assert.match(page, /Reading\./);
     assert.match(
