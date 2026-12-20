@@ -18,6 +18,7 @@ import type * as Ctx from "../src/inbox/inbox-context.ts";
 import type { InboxDomain } from "../src/inbox/inbox-domain.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
 import * as ChainSql from "../src/inbox/chain/chain-sql.ts";
+import * as PushSql from "../src/inbox/push/push-sql.ts";
 import * as ThreadsSql from "../src/inbox/threads/threads-sql.ts";
 import * as WatchesSql from "../src/inbox/watches/watches-sql.ts";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
@@ -3674,6 +3675,42 @@ describe("push: devices, the allowlist, quiet hours", () => {
     const test = await call(name, "POST", "/devices/p/test", as("stranger"));
     expect(test.status).toBe(404);
     await test.text();
+  });
+
+  it("forgets an hour past the week when a new hour is counted, and keeps the hour it adds to", async () => {
+    const name = await fresh("stranger");
+    const hour = 3_600_000;
+    const t0 = 1_000 * hour;
+    const hours = () =>
+      runInDurableObject(
+        stubOf(name),
+        (_: InboxDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ hour: number; takes: number }>(
+              "SELECT hour, takes FROM stats ORDER BY hour",
+            )
+            .toArray()
+            .map((r) => [r.hour, r.takes]),
+      );
+    await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state: DurableObjectState) => {
+        PushSql.count(state.storage.sql, { takes: 1 }, t0);
+        PushSql.count(state.storage.sql, { takes: 1 }, t0 + 1);
+      },
+    );
+    expect(await hours()).toEqual([[1_000, 2]]);
+    await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state: DurableObjectState) => {
+        PushSql.count(
+          state.storage.sql,
+          { takes: 1 },
+          t0 + PushSql.STATS_HOURS * hour,
+        );
+      },
+    );
+    expect(await hours()).toEqual([[1_000 + PushSql.STATS_HOURS, 1]]);
   });
 
   it("answers a test push with what the service said, and counts by the hour", async () => {

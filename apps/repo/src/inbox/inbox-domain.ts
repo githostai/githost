@@ -413,14 +413,15 @@ class InboxDomain extends DurableObject<Env> {
    */
   initContext(): Ctx.Context | undefined {
     if (!this.schema.built()) return undefined;
-    const entity = InboxSql.select(this.ctx.storage.sql);
-    if (entity === undefined) return undefined;
     const ports = this.portsOf();
+    // The entity row is written only here (made, retired), and each write updates the context, so a
+    // context held keeps it current without reading it again.
     if (this.context !== undefined) {
-      this.context.entity = entity;
       this.context.ports = ports;
       return this.context;
     }
+    const entity = InboxSql.select(this.ctx.storage.sql);
+    if (entity === undefined) return undefined;
     this.context = {
       env: this.env,
       state: this.ctx,
@@ -539,15 +540,22 @@ class InboxDomain extends DurableObject<Env> {
       principal.owner !== null &&
       principal.id === context.entity.accountId
     ) {
-      ChainSql.hear(context.sql, {
+      const chain: Inbox.Chain = {
         owner: principal.owner,
         chain: principal.chain,
         version: principal.grantVersion ?? 0,
-      });
-      ChainSql.hearScope(
-        context.sql,
-        scopeOf({ ...principal, token: null }, grant, context.ports.now()),
+      };
+      const grantScope = scopeOf(
+        { ...principal, token: null },
+        grant,
+        context.ports.now(),
       );
+      const heard = JSON.stringify([chain, grantScope]);
+      if (context.chainHeard !== heard) {
+        ChainSql.hear(context.sql, chain);
+        ChainSql.hearScope(context.sql, grantScope);
+        context.chainHeard = heard;
+      }
     }
     // What a token, or an agent's grant, lets its caller see of this Inbox.
     const scope = scopeOf(principal, grant, context.ports.now());
@@ -567,6 +575,10 @@ class InboxDomain extends DurableObject<Env> {
           InboxSql.retire(context.sql, at);
           HandoffOps.arm(context);
         });
+        context.entity = {
+          ...context.entity,
+          retiredAt: context.entity.retiredAt ?? at,
+        };
         return noContent();
       }
       case "threads":

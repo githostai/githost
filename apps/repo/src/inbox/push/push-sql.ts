@@ -440,18 +440,22 @@ type Counter =
   | "nil"
   | "fold";
 
-/** Add to this hour's counters, in one write; forget hours past the week. Their names are constants. */
+/**
+ * Add to this hour's counters, in one write. The hours past the week are forgotten when an hour's row
+ * is new: its first counter then holds no more than was just added.
+ */
 function countStats(
   sql: SqlStorage,
   add: Readonly<Partial<Record<Counter, number>>>,
   now: number,
 ): void {
   const added = Object.entries(add).filter(([, n]) => n > 0);
-  if (added.length === 0) return;
+  const lead = added[0];
+  if (lead === undefined) return;
   const hour = Math.floor(now / HOUR_MS);
   const names = added.map(([what]) => what);
-  sql
-    .exec(
+  const first = sql
+    .exec<{ readonly n: number }>(
       "INSERT INTO stats (hour, " +
         names.join(", ") +
         ") VALUES (?" +
@@ -460,17 +464,20 @@ function countStats(
         names
           .map((what) => what + " = " + what + " + excluded." + what)
           .join(", ") +
-        " RETURNING hour",
+        " RETURNING " +
+        lead[0] +
+        " AS n",
       hour,
       ...added.map(([, n]) => n),
     )
-    .toArray();
-  sql
-    .exec(
-      "DELETE FROM stats WHERE hour <= ? RETURNING hour",
-      hour - STATS_HOURS,
-    )
-    .toArray();
+    .one().n;
+  if (first <= lead[1])
+    sql
+      .exec(
+        "DELETE FROM stats WHERE hour <= ? RETURNING hour",
+        hour - STATS_HOURS,
+      )
+      .toArray();
 }
 
 /**
