@@ -4811,6 +4811,59 @@ jobs:
           `${JSON.stringify(set)} reads: ${may}`,
         );
       }
+      // Whether it starts agents is changed from its page, and the limits on its branches and folders
+      // go back as they were. A save from an older page changes nothing.
+      const botPage = "/agents/ada/ada-bot";
+      const limited = await api<Granted>("GET", grantOf, asAda);
+      const startsForm = await b.get(`${botPage}?starts=1`);
+      const startsAudit = await audit(`${botPage}?starts=1`, startsForm.html);
+      const formVersion = String(limited.version);
+      expect(
+        startsForm.status === 200 &&
+          startsAudit.length === 0 &&
+          startsForm.html.includes(`name="version" value="${formVersion}"`) &&
+          !(await ub.get(`${botPage}?starts=1`)).html.includes('id="starts"'),
+        `${botPage}?starts=1: ${String(startsForm.status)} ${startsAudit.join("\n    ")}`,
+      );
+      const started = await b.post(botPage, {
+        action: "starts",
+        starts: "yes",
+        version: formVersion,
+      });
+      const widened = await api<Granted>("GET", grantOf, asAda);
+      expect(
+        (started.location ?? "").includes("done=") &&
+          widened.grant?.permissions["agents"] === "write" &&
+          widened.grant.permissions["contents"] === "write" &&
+          JSON.stringify(widened.grant.refs) ===
+            JSON.stringify(limited.grant?.refs) &&
+          JSON.stringify(widened.grant.paths) ===
+            JSON.stringify(limited.grant?.paths) &&
+          JSON.stringify(widened.grant.repositories) ===
+            JSON.stringify(limited.grant?.repositories),
+        `let it start agents: ${String(started.location)} ${JSON.stringify(widened)}`,
+      );
+      const older = await b.post(botPage, {
+        action: "starts",
+        starts: "no",
+        version: formVersion,
+      });
+      expect(
+        (older.location ?? "").includes("failed=") &&
+          (await api<Granted>("GET", grantOf, asAda)).version ===
+            widened.version,
+        `a save from an older page: ${String(older.location)}`,
+      );
+      // Someone it doesn't answer to changes nothing, whatever they send.
+      await ub.post(botPage, {
+        action: "starts",
+        starts: "no",
+        version: String(widened.version),
+      });
+      expect(
+        (await api<Granted>("GET", grantOf, asAda)).version === widened.version,
+        "una changed what ada-bot may do",
+      );
       // As it was: the checks after this one use ada-bot.
       await api("PUT", grantOf, {
         ...asAda,
@@ -8846,6 +8899,22 @@ jobs:
       );
       const v = await audit(path, r.html);
       expect(v.length === 0, v.join("\n    "));
+    },
+  );
+
+  await check(
+    "a box's preview is drawn as its comment will be, its people and references named, in a fixed number of calls",
+    async () => {
+      // Its worst case: a person named and an issue referred to, so each of its reads is made.
+      const r = await b.post("/acceptance/atlas/preview", {
+        text: `Seen by @ada too, see #${String(issueN)}. **Twice** now.`,
+      });
+      expect(r.status === 200, `got ${r.status}`);
+      expect(
+        r.html.includes("<strong>Twice</strong>"),
+        "the Markdown isn't drawn",
+      );
+      expect(!/<html|<header/.test(r.html), "the preview is a whole page");
     },
   );
 
@@ -15738,6 +15807,14 @@ jobs:
       // a rewrite counts as the page asked for, so it is asked for by its own path).
       await at("/agents/everyone", [], async () => {
         await b.get("/agents/everyone?everyone=1");
+      });
+      // The agents one person made, the same way.
+      await at("/agents/made-by", [], async () => {
+        const made = await b.get("/agents/made-by?everyone=1&by=ada");
+        expect(
+          made.status === 200 && made.html.includes("/agents/ada/ada-bot"),
+          `the agents ada made: ${made.status}`,
+        );
       });
       // The agents that aren't running, at a refused cursor; a new message, its form and its send.
       await at("/agents/stopped", [], async () => {

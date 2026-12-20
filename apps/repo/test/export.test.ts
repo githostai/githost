@@ -447,7 +447,12 @@ describe("RepoService /export", () => {
       format: 2,
       repo: { full_name: "acme/" + r.name, visibility: "private" },
       packs: [{ key: "{key}/1-x.pack", r2: pack, bytes: 4, objects: 3 }],
-      prefixes: ["ci/{key}/logs/", "releases/{id}/", "{key}/events/"],
+      prefixes: [
+        "ci/{key}/logs/",
+        "releases/{id}/",
+        "images/{id}/",
+        "{key}/events/",
+      ],
     });
     expect(m.tables[0]?.name).toBe("people");
     expect(m.tables.find((t) => t.name === "refs")?.rows).toBe(2);
@@ -902,6 +907,8 @@ describe("RepoService /export", () => {
     await env.packs.put("packs/" + key + "/1-x.pack", "PACK");
     await env.packs.put("ci/" + key + "/logs/5", "a log");
     await env.packs.put("ci/" + key + "/logs-zip/5/1", "derived");
+    const image = crypto.randomUUID();
+    await env.packs.put("images/" + String(r.repoId) + "/" + image, "IMG");
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
     expect(
       await body(await call(r.name, "GET", `/${m.id}/objects?prefix=0`)),
@@ -914,14 +921,21 @@ describe("RepoService /export", () => {
     ).toEqual({ objects: [], cursor: null });
     expect(
       await body(await call(r.name, "GET", `/${m.id}/objects?prefix=2`)),
+    ).toEqual({
+      objects: [{ path: "images/{id}/" + image, size: 3 }],
+      cursor: null,
+    });
+    expect(
+      await body(await call(r.name, "GET", `/${m.id}/objects?prefix=3`)),
     ).toEqual({ objects: [], cursor: null });
     expect(
-      (await call(r.name, "GET", `/${m.id}/objects?prefix=3`)).status,
+      (await call(r.name, "GET", `/${m.id}/objects?prefix=4`)).status,
     ).toBe(400);
     const object = (path: string): Promise<Response> =>
       call(r.name, "GET", `/${m.id}/object?path=${encodeURIComponent(path)}`);
     expect(await (await object("packs/{key}/1-x.pack")).text()).toBe("PACK");
     expect(await (await object("ci/{key}/logs/5")).text()).toBe("a log");
+    expect(await (await object("images/{id}/" + image)).text()).toBe("IMG");
     for (const outside of [
       "packs/{key}/other.pack",
       "ci/{key}/logs/",

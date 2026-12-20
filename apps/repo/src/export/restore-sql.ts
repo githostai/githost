@@ -912,6 +912,7 @@ function adjust(
     case "auto_merge":
       return undefined;
     case "release_assets":
+    case "images":
       return get("state") === "uploading" ? undefined : out;
     case "ci_checks":
       if (get("kind") === "job" && unfinished()) {

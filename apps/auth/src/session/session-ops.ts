@@ -2786,7 +2786,7 @@ async function pickRunner(
 ): Promise<{
   readonly id: string;
   readonly container: Runner.Container | null;
-  /** Why it's on githost rather than on the computer it runs on first. */
+  /** Why it's on githost rather than on the computer it runs on first, or on another computer than its conversation's. */
   readonly overflowed?: Session.Short;
   /** Why the computer can't run it yet. */
   readonly waits?: Session.Short;
@@ -2889,9 +2889,12 @@ async function pickRunner(
     });
   const { id, container } = picked;
   if (container !== null) return { id, container };
+  // On another computer than its conversation's, which is offline: said on the session as a start on
+  // githost for want of a computer is (githost#237).
+  const moved = picked.moved === undefined ? {} : { overflowed: picked.moved };
   if (picked.overflows === true) {
     const short = await shortOf(access, id);
-    if (short === undefined) return { id, container };
+    if (short === undefined) return { id, container, ...moved };
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
@@ -2905,7 +2908,7 @@ async function pickRunner(
   if (!picked.online) return { id, container, waits: "offline" };
   return picked.live >= picked.capacity
     ? { id, container, waits: "full" }
-    : { id, container };
+    : { id, container, ...moved };
 }
 
 /** Where a person chose an agent runs, after "runs on". */

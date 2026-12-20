@@ -91,6 +91,7 @@ async function postServiceLeaked(
         AccountOps.isRecord(body) && typeof body["where"] === "string"
           ? body["where"]
           : "",
+      kept: !(AccountOps.isRecord(body) && body["kept"] === false),
     },
   );
   return AccountOps.json(result);

@@ -2404,6 +2404,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "POST",
+    path: "/api/v3/repos/:owner/:repo/images",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own (GitHub has no API for it): an image for what the caller writes here, ?alt= the sentence on what it shows, the body its bytes (Content-Length required, 411 without; at most 10 MiB), streamed to RepoService, which reads its type from its first bytes, reserves, writes R2 and completes: the repository (1), RepoService (1). 201 {id, url, markdown, bytes, content_type}; 413, 415, 429.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
     path: "/api/v3/repos/:owner/:repo/releases/:release_id/assets/uploads",
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
@@ -2524,7 +2533,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "GitHub's artifacts list, ready and expired, newest first (?name=, ?per_page= at most 100, ?page=). The list, total_count and ?name= cover the repository's newest 10,000, so a name only an older one has answers none: the repository (1), the Repo's GET /ci/artifacts (actions:read) (1) (rest listArtifacts). {total_count, artifacts}.",
+      "GitHub's artifacts list, ready and expired, newest first (?name=, ?per_page= at most 100, ?page= within the newest 10,000, ?after= the cursor its Link header gives, which goes on past them; a page by cursor may come back short with more to follow). total_count is of the repository's newest 10,000: the repository (1), the Repo's GET /ci/artifacts (actions:read) (1) (rest listArtifacts). {total_count, artifacts}, Link rel=\"next\".",
   },
   {
     aspect: "rest",
