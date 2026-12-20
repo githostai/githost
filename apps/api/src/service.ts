@@ -626,6 +626,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await routeNotifications(call, routing.request.method, s);
   if (s.length === 2 && a === "user" && b === "notices")
     return await get(() => NotificationsOps.getNotices(call));
+  if (s.length === 2 && a === "user" && b === "ready")
+    return await get(() => NotificationsOps.getReady(call));
   // GitHub's Codespaces over agents' machines (rest/codespaces-ops.ts); its secrets are keys'.
   if (a === "user" && b === "codespaces") {
     const answer = await CodespacesOps.routeUserCodespaces(
