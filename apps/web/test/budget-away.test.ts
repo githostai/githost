@@ -73,6 +73,18 @@ void test("several paid: what's left is shared as auth shares it, people's first
     takingItAway({ ...several, left: 5 }),
     `${NO_LIMIT} The $1.00 left of what scout gave it and $2.00 left of what lead gave it go back.`,
   );
+  // Agents' money alone, $12 of $15 spent: what's left is the newest's.
+  assert.equal(
+    takingItAway({
+      ...own,
+      left: 3,
+      funded: [
+        { by: "lead", part: 10 },
+        { by: "scout", part: 5 },
+      ],
+    }),
+    `${NO_LIMIT} The $3.00 left of what scout gave it goes back.`,
+  );
   // Down to what people gave, or nothing: no agent gets any back.
   assert.equal(takingItAway({ ...several, left: 2 }), NO_LIMIT);
   assert.equal(takingItAway({ ...several, left: 0 }), NO_LIMIT);

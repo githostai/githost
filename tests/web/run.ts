@@ -12157,11 +12157,14 @@ jobs:
           plain(offer.html).includes("Nothing limits it now."),
         `${tab}&give=1: ${offer.status} ${v.join("\n    ")}`,
       );
-      const none = await b.post(tab, { action: "budget", amount: "0" });
-      expect(
-        none.status === 303 && (none.location ?? "").includes("failed="),
-        `a budget of nothing: ${none.status} ${none.location}`,
-      );
+      // Nothing, or an amount that rounds to it, would stop the agent at once.
+      for (const amount of ["0", "0.004"]) {
+        const none = await b.post(tab, { action: "budget", amount });
+        expect(
+          none.status === 303 && (none.location ?? "").includes("failed="),
+          `a budget of ${amount}: ${none.status} ${none.location}`,
+        );
+      }
       const back = await b.post(tab, { action: "budget", amount: "25" });
       expect(
         back.status === 303 &&

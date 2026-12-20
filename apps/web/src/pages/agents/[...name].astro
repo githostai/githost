@@ -159,11 +159,12 @@ if (Astro.request.method === "POST") {
   }
   if (action === "fund") {
     const raw = field("amount").replace(/^\$/, "");
-    const amount = Number(raw);
+    // To the cent first, so an amount under half a cent is refused, never sent as nothing.
+    const amount = Math.round(Number(raw) * 100) / 100;
     const backTo = (q: Record<string, string>) => Astro.redirect(`${sessionsPath(name, q)}#budget`, 303);
     if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ fund: "1", failed: "An amount is a number of dollars above zero, as 5 or 12.50." });
     try {
-      const r = await agentAct(s, name, { kind: "fund", dollars: Math.round(amount * 100) / 100 });
+      const r = await agentAct(s, name, { kind: "fund", dollars: amount });
       // A resumed fund reads Starting until its session reports in (agent-state.ts, `fundedAt`).
       return backTo({
         done: `Funded ${usd(amount)}.${r.resumed ? ` ${name} had run out: it's starting again in the same session, with its memory.` : ""}`,
@@ -178,10 +179,11 @@ if (Astro.request.method === "POST") {
   if (action === "budget") {
     const backTo = (q: Record<string, string>, at: string) => Astro.redirect(`${sessionsPath(name, q)}#${at}`, 303);
     const raw = field("amount").replace(/^\$/, "");
-    const amount = Number(raw);
+    // To the cent first, so an amount under half a cent is refused, never sent as nothing.
+    const amount = Math.round(Number(raw) * 100) / 100;
     if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ give: "1", failed: "A budget is a number of dollars above zero, as 5 or 12.50." }, "give");
     try {
-      const r = await giveBudget(s, name, Math.round(amount * 100) / 100);
+      const r = await giveBudget(s, name, amount);
       if (r === null) return backTo({ failed: "It was given a budget since you opened this, so yours changed nothing. It's shown below as it is now." }, "ledger-h");
       return backTo({ done: gaveItOne(name, r), ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
     } catch (e) {
