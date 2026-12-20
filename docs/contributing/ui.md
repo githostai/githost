@@ -143,7 +143,8 @@ its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself.
 Say what happened in words, with the one step that helps, and never lose what someone typed.
 
 **A failed read says so.** Shown as an empty list or a zero, "couldn't look" reads as "nothing here". A read that fails after
-the page has found its subject is an error with Try again, not "Page not found" (`lib/already-found.ts`).
+the page has found its subject is an error with Try again, not "Page not found". `load` in `lib/page.ts`
+is for the read that finds the subject, and `loadFound` beside it for the reads after.
 
 **What someone may not read is a 404,** so a page never confirms that a private thing exists. Other refusals no page caught
 show `Refused.astro`. The middleware gives a caught refusal or miss its real status (`lib/caught-page.ts`), because agents
