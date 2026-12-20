@@ -1665,9 +1665,16 @@ describe("what someone set, in a backup and back", () => {
     };
     const limits = { jobs: 30, sessions: 0, machineMicros: 25_000_000 };
     const saved = { issueTypes, limits };
+    // The base role is read with them, and restored on its own (PUT /reach/restore/base).
     for (const _time of ["first", "again"])
-      expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
-    expect(await ok(home, "GET", PATH, ADMIN)).toEqual(saved);
+      expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual({
+        ...saved,
+        base: "read",
+      });
+    expect(await ok(home, "GET", PATH, ADMIN)).toEqual({
+      ...saved,
+      base: "read",
+    });
     expect(
       await ok(home, "POST", "/issue-types", as("person"), {
         name: "Spike",
@@ -1678,11 +1685,15 @@ describe("what someone set, in a backup and back", () => {
 
   it("takes the same again once the organization has a repository, as a restore that went on sends it, and nothing else", async () => {
     const home = tenantName("org");
-    const here = (await ok(home, "GET", PATH, ADMIN)) as {
+    const { base, ...here } = (await ok(home, "GET", PATH, ADMIN)) as {
+      readonly base: unknown;
       readonly issueTypes: { readonly last: number };
     };
     const saved = { ...here, limits: { ...none, jobs: 30 } };
-    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
+    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual({
+      ...saved,
+      base,
+    });
     const other = await call(home, "POST", PATH, RESTORE, {
       ...saved,
       issueTypes: { ...here.issueTypes, last: here.issueTypes.last + 1 },
@@ -1706,8 +1717,14 @@ describe("what someone set, in a backup and back", () => {
   it("says a person's has no issue types, takes back its limits, and is the restore's alone to write", async () => {
     const home = tenantName("person");
     const saved = { issueTypes: null, limits: { ...none, sessions: 50 } };
-    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
-    expect(await ok(home, "GET", PATH, ADMIN)).toEqual(saved);
+    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual({
+      ...saved,
+      base: null,
+    });
+    expect(await ok(home, "GET", PATH, ADMIN)).toEqual({
+      ...saved,
+      base: null,
+    });
     for (const who of [ADMIN, as("person"), repoSvc("places")]) {
       const refused = await call(home, "POST", PATH, who, saved);
       expect([401, 403]).toContain(refused.status);
@@ -1728,6 +1745,25 @@ describe("what someone set, in a backup and back", () => {
     });
     expect(twice.status).toBe(422);
     await twice.text();
+  });
+});
+
+describe("an organization's base role, in a backup", () => {
+  beforeEach(buildWorld);
+
+  it("is in what a backup reads of an organization, as it was set, and null for none", async () => {
+    const home = tenantName("org");
+    for (const base of ["write", null] as const) {
+      const set = await call(home, "PUT", "/reach/restore/base", ADMIN, {
+        base,
+        why: "restored",
+      });
+      expect(set.status).toBe(204);
+      await set.text();
+      expect(await ok(home, "GET", "/settings/backup", ADMIN)).toMatchObject({
+        base,
+      });
+    }
   });
 });
 

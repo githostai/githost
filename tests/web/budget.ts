@@ -118,7 +118,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/projects/index.astro": 11,
   "[owner]/[repo]/issues/[n].astro": 14, // +2 a refused relationship, drawn with what was typed: the title search that found it (repo reads reviews) and its refused write; repo, …/issues/:n/page (issue, its timeline's window: head, Load more slice, tail), …/issues/:n/lists (menus), what agents said they're on about it (1), plus the shell's and page's fixed calls
   "[owner]/[repo]/issues/index.astro": 12,
-  "[owner]/[repo]/issues/new.astro": 13, // the repository (2), the labels, milestones and who can be assigned (3), and for triage the types (1) and the linked Projects (2); a post names its people (1), opens it (1) and adds it to the Projects chosen (at most 5), then redirects, or, refused, draws the form again; plus the shell's fixed calls
+  "[owner]/[repo]/issues/new.astro": 13, // the repository (2), the labels, milestones and who can be assigned (3), and for triage the types (1) and the linked Projects (2); started from a Project, that Project (1); a post names its people (1), opens it (1) and adds it to the Projects chosen (at most 5, or the starting one and 4 more, which adds it and sets its place: 2), then redirects, or, refused, draws the form again; plus the shell's fixed calls
   "[owner]/[repo]/preview.astro": 8, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's fixed calls
   "[owner]/[repo]/activity.astro": 9, // 5; a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
   "[owner]/[repo]/activity/removals/index.astro": 6, // the shell's 2, the repository (2), and on a POST the ask (1) before the redirect
@@ -136,6 +136,8 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/access.astro": 13,
   "[owner]/[repo]/compare/[...spec].ts": 2, // a redirect: the shell's
   "[owner]/[repo]/releases/download/[...path].ts": 6, // the shell's 2, the repository (2), its release, the stream
+  "[owner]/[repo]/images/index.ts": 5, // an image put into a comment: the shell's 2, the repository (2), RepoService's stream to storage (1)
+  "[owner]/[repo]/images/[id].ts": 5, // an image, or its delete: the shell's 2, the repository (2), then RepoService's stream, or Repo's delete (1)
   "[owner]/[repo]/branches.json.ts": 4, // the branch picker's search: the code read (1), with the shell's 2 and its claim
   "[owner]/[repo]/similar.ts": 5, // the shell's 2, the repository (2), the similar issues
   "[owner]/[repo]/settings/actions.astro": 8, // the branches page's calls, plus the secrets' names and a page of variables, and the variable being changed or a write
@@ -218,9 +220,11 @@ export const CEILINGS: Record<string, number> = {
   "users/[user]/projects/[n]/views/[v]/export.ts": 4,
   "orgs/[org]/projects/[n]/views/[v].astro": 9,
   "orgs/[org]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
+  "orgs/[org]/projects/[n]/views/[v]/new.astro": 5, // the Project, then the viewer's recent repositories and the Project's links (none once a repository is named: it hands on), plus the shell's 2
   "users/[user]/projects/[n]/index.astro": 4,
   "users/[user]/projects/[n]/views/[v].astro": 9,
   "users/[user]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
+  "users/[user]/projects/[n]/views/[v]/new.astro": 5, // the Project, then the viewer's recent repositories and the Project's links (none once a repository is named: it hands on), plus the shell's 2
   // A Project's settings (lib/projects/project-settings.ts): the shell's 2, the directory's number
   // (1), the Project (1). A form posts one PATCH or DELETE in its place, then redirects.
   "orgs/[org]/projects/[n]/settings.astro": 5, // +1 a refused save, which reads the Project again to show it with what was typed

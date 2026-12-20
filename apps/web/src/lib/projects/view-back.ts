@@ -8,7 +8,9 @@
 
 import type { DirectoryProject } from "@githost/directory/project-reads";
 import type { Services } from "../services/request";
-import { keySetOf, keySetText, type KeySet } from "./moves";
+import * as ProjectsClient from "@githost/repo/projects-client";
+import { keyName, keySetOf, keySetText, type KeySet } from "./moves";
+import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 
 /** What the address or form asks to go back to, before the Project is found. */
@@ -91,4 +93,23 @@ export function backPairs(b: {
       ? []
       : [["field", String(b.field)] as [string, string]]),
   ];
+}
+
+/**
+ * Where in the view the new issue goes, as its heading names it ("Todo", "No Status"): the board's
+ * column, else the first value it carries. One read, of the Project's fields, and only when it
+ * carries a value.
+ */
+export async function placeName(
+  s: Services,
+  back: ViewBack,
+): Promise<string | undefined> {
+  const value =
+    back.values.find((v) => v.fieldId === back.field) ?? back.values[0];
+  if (value === undefined) return undefined;
+  const { fields } = await onProject(s, "project fields", (a) =>
+    ProjectsClient.fields(a, back.projectId),
+  );
+  const field = fields.find((f) => f.fieldId === value.fieldId);
+  return field === undefined ? undefined : keyName(field, value.key);
 }
