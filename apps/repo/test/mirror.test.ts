@@ -2,6 +2,7 @@
 // a fake engine with the default branch and v* tags only, its report swapped into how the push ended, and
 // a start that fails tried again later. The keys object's say-so (KeysClient.mirrorKey) is faked here, and
 // read through the seams (mirror-seams.ts) as the mirror reads it.
+import { MIRROR_ROUTES } from "../src/mirror/mirror-routes.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
@@ -408,15 +409,49 @@ describe("mirror", () => {
               oid(10 + i),
             );
         });
-        return MirrorOps.put(
-          c,
-          {
-            remote: "https://github.com/c9r/githost.git",
-            key: "GITHUB_MIRROR",
-          },
-          11,
-        );
       });
+      // Each of /mirror's routes beside them, its permission check aside (a few rows of its own).
+      const routes = await inRepo(repoId, async (c) => {
+        const put = await rowsIn(
+          c.sql,
+          () =>
+            MirrorOps.put(
+              c,
+              {
+                remote: "https://github.com/c9r/githost.git",
+                key: "GITHUB_MIRROR",
+              },
+              11,
+            ),
+          true,
+        );
+        const get = await rowsIn(
+          c.sql,
+          async () => MirrorOps.view(c.sql, "main", Date.now()),
+          true,
+        );
+        const push = await rowsIn(
+          c.sql,
+          async () => MirrorOps.pushNow(c),
+          true,
+        );
+        return { put, get, push };
+      });
+      for (const [method, path, used] of [
+        ["PUT", "/mirror", routes.put],
+        ["GET", "/mirror", routes.get],
+        ["POST", "/mirror/push", routes.push],
+      ] as const) {
+        const declared = MIRROR_ROUTES.find(
+          (r) => r.method === method && r.path === path,
+        )?.rows;
+        expect(used.read, method + " " + path).toBeLessThanOrEqual(
+          declared?.read ?? 0,
+        );
+        expect(used.written, method + " " + path).toBeLessThanOrEqual(
+          declared?.written ?? 0,
+        );
+      }
       const used = await inRepo(repoId, async (c) => {
         c.sql.exec("UPDATE mirror SET due_at = 0 WHERE due_at IS NOT NULL");
         return rowsIn(c.sql, () => MirrorOps.start(c), true);
@@ -428,6 +463,14 @@ describe("mirror", () => {
       expect(used.written).toBeLessThanOrEqual(
         rows.written + each.written * refs,
       );
+      const removed = await inRepo(repoId, (c) =>
+        rowsIn(c.sql, async () => MirrorOps.remove(c), true),
+      );
+      const gone = MIRROR_ROUTES.find(
+        (r) => r.method === "DELETE" && r.path === "/mirror",
+      )?.rows;
+      expect(removed.read).toBeLessThanOrEqual(gone?.read ?? 0);
+      expect(removed.written).toBeLessThanOrEqual(gone?.written ?? 0);
     }
   });
 });

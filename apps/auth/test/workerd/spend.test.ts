@@ -84,6 +84,40 @@ async function world(): Promise<void> {
   });
 }
 
+/** The agent's compact state, as a session's move would leave it: its one session, in that state. */
+function standsAs(
+  { sql }: Account.Context,
+  compact: { state: "asleep" | "running"; since: number; session: string },
+): void {
+  const ref = { accountId: ACCOUNTS.agent, id: compact.session };
+  if (SessionSql.select(sql, ref) === undefined)
+    SessionSql.insert(
+      sql,
+      {
+        ...ref,
+        runner: "r1",
+        runnerOwnerId: ACCOUNTS.person,
+        startedBy: ACCOUNTS.person,
+        goal: null,
+        message: null,
+        renews: null,
+        resumes: null,
+        metered: false,
+        place: "computer",
+      },
+      compact.since,
+    );
+  sql
+    .exec(
+      "UPDATE Session SET state = ?, since = ? WHERE accountId = ? AND id = ? RETURNING id",
+      compact.state,
+      compact.since,
+      ref.accountId,
+      ref.id,
+    )
+    .toArray();
+}
+
 /** A call to one of the world's Accounts as `as`, answered as status and JSON. */
 async function call(
   account: number,
@@ -2354,6 +2388,10 @@ describe("budget", () => {
 
   it("goes on when funded: a fund that gives headroom back says resumed, and tells the agent", async () => {
     await world();
+    // Asleep: world's session is starting, which is up, and would hear its budget spent too.
+    await inAgent(ACCOUNTS.agent, (context) => {
+      standsAs(context, { state: "asleep", since: 1, session: "s1" });
+    });
     await funded(100);
     await report([turn("t1", 1, 10)]); // 200
     const fund = await call(
@@ -2860,22 +2898,12 @@ describe("setting a budget to a number", () => {
   const titles = async (id: number): Promise<unknown[]> =>
     (await deliveries(id)).map((d) => field(d, "subject", "title"));
 
-  /** The agent's compact state, as a session's move would leave it. */
-  const standsAs = (
-    { sql }: Account.Context,
-    compact: Session.Compact,
-  ): void => {
-    SessionSql.ensureState(sql, ACCOUNTS.agent);
-    SessionSql.writeState(sql, ACCOUNTS.agent, {
-      compact,
-      stopped: null,
-      heldAt: null,
-      listed: false,
-    });
-  };
-
   it("tells it of a raise it didn't run out for: its plugin may have stopped it on its own count", async () => {
     await world();
+    // Asleep until the test says otherwise: world's session is starting, which is up.
+    await inAgent(ACCOUNTS.agent, (context) => {
+      standsAs(context, { state: "asleep", since: 1, session: "s1" });
+    });
     await funded(5e6);
     await spendMicros(ACCOUNTS.agent, 4.9e6);
     // Asleep with $0.10 left: a raise isn't worth waking it for (sh-sysdog's ld-kill2 spent $0.29
@@ -2887,11 +2915,13 @@ describe("setting a budget to a number", () => {
         session: "s1",
       });
     });
+    // What it heard while its session was starting (world) isn't this test's.
+    const heardBefore = (await titles(ACCOUNTS.agent)).length;
     expect((await set(ACCOUNTS.agent, "person", 6e6, 5e6)).body).toMatchObject({
       set: true,
       resumed: false,
     });
-    expect(await titles(ACCOUNTS.agent)).toEqual([]);
+    expect((await titles(ACCOUNTS.agent)).slice(heardBefore)).toEqual([]);
     // Running with $0.10 left: githost hasn't counted it spent, but its plugin may have stopped it on
     // its own count, with its use not yet reported, and only this tells it to go on.
     await inAgent(ACCOUNTS.agent, (context) => {

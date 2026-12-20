@@ -44,7 +44,6 @@ const stops = (
   as_of: "2026-12-18T17:00:00Z",
   incidents_count: incidents.length,
   agents_count: incidents.reduce((n, i) => n + i.agents_count, 0),
-  filling: [],
   incidents,
   left_out,
 });
@@ -65,7 +64,6 @@ const spend = (
   left_usd: null,
   runs_out_at: null,
   unlimited_agents_count: 0,
-  filling: [],
   leads: [],
   left_out: [],
 });

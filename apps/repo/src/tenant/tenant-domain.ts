@@ -99,7 +99,6 @@ import * as StatusBackupOps from "./status/status-backup-ops.ts";
 import * as StatusOps from "./status/status-ops.ts";
 import * as Listing from "./listing/listing.ts";
 import * as ListingOps from "./listing/listing-ops.ts";
-import * as ListingFillOps from "./listing/listing-fill-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
@@ -828,10 +827,8 @@ class TenantDomain extends DurableObject<Env> {
       activeStream: undefined,
       askers: new Map(),
     };
-    // Once an instance wakes: what its migrations left pending (search's backfill, and the
-    // listing's, whose first page goes in now).
+    // Once an instance wakes: what its migrations left pending (search's backfill).
     FactsOps.resume(this.context, Date.now());
-    ListingFillOps.resume(this.context);
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
     OwnersOps.queueAt(this.context, Date.now());

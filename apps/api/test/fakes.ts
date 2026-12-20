@@ -2512,7 +2512,6 @@ async function fakeTenant(
             left: null,
           },
         ],
-        filling: false,
       },
     };
   // What stopped the owner's agents (Home, read 1): 40 on one spent budget, a machine of one.
@@ -2539,7 +2538,6 @@ async function fakeTenant(
           },
         ],
         total: { incidents: 2, agents: 41 },
-        filling: false,
       },
     };
   // The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads): scout, made by mona, nothing known of its run yet.

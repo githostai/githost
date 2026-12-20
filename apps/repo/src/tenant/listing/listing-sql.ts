@@ -8,6 +8,7 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../../migrations/listing/0002-tables.sql";
 import migration0003 from "../../../migrations/listing/0003-no-path.sql";
+import migration0004 from "../../../migrations/listing/0004-no-fill.sql";
 import listingIncident0001 from "../../../migrations/listing-incident/0001-tables.sql";
 import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
@@ -24,6 +25,7 @@ import * as ListingGoal from "./listing-goal.ts";
 const listingMigrations: readonly Migration[] = [
   { aspect: "listing", version: 2, name: "tables", sql: migration0002 },
   { aspect: "listing", version: 3, name: "no-path", sql: migration0003 },
+  { aspect: "listing", version: 4, name: "no-fill", sql: migration0004 },
   {
     aspect: "listing-incident",
     version: 1,
@@ -741,48 +743,11 @@ function setStatus(
   );
 }
 
-/** Where the fill stands: agents with an id above this are still to come; null: all are in. */
-function fillAfter(sql: SqlStorage): number | null {
-  return (
-    sql
-      .exec<{ after: number | null }>("SELECT after FROM agent_listing_fill")
-      .toArray()[0]?.after ?? null
-  );
-}
-
-function setFillAfter(sql: SqlStorage, after: number | null): void {
-  sql
-    .exec("UPDATE agent_listing_fill SET after = ? RETURNING id", after)
-    .toArray();
-}
-
 /**
- * The next `limit` agents of `ownerId`'s the directory holds above `after`, the retired left out. It
- * names no index: it runs as a Tenant first wakes, and a hint for one the object lacks would fail it.
- */
-function agentIdsAfter(
-  sql: SqlStorage,
-  ownerId: number,
-  after: number,
-  limit: number,
-): number[] {
-  return sql
-    .exec<{ id: number }>(
-      "SELECT account_id AS id FROM accounts WHERE owner_id = ? " +
-        "AND account_id > ? AND kind = 'Bot' AND retired_at IS NULL ORDER BY account_id LIMIT ?",
-      ownerId,
-      after,
-      limit,
-    )
-    .toArray()
-    .map((r) => r.id);
-}
-
-/**
- * A row for an agent made before this table, from what the Tenant holds of it: the directory's
- * account (login, name, chain, revoked), reach's stop on its grant, and the newest status it said and
- * hasn't removed. One already listed is left as it is. Its run, spend and choice come from the agent
- * (auth's agents/retell). changed_at is 0, so it reads after anything changed since.
+ * A row for an agent whose row went as it retired, made again from what the Tenant holds of it: the
+ * directory's account (login, name, chain, revoked), reach's stop on its grant, and the newest status
+ * it said and hasn't removed. One already listed is left as it is. Its run, spend and choice come from
+ * the agent as it next tells them. changed_at is 0, so it reads after anything changed since.
  */
 function fill(sql: SqlStorage, ownerId: number, accountId: number): void {
   const held = sql
@@ -968,11 +933,9 @@ function page(
 }
 
 export {
-  agentIdsAfter,
   beforeOf,
   bumpCreated,
   fill,
-  fillAfter,
   forgetTold,
   insert,
   listingMigrations as migrations,
@@ -984,7 +947,6 @@ export {
   setChain,
   setChoice,
   setGoal,
-  setFillAfter,
   setMachine,
   setNames,
   setRevoked,

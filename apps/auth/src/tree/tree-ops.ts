@@ -1064,8 +1064,8 @@ function parseMaking(body: unknown): Agents.MakingBody {
 
 /**
  * POST /tree/making, at the agent making another: everything the child takes from it, judged on its
- * own rows in one transaction before the child's Account exists. The maker is live, its
- * grant hasn't ended and has agents: write, and the chain has room. Then a budget for the child, if
+ * own rows in one transaction before the child's Account exists. The maker is live and not stopped, the
+ * token it's on still works, its grant hasn't ended and has agents: write, and the chain has room. Then a budget for the child, if
  * one is asked, is written out of the one the maker spends from (1 call, and 1 for each it's passed on
  * to), so two creations at once can't spend the same dollar; with none, the child spends from that
  * one too. Grants don't nest (#105): the child
@@ -1090,6 +1090,14 @@ async function startMaking(
       throw forbidden("Only an agent makes an agent here");
     if (entity.revokedAt !== null || entity.retiredAt !== null)
       throw forbidden("A revoked or retired agent makes no agents");
+    // Its caller's seal may be from just before either: here is where both are known as they stand.
+    if (StopOps.markOf(context) !== undefined)
+      throw forbidden("A stopped agent makes no agents");
+    if (
+      body.tokenId !== null &&
+      CredentialOps.isEnded(context, body.tokenId, now)
+    )
+      throw forbidden("The token it's making this with has ended");
     // What its grant covers: an organization's agent with none makes only what reads (coverOf).
     const own = AgentsOps.coverOf(context, held.grant);
     AgentsOps.requireAgentsWrite(entity.login, own, now);

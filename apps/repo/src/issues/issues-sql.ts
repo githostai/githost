@@ -12,6 +12,7 @@ import migration0024 from "../../migrations/issues/0024-tables.sql";
 import migration0025 from "../../migrations/issues/0025-no-paths.sql";
 import migration0026 from "../../migrations/issues/0026-no-imports.sql";
 import migration0027 from "../../migrations/issues/0027-by-time.sql";
+import migration0028 from "../../migrations/issues/0028-milestone-counts.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
@@ -24,6 +25,12 @@ const issuesMigrations: readonly Migration[] = [
   { aspect: "issues", version: 25, name: "no-paths", sql: migration0025 },
   { aspect: "issues", version: 26, name: "no-imports", sql: migration0026 },
   { aspect: "issues", version: 27, name: "by-time", sql: migration0027 },
+  {
+    aspect: "issues",
+    version: 28,
+    name: "milestone-counts",
+    sql: migration0028,
+  },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -124,8 +131,9 @@ const MILESTONE_COLUMNS =
   "m.number, m.title, m.description, m.state, m.due_on AS dueOn, m.creator_id AS creatorId, " +
   "m.creator_owner_id AS creatorOwnerId, m.created_at AS createdAt, m.updated_at AS updatedAt, " +
   "m.closed_at AS closedAt, m.deleted_at AS deletedAt, " +
-  "(SELECT COUNT(*) FROM issues i WHERE i.milestone = m.number AND i.state = 'open') AS openIssues, " +
-  "(SELECT COUNT(*) FROM issues i WHERE i.milestone = m.number AND i.state = 'closed') AS closedIssues";
+  // Kept by triggers (migrations/issues/0028), so a milestone reads its count's row, not its issues.
+  "COALESCE((SELECT c.open FROM milestone_counts c WHERE c.number = m.number), 0) AS openIssues, " +
+  "COALESCE((SELECT c.closed FROM milestone_counts c WHERE c.number = m.number), 0) AS closedIssues";
 
 type CommentRow = {
   readonly commentId: number;
@@ -2131,37 +2139,6 @@ function markLabelDeleted(
       labelId,
     )
     .toArray();
-}
-
-/**
- * Bump the version of every issue a label or milestone is on: one statement, so every ETag that
- * showed it changes. Its cost grows with the issues carrying it, but it's local SQL in this Domain
- * (no subrequests) and indexed (issue_labels_label, issues_milestone): a deliberate choice, since
- * a stale ETag would serve a deleted label. If a repository's label ever carries enough issues for
- * this to stall the object, move it to a bounded actor message that bumps a page at a time.
- */
-function touchIssuesWith(
-  sql: SqlStorage,
-  on: { readonly labelId: number } | { readonly milestone: number },
-  now: Repo.Millis,
-): void {
-  if ("labelId" in on)
-    sql
-      .exec(
-        "UPDATE issues SET version = version + 1, updated_at = MAX(updated_at, ?) " +
-          "WHERE number IN (SELECT number FROM issue_labels WHERE label_id = ?) RETURNING number",
-        now,
-        on.labelId,
-      )
-      .toArray();
-  else
-    sql
-      .exec(
-        "UPDATE issues SET version = version + 1, updated_at = MAX(updated_at, ?) WHERE milestone = ? RETURNING number",
-        now,
-        on.milestone,
-      )
-      .toArray();
 }
 
 /** The live labels on an issue, by name. */
@@ -4337,7 +4314,6 @@ export {
   insertLabel,
   updateLabel,
   markLabelDeleted,
-  touchIssuesWith,
   selectIssueLabels,
   insertIssueLabel,
   deleteIssueLabel,
