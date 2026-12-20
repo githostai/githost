@@ -282,7 +282,9 @@ async function answering(
       get(target, key) {
         if (key !== "getByName") {
           const value: unknown = Reflect.get(target, key, target);
-          return typeof value === "function" ? value.bind(target) : value;
+          if (typeof value !== "function") return value;
+          const bound: unknown = value.bind(target);
+          return bound;
         }
         return (name: string) => ({
           fetch: (input: RequestInfo | URL, init?: RequestInit) => {
