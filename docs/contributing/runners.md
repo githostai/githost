@@ -119,7 +119,7 @@ A stop, a retirement and a renewal push what the agent hadn't pushed (`ended.rs`
 
 ## What a runner reports
 
-githostd reports when something changes, with a keepalive every few minutes. Most agents are idle most of the time, so the queue writes only what changed enough to mislead someone later. When it last heard, disk space and folders are otherwise kept in memory. `tests/runner/githostd-edge.ts` holds the rows each step costs.
+githostd reports when something changes, with a keepalive every few minutes. Most agents are idle most of the time, so the queue writes only what changed enough to mislead someone later. When it last heard, disk space and folders are otherwise kept in memory. A report that says the same sessions as the last one, with nothing written at the queue since, gets that one's answer and reads only the runner's row (`reconcile` in `sessions-ops.ts`). `tests/runner/githostd-edge.ts` holds the rows each step costs.
 
 - **Causes are githost's, never a vendor's.** Each is a row in `packages/lib/src/causes.ts`. Claude Code's signals become causes in one place, `turn_end` in `harness.rs`.
 - **The harness's own words never reach people.** They're part of the transcript, which few may read, while many may read why a session is asleep. githostd sends a fixed sentence for each cause, and `packages/lib/src/failed-turn.ts` drops anything else, since a runner is a program on somebody's computer.
