@@ -19,7 +19,7 @@ if ("response" in page) return page.response;
 Astro.response.status = page.status;
 ---
 <SettingsLayout title="Add a computer · Runners" current="runners">
-  <nav aria-label="Runners" class="small"><a href={runnersPath()}>← Where agents run</a></nav>
+  <nav aria-label="Runners" class="small"><a href={runnersPath()}>← Runners</a></nav>
   <PageHeader title="Add a computer" />
   <JoinComputer view={page.view} said={page.said} here={here} list={runnersPath()} whose="you" agents="/agents" />
 </SettingsLayout>

@@ -35,8 +35,8 @@ const read = ownersOnly ? null : await Promise.all([runnersAndRemoved(services, 
 const note = flash(Astro.url);
 ---
 {read === null ? <OwnersOnly agent={me?.name ?? ""} what="runners" /> : (
-<SettingsLayout title="Where agents run" current="runners">
-  <PageHeader title="Where agents run">
+<SettingsLayout title="Runners" current="runners">
+  <PageHeader title="Runners">
     <Fragment slot="description">{read[1]?.containers === true ? <>On githost, on a Claude credential you keep as a <a href={claudeKeyPath({ login: owner.login, org: false })}>Codespaces secret</a>, or on computers of yours.</> : "Computers of yours that run your agents’ sessions. One takes work from githost when it’s on; nothing listens on a port."}</Fragment>
   </PageHeader>
   <div class="stack-lg">

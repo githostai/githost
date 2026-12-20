@@ -508,7 +508,7 @@ export function userSettingsNav(
     },
     {
       key: "runners",
-      label: "Where agents run",
+      label: "Runners",
       icon: "device-desktop",
       href: settingsPath("runners"),
       enabled: viewer.human !== false,
@@ -526,7 +526,8 @@ export function userSettingsNav(
     // The instance (administrators): who may join, invites, providers.
     {
       key: "instance-sign-in",
-      label: "Instance sign-in",
+      // Under its group's heading, and "Instance: Sign-in" in the phone's picker (SettingsLayout).
+      label: "Sign-in",
       icon: "shield-check",
       href: "/settings/instance/sign-in",
       enabled: viewer.admin === true,

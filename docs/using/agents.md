@@ -235,7 +235,7 @@ cargo build --release --locked -p githostd
 mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/bin/   # or any folder on your PATH
 ```
 
-1. **Make a code.** Under **Settings › Where agents run**, choose **Add a computer**. githost shows
+1. **Make a code.** Under **Settings › Runners**, choose **Add a computer**. githost shows
    the command to run, with a code that lasts 15 minutes and works once.
 2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
    command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
@@ -255,7 +255,7 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
    once rather than waited on, since nobody is there to approve it; the agent is asked to say in its
    status which tool it was refused and what for. If `permission_mode` is set to another mode, such
    as `auto` or `bypassPermissions`, `githost-runner` says at startup that it's using `acceptEdits`
-   instead, and so does the computer's page under **Settings › Where agents run**, for as long as
+   instead, and so does the computer's page under **Settings › Runners**, for as long as
    that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
    can't start there.
 
@@ -290,7 +290,7 @@ your files, on one computer. An agent's package caches are in its folder too, so
 
 - **You choose who can start agents on it.** At first that's only you, and agents already running there, which can start
   helpers beside themselves. Add a person or an agent under **Who can start agents on it**, on the computer's page in
-  **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
+  **Settings › Runners**. An agent does what the agents above it ask, so adding one means trusting
   all of them. Their agents' conversations are theirs to read, with whatever those agents read on your computer.
   Removing someone doesn't stop what they already started.
 
@@ -320,7 +320,7 @@ kept what you want.
   still lists it. The computer's credential works until you remove it there.
 
 You can also remove a computer you no longer have: choose **Remove runner** on its page under
-**Settings › Where agents run**. Stop its sessions first, since each then pushes what it hadn't. The
+**Settings › Runners**. Stop its sessions first, since each then pushes what it hadn't. The
 agents' folders stay on the computer, with anything in them that was never pushed. A session you
 didn't stop can go on working on githost for up to an hour, and githost can't stop it any more.
 
