@@ -20,8 +20,7 @@ const MAX_NAME = 100;
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
 
-const isOs = (v: unknown): v is Ci.Computer["os"] =>
-  OS.some((o) => o === v);
+const isOs = (v: unknown): v is Ci.Computer["os"] => OS.some((o) => o === v);
 const isArch = (v: unknown): v is Ci.Computer["arch"] =>
   ARCH.some((a) => a === v);
 
@@ -142,8 +141,7 @@ async function withdrawComputer(
     access,
     {
       now,
-      toTenant:
-        before.ownerId === entity.tenantId ? undefined : before.ownerId,
+      toTenant: before.ownerId === entity.tenantId ? undefined : before.ownerId,
     },
     () => {
       if (CiComputersSql.deleteComputer(sql, runnerId) === undefined) return;
@@ -175,8 +173,7 @@ function computerGone(
     context,
     {
       now,
-      toTenant:
-        before.ownerId === entity.tenantId ? undefined : before.ownerId,
+      toTenant: before.ownerId === entity.tenantId ? undefined : before.ownerId,
     },
     () => {
       if (CiComputersSql.deleteComputer(sql, runnerId) === undefined) return;

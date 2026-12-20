@@ -26,7 +26,8 @@ const invalid = (): HttpError =>
   new HttpError({
     status: 422,
     type: "runner",
-    message: "a take is {repoId, jobId}: the repository's id as a string, and the job's number",
+    message:
+      "a take is {repoId, jobId}: the repository's id as a string, and the job's number",
   });
 
 async function ciTake(call: TakeCall, who: TakeWho): Promise<Response> {

@@ -117,6 +117,7 @@ const RUNNER_QUEUE_FIXTURES = {
       jobsPrunedBefore: null,
       askedAt: null,
       online: false,
+      workflowRepos: [],
     },
     match: ["sessions", "jobsPrunedBefore"],
   } satisfies Fixture<null, RunnerQueue.ViewAnswer>,

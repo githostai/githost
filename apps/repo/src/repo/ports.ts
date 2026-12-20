@@ -37,6 +37,7 @@ import type {
 } from "@githost/engine/contract";
 import * as PlanClient from "@githost/engine/plan-client";
 import type * as JobsPort from "./jobs-port.ts";
+import * as RunnerQueueClient from "../runner-queue/runner-queue-client.ts";
 import { mintPacksGrant, mintRepoSeal } from "./mint.ts";
 import type * as PlanPort from "./plan-port.ts";
 import type * as Repo from "./repo.ts";
@@ -668,7 +669,20 @@ function jobsPort(env: Env): JobsPort.Port {
       },
     );
   };
+  const computer: JobsPort.Port["computer"] = async (runnerId, job) =>
+    await RunnerQueueClient.enqueueWorkflow(
+      {
+        RunnerQueueDomain: env.RunnerQueueDomain,
+        token: await mintRepoSeal(env.SERVICE_KEYS, {
+          sub: { kind: "service", purpose: "dispatch", anonymous: true },
+          rid: crypto.randomUUID(),
+        }),
+      },
+      { runnerId },
+      job,
+    );
   return {
+    computer,
     async start(job) {
       try {
         const res = await call(Number(job.repoId), job.jobId, "/job", job);

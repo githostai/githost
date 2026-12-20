@@ -28,6 +28,7 @@ import * as ForksSql from "../../src/forks/forks-sql.ts";
 import * as IssuesSql from "../../src/issues/issues-sql.ts";
 import * as PullsSql from "../../src/pulls/pulls-sql.ts";
 import type * as Jobs from "../../src/repo/jobs-port.ts";
+import type * as RunnerQueue from "../../src/runner-queue/runner-queue.ts";
 import type { RepoDomain } from "../../src/repo/repo-domain.ts";
 import type * as Repo from "../../src/repo/repo.ts";
 import type * as Tenant from "../../src/repo/tenant-port.ts";
@@ -61,6 +62,9 @@ interface World {
   readonly started: Jobs.Job[];
   readonly cancelled: number[];
   readonly stopped: number[];
+  /** The `self-hosted` jobs handed to computers' queues, and what a queue answers: taken unless set. */
+  readonly toComputers: { readonly runnerId: string; readonly jobId: number }[];
+  computerAnswer: (runnerId: string) => RunnerQueue.WorkflowEnqueued;
   /** What a start answers: taken unless set. */
   start: (job: Jobs.Job) => Promise<Jobs.Started>;
   stopFails: boolean;
@@ -139,6 +143,8 @@ async function world(): Promise<World> {
     started: [],
     cancelled: [],
     stopped: [],
+    toComputers: [],
+    computerAnswer: () => ({ kind: "taken" }),
     start: () => Promise.resolve({ kind: "taken", handed: true }),
     stopFails: false,
     truncated: false,
@@ -368,6 +374,10 @@ async function world(): Promise<World> {
           if (w.stopFails) return Promise.reject(new Error("no stop"));
           w.stopped.push(jobId);
           return Promise.resolve();
+        },
+        computer: (runnerId, job) => {
+          w.toComputers.push({ runnerId, jobId: job.jobId });
+          return Promise.resolve(w.computerAnswer(runnerId));
         },
       },
     };

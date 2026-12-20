@@ -6,6 +6,7 @@ const NO_JOBS: Jobs.Port = {
     Promise.resolve({ kind: "retry", error: "jobs: none in this test" }),
   cancel: () => Promise.resolve(),
   stop: () => Promise.resolve(),
+  computer: () => Promise.resolve({ kind: "offline" }),
 };
 
 export { NO_JOBS };

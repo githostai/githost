@@ -13,13 +13,18 @@ type ComputerRow = Omit<Ci.Computer, "forks"> & { readonly forks: number };
 const COLUMNS =
   "runner_id AS runnerId, owner_id AS ownerId, name, os, arch, forks, offered_by AS offeredBy, offered_at AS offeredAt";
 
-const fromRow = (r: ComputerRow): Ci.Computer => ({ ...r, forks: r.forks !== 0 });
+const fromRow = (r: ComputerRow): Ci.Computer => ({
+  ...r,
+  forks: r.forks !== 0,
+});
 
 /** Every computer offered here, the longest offered first. */
 function selectComputers(sql: SqlStorage): Ci.Computer[] {
   return sql
     .exec<ComputerRow>(
-      "SELECT " + COLUMNS + " FROM ci_computers ORDER BY offered_at, runner_id LIMIT ?",
+      "SELECT " +
+        COLUMNS +
+        " FROM ci_computers ORDER BY offered_at, runner_id LIMIT ?",
       MAX_COMPUTERS,
     )
     .toArray()
@@ -45,10 +50,7 @@ function countComputers(sql: SqlStorage): number {
 }
 
 /** Offer a computer, or change its offer; what it was before, if it was offered. */
-function putComputer(
-  sql: SqlStorage,
-  c: Ci.Computer,
-): Ci.Computer | undefined {
+function putComputer(sql: SqlStorage, c: Ci.Computer): Ci.Computer | undefined {
   const before = selectComputer(sql, c.runnerId);
   sql.exec(
     "INSERT INTO ci_computers (runner_id, owner_id, name, os, arch, forks, offered_by, offered_at) " +

@@ -14,9 +14,9 @@ async function listComputers(
   access: CollabAccess,
   ref: CiComputersRef,
 ): Promise<Ci.Computer[]> {
-  return (
-    await callRepo(access, ref.repoId, "GET", "/ci/computers")
-  ).json<Ci.Computer[]>();
+  return (await callRepo(access, ref.repoId, "GET", "/ci/computers")).json<
+    Ci.Computer[]
+  >();
 }
 
 /**
@@ -53,7 +53,6 @@ async function withdrawComputer(
     "/ci/computers/" + seg(runnerId),
   );
 }
-
 
 /**
  * `POST /ci/computer-jobs/:jobId/take`, on a computer's runner seal (api's POST /api/runner/ci/take):

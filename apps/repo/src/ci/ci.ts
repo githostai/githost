@@ -885,4 +885,7 @@ export interface Computer {
 }
 
 /** PUT /ci/computers/:runnerId's body: the computer as its page knows it. */
-export type ComputerOffer = Omit<Computer, "runnerId" | "offeredBy" | "offeredAt">;
+export type ComputerOffer = Omit<
+  Computer,
+  "runnerId" | "offeredBy" | "offeredAt"
+>;
