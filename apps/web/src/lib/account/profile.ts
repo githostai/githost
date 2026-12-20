@@ -44,7 +44,7 @@ import {
   shownEvents,
 } from "../events/read";
 import { exactly, type Paged } from "../paging";
-import { peopleAndNames } from "../repo/collab";
+import { peopleStanding } from "../repo/collab";
 import { namedOf, readReviews, repoNames } from "../reviews/read";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
@@ -425,6 +425,8 @@ export interface ProfileSessions {
   readonly funded: readonly FundedRow[];
   /** The model and effort chosen for its next session; null where nobody chose. */
   readonly chosen: ModelChoice;
+  /** Whether its next start runs on the viewer's own Claude login: they turned its Remote Control on. */
+  readonly yourLogin: boolean;
   /** A session's id, to who renewed it, by login. */
   readonly renewedBy: ReadonlyMap<string, string>;
 }
@@ -625,8 +627,10 @@ export interface StartedAgent {
   /** Stopped by someone, or its creator left the organization. */
   readonly stopped: boolean;
   readonly said: StreamStatus | null;
-  /** The viewer may not read its statuses, so `said` null says nothing. */
+  /** The viewer may not read its statuses, nor what it spends: `said` and `spent` null say nothing. */
   readonly saidWithheld: boolean;
+  /** Its budget ran out, said to every reader though the figures may be withheld. */
+  readonly exhausted: boolean;
 }
 
 export interface AgentStream {
@@ -1068,7 +1072,7 @@ export async function agentProfile(
     ...(goal === null ? [] : [goal.setBy]),
   ];
   const [{ who, personRevoked }, repo] = await Promise.all([
-    peopleAndNames(s, ids, [], ""),
+    peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
       ...narrowed.map((n) => n.repoId),
@@ -1349,6 +1353,7 @@ export async function agentProfile(
                 ? fundedOf(budget.funded, tree.creatorId, loginOf)
                 : [],
             chosen: list.chosen,
+            yourLogin: list.yourLogin,
             renewedBy: new Map(
               sessions.flatMap((d) =>
                 d.renewedBy === null
@@ -1386,6 +1391,11 @@ export async function agentProfile(
             stopped: m.stop !== null || m.creatorLeft,
             said: m.status === null ? null : statusOf(m.status),
             saidWithheld: m.statusWithheld,
+            exhausted:
+              m.budgetSpentAt !== null ||
+              (m.spend !== null &&
+                m.spend.budget !== null &&
+                m.spend.spent >= m.spend.budget),
           })),
     uses,
     links,

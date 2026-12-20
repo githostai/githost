@@ -1,4 +1,4 @@
-// What someone has typed into a comment box and not sent, kept in their browser tab
+// What someone has typed into a comment box, or an issue's or pull request's form, and not sent, kept in their browser tab
 // (sessionStorage): a line comment's form opens as a page of its own, so pressing another line's
 // number, following a link or a reload would otherwise empty every box on the page.
 //

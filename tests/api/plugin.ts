@@ -440,7 +440,7 @@ export async function run(t: Helpers): Promise<void> {
         const said = dated.replace(/, sent .+ \(.+\):$/gm, ":");
         assert.match(
           said,
-          /githost delivery [0-9a-f]{16}: 2 messages for you\./,
+          /githost delivery (?:[0-9a-f]{12})+: 2 messages for you\./,
         );
         assert.ok(
           said.includes(
@@ -925,11 +925,9 @@ export async function run(t: Helpers): Promise<void> {
       try {
         const lines: (string | undefined)[][] = [[], []];
         const desks = [one, two].map((s, i) => {
-          const p = deskPort(s.host);
-          return new Desk({
-            ...p,
-            status: (text) => void lines[i]?.push(text),
-          });
+          return new Desk(
+            deskPort(s.host, (text) => void lines[i]?.push(text)),
+          );
         });
         for (const s of [one, two]) {
           const c = new Courier(port(s.host));

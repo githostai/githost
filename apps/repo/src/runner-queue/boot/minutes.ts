@@ -3,10 +3,18 @@
 // agent has no container and uses none. The engine charges a running one each hour (POST /ran), and
 // the rest as it ends (POST /ended), rounded up to a whole minute as a CI job is. Each stretch is
 // keyed by the run's start and its own, so the engine telling one again charges nothing more.
+import { DEFAULT_AGENT_SIZE, type AgentSize } from "@githost/lib/agent-size";
 import type * as RunnerQueue from "../runner-queue.ts";
+import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
 import type * as Usage from "../../tenant/usage/usage.ts";
 
 const MINUTE_MS = 60_000;
+
+/** The cloud machine of `agentId`'s runner, at the size it asked for or the one an agent gets. */
+const machineOf = (
+  agentId: number,
+  size: AgentSize | null,
+): MachineTime.Machine => ({ agentId, size: size ?? DEFAULT_AGENT_SIZE });
 
 /** The month a run is charged in, as the Tenant keys its periods ("YYYY-MM", UTC): when it ended. */
 const periodOf = (at: number): string => new Date(at).toISOString().slice(0, 7);
@@ -18,6 +26,7 @@ const periodOf = (at: number): string => new Date(at).toISOString().slice(0, 7);
  */
 function minutesCharge(
   runnerId: string,
+  machine: MachineTime.Machine,
   ran: RunnerQueue.Ran,
   end: boolean,
 ): Usage.CiChargeBody {
@@ -35,7 +44,8 @@ function minutesCharge(
       String(ran.from),
     period: periodOf(ran.to),
     seconds: Math.max(0, upTo - charged),
+    machine: { ...machine, runnerId, from: ran.from, to: ran.to, end },
   };
 }
 
-export { minutesCharge };
+export { machineOf, minutesCharge };

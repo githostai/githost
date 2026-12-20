@@ -12,6 +12,7 @@
 import { accountByLogin, agentsByLogins } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
+import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
 import * as Notifications from "@githost/rest/notifications";
 import {
@@ -27,10 +28,8 @@ import { people } from "../repo/collab";
 import { readyFor, readyTier, isYours } from "../ready-list";
 import { readReviews, repoNames } from "../reviews/read";
 import { onTenant } from "../account/on-tenant";
-import { filePathOf } from "./subject";
 import { plain } from "../record";
 
-export { filePathOf };
 import type { Services } from "../services/request";
 
 export type Thread = Notifications.NotificationThread;
@@ -82,9 +81,7 @@ export function pageOf(
   const r = handleOf(t.repository.full_name);
   const n = numberOf(t);
   if (n !== null && t.subject.type === "PullRequest") return pullPath(r, n);
-  // An issue file with its number opens as the issue it is (its subject URL is the issue's).
-  if (n !== null && (t.subject.type === "Issue" || t.subject.type === "File"))
-    return issuePath(r, n);
+  if (n !== null && t.subject.type === "Issue") return issuePath(r, n);
   if (t.subject.type === "Hook" && t.subject.url !== null)
     return hookPage(r, t.subject.url) ?? repoPath(r);
   // A build's thread has no API url, as GitHub sends a CheckSuite's: its run's page, ours.
@@ -219,6 +216,26 @@ export async function threads(
     s.budget.spend("directory names");
     return Notifications.repoNotifications(deps, owner, name, query);
   });
+}
+
+/**
+ * Which of `ids` (the first MAX_READABLE) are archived: 1 call, none for none. One that couldn't be read isn't
+ * in it, so what waits there still shows.
+ */
+export async function archivedAmong(
+  s: Services,
+  ids: readonly number[],
+): Promise<ReadonlySet<number>> {
+  const asked = [...new Set(ids)].slice(0, ReadsClient.MAX_READABLE);
+  if (asked.length === 0) return new Set();
+  const { found } = await s.withSeal(async (on) => {
+    const { reads } = await s.rest(on);
+    s.budget.spend("repo reads readable");
+    return ReadsClient.readable(reads, { names: [], ids: asked });
+  });
+  return new Set(
+    found.flatMap((f) => (f.repo.archived ? [f.repo.repoId] : [])),
+  );
 }
 
 /** One thread; 404 when the Inbox hasn't it. */

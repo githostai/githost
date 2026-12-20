@@ -39,6 +39,7 @@ const protectionPolicies: Queue.Policies<ProtectionMessage> = {
     kind: "may-be-dropped",
     why: "Pages the pulls and merge queues a rule covers into merge/compute and the queue's settle, so no step grows with them. Local SQL only. A lost page leaves those pulls' code owners and auto-merge on the old rule until their next push or base move; can(), pushes and the merge gate read the rule live and never wait on it.",
     cost: 0,
+    rows: { read: 20, written: 5 },
   },
 };
 

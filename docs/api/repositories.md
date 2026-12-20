@@ -46,10 +46,10 @@ Settings › Repositories, yours or an organization's, restores them and deletes
 They go by `id`, from the list, because a deleted repository answers to no name. After it's deleted for
 good, its storage stops counting and its name is free within moments.
 
-### `PUT /api/repos/:repo/teams/:slug` (repository admins; org repositories)
+### A team's role (the organization's owners)
 
-`{"role"}` grants a team of the owning org a role; `DELETE` removes it. `404` if the org has no
-such team.
+`PUT /api/v3/orgs/:org/teams/:team_slug/repos/:owner/:repo` `{"permission"}` gives a team of the owning organization
+a role, and `DELETE` takes it away. `404` if the organization has no such team.
 
 `permission` is the caller's role in the five-role model (`read`, `triage`, `write`,
 `maintain`, `admin`); `role` is the same mapped onto the older three names (read and triage

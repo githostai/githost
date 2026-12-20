@@ -77,6 +77,8 @@ const TENANT_TABLES: OwnerTables = {
       "the number of repositories a site administrator let the account own",
     place_limits:
       "how many jobs and agents' sessions a site administrator let the account run at once",
+    machine_limit:
+      "the most a site administrator let the account's cloud machines cost a month",
   },
   leftOut: {
     ...INTERNAL,
@@ -172,6 +174,10 @@ const TENANT_TABLES: OwnerTables = {
     usage_applied: "which changes to usage are counted: with usage",
     reservations: "bytes held for pushes in flight",
     ci_charges: "which CI charges are counted: with usage_periods",
+    machine_months: "what its cloud machines cost each month on the source",
+    machine_spend: "the same for each agent",
+    machines: "which cloud machines are running now",
+    machine_waits: "which agents wait for that limit to be lifted",
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",
     place_waits: "what is waiting to run now",

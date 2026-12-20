@@ -2,6 +2,13 @@
 // search takes it (lib/search/read.ts searchIssues and searchRepos): no imports, so their unit test
 // runs without the Workers runtime.
 
+/**
+ * A login as a GitHub client may write it: gh prints an app's account (an agent, here) as
+ * `app/<login>`, and takes that back in `--author`, `--app` and `author:`. The account is `<login>`.
+ */
+export const accountLogin = (login: string): string =>
+  /^app\//i.test(login) ? login.slice(4) : login;
+
 /** An inclusive range; null leaves a side open (repo's Reviews.Range). */
 export interface Range {
   readonly min: number | null;
@@ -56,6 +63,8 @@ export interface IssueQuery {
   readonly draft: boolean | undefined;
   /** archived:true or archived:false; undefined for either, as GitHub's search has it. */
   readonly archived: boolean | undefined;
+  /** in:title: the words are matched in titles alone. */
+  readonly inTitle: boolean;
   readonly comments: Range | undefined;
   /** updated:, created:, closed: and merged: in ms since the epoch. */
   readonly updated: Range | undefined;
@@ -121,6 +130,7 @@ export function issueQuery(
   let merged: boolean | undefined;
   let draft: boolean | undefined;
   let archived: boolean | undefined;
+  let inTitle = false;
   let comments: Range | undefined;
   let updated: Range | undefined;
   let created: Range | undefined;
@@ -137,7 +147,10 @@ export function issueQuery(
     }
     const k = (m[1] ?? "").toLowerCase();
     const quoted = m[2] ?? "";
-    const raw = quoted.replaceAll('"', "");
+    // A login qualifier's value may be an app's, as gh prints it.
+    const raw = (
+      PEOPLE_KEYS.has((m[1] ?? "").toLowerCase()) ? accountLogin : String
+    )(quoted.replaceAll('"', ""));
     const v = raw.toLowerCase();
     if (!once(narrows(k, v))) ignored.push(t);
     else if ((k === "is" || k === "state") && (v === "open" || v === "closed"))
@@ -150,6 +163,8 @@ export function issueQuery(
     else if ((k === "is" || k === "type") && (v === "pr" || v === "pull"))
       kind = "pull";
     else if (k === "is" && v === "draft") draft = true;
+    // in:title matches the words in titles alone; in:body and in:comments aren't served yet.
+    else if (k === "in" && v === "title") inTitle = true;
     else if (k === "draft" && (v === "true" || v === "false"))
       draft = v === "true";
     else if (k === "archived" && (v === "true" || v === "false"))
@@ -232,6 +247,7 @@ export function issueQuery(
     merged,
     draft,
     archived,
+    inTitle,
     comments,
     updated,
     created,
@@ -303,6 +319,16 @@ function labelsOf(v: string): string[] | undefined {
 
 /** parent-issue:'s value: `owner/name#n`. */
 const PARENT = /^([\w.-]+\/[\w.-]+)#([1-9]\d{0,15})$/;
+
+/** The qualifiers whose value is a login. */
+const PEOPLE_KEYS: ReadonlySet<string> = new Set([
+  "author",
+  "assignee",
+  "review-requested",
+  "mentions",
+  "commenter",
+  "involves",
+]);
 
 /** A person's login, or an agent's `owner/name`. */
 const LOGIN = /^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\/[\w.-]+)?$/i;

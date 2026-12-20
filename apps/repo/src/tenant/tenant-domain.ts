@@ -29,7 +29,7 @@ import {
   importIssuerKeys,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { codeVersionOf } from "@githost/lib/code-version";
+import { isAgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_MERGED_SKIP, skipParam } from "@githost/lib/page-skip";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
@@ -128,6 +128,10 @@ import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
+import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
+import * as MachineTimeOps from "./machine-time/machine-time-ops.ts";
+import * as MachineTimeSql from "./machine-time/machine-time-sql.ts";
+import type * as MachineTime from "./machine-time/machine-time.ts";
 import * as PlacesOps from "./places/places-ops.ts";
 import * as PlacesSql from "./places/places-sql.ts";
 import type * as Places from "./places/places.ts";
@@ -169,6 +173,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...ViewsSql.migrations,
   ...FactsSql.migrations,
   ...PlacesSql.migrations,
+  ...MachineTimeSql.migrations,
   ...IssueTypesSql.migrations,
   ...StatusSql.migrations,
   ...WaitingSql.migrations,
@@ -465,6 +470,49 @@ function reserveOf(body: Json): Usage.ReserveBody {
 const isPlaceKind = (v: unknown): v is Places.Kind =>
   typeof v === "string" && (PlacesOps.KINDS as readonly string[]).includes(v);
 
+/** A cloud machine, as its place's ask and its charge say it. */
+function machineOf(v: unknown): MachineTime.Machine {
+  if (!isObject(v) || !isInt(v.agentId) || !isAgentSize(v.size))
+    return contract("machine takes {agentId, size}");
+  return { agentId: v.agentId, size: v.size };
+}
+
+/** The stretch a container's charge is for. */
+function machineStretchOf(v: unknown): MachineTime.Stretch {
+  if (
+    !isObject(v) ||
+    !isStr(v.runnerId) ||
+    !isInt(v.from) ||
+    !isInt(v.to) ||
+    v.to < v.from ||
+    typeof v.end !== "boolean"
+  )
+    return contract("machine takes {runnerId, agentId, size, from, to, end}");
+  return {
+    ...machineOf(v),
+    runnerId: v.runnerId,
+    from: v.from,
+    to: v.to,
+    end: v.end,
+  };
+}
+
+function machineLimitOf(body: Json): MachineTime.LimitSet {
+  const { limitMicros } = body;
+  if (
+    limitMicros !== null &&
+    (!isInt(limitMicros) ||
+      limitMicros < 0 ||
+      limitMicros > MachineTimeOps.MAX_LIMIT)
+  )
+    return contract(
+      "limitMicros must be 0 to " +
+        String(MachineTimeOps.MAX_LIMIT) +
+        ", or null for none",
+    );
+  return { limitMicros };
+}
+
 function placesAskOf(body: Json): Places.Ask {
   const isName = (v: unknown): v is string =>
     isStr(v) && v !== "" && v.length <= PlacesOps.MAX_NAME;
@@ -483,7 +531,13 @@ function placesAskOf(body: Json): Places.Ask {
         String(PlacesOps.MAX_NAMES) +
         " together",
     );
-  return { kind, holder, holds, wants };
+  return {
+    kind,
+    holder,
+    holds,
+    wants,
+    ...(body.machine === undefined ? {} : { machine: machineOf(body.machine) }),
+  };
 }
 
 /** POST /projects/standing's body: {repos}, repository ids. */
@@ -569,6 +623,9 @@ function ciChargeOf(body: Json): Usage.CiChargeBody {
     chargeKey: body.chargeKey,
     period: body.period,
     seconds: body.seconds,
+    ...(body.machine === undefined
+      ? {}
+      : { machine: machineStretchOf(body.machine) }),
   };
 }
 
@@ -705,9 +762,6 @@ class TenantDomain extends DurableObject<Env> {
     );
     requireAccepted(route, opened);
     const key = route.method + " " + route.path;
-    // Which code answers (serving.ts), before anything is read or migrated.
-    if (key === "GET /version")
-      return json(codeVersionOf(this.env.VERSION, this.env.GITHOST_COMMIT));
     if (key === "POST /") return this.construct(request);
     if (key === "DELETE /") {
       await this.ctx.storage.deleteAlarm();
@@ -1739,6 +1793,13 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
+      case "GET /views/public":
+        return json(
+          ViewsOps.publicWorked(
+            context,
+            requiredIntParam(new URL(request.url), "accountId"),
+          ),
+        );
       case "GET /views/activity": {
         const url = new URL(request.url);
         return json(
@@ -1864,12 +1925,6 @@ class TenantDomain extends DurableObject<Env> {
       case "POST /statuses": {
         const def = StatusOps.parseBody(await readObject(request));
         return json(StatusOps.say(access, def, Date.now()), 201);
-      }
-      case "POST /statuses/links": {
-        const linking = StatusOps.parseLinking(await readObject(request));
-        return json({
-          statuses: StatusOps.link(access.context, linking, Date.now()),
-        });
       }
       case "GET /statuses": {
         const agentId = idParam("accountId");
@@ -2120,6 +2175,39 @@ class TenantDomain extends DurableObject<Env> {
           storage.transactionSync(() => {
             const r = PlacesOps.ask(sql, body, now);
             tell(body.kind, r.tell);
+            // A cloud machine counts while it holds its place.
+            if (body.machine !== undefined) {
+              const starts = r.answer.granted.includes(body.holder);
+              if (starts || body.holds.includes(body.holder))
+                MachineTimeOps.hold(
+                  sql,
+                  body.holder,
+                  body.machine,
+                  starts,
+                  now,
+                );
+              else MachineTimeOps.release(sql, body.holder);
+              const runners = PlacesSql.selectHolders(sql, "session", now);
+              const rates = MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
+              // Every running machine asks here every few minutes, so 80% and the limit are seen here.
+              const due = MachineTimeOps.noticeDue(sql, runners, rates, now);
+              if (due !== null)
+                QueueSql.enqueue(
+                  sql,
+                  {
+                    type: "usage/notice",
+                    metric: "machine",
+                    ...due,
+                    plan: "",
+                    at: now,
+                  },
+                  { priority: Queue.PRIORITY_BACKGROUND },
+                );
+              return {
+                ...r.answer,
+                limitedAt: MachineTimeOps.limitedAt(sql, runners, rates, now),
+              };
+            }
             return r.answer;
           }),
         );
@@ -2149,6 +2237,9 @@ class TenantDomain extends DurableObject<Env> {
     const sql = access.context.sql;
     const storage = access.context.storage;
     const now = Date.now();
+    const rates = () => MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
+    /** The runners of the cloud machines that hold a place now. */
+    const machines = () => PlacesSql.selectHolders(sql, "session", now);
     switch (key) {
       case "POST /usage/reserve": {
         const body = reserveOf(await readObject(request));
@@ -2191,14 +2282,46 @@ class TenantDomain extends DurableObject<Env> {
         if (!isInt(body.repoId)) return contract("admit takes {repoId}");
         return json(UsageOps.ciAdmit(sql, { repoId: body.repoId }, now));
       }
-      case "POST /usage/minutes/admit":
+      case "POST /usage/minutes/admit": {
+        const { runnerId } = await readObject(request);
+        if (!isStr(runnerId)) return contract("admit takes {runnerId}");
+        const refused = storage.transactionSync(() => {
+          const error = MachineTimeOps.refusal(sql, machines(), rates(), now);
+          // It waits, and is told when the limit is raised or the month turns.
+          if (error !== null) {
+            MachineTimeSql.putWait(sql, runnerId);
+            MachineTimeActor.queueLifted(
+              access.context,
+              MachineTimeOps.state(sql, [], rates(), now).endsAt,
+            );
+          }
+          return error;
+        });
+        if (refused !== null) throw refused;
         return json(UsageOps.containerAdmit(sql, now));
+      }
+      case "GET /usage/machines":
+        if (!isService(access.opened)) TenantAuth.requireOwner(access, "read");
+        return json(MachineTimeOps.state(sql, machines(), rates(), now));
+      case "PUT /usage/machines": {
+        const body = machineLimitOf(await readObject(request));
+        return json(
+          storage.transactionSync(() => {
+            MachineTimeOps.setLimit(sql, body, now);
+            // Those it may let go on hear it now.
+            MachineTimeActor.queueLifted(access.context, now);
+            return MachineTimeOps.state(sql, machines(), rates(), now);
+          }),
+        );
+      }
       case "POST /usage/ci/charge": {
         const body = ciChargeOf(await readObject(request));
         // The 80% and 100% notices are recorded once a period (ci_notices); one crossed is queued
         // in the same transaction for auth, which tells the payer's people (usage-actor.ts).
         storage.transactionSync(() => {
-          const { notice } = UsageOps.ciCharge(sql, body, now);
+          const { fresh, notice } = UsageOps.ciCharge(sql, body, now);
+          if (fresh && body.machine !== undefined)
+            MachineTimeOps.charge(sql, body.machine, rates());
           if (notice === null) return;
           const { limits, usage } = UsageOps.usage(sql, now);
           if (limits.unlimited) return;
