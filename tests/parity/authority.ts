@@ -4713,7 +4713,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:105",
       check:
         "PATCH /issues/:n: title, body or state may be changed only by the issue's author or a caller with issues:triage (pulls:triage for a pull).",
-      system: "apps/repo/src/issues/issues-ops.ts:844",
+      system: "apps/repo/src/issues/issues-ops.ts:862",
       anchor: "const own = isAuthor(acting, row.authorId);",
       status: "same",
       how: "",
@@ -4725,7 +4725,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:135",
       check:
         "POST /issues and PATCH /issues/:n set labels, assignees and milestone only for a caller with triage; others' values are dropped.",
-      system: "apps/repo/src/issues/issues-ops.ts:852",
+      system: "apps/repo/src/issues/issues-ops.ts:870",
       anchor:
         'forbidden("only the author or someone with triage access can edit this");',
       status: "different",
@@ -4738,7 +4738,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:268",
       check:
         "PATCH and DELETE /issues/comments/:id (database comments): only the comment's author or a caller with issues:triage.",
-      system: "apps/repo/src/issues/issues-ops.ts:1291",
+      system: "apps/repo/src/issues/issues-ops.ts:1309",
       anchor:
         'if (!isAuthor(acting, row.authorId) && !atLeast(acting, "triage"))',
       status: "same",
@@ -4762,7 +4762,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1540",
       check:
         "DELETE …/reactions/:reaction: only the reaction's own author (or a site admin) may remove it.",
-      system: "apps/repo/src/issues/issues-ops.ts:1414",
+      system: "apps/repo/src/issues/issues-ops.ts:1432",
       anchor: "acting.actor.accountId,",
       status: "different",
       how: "The system deletes by (subject, caller's account id, content), so a caller can only ever remove their own reaction; no site-admin override. As strong.",
@@ -4785,7 +4785,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1137",
       check:
         'PATCH /issues/:n {state:"open"} on a merged pull request is refused (422 "a merged pull request cannot be reopened"); setState is shared by every route.',
-      system: "apps/repo/src/issues/issues-ops.ts:808",
+      system: "apps/repo/src/issues/issues-ops.ts:826",
       anchor: 'invalid("a merged pull request cannot be reopened");',
       status: "same",
       how: "",
@@ -4797,7 +4797,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1099",
       check:
         "Reopening a pull request (any route, including PATCH /issues/:n) is refused when MAX_TRACKING (100) open pulls already track its head branch.",
-      system: "apps/repo/src/issues/issues-ops.ts:863",
+      system: "apps/repo/src/issues/issues-ops.ts:881",
       anchor: 'if (patch.state === "open" && row.state === "closed")',
       status: "same",
       how: "",
@@ -4845,7 +4845,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:908",
       check:
         "An issue or pull request carries at most 100 labels; a list past it is refused before any label is created (labels routes, POST/PATCH issues).",
-      system: "apps/repo/src/issues/issues-ops.ts:298",
+      system: "apps/repo/src/issues/issues-ops.ts:316",
       anchor: "if (want.length > Issues.MAX_LABELS)",
       status: "different",
       how: "System checks the resulting set after labelsNamed creates unknown labels, but the whole op runs in transactionSync (issues-ops.ts:519, :741), so the refusal rolls the created labels back. As strong.",
@@ -4856,7 +4856,7 @@ export const area: Area = {
       kind: "size",
       main: "apps/gateway/src/issues/store.ts:1000",
       check: "An issue has at most 10 assignees after the change.",
-      system: "apps/repo/src/issues/issues-ops.ts:352",
+      system: "apps/repo/src/issues/issues-ops.ts:370",
       anchor: "if (unique.length > Issues.MAX_ASSIGNEES)",
       status: "same",
       how: "",
@@ -4868,7 +4868,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/http.ts:284",
       check:
         "strList: assignees and labels lists in collab bodies (issues, PATCH /conversations/:subject, new issue files) are at most 100 entries of at most 100 characters each, checked before any lookup.",
-      system: "apps/repo/src/issues/issues-ops.ts:298",
+      system: "apps/repo/src/issues/issues-ops.ts:316",
       anchor: "if (want.length > Issues.MAX_LABELS)",
       status: "different",
       how: "An issue takes at most 100 labels and 10 assignees (issues-ops.ts), checked before anything is written; a label's name is held to the label's own limit.",
@@ -4880,7 +4880,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:981",
       check:
         "POST /labels and PATCH /labels/:name: name/new_name at most 100 characters, color at most 7, description at most 100.",
-      system: "apps/repo/src/issues/issues-parse.ts:569",
+      system: "apps/repo/src/issues/issues-parse.ts:598",
       anchor: 'name: within(name, "name", MAX_NAME),',
       status: "same",
       how: "",
@@ -4892,7 +4892,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1644",
       check:
         'Label color must be 6 hex digits; label names are unique (422 "label already exists").',
-      system: "apps/repo/src/issues/issues-ops.ts:1452",
+      system: "apps/repo/src/issues/issues-ops.ts:1470",
       anchor: 'conflict("a label named " + name + " exists");',
       status: "same",
       how: "",
@@ -4904,7 +4904,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/routes.ts:1078",
       check:
         "POST/PATCH /milestones: title at most 255 characters, description at most 65,536, due_on at most 40 characters and ISO 8601.",
-      system: "apps/repo/src/issues/issues-parse.ts:589",
+      system: "apps/repo/src/issues/issues-parse.ts:618",
       anchor: 'title: within(optStr(b["title"], "title"), "title", 255),',
       status: "same",
       how: "",
@@ -4916,7 +4916,7 @@ export const area: Area = {
       main: "apps/gateway/src/issues/store.ts:1762",
       check:
         "Milestone titles are unique; a milestone set on an issue must exist (422).",
-      system: "apps/repo/src/issues/issues-ops.ts:1592",
+      system: "apps/repo/src/issues/issues-ops.ts:1610",
       anchor: "if (taken !== undefined && taken.number !== current?.number)",
       status: "same",
       how: "",
@@ -6472,7 +6472,7 @@ export const area: Area = {
       main: "apps/gateway/src/conversations/routes.ts:1029",
       check:
         "POST /conversations/:subject/promote: item is 1 to 1,024 characters and title at most 256 (routes.ts:1031).",
-      system: "apps/repo/src/issues/issues-ops.ts:740",
+      system: "apps/repo/src/issues/issues-ops.ts:758",
       anchor: 'if (item === "" || item.length > Issues.MAX_ITEM)',
       status: "different",
       how: "item is 1 to 1,024 characters; title is held to an issue's own 1,024.",

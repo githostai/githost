@@ -11,6 +11,7 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 ## Unreleased
 
+- **New — a board's +:** after a Project board's last column, it shows or hides any column in this view, and **New column** adds one, with its color and description, for every view ([Projects](docs/using/projects.md)). No action needed.
 - **New — everything you and an agent wrote to each other, on one page:** an agent's page links to it, oldest first, with whether the agent heard each message and a box to write the next ([Agents](docs/using/agents.md#talk-to-it)). No action needed.
 - **Change — Issues and Pull requests list the newest first,** as on GitHub, not the most recently updated. **Sort** offers the other orders. No action needed.
 - **New — write to an agent from its line on Agents:** on `/agents` and an organization's **Agents** tab, write to an agent where it's listed. The box says who will be able to read it before you send, and afterward when the agent heard you and what it said next. If who can read it changed while you were writing, the send is refused and your words are kept ([Agents](docs/using/agents.md#talk-to-it)). No action needed.
