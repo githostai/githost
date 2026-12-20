@@ -66,6 +66,7 @@ import {
   type KeySet,
   type MoveForm,
   type Outcome,
+  type PasteForm,
   type SetForm,
   type ViewForm,
 } from "./moves";
@@ -398,6 +399,80 @@ async function set(
       : `Set ${holds(now.item, fieldsOf(now.fields), ids, "to")} on “${itemTitle(now.item)}”.` +
         closeSaid(now),
     undo: undefined,
+  };
+}
+
+/** A value as `op=set` and `op=paste` post it: an option's or iteration's id, a date, a number, text; null for none. */
+function rawOf(v: ValueSet["value"]): string | null {
+  if (v === null) return null;
+  if ("raw" in v) return String(v.raw);
+  if ("optionId" in v) return v.optionId;
+  if ("iterationId" in v) return v.iterationId;
+  if ("text" in v) return v.text;
+  if ("date" in v) return v.date;
+  return String(v.number);
+}
+
+/**
+ * A table's paste or clear: one field's value on many items, in one write, whatever their number
+ * (at most MAX_PASTE). Its Undo is the same write, with what each cell held before.
+ */
+async function paste(
+  s: Services,
+  projectId: number,
+  form: PasteForm,
+): Promise<Outcome> {
+  const { fields: all } = await onProject(s, "project fields", (a) =>
+    ProjectsClient.fields(a, projectId),
+  );
+  const field = fieldsOf(all).get(form.fieldId);
+  const sets: { itemId: number; value: ValueSet["value"] }[] = [];
+  for (const x of form.sets) {
+    const value = setOf(field, x.raw);
+    if (value !== null && "bad" in value)
+      return refused(`Nothing was pasted: ${value.bad}.`);
+    sets.push({ itemId: x.item, value });
+  }
+  const name = field?.name ?? "a field";
+  const w = await onProject(s, "project items set", (a) =>
+    ProjectsClient.setValues(a, projectId, { fieldId: form.fieldId, sets }),
+  );
+  const n = w.items.length;
+  const items = n === 1 ? "1 item" : `${String(n)} items`;
+  const left = form.sets.length - n;
+  const leftSaid =
+    left === 0
+      ? ""
+      : ` ${left === 1 ? "1 wasn't" : `${String(left)} weren't`}: gone, or in a repository you don't read.`;
+  const closedSaid =
+    w.closed === 0
+      ? ""
+      : ` That closed ${w.closed === 1 ? "1 issue" : `${String(w.closed)} issues`}.`;
+  const keys = new Set(w.items.map((i) => keyOn(i, form.fieldId)));
+  const [only] = keys;
+  const said = form.undo
+    ? `Put ${name} back on ${items}.`
+    : form.sets.every((x) => x.raw === null)
+      ? `Cleared ${name} on ${items}.`
+      : keys.size === 1 && only !== undefined
+        ? `Set ${name} to ${keyName(field, only)} on ${items}.`
+        : `Set ${name} on ${items}.`;
+  return {
+    kind: "set",
+    item: undefined,
+    said: said + closedSaid + leftSaid,
+    undo: undefined,
+    pasted:
+      form.undo || n === 0
+        ? undefined
+        : {
+            op: "paste",
+            fieldId: form.fieldId,
+            sets: w.before.map((b) => ({
+              item: b.itemId,
+              raw: rawOf(b.value),
+            })),
+          },
   };
 }
 
@@ -1061,14 +1136,20 @@ export async function projectWrite(
                   ? await addBatch(s, found.id, form)
                   : form.op === "archive" || form.op === "restore"
                     ? await archive(s, found.id, form)
-                    : form.op === "delete"
-                      ? {
-                          kind: "deleted",
-                          item: undefined,
-                          said: await deleteFromProject(s, found.id, form.item),
-                          undo: undefined,
-                        }
-                      : refused("Nothing changed: the form names no view.");
+                    : form.op === "paste"
+                      ? await paste(s, found.id, form)
+                      : form.op === "delete"
+                        ? {
+                            kind: "deleted",
+                            item: undefined,
+                            said: await deleteFromProject(
+                              s,
+                              found.id,
+                              form.item,
+                            ),
+                            undo: undefined,
+                          }
+                        : refused("Nothing changed: the form names no view.");
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     outcome = refusedBy(e);

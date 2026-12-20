@@ -352,6 +352,24 @@ export const MAX_COLUMN_LIMIT = 1000;
 export const MAX_OPTION_NAME = 100;
 export const MAX_OPTION_DESCRIPTION = 256;
 
+/**
+ * `op=paste`: one field's value on many items in one write, a table's paste or clear (and its Undo,
+ * `undo=1`). `field`, then pairs in order: `cell` an item, `raw` what it takes as `op=set` posts it
+ * (empty clears it). Each item at most once, at most MAX_PASTE.
+ */
+export interface PasteForm {
+  readonly op: "paste";
+  readonly fieldId: number;
+  readonly sets: readonly {
+    readonly item: number;
+    readonly raw: string | null;
+  }[];
+  readonly undo: boolean;
+}
+
+/** The most cells one paste sets (projects.ts MAX_PASTE; this file imports types only). */
+export const MAX_PASTE = 50;
+
 /** Items archived (`op=archive`, one `item` each), or brought back (`op=restore`), in one write. */
 export interface ArchiveForm {
   readonly op: "archive" | "restore";
@@ -387,6 +405,7 @@ export type WriteForm =
   | AddBatchForm
   | FieldForm
   | ArchiveForm
+  | PasteForm
   | DeleteForm
   | ViewForm;
 
@@ -569,6 +588,31 @@ export function archiveFormOf(
   return { op, items };
 }
 
+/** A paste's cells, paired with what each takes; a reason when they don't pair, or there are too many. */
+export function pasteFormOf(
+  fieldId: number | undefined,
+  cells: readonly string[],
+  raws: readonly string[],
+  undo: boolean,
+): PasteForm | { readonly bad: string } {
+  if (fieldId === undefined) return { bad: "the form names no field" };
+  if (cells.length === 0) return { bad: "choose a cell first" };
+  if (cells.length !== raws.length)
+    return { bad: "the form's cells and values don't pair" };
+  if (cells.length > MAX_PASTE)
+    return { bad: `paste into at most ${MAX_PASTE} cells at a time` };
+  const sets: { item: number; raw: string | null }[] = [];
+  for (const [i, c] of cells.entries()) {
+    const item = id(c);
+    if (item === undefined) return { bad: "the form's cells aren't items" };
+    const raw = (raws[i] ?? "").trim();
+    sets.push({ item, raw: raw === "" ? null : raw });
+  }
+  if (new Set(sets.map((x) => x.item)).size !== sets.length)
+    return { bad: "the form names a cell twice" };
+  return { op: "paste", fieldId, sets, undo };
+}
+
 /** A posted write, or a reason it can't be read (a form this page never draws). */
 export function writeFormOf(
   form: FormData,
@@ -632,6 +676,8 @@ export function writeFormOf(
   }
   if (op === "archive" || op === "restore")
     return archiveFormOf(op, all("item"));
+  if (op === "paste")
+    return pasteFormOf(field, all("cell"), all("raw"), get("undo") === "1");
   const item = id(get("item"));
   if (item === undefined) return { bad: "the form names no item" };
   if (op === "delete") return { op, item };
@@ -745,6 +791,8 @@ export interface Outcome {
   readonly undo: UndoState | undefined;
   /** The items it archived, which its own Undo brings back. */
   readonly archived?: readonly number[];
+  /** A paste's: what each cell held before, which its own Undo puts back (`op=paste`, `undo=1`). */
+  readonly pasted?: Omit<PasteForm, "undo"> | undefined;
 }
 
 /**
@@ -772,6 +820,13 @@ export function outcomeParam(o: Outcome): string {
   const p = new URLSearchParams({ k: o.kind, said: o.said.slice(0, MAX_SAID) });
   if (o.item !== undefined) p.set("item", String(o.item));
   if (o.archived !== undefined) p.set("ar", o.archived.join("."));
+  if (o.pasted !== undefined) {
+    p.set("pf", String(o.pasted.fieldId));
+    for (const x of o.pasted.sets) {
+      p.append("pc", String(x.item));
+      p.append("pr", x.raw ?? "");
+    }
+  }
   if (o.undo !== undefined) {
     p.set("ua", o.undo.after === null ? "" : String(o.undo.after));
     p.set("ue", String(o.undo.expect));
@@ -819,7 +874,21 @@ export function outcomeOf(url: URLSearchParams): Outcome | undefined {
         }
       : undefined;
   const named = archiveFormOf("restore", (q.get("ar") ?? "").split("."));
-  return kind === "archived" && !("bad" in named)
-    ? { kind, item, said, undo, archived: named.items }
+  if (kind === "archived" && !("bad" in named))
+    return { kind, item, said, undo, archived: named.items };
+  const pasted = pasteFormOf(
+    id(q.get("pf") ?? ""),
+    q.getAll("pc"),
+    q.getAll("pr"),
+    true,
+  );
+  return kind === "set" && !("bad" in pasted)
+    ? {
+        kind,
+        item,
+        said,
+        undo,
+        pasted: { op: "paste", fieldId: pasted.fieldId, sets: pasted.sets },
+      }
     : { kind, item, said, undo };
 }
