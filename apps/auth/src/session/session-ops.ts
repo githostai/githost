@@ -138,7 +138,7 @@ const PROGRAM = /^[^/\s]+\/[^/\s]+$/;
 
 function parseGoal(value: unknown): Session.Goal | null {
   if (value === null) return null;
-  const goal = Session.readNewGoal(value);
+  const goal = Session.readGoal(value);
   if (goal === undefined)
     throw invalid(
       'goal: an issue {"repo": "owner/name", "number"}, words {"text"}, or null',
