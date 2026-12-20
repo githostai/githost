@@ -2223,6 +2223,17 @@ describe("the record over HTTP", () => {
   });
 });
 
+describe("mods' runs over HTTP", () => {
+  it("are read signed out on a public repository, and a private one's are refused to outsiders", async () => {
+    const pub = await repo("public", fakes());
+    const runs = await call(pub.stub, null, "GET", "/push-hooks");
+    expect(runs.status).toBe(200);
+    expect(runs.body).toMatchObject({ registration: null, runs: [] });
+    const priv = await repo("private", fakes());
+    expect((await call(priv.stub, null, "GET", "/push-hooks")).status).toBe(404);
+  });
+});
+
 describe("an empty repository's record", () => {
   it("reads as empty, never an error, for every page before the first push (sh-cfdeploy's Projects 500)", async () => {
     const empty = await repo("public", fakes());
