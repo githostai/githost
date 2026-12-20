@@ -36,88 +36,113 @@ all-features = true
 [features]
 _bench = []
 aws-lc-rs = ["dep:aws-lc-rs"]
-cipher-3des = ["dep:des", "cipher-aes-cbc"]
-cipher-aes-cbc = [
-  "dep:aes",
-  "dep:cbc",
-  "dep:cipher",
-  "dep:block-padding",
-  "dep:inout",
-  "dep:hmac",
+cipher-3des = [
+    "dep:des",
+    "cipher-aes-cbc",
 ]
-cipher-aes-ctr = ["dep:aes", "dep:ctr", "dep:cipher", "dep:inout", "dep:hmac"]
+cipher-aes-cbc = [
+    "dep:aes",
+    "dep:cbc",
+    "dep:cipher",
+    "dep:block-padding",
+    "dep:inout",
+    "dep:hmac",
+]
+cipher-aes-ctr = [
+    "dep:aes",
+    "dep:ctr",
+    "dep:cipher",
+    "dep:inout",
+    "dep:hmac",
+]
 cipher-aes-gcm = []
 default = [
-  "flate2",
-  "aws-lc-rs",
-  "cipher-aes-cbc",
-  "cipher-aes-ctr",
-  "cipher-aes-gcm",
-  "kex-dh",
-  "kex-ecdh",
-  "kex-mlkem",
-  "kex-mlkem-nistp",
-  "key-ecdsa",
-  "key-mldsa",
-  "key-rsa",
-  "key-encryption",
-  "hash-sha1",
+    "flate2",
+    "aws-lc-rs",
+    "cipher-aes-cbc",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-dh",
+    "kex-ecdh",
+    "kex-mlkem",
+    "kex-mlkem-nistp",
+    "key-ecdsa",
+    "key-mldsa",
+    "key-rsa",
+    "key-encryption",
+    "hash-sha1",
 ]
 des = ["cipher-3des"]
 dsa = ["key-dsa"]
-hash-sha1 = ["dep:sha1", "dep:hmac"]
+hash-sha1 = [
+    "dep:sha1",
+    "dep:hmac",
+]
 kex-dh = ["dep:num-bigint"]
-kex-ecdh = ["dep:elliptic-curve", "dep:p256", "dep:p384", "dep:p521"]
-kex-mlkem = ["dep:ml-kem", "dep:module-lattice", "dep:sha3", "dep:keccak"]
+kex-ecdh = [
+    "dep:elliptic-curve",
+    "dep:p256",
+    "dep:p384",
+    "dep:p521",
+]
+kex-mlkem = [
+    "dep:ml-kem",
+    "dep:module-lattice",
+    "dep:sha3",
+    "dep:keccak",
+]
 kex-mlkem-nistp = [
-  "dep:ml-kem",
-  "dep:module-lattice",
-  "dep:sha3",
-  "dep:keccak",
-  "dep:elliptic-curve",
-  "dep:p256",
-  "dep:p384",
+    "dep:ml-kem",
+    "dep:module-lattice",
+    "dep:sha3",
+    "dep:keccak",
+    "dep:elliptic-curve",
+    "dep:p256",
+    "dep:p384",
 ]
 kex-sntrup = ["dep:sntrup-kem"]
 key-dsa = ["ssh-key/dsa"]
 key-ecdsa = [
-  "dep:crypto-bigint",
-  "dep:ecdsa",
-  "dep:elliptic-curve",
-  "dep:p256",
-  "dep:p384",
-  "dep:p521",
-  "dep:sec1",
-  "ssh-key/p256",
-  "ssh-key/p384",
-  "ssh-key/p521",
+    "dep:crypto-bigint",
+    "dep:ecdsa",
+    "dep:elliptic-curve",
+    "dep:p256",
+    "dep:p384",
+    "dep:p521",
+    "dep:sec1",
+    "ssh-key/p256",
+    "ssh-key/p384",
+    "ssh-key/p521",
 ]
 key-encryption = [
-  "dep:aes",
-  "dep:block-padding",
-  "dep:cbc",
-  "dep:cipher",
-  "dep:ctr",
-  "dep:ghash",
-  "dep:inout",
-  "dep:md5",
-  "dep:pbkdf2",
-  "dep:pkcs5",
-  "dep:polyval",
-  "dep:salsa20",
-  "dep:scrypt",
-  "dep:universal-hash",
-  "pkcs8/encryption",
-  "ssh-key/encryption",
-  "ssh-key/ppk",
+    "dep:aes",
+    "dep:block-padding",
+    "dep:cbc",
+    "dep:cipher",
+    "dep:ctr",
+    "dep:ghash",
+    "dep:inout",
+    "dep:md5",
+    "dep:pbkdf2",
+    "dep:pkcs5",
+    "dep:polyval",
+    "dep:salsa20",
+    "dep:scrypt",
+    "dep:universal-hash",
+    "pkcs8/encryption",
+    "ssh-key/encryption",
+    "ssh-key/ppk",
 ]
-key-mldsa = ["ssh-key/mldsa44-ed25519", "ssh-key/mldsa87-p384"]
+key-mldsa = [
+    "ssh-key/mldsa44-ed25519",
+    "ssh-key/mldsa87-p384",
+]
 key-rsa = [
-  "dep:rsa",
-  "dep:pkcs1",
-  "dep:crypto-bigint",
-  "ssh-key/rsa",
-  "ssh-key/sha1",
+    "dep:rsa",
+    "dep:pkcs1",
+    "dep:crypto-bigint",
+    "ssh-key/rsa",
+    "ssh-key/sha1",
 ]
 ring = ["dep:ring"]
 rsa = ["key-rsa"]
@@ -134,7 +159,10 @@ optional = true
 
 [dependencies.aws-lc-rs]
 version = "1.16.2"
-features = ["alloc", "aws-lc-sys"]
+features = [
+    "alloc",
+    "aws-lc-sys",
+]
 optional = true
 default-features = false
 
@@ -193,7 +221,11 @@ optional = true
 
 [dependencies.ed25519-dalek]
 version = "3"
-features = ["alloc", "rand_core", "pkcs8"]
+features = [
+    "alloc",
+    "rand_core",
+    "pkcs8",
+]
 
 [dependencies.elliptic-curve]
 version = "0.14"
@@ -364,7 +396,11 @@ version = "2.0.18"
 
 [dependencies.tokio]
 version = "1.17.0"
-features = ["io-util", "sync", "time"]
+features = [
+    "io-util",
+    "sync",
+    "time",
+]
 
 [dependencies.typenum]
 version = "1.17"
@@ -378,7 +414,12 @@ version = "1.7"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.tokio]
 version = "1.17.0"
-features = ["io-util", "rt", "time", "net"]
+features = [
+    "io-util",
+    "rt",
+    "time",
+    "net",
+]
 
 [target."cfg(windows)".dependencies.pageant]
 version = "0.2"

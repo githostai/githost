@@ -205,9 +205,7 @@ main:has([data-awaits]:not(details:not([open]) *))
   font-weight: var(--fw-medium);
 }
 main:has([data-awaits]:not(details:not([open]) *))
-  :is(.btn-primary, .btn.primary, .btn-merge, .btn.merge):not(
-    [data-awaits] *
-  ):hover {
+  :is(.btn-primary, .btn.primary, .btn-merge, .btn.merge):not([data-awaits] *):hover {
   background: var(--bg-hover);
 }
 main:has([data-awaits]:not(details:not([open]) *))

@@ -43,7 +43,7 @@ confirms it's done.
 
 To arrange issues in columns, put them in order or plan them by date, add them to a
 [Project](projects.md). It can hold issues from many repositories. **Projects** in an issue's sidebar,
-and in a pull request's, lists the Projects it's in with its Status in each, or _No Status_ until it's
+and in a pull request's, lists the Projects it's in with its Status in each, or *No Status* until it's
 placed. Anyone who can triage can press the Status to change it there, from that Project's options, and
 under **Edit** can check the Projects it should be in and press **Save**, which adds it to those newly
 checked and takes it out of those left unchecked, up to five changes at once. **Fields**, beside each
