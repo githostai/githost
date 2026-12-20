@@ -1,7 +1,7 @@
 ---
 /**
  * Insights' default chart, GitHub's burn-up: how many of a Project's items were open, completed, not
- * planned or closed on each day of a range (2 weeks, a month, 3 months, or everything), through a
+ * planned or closed on each day of a range (2 weeks, a month, 3 months, everything, or two days), through a
  * filter like a view's, with the saved charts beside it (InsightsSide). Its range and filter are
  * the URL's (lib/projects/project-insights.ts burnupPage). It says where the Project's kept history
  * starts, and who can't see what.
@@ -46,7 +46,9 @@ const status = fields.find((f) => f.name === "Status" && f.dataType === "SINGLE_
 const empty = !read.reading && points.every((p) => p.open + p.completed + p.notPlanned + p.closed === 0);
 // With nothing in it, a custom range is named by the day asked for: there's no first item to start at.
 const starts = (empty ? momentOn(page.from, "12:00:00.000") : undefined) ?? read.from;
-const span = read.range === "max" ? "since the first was added" : read.range === "custom" ? `${dayOf(starts)} to ${dayOf(read.to)}` : `over ${rangeName}`;
+// Cut short (MAX_STATE_ROWS), it's named by its first point, whatever range was asked for.
+const cutTo = read.cut === null ? undefined : points[0]?.at;
+const span = cutTo !== undefined ? (read.range === "custom" ? `${dayOf(cutTo)} to ${dayOf(read.to)}` : `since ${dayOf(cutTo)}`) : read.range === "max" ? "since the first was added" : read.range === "custom" ? `${dayOf(starts)} to ${dayOf(read.to)}` : `over ${rangeName}`;
 const subtitle = `Items by state, ${span}, a point ${read.step === "week" ? "a week" : "a day"}${filter === "" ? "" : ` · ${filter}`}`;
 // Where the kept history starts inside the range: before it, a reopen and close isn't seen.
 const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
@@ -107,7 +109,7 @@ const seededInRange = read.historyFrom !== null && read.historyFrom > read.from;
           ) : (
             <BurnupChart points={points} labelledby="bu-title" since={seededInRange ? (read.historyFrom ?? undefined) : undefined} />
           )}
-          {read.cut !== null && points.length > 0 && <p class="small muted pjb-note">This range has more changes than one chart reads, so it starts on {momentDay(read.cut)}.</p>}
+          {cutTo !== undefined && <p class="small muted pjb-note">This range has more changes than one chart reads, so it starts on {momentDay(cutTo)}.</p>}
           {!read.reading && seededInRange && read.historyFrom !== null && <p class="small muted pjb-note">Before {dayOf(read.historyFrom)}, this is worked out from when each item was added and last closed, so an item closed and reopened before then looks open all along, and one removed since isn't there at all.</p>}
           {read.unread > 0 && <p class="small muted pjb-note">{read.unread === 1 ? "1 item isn't" : `${numberText(read.unread)} items aren't`} counted: {read.unread === 1 ? "it's" : "they're"} in repositories you can't read.</p>}
           <p class="small muted pjb-note">Archived and deleted items aren't counted, on any day.</p>
