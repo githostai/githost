@@ -1,9 +1,9 @@
-// The session aspect's ops (program projects/runner/notebooks/server.md: sessions, waking, roles,
-// resume; ported from the gateway's Account session methods and src/runners/sessions-routes.ts).
-// At an agent's own object: its sessions on its owner's runners, the record of what is; the runner's
-// RunnerQueue (repo) holds what githost wants there, and is told by its typed client only. At an
-// owner's object: each agent's compact state as told (PUT /session/listed), with the runner its live
-// session is on (RunnerPlacement, which pick counts).
+// The session aspect's ops (the wiki's What-a-runner-says-about-a-session and
+// How-agents-sleep-and-wake; ported from the gateway's Account session methods and
+// src/runners/sessions-routes.ts). At an agent's own object: its sessions on its owner's runners,
+// the record of what is; the runner's RunnerQueue (repo) holds what githost wants there, and is told
+// by its typed client only. At an owner's object: each agent's compact state as told (PUT
+// /session/listed), with the runner its live session is on (RunnerPlacement, which pick counts).
 //
 // Who may: start, stop, set a goal or role, and wake it (mayRun): the agent's person owner, an
 // account in its chain, or a site administrator (its own Account says so, one call, asked only when

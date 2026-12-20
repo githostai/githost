@@ -1,11 +1,11 @@
 // What githost does today: its whole feature list, for /features (components/FeatureList.astro).
 //
-// The sections and lines are product-head's (program repository, project/product,
-// projects/product/features.md); change them there first, then here. Each line is one thing somebody
-// does, and opens the docs page that shows how. `soon` marks what nobody can do at all today: the
-// line says "Soon" and, until its page exists, links nowhere. `front` marks a section's two lines
-// that best show it, none of them "Soon". Each section also carries one sentence that makes a claim,
-// true today (brand-lead's words), and its mark.
+// What the list is for, and what to check before changing it, is in the wiki's
+// The-front-page-and-the-features-list. Each line is one thing somebody does, and opens the docs
+// page that shows how. `soon` marks what nobody can do at all today: the line says "Soon" and, until
+// its page exists, links nowhere. `front` marks a section's two lines that best show it, none of
+// them "Soon". Each section also carries one sentence that makes a claim, true today (brand-lead's
+// words), and its mark.
 
 import type { IconName } from "../components/icons.ts";
 

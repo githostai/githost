@@ -186,7 +186,13 @@ void describe("getUser", () => {
     const { deps } = world(mona, {
       nearTree: {
         ...AGENTS_FIXTURES.treeNear.answer,
-        stopped: { reason: "stopped", at, by: "mona", why: "looping" },
+        stopped: {
+          reason: "stopped",
+          at,
+          by: "mona",
+          rank: "person",
+          why: "looping",
+        },
       },
     });
     const u = await getUser(deps, "mona/helper");

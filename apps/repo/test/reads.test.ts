@@ -1870,7 +1870,7 @@ describe("a search ranked by relevance (rank=bm25)", () => {
   it("ranks every public repository with the reader's own, the exact name first", async () => {
     await addRepo(A.org, 721, "quillwort", "private");
     await addRepo(A.member, 724, "quillwort-garden", "public");
-    const w = { reads: reads(env.facts), expected: FACTS_MIGRATIONS.length };
+    const w = { reads: reads(env.facts), expected: FACTS_MIGRATIONS };
     await indexFacts(w, [
       {
         ...stranger(722, "quillwort-tools", "quillwort quillwort"),

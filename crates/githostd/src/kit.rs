@@ -1,6 +1,6 @@
 //! What a program gives the agents it starts, beyond githost's own: its `.githost/settings.json` and
 //! `.githost/mcp.json`, in Claude Code's formats, read with a role's guide at the same commit and
-//! brought by the job (docs/api/runners.md "Roles"; program projects/runner/notebooks/kit.md).
+//! brought by the job (docs/api/runners.md "Roles").
 //!
 //! githost's own settings always win: its environment, its credential placeholders, its MCP server,
 //! the sandbox. A program's are laid under them. On a person's own machine (a runner that isn't a

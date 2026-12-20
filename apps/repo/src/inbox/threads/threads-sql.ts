@@ -259,6 +259,37 @@ function insertNotice(sql: SqlStorage, w: ThreadWrite): number | undefined {
     .toArray()[0]?.threadId;
 }
 
+/**
+ * The account's own notices still unread (GET /ready: an incident, an agent stopped, a budget spent),
+ * at most `limit`, in no order: read by threads_unread's account entries (repo_id null), which hold
+ * only what's unread, so the caller orders the few it gets in memory.
+ */
+function unreadNotices(
+  sql: SqlStorage,
+  q: { readonly since: number | null; readonly limit: number },
+  scope: Inbox.Scope | null,
+): {
+  readonly key: string;
+  readonly subject: string;
+  readonly reason: string;
+  readonly at: number;
+}[] {
+  const scoped = scopeTerm(scope);
+  return sql
+    .exec<{ key: string; subject: string; reason: string; at: number }>(
+      "SELECT key, subject, reason, updated_at AS at FROM threads INDEXED BY threads_unread " +
+        "WHERE repo_id IS NULL AND unread = 1 AND done = 0 AND key >= 'account|' AND key < 'account}'" +
+        (q.since === null ? "" : " AND updated_at > ?") +
+        " AND " +
+        scoped.sql +
+        " LIMIT ?",
+      ...(q.since === null ? [] : [q.since]),
+      ...scoped.args,
+      q.limit,
+    )
+    .toArray();
+}
+
 /** The most actors a folded notice keeps by id: past it, it counts on, naming no more. */
 const FOLDED_KEPT = 200;
 
@@ -573,6 +604,7 @@ function oldestThread(sql: SqlStorage): number | null {
 
 export type { ThreadState, ThreadWrite };
 export {
+  unreadNotices,
   UNREAD_MOST,
   oldestThread as oldest,
   pruneThreads as prune,
