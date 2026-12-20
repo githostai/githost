@@ -209,6 +209,38 @@ describe("PUT /api/admin/accounts/:name", () => {
     ).toEqual([]);
   });
 
+  it("passes on when an agent's access ended as a time, null as never, absent as absent, and refuses one that isn't a time (#188)", async () => {
+    const w = fakeWorld();
+    const restoreWith = (name: string, more: object) =>
+      put(w, {
+        auth: "Bearer " + w.accounts.admin.token,
+        body: {
+          name: "mona/" + name,
+          owner: "mona",
+          token: false,
+          restore: { creator: "mona", grant: null, ...more },
+        },
+      });
+    const ended = "2026-12-01T10:00:00.000Z";
+    expect((await restoreWith("ended", { endedAt: ended })).status).toBe(201);
+    expect(w.sent.at(-1)?.body).toMatchObject({
+      name: "ended",
+      endedAt: Date.parse(ended),
+    });
+    expect((await restoreWith("never", { endedAt: null })).status).toBe(201);
+    expect(w.sent.at(-1)?.body).toMatchObject({ name: "never", endedAt: null });
+    expect((await restoreWith("unsaid", {})).status).toBe(201);
+    expect(w.sent.at(-1)?.body).not.toHaveProperty("endedAt");
+    const sent = w.sent.length;
+    for (const bad of ["yesterday", 1_500, "1970-01-01T00:00:00.000Z", {}]) {
+      const refused = await restoreWith("garbled", { endedAt: bad });
+      expect(refused.status, JSON.stringify(bad)).toBe(400);
+    }
+    expect(
+      w.sent.slice(sent).filter((s) => s.path === "/agents/restore"),
+    ).toEqual([]);
+  });
+
   it("never gives the instance's restore an agent's token, though it asks for one", async () => {
     const w = fakeWorld({
       engine: (s) =>
