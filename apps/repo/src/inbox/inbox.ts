@@ -185,6 +185,8 @@ type Change =
       readonly to: "open" | "closed" | "merged";
     }
   | { readonly kind: "draft"; readonly on: boolean }
+  /** A pull request merges into another branch now. */
+  | { readonly kind: "base"; readonly to: string }
   | {
       readonly kind: "reviewed";
       readonly verdict: "approved" | "changes_requested" | "commented";

@@ -300,12 +300,14 @@ interface Sessions {
 async function main(): Promise<void> {
   children.push(await serve());
 
-  // githostd, as the person will have built it.
-  execFileSync("cargo", ["build", "--offline", "-q", "-p", "githostd"], {
-    cwd: root,
-    stdio: "inherit",
-  });
-  const githostd = join(root, "target", "debug", "githost-runner");
+  // The program as a person has it: one installed, which GITHOSTD names (release.yml), or else built here.
+  const installed = process.env["GITHOSTD"];
+  if (installed === undefined)
+    execFileSync("cargo", ["build", "--offline", "-q", "-p", "githostd"], {
+      cwd: root,
+      stdio: "inherit",
+    });
+  const githostd = installed ?? join(root, "target", "debug", "githost-runner");
 
   // The person, as an administrator hands one in: made, then signed in once through their link.
   // A sign-in link is made in the administrator's signed-in session, never with a token.

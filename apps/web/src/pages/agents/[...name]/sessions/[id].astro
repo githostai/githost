@@ -158,7 +158,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           {asleep && (s.asleepWhy === null && closedThere(s)
             ? <span>Claude Code isn't open on its machine, and githost can't start it there. What's sent to it waits until someone opens it.</span>
             : s.asleepWhy === null
-            ? <span>Nothing for it to do now. A comment, a message or an assignment wakes it.</span>
+            // Beside what the header says it waits for, never "nothing to do".
+            ? <span>{inHeader && head.resting !== null ? "" : "Nothing for it to do now. "}A comment, a message or an assignment wakes it.</span>
             : <span>{s.asleepWhy.why.charAt(0).toUpperCase() + s.asleepWhy.why.slice(1)}. {s.asleepWhy.until !== null
               ? <>It starts again by itself <Time at={s.asleepWhy.until} />.</>
               : s.asleepWhy.next === "fund" ? "It starts again once it's funded."

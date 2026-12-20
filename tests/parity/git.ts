@@ -4929,7 +4929,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/code/branches.ts:318",
     check:
       "GET /repos/:o/:r/branches/*branch needs contents:read; a missing branch gives 404.",
-    system: "apps/repo/src/refs/refs-ops.ts:849",
+    system: "apps/repo/src/refs/refs-ops.ts:840",
     anchor: 'message: "Branch not found",',
     status: "same",
     how: "[G-rest-135] api's GET branches/*branch (slashes plain or encoded) reaches the Repo's GET /refs/branches?name=, behind contents:read (refs-domain.ts routeRefs); a missing branch is 404 Branch not found.",

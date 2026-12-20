@@ -139,7 +139,8 @@ const INBOX_ROUTES: readonly Route[] = [
     path: "/threads/count",
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
-    summary: 'The unread count, to at most 10 (the header\'s dot, and "9+" in its label).',
+    summary:
+      'The unread count, to at most 10 (the header\'s dot, and "9+" in its label).',
     rows: { read: 10, written: 0 },
   },
   {

@@ -870,6 +870,23 @@ describe("MergePath", () => {
       );
     });
     expect(moved.feature).toBe("d".repeat(40));
+    // Another pull request is into it: it goes all the same, and that one moves (merge-base-gone.ts).
+    const based = await run(true, (access) => {
+      PullsOps.openPull(
+        access,
+        acting(AGENT, "write", OWNER),
+        {
+          create: {
+            title: "On top of it",
+            head: { ref: "next", oid: "e".repeat(40), repoId: 1001 },
+            base: { ref: "feature", oid: B, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      );
+    });
+    expect(based.feature).toBeNull();
     const protectedHead = await run(true, (access) => {
       Rules.put(
         access.context.sql,

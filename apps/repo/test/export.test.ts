@@ -2657,7 +2657,7 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
     { timeout: 1_800_000 },
     async () => {
       const scale =
-        (env as unknown as { RESTORE_SCALE?: string }).RESTORE_SCALE === "1"
+        env.RESTORE_SCALE === "1"
           ? 1
           : 1 / 20;
       // githost/githost's largest tables in its Dec 19 backup, by rows and bytes a row.
