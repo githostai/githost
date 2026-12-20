@@ -18,7 +18,7 @@
 //! line is printed for each step: `kept`, `READ`, `works` or `BROKEN`, with the answer's start, or
 //! `absent` for a tool Claude Code didn't offer the session, which shows nothing.
 //!
-//! - `WALLS_GITHOSTD=<path>`: try another build. One from before the walls should print `READ`,
+//! - `GITHOSTD=<path>`: try another build. One from before the walls should print `READ`,
 //!   which shows the steps can tell.
 //! - `WALLS_GITHOST=http://<name>:<port>`: needed on Linux, where Claude Code's proxy refuses a
 //!   name that leads to the computer it's on. The made-up githost listens at that port on every
@@ -481,7 +481,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     );
     write(&home.join("runner-token"), &fake.runner_token);
     let built =
-        std::env::var("WALLS_GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
     // As Homebrew installs it: a folder for each version, and a link to the one in use.
     let version = |v: &str| {
         let at = base.join("cellar").join(v).join("githostd");

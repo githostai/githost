@@ -1342,7 +1342,13 @@ describe("merge queue: what moves under it", () => {
       access.context.sql.exec(
         "DELETE FROM refs WHERE name = 'refs/heads/main'",
       );
-      MergeQueueOps.baseMoved(access, path, "main", null, T0 + 2);
+      MergeQueueOps.baseMoved(
+        access,
+        path,
+        "main",
+        { from: null, tip: null },
+        T0 + 2,
+      );
       // The push's transaction only drops the groups; the tick, armed for now, clears the entries.
       const afterDelete = MergeQueueSql.selectBase(access.context.sql, "main");
       const armed = queued(access).filter(

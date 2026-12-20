@@ -712,7 +712,96 @@ async function setMembers(
   );
 }
 
+/** One call to an account's object, its answer read. */
+async function atObject(
+  account: FixtureAccount,
+  bearer: string,
+  method: string,
+  path: string,
+  body: unknown = null,
+): Promise<{ status: number; body: unknown }> {
+  const response = await stubOf(account).fetch("https://auth" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + bearer,
+      ...(body === null ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === null ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === "" ? null : JSON.parse(text),
+  };
+}
+
+/**
+ * Add a computer to `account` with a code, as `as` does it on the page and a computer answers it: the code
+ * made, the computer's answer and its person's yes, the page's yes to its words, and the credential
+ * collected. The computer's id and credential.
+ */
+async function joinComputer(
+  account: FixtureAccount,
+  as: FixtureAccount,
+  name = "laptop",
+): Promise<{ id: string; token: string }> {
+  const ok = (r: { status: number; body: unknown }, what: string): unknown => {
+    if (r.status >= 300) throw new Error(what + ": " + JSON.stringify(r));
+    return r.body;
+  };
+  const get = (v: unknown, k: string): unknown => Reflect.get(Object(v), k);
+  const page = await principalSeal(as, "session");
+  const made = ok(await atObject(account, page, "POST", "/joins"), "make");
+  const join = String(get(made, "id"));
+  const secret = "5e".repeat(32);
+  const forIt = { for: ACCOUNTS[account] };
+  const answered = ok(
+    await atObject(
+      account,
+      await serviceSeal("auth", "join", forIt),
+      "POST",
+      "/joins/answer",
+      {
+        code: get(made, "code"),
+        secret,
+        name,
+        system: "test",
+        capacity: null,
+        ip: "192.0.2.1",
+        place: "",
+      },
+    ),
+    "answer",
+  );
+  const api = await serviceSeal("api", "join", forIt);
+  ok(
+    await atObject(account, api, "POST", "/joins/" + join + "/said", {
+      secret,
+      yes: true,
+    }),
+    "said",
+  );
+  ok(
+    await atObject(account, page, "POST", "/joins/" + join + "/add", {
+      words: (get(answered, "words") as string[]).join(" "),
+    }),
+    "add",
+  );
+  const collected = ok(
+    await atObject(account, api, "POST", "/joins/" + join + "/collect", {
+      secret,
+    }),
+    "collect",
+  );
+  return {
+    id: String(get(collected, "id")),
+    token: String(get(collected, "token")),
+  };
+}
+
 export {
+  atObject,
+  joinComputer,
   runnerSeal,
   setChain,
   setMembers,

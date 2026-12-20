@@ -185,10 +185,8 @@ pub fn trust_root(root: &Path) -> Result<(), String> {
             file.display()
         ),
         Outcome::Trusted { backup } => println!(
-            "Claude Code now trusts {} for the agents' sessions: set projects[\"{}\"].hasTrustDialogAccepted = true in {} (the file as it was is in {}). Without it, `claude --bg` refuses to start there.",
+            "Claude Code now trusts the agents' folder, {}, or no session would start there. (Its settings as they were: {})",
             root.display(),
-            root.display(),
-            file.display(),
             backup.display()
         ),
     }

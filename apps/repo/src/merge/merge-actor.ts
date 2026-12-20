@@ -23,6 +23,7 @@ import { BRANCH_LOCKED, canStill } from "../repo/can.ts";
 import { computeNow } from "./merge-compute.ts";
 import * as MergeOps from "./merge-ops.ts";
 import * as MergeSql from "./merge-sql.ts";
+import { walkStep } from "./merge-walk.ts";
 import * as MergePath from "./merge-path.ts";
 import * as MergeReviewers from "./merge-reviewers.ts";
 
@@ -39,8 +40,6 @@ interface MergeComputeMessage {
 interface MergeBaseMessage {
   readonly type: "merge/base";
   readonly baseRef: string;
-  /** The last pull number marked; the next page starts after it. */
-  readonly after: number;
 }
 
 interface MergeAutoMessage {
@@ -266,8 +265,7 @@ async function receiveMergeMessage(
     case "merge/compute":
       return receiveMergeCompute(access, message);
     case "merge/base":
-      MergeOps.baseStep(access, message.baseRef, message.after, Date.now());
-      return;
+      return walkStep(access, message.baseRef, Date.now());
     case "merge/auto":
       return receiveMergeAuto(access, message);
     case "merge/sweep":
@@ -286,10 +284,10 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     rows: { read: 80, written: 15 },
   },
   "merge/base": {
-    kind: "may-be-dropped",
-    why: "Pages a moved base's open pulls into merge/compute so no step grows with the pulls. Local SQL only; a lost page leaves those pulls' checks at the old tip until their next push or the base's next move.",
-    cost: 0,
-    rows: { read: 20, written: 4 },
+    kind: "must-not-be-lost",
+    why: "A moved base's walk, a page of open pull requests a step, so no step grows with them: one engine call (base-moved), and a merge/compute queued for each the move can have changed. Where it is lives in merge_walks; lost, every open pull request into the base would say it's being checked until the base's next move.",
+    cost: 1,
+    rows: { read: 700, written: 420 },
   },
   "merge/auto": {
     kind: "may-be-dropped",

@@ -385,6 +385,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // Merge: computed facts, marks, and the queue (work in flight).
   merge_checks:
     "derived: mergeability and code owners, computed again by merge/compute",
+  merge_walks:
+    "derived: how far each base's walk has come; a restore's first checks every open pull",
   merge_open: "derived: the open pulls by base, rebuilt from pulls and issues",
   merge_attempt: "merge/auto's mark: work in flight",
   merge_sweep:

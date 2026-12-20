@@ -4,6 +4,7 @@
 // speaks it (crates/githostd/src/api.rs):
 //
 //   GET  /api/runner                         → the runner, as githost has it
+//   POST /api/runner/join, /join/answer, /join/collect → how a computer gets its credential (runner-join.ts)
 //   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
 //   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
@@ -46,6 +47,7 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
 import * as ClaudeClient from "@githost/auth/claude-client";
@@ -1030,6 +1032,11 @@ async function dispatch(
   parts: readonly string[],
 ): Promise<Response> {
   const m = call.request.method;
+  if (parts[0] === "join") {
+    const joined = await RunnerJoin.dispatch(call, parts.slice(1));
+    if (joined === undefined) throw refuse(404, "Not Found");
+    return joined;
+  }
   if (parts.length === 1 && parts[0] === "claude" && m === "POST")
     return await claude(call);
   if (

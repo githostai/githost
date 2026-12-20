@@ -314,13 +314,15 @@ function list(
   const out: Reviews.Listed[] = [];
   let scanned = 0;
   while (out.length < q.limit && scanned < MAX_SCAN) {
+    // What the page still lacks and one more, so a page whose rows the reader sees reads no more.
+    const step = Math.min(STEP, q.limit - out.length + 1);
     const rows = ReviewsSql.reviewsPage(context.sql, {
       ...filters,
       self,
       after,
       order,
       rank,
-      limit: STEP,
+      limit: step,
     });
     for (const r of rows) {
       scanned++;
@@ -332,7 +334,7 @@ function list(
       if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
       if (out.length === q.limit) break;
     }
-    if (rows.length < STEP && out.length < q.limit)
+    if (rows.length < step && out.length < q.limit)
       return {
         reviews: out,
         cursor: null,
