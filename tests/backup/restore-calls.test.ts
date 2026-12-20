@@ -51,6 +51,7 @@ void test("every request restoreAll and restore-run.ts make is a restore's", () 
     ["POST", "/api/admin/projects/12/restore/r9/commit"],
     ["POST", "/api/admin/projects/12/restore/r9/repositories/40"],
     ["DELETE", "/api/admin/projects/12/restore/r9"],
+    ["POST", "/api/admin/accounts/acme/statuses"],
   ] as const)
     assert.ok(isRestoreCall(m, p), `${m} ${p}`);
 });

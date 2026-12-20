@@ -7705,7 +7705,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
     await env.directory
       .prepare(
-        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, created_at) VALUES (?, ?, 'scout', 'scout', 1)",
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, created_at) VALUES (?, ?, 'pump-scout', 'pump-scout', 1)",
       )
       .bind(scout, A.person)
       .run();
@@ -7715,16 +7715,16 @@ describe("the feed and reviews, as a reader sees them", () => {
         seq: 1,
         at: 0,
         accountId: scout,
-        login: "mona/scout",
+        login: "mona/pump-scout",
         kind: "Bot",
         ownerId: A.person,
-        name: "scout",
+        name: "pump-scout",
       },
     ]);
     const kiosk = { repoId: 9, name: "mona/kiosk" };
     const gone = { repoId: 12, name: null };
     const plain = {
-      by: "mona/scout",
+      by: "mona/pump-scout",
       creator: "mona",
       session: null,
       issue: null,
