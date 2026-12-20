@@ -162,10 +162,10 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
         </span>}
       </p>
       {resting !== null && <Resting rest={resting} viewer={viewer} stateAt={state.at} />}
-      <p class="ah-line ah-from">
-        {sameHand ? <span class="ah-sep">started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span class="ah-sep"><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span class="ah-sep">started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
-        {forWhom !== null && <span class="ah-sep">for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
-        {org !== null && !login.startsWith(`${org}/`) && <span class="ah-sep">in <a href={orgPath(org)}>{org}</a></span>}
+      <p class="ah-line facts-line">
+        {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
+        {forWhom !== null && <span>for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
+        {org !== null && !login.startsWith(`${org}/`) && <span>in <a href={orgPath(org)}>{org}</a></span>}
       </p>
       {usesLine !== null && !gone && <p class="ah-uses">{usesLine}</p>}
       {revoked && !retired && (
@@ -268,9 +268,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   /* Who started it, for whom, where: a middle dot between the facts that never starts a line. Each
      fact is pulled left over its dot, and the line clips what's pulled past its edge, so the first
      fact of every line shows no dot. */
-  .ah-from { gap: var(--space-pair) 1.25rem; overflow: hidden; padding: 2px; margin: -2px; } /* spacing: a control's own anatomy */
-  .ah-sep { margin-left: -1.25rem; } /* spacing: the separator's own measure, shared with its dot */
-  .ah-sep::before { content: "·"; display: inline-block; width: 1.25rem; text-align: center; }
+  /* Its facts take the shared line's gap, which its dots are measured by (styles/components/meta-line.css). */
+  .ah-line.facts-line { gap: 0 var(--dot-gap); }
   .ah-line a, .ah-uses a { color: var(--fg-default); }
   .ah-uses { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* Its money, then its acts, on the right: More never takes a row of its own. */

@@ -98,14 +98,14 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
     ) : page.rows.length === 0 ? (
       <p class="st-note">All {page.scanned} agents on this page are running.{page.next !== null && <> <a href={links.next}>Next</a> has more.</>}</p>
     ) : (
-      <ul class="st-sheet">
+      <ul class="sheet">
         {page.rows.map((r) => {
           const why = whyWords(r.now, r);
           const said = r.now?.detail ?? null;
           const words = said === null ? null : firstLine(said);
           const short = agentShown(r.login, owner.login);
           return (
-            <li class="st-row">
+            <li class="item-row roomy st-row">
               <IdentityMark name={r.login} kind="agent" size={32} />
               <div class="st-main">
                 <p class="st-who">
@@ -160,23 +160,6 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
     color: var(--fg-muted);
   }
   .st-foot { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .st-sheet {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--border-surface);
-    border-radius: var(--radius-container);
-    background: var(--bg-canvas);
-    box-shadow: var(--shadow-card);
-  }
-  .st-row {
-    display: grid;
-    grid-template-columns: 2rem minmax(0, 1fr) auto;
-    gap: var(--space-pair) var(--gap-rows);
-    align-items: start;
-    padding: var(--pad-sheet);
-  }
-  .st-row + .st-row { border-top: 1px solid var(--border-muted); }
   .st-main { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }
   .st-who {
     margin: 0;

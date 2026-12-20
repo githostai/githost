@@ -20,6 +20,7 @@
  *
  * @example <RoadmapLayout {...layoutProps} read={page.roadmap} today={page.today} />
  */
+import Counter from "../Counter.astro";
 import type * as Projects from "@githost/repo/projects";
 import type { LayoutProps } from "../../lib/projects/layout";
 import Icon from "../Icon.astro";
@@ -244,7 +245,7 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
                 <span class="rm-row">
                   <span class="rm-t rm-gt">
                     <button type="button" class="rm-foldbtn" aria-expanded="true" aria-controls={`rmg-${gi}`} data-rm-fold><Icon name="chevron-right" class="rm-fold" /><span class="sr-only">Fold {g.name}</span></button>
-                    <span class="rm-tt"><span class="rm-gname" title={g.name}>{g.name}</span>{g.count > 0 && <span class="rm-gcount">{g.count}</span>}<SumWords sums={read.groups.find((x) => x.key === g.key)?.sums ?? null} fields={read.fields} /></span>
+                    <span class="rm-tt"><span class="rm-gname" title={g.name}>{g.name}</span>{g.count > 0 && <span class="rm-gcount"><Counter n={g.count} max={9999} /></span>}<SumWords sums={read.groups.find((x) => x.key === g.key)?.sums ?? null} fields={read.fields} /></span>
                   </span>
                   <span class="rm-track">
                     {g.span !== undefined && g.span.outside === undefined && (() => {
@@ -501,7 +502,7 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
   .rm-ghead .rm-t { background: var(--bg-subtle); }
   .rm-ghead .rm-track { background: color-mix(in srgb, var(--bg-subtle) 60%, transparent); }
   .rm-gname { font-weight: var(--fw-semibold); color: var(--fg-default); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rm-gcount { flex: none; padding: 0 6px; border-radius: var(--radius-full); background: var(--bg-neutral); font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--fg-default); } /* spacing: drawn to the chart's or board's own grid */
+  .rm-gcount { flex: none; display: inline-flex; }
   :global(.rm-fold) { flex: none; color: var(--fg-muted); transition: rotate .12s; }
   details[open] > summary :global(.rm-fold) { rotate: 90deg; }
   /* A group's span: a quiet rule under its dates, with a tick at each end, so it never reads as one more item. */
