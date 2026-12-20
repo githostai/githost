@@ -1136,6 +1136,13 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
           : RestOps.getOrgMembership(call, b, d),
       );
     }
+    if (
+      s.length === 4 &&
+      c === "outside_collaborators" &&
+      d !== undefined &&
+      method === "PUT"
+    )
+      return await OrgV3Ops.putOutsideCollaborator(call, b, d);
     if (s.length === 4 && c === "agents" && d !== undefined)
       return method === "PATCH"
         ? await OrgV3Ops.patchOrgAgent(call, b, d)

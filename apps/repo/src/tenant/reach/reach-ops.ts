@@ -652,12 +652,14 @@ function grantWhole(
   root: number | null = null,
 ): void {
   if (grants.length === 0) return;
+  const at = AccessSetSql.timeAfterMarks(context.sql, now);
   for (const g of grants) {
     ReachSql.putAccess(
       context.sql,
       repoId,
       g.id,
       { role: g.role, refs: null, paths: null },
+      at,
       root,
     );
     ViewsOps.standingChanged(context, g.id, now);
@@ -1103,26 +1105,41 @@ const NOBODY: ReadonlySet<number> = new Set();
 
 /**
  * `DELETE /reach/members/:accountId`: an owner removes a member, or a member leaves. The home the
- * change goes to (null: none), which the route delivers to before it answers.
+ * change goes to (null: none), which the route delivers to before it answers. `keep`: a person keeps the
+ * repositories they were given by name (PUT /orgs/{org}/outside_collaborators); only an owner says so.
  */
 async function removeMember(
   access: Tenant.ContextAccess,
   accountId: number,
   now: number,
+  keep: boolean,
 ): Promise<number | null> {
   const context = access.context;
   requireOrg(context);
   const p = TenantAuth.principalOf(access);
   // Leaving is the member's own act, on their own full credential (main refused a token here too).
-  if (p.id === accountId) TenantAuth.requireFullCredential(p);
+  if (keep && isAgentId(accountId))
+    return refuse(
+      422,
+      "not-a-user",
+      "Only a person is made an outside collaborator: give the agent its repositories again instead",
+    );
+  if (p.id === accountId && !keep) TenantAuth.requireFullCredential(p);
   else TenantAuth.requireOwner(access, "write");
   const others = await othersIfOwner(context, accountId);
   const path = await AccessSetOps.pathOf(context, accountId);
   return AuditActs.byCaller(access, now, (): number | null => {
     // Again, since the directory was asked in between: the caller may own this no longer.
-    if (p.id !== accountId) TenantAuth.requireOwner(access, "write");
+    if (p.id !== accountId || keep) TenantAuth.requireOwner(access, "write");
     const current = ReachSql.selectMember(context.sql, accountId);
-    if (current === undefined) return null;
+    if (current === undefined)
+      return keep
+        ? refuse(
+            403,
+            "not-a-member",
+            "Only a member of the organization is made an outside collaborator",
+          )
+        : null;
     if (current.role === "owner")
       OwnersOps.requireAnother(context, accountId, others);
     ReachSql.removeMember(context.sql, accountId);
@@ -1134,7 +1151,7 @@ async function removeMember(
       ViewsOps.standingChanged(context, agentId, now);
     }
     // What they were given here goes with them, refused from this act on.
-    AccessSetOps.left(context, accountId, path, now);
+    AccessSetOps.left(context, accountId, path, now, keep);
     // auth hears it: the tokens this person made for the organization's agents end (A2b).
     QueueSql.enqueue(
       context.sql,
@@ -1752,23 +1769,19 @@ function writeAccess(
         null;
       // GitHub's `member` is about the direct grant alone.
       const from = stood?.role ?? null;
+      const givenAt = AccessSetSql.timeAfterMarks(sql, now);
       ReachSql.putAccess(
         sql,
         repoId,
         accountId,
         grant,
+        givenAt,
         root !== undefined ? root : giverRoot(access),
       );
       // An agent's row carries its path and when it was given (docs/contributing/access.md); lowered, what it
       // gave the agents below goes down with it, in this act.
       if (isAgentId(accountId)) {
-        AccessSetSql.stampAccess(
-          sql,
-          repoId,
-          accountId,
-          path,
-          AccessSetSql.timeAfterMarks(sql, now),
-        );
+        AccessSetSql.stampAccess(sql, repoId, accountId, path, givenAt);
         if (ReachSql.rankOf(before) > ReachSql.rankOf(grant.role))
           AccessSetOps.cascadeFrom(
             context,
@@ -2992,7 +3005,7 @@ async function invite(
           context.sql,
           i,
           p.id,
-          now,
+          AccessSetSql.timeAfterMarks(context.sql, now),
           now + INVITATION_MS,
           MAX_INVITATIONS,
         ),
@@ -3328,6 +3341,12 @@ async function accept(
       ReachSql.removeInvitation(context.sql, inviteId);
       return refuse(410, "invitation-expired", "This invitation has expired");
     }
+    // They left the organization since they were asked, and it hasn't gone yet.
+    if (
+      row.kind === "repo" &&
+      AccessSetSql.leftSince(context.sql, row.inviteeId, row.createdAt)
+    )
+      return refuse(404, "not-found", "No such invitation");
     ReachSql.removeInvitation(context.sql, inviteId);
     ViewsOps.uninvited(context, row.inviteeId, inviteId, now);
     ReachAskersOps.changed(context);
@@ -3358,6 +3377,7 @@ async function accept(
           refs: ReachSql.patterns(row.refs),
           paths: ReachSql.patterns(row.paths),
         },
+        AccessSetSql.timeAfterMarks(context.sql, now),
         // Invited by a person, or accepted by one for it: theirs to have given.
         isAgentId(row.invitedBy) ? giverRoot(access) : null,
       );
