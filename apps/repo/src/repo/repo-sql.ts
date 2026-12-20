@@ -4,7 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0003 from "../../migrations/repo/0003-tables.sql";
 import migration0004 from "../../migrations/repo/0004-deletion-told.sql";
-import migration0005 from "../../migrations/repo/0005-archived-at.sql";
+import migration0006 from "../../migrations/repo/0006-archived-at.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -15,7 +15,7 @@ import type * as Repo from "./repo.ts";
 const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
   { aspect: "repo", version: 4, name: "deletion-told", sql: migration0004 },
-  { aspect: "repo", version: 5, name: "archived-at", sql: migration0005 },
+  { aspect: "repo", version: 6, name: "archived-at", sql: migration0006 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */
