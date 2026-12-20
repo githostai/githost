@@ -14,13 +14,11 @@ import ItemFields from "../../../../../../../../components/projects/ItemFields.a
 import Layout from "../../../../../../../../layouts/Layout.astro";
 import { after, failure } from "../../../../../../../../lib/collab-forms";
 import { issuePath, repoParam, repoPath } from "../../../../../../../../lib/format";
-import { itemFields, saveItemFields } from "../../../../../../../../lib/projects/item-fields";
+import { itemFields, listed, postedOf, saveItemFields } from "../../../../../../../../lib/projects/item-fields";
 import { projectHref } from "../../../../../../../../lib/projects/project-lists";
 import { repoPage } from "../../../../../../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
-// Names as a sentence lists them: "Priority", "Priority and Estimate", "Priority, Estimate and Notes".
-const listed = (xs: readonly string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
 const num = Number(Astro.params.n);
 const projectId = Number(Astro.params.project);
 const { me, services: s } = Astro.locals;
@@ -44,14 +42,9 @@ const back = itemPaths.includes(get("back")) ? get("back") : issuePath(name, num
 let refused: string | null = null;
 
 if (form !== undefined) {
-  const read = (prefix: string) => (fieldId: number, multiple: boolean): string => {
-    const k = `${prefix}${String(fieldId)}`;
-    return multiple && prefix === "f_"
-      ? form.getAll(k).filter((v): v is string => typeof v === "string").join(",")
-      : (() => { const v = form.get(k); return typeof v === "string" ? v : ""; })();
-  };
+  const { posted, was } = postedOf(form);
   try {
-    const done = await saveItemFields(s, at, read("f_"), read("was_"));
+    const done = await saveItemFields(s, at, posted, was);
     if ("bad" in done) refused = `Nothing was saved: ${done.bad}`;
     else {
       const said = done.changed.length === 0 ? `Nothing changed in ${at.project.title}.` : `Set ${listed(done.changed)} in ${at.project.title}.`;
