@@ -11,6 +11,7 @@ import {
   Meter,
   resend,
   type Store,
+  type Turn,
   deskPort,
   goalSection,
   guideSection,
@@ -433,6 +434,44 @@ export async function run(t: Helpers): Promise<void> {
           ),
           [7000, 70],
           "each turn counted once, the one whose answer was lost too",
+        );
+
+        // A session githost no longer keeps (pruned, or never one): its answer says so by type, which is
+        // what lets the plugin drop the turns rather than keep them forever.
+        const lost: Turn = {
+          turn: "gone-writer.1",
+          state: "idle",
+          at: new Date().toISOString(),
+          usage: [
+            {
+              model: "claude-sonnet-5-5",
+              input_tokens: 5,
+              output_tokens: 0,
+              cache_read_input_tokens: 0,
+              cache_creation_input_tokens: 0,
+              ephemeral_1h_input_tokens: 0,
+            },
+          ],
+        };
+        // An id of the right shape that names no session githost keeps.
+        const gone = "0".repeat(20);
+        const answer = await own.host.mcp.call("githost", "report_usage", {
+          session: gone,
+          turns: [lost],
+        });
+        assert.equal(answer.isError, true);
+        assert.partialDeepStrictEqual(answer.structuredContent, {
+          status: 404,
+          type: "no-session",
+        });
+        assert.equal(
+          await report(gone, [lost]),
+          undefined,
+          "dropped, not kept",
+        );
+        assert.ok(
+          own.logs.some((l) => l.includes("dropped uncounted")),
+          own.logs.join("\n"),
         );
         await own.client.close();
       } finally {
