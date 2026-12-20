@@ -1,5 +1,5 @@
 // `node scripts/roots-mixed.ts [live-commit]`: the roots log's mixed versions, on the real code on
-// both sides (program projects/platform/notebooks/pack-upkeep.md: mixed versions are covered by
+// both sides (githost's wiki, How-storage-clean-up-works: mixed versions are covered by
 // tests, not by a walk). For a machine with the whole toolchain (GitHub's): it builds a second tree
 // at the commit live before the roots log (26fd7dd4ef unless given), and builds and runs its engine
 // and its Repo with their own tests, each with this tree's cases added:

@@ -1,4 +1,4 @@
-// The engine Worker's contracts (program projects/platform/notebooks/design/repo-packs.md): what
+// The engine Worker's contracts (githost's wiki, How-storage-clean-up-works): what
 // repo sends EngineDomain and EngineService, what they answer, what the Container sends EngineEgress,
 // and the pack-job report repo's queue consumer receives. Types only, until the bodies land; each
 // route's request and response are in test/fixtures/, which callers' tests replay.
@@ -2058,8 +2058,9 @@ export const MAX_STREAM_BYTES = 32 * 2 ** 30;
 
 /**
  * CPU a streamed fetch costs the busiest Worker on its path per GiB it carries (ms), measured on
- * the system in workerd under Miniflare, over what handing the body on untouched costs (program
- * projects/platform/tools/stream-cpu, 2026-12-15): EngineService's concat, 1 MiB BYOB slices and
+ * the system in workerd under Miniflare, over what handing the body on untouched costs
+ * (githost's wiki, Why-every-request-has-a-subrequest-ceiling; 2026-12-15): EngineService's concat,
+ * 1 MiB BYOB slices and
  * DigestStream SHA-1, 1.3 s; git's side-band framing on 1 MiB slices (apps/git/src/sliced.ts),
  * 0.5 s; RepoService's pipe, none to measure. git stepping once a 4 KiB piece cost 8 s, and
  * hashing in wasm cost 2.1 s on the gateway. Each Worker is held to this alone.

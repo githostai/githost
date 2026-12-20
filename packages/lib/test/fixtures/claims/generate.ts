@@ -1,8 +1,8 @@
 // Writes the claims contract fixtures (this directory's *.json): one request per kind of claims and
 // one per refusal, signed with the test keys (../keys.ts) at a fixed `now`, each with the Worker
 // it's presented at and the outcome a verifier must reach (test/claims-fixtures.test.ts replays
-// them). They are the start of the per-client contract tests (program
-// projects/platform/notebooks/carrier.md, "How a route changes shape"): later releases replay these
+// them). They are the start of the per-client contract tests (githost's wiki,
+// Deploying-githost): later releases replay these
 // same bytes, so once released a fixture's request is never remade, only added to. Ed25519 signatures are
 // deterministic and the payload's JSON canonical, so a rerun writes the same files.
 //

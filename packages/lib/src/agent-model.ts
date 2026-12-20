@@ -49,6 +49,13 @@ const MODELS: readonly string[] = [
 /** Claude Code's effort levels, least first: suggestions, as MODELS. */
 const EFFORTS: readonly string[] = ["low", "medium", "high", "xhigh", "max"];
 
+/**
+ * The model Claude Code makes its own small calls on (titles, summaries) unless told otherwise. A
+ * session held to models that don't include it is told to use its own model for them, so its door
+ * doesn't refuse them (githostd's small_model).
+ */
+const CLAUDE_CODE_SMALL_MODEL = "claude-haiku-5-5";
+
 /** A model as a sentence names it: "claude-opus-5-5" is "Opus 5.5"; one that reads otherwise is kept. */
 function modelLabel(model: string): string {
   const m = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?$/.exec(model);
@@ -85,6 +92,7 @@ function ranOnOf(v: unknown): RanOn | undefined {
 export type { ModelChoice, RanOn, RunsOn, RunsOnFrom };
 export {
   DEFAULT_RUNS_ON,
+  CLAUDE_CODE_SMALL_MODEL,
   EFFORTS,
   EFFORT_SAID,
   MODELS,

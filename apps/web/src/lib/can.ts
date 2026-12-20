@@ -10,7 +10,7 @@
 // collab sends `viewer: { can_*, reasons }` on issues and PRs. Use that, not this, for those.
 import type { RepoPermissions } from "./api";
 
-/** Actions as in platform's model (projects/platform/MODEL.md §2), the ones the UI gates. */
+/** Actions as in platform's model, the ones the UI gates. */
 export type RepoAction =
   | "metadata:read"
   | "contents:read"

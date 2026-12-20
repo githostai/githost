@@ -45,8 +45,10 @@ import {
   PEOPLE,
   SEQUENCES,
   objectKey,
+  type IdKind,
 } from "./export.ts";
 import { GHOST_ID, remapRow, type Remap } from "./restore-remap.ts";
+import * as RestoreSegment from "./restore-segment.ts";
 import * as RestoreSql from "./restore-sql.ts";
 import { overLimit } from "../repo/over-limit.ts";
 import * as PushHooksSchedule from "../pushhooks/pushhooks-schedule.ts";
@@ -154,13 +156,7 @@ async function rows(
     );
     return { staged: pairs.length };
   }
-  const people = RestoreSql.selectPeople(context.sql);
-  const remap: Remap = {
-    // A CI job's is no account, and the same everywhere.
-    account: (n) => (isBuiltinBot(n) ? n : (people.get(n) ?? GHOST_ID)),
-    sourceRepo: m.repo.id,
-    targetRepo: context.entity.repoId,
-  };
+  const remap = remapOf(context, m);
   const kept: (readonly unknown[])[] = [];
   for (const r of page) {
     const row =
@@ -171,22 +167,84 @@ async function rows(
   return { staged: kept.length };
 }
 
+/** How this restore reads the export's ids: its people map, and the two repositories' ids. */
+function remapOf(context: Repo.Context, m: RestoreSql.Manifest): Remap {
+  const people = RestoreSql.selectPeople(context.sql);
+  return {
+    // A CI job's is no account, and the same everywhere.
+    account: (n) => (isBuiltinBot(n) ? n : (people.get(n) ?? GHOST_ID)),
+    sourceRepo: m.repo.id,
+    targetRepo: context.entity.repoId,
+  };
+}
+
 /** The R2 key a restore's object path names in this repository, or a 400 (B-5's rule). */
+function keyOf(access: Repo.ContextAccess, id: string, path: string): string {
+  restorer(access);
+  return (
+    objectKey(
+      staging(access.context, id),
+      path,
+      access.context.entity.repoId,
+      "restore",
+    ) ?? invalid(400, "path must be one of the export's packs or objects")
+  );
+}
+
+/**
+ * Where a whole object goes. Never a segment of the event log: its ids are the source's, so it goes
+ * in only rewritten (segment), never as it came.
+ */
 async function key(
   access: Repo.ContextAccess,
   id: string,
   path: string,
 ): Promise<{ key: string }> {
-  restorer(access);
-  const k = objectKey(
-    staging(access.context, id),
-    path,
-    access.context.entity.repoId,
-    "restore",
-  );
-  return k === undefined
-    ? invalid(400, "path must be one of the export's packs or objects")
-    : { key: k };
+  if (RestoreSegment.isSegmentPath(path))
+    return invalid(
+      400,
+      "a segment of the event log is rewritten as it's restored: send it whole to …/object",
+    );
+  return { key: keyOf(access, id, path) };
+}
+
+/**
+ * A segment of the event log, for RepoService to rewrite (restore-segment.ts): where it goes, what
+ * each account it names is here (the ghost for one that isn't), and how repo_events' columns hold
+ * ids. Only the accounts asked about, at most a segment's worth.
+ */
+async function segment(
+  access: Repo.ContextAccess,
+  id: string,
+  path: string,
+  accounts: readonly number[],
+): Promise<RestoreSegmentMap> {
+  if (!RestoreSegment.isSegmentPath(path))
+    return invalid(400, "path must be a segment of the event log");
+  const k = keyOf(access, id, path);
+  const { context } = access;
+  const m = staging(context, id);
+  const events = m.tables.find((t) => t.name === "repo_events");
+  if (events === undefined)
+    return invalid(400, "this restore's export has no event log");
+  const remap = remapOf(context, m);
+  return {
+    key: k,
+    accounts: accounts.map((n): [number, number] => [n, remap.account(n)]),
+    ids: events.ids,
+    sourceRepo: remap.sourceRepo,
+    targetRepo: remap.targetRepo,
+  };
+}
+
+/** POST …/:id/segment's answer. */
+interface RestoreSegmentMap {
+  readonly key: string;
+  /** Each account asked about: its id there, and here. */
+  readonly accounts: readonly (readonly [number, number])[];
+  readonly ids: Readonly<Record<string, IdKind>>;
+  readonly sourceRepo: number;
+  readonly targetRepo: number;
 }
 
 /** An object RepoService stored whole (B-8): its bytes counted toward the commit's reservation. */
@@ -196,8 +254,7 @@ async function stored(
   path: string,
   bytes: number,
 ): Promise<void> {
-  const { key: k } = await key(access, id, path);
-  RestoreSql.insertObject(access.context.sql, k, bytes);
+  RestoreSql.insertObject(access.context.sql, keyOf(access, id, path), bytes);
 }
 
 /**
@@ -634,10 +691,12 @@ async function undo(context: Repo.Context): Promise<boolean> {
   });
 }
 
+export type { RestoreSegmentMap as SegmentMap };
 export {
   MAX_OPEN_UPLOADS,
   PART,
   commit,
+  segment,
   complete,
   drop,
   expire,
