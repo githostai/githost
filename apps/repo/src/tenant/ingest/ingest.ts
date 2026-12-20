@@ -23,8 +23,9 @@ interface StreamRef {
   /** The repository's or the account's id. */
   readonly id: number;
   /**
-   * A repository's transfer generation: a newer one restarts the stream here at seq 1, and an older
-   * one is answered 410 `stream-superseded`. Absent for an account's stream (0).
+   * Which run of the stream this is: a repository's transfer generation, or when an account's stream
+   * last started over, in ms (auth's start-over-ops.ts). Absent: 0. A newer one restarts the stream
+   * here at seq 1, and an older one is answered 410 `stream-superseded`.
    */
   readonly epoch?: number | undefined;
 }

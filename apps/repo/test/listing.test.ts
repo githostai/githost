@@ -106,12 +106,13 @@ async function ok(
 async function deliver(
   id: number,
   events: readonly Ingest.StreamEvent[],
+  epoch?: number,
 ): Promise<void> {
   await ok(
     "POST",
     "/replication/deliver",
     await serviceSeal("replication", null),
-    { stream: { kind: "account", id }, events },
+    { stream: { kind: "account", id, epoch }, events },
   );
 }
 
@@ -1342,6 +1343,150 @@ describe("the owner's listing row", () => {
     expect(many).toEqual(few);
     expect(many.read).toBeLessThanOrEqual(60);
     expect(many.written).toBeLessThanOrEqual(15);
+  });
+
+  it("goes by what an account says it is as its stream starts over, whatever was said since", async () => {
+    const chain = [A.person];
+    const base = (at: number): Ingest.StreamEvent[] => [
+      {
+        type: "account/created",
+        seq: 1,
+        at,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "Mona's bot",
+      },
+      { type: "account/chain", seq: 2, at, accountId: AGENT, chain },
+    ];
+    const grant = (
+      seq: number,
+      version: number,
+      stopped: { readonly at: number; readonly by: string } | null,
+    ): Ingest.StreamEvent => ({
+      type: "account/grant",
+      seq,
+      at: 20 + seq,
+      accountId: AGENT,
+      version,
+      grant: null,
+      stopped,
+    });
+    const held = (): Promise<{
+      readonly grant: ReturnType<typeof ReachSql.selectGrant>;
+      readonly row: ReturnType<typeof ListingSql.select>;
+      readonly retiredAt: number | null;
+    }> =>
+      within((sql) => ({
+        grant: ReachSql.selectGrant(sql, AGENT),
+        row: ListingSql.select(sql, AGENT),
+        retiredAt: sql
+          .exec<{ retiredAt: number | null }>(
+            "SELECT retired_at AS retiredAt FROM accounts WHERE account_id = ?",
+            AGENT,
+          )
+          .one().retiredAt,
+      }));
+    await deliver(AGENT, [...base(10), grant(3, 1, null)]);
+    // Since the moment it goes back to: a goal, then stopped, then retired.
+    await deliver(AGENT, [
+      {
+        type: "account/goal",
+        seq: 4,
+        at: 14,
+        accountId: AGENT,
+        state: "working",
+        sentence: "Ship it.",
+        setBy: A.person,
+        setAt: 14,
+        claim: null,
+        lastCall: null,
+        version: 1,
+      },
+      grant(5, 2, { at: 25, by: "mona" }),
+    ]);
+    expect((await held()).row).toMatchObject({
+      held: { sentence: "Ship it." },
+      stop: { by: "mona" },
+    });
+
+    // Back to before the stop and the goal, at a version past the one held.
+    await deliver(AGENT, [...base(10), grant(3, 3, null)], 1_000);
+    let now = await held();
+    expect(now.grant).toMatchObject({ version: 3, stopped: null });
+    // What was under way when it was stopped doesn't come back with it.
+    expect(now.grant?.resumedAt).toEqual(expect.any(Number));
+    expect(now.row).toMatchObject({ held: null, stop: null, created: 0 });
+    // A stop after that is heard, and what the old run of the stream still sends is refused.
+    await deliver(AGENT, [grant(4, 4, { at: 30, by: "mona" })], 1_000);
+    expect((await held()).grant).toMatchObject({
+      version: 4,
+      stopped: { by: "mona" },
+    });
+    const late = await call(
+      "POST",
+      "/replication/deliver",
+      await serviceSeal("replication", null),
+      { stream: { kind: "account", id: AGENT }, events: [grant(9, 9, null)] },
+    );
+    await late.text();
+    expect(late.status).toBe(410);
+
+    // Retired, then back to before it was: listed again, under whoever made it.
+    await deliver(
+      AGENT,
+      [{ type: "account/retired", seq: 5, at: 40, accountId: AGENT }],
+      1_000,
+    );
+    now = await held();
+    expect([now.row, now.retiredAt]).toEqual([undefined, 40]);
+    await deliver(AGENT, [...base(10), grant(3, 5, null)], 2_000);
+    now = await held();
+    expect(now.retiredAt).toBeNull();
+    expect(now.row).toMatchObject({ accountId: AGENT, stop: null });
+    // Still retired as it starts over: it stays so, since when it was.
+    await deliver(
+      AGENT,
+      [
+        ...base(10),
+        { type: "account/retired", seq: 3, at: 50, accountId: AGENT },
+        grant(4, 6, null),
+      ],
+      3_000,
+    );
+    await deliver(
+      AGENT,
+      [
+        ...base(10),
+        { type: "account/retired", seq: 3, at: 50, accountId: AGENT },
+        grant(4, 7, null),
+      ],
+      4_000,
+    );
+    now = await held();
+    expect([now.row, now.retiredAt]).toEqual([undefined, 50]);
+  });
+
+  it("lets an agent denied here have the grant its account says as it starts over, whatever its version", async () => {
+    const grant = (
+      seq: number,
+      version: number,
+      g: null | "unreadable",
+    ): Ingest.StreamEvent => ({
+      type: "account/grant",
+      seq,
+      at: 1,
+      accountId: AGENT,
+      version,
+      grant: g,
+      stopped: null,
+    });
+    await deliver(AGENT, [grant(1, 40, "unreadable")]);
+    await deliver(AGENT, [grant(1, 1, null)], 1_000);
+    expect(
+      await within((sql) => ReachSql.selectGrant(sql, AGENT)),
+    ).toMatchObject({ version: 1, limits: null });
   });
 
   it("says since when an agent is revoked, until it's restored", async () => {

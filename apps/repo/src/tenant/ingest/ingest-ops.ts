@@ -47,6 +47,7 @@ import type * as Listing from "../listing/listing.ts";
 import * as ListingFillOps from "../listing/listing-fill-ops.ts";
 import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
+import * as RecoveredOps from "./recovered-ops.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
 import * as SpendOps from "../listing/spend-ops.ts";
 import * as IngestSql from "./ingest-sql.ts";
@@ -1402,14 +1403,16 @@ function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
     // Nothing of it stands, but a grant it held mustn't wait for whatever threw.
     if (!(error instanceof HttpError && error.status === 410))
       context.storage.transactionSync(() => {
-        narrowAhead(
-          context,
-          batch,
-          IngestSql.selectStream(context.sql, batch.stream).ackedSeq,
-        );
+        narrowAhead(context, batch, ackedOf(context, batch.stream));
       });
     throw error;
   }
+}
+
+/** The last event applied of `stream`, in the epoch it's sent under: none of a newer one. */
+function ackedOf(context: Tenant.Context, stream: StreamRef): number {
+  const here = IngestSql.selectStream(context.sql, stream);
+  return (stream.epoch ?? 0) > here.epoch ? 0 : here.ackedSeq;
 }
 
 /**
@@ -1517,7 +1520,16 @@ function applyBatch(
       });
     // A newer epoch (a transfer) starts the stream over at seq 1.
     const acked = epoch > here.epoch ? 0 : here.ackedSeq;
-    if (epoch > here.epoch) IngestSql.clearLatest(context.sql, batch.stream);
+    if (epoch > here.epoch) {
+      IngestSql.clearLatest(context.sql, batch.stream);
+      IngestSql.setAckedSeq(context.sql, batch.stream, 0);
+      if (batch.stream.kind === "account")
+        RecoveredOps.startedOver(
+          context,
+          batch.stream,
+          batch.events.some((e) => rawEventType(e.raw) === "account/retired"),
+        );
+    }
     const first = batch.events[0];
     if (first === undefined) return { acked, refused: [] };
     const refused: number[] = [];

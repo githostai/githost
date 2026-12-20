@@ -2129,6 +2129,16 @@ function setRetired(sql: SqlStorage, accountId: number, at: number): void {
     .toArray();
 }
 
+/** The agent's grant goes to version 0, so whichever it's told next replaces it. */
+function rewindGrant(sql: SqlStorage, accountId: number): void {
+  sql
+    .exec(
+      "UPDATE agent_grants SET version = 0 WHERE account_id = ? RETURNING account_id",
+      accountId,
+    )
+    .toArray();
+}
+
 /** The agent was revoked: what it set going before it was retired is cut off too. */
 function clearRetired(sql: SqlStorage, accountId: number): void {
   sql
@@ -2427,6 +2437,7 @@ export {
   selectAgentKeys,
   selectGrant,
   clearRetired,
+  rewindGrant,
   setRetired,
 };
 

@@ -1762,6 +1762,7 @@ describe("the running totals an agent sends the budget above it", () => {
           LedgerSql.save(context, LedgerSql.booksOf(context), { runs: kept });
         });
       });
+      const at = Date.now();
       // The administrator's third call, and again, as after an answer that was lost.
       for (let i = 0; i < 2; i++)
         expect(
@@ -1771,7 +1772,7 @@ describe("the running totals an agent sends the budget above it", () => {
               await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
               "POST",
               "/pitr/ended",
-              null,
+              { at },
             )
           ).status,
         ).toBe(204);

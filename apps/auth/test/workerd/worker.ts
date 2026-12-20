@@ -106,7 +106,23 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         typeof e === "object" && e !== null ? Number(Reflect.get(e, "seq")) : 0,
       );
       const key = "ack:" + String(id);
+      // A later run of the stream (`epoch`) starts again at 1; an earlier one is refused.
+      const epoch = Number(Reflect.get(Object(stream), "epoch") ?? 0);
+      const held =
+        (await this.ctx.storage.get<number>("epoch:" + String(id))) ?? 0;
+      if (epoch < held)
+        return Response.json(
+          { type: "stream-superseded", message: "An older run" },
+          { status: 410 },
+        );
+      if (epoch > held) {
+        await this.ctx.storage.put("epoch:" + String(id), epoch);
+        await this.ctx.storage.put(key, 0);
+      }
       const acked = (await this.ctx.storage.get<number>(key)) ?? 0;
+      // As the Tenant answers what it has applied already: its own ack, nothing more.
+      if ((seqs.at(-1) ?? 0) <= acked && seqs.length > 0)
+        return Response.json({ acked, refused: [] });
       if (seqs[0] !== acked + 1)
         return Response.json({ resendFrom: acked + 1 });
       const stuckAt =
@@ -200,6 +216,16 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       const page = mine.slice(from, from + limit);
       const next = from + limit < mine.length ? String(from + limit) : null;
       return Response.json({ repos: page, next });
+    }
+    // The version of an agent's grant held here: what a test stored (`grantVersion`), or none.
+    if (request.method === "GET" && url.pathname.startsWith("/reach/grants/")) {
+      const version = await this.ctx.storage.get<number>("grantVersion");
+      return version === undefined
+        ? Response.json(
+            { type: "not-found", message: "No grant" },
+            { status: 404 },
+          )
+        : Response.json({ version, grant: null, stopped: null });
     }
     // The payer's usage, as the Tenant answers it: the limits it was last delivered, and the
     // counters a test stored (`usage`), else none used.

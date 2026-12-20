@@ -978,6 +978,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       name: "mona",
       bookmark: "b",
       undo: "undo-b",
+      note: expect.stringContaining("revoked since work again") as unknown,
     });
     const agent = await call(w, "POST", PITR, {
       auth,
@@ -995,6 +996,10 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
       ["a" + String(2 ** 40 + 1), "/pitr/restart"],
       ["a" + String(2 ** 40 + 1), "/pitr/ended"],
     ]);
+    // The moment of the recovery, which starts the account's stream over once.
+    expect(w.sent.find((s) => s.path === "/pitr/ended")?.body).toEqual({
+      at: expect.any(Number) as unknown,
+    });
     const first = w.sent.find((s) => s.path === "/pitr");
     if (first === undefined) throw new Error("no call");
     expect(await claimAt(first, "auth")).toEqual({

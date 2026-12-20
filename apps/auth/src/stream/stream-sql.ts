@@ -5,12 +5,14 @@ import type { Migration } from "@githost/lib/migrate";
 import type { Ingest } from "@githost/repo/tenant";
 import migration0001 from "../../migrations/stream/0001-initial.sql";
 import migration0002 from "../../migrations/stream/0002-grant-seq.sql";
+import migration0003 from "../../migrations/stream/0003-epoch.sql";
 import * as Stream from "./stream.ts";
 
 /** The stream aspect's migrations, spread into the Domain's list. Append only. */
 const streamMigrations: readonly Migration[] = [
   { aspect: "stream", version: 1, name: "initial", sql: migration0001 },
   { aspect: "stream", version: 2, name: "grant-seq", sql: migration0002 },
+  { aspect: "stream", version: 3, name: "epoch", sql: migration0003 },
 ];
 
 function selectCursor(sql: SqlStorage): Stream.Cursor {
@@ -20,13 +22,17 @@ function selectCursor(sql: SqlStorage): Stream.Cursor {
       acked: number;
       dueAt: number | null;
       grantSeq: number | null;
-    }>("SELECT lastSeq, acked, dueAt, grantSeq FROM StreamCursor WHERE id = 1")
+      epoch: number;
+    }>(
+      "SELECT lastSeq, acked, dueAt, grantSeq, epoch FROM StreamCursor WHERE id = 1",
+    )
     .one();
   return {
     lastSeq: row.lastSeq,
     acked: row.acked,
     dueAt: row.dueAt,
     grantSeq: row.grantSeq,
+    epoch: row.epoch,
   };
 }
 
@@ -129,6 +135,17 @@ function ackThrough(sql: SqlStorage, acked: number): number {
   return row.acked;
 }
 
+/** Begin the stream again under `epoch`, from seq 1, with nothing in it. */
+function startEpoch(sql: SqlStorage, epoch: number): void {
+  sql.exec("DELETE FROM StreamEvent RETURNING seq").toArray();
+  sql
+    .exec(
+      "UPDATE StreamCursor SET epoch = ?, lastSeq = 0, acked = 0, grantSeq = NULL WHERE id = 1 RETURNING id",
+      epoch,
+    )
+    .one();
+}
+
 /** The oldest event still held, or undefined when none is. */
 function selectOldestSeq(sql: SqlStorage): number | undefined {
   return sql
@@ -151,5 +168,6 @@ export {
   selectOldestSeq,
   selectPending,
   setDue,
+  startEpoch,
   streamMigrations as migrations,
 };

@@ -17,6 +17,7 @@ import {
   rawToken,
   send,
   sentTo,
+  serviceSeal,
   stubOf,
 } from "./replay.ts";
 
@@ -301,5 +302,191 @@ describe("the Account stream", () => {
       type: "account/grant",
       version: 2,
     });
+  });
+});
+
+describe("the Account stream, started over", () => {
+  const f = AGENTS_FIXTURES.narrowGrant;
+
+  /** What a recovery puts back, of what these tests change: the stream's cursor and the grant. */
+  const moment = async (): Promise<() => Promise<void>> => {
+    const kept = await runInDurableObject(stubOf("agent"), (_i, state) => {
+      const { sql } = state.storage;
+      return {
+        cursor: sql
+          .exec<{ lastSeq: number; acked: number; epoch: number }>(
+            "SELECT lastSeq, acked, epoch FROM StreamCursor",
+          )
+          .one(),
+        grant: sql
+          .exec<{ version: number; limits: string | null }>(
+            "SELECT version, limits FROM AgentGrant",
+          )
+          .one(),
+      };
+    });
+    return async () => {
+      await runInDurableObject(stubOf("agent"), (_i, state) => {
+        const { sql } = state.storage;
+        const { cursor, grant } = kept;
+        sql.exec("DELETE FROM StreamEvent");
+        sql.exec(
+          "UPDATE StreamCursor SET lastSeq = ?, acked = ?, epoch = ?, grantSeq = NULL",
+          cursor.lastSeq,
+          cursor.acked,
+          cursor.epoch,
+        );
+        sql.exec(
+          "UPDATE AgentGrant SET version = ?, limits = ?",
+          grant.version,
+          grant.limits,
+        );
+      });
+    };
+  };
+  const ended = async (at: number): Promise<number> => {
+    const response = await stubOf("agent").fetch("https://auth/pitr/ended", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await serviceSeal("api", "admin", { for: ACCOUNTS.admin })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ at }),
+    });
+    await response.text();
+    return response.status;
+  };
+  const narrow = async (version: number, repos = [7]): Promise<number> =>
+    (
+      await send({
+        ...f,
+        body: { grant: { ...f.body.grant, repos }, version },
+      })
+    ).status;
+  /** Each delivery to the agent's home: its epoch, and its events. */
+  const deliveries = async (): Promise<
+    { readonly epoch: number; readonly events: readonly unknown[] }[]
+  > =>
+    (await sentTo(env.TenantDomain, "t" + ACCOUNTS.person)).flatMap((s) => {
+      const body: object = Object(s.body) as object;
+      const stream: unknown = Reflect.get(body, "stream");
+      const events: unknown = Reflect.get(body, "events");
+      return s.path === "/replication/deliver" &&
+        Reflect.get(Object(stream) as object, "id") === ACCOUNTS.agent &&
+        Array.isArray(events)
+        ? [
+            {
+              epoch: Number(Reflect.get(Object(stream) as object, "epoch")),
+              events,
+            },
+          ]
+        : [];
+    });
+  const startOverNow = async (): Promise<void> => {
+    await runInDurableObject(stubOf("agent"), (_i, state) =>
+      state.storage.sql
+        .exec(
+          "UPDATE actor_queue SET scheduled = 0 WHERE type = 'stream/start-over' RETURNING messageId",
+        )
+        .toArray(),
+    );
+    await runDurableObjectAlarm(stubOf("agent"));
+  };
+
+  it("tells the home what the account is after a recovery, once for each, and what changes next arrives", async () => {
+    await makeWorld(f);
+    const back = await moment();
+    expect(await narrow(0)).toBe(200);
+    await onTenant("grantVersion", 1);
+    let epoch = 0;
+    for (const held of [1, 3]) {
+      await back();
+      await onTenant("grantVersion", held);
+      const before = (await deliveries()).length;
+      const at = Date.now();
+      // Again, as after an answer that was lost.
+      expect([await ended(at), await ended(at)]).toEqual([204, 204]);
+      const since = (await deliveries()).slice(before);
+      // A second recovery to the same moment is a later run too.
+      expect(since[0]?.epoch).toBeGreaterThan(epoch);
+      epoch = since[0]?.epoch ?? 0;
+      expect(since.map((d) => d.epoch)).toEqual(since.map(() => epoch));
+      const events = since.flatMap((d) => d.events);
+      expect(events.slice(0, 3)).toMatchObject([
+        { seq: 1, type: "account/created", accountId: ACCOUNTS.agent },
+        { seq: 2, type: "account/chain" },
+        {
+          seq: 3,
+          type: "account/grant",
+          // Past the home's, with what it allowed at that moment.
+          version: held + 1,
+          grant: { scopes: { contents: "read" }, repos: "all" },
+        },
+      ]);
+      expect(
+        events.filter(
+          (e) => Reflect.get(Object(e) as object, "type") === "account/created",
+        ),
+      ).toHaveLength(1);
+      // A grant narrowed after it reaches the home.
+      expect(await narrow(held + 1)).toBe(200);
+      expect((await deliveries()).at(-1)).toMatchObject({ epoch });
+      expect((await deliveries()).at(-1)?.events.at(-1)).toMatchObject({
+        type: "account/grant",
+        version: held + 2,
+        grant: { repos: [7] },
+      });
+    }
+  });
+
+  it("finds by itself that it went back, from a home that has applied more than it ever sent", async () => {
+    await makeWorld(f);
+    const back = await moment();
+    expect(await narrow(0)).toBe(200);
+    expect(await narrow(1, [8])).toBe(200);
+    await back();
+    await onTenant("grantVersion", 2);
+    // The home takes it for one it has, so it isn't said to have arrived.
+    expect(await narrow(0)).toBe(503);
+    await startOverNow();
+    const last = (await deliveries()).findLast((d) =>
+      d.events.some(
+        (e) => Reflect.get(Object(e) as object, "type") === "account/grant",
+      ),
+    );
+    expect(last?.epoch).toBeGreaterThan(0);
+    expect(last?.events[2]).toMatchObject({
+      type: "account/grant",
+      version: 3,
+      grant: { repos: [7] },
+    });
+    // And when the home is on a later run than the one it went back to.
+    await back();
+    await onTenant("grantVersion", 3);
+    expect(await narrow(0)).toBe(503);
+    await startOverNow();
+    expect((await deliveries()).at(-1)?.epoch).toBeGreaterThan(
+      last?.epoch ?? 0,
+    );
+  });
+
+  it("says so while the home can't be reached, and carries on", async () => {
+    await makeWorld(f);
+    const back = await moment();
+    expect(await narrow(0)).toBe(200);
+    await back();
+    await onTenant("deliverFails", true);
+    const at = Date.now();
+    expect(await ended(at)).toBe(503);
+    expect(await ended(at)).toBe(204);
+    expect(await heldEvents()).toBe(0);
+  });
+
+  it("takes the moment of the recovery, and nothing else", async () => {
+    await makeWorld(f);
+    expect(await ended(0)).toBe(422);
+    expect(await ended(1.5)).toBe(422);
   });
 });

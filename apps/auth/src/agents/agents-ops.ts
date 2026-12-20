@@ -883,15 +883,20 @@ function homeGrant(
  * unchanged but its version goes up, so a seal minted before is refused at repo (grant-stale). Its
  * home is told its stop with it, for what acts for the agent without a seal. Recorded in the caller's
  * synchronous stretch, with the change it follows; nothing for a person or an organization. True
- * when a version went up, so the route delivers it (deliverGrantChange).
+ * when a version went up, so the route delivers it (deliverGrantChange). The new one is past `above`
+ * too: the version its home holds, where that may be ahead (start-over-ops.ts).
  */
-function bumpGrantVersion(context: Account.Context, now: number): boolean {
+function bumpGrantVersion(
+  context: Account.Context,
+  now: number,
+  above = 0,
+): boolean {
   const { sql, entity } = context;
   if (entity.type !== "Bot") return false;
   const current = AgentsSql.selectGrant(sql, entity.accountId);
   if (current === undefined) return false;
   const view = AgentsSql.upsertGrant(sql, entity.accountId, {
-    version: current.version + 1,
+    version: Math.max(current.version, above) + 1,
     grant: current.grant,
   });
   StreamOps.record(

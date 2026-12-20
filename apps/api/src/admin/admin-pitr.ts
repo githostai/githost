@@ -15,8 +15,9 @@
 // have recovered an object nobody names). The object's `POST /pitr` refusing the moment (local
 // development keeps no history; Cloudflare, nothing past 30 days) is 422 with its reason. Then
 // `POST /pitr/restart` ends the object's session, a call that always fails, and an account's
-// `POST /pitr/ended`, on the recovered one, ends the totals it was sending the budgets above it. Tried
-// twice; when neither gets there the answer's `warning` says so.
+// `POST /pitr/ended`, on the recovered one, ends the totals it was sending the budgets above it and
+// tells its home what it is now. Tried twice; when neither gets there the answer's `warning` says so.
+// An account's answer has a `note` too: what going back undid.
 //
 // Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory's primary (1), the
 // object's /pitr and /pitr/restart (2), an account's /pitr/ended (at most 2).
@@ -114,7 +115,11 @@ const noSuch = (object: string): never => {
 };
 
 const NOT_ENDED =
-  "The account is recovered, but it couldn't be told to start new totals of what it spends, so some of what it spends next may not be counted in a budget above it. Run the same recovery again";
+  "The account is recovered, but it hasn't finished: some of what it spends next may not be counted in a budget above it, and its owner's side may still go by what it was before. An agent may be refused until then. It keeps trying by itself; if this is still so in a few minutes, run the same recovery again";
+
+/** What going back undoes, which whoever asked may have to do again. */
+const BACK =
+  "The account is as it was at that moment. Tokens and keys revoked since work again, and a stop, a revocation, a retirement or a narrower grant given since is undone: do again any you still want";
 
 /**
  * @route POST /api/admin/pitr
@@ -176,8 +181,10 @@ async function postPitr(call: AdminCall): Promise<Response> {
     const ref = { accountId: account.id };
     done = await pitrAccount(access, ref, ask.to);
     await restartAccount(access, ref).catch(() => {});
-    warning = await endPitr(access, ref)
-      .catch(() => endPitr(access, ref))
+    // The same moment in both, so a second that follows a lost answer changes nothing.
+    const at = Date.now();
+    warning = await endPitr(access, ref, at)
+      .catch(() => endPitr(access, ref, at))
       .then(
         () => undefined,
         () => NOT_ENDED,
@@ -188,6 +195,7 @@ async function postPitr(call: AdminCall): Promise<Response> {
     name,
     bookmark: done.bookmark,
     undo: done.undo,
+    ...(ask.object === "account" ? { note: BACK } : {}),
     ...(warning === undefined ? {} : { warning }),
   });
 }

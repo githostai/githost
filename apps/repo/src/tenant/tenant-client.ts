@@ -308,7 +308,7 @@ async function tenantRole(
 }
 
 /**
- * `GET /reach/grants/:accountId` (repo `authorize`): an agent's grant and its version at its home.
+ * `GET /reach/grants/:accountId` (repo `authorize`, auth `replication`): an agent's grant and its version at its home.
  * 404 when the home holds none: refuse the agent (fail closed).
  */
 async function tenantGrant(
