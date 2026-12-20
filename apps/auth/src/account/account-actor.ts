@@ -55,6 +55,7 @@ async function receiveAccountMessage(
   message: AccountMessage,
 ): Promise<void> {
   switch (message.type) {
+    case "agents/made":
     case "agents/member-left":
     case "agents/owner-demoted":
     case "agents/repath":

@@ -285,8 +285,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    the command to run, which installs `githost-runner` if it isn't there yet, with a code that lasts 15 minutes and works once.
 2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
    command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
-   asks whether they may, since they'll run commands as you, and shows three words. It asks only in a terminal, where you
-   can answer it yourself, so it refuses in a script or when an agent runs it. What agents do and read on the computer
+   asks whether they may, since they'll run commands as you, and shows three words. It reads the answer from its input,
+   however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer
    is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 

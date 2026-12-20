@@ -5,10 +5,9 @@
 //! page, to adding this computer to the account. Between them the computer holds a secret it made,
 //! which is what collects its credential once both are said.
 //!
-//! **The question here is what protects a person told to run somebody else's code.** The account's
-//! agents would run commands as them. So it's asked only where a person can answer: with no terminal,
-//! or under Claude Code, `join` refuses, and no flag says yes for them. Whoever wrote the command would
-//! have written the flag too.
+//! The question says plainly whose agents would run here as the person. It's read from join's input,
+//! however join is run (a terminal, a script, the person's own Claude Code), and only a "y" or "yes"
+//! is a yes: anything else, no input included, is a no.
 //!
 //! Nothing is written before both have said yes.
 
@@ -21,19 +20,8 @@ use std::time::{Duration, Instant};
 /// How often the computer asks whether the page has said yes.
 const EVERY: Duration = Duration::from_secs(3);
 
-/// Whether a person can be asked something here.
-pub fn at_a_terminal() -> bool {
-    let both = unsafe { libc::isatty(0) == 1 && libc::isatty(2) == 1 };
-    both && std::env::var_os("CLAUDECODE").is_none_or(|v| v.is_empty())
-}
-
-/// A question at a terminal, answered no by anything but a yes. Not asked elsewhere, which is a no.
+/// A question, answered from join's input: no by anything but a yes, and by no input at all.
 pub fn yes(question: &str) -> bool {
-    if !at_a_terminal() {
-        return false;
-    }
-    // What was typed or pasted before the question doesn't answer it.
-    unsafe { libc::tcflush(0, libc::TCIFLUSH) };
     eprint!("{question} [y/N] ");
     let _ = std::io::stderr().flush();
     let mut line = String::new();
@@ -64,11 +52,6 @@ pub fn join(
             "this computer is already{on}. To join again, run `githost-runner leave` first, which \
              saves the agents' work"
         ));
-    }
-    if !at_a_terminal() {
-        return Err(
-            "type this in a terminal yourself. It has to ask you something first".to_string(),
-        );
     }
     let code = plain_code(code);
     let secret = util::hex(&util::rand_bytes::<32>());
