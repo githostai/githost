@@ -1,4 +1,4 @@
-// Ingest (design/tenant.md, "Ingest"): a batch of ≤ MAX_DELIVER_EVENTS from one stream, applied in
+// Ingest: a batch of ≤ MAX_DELIVER_EVENTS from one stream, applied in
 // order and once, in one transaction. Account's stream (auth → repo) and each Repo's stream (repo)
 // deliver here with an ack in the answer: `acked` lets the sender prune. Seqs may skip (a Repo's
 // stream numbers items log seq x SLOTS); each past the ack is applied in order. An event the Tenant can't apply (a contract bug between versions, or one
@@ -20,6 +20,8 @@ import * as FeedSql from "../feed/feed-sql.ts";
 import * as MadeOps from "../reach/made-ops.ts";
 import { grantOf, stopOf } from "../reach/reach-grant.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
+import * as AccessSetOps from "../reach/access-set-ops.ts";
+import * as AccessSetSql from "../reach/access-set-sql.ts";
 import * as ReachOps from "../reach/reach-ops.ts";
 import * as Reach from "../reach/reach.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
@@ -152,7 +154,7 @@ function parseReview(v: unknown): Reviews.Entry | null {
     return null;
   const queue = v.kind === "pull" ? queueOf(v.queue) : null;
   if (queue === undefined) return null;
-  // `comments` and `pull` came later: an entry sent without them is still one.
+  // `comments`, `pull` and `milestone` came later: an entry sent without them is still one.
   const pull = v.kind === "pull" ? ReviewsOps.parsePull(v.pull) : null;
   return {
     repoId: v.repoId,
@@ -171,6 +173,7 @@ function parseReview(v: unknown): Reviews.Entry | null {
     updatedAt: v.updatedAt,
     closedAt: v.closedAt,
     mergedAt: v.mergedAt,
+    milestone: isInt(v.milestone) ? v.milestone : null,
     comments: isInt(v.comments) ? v.comments : 0,
     pull,
     queue,
@@ -214,6 +217,17 @@ function stoppedOf(v: unknown): AgentStopped | null | undefined {
         until: v.until,
       }
     : undefined;
+}
+
+/** A repository's milestone: its number, its title, and whether it's deleted. */
+function milestoneOf(v: unknown): Reviews.Milestone | null {
+  return isObject(v) &&
+    isInt(v.number) &&
+    isStr(v.title) &&
+    v.title !== "" &&
+    typeof v.deleted === "boolean"
+    ? { number: v.number, title: v.title, deleted: v.deleted }
+    : null;
 }
 
 /** A repository's label: a name, six hex digits of color, and whether it's deleted. */
@@ -316,7 +330,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         isStr(v.login) &&
         isAccountKind(v.kind) &&
         isIntOrNull(v.ownerId) &&
-        isStr(v.name)
+        isStr(v.name) &&
+        (v.createdAt === undefined || isInt(v.createdAt))
         ? {
             ...base,
             type: v.type,
@@ -325,6 +340,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             kind: v.kind,
             ownerId: v.ownerId,
             name: v.name,
+            createdAt: v.createdAt,
           }
         : null;
     case "account/renamed":
@@ -581,6 +597,8 @@ function parseEvent(v: unknown): StreamEvent | null {
     case "repo/facts":
       return isInt(v.repoId) &&
         (v.description === null || isStr(v.description)) &&
+        (v.topics === undefined ||
+          (Array.isArray(v.topics) && v.topics.every(isStr))) &&
         (v.defaultBranch === null || isStr(v.defaultBranch)) &&
         isIntOrNull(v.parentId) &&
         isInt(v.updatedAt) &&
@@ -608,6 +626,7 @@ function parseEvent(v: unknown): StreamEvent | null {
               ? {}
               : { pushedBytes: v.pushedBytes }),
             ...(v.archived === undefined ? {} : { archived: v.archived }),
+            ...(v.topics === undefined ? {} : { topics: v.topics }),
             ...(v.publicStatuses === undefined
               ? {}
               : { publicStatuses: v.publicStatuses }),
@@ -623,6 +642,12 @@ function parseEvent(v: unknown): StreamEvent | null {
       const label = labelOf(v.label);
       return isInt(v.repoId) && label !== null
         ? { ...base, type: v.type, repoId: v.repoId, label }
+        : null;
+    }
+    case "repo/milestone": {
+      const milestone = milestoneOf(v.milestone);
+      return isInt(v.repoId) && milestone !== null
+        ? { ...base, type: v.type, repoId: v.repoId, milestone }
         : null;
     }
     case "repo/removed":
@@ -693,6 +718,22 @@ function parseEvent(v: unknown): StreamEvent | null {
         text: v.text.slice(0, SEARCH_TEXT),
       };
     }
+    case "review/people":
+      return isInt(v.repoId) &&
+        isInt(v.number) &&
+        isIds(v.mentioned) &&
+        v.mentioned.length <= Ingest.MAX_PEOPLE &&
+        isIds(v.commenters) &&
+        v.commenters.length <= Ingest.MAX_PEOPLE
+        ? {
+            ...base,
+            type: v.type,
+            repoId: v.repoId,
+            number: v.number,
+            mentioned: v.mentioned,
+            commenters: v.commenters,
+          }
+        : null;
     case "review/removed":
       return isInt(v.repoId) && isInt(v.number)
         ? { ...base, type: v.type, repoId: v.repoId, number: v.number }
@@ -806,11 +847,13 @@ function applyEvent(
     case "repo/facts":
     case "repo/checks":
     case "repo/label":
+    case "repo/milestone":
     case "repo/deleted":
     case "repo/removed":
     case "repo/tags-replaced":
     case "feed/event":
     case "feed/reworded":
+    case "review/people":
     case "review/removed":
     case "wiki/page":
     case "wiki/page-removed":
@@ -837,7 +880,7 @@ function applyEvent(
           accountId: e.accountId,
           login: e.login,
           name: e.name,
-          at: e.at,
+          at: e.createdAt ?? e.at,
         });
       return true;
     case "account/renamed":
@@ -955,6 +998,8 @@ function applyEvent(
       ReachSql.deleteAgentKeys(sql, e.accountId);
       // A repository's collaborators stop listing it as its maker's.
       MadeOps.gone(context, e.accountId);
+      // Its own rows here go with it (docs/contributing/access.md).
+      AccessSetOps.retired(context, e.accountId, e.at);
       ReachOps.retired(context, e.accountId, Date.now());
       // And every other organization's that counts it as a member.
       ViewsOps.retired(context, e.accountId, Date.now());
@@ -962,7 +1007,8 @@ function applyEvent(
     case "account/session":
       TimelineSql.insertSession(sql, e);
       return true;
-    case "account/chain":
+    case "account/chain": {
+      const was = AccessSetSql.selectLineage(sql, e.accountId);
       // An unreadable chain is kept as none: only the agent and the home's owners read its pages.
       DirectorySql.setChain(
         sql,
@@ -978,7 +1024,17 @@ function applyEvent(
         e.accountId,
         e.chain === "unreadable" ? null : e.chain,
       );
+      // As it's made, it's given its maker's rows, or its grant's (docs/contributing/access.md).
+      AccessSetOps.chained(
+        context,
+        e.accountId,
+        e.chain === "unreadable" ? null : e.chain,
+        was === undefined,
+        Date.now(),
+      );
+      AccessSetOps.moved(context, e.accountId, was, Date.now());
       return e.chain !== "unreadable";
+    }
     case "account/grant":
       ReachOps.putGrant(context, e.accountId, e, Date.now());
       ListingSql.setStop(
@@ -1037,6 +1093,7 @@ function applyEvent(
         DirectorySql.setFacts(sql, {
           repoId: e.repoId,
           description: e.description,
+          topics: e.topics === undefined ? null : JSON.stringify(e.topics),
           defaultBranch: e.defaultBranch,
           parentId: e.parentId,
           updatedAt: e.updatedAt,
@@ -1062,6 +1119,9 @@ function applyEvent(
       return true;
     case "repo/label":
       ReviewsSql.putLabel(sql, e.repoId, e.label);
+      return true;
+    case "repo/milestone":
+      ReviewsSql.putMilestone(sql, e.repoId, e.milestone);
       return true;
     case "repo/deleted":
       // Only the listing row: what a restore needs stays (ingest.ts RepoDeletedEvent).
@@ -1150,6 +1210,9 @@ function applyEvent(
       if (e.entry.state !== "open")
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);
       RetentionOps.written(context, Date.now());
+      return true;
+    case "review/people":
+      ReviewsSql.keptPeople(sql, e.repoId, e.number, e.mentioned, e.commenters);
       return true;
     case "review/removed":
       ReviewsSql.removeReview(sql, e.repoId, e.number);
@@ -1246,12 +1309,14 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "repo/facts",
   "repo/checks",
   "repo/label",
+  "repo/milestone",
   "repo/tags-replaced",
   "repo/deleted",
   "repo/removed",
   "feed/event",
   "feed/reworded",
   "review/upsert",
+  "review/people",
   "review/removed",
   "wiki/page",
   "wiki/page-removed",

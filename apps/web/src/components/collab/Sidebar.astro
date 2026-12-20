@@ -9,8 +9,7 @@
  * Notifications (SideSubscribe), where GitHub keeps it.
  *
  * Pages render it once, beside the conversation (`place="side"`, the default); where the columns
- * stack it follows the conversation as one block. `place="top"` (a compact row under the title)
- * is no longer rendered anywhere: split between the title and the foot, it read as two sidebars.
+ * stack it follows the conversation as one block.
  *
  * @example <Sidebar repo={name} issue={issue} labels={labels} milestones={ms} assignees={people} can={can.can_label} />
  */
@@ -24,6 +23,8 @@ import SideDependencies from "./SideDependencies.astro";
 import type { Tally } from "../../lib/paging";
 import type { RefusedRelationship } from "../../lib/collab-forms";
 import RelationField from "./RelationField.astro";
+// Drawn by the Projects section's Status menus, fetched into the page, so its styles have to be on it.
+import "./FieldChoice.astro";
 interface Props {
   repo: string;
   issue: Issue | Pull;
@@ -68,9 +69,6 @@ const linked = dependencies !== undefined && (dependencies.blocked_by.length > 0
 const type = "type" in issue ? issue.type : undefined;
 const has = new Set(issue.labels.map((l) => l.name));
 const assigned = new Set(issue.assignees.map((a) => a.login));
-// An assigned agent reads by its own name ("builder-1"), as the timeline says it; its link and
-// title keep the full login (design-head, 2026-12-15).
-const ownerOf = (login: string) => (login.indexOf("/") > 0 ? login.slice(0, login.indexOf("/")) : undefined);
 const allLabels = [...labels, ...issue.labels.filter((l) => !labels.some((x) => x.name === l.name))];
 const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((x) => x.login === a.login))];
 ---
@@ -79,7 +77,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
   <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-assignees")}>
     <h2 id={id("side-assignees")} class="side-h">Assignees</h2>
     {issue.assignees.length === 0 ? <p class="muted small">No one assigned</p> : (
-      <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind saidFor={ownerOf(a.login)} /></li>)}</ul>
+      <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind /></li>)}</ul>
     )}
     {can.ok && (people.length > 0 || fa) && (
       <details class="side-edit" open={fa?.q ? true : undefined}>
@@ -191,3 +189,10 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
   {!can.ok && Astro.locals.me !== null && <p class="hint side-sec facts-sec">{can.why}</p>}
   {!top && <slot name="end" />}
 </Tag>
+<script>
+  // The Projects section's Status menus (components/collab/SideProjects.astro): that section comes
+  // later, as a server island, so its presses are listened for here, on the page that holds it.
+  import { fieldMenus, projectsSaveLimit } from "../../lib/side-field-menu";
+  fieldMenus(document);
+  projectsSaveLimit(document);
+</script>

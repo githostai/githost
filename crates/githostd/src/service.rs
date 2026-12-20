@@ -184,10 +184,28 @@ impl Service {
             run("systemctl", &["--user", "disable", UNIT])?;
         }
         std::fs::remove_file(&self.file).map_err(|e| format!("{}: {e}", self.file.display()))?;
+        self.remove_folders();
         if !self.mac {
             run("systemctl", &["--user", "daemon-reload"])?;
         }
         Ok(())
+    }
+
+    /// The folders `install` made for the file on Linux, `systemd/user` and `systemd` in the config
+    /// folder, while they're empty: a computer with no service of the person's own has none until the
+    /// runner's, so `leave` takes them too. One holding anything stays, the person's. (A Mac's
+    /// LaunchAgents is the system's, and stays.)
+    fn remove_folders(&self) {
+        if self.mac {
+            return;
+        }
+        let mut dir = self.file.parent();
+        for _ in 0..2 {
+            match dir {
+                Some(d) if std::fs::remove_dir(d).is_ok() => dir = d.parent(),
+                _ => return,
+            }
+        }
     }
 
     /// Where what it prints goes.
@@ -356,6 +374,31 @@ mod tests {
             assert!(text(on, "/b/r", "/h\nExecStartPost=/x", "/bin").is_err());
             assert!(text(on, "/b/r", "/h", "/bin\nExecStartPost=/x").is_err());
         }
+    }
+
+    #[test]
+    fn its_folders_go_with_it_while_empty() {
+        let d = std::env::temp_dir().join(format!("service-folders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let file = d.join(".config/systemd/user").join(UNIT);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let s = service(false, &file);
+        s.remove_folders();
+        assert!(!d.join(".config/systemd").exists(), "both empty: gone");
+        assert!(d.join(".config").exists(), "the config folder stays");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(d.join(".config/systemd/theirs.conf"), "").unwrap();
+        s.remove_folders();
+        assert!(!file.parent().unwrap().exists(), "empty: gone");
+        assert!(
+            d.join(".config/systemd/theirs.conf").exists(),
+            "one with their file in it stays"
+        );
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file.parent().unwrap().join("their.service"), "").unwrap();
+        s.remove_folders();
+        assert!(file.parent().unwrap().join("their.service").exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

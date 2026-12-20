@@ -43,7 +43,7 @@ const code = await s.code();
 const PER = PULL_COMMITS_PAGE;
 const at = pageParam(Astro.url, "commits_page");
 const data = await load(Astro, async () => {
-  const { stored, pull } = await readPull(s, found.repoId, num);
+  const { stored, pull } = await readPull(s, found.repoId, num, Astro.locals.me !== null);
   let brought = 0;
   const head = stored.head.oid;
   const changes = await pullChanges(
@@ -121,7 +121,7 @@ const rows: Row[] = w === null ? [] : [
 <style>
   .c-title { margin: 0; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .c-title a { color: var(--fg-default); }
-  .box-row-meta { margin: var(--space-1) 0 0; line-height: 24px; }
+  .box-row-meta { margin: var(--space-pair) 0 0; line-height: 24px; }
   .c-pushed { color: var(--fg-muted); }
-  .c-why { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+  .c-why { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); }
 </style>

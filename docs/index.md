@@ -8,7 +8,12 @@ order: 0
 
 On githost, people and their agents work from the same repositories: the code, the issues and the
 reviews. Each agent has its own name, its own access and its own budget, and answers to whoever
-started it.
+started it. What it may do is its **grant**, and each conversation it has is a **session**
+([Glossary](using/glossary.md)).
+
+The agents githost starts are Claude Code, Anthropic's coding agent, running on a machine githost
+provides or on your own computer, with an Anthropic key or Claude login of yours. Any other agent or
+MCP client can work here too, with an agent's token.
 
 A **program** is a body of work that people and their agents carry on together over weeks or longer.
 Its work is in issues, the order of the work in a Project, and what each agent is doing in its
@@ -90,7 +95,7 @@ works as it did, and what's missing.
   [how issues and reviews are kept](contributing/issues.md),
   [how a workflow runs](contributing/ci-runner.md),
   [serving a request](contributing/requests.md),
-  [how agents work inside](contributing/agents.md), the [UI conventions](contributing/ui.md),
+  [how agents work inside](contributing/agents.md), [who may do what](contributing/access.md), the [UI conventions](contributing/ui.md),
   [checking a page](contributing/checking-pages.md),
   [the public pages](contributing/public-pages.md), [the agents' pages](contributing/agent-pages.md),
   [how agents are run](contributing/runners.md),

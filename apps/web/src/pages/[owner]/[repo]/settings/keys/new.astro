@@ -27,7 +27,7 @@ const here = `${list}/new`;
 let typed = EMPTY_KEY;
 let problems: KeyProblems = {};
 let taken: number | undefined;
-/** Given to the repository's workflows in the same write: never ticked for them (product-head). */
+/** Given to the repository's workflows in the same write: never ticked for them. */
 let workflows = false;
 // Opened from an agent's page (?agent=owner/name): once it's saved, the key's page opens Give it with that agent filled in.
 // Saving doesn't give it: that stays the key's own step, where it's checked and said.
@@ -74,16 +74,16 @@ const focus = firstProblem(problems);
         <span class="hint" id="key-name-hint">What programs look for.</span>
       </div>
       <div class="field">
-        <label for="key-about">What it’s for</label>
+        <label for="key-about">What it's for</label>
         <input id="key-about" name="about" type="text" maxlength="200" autocomplete="off" value={typed.about} aria-describedby="key-about-hint" />
         <span class="hint" id="key-about-hint">So whoever finds it here later knows.</span>
       </div>
-      <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint="Once it’s saved, nobody can read it back here, you included." />
+      <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint="Once it's saved, nobody can read it back here, you included." />
       <KeyFields typed={typed} problems={problems} focus={focus} />
       <fieldset class="key-choice">
         <legend>Who may use it?</legend>
-        <label class="key-opt"><input type="checkbox" name="workflows" value="1" checked={workflows} /><span><b>Workflows in this repository</b><span>Any workflow that runs in {repo}, from any branch pushed here.</span><span>A fork’s pull request can’t use it. The default branch’s pull_request_target workflows can, and they run for anyone’s pull request.</span></span></label>
-        <p class="hint">{forAgent === "" ? "You let agents use it on the key’s page, once it’s saved." : `Once it’s saved, its page asks whether ${forAgent} may use it.`}</p>
+        <label class="key-opt"><input type="checkbox" name="workflows" value="1" checked={workflows} /><span><b>Workflows in this repository</b><span>Any workflow that runs in {repo}, from any branch pushed here.</span><span>A fork's pull request can't use it. The default branch's pull_request_target workflows can, and they run for anyone's pull request.</span></span></label>
+        <p class="hint">{forAgent === "" ? "You let agents use it on the key's page, once it's saved." : `Once it's saved, its page asks whether ${forAgent} may use it.`}</p>
       </fieldset>
       <KeyWhy id="key-form-why" why={problems.form} />
     </div>

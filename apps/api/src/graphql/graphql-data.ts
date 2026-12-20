@@ -44,7 +44,7 @@ import { MAX_OTHER_REPOS, readable } from "@githost/rest/issues";
 import * as RestPulls from "@githost/rest/pulls";
 import * as RestRepos from "@githost/rest/repos";
 import { narrowOf } from "@githost/rest/search";
-import type { IssueQuery } from "@githost/rest/search-query";
+import { readOrder, type IssueQuery } from "@githost/rest/search-query";
 import type * as Releases from "@githost/repo/releases";
 import * as ReleasesClient from "@githost/repo/releases-client";
 import {
@@ -1187,7 +1187,7 @@ class GraphqlData {
       kind: ask.pulls && ask.issues ? null : ask.pulls ? "pull" : "issue",
       q: ask.q.words,
       repoId: repo.dir.id,
-      narrow,
+      narrow: { ...narrow, order: readOrder(ask.q.sort, true) ?? undefined },
       cursor: at.from,
       limit: Math.max(1, ask.first),
     });

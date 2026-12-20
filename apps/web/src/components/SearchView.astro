@@ -7,6 +7,7 @@
  *
  * @example <SearchView kinds={KINDS} type="code" q={q} action={here} result={{ code }} … />
  */
+import Topics from "./repo/Topics.astro";
 import Button from "./Button.astro";
 import Flash from "./Flash.astro";
 import Icon from "./Icon.astro";
@@ -130,179 +131,181 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
     <slot name="scope" />
   </form>
 
-  <section class="sr-sheet" aria-labelledby="results-h">
-    <div class="sr-head">
-      <ListState label="Search type" items={kinds.map((k) => ({ label: k.label, href: tabHref(k.key), icon: k.icon, current: k.key === K.key }))} />
-      {result && (
-        <div class="sr-count">
-          {cursor !== undefined ? (
-            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": result.items.length > 0 && cursor.counted === undefined && !(ranked !== undefined && ranked.from > 1) }}>{result.items.length === 0 ? "No results" : cursor.counted !== undefined ? countText(cursor.counted) : ranked !== undefined && ranked.from > 1 ? `${ranked.from.toLocaleString("en")}–${(ranked.from + result.items.length - 1).toLocaleString("en")}${ranked.of !== undefined && (ranked.of.capped || ranked.of.count >= ranked.from + result.items.length - 1) ? ` of ${countText(ranked.of)}` : ` ${K.noun[1]}`}` : K.label}</h2>
-          ) : (
-            <h2 id="results-h" aria-live="polite">{total === 0 ? (early ? "No results yet" : "No results") : `${total.toLocaleString("en")} ${total === 1 ? K.noun[0] : K.noun[1]}`}</h2>
+  {/* A cursor pages ranked results forward (Previous, Next) and the rest newest first; a count of
+     results pages by number. */}
+  <Pagination label="Result pages"
+    previous={result !== null && cursor !== undefined && ranked !== undefined ? cursor.newest : undefined}
+    following={result !== null && cursor !== undefined && ranked !== undefined ? cursor.older : undefined}
+    newest={result !== null && cursor !== undefined && ranked === undefined ? cursor.newest : undefined}
+    older={result !== null && cursor !== undefined && ranked === undefined ? cursor.older : undefined}
+    page={result !== null && cursor === undefined ? pageNo : undefined} last={lastPage} href={pageHref}>
+    <section class="sr-sheet" aria-labelledby="results-h">
+      <div class="sr-head">
+        <ListState label="Search type" items={kinds.map((k) => ({ label: k.label, href: tabHref(k.key), icon: k.icon, current: k.key === K.key }))} />
+        {result && (
+          <div class="sr-count">
+            {cursor !== undefined ? (
+              <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": result.items.length === 0 || (cursor.counted === undefined && !(ranked !== undefined && ranked.from > 1)) }}>{result.items.length === 0 ? (cursor.older !== undefined ? "None found yet" : "No results") : cursor.counted !== undefined ? countText(cursor.counted) : ranked !== undefined && ranked.from > 1 ? `${ranked.from.toLocaleString("en")}–${(ranked.from + result.items.length - 1).toLocaleString("en")}${ranked.of !== undefined && (ranked.of.capped || ranked.of.count >= ranked.from + result.items.length - 1) ? ` of ${countText(ranked.of)}` : ` ${K.noun[1]}`}` : K.label}</h2>
+            ) : (
+              <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": total === 0 }}>{total === 0 ? (early ? "No results yet" : "No results") : `${total.toLocaleString("en")} ${total === 1 ? K.noun[0] : K.noun[1]}`}</h2>
+            )}
+            {cursor === undefined && lastPage > 1 && <span class="sr-page">page {pageNo} of {lastPage}</span>}
+          </div>
+        )}
+        {!result && <h2 id="results-h" class="sr-only">Results</h2>}
+      </div>
+
+      {(error || waiting.length > 0 || (result?.incomplete_results && waiting.length === 0)) && (
+        <div class="sr-notes">
+          {error && <Flash variant="danger" title="Can't search that." live>{errorWords(error)}</Flash>}
+          {waiting.length > 0 && pages !== null && <Flash variant="attention" title="Not ready yet.">This wiki is being read so it can be searched. Reload in a moment.</Flash>}
+          {waiting.length > 0 && pages === null && (
+            <Flash variant="attention" title="Still being indexed.">
+              The code in {waiting.length > 3 ? `${waiting.slice(0, 3).join(", ")} and ${waiting.length - 3} more` : waiting.length === 1 ? waiting[0] : `${waiting.slice(0, -1).join(", ")} and ${waiting.at(-1)}`} is being indexed, so it isn't in these results yet. It will be once that's done.
+            </Flash>
           )}
-          {cursor === undefined && lastPage > 1 && <span class="sr-page">page {pageNo} of {lastPage}</span>}
+          {result?.incomplete_results && waiting.length === 0 && (
+            <Flash variant="attention" title="Possibly incomplete.">{pages !== null ? "The newest edits may not be found yet. Reload in a moment." : issues !== null && cursor?.older !== undefined ? "This page stopped after reading part of the history. Older matches may be on the next pages." : "A repository's index is still being built, or the search stopped at its time limit. Reload in a moment."}</Flash>
+          )}
         </div>
       )}
-      {!result && <h2 id="results-h" class="sr-only">Results</h2>}
-    </div>
 
-    {(error || waiting.length > 0 || (result?.incomplete_results && waiting.length === 0)) && (
-      <div class="sr-notes">
-        {error && <Flash variant="danger" title="Can't search that." live>{errorWords(error)}</Flash>}
-        {waiting.length > 0 && pages !== null && <Flash variant="attention" title="Not ready yet.">This wiki is being read so it can be searched. Reload in a moment.</Flash>}
-        {waiting.length > 0 && pages === null && (
-          <Flash variant="attention" title="Still being indexed.">
-            The code in {waiting.length > 3 ? `${waiting.slice(0, 3).join(", ")} and ${waiting.length - 3} more` : waiting.length === 1 ? waiting[0] : `${waiting.slice(0, -1).join(", ")} and ${waiting.at(-1)}`} is being indexed, so it isn't in these results yet. It will be once that's done.
-          </Flash>
-        )}
-        {result?.incomplete_results && waiting.length === 0 && (
-          <Flash variant="attention" title="Possibly incomplete.">{pages !== null ? "The newest edits may not be found yet. Reload in a moment." : "A repository's index is still being built, or the search stopped at its time limit. Reload in a moment."}</Flash>
-        )}
-      </div>
-    )}
+      {scopeHint && (
+        <p class="sr-line" role="status">
+          {scopeHint}
+          {scopeLinks.length > 0 && <> Search {scopeLinks.map((l, i) => <>{i > 0 && (i === scopeLinks.length - 1 ? " or " : ", ")}<a href={l.href}>{l.label}</a></>)}.</>}
+        </p>
+      )}
+      <slot name="lines" />
 
-    {scopeHint && (
-      <p class="sr-line" role="status">
-        {scopeHint}
-        {scopeLinks.length > 0 && <> Search {scopeLinks.map((l, i) => <>{i > 0 && (i === scopeLinks.length - 1 ? " or " : ", ")}<a href={l.href}>{l.label}</a></>)}.</>}
-      </p>
-    )}
-    <slot name="lines" />
+      {(!q || unavailable) && !error && !result && (
+        <div class="sr-start">
+          <Icon name="search" size={24} />
+          <p class="sr-start-h">{start.title}</p>
+          <p class="sr-start-t">{start.text}</p>
+          <slot name="start" />
+        </div>
+      )}
 
-    {(!q || unavailable) && !error && !result && (
-      <div class="sr-start">
-        <Icon name="search" size={24} />
-        <p class="sr-start-h">{start.title}</p>
-        <p class="sr-start-t">{start.text}</p>
-        <slot name="start" />
-      </div>
-    )}
+      {result && result.items.length === 0 && (
+        <div class="sr-start">
+          <Icon name="search" size={24} />
+          <p class="sr-start-h">{early ? "Nothing found yet" : `No ${K.noun[1]} matched`}</p>
+          <p class="sr-start-t">{early && pages === null ? <><span class="mono">{q}</span> may be in the code that's still being indexed.</> : early ? <>The pages read so far don't have <span class="mono">{q}</span>.</> : q ? <>Nothing matched <span class="mono">{q}</span>.</> : "Nothing here yet."} {!early && (code !== null || commits !== null) && "Indexing runs a few seconds after each push to a default branch."}</p>
+        </div>
+      )}
 
-    {result && result.items.length === 0 && (
-      <div class="sr-start">
-        <Icon name="search" size={24} />
-        <p class="sr-start-h">{early ? "Nothing found yet" : `No ${K.noun[1]} matched`}</p>
-        <p class="sr-start-t">{early && pages === null ? <><span class="mono">{q}</span> may be in the code that's still being indexed.</> : early ? <>The pages read so far don't have <span class="mono">{q}</span>.</> : q ? <>Nothing matched <span class="mono">{q}</span>.</> : "Nothing here yet."} {!early && (code !== null || commits !== null) && "Indexing runs a few seconds after each push to a default branch."}</p>
-      </div>
-    )}
+      {result && result.items.length > 0 && code && (
+        <ol class="sr-files" aria-labelledby="results-h">
+          {code.items.map((it, n) => {
+            const where = many ? `${it.repository.full_name}/${it.path}` : it.path;
+            const dup = code!.items.slice(0, n).some((x) => x.repository.full_name === it.repository.full_name && x.path === it.path);
+            return (
+              <li class="sr-file">
+                <p class="sr-file-h">
+                  <Icon name="file" />
+                  {showRepo(it.repository) && <><a class="sr-repo" href={repoPath(repoOf(it.repository))}>{it.repository.name}</a><span class="sr-sep" aria-hidden="true">/</span></>}
+                  <a class="sr-path" href={blobPath(repoOf(it.repository), refOf(it.url), it.path)}>{it.path}</a>
+                  {it.language && <span class="sr-lang">{it.language}</span>}
+                </p>
+                {it.text_matches && it.text_matches.length > 0 && (
+                  <div class="sr-code" tabindex="0" role="region" aria-label={`Matches in ${where}${dup ? ` (${n + 1})` : ""}`}>
+                    <table class="code">
+                      <tbody>
+                        {it.text_matches.map((m) => (
+                          <tr>
+                            <td class="ln">{m.line ?? ""}</td>
+                            <td>{pieces(m.fragment, m.matches).map(([t, hit]) => (hit ? <mark>{t}</mark> : t))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
 
-    {result && result.items.length > 0 && code && (
-      <ol class="sr-files" aria-labelledby="results-h">
-        {code.items.map((it, n) => {
-          const where = many ? `${it.repository.full_name}/${it.path}` : it.path;
-          const dup = code!.items.slice(0, n).some((x) => x.repository.full_name === it.repository.full_name && x.path === it.path);
-          return (
-            <li class="sr-file">
-              <p class="sr-file-h">
-                <Icon name="file" />
-                {showRepo(it.repository) && <><a class="sr-repo" href={repoPath(repoOf(it.repository))}>{it.repository.name}</a><span class="sr-sep" aria-hidden="true">/</span></>}
-                <a class="sr-path" href={blobPath(repoOf(it.repository), refOf(it.url), it.path)}>{it.path}</a>
-                {it.language && <span class="sr-lang">{it.language}</span>}
-              </p>
-              {it.text_matches && it.text_matches.length > 0 && (
-                <div class="sr-code" tabindex="0" role="region" aria-label={`Matches in ${where}${dup ? ` (${n + 1})` : ""}`}>
-                  <table class="code">
-                    <tbody>
-                      {it.text_matches.map((m) => (
-                        <tr>
-                          <td class="ln">{m.line ?? ""}</td>
-                          <td>{pieces(m.fragment, m.matches).map(([t, hit]) => (hit ? <mark>{t}</mark> : t))}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    )}
-
-    {result && result.items.length > 0 && repos && (
-      <ol class="sr-rows" aria-labelledby="results-h">
-        {repos.items.map((r) => (
-          <li class="sr-hit">
-            <span class="sr-icon"><Icon name="repo" /></span>
-            <div class="sr-body">
-              <h3 class="sr-title"><a href={repoPath(repoOf(r))}>{r.full_name}</a>{r.private && <> <Label size="sm">Private</Label></>}</h3>
-              {r.description && <p class="sr-desc">{r.description}</p>}
-              <p class="sr-meta">
-                {r.default_branch ? <span>default <Ref name={r.default_branch} /></span> : <span>Nothing pushed yet</span>}
-                {ms(r.pushed_at) !== null && <span class="sr-dot">pushed <Time at={ms(r.pushed_at)!} /></span>}
-              </p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    )}
-
-    {result && result.items.length > 0 && commits && (
-      <ol class="sr-rows" aria-labelledby="results-h">
-        {commits.items.map((c) => {
-          const [subject, ...rest] = c.commit.message.trim().split("\n");
-          const body = rest.join("\n").trim();
-          return (
+      {result && result.items.length > 0 && repos && (
+        <ol class="sr-rows" aria-labelledby="results-h">
+          {repos.items.map((r) => (
             <li class="sr-hit">
-              <span class="sr-icon"><Icon name="git-commit" /></span>
+              <span class="sr-icon"><Icon name="repo" /></span>
               <div class="sr-body">
-                <h3 class="sr-title"><a href={commitPath(repoOf(c.repository), c.sha)}>{subject}</a>{c.parents.length > 1 && <> <Label size="sm">merge</Label></>}</h3>
-                {body && <p class="sr-desc sr-clamp">{body}</p>}
-                <p class="sr-meta">
-                  {showRepo(c.repository) && <a href={repoPath(repoOf(c.repository))}>{c.repository.full_name}</a>}
-                  <span class:list={[{ "sr-dot": showRepo(c.repository) }]}>{c.commit.author.name} committed <Time at={Date.parse(c.commit.committer.date)} /></span>
+                <h3 class="sr-title"><a href={repoPath(repoOf(r))}>{r.full_name}</a>{r.private && <> <Label size="sm">Private</Label></>}</h3>
+                {r.description && <p class="sr-desc">{r.description}</p>}
+                <Topics topics={r.topics} label={`${r.full_name}'s topics`} />
+                <p class="facts-line sr-meta">
+                  {r.default_branch ? <span>default <Ref name={r.default_branch} /></span> : <span>Nothing pushed yet</span>}
+                  {ms(r.pushed_at) !== null && <span>pushed <Time at={ms(r.pushed_at)!} /></span>}
                 </p>
               </div>
-              <span class="sr-side"><Oid oid={c.sha} href={commitPath(repoOf(c.repository), c.sha)} /></span>
             </li>
-          );
-        })}
-      </ol>
-    )}
+          ))}
+        </ol>
+      )}
 
-    {result && result.items.length > 0 && pages && within && (
-      <ol class="sr-rows" aria-labelledby="results-h">
-        {pages.items.map((p) => (
-          <li class="sr-hit">
-            <span class="sr-icon"><Icon name="pages" /></span>
-            <div class="sr-body">
-              <h3 class="sr-title"><a href={wikiPath(within, p.name)}>{p.title}</a>{p.folder !== undefined && <span class="sr-folder">{p.folder}</span>}</h3>
-              {p.passages.map((line) => <p class="sr-desc">{line.map(([t, hit]) => (hit ? <mark>{t}</mark> : t))}</p>)}
-            </div>
-          </li>
-        ))}
-      </ol>
-    )}
+      {result && result.items.length > 0 && commits && (
+        <ol class="sr-rows" aria-labelledby="results-h">
+          {commits.items.map((c) => {
+            const [subject, ...rest] = c.commit.message.trim().split("\n");
+            const body = rest.join("\n").trim();
+            return (
+              <li class="sr-hit">
+                <span class="sr-icon"><Icon name="git-commit" /></span>
+                <div class="sr-body">
+                  <h3 class="sr-title"><a href={commitPath(repoOf(c.repository), c.sha)}>{subject}</a>{c.parents.length > 1 && <> <Label size="sm">merge</Label></>}</h3>
+                  {body && <p class="sr-desc sr-clamp">{body}</p>}
+                  <p class="facts-line sr-meta">
+                    {showRepo(c.repository) && <a href={repoPath(repoOf(c.repository))}>{c.repository.full_name}</a>}
+                    <span>{c.commit.author.name} committed <Time at={Date.parse(c.commit.committer.date)} /></span>
+                  </p>
+                </div>
+                <span class="sr-side"><Oid oid={c.sha} href={commitPath(repoOf(c.repository), c.sha)} /></span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
 
-    {result && result.items.length > 0 && issues && (
-      <ul class="sr-list" aria-labelledby="results-h">
-        {issues.items.map((i) => {
-          const pr = !!i.pull_request;
-          const href = pr ? pullPath(repoOf(i.repository), i.number) : issuePath(repoOf(i.repository), i.number);
-          return (
-            <ListRow kind={pr ? "pull" : "issue"} state={i.state === "open" ? "open" : "closed"} reason={i.state_reason} merged={!!i.pull_request?.merged_at} draft={!!i.draft} href={href} title={i.title}>
-              <Fragment slot="labels">{i.labels.map((l) => <Label size="sm">{l.name}</Label>)}</Fragment>
-              <Fragment slot="meta">{showRepo(i.repository) && <><a href={repoPath(repoOf(i.repository))}>{i.repository.full_name}</a><span class="sep" aria-hidden="true">·</span></>}<span>#{i.number}</span><span class="sep" aria-hidden="true">·</span><span>{pr ? "pull request" : "issue"}</span>{i.user && <><span class="sep" aria-hidden="true">·</span><Who name={i.user.login} kind={i.user.type} size={16} forWhom={i.user.agent_owner?.login} /></>}<span class="sep" aria-hidden="true">·</span><span>updated <Time at={Date.parse(i.updated_at)} /></span></Fragment>
-              {i.comments > 0 && <span slot="side" class="sr-comments"><Icon name="comment" size={16} />{i.comments}<span class="sr-only"> {i.comments === 1 ? "comment" : "comments"}</span></span>}
-            </ListRow>
-          );
-        })}
-      </ul>
-    )}
-  </section>
+      {result && result.items.length > 0 && pages && within && (
+        <ol class="sr-rows" aria-labelledby="results-h">
+          {pages.items.map((p) => (
+            <li class="sr-hit">
+              <span class="sr-icon"><Icon name="pages" /></span>
+              <div class="sr-body">
+                <h3 class="sr-title"><a href={wikiPath(within, p.name)}>{p.title}</a>{p.folder !== undefined && <span class="sr-folder">{p.folder}</span>}</h3>
+                {p.passages.map((line) => <p class="sr-desc">{line.map(([t, hit]) => (hit ? <mark>{t}</mark> : t))}</p>)}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
 
-  {result && cursor !== undefined && (ranked !== undefined ? <Pagination label="Result pages" previous={cursor.newest} following={cursor.older} /> : <Pagination label="Result pages" newest={cursor.newest} older={cursor.older} />)}
-  {result && cursor === undefined && lastPage > 1 && (
-    <nav class="pager" aria-label="Result pages">
-      <Button href={pageNo > 1 ? pageHref(pageNo - 1) : undefined} disabled={pageNo <= 1}>Previous</Button>
-      <Button href={pageNo < lastPage ? pageHref(pageNo + 1) : undefined} disabled={pageNo >= lastPage}>Next</Button>
-    </nav>
-  )}
+      {result && result.items.length > 0 && issues && (
+        <ul class="sr-list" aria-labelledby="results-h">
+          {issues.items.map((i) => {
+            const pr = !!i.pull_request;
+            const href = pr ? pullPath(repoOf(i.repository), i.number) : issuePath(repoOf(i.repository), i.number);
+            return (
+              <ListRow kind={pr ? "pull" : "issue"} state={i.state === "open" ? "open" : "closed"} reason={i.state_reason} merged={!!i.pull_request?.merged_at} draft={!!i.draft} href={href} title={i.title}>
+                <Fragment slot="labels">{i.labels.map((l) => <Label size="sm">{l.name}</Label>)}</Fragment>
+                <Fragment slot="meta">{showRepo(i.repository) && <a href={repoPath(repoOf(i.repository))}>{i.repository.full_name}</a>}<span>#{i.number}</span><span>{pr ? "pull request" : "issue"}</span>{i.user && <Who name={i.user.login} kind={i.user.type} size={16} forWhom={i.user.agent_owner?.login} />}<span>updated <Time at={Date.parse(i.updated_at)} /></span></Fragment>
+                {i.comments > 0 && <span slot="side" class="sr-comments"><Icon name="comment" size={16} />{i.comments}<span class="sr-only"> {i.comments === 1 ? "comment" : "comments"}</span></span>}
+              </ListRow>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  </Pagination>
 </div>
 <style>
   :global(.sr-line) {
     margin: 0;
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
     font-size: var(--text-sm);
     color: var(--fg-muted);
   }
@@ -311,37 +314,40 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
   :global(.sr-line) + :is(.sr-files, .sr-rows, .sr-list, .sr-start) { border-top: 1px solid var(--border-muted); }
   :global(.sr-scope) { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   :global(.sr-scope strong) { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .sr { display: flex; flex-direction: column; gap: var(--space-5); }
+  .sr { display: flex; flex-direction: column; gap: var(--gap-rows); }
   /* The question first: one wide field on a sheet, the qualifiers it understands under it. */
-  .sr-form { display: flex; flex-direction: column; gap: var(--space-2); }
+  .sr-form { display: flex; flex-direction: column; gap: var(--space-inline); }
   .sr-label { font-size: var(--text-sm); font-weight: var(--fw-medium); }
-  .sr-row { display: flex; gap: var(--space-2); }
+  .sr-row { display: flex; gap: var(--space-inline); }
   .sr-field { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; }
   .sr-field > :global(svg) { position: absolute; left: var(--space-3); color: var(--fg-muted); pointer-events: none; }
-  .sr-field input { flex: 1; min-width: 0; height: var(--control-lg); padding-left: 2.25rem; font-size: var(--text-body); box-shadow: var(--shadow-card); }
+  .sr-field input { flex: 1; min-width: 0; height: var(--control-lg); padding-left: 2.25rem; font-size: var(--text-body); box-shadow: var(--shadow-card); } /* spacing: room for the control set over it */
   .sr-hint { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); max-width: 70rem; }
   /* The results: one sheet, the kinds in its head, as a list's states are, the count at its right. */
   .sr-sheet { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); min-width: 0; }
-  .sr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--sheet-inset); border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); }
+  .sr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); padding: var(--space-inline) var(--pad-inline); border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); }
   /* The kinds are ListState, which wraps on a phone rather than hiding a kind off the edge. On a
-     phone a kind is its word alone: with icons a repository's four kinds took 386px of 324 and
-     left "Pull requests" on a line of its own; without them, 290. */
-  @media (max-width: 40rem) { .sr-head :global(.lstate svg) { display: none; } }
-  .sr-count { display: flex; align-items: baseline; gap: var(--space-2); }
+     phone a kind is its word alone, with no gap but its own padding: a repository's five kinds then
+     take 321px of the 324 a 390px phone has, where a gap left "Wiki" on a line of its own. */
+  @media (max-width: 40rem) {
+    .sr-head :global(.lstate svg) { display: none; }
+    .sr-head :global(.lstate ul) { column-gap: 0; }
+  }
+  .sr-count { display: flex; align-items: baseline; gap: var(--space-inline); }
   .sr-count h2 { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .sr-page { font-size: var(--text-sm); color: var(--fg-muted); }
-  .sr-notes { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--card-pad); }
+  .sr-notes { display: flex; flex-direction: column; gap: var(--space-inline); padding: var(--pad-sheet); }
   .sr-notes + :is(.sr-files, .sr-rows, .sr-list, .sr-start) { border-top: 1px solid var(--border-muted); }
-  .sr-start { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-8) var(--card-pad); text-align: center; color: var(--fg-muted); }
+  .sr-start { display: flex; flex-direction: column; align-items: center; gap: var(--space-pair); padding: var(--space-8) var(--pad-inline); text-align: center; color: var(--fg-muted); } /* spacing: sets a page's parts apart, farther than its sections */
   .sr-start p { margin: 0; }
-  .sr-start-h { font-size: var(--text-md); font-weight: var(--fw-semibold); color: var(--fg-default); margin-top: var(--space-2) !important; }
+  .sr-start-h { font-size: var(--text-md); font-weight: var(--fw-semibold); color: var(--fg-default); margin-top: var(--space-inline) !important; }
   .sr-start-t { font-size: var(--text-sm); max-width: 34rem; }
   /* Code: each file a section of the sheet, its path as the head, the matching lines sunk below. */
   .sr-files, .sr-rows, .sr-list { list-style: none; margin: 0; padding: 0; }
-  .sr-file { padding: var(--space-4) var(--card-pad); }
+  .sr-file { padding: var(--pad-sheet); }
   .sr-file + .sr-file { border-top: 1px solid var(--border-muted); }
-  .sr-file-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: 0 0 var(--space-2); font-size: var(--text-sm); }
-  .sr-file-h > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
+  .sr-file-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); margin: 0 0 var(--space-inline); font-size: var(--text-sm); }
+  .sr-file-h > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */ /* spacing: centers on its line, whatever the type's size */
   .sr-file-h > :global(svg) { color: var(--fg-muted); }
   .sr-repo { color: var(--fg-muted); text-decoration: none; }
   .sr-sep { color: var(--fg-subtle); }
@@ -350,41 +356,37 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
   .sr-lang { margin-left: auto; font-size: var(--text-xs); color: var(--fg-muted); }
   .sr-code { overflow-x: auto; border: 1px solid var(--border-muted); background: var(--bg-inset); }
   .sr-code table { border-collapse: collapse; width: 100%; font-family: var(--font-mono); font-size: var(--text-xs); }
-  .sr-code td { padding: 2px var(--space-3); white-space: pre; vertical-align: top; }
+  .sr-code td { padding: 2px var(--space-parts); white-space: pre; vertical-align: top; } /* spacing: a target or a chip around one line, without a taller line */
   .sr-code td.ln { width: 1%; text-align: right; color: var(--fg-subtle); user-select: none; border-right: 1px solid var(--border-muted); }
   /* Repositories and commits: rows like a list's, an icon in the gutter. */
-  .sr-hit { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); align-items: start; padding: var(--space-3) var(--card-pad); }
+  .sr-hit { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: var(--space-pair) var(--space-parts); align-items: start; padding: var(--pad-row); }
   .sr-hit + .sr-hit { border-top: 1px solid var(--border-muted); }
-  .sr-icon { color: var(--fg-muted); padding-top: 3px; }
-  .sr-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .sr-icon { color: var(--fg-muted); padding-top: 3px; } /* spacing: sets it on the line beside it by eye */
+  .sr-body { min-width: 0; display: flex; flex-direction: column; gap: var(--space-line); }
   .sr-body p { margin: 0; }
-  .sr-title { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); font-size: var(--text-body); font-weight: var(--fw-normal); line-height: 1.4; }
+  .sr-title { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); font-size: var(--text-body); font-weight: var(--fw-normal); line-height: 1.4; }
   .sr-title a { font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; overflow-wrap: anywhere; }
   .sr-title a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
   .sr-folder { font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-desc { font-size: var(--text-sm); color: var(--fg-default); white-space: pre-wrap; overflow-wrap: anywhere; }
   .sr-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-  /* Each "·" sits in the gap before its item (CommitWho's way), clipped where the item starts a line. */
-  .sr-meta { --dot-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dot-gap); clip-path: inset(-3px); min-height: 24px; font-size: var(--text-meta); color: var(--fg-muted); }
+  .sr-meta { min-height: 24px; font-size: var(--text-meta); color: var(--fg-muted); }
   .sr-meta a { color: var(--fg-default); text-decoration: underline; text-decoration-color: var(--border-default); line-height: 24px; }
   .sr-meta a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration-color: currentColor; }
-  .sr-dot { position: relative; }
-  .sr-dot::before { content: "·"; position: absolute; right: 100%; width: var(--dot-gap); text-align: center; color: var(--fg-subtle); }
-  .sr-side { padding-top: 3px; }
+  .sr-side { padding-top: 3px; } /* spacing: sets it on the line beside it by eye */
   /* Issues and pull requests: the lists' own rows (ListRow), state disc, title, meta. */
-  .sr-list { display: grid; grid-template-columns: calc(2rem + var(--card-pad)) minmax(0, 1fr) minmax(0, max-content) max-content; padding-right: var(--card-pad); }
+  .sr-list { display: grid; grid-template-columns: calc(2rem + var(--card-pad)) minmax(0, 1fr) minmax(0, max-content) max-content; padding-right: var(--pad-inline); }
   .sr-list :global(.lr-meta a) { color: var(--fg-default); text-decoration: underline; text-decoration-color: var(--border-default); }
-  .sr-comments { display: inline-flex; align-items: baseline; gap: var(--space-1); font-size: var(--text-meta); color: var(--fg-muted); }
-  .sr-comments > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
+  .sr-comments { display: inline-flex; align-items: baseline; gap: var(--space-pair); font-size: var(--text-meta); color: var(--fg-muted); }
+  .sr-comments > :global(svg) { align-self: baseline; position: relative; top: calc((16px - 1cap) / 2); margin-block-start: calc(1cap - 16px); flex-shrink: 0; } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */ /* spacing: centers on its line, whatever the type's size */
   @media (max-width: 47.99rem) { .sr-list { grid-template-columns: 1fr; padding: 0; } }
   @media (max-width: 33.99rem) {
-    .sr-row :global(.btn) { padding-inline: var(--space-3); }
-    .sr-file, .sr-hit { padding-inline: var(--space-4); }
+    .sr-row :global(.btn) { padding-inline: var(--space-3) /* spacing: a control's own padding */; }
+    .sr-file, .sr-hit { padding-inline: var(--gap-rows); }
     .sr-hit { grid-template-columns: 1.25rem minmax(0, 1fr); }
     .sr-side { grid-column: 2; padding-top: 0; }
   }
-  .pager { display: flex; justify-content: space-between; gap: var(--space-2); }
   /* A match is a fill, never an outline: an outline on a code line's tight inline box cuts through
      the letters. No padding either, so the code's columns stay put. */
-  mark { background: color-mix(in oklab, var(--fg-attention) 24%, transparent); color: inherit; border-radius: 2px; }
+  mark { background: color-mix(in oklab, var(--fg-attention) 24%, transparent); color: inherit; border-radius: 2px; } /* spacing: a corner on one line of text or a mark, too small for a control's */
 </style>

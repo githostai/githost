@@ -72,6 +72,9 @@ interface BudgetLine extends BudgetAfter {
   readonly before: BudgetAfter | null;
 }
 
+/** Five minutes' spending: when they began, and the micro-dollars spent in them. */
+type BudgetSlot = readonly [at: number, microUsd: number];
+
 /** How fast a budget is being spent, in micro-dollars. */
 interface BudgetPace {
   /** By the hour while it works: over the latest hour of slots it spent in, however long ago. */
@@ -117,8 +120,23 @@ interface BudgetSpentMessage {
 interface BudgetSpare {
   readonly login: string;
   readonly able: boolean;
+  /** Whose budget that comes out of, its own or one above it. */
+  readonly budgetId: number;
   /** null: no limit. */
   readonly spare: number | null;
+}
+
+/**
+ * GET /budget/above: what an agent spends from with no budget of its own, as it stands now. Null: nothing
+ * above it has a budget, so nothing limits it.
+ */
+interface BudgetNext {
+  readonly budgetId: number;
+  /** What's left of it, in micro-dollars; never less than 0. */
+  readonly left: number;
+}
+interface BudgetNextAnswer {
+  readonly next: BudgetNext | null;
 }
 
 /** A budget that was spent has something left again: tell the agents that spent from it, a page a time. */
@@ -192,6 +210,11 @@ interface BudgetAboveBody {
 interface BudgetView {
   readonly state: BudgetState;
   readonly pace: BudgetPace;
+  /**
+   * What it spent in each five minutes of the last day that it spent in, the pace's own figures, newest
+   * first: so a page can say what went since a moment (an agent's last push, say) to five minutes.
+   */
+  readonly slots: readonly BudgetSlot[];
   /** It has less than 45 minutes of work left, as of now; null: it has more. */
   readonly lowAt: number | null;
   readonly ledger: readonly BudgetLine[];
@@ -515,10 +538,12 @@ export type {
   BudgetLine as Line,
   BudgetView as View,
   BudgetPace as Pace,
+  BudgetSlot as Slot,
   BudgetHorizon as Horizon,
   BudgetLowMessage as LowMessage,
   BudgetSpentMessage as SpentMessage,
   BudgetSpare as Spare,
+  BudgetNextAnswer as NextAnswer,
   BudgetRaisedMessage as RaisedMessage,
   BudgetTellMessage as TellMessage,
   BudgetToldMessage as ToldMessage,

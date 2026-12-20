@@ -1,8 +1,7 @@
 // What web does to the engine's code answers before a page or a browser sees them: blobs read to
 // at most INLINE + 1 bytes and shown as text or base64, raw bytes served so nothing raw can run,
-// and the parameters the code pages take. Ported from the gateway's code/routes.ts, which did the
-// same under /api/repos/:repo/; the Repo DO now resolves refs and joins provenance on the /code path,
-// so what's left here is pure: no binding, no call.
+// and the parameters the code pages take. The Repo DO resolves refs and joins provenance on the
+// /code path, so what's here is pure: no binding, no call.
 
 import type { CodeBytes } from "@githost/repo/packs";
 
@@ -51,7 +50,7 @@ function ownStream(
 /** Blobs up to this size are inlined in the JSON; past it, `content` is null (the raw link serves it). */
 export const INLINE = 1 << 20;
 
-/** Most entries a tree listing asks for (gateway #103: the UI asks for 1,000, at most 10,000). */
+/** Most entries a tree listing asks for. */
 export const TREE_MAX = 10_000;
 
 /** git's test for binary content: a NUL in the first 8000 bytes (xdiff's buffer_is_binary). */
@@ -199,7 +198,7 @@ function extension(path: string): string {
  */
 /**
  * A sandboxed document with nothing to load: no script runs, and an HTML or SVG file can't pull
- * anything in or beacon anything out (plat-d1). Images may still show their own bytes and data.
+ * anything in or beacon anything out. Images may still show their own bytes and data.
  */
 export const RAW_CSP =
   "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'";

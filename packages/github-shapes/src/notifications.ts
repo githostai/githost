@@ -198,13 +198,14 @@ const INBOX_PAGE = "/notifications";
 
 /**
  * A by-id path's page, by the repository's name now: a commit's page is `/commit/<sha>` (the web's
- * `/commits` lists them), and a pull request's GitHub's `/pull/N`.
+ * `/commits` lists them), a pull request's GitHub's `/pull/N`, and a release's `/releases/tag/<tag>`.
  */
 function pageByName(stored: string, fullName: string): string {
   return stored
     .replace(BY_ID, "/" + fullName)
     .replace(/\/commits\/([0-9a-f]+)$/, "/commit/$1")
-    .replace(/\/pulls\/(\d+)$/, "/pull/$1");
+    .replace(/\/pulls\/(\d+)$/, "/pull/$1")
+    .replace(/^(\/[^/]+\/[^/]+\/releases)\/tags\//, "$1/tag/");
 }
 
 /** What a stored subject path names that GitHub's API serves: its kind and the rest after it. */
@@ -412,7 +413,7 @@ export type Tier = "ready_for_you" | "in_it" | "machinery";
  */
 export type SettleKind = "ask" | "comment" | "board" | "file";
 
-/** What a reason is: the one place each property is decided (MECHANISMS.md §6). */
+/** What a reason is: the one place each property is decided (docs/contributing/events.md). */
 export interface ReasonProps {
   /** GitHub's own reason (`true`), or one githost adds. */
   readonly github: boolean;
@@ -660,6 +661,12 @@ function names(passage: string, login: string): boolean {
   return false;
 }
 
+/** The first of `passages` that @mentions `reader`, by login; undefined for none. */
+export const passageFor = (
+  passages: readonly string[],
+  reader: string,
+): string | undefined => passages.find((p) => names(p, reader));
+
 /**
  * What was written on a subject since its reader last saw it, oldest first, each by its own author
  * (githost#96): the opening words, or, where it @mentions the reader, the paragraph that does. A text
@@ -676,9 +683,7 @@ export function saidShape(
     .toSorted((a, b) => a.at - b.at)
     .map((w) => {
       const passage =
-        reader === undefined
-          ? undefined
-          : w.passages.find((p) => names(p, reader));
+        reader === undefined ? undefined : passageFor(w.passages, reader);
       return {
         kind: w.what === "review" ? "review" : "comment",
         author: people(w.by)?.login ?? null,

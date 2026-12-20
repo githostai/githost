@@ -20,6 +20,7 @@ const runner = (id: string, name: string, online: boolean): WhereRunner => ({
   kind: "local",
   capacity: 2,
   online,
+  conditions: [],
 });
 const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
@@ -42,6 +43,17 @@ const offered = (
   });
 
 void describe("what a form offers", () => {
+  void it("says of a computer whose agents run without Claude Code's sandbox what that means, before anyone starts one there", () => {
+    const bare: WhereRunner = {
+      ...laptop,
+      conditions: [
+        "Agents here run without Claude Code's sandbox, which can't start on this computer, so they can change any file the person who joined it can, and reach any host. They said yes to that when it joined.",
+      ],
+    };
+    const line = offered([bare], kept).find((c) => c.value === "r2");
+    assert.match(line?.detail ?? "", /Without Claude Code's sandbox.*change any file the person who joined it can/);
+    assert.doesNotMatch(offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "", /sandbox/);
+  });
   void it("is any of several, githost, the one and then the other, then each computer, one that's on first", () => {
     assert.deepEqual(
       offered([studio, laptop], kept).map((c) => [c.value, c.label]),
@@ -50,7 +62,7 @@ void describe("what a form offers", () => {
         ["githost", "On githost"],
         [
           "computer-or-githost",
-          "On any of your computers, or on githost when they’re off or full",
+          "On any of your computers, or on githost when they're off or full",
         ],
         ["r2", "On laptop"],
         ["r1", "On studio"],
@@ -62,7 +74,7 @@ void describe("what a form offers", () => {
         ["githost", "On githost"],
         [
           "computer-or-githost:r1",
-          "On studio, or on githost when it’s off or full",
+          "On studio, or on githost when it's off or full",
         ],
         ["r1", "On studio"],
       ],
@@ -162,7 +174,7 @@ void describe("a choice", () => {
     );
     assert.equal(
       words("computer-or-githost:r1"),
-      "on studio, or on githost when it’s off or full",
+      "on studio, or on githost when it's off or full",
     );
     assert.equal(overflowWords("full"), "because its computer was full");
   });

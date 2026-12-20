@@ -6,7 +6,7 @@
 // person's own session (device-service.ts), so no token can mint one.
 import { b64url } from "@githost/lib/bytes";
 import { requester } from "@githost/lib/requester";
-import { reads, write } from "@githost/directory/d1";
+import { write } from "@githost/directory/d1";
 import { query } from "@githost/directory/d1";
 import type { Env } from "../cloudflare.ts";
 import { sha256b64url, unseal } from "../signin/seal.ts";
@@ -104,7 +104,7 @@ async function code(access: FlowAccess, request: Request): Promise<Response> {
   const from = requester(request);
   const secret = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const secretHash = await sha256b64url(secret);
-  const w = SignInD1.writer(reads(access.env.signin));
+  const w = SignInD1.writer(access.signin);
   for (let draw = 0; draw < DRAWS; draw++) {
     const userCode = drawCode();
     const [, inserted] = await write(
@@ -179,7 +179,7 @@ async function token(access: FlowAccess, request: Request): Promise<Response> {
   const unknown = (): Response =>
     deviceError("incorrect_device_code", "the device_code isn't one");
   if (userCode === "" || secret === "") return unknown();
-  const r = reads(access.env.signin);
+  const r = access.signin;
   const [row] = await query(r, DeviceD1.liveQuery(userCode, access.now));
   if (row === undefined) {
     // An expired one is the same answer as one never made: nothing says which codes existed.

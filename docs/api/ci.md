@@ -56,6 +56,7 @@ statuses too.
 - `GET …/actions/variables` → `{"total_count", "variables": [{name, value, created_at, updated_at}]}`, by name, paged. `GET …/actions/variables/:name` → one. Anyone with a role in the repository, or an agent of its owner, can read them; seeing a public one isn't enough (401 signed out, 403 without a role), as on GitHub.
 - `POST …/actions/variables` `{"name", "value"}` → 201 (409 if it exists). `PATCH …/actions/variables/:name` `{"name"?, "value"?}` → 204 (renames too; 404 if missing, 409 if the new name is taken). `DELETE …/actions/variables/:name` → 204. Writes need write access, and a fine-grained token `variables: write`.
 - Names are letters, digits and `_`, upper-cased, not starting with a digit or `GITHUB_`; values up to 48 KiB; at most 500 per repository and 256 KiB in all. Runs see them as `vars` ([CI and workflows](../using/ci.md#variables)), not masked.
+- An organization's: `GET|POST /orgs/:org/actions/variables`, `GET|PATCH|DELETE …/variables/:name`, with `visibility` (`all`, `private` or `selected`) and `selected_repository_ids`; `GET|PUT …/variables/:name/repositories` and `PUT|DELETE …/variables/:name/repositories/:repository_id` say which repositories a `selected` one is for. At most 1,000 of up to 48 KiB each. A repository's own value wins over its organization's. `GET /repos/…/actions/organization-variables` isn't served.
 
 ### Secrets (write-only)
 
@@ -93,7 +94,7 @@ statuses too.
 What `actions/upload-artifact` stored ([CI and workflows](../using/ci.md), _Artifacts_). An artifact: `id, node_id, name, size_in_bytes, url, archive_download_url, expired, digest ("sha256:<hex>" of the zip), created_at, updated_at, expires_at, workflow_run: {id, repository_id, head_repository_id, head_branch, head_sha}` (`repository_id` and `head_repository_id` are null). Reads need read access; DELETE needs write.
 
 - `GET …/actions/runs/:run_id/artifacts?name=<name>` → `{"total_count", "artifacts": [artifact]}`, newest first, every attempt's, expired ones included (`expired: true`). Paged.
-- `GET …/actions/artifacts?name=<name>` → the same, for the repository's newest 10,000 artifacts, deleted ones counted among them. `total_count` and `name` cover only those: a name that only an older artifact has answers none. That artifact is still in its run's list, and at its id.
+- `GET …/actions/artifacts?name=<name>` → the same, for the whole repository. Paged like every list: `page=` numbers pages within the newest 10,000 artifacts (deleted ones counted among them), and the `Link` header's `next` goes on past them. `total_count` is of those newest 10,000. A page past them may come back short, or empty, with a `next` still to follow: a page walks at most 1,000 artifacts, so a name few have can take several pages to reach the end.
 - `GET …/actions/artifacts/:artifact_id` → artifact.
 - `GET …/actions/artifacts/:artifact_id/zip` → the zip, `application/zip`, streamed from one R2 read, with `content-disposition: attachment; filename="<name>.zip"` and `x-githost-digest`. GitHub redirects to blob storage; we send the bytes (clients that follow redirects get the same thing). 410 if expired; other archive formats 404.
 - `DELETE …/actions/artifacts/:artifact_id` → 204.

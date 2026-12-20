@@ -6,25 +6,34 @@
  *
  * @example <ListSheet caption="Open pull requests, most recently updated first"><SubNav slot="tabs" …/>{rows}</ListSheet>
  */
-interface Props { caption: string; id?: string; empty?: boolean }
-const { caption, id = "list-h", empty = false } = Astro.props;
+interface Props {
+  caption: string;
+  id?: string;
+  empty?: boolean;
+  /** The rows have checkboxes (ListRow's `pick`): a wider first column, and the bar (slot "pick") before the tabs. */
+  picks?: boolean;
+}
+const { caption, id = "list-h", empty = false, picks = false } = Astro.props;
 ---
 <section class="lsheet" aria-labelledby={id}>
   <h2 id={id} class="sr-only">{caption}</h2>
   <div class="lsheet-head">
+    {Astro.slots.has("pick") && <div class="lsheet-pick"><slot name="pick" /></div>}
     <div class="lsheet-tabs"><slot name="tabs" /></div>
     {Astro.slots.has("filters") && <div class="lsheet-filters"><slot name="filters" /></div>}
   </div>
-  {empty ? <div class="lsheet-empty"><slot name="empty" /></div> : <ul class="lsheet-rows"><slot /></ul>}
+  {empty ? <div class="lsheet-empty"><slot name="empty" /></div> : <ul class:list={["lsheet-rows", picks && "lsheet-picks"]}><slot /></ul>}
 </section>
 <style>
   .lsheet { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .lsheet-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--sheet-inset); border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); }
+  .lsheet-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); padding: var(--space-inline) var(--pad-inline); border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); }
   /* The tabs may shrink below their content, so a long set (Actions' statuses) scrolls inside the
      sheet on a phone instead of widening the page. */
   .lsheet-tabs { min-width: 0; max-width: 100%; }
-  .lsheet-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .lsheet-filters { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .lsheet-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: calc(2rem + var(--card-pad)) minmax(0, 1fr) minmax(0, max-content) max-content; }
+  .lsheet-picks { grid-template-columns: calc(2rem + 28px + var(--card-pad)) minmax(0, 1fr) minmax(0, max-content) max-content; } /* spacing: the checkbox's room beside the state */
   @media (max-width: 47.99rem) { .lsheet-rows { grid-template-columns: 1fr; } }
+  .lsheet-pick { display: flex; align-items: center; gap: var(--space-inline); }
   .lsheet-empty :global(.blankslate) { border: 0; box-shadow: none; background: transparent; }
 </style>

@@ -46,16 +46,16 @@ interface DirectoryPort {
   /** Repository `parentId`'s wiki's id, or null (packages/directory wikiOf). One D1 call. */
   wikiOf(parentId: number): Promise<number | null>;
   /**
-   * Which of `ids` (at most 100, the directory's MAX_LOOKUP) are repositories that are there: ready, not
-   * deleted or being made (packages/directory reposByIds). One D1 call.
-   */
-  liveRepos(ids: readonly number[]): Promise<ReadonlySet<number>>;
-  /**
    * The row, and its wiki's, move from ready to deleted (packages/directory markDeleted): hidden from every read but
    * its owner's deleted list, its name held until `release` or `restore`. `deletedBy`: who deleted
    * it (the deletion row's), which the restore page names; null for no one.
    */
-  markDeleted(repoId: number, deletedBy: number | null): Promise<void>;
+  markDeleted(
+    repoId: number,
+    deletedBy: number | null,
+    /** When: it can be undeleted for the whole window from then. */
+    at: number,
+  ): Promise<void>;
   /** A restore: deleted back to ready under its name, its wiki with it (packages/directory restoreRepo). */
   restore(repoId: number): Promise<void>;
   /** Delete the repository's rows by id, and its wiki's, freeing both names. A newer repository under the name is untouched. */

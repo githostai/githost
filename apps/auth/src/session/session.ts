@@ -215,6 +215,11 @@ interface SessionView {
    * then to carry on. Null otherwise.
    */
   readonly waitsUntil: number | null;
+  /**
+   * Starting, or asleep and asked awake, while as many of its owner's agents run as may at once: it goes
+   * on when one finishes. Absent otherwise.
+   */
+  readonly queued?: boolean | undefined;
   /** Whether it runs under Remote Control: its runner has said its link. */
   readonly remoteControl: boolean;
   /**
@@ -256,11 +261,17 @@ interface SessionView {
   readonly wokenBy: number | null;
   readonly wokenAt: number | null;
   /**
-   * What they wrote that woke it; null when it wasn't a comment or review. Its repository may be one
-   * the reader can't see: show it only to someone who reads that repository.
+   * What of theirs woke it (something they wrote, an assignment, a review request, a message); null when
+   * it was nothing it can name. Its repository, or message, may be one the reader can't see: show it
+   * only to someone who reads it.
    */
   readonly wokenFrom: Inbound.WakeFrom | null;
-  /** On githost, though its agent runs on a computer first: why it wasn't that. Null otherwise. */
+  /** What else woke it beside, when more than one thing did; null when one did. */
+  readonly wokenAlso: SessionWokenAlso | null;
+  /**
+   * Not where it would have run first, and why: on githost, though its agent runs on a computer first; or
+   * on another computer than the one its conversation was on, which was offline (githost#237). Null otherwise.
+   */
   readonly overflowed: SessionShort | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
@@ -360,8 +371,14 @@ interface SessionStartBody {
   readonly runner: string | null;
   readonly goal: SessionGoal | null;
   readonly message: string | null;
-  /** The role to read from `program`; null: none. */
-  readonly role: { readonly program: string; readonly role: string } | null;
+  /**
+   * The role to read from `program`; null: none. Left out, a renew and a start that goes on from a
+   * stopped session keep the role that one had.
+   */
+  readonly role?:
+    | { readonly program: string; readonly role: string }
+    | null
+    | undefined;
   /** The repositories the runner clones, `owner/name` each (parseRepos); left out: the goal's. */
   readonly repos?: readonly string[] | undefined;
   /** End a live session and start a new one in its folder. */
@@ -611,12 +628,24 @@ interface SessionEnds {
 /** POST /session/moved: the queue message, as the consumer passes it on. */
 type SessionMovedBody = Inbound.SessionMovedMessage;
 
+/**
+ * What else woke a session beside `wokenFrom`: how many waiting lines others caused, and what it names of
+ * the rest, newest first (at most Inbound.WAKE_ALSO).
+ */
+interface SessionWokenAlso {
+  readonly count: number;
+  readonly also: readonly Inbound.WakeFrom[];
+}
+
 /** POST /session/wake-check. */
 interface SessionWakeCheckBody {
   /** Who caused what waits, oldest first; empty when no one did. */
   readonly authors: readonly number[];
-  /** What the first of them wrote, when it was a comment or review. */
+  /** What of the first of them's it names, when it names one. */
   readonly from?: Inbound.WakeFrom | undefined;
+  /** What else it names beside, newest first, and how many lines others caused when more than one. */
+  readonly also?: readonly Inbound.WakeFrom[] | undefined;
+  readonly count?: number | undefined;
   /** The newest its owner, or someone in its chain, addressed to it: what starts it again once canceled. */
   readonly asked?: Inbound.WakeAsked | undefined;
   readonly at: number;
@@ -916,6 +945,8 @@ interface SessionDef extends SessionRef {
   readonly chosen?: ModelChoice | undefined;
   /** What its starter may start agents on, which every call it makes at githost's door is held to. */
   readonly limit?: SessionModelLimit | undefined;
+  /** What a start by hand was asked (session-ops.ts startKey), so the same one asked again answers it. */
+  readonly startKey?: string | undefined;
 }
 
 /** The SQL row (migrations/session), its guide's columns joined, `g`-prefixed. */
@@ -947,6 +978,7 @@ type SessionRow = {
   readonly wokenBy: number | null;
   readonly wokenAt: number | null;
   readonly wokenFrom: string | null;
+  readonly wokenAlso: string | null;
   readonly overflowed: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
@@ -1196,6 +1228,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     wokenBy: row.wokenBy,
     wokenAt: row.wokenAt,
     wokenFrom: wokenFromOf(row.wokenFrom),
+    wokenAlso: wokenAlsoOf(row.wokenAlso),
     overflowed: shortOf(row.overflowed),
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
@@ -1222,10 +1255,21 @@ function shortOf(text: string | null): SessionShort | null {
   return text === "offline" || text === "full" ? text : null;
 }
 
-/** The comment or review a row says woke it; null for none, or for one that doesn't read. */
+/** What a row says woke it; null for none, or for one that doesn't read. */
 function wokenFromOf(text: string | null): Inbound.WakeFrom | null {
   const v: unknown = text === null ? null : JSON.parse(text);
   return Inbound.isWakeFrom(v) ? v : null;
+}
+
+/** What else a row says woke it; null for nothing, or for what doesn't read. */
+function wokenAlsoOf(text: string | null): SessionWokenAlso | null {
+  const v: unknown = text === null ? null : JSON.parse(text);
+  return isRecord(v) &&
+    typeof v["count"] === "number" &&
+    Number.isSafeInteger(v["count"]) &&
+    Inbound.isWakeAlso(v["also"])
+    ? { count: v["count"], also: v["also"] }
+    : null;
 }
 
 /** The wire view of a kept session: never its row's bookkeeping. */
@@ -1268,6 +1312,7 @@ function viewOfSession(session: SessionVal): SessionView {
     wokenBy: session.wokenBy,
     wokenAt: session.wokenAt,
     wokenFrom: session.wokenFrom,
+    wokenAlso: session.wokenAlso,
     overflowed: session.overflowed,
     kept: session.kept,
     guide: session.guide,
@@ -1438,6 +1483,7 @@ export type {
   SessionStartOf as StartOf,
   SessionMovedBody as MovedBody,
   SessionWakeCheckBody as WakeCheckBody,
+  SessionWokenAlso as WokenAlso,
   SessionWakeCheck as WakeCheck,
   SessionCovered as Covered,
   SessionHeardBody as HeardBody,

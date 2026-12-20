@@ -354,7 +354,7 @@ void test("a pack, a table's page and an object cut off partway are each read ag
   // What a deploy does to a run: the object sending a body restarts under it.
   const body = Buffer.from("PACK and what follows it");
   const pack = Buffer.concat([body, createHash("sha1").update(body).digest()]);
-  const page = JSON.stringify({ rows: [[1, "a"]], next: null });
+  const page = JSON.stringify({ rows: [[1, "a"]], next: null, people: [] });
   const asked = new Map<string, number>();
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     req.resume();
@@ -398,6 +398,7 @@ void test("a pack, a table's page and an object cut off partway are each read ag
           rows: [],
           keys: [],
           teams: [],
+          invitations: [],
           next: null,
           unnamed: [],
           agents: [],
@@ -771,6 +772,7 @@ async function exporter(packs: Record<string, Buffer>): Promise<{
         json({
           collaborators: [],
           teams: [],
+          invitations: [],
           agents: [],
           keys: [],
           rows: [],

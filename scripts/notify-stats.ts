@@ -4,7 +4,7 @@
 //   GITHOST_ADMIN_TOKEN=… node scripts/notify-stats.ts --origin https://git.example.com [--hours 24] [--humans] [--json]
 //
 // GET /api/admin/export/accounts lists the accounts. For each agent (with --humans, each person
-// instead) it reads GET /api/v3/admin/users/:login/notification-stats, one request each, eight at a
+// instead) it reads GET /api/admin/users/:login/notification-stats, one request each, eight at a
 // time, and takes the hours that counted anything: those are the hours it was being notified. Per
 // principal, the median deliveries in such an hour (every channel, and each channel); then, across
 // principals, the median of those. The target: a working agent's median under 6 deliveries an hour.
@@ -126,7 +126,7 @@ async function main(): Promise<void> {
     const got = await Promise.all(
       batch.map((l) =>
         get<{ hours: Hour[] }>(
-          `/api/v3/admin/users/${encodeURIComponent(l)}/notification-stats?hours=${values.hours}`,
+          `/api/admin/users/${encodeURIComponent(l)}/notification-stats?hours=${values.hours}`,
         ),
       ),
     );

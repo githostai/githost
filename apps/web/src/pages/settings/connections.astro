@@ -76,9 +76,11 @@ const hostOf = (u: string) => {
       <div class="set-head">
         <h2 id="add-h">Connect an app</h2>
       </div>
-      <div class="set-sheet stack-sm">
-        <p>In the app's settings, add a custom connector with this address. The app then sends you here to approve it. <a href="/docs/using/connect">How to connect Claude</a></p>
-        <CloneUrl id="mcp-url" url={mcpUrl} label="MCP server address" copyLabel="Copy the MCP server address" size="md" />
+      <div class="set-sheet">
+        <div class="set-body">
+          <p>In the app's settings, add a custom connector with this address. The app then sends you here to approve it. <a href="/docs/using/connect">How to connect Claude</a></p>
+          <CloneUrl id="mcp-url" url={mcpUrl} label="MCP server address" copyLabel="Copy the MCP server address" size="md" />
+        </div>
       </div>
     </section>
 
@@ -111,7 +113,7 @@ const hostOf = (u: string) => {
                   {confirming !== c && <div class="set-row-side"><Button size="sm" href={withQ({ confirm: "revoke", id: c.id })} aria-label={`End the connection to ${c.clientName}`}>End…</Button></div>}
                 </div>
                 {confirming === c && (
-                  <Confirm id="revoke" title={`End the connection to ${c.clientName}?`} action={here} name="action" value="revoke" confirm="Yes, end it" cancel={here}>
+                  <Confirm id="revoke" title={`End the connection to ${c.clientName}?`} action={here} name="action" value="revoke" confirm={`End the connection to ${c.clientName}`} cancel={here}>
                     It stops acting as you from its next request. To use it again, connect it again from the app.
                     <input slot="fields" type="hidden" name="id" value={c.id} />
                   </Confirm>

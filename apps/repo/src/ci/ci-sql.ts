@@ -4,8 +4,14 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { JobPerms } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
+import { countItems } from "@githost/lib/row-meter-part";
 import migration0029 from "../../migrations/ci/0029-tables.sql";
 import migration0030 from "../../migrations/ci/0030-delete-runs.sql";
+import migration0031 from "../../migrations/ci/0031-org-variables.sql";
+import migration0032 from "../../migrations/ci/0032-statuses-by-commit.sql";
+import migration0033 from "../../migrations/ci/0033-dispatches-index.sql";
+import migration0034 from "../../migrations/ci/0034-cache-parts.sql";
+import migration0035 from "../../migrations/ci/0035-workflows-now.sql";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -14,6 +20,16 @@ import type * as Plans from "./ci-plans.ts";
 const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 29, name: "tables", sql: migration0029 },
   { aspect: "ci", version: 30, name: "delete-runs", sql: migration0030 },
+  { aspect: "ci", version: 31, name: "org-variables", sql: migration0031 },
+  { aspect: "ci", version: 32, name: "statuses-by-commit", sql: migration0032 },
+  {
+    aspect: "ci",
+    version: 33,
+    name: "dispatches-index",
+    sql: migration0033,
+  },
+  { aspect: "ci", version: 34, name: "cache-parts", sql: migration0034 },
+  { aspect: "ci", version: 35, name: "workflows-now", sql: migration0035 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -482,8 +498,9 @@ function insertCheck(
     checkId,
     checkRank(c.status, c.conclusion),
   );
+  // A run's jobs are made together: the suite is written for the first of them, if at all.
   sql.exec(
-    "UPDATE ci_suites SET updated_at = ? WHERE suite_id = ?",
+    "UPDATE ci_suites SET updated_at = ?1 WHERE suite_id = ?2 AND updated_at != ?1",
     now,
     suiteId,
   );
@@ -923,8 +940,8 @@ function selectStatus(
 
 /**
  * Every status posted at `oid`, newest first (GitHub's list), before status `before` (0: from the
- * newest), at most `limit`. One range of ci_statuses_oid, sorted: a commit holds at most
- * MAX_STATUSES_PER_COMMIT (ci-ops.ts).
+ * newest), at most `limit`. One range of ci_statuses_oid, in its order, so a page reads its own rows
+ * and those it skips.
  */
 function selectStatusHistory(
   sql: SqlStorage,
@@ -938,13 +955,12 @@ function selectStatusHistory(
     .exec<StatusRow>(
       "SELECT " +
         STATUS_COLUMNS +
-        " FROM ci_statuses s WHERE s.oid IN (?1, ?5) AND (?2 = 0 OR s.status_id < ?2)" +
-        " ORDER BY s.status_id DESC LIMIT ?3 OFFSET ?4",
+        " FROM ci_statuses s WHERE s.oid = ? AND s.status_id < ?" +
+        " ORDER BY s.status_id DESC LIMIT ? OFFSET ?",
       oid,
-      before,
+      before === 0 ? Number.MAX_SAFE_INTEGER : before,
       limit,
       skip,
-      oid,
     )
     .toArray()
     .map((r) => fromStatusRow(repoId, r));
@@ -1234,11 +1250,30 @@ function headsOf(sql: SqlStorage, ids: readonly number[]): Repo.Oid[] {
 }
 
 /**
+ * Whether a dispatch at `head` has registered some of its workflows and not the rest. Looked up by the
+ * commit, so it reads that commit's few dispatches however many wait.
+ */
+function partlyRegistered(sql: SqlStorage, head: Repo.Oid): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ci_dispatches d INDEXED BY ci_dispatches_sha WHERE json_extract(d.body, '$.sha') = ? " +
+          "AND d.state = 'pending' " +
+          "AND EXISTS (SELECT 1 FROM ci_registrations g WHERE g.dispatch_id = d.dispatch_id) LIMIT 1",
+        head,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
  * The states the merge gate reads at `head`: each of `required` (as main's gate read it: passing
  * when its check run or its status passes, else pending while either runs or neither reported,
  * else failing; a context in `runner` reads runnerState), then up to MAX_FAILING other failing
  * contexts. One primary-key probe per required context (two for the runner's) and two index
- * walks: bounded by the rule's contexts, never by how many reported.
+ * walks: bounded by the rule's contexts, never by how many reported. While some of the commit's
+ * workflows are registered and others not yet (a dispatch in several steps), every required one is
+ * pending: a job still to be registered may have the name of one that's passed.
  */
 function checkStates(
   sql: SqlStorage,
@@ -1249,9 +1284,14 @@ function checkStates(
   const out: Merge.CheckState[] = [];
   const seen = new Set<string>();
   const byRunner = new Set(runner);
+  const partly = required.length > 0 && partlyRegistered(sql, head);
   for (const context of required) {
     if (seen.has(context)) continue;
     seen.add(context);
+    if (partly) {
+      out.push({ context, state: "pending" });
+      continue;
+    }
     if (byRunner.has(context)) {
       const state = runnerState(sql, head, context);
       out.push(
@@ -1455,15 +1495,18 @@ function selectCommitAnnotations(
       MAX_FOR_SHA,
     )
     .toArray();
-  const { total, dropped } = sql
-    .exec<{ total: number; dropped: number }>(
-      "SELECT COALESCE(SUM(c.annotations), 0) AS total, COALESCE(SUM(c.annotations_dropped), 0) AS dropped " +
+  const { total, dropped, checks } = sql
+    .exec<{ total: number; dropped: number; checks: number }>(
+      "SELECT COUNT(*) AS checks, COALESCE(SUM(c.annotations), 0) AS total, COALESCE(SUM(c.annotations_dropped), 0) AS dropped " +
         "FROM ci_check_latest l JOIN ci_checks c ON c.check_id = l.check_id WHERE l.head_oid = ? AND " +
         ANNOTATIONS_KEPT,
       oid,
       kept,
     )
     .one();
+  // One file's are found among all the commit has: no index leads by path, which every annotation
+  // written would pay for.
+  countItems((path === undefined ? rows.length : total) + checks);
   const items = rows
     .map(
       ({ checkName, kind, runId, conclusion, ...a }): Ci.CommitAnnotation => ({

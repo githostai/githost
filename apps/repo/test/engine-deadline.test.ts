@@ -17,7 +17,7 @@ describe("within", () => {
 
   it("answers a 503 engine-slow, naming the action, past the deadline", async () => {
     const error = await within(
-      "record",
+      "dirs",
       new Promise<number>(() => undefined),
       20,
     ).then(
@@ -31,7 +31,7 @@ describe("within", () => {
             status: error.status,
             type: error.type,
             retryAfter: error.retryAfter,
-            named: error.message.includes("record"),
+            named: error.message.includes("dirs"),
           }
         : undefined,
     ).toEqual({

@@ -283,7 +283,9 @@ export async function run(t: Helpers): Promise<void> {
   );
 
   await check(
-    "wakes: with a budget, its own or its maker's, a stranger wakes it asleep and idle",
+    // A mention wakes only from someone who can write there (docs/contributing/access.md, "A mention
+    // wakes only from a writer"): a budget, its own or its maker's, doesn't change that.
+    "wakes: with a budget, its own or its maker's, a stranger's mention still waits, asleep and idle",
     async () => {
       for (const [step, a, b] of [
         ["6", paid, paidIdle],
@@ -292,16 +294,20 @@ export async function run(t: Helpers): Promise<void> {
         const n = await issue(own);
         const job = await asleep(a);
         await comment(stranger, n, `@${a.login}, do this.`);
-        const j = await job(30);
-        say(step + ". asleep, a stranger's mention", { job: j });
-        assert.equal(j?.kind, "wake");
+        const j = await job(NO_WAKE_S);
+        say(step + ". asleep, a stranger's mention", {
+          job: j,
+          holds: await holds(a),
+        });
+        assert.equal(j, null);
+        assert.ok((await holds(a)).includes("mention"));
         const on = await idle(b);
         try {
           const said = await on.during(() =>
             comment(stranger, n, `@${b.login}, do this.`),
           );
           say(step + ". idle, a stranger's mention", { turns: said });
-          assert.equal(said.length, 1);
+          assert.deepEqual(said, []);
         } finally {
           await on.close();
         }

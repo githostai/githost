@@ -8,6 +8,7 @@
  *
  * @example <AgentsPanel agents={page.items} total={page.total} here={here} tokensFor={tokensFor} manage heading="Agents you started" empty="…" />
  */
+import Login from "./Login.astro";
 import type { ShownToken } from "../lib/account/agents";
 import type { OwnedAgent } from "../lib/agents";
 import type { Tally } from "../lib/paging";
@@ -15,6 +16,7 @@ import CloneUrl from "./CloneUrl.astro";
 import Count from "./Count.astro";
 import Pagination from "./Pagination.astro";
 import { agentPath, plural } from "../lib/format";
+import { Feed } from "@githost/repo/tenant";
 import Button from "./Button.astro";
 import RunsOnFields from "./agents/RunsOnFields.astro";
 import { NEW_RUNS_ON } from "../lib/runs-on";
@@ -29,16 +31,11 @@ interface Props {
   agents: readonly OwnedAgent[];
   /** How many there are in all. */
   total: Tally;
-  /** Keyed paging: the pages before and after this one, and this page's own paging query (kept by
+  /** The pages before and after this one, and this page's own paging query (kept by
    *  confirmations). */
   previous?: string | undefined;
   following?: string | undefined;
-  /** Numbered paging instead (an org's agents, on the gateway): this page, the last, the next. */
-  numbered?: { page: number; last: number | null; next: number | null } | undefined;
   at?: Record<string, string>;
-  /** Creating and restoring answer the agent's token here, shown once (auth's agents); without it
-   *  the page sends you on to the agent's tokens instead (the gateway's, an org's agents). */
-  mints?: boolean;
   /** A token just made for an agent (created or restored), shown once. */
   shown?: ShownToken | null;
   /** The page's own URL, without a query: forms post here, confirmations link here. */
@@ -58,17 +55,16 @@ interface Props {
   /** The empty list's text. */
   empty: string;
 }
-const { agents, total, previous, following, numbered, mints = false, at = {}, shown = null, here, tokensFor, manage = false, heading, showForm = false, formError = null, confirm = null, confirmLogin = null, empty } = Astro.props;
-// Revoked last, as main lists them; the rest in auth's order, by name (a stable sort).
+const { agents, total, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, showForm = false, formError = null, confirm = null, confirmLogin = null, empty } = Astro.props;
+// Revoked last; the rest in auth's order, by name (a stable sort).
 const rows = [...agents].sort((a, b) => Number(a.revoked) - Number(b.revoked));
 const target = manage ? agents.find((a) => a.login === confirmLogin) : undefined;
 // Where you are in the list stays through Revoke… and Restore… and their posts.
 const back = Object.keys(at).length > 0 ? `${here}?${new URLSearchParams(at)}` : here;
 const confirmHref = (kind: "revoke" | "restore", login: string) => `${here}?${new URLSearchParams({ ...at, confirm: kind, login })}`;
-const single = numbered !== undefined ? numbered.page === 1 && numbered.next === null : previous === undefined && following === undefined;
+const single = previous === undefined && following === undefined;
 // Every paging link lands on the list, not the page's top.
 const onList = (href: string | undefined) => (href === undefined ? undefined : `${href}#agents-h`);
-const pageHref = (n: number) => (n > 1 ? `${here}?page=${n}#agents-h` : `${here}#agents-h`);
 /** The activity feed keeps 90 days: past them, an agent's last activity isn't known. */
 const QUIET_MS = 90 * 86_400_000;
 ---
@@ -80,7 +76,7 @@ const QUIET_MS = 90 * 86_400_000;
       {shown.modelUnset === true && " The model and effort you chose weren't saved: choose them again when you start it."}
     </span>
     <CloneUrl id="agent-token" url={shown.secret} label={`Token for ${shown.agent}`} labelHidden copyLabel="Copy token" />
-    {/* Its expiry, and where to change what it may do: making an agent in one step mustn't leave a stronger token than two (design-head). */}
+    {/* Its expiry, and where to change what it may do: making an agent in one step mustn't leave a stronger token than two. */}
     <span class="ap-terms">{shown.view.expiresAt !== null ? <>Expires <Time at={shown.view.expiresAt} format="date" /></> : "Doesn't expire"} · <a href={tokensFor(shown.agent)}>change it in Tokens</a></span>
   </Flash>
 )}
@@ -100,10 +96,10 @@ const QUIET_MS = 90 * 86_400_000;
           <label for="agent-name">Display name <span class="hint">(optional)</span></label>
           <input id="agent-name" name="name" type="text" maxlength="255" autocomplete="off" placeholder="Review bot" />
         </div>
-        <RunsOnFields id="agent" next={NEW_RUNS_ON} hint="This is what your agents get unless you choose. Simple work costs less on a smaller model." />
+        <RunsOnFields id="agent" next={NEW_RUNS_ON} unpicked="This is what your agents get unless you choose." />
       </div>
       <div class="set-foot">
-        <p class="set-foot-note">{mints ? "Its first token is shown once, when it's created; then add it to a repository or a team." : "Next: give it a token, then a repository or a team."}</p>
+        <p class="set-foot-note">Its first token is shown once, when it's created; then add it to a repository or a team.</p>
         <Button href={here}>Cancel</Button>
         <Button type="submit" variant="primary" name="action" value="create">Create agent</Button>
       </div>
@@ -117,65 +113,64 @@ const QUIET_MS = 90 * 86_400_000;
     {/* One page: active and revoked counted from it. Longer: the API's total. */}
     {agents.length > 0 && (single ? <p class="set-count">{plural(agents.filter((a) => !a.revoked).length, "active agent")}{agents.some((a) => a.revoked) ? `, ${agents.filter((a) => a.revoked).length} revoked` : ""}</p> : <p class="set-count"><Count n={total} one="agent" /></p>)}
   </div>
-  <div class="set-sheet">
-    {agents.length === 0 ? (
-      <p class="set-empty"><Icon name="cpu" /> {empty}</p>
-    ) : (
-      <ul class="set-rows" aria-labelledby="agents-h">
-        {rows.map((a) => (
-          <li class:list={["ap-item", { revoked: a.revoked }]}>
-            <div class="set-row">
-              <div class="set-who">
-                <IdentityMark name={a.login} kind="Bot" size={32} />
-                <div class="set-row-main">
-                  <p class="set-row-h"><a href={agentPath(a.login)} class="set-name">{a.login}</a>{a.name && <span class="ap-name"> {a.name}</span>} {a.revoked && <Label size="sm" variant="danger">Revoked</Label>}</p>
-                  {/* Facts, named and in ink (.set-facts). A revoked agent keeps its grants, so no count or activity reads as nothing: when it was created. */}
-                  <dl class="set-facts">
-                    {a.revoked ? (a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} format="date" /></dd></div>) : <>
-                    {/* Only the repositories it was added to. In its organization's its grant is its role, and an agent that an agent made acts with its maker's: neither is counted, so a 0 isn't "none" and isn't said. */}
-                    {a.reposCount !== null && a.reposCount > 0 && <div><dt>Added to</dt><dd><a href={`${agentPath(a.login)}?tab=repositories`}>{plural(a.reposCount, "repository", "repositories")}</a></dd></div>}
-                    {a.activeAt !== null ? <div><dt>Last active</dt><dd><Time at={a.activeAt} /></dd></div>
-                      : a.pushedAt !== null ? <div><dt>Last push</dt><dd><Time at={a.pushedAt} /></dd></div>
-                      : a.reposCount !== null ? <div><dt>Last active</dt><dd>{a.createdAt !== null && Date.now() - a.createdAt > QUIET_MS ? "Not in the last 90 days" : "Never"}</dd></div>
-                      : a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} /></dd></div>}
-                    </>}
-                  </dl>
-                  {a.revoked && <p class="set-row-d">No token works, and none can be made, until it's restored.</p>}
+  <Pagination label="Agent pages" previous={onList(previous)} following={onList(following)}>
+    <div class="set-sheet">
+      {agents.length === 0 ? (
+        <p class="set-empty"><Icon name="cpu" /> {empty}</p>
+      ) : (
+        <ul class="set-rows" aria-labelledby="agents-h">
+          {rows.map((a) => (
+            <li class:list={["ap-item", { revoked: a.revoked }]}>
+              <div class="set-row">
+                <div class="set-who">
+                  <IdentityMark name={a.login} kind="Bot" size={32} />
+                  <div class="set-row-main">
+                    <p class="set-row-h"><a href={agentPath(a.login)} class="set-name"><Login name={a.login} /></a>{a.name && <span class="ap-name"> {a.name}</span>} {a.revoked && <Label size="sm" variant="danger">Revoked</Label>}</p>
+                    {/* Facts, named and in ink (.set-facts). A revoked agent keeps its grants, so no count or activity reads as nothing: when it was created. */}
+                    <dl class="set-facts">
+                      {a.revoked ? (a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} format="date" /></dd></div>) : <>
+                      {/* Only the repositories it was added to. In its organization's its grant is its role, and an agent that an agent made acts with its maker's: neither is counted, so a 0 isn't "none" and isn't said. */}
+                      {a.reposCount !== null && a.reposCount > 0 && <div><dt>Added to</dt><dd><a href={`${agentPath(a.login)}?tab=repositories`}>{a.reposCount >= Feed.REPOS_COUNTED ? `${String(Feed.REPOS_COUNTED)}+ repositories` : plural(a.reposCount, "repository", "repositories")}</a></dd></div>}
+                      {a.activeAt !== null ? <div><dt>Last active</dt><dd><Time at={a.activeAt} /></dd></div>
+                        : a.pushedAt !== null ? <div><dt>Last push</dt><dd><Time at={a.pushedAt} /></dd></div>
+                        : a.reposCount !== null ? <div><dt>Last active</dt><dd>{a.createdAt !== null && Date.now() - a.createdAt > QUIET_MS ? "Not in the last 90 days" : "Never"}</dd></div>
+                        : a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} /></dd></div>}
+                      </>}
+                    </dl>
+                    {a.revoked && <p class="set-row-d">No token works, and none can be made, until it's restored.</p>}
+                  </div>
                 </div>
+                {manage && target !== a && (
+                  <div class="set-row-side">
+                    {!a.revoked && <Button size="sm" href={tokensFor(a.login)} icon="key" aria-label={`Tokens for ${a.login}`}>Tokens</Button>}
+                    {a.revoked
+                      ? <Button size="sm" href={confirmHref("restore", a.login)} aria-label={`Restore ${a.login}`}>Restore…</Button>
+                      : <Button size="sm" href={confirmHref("revoke", a.login)} aria-label={`Revoke ${a.login}`}>Revoke…</Button>}
+                  </div>
+                )}
               </div>
-              {manage && target !== a && (
-                <div class="set-row-side">
-                  {!a.revoked && <Button size="sm" href={tokensFor(a.login)} icon="key" aria-label={`Tokens for ${a.login}`}>Tokens</Button>}
-                  {a.revoked
-                    ? <Button size="sm" href={confirmHref("restore", a.login)} aria-label={`Restore ${a.login}`}>Restore…</Button>
-                    : <Button size="sm" href={confirmHref("revoke", a.login)} aria-label={`Revoke ${a.login}`}>Revoke…</Button>}
-                </div>
+              {target === a && confirm === "revoke" && !a.revoked && (
+                <Confirm level={3} id="revoke" neutral title={`Revoke ${a.login}?`} action={back} value="revoke" confirm={`Revoke ${a.login}`} cancel={back}>
+                  Every token of {a.login} ends now, and it can't get new ones until it's restored. If githost runs it, its session is stopped too, and work it hasn't pushed stays on that computer. Anywhere else, it's cut off from githost but may still be running. Any agents it made are revoked with it, each restored on its own. Its account, grants and history stay.
+                  <input slot="fields" type="hidden" name="login" value={a.login} />
+                </Confirm>
               )}
-            </div>
-            {target === a && confirm === "revoke" && !a.revoked && (
-              <Confirm level={3} id="revoke" title={`Revoke ${a.login}?`} action={back} value="revoke" confirm="Yes, revoke it" cancel={back}>
-                Every token of {a.login} ends now, and it can't get new ones until it's restored. If githost runs it, its session is stopped too, and work it hasn't pushed stays on that computer. Anywhere else, it's cut off from githost but may still be running.{mints && " Any agents it made are revoked with it, each restored on its own."} Its account, grants and history stay.
-                <input slot="fields" type="hidden" name="login" value={a.login} />
-              </Confirm>
-            )}
-            {target === a && confirm === "restore" && a.revoked && (
-              <Confirm level={3} id="restore" title={`Restore ${a.login}?`} action={back} value="restore" confirm="Restore it" cancel={back} neutral>
-                {mints ? "Its grants work again with the new token it gets now, shown once. Its old tokens and sessions stay ended." : "Its grants work again once it has a token. Its old tokens and sessions stay ended: you'll give it a new token next."}
-                <input slot="fields" type="hidden" name="login" value={a.login} />
-              </Confirm>
-            )}
-          </li>
-        ))}
-      </ul>
-    )}
-  </div>
-  {numbered !== undefined
-    ? <Pagination label="Agent pages" page={numbered.page} last={numbered.last} next={numbered.next} href={pageHref} />
-    : <Pagination label="Agent pages" previous={onList(previous)} following={onList(following)} />}
+              {target === a && confirm === "restore" && a.revoked && (
+                <Confirm level={3} id="restore" title={`Restore ${a.login}?`} action={back} value="restore" confirm={`Restore ${a.login}`} cancel={back} neutral>
+                  Its grants work again with the new token it gets now, shown once. Its old tokens and sessions stay ended.
+                  <input slot="fields" type="hidden" name="login" value={a.login} />
+                </Confirm>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  </Pagination>
 </section>
 <style>
-  .ap-once { display: block; margin-bottom: var(--space-2); }
-  .ap-terms { display: block; margin-top: var(--space-2); font-size: var(--text-meta); }
+  .ap-once { display: block; margin-bottom: var(--space-inline); }
+  .ap-terms { display: block; margin-top: var(--space-inline); font-size: var(--text-meta); }
   /* Its display name is a fact about it, in ink; the login's weight sets the two apart. */
   .ap-name { font-weight: var(--fw-normal); }
   .revoked .set-name, .revoked .set-facts :is(dt, dd) { color: var(--fg-muted); }

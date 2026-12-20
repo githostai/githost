@@ -46,6 +46,11 @@ interface AccountCreatedEvent extends StreamEventBase {
   /** An agent's owner (a person or an org); null for a person or an org. */
   readonly ownerId: number | null;
   readonly name: string;
+  /**
+   * When it was made, where that isn't the event's own time: a restore's (the backup's), or a
+   * placeholder's identity. Absent: `at`.
+   */
+  readonly createdAt?: number | undefined;
 }
 
 interface AccountRenamedEvent extends StreamEventBase {
@@ -213,7 +218,7 @@ interface AccountSessionEvent extends StreamEventBase {
 
 /**
  * An agent's run as its compact state says, recorded where that state changes (auth's recompact),
- * and what its live session is on: the listing row's run (MECHANISMS.md §1). A bridge: step 5's run
+ * and what its live session is on: the listing row's run (docs/contributing/agents.md#the-row-every-list-reads). A bridge: step 5's run
  * transitions on account/session replace it.
  */
 interface AccountRunEvent extends StreamEventBase {
@@ -296,7 +301,7 @@ interface AccountGoalEvent extends StreamEventBase {
 /**
  * An agent's machine (program#394: its codespace), as its Account keeps it, told where any of it changes:
  * a start's size and repository, whose Claude login it runs on, and each transition githostd reports
- * (MECHANISMS.md §8). Null: it has no machine. The listing row's copy; its own Account decides.
+ * (docs/contributing/runners.md). Null: it has no machine. The listing row's copy; its own Account decides.
  */
 interface AccountMachineEvent extends StreamEventBase {
   readonly type: "account/machine";
@@ -382,6 +387,8 @@ interface RepoFactsEvent extends StreamEventBase {
   readonly type: "repo/facts";
   readonly repoId: number;
   readonly description: string | null;
+  /** Its topics (Repo.Val). Absent from an event recorded before Repo sent them: the row keeps what it had. */
+  readonly topics?: readonly string[];
   readonly defaultBranch: string | null;
   readonly parentId: number | null;
   readonly updatedAt: number;
@@ -426,6 +433,13 @@ interface RepoLabelEvent extends StreamEventBase {
   readonly type: "repo/label";
   readonly repoId: number;
   readonly label: Reviews.Label;
+}
+
+/** One of the repository's milestones as it stands after a change, as RepoLabelEvent a label. */
+interface RepoMilestoneEvent extends StreamEventBase {
+  readonly type: "repo/milestone";
+  readonly repoId: number;
+  readonly milestone: Reviews.Milestone;
 }
 
 /** The repository left this Tenant (deleted, or transferred to another owner, whose Tenant gets `repo/created`). */
@@ -502,6 +516,22 @@ interface ReviewUpsertEvent extends StreamEventBase {
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */
 const SEARCH_TEXT = 16_000;
 
+/**
+ * People an entry has had all along, which its own event doesn't say: a restored repository's
+ * (replication-ops.ts retell). Added to those held, as a review/upsert's are, at most MAX_PEOPLE of
+ * each an event.
+ */
+interface ReviewPeopleEvent extends StreamEventBase {
+  readonly type: "review/people";
+  readonly repoId: number;
+  readonly number: number;
+  readonly mentioned: readonly number[];
+  readonly commenters: readonly number[];
+}
+
+/** The most mentioned, and the most commenters, one review/people says. */
+const MAX_PEOPLE = 50;
+
 interface ReviewRemovedEvent extends StreamEventBase {
   readonly type: "review/removed";
   readonly repoId: number;
@@ -516,12 +546,14 @@ type RepoEvent =
   | RepoFactsEvent
   | RepoChecksEvent
   | RepoLabelEvent
+  | RepoMilestoneEvent
   | RepoDeletedEvent
   | RepoRemovedEvent
   | RepoTagsReplacedEvent
   | FeedEvent
   | FeedRewordedEvent
   | ReviewUpsertEvent
+  | ReviewPeopleEvent
   | ReviewRemovedEvent
   | WikiPageEvent
   | WikiPageRemovedEvent;
@@ -588,6 +620,7 @@ export type {
   RepoFactsEvent,
   RepoChecksEvent,
   RepoLabelEvent,
+  RepoMilestoneEvent,
   RepoDeletedEvent,
   RepoRemovedEvent,
   RepoTagsReplacedEvent,
@@ -595,6 +628,7 @@ export type {
   FeedRewordedEvent,
   FeedSubject as Subject,
   ReviewUpsertEvent,
+  ReviewPeopleEvent,
   ReviewRemovedEvent,
   WikiPageEvent,
   WikiPageRemovedEvent,
@@ -603,6 +637,7 @@ export type {
 };
 export {
   MAX_DELIVER_EVENTS,
+  MAX_PEOPLE,
   MAX_SESSION_DETAIL,
   SEARCH_TEXT,
   SESSION_MOMENTS,

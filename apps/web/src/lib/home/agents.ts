@@ -1,5 +1,5 @@
-// Home's agents: the agents the viewer answers for, each with the newest thing it said, in its own
-// words, and where its session stands. Whose: a person's own, every agent of the organizations they
+// Home's agents: the ones the viewer leads directly, which the page shows (./led.ts), and the newest
+// thing each agent they answer for said, for who's on what comes first. Whose: a person's own, every agent of the organizations they
 // own, and the ones they made at the others; an agent's, the ones it made (readsOf). Retired agents
 // aren't listed.
 //
@@ -12,6 +12,7 @@ import { isAgentId, namedByIds } from "@githost/directory/read";
 import { ownersIn, type Owners } from "@githost/rest/home";
 import type { Services } from "../services/request";
 import { onTenant } from "../account/on-tenant";
+import { ledOf, type LedAgent } from "./led";
 import { orgReads, ownersRead } from "./whose";
 
 /** The owners whose agents Home reads: the viewer's own, then organizations, in the order the Tenant keeps them. */
@@ -19,13 +20,13 @@ export const HOME_OWNERS = 3;
 /**
  * The agents of one owner Home reads, whoever spoke last first: what Home shows of them (six, and
  * who's on the top of the order) and a margin. A hundred cost about 340 rows an owner, half of
- * Home’s budget of 650 for the whole page (measured on the seeded team of 206, 2026-12-19); 20 cost
+ * Home's budget of 650 for the whole page (measured on the seeded team of 206, 2026-12-19); 20 cost
  * about a quarter of that. Past them Home says more agents spoke, and a pull request by any agent of
  * an owner the reader is stays ready for them, from the review rows, not from this read.
  */
 const PER_OWNER = 20;
 
-/** An agent's newest words, and where its session stands now. */
+/** An agent's newest words. */
 export interface AgentSaid {
   readonly agentId: number;
   /** The newest thing it said; null where it has said nothing (or it was removed). */
@@ -34,8 +35,6 @@ export interface AgentSaid {
     readonly at: number;
     readonly issue: Tenant.Status.Issue | null;
   } | null;
-  /** Its newest session moment, whichever session; null when none is known. */
-  readonly now: Tenant.Status.AgentNow | null;
 }
 
 /** One Tenant's statuses read: as whom, and whether a refusal there means "couldn't read". */
@@ -98,6 +97,11 @@ export async function readsOf(s: Services): Promise<{
 /** The agents the viewer answers for, with what they said last, and whether a read of theirs failed. */
 export interface AgentsSaid {
   readonly agents: readonly AgentSaid[];
+  /** The ones that answer to the viewer directly now, whoever spoke last first: a few, and whether there are more. */
+  readonly led: {
+    readonly agents: readonly LedAgent[];
+    readonly more: boolean;
+  };
   /**
    * A read the viewer is entitled to (their own Tenant, an org they're in, their own agents) was
    * refused or failed: the page says it couldn't read them, never that they're silent or absent
@@ -121,12 +125,8 @@ export async function agentsSaid(
 ): Promise<AgentsSaid> {
   const pages = await Promise.all(
     reads.map(async ({ tenantId, creatorId, entitled }) => {
-      const page = await onTenant(s, "tenant statuses latest", (a) =>
-        Tenant.latestStatuses(
-          a,
-          { tenantId },
-          { creatorId, repoId: null, after: null, limit: PER_OWNER },
-        ),
+      const page = await onTenant(s, "tenant agents said", (a) =>
+        Tenant.agentsSaid(a, { tenantId }, { creatorId, limit: PER_OWNER }),
       ).catch(() => undefined);
       // undefined: it failed; null: refused, which is "couldn't read" only where it's theirs.
       return {
@@ -135,33 +135,30 @@ export async function agentsSaid(
       };
     }),
   );
-  const seen = new Set<number>();
-  const agents = pages
-    .flatMap((p) => p.page?.agents ?? [])
-    .flatMap((x): AgentSaid[] => {
-      if (seen.has(x.agentId)) return [];
-      seen.add(x.agentId);
-      const st = x.status;
-      const now = st?.agentNow ?? null;
-      // A retired agent no longer works here: Home doesn't list it.
-      if (now !== null && now.moment === "ended" && now.why === "retired")
-        return [];
-      return [
-        {
-          agentId: x.agentId,
-          said:
-            st === null || st.removed !== null || st.text === ""
-              ? null
-              : { text: st.text, at: st.at, issue: st.issue },
-          now,
-        },
-      ];
-    });
+  const led = ledOf(pages.flatMap((p) => p.page?.led ?? []));
+  // Those who spoke last, then whoever of the led ones spoke before them.
+  const byId = new Map<number, AgentSaid>();
+  for (const a of [
+    ...pages
+      .flatMap((p) => p.page?.said.agents ?? [])
+      .map(({ agentId, status: st }): AgentSaid => ({
+        agentId,
+        said:
+          st === null || st.removed !== null || st.text === ""
+            ? null
+            : { text: st.text, at: st.at, issue: st.issue },
+      })),
+    ...led.agents.map(({ agentId, said }): AgentSaid => ({ agentId, said })),
+  ])
+    if (!byId.has(a.agentId)) byId.set(a.agentId, a);
   const cuts = pages.flatMap(({ page }) =>
-    page?.next == null ? [] : [page.agents.at(-1)?.status?.at ?? 0],
+    page == null || page.said.next === null
+      ? []
+      : [page.said.agents.at(-1)?.status?.at ?? 0],
   );
   return {
-    agents,
+    agents: [...byId.values()],
+    led,
     unread: unread || pages.some((p) => p.failed),
     readBackTo: cuts.length === 0 ? null : Math.max(...cuts),
   };

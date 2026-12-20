@@ -11,7 +11,20 @@ export interface WhereRunner {
   readonly kind: string;
   readonly capacity: number;
   readonly online: boolean;
+  /** What stands on it, as githost-runner last said it, a sentence each (lib/sessions.ts Runner). */
+  readonly conditions: readonly string[];
 }
+
+/**
+ * How githost-runner's condition begins while a computer's agents run without Claude Code's sandbox, which can't
+ * start there (crates/githostd/src/runner.rs UNSANDBOXED). Said wherever the computer is picked, so whoever starts
+ * an agent there knows before they do.
+ */
+const UNSANDBOXED = "Agents here run without Claude Code's sandbox";
+
+/** Whether a computer's agents run without Claude Code's sandbox. */
+export const unsandboxed = (r: WhereRunner): boolean =>
+  r.conditions.some((c) => c.startsWith(UNSANDBOXED));
 
 /**
  * Whether this githost runs agents in its containers and, for one, whether its owner keeps a Claude credential for it.
@@ -65,7 +78,7 @@ export function whereChoices(of: {
   readonly claude: ClaudeHere | null;
   /** Whether the viewer may set the owner's Claude credential. */
   readonly maySet: boolean;
-  /** "your", or "ada’s". */
+  /** "your", or "ada's". */
   readonly whose: string;
   /** For a start: what an offline computer means for it, and what's missing is set on the same form. */
   readonly starting: boolean;
@@ -85,9 +98,9 @@ export function whereChoices(of: {
         ? `${state.secret} is for it`
         : null;
   const githost = state !== null && (missing === null || of.maySet);
-  const credit = `At Anthropic’s prices, billed to ${whose} Claude credential. It stops there with its work saved, and you can give it more.`;
+  const credit = `At Anthropic's prices, billed to ${whose} Claude credential. It stops there with its work saved, and you can give it more.`;
   const signedIn = (name: string) =>
-    `At Anthropic’s prices, billed to whoever ${name}’s Claude is signed in as. It stops there with its work saved, and you can give it more.`;
+    `At Anthropic's prices, billed to whoever ${name}'s Claude is signed in as. It stops there with its work saved, and you can give it more.`;
   const one = computers.length === 1 ? computers[0] : undefined;
   const on = one?.name ?? `any of ${whose} computers`;
   return [
@@ -97,9 +110,9 @@ export function whereChoices(of: {
             value: ANY,
             label: `On any of ${whose} computers`,
             detail:
-              "The one its last conversation is on, else one that’s connected and has room. With the Claude Code signed in there.",
+              "The one its last conversation is on, else one that's connected and has room. With the Claude Code signed in there.",
             spend:
-              "At Anthropic’s prices, billed to whoever that computer’s Claude is signed in as. It stops there with its work saved, and you can give it more.",
+              "At Anthropic's prices, billed to whoever that computer's Claude is signed in as. It stops there with its work saved, and you can give it more.",
           },
         ]
       : []),
@@ -120,20 +133,24 @@ export function whereChoices(of: {
       ? [
           {
             value: one === undefined ? EITHER : `${EITHER}:${one.id}`,
-            label: `On ${on}, or on githost when ${one === undefined ? "they’re" : "it’s"} off or full`,
+            label: `On ${on}, or on githost when ${one === undefined ? "they're" : "it's"} off or full`,
             detail: `Decided at each start. A start on githost is a new conversation, billed to ${whose} saved Claude credential${missing === null ? "" : `, once ${missing}${below}`}.`,
-            spend: `On ${on}, billed to whoever Claude is signed in as there. On githost, at Anthropic’s prices to ${whose} Claude credential. It stops there with its work saved, and you can give it more.`,
+            spend: `On ${on}, billed to whoever Claude is signed in as there. On githost, at Anthropic's prices to ${whose} Claude credential. It stops there with its work saved, and you can give it more.`,
           },
         ]
       : []),
     ...computers.map((r) => ({
       value: r.id,
       label: `On ${r.name}`,
-      detail: r.online
-        ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
-        : starting
-          ? `Offline. It starts if ${r.name} connects within 15 minutes.`
-          : "Offline now.",
+      detail:
+        (r.online
+          ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
+          : starting
+            ? `Offline. It starts if ${r.name} connects within 15 minutes.`
+            : "Offline now.") +
+        (unsandboxed(r)
+          ? " Without Claude Code's sandbox, which can't start there: an agent can change any file the person who joined it can, and reach any host."
+          : ""),
       spend: signedIn(r.name),
     })),
   ];
@@ -178,7 +195,7 @@ export const noComputerWords = (view: Place.View): string =>
 export function placeWords(
   choice: Place.Choice,
   runners: readonly WhereRunner[],
-  /** "your", or "ada’s". */
+  /** "your", or "ada's". */
   whose: string,
 ): string {
   const computers = runners.filter((r) => r.kind !== "container");
@@ -188,11 +205,17 @@ export function placeWords(
   if (choice.place === "githost") return "on githost";
   return choice.place === "computer"
     ? `on ${on}`
-    : `on ${on}, or on githost when ${name === undefined ? "they’re" : "it’s"} off or full`;
+    : `on ${on}, or on githost when ${name === undefined ? "they're" : "it's"} off or full`;
 }
 
 /** Why it's on githost rather than on its computer, after where it ran. */
-export const overflowWords = (short: "offline" | "full"): string =>
-  short === "offline"
-    ? "because its computer was offline"
-    : "because its computer was full";
+export const overflowWords = (
+  short: "offline" | "full",
+  /** On another computer, not on githost: the one its conversation was on was offline (githost#237). */
+  computer = false,
+): string =>
+  computer
+    ? "in a new conversation, because the computer its last one is on was offline"
+    : short === "offline"
+      ? "because its computer was offline"
+      : "because its computer was full";

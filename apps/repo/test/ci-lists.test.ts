@@ -596,8 +596,16 @@ describe("the artifacts list", () => {
           100,
           100,
           5000,
+          undefined,
         );
-        const first = ArtifactsSql.selectListed(sql, f, 100, 0, 5000).rows;
+        const first = ArtifactsSql.selectListed(
+          sql,
+          f,
+          100,
+          0,
+          5000,
+          undefined,
+        ).rows;
         const ids = [...first, ...rows].map((r) => r.artifactId);
         return {
           total,
@@ -629,6 +637,7 @@ describe("the artifacts list", () => {
           30,
           0,
           80,
+          undefined,
         );
         return { total, shown: rows.length, looked };
       });
@@ -650,4 +659,96 @@ describe("the artifacts list", () => {
     expect(written).toBe(0);
     expect(read).toBeLessThanOrEqual(200 + 30 * 4 + 10);
   });
+  it("goes on past the window by cursor, each listed artifact once and in order", async () => {
+    const stub = await fresh("ci-artifacts-cursor");
+    const out = await seed(stub, (sql) => {
+      many(sql, 400);
+      return [all, { ...all, name: "log" }, { ...all, runId: 2 }].map((f) => {
+        // A window of 80 numbers the first pages; the cursor walks the rest.
+        const ids: number[] = [];
+        let page = ArtifactsSql.selectListed(sql, f, 30, 0, 80, undefined);
+        let pages = 1;
+        ids.push(...page.rows.map((r) => r.artifactId));
+        while (page.next !== null) {
+          page = ArtifactsSql.selectListed(sql, f, 30, 0, 80, page.next);
+          pages++;
+          ids.push(...page.rows.map((r) => r.artifactId));
+        }
+        const listed = sql
+          .exec<{ id: number }>(
+            "SELECT artifact_id AS id FROM ci_artifacts WHERE state IN ('ready', 'expired') " +
+              "AND (?1 IS NULL OR name = ?1) AND (?2 IS NULL OR run_id = ?2) ORDER BY artifact_id DESC",
+            f.name ?? null,
+            f.runId ?? null,
+          )
+          .toArray()
+          .map((r) => r.id);
+        return {
+          same: JSON.stringify(ids) === JSON.stringify(listed),
+          n: ids.length,
+          pages,
+        };
+      });
+    });
+    expect(out).toEqual([
+      { same: true, n: 200, pages: 7 },
+      { same: true, n: 100, pages: 4 },
+      { same: true, n: 67, pages: 3 },
+    ]);
+  });
+
+  type Listed = {
+    readonly total: number;
+    readonly artifacts: readonly Ci.ArtifactVal[];
+    readonly next: Ci.ArtifactsAfter | null;
+  };
+
+  /** `n` artifacts of one run at once, every other one ready: as many as a long-lived repository keeps. */
+  const bulk = (sql: SqlStorage, n: number): void => {
+    many(sql, 0);
+    sql.exec(
+      "WITH RECURSIVE i(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM i WHERE k < ?) " +
+        "INSERT INTO ci_artifacts (repo_id, run_id, attempt, job_id, name, bytes, state, created_at, updated_at, expires_at) " +
+        "SELECT 1, 1, 1, 1, 'a' || k, 1, CASE k % 2 WHEN 0 THEN 'ready' ELSE 'deleted' END, ?, ?, ? FROM i",
+      n,
+      AT,
+      AT,
+      AT + 1,
+    );
+  };
+
+  it("reads a page by cursor in one walk, with the first page's total, however many are kept", async () => {
+    const read: number[] = [];
+    for (const n of [11_000, 22_000]) {
+      const stub = await fresh("ci-artifacts-deep-" + String(n));
+      await seed(stub, (sql) => bulk(sql, n));
+      // Page 167 ends the newest 10,000 (half of them listed); its next goes on below them.
+      const last = await get<Listed>(
+        stub,
+        "/ci/artifacts?per_page=30&page=167",
+      );
+      expect(last.body.artifacts).toHaveLength(20);
+      const next = last.body.next;
+      expect(next?.total).toBe(5000);
+      expect(next?.before).toBeGreaterThan(0);
+      const rows = await rowsOf(stub, async () => {
+        const got = await get<Listed>(
+          stub,
+          "/ci/artifacts?per_page=30&cursor=" +
+            String(next?.before) +
+            "&total=" +
+            String(next?.total),
+        );
+        expect(got.body.total).toBe(5000);
+        expect(got.body.artifacts).toHaveLength(30);
+        expect(got.body.next?.total).toBe(5000);
+      });
+      expect(rows.written).toBe(0);
+      read.push(rows.read);
+      // A cursor is both or neither.
+      expect((await get(stub, "/ci/artifacts?cursor=5")).status).toBe(400);
+    }
+    expect(read[1]).toBe(read[0]);
+    expect(read[0]).toBeLessThanOrEqual(1000 + 30 * 4 + 10);
+  }, 120_000);
 });

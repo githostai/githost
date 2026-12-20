@@ -18,6 +18,7 @@ import TitleText from "../TitleText.astro";
 import ItemState from "./ItemState.astro";
 import DeleteItem from "./DeleteItem.astro";
 import PickBar from "./PickBar.astro";
+import ProjectOwners from "./ProjectOwners.astro";
 import { cursorLinks, withCursor } from "../../lib/cursor-trail";
 import { orgPath, profilePath } from "../../lib/format";
 import { flash } from "../../lib/page";
@@ -44,8 +45,9 @@ const counted = total === 1 ? "1 archived item" : `${total.toLocaleString("en-US
 ---
 <Layout title={`Archived items · ${project.title}`} crumbs={[{ label: owner, href: ownerHref }, { label: "Projects", href: p.base.slice(0, p.base.lastIndexOf("/")) }, { label: project.title, href: p.base }, { label: "Archived items" }]}>
   <div class="pja stack">
-    <PageHeader title="Archived items" description={`Archived items leave ${project.title}’s views and keep their values.${can ? " Restore one to put it back where it was." : ""}`} />
+    <PageHeader title="Archived items" description={`Archived items leave ${project.title}'s views and keep their values.${can ? " Restore one to put it back where it was." : ""}`} />
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {p.read.unasked && <ProjectOwners action={here} reload />}
     {(total > 0 || searching) && (
       <form class="pja-search" role="search" method="get" action={p.path}>
         <label for="pja-query" class="sr-only">Search archived items</label>
@@ -53,69 +55,70 @@ const counted = total === 1 ? "1 archived item" : `${total.toLocaleString("en-US
         <Button type="submit">Search</Button>
       </form>
     )}
-    {rows.length === 0 ? (
-      p.at.cursor !== undefined ? (
-        <Blankslate level={2} icon="archive" title="Nothing more here"><a href={list}>Back to the latest archived</a>.</Blankslate>
-      ) : searching ? (
-        <Blankslate level={2} icon="search" title="No archived items match this search">Try other words, or <a href={p.path}>see them all</a>.</Blankslate>
+    <Pagination label="Archived item pages" newest={paging.newest} newer={paging.newer} older={paging.older}>
+      {rows.length === 0 ? (
+        p.at.cursor !== undefined ? (
+          <Blankslate level={2} icon="archive" title="Nothing more here"><a href={list}>Back to the latest archived</a>.</Blankslate>
+        ) : searching ? (
+          <Blankslate level={2} icon="search" title={p.read.unasked ? "No archived items match this search so far" : "No archived items match this search"}>Try other words, or <a href={p.path}>see them all</a>.</Blankslate>
+        ) : (
+          <Blankslate level={2} icon="archive" title="Nothing is archived">{can ? <>To archive an item, open its menu in <a href={p.base}>{project.title}</a>, or check several in a table.</> : <>Items archived from <a href={p.base}>{project.title}</a> show here.</>}</Blankslate>
+        )
       ) : (
-        <Blankslate level={2} icon="archive" title="Nothing is archived">{can ? <>To archive an item, open its menu in <a href={p.base}>{project.title}</a>, or check several in a table.</> : <>Items archived from <a href={p.base}>{project.title}</a> show here.</>}</Blankslate>
-      )
-    ) : (
-      <section class="pja-sheet" aria-labelledby="pja-h">
-        <div class="pja-head">
-          {can && <input type="checkbox" class="pick-all" data-pick-all form="pja-picks" aria-label="Select every item shown" />}
-          <h2 id="pja-h" class="pja-count">{counted}{searching && ` matching “${p.query}”`}</h2>
-        </div>
-        <ul class="pja-rows">
-          {rows.map((i) => {
-            const r = archivedRow(i);
-            const title = itemTitle(i);
-            return (
-              <li class="pja-row">
-                {can && <input type="checkbox" name="item" value={i.itemId} form="pja-picks" data-pick aria-label={`Select “${title}”`} />}
-                <ItemState row={r.state} />
-                <div class="pja-main">
-                  <p class="pja-title">{r.href === undefined ? <TitleText text={title} /> : <a href={r.href}><TitleText text={title} /></a>}</p>
-                  <p class="small muted pja-meta">{r.ref !== undefined && <>{r.ref} · </>}{i.archivedAt !== null && <>archived <Time at={i.archivedAt} /></>}</p>
-                </div>
-                {can && (
-                  <div class="pja-one">
-                    <form method="post" action={here}>
-                      <button type="submit" class="btn btn-sm" name="only" value={i.itemId}>Restore<span class="sr-only"> “{title}”</span></button>
-                    </form>
-                    <button type="button" class="btn btn-sm btn-invisible pja-del" popovertarget={`pja-del-${i.itemId}`} aria-label={`Delete “${title}” from project…`} style={`anchor-name: --pja-del-${i.itemId}`}><Icon name="trash" /></button>
-                    <DeleteItem id={`pja-del-${i.itemId}`} item={i.itemId} title={title} type={i.content.type} from={r.from} action={here} />
+        <section class="pja-sheet" aria-labelledby="pja-h">
+          <div class="pja-head">
+            {can && <input type="checkbox" class="pick-all" data-pick-all form="pja-picks" aria-label="Select every item shown" />}
+            <h2 id="pja-h" class="pja-count">{counted}{searching && ` matching “${p.query}”`}</h2>
+          </div>
+          <ul class="pja-rows">
+            {rows.map((i) => {
+              const r = archivedRow(i);
+              const title = itemTitle(i);
+              return (
+                <li class="pja-row">
+                  {can && <input type="checkbox" name="item" value={i.itemId} form="pja-picks" data-pick aria-label={`Select “${title}”`} />}
+                  <ItemState row={r.state} />
+                  <div class="pja-main">
+                    <p class="pja-title">{r.href === undefined ? <TitleText text={title} /> : <a href={r.href}><TitleText text={title} /></a>}</p>
+                    <p class="small muted pja-meta">{r.ref !== undefined && <>{r.ref} · </>}{i.archivedAt !== null && <>archived <Time at={i.archivedAt} /></>}</p>
                   </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-    )}
-    <Pagination label="Archived item pages" newest={paging.newest} newer={paging.newer} older={paging.older} />
+                  {can && (
+                    <div class="pja-one">
+                      <form method="post" action={here}>
+                        <button type="submit" class="btn btn-sm" name="only" value={i.itemId}>Restore<span class="sr-only"> “{title}”</span></button>
+                      </form>
+                      <button type="button" class="btn btn-sm btn-invisible pja-del" popovertarget={`pja-del-${i.itemId}`} aria-label={`Delete “${title}” from project…`} style={`anchor-name: --pja-del-${i.itemId}`}><Icon name="trash" /></button>
+                      <DeleteItem id={`pja-del-${i.itemId}`} item={i.itemId} title={title} type={i.content.type} from={r.from} action={here} />
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </Pagination>
   </div>
   {can && rows.length > 0 && <PickBar id="pja-picks" action={here} op="restore" />}
 </Layout>
 <style>
   .pja { max-width: 60rem; }
-  .pja-search { display: flex; gap: var(--space-2); align-items: center; margin: 0; }
+  .pja-search { display: flex; gap: var(--space-inline); align-items: center; margin: 0; }
   .pja-field { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
   .pja-field > :global(svg) { position: absolute; left: var(--space-2); color: var(--fg-muted); pointer-events: none; }
-  .pja-field > .input { width: 100%; padding-left: calc(var(--space-2) * 2 + 16px); }
+  .pja-field > .input { width: 100%; padding-left: calc(var(--space-inline) * 2 + 16px); } /* spacing: room for the icon set over it */
   .pja-sheet { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .pja-head, .pja-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+  .pja-head, .pja-row { display: flex; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--space-parts); }
   .pja-head { min-height: 44px; border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); border-radius: var(--radius-container) var(--radius-container) 0 0; }
   .pja-count { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
   .pja-rows { list-style: none; margin: 0; padding: 0; }
   .pja-row + .pja-row { border-top: 1px solid var(--border-muted); }
-  .pja-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .pja-main { flex: 1; min-width: 0; display: grid; gap: var(--space-line); }
   .pja-main p { margin: 0; overflow-wrap: anywhere; }
   .pja-title { font-weight: var(--fw-medium); }
   .pja-title a { color: var(--fg-default); text-decoration: none; }
   .pja-title a:hover { text-decoration: underline; }
-  .pja-one { display: flex; align-items: center; gap: var(--space-1); }
+  .pja-one { display: flex; align-items: center; gap: var(--space-pair); }
   .pja-one form { margin: 0; }
   .pja-del { color: var(--fg-muted); }
   .pja-del:hover { color: var(--fg-danger); }

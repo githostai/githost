@@ -4,6 +4,7 @@
 // the way, a count of what confirming lets go of follows, named by kind.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import type {
@@ -38,7 +39,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -58,7 +59,7 @@ async function repository(
 ): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         async putRoots(_granted, key, roots, bytes) {

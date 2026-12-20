@@ -1,4 +1,4 @@
-// The listing aspect's ops (MECHANISMS.md §1, "Reading agents as a team"). GET /agents/listing:
+// The listing aspect's ops (docs/contributing/agents.md#the-row-every-list-reads). GET /agents/listing:
 // a page of the owner's agents' rows in tree order (or a subtree), newest change first (or only
 // those ready for their owner), or by when each last spoke (or only those one agent
 // made), for whoever reads the Tenant's people (an org's members too, as /feed/agents). Each row's
@@ -6,6 +6,7 @@
 // owners), and what it's on only to a reader of its repository; for anyone else each is withheld and
 // says so. Asked `with_me`, each row also has the reader's own conversation with the agent: their
 // newest message, when it was heard, the first it sent them after, and who's above it. No calls.
+import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import * as CreatorPath from "@githost/lib/creator-path";
@@ -13,6 +14,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
+import type * as Status from "../status/status.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
@@ -373,6 +375,42 @@ function list(access: Tenant.ContextAccess, q: Listing.Query): Listing.Page {
 }
 
 /**
+ * GET /agents/said: what `GET /statuses/latest` answers, for whoever may read that, and the agents that
+ * answer to the caller directly, at most `led` of them, each as the listing has it. Whom an agent answers
+ * to is the first in its chain, which a handoff moves. A row each, by its key, past the directory's range.
+ */
+function said(
+  access: Tenant.ContextAccess,
+  q: Status.LatestQuery,
+  led: number,
+  now: number,
+): Listing.Said {
+  const page = StatusOps.latest(access, q, now);
+  const { sql, entity } = access.context;
+  const places = DirectorySql.selectAgentIds(
+    sql,
+    entity.tenantId,
+    TenantAuth.principalOf(access).id,
+    null,
+    led + 1,
+  );
+  return {
+    said: page,
+    led: {
+      agents: listedOf(
+        access,
+        places.slice(0, led).flatMap(({ id }) => {
+          const row = ListingSql.select(sql, id);
+          return row === undefined ? [] : [row];
+        }),
+        false,
+      ),
+      more: places.length > led,
+    },
+  };
+}
+
+/**
  * GET /agents/incidents: what stopped the owner's agents that nobody chose, by cause, most agents
  * first, for whoever reads the Tenant's people. At most MAX_INCIDENTS, their total, and the name of
  * the account each is about.
@@ -408,6 +446,7 @@ function rows(
   ids: readonly number[],
 ): Listing.Rows {
   if (TenantAuth.isPrincipal(access)) TenantAuth.requireInside(access);
+  countItems(ids.length);
   const { sql } = access.context;
   return {
     agents: listedOf(
@@ -421,4 +460,4 @@ function rows(
   };
 }
 
-export { idsOf, incidents, incidentsOf, list, queryOf, rows };
+export { idsOf, incidents, incidentsOf, list, queryOf, rows, said };

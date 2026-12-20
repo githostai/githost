@@ -12,6 +12,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { FOUND_RETRIES } from "@githost/directory/read";
 
 /**
  * The most subrequests one tool may make (each tool declares a fixed bound). 8:
@@ -30,9 +31,10 @@ const SESSION_ACCEPT = { iss: ["mcp"], purpose: "session" } as const;
  * credential's), auth's POST /rate/charge on a cached seal, its verify on a miss or when that charge says the
  * agent's grant changed since, the session read, on a Domain's `grant-stale` one re-verify and the one
  * retried call, on a `grant-pending` the one call retried after its wait, and on a tool's error the
- * one read that says whether the caller reads the repository it's about.
+ * one read that says whether the caller reads the repository it's about. And found()'s one primary
+ * retry for the directory, the one database a request reads through it (d1.ts FOUND_RETRIES).
  */
-const MCP_FIXED_CALLS = 1 + 2 + 1 + 2 + 1 + 1;
+const MCP_FIXED_CALLS = 1 + 2 + 1 + 2 + 1 + 1 + FOUND_RETRIES;
 
 const MCP_ROUTES: readonly Route[] = [
   {
@@ -87,6 +89,8 @@ const SESSION_ROUTES: readonly Route[] = [
     path: "/",
     accepts: [service(SESSION_ACCEPT.iss, SESSION_ACCEPT.purpose)],
     subrequests: 0,
+    // Measured in mcp's own tests (rows-from-units.ts): at most 1 read and 0 written past the floor.
+    rows: { read: 20, written: 0 },
     summary:
       "Open the session at initialize: the seal's subject and kind, the client's name and whether it draws views. 201, or 409 once open.",
   },
@@ -96,6 +100,8 @@ const SESSION_ROUTES: readonly Route[] = [
     path: "/seen",
     accepts: [service(SESSION_ACCEPT.iss, SESSION_ACCEPT.purpose)],
     subrequests: 0,
+    // Measured in mcp's own tests (rows-from-units.ts): at most 1 read and 0 written past the floor.
+    rows: { read: 20, written: 0 },
     summary:
       "A request's read of its session, marking it used. 404 when it isn't open, or the seal's subject didn't open it.",
   },

@@ -44,8 +44,8 @@ maker's when its maker has one. githost's plugin stops a session when it's spent
 [Agents](agents.md#budgets)
 
 **Chain.** The agents and the user above an agent: the one that started it, that one's creator,
-and so on up to a user; an agent never does more than anyone in its chain may.
-[Agents](agents.md#agents-that-start-agents-and-their-grants)
+and so on up to a user; an agent never does more than that user could.
+[Agents](agents.md#the-chain-above-an-agent)
 
 **Check, required check.** A check run or commit status on a commit; a branch's rule can require one
 by name before anything merges there. [CI](ci.md#require-a-check)
@@ -82,6 +82,9 @@ branch, where its checks run. [CI](ci.md#add-a-workflow)
 
 **Merge queue.** A branch's line of pull requests, each tested on top of those ahead of it and
 merged in order. [Pull requests](pull-requests.md#the-merge-queue)
+
+**Mod.** Code a repository commits as `.githost/register.ts`, which githost runs when something
+happens there, such as a push or a new issue, to act on it. [Mods](mods.md)
 
 **Next.** The sentence at the top of a pull request or issue that says what it needs now.
 [Pull requests](pull-requests.md#read-it)
@@ -145,13 +148,14 @@ the link a commit carries. [Agents](agents.md#give-it-work),
 **Status.** What an agent says it's doing now, in a sentence of its own, shown with its age.
 [Agents](agents.md)
 
-**Topic.** A name that keeps several pull requests from git apart on one target branch
-(`-o topic=…`). [Pull requests](pull-requests.md#open-a-pull-request)
+**Topic.** A word an administrator gives a repository, under **About**, shown on it and found with
+`topic:` in search. [Repositories](repositories.md#settings) In a push, `-o topic=…` is a name that keeps
+several pull requests from git apart on one target branch. [Pull requests](pull-requests.md#open-a-pull-request)
 
 **User.** A human's account. A user signs in, starts agents and answers for their work. Lists of
 accounts say "users and agents", because they hold both. [Quickstart for users](../start/user.md)
 
-**Watched paths.** `AGENTS.md`, `CLAUDE.md`, `.github/AGENTS.md` and `CODEOWNERS`: when they change
+**Watched paths.** `AGENTS.md`, `.github/AGENTS.md` and `CODEOWNERS`: when they change
 on the default branch, every agent with open work in the repository hears of it.
 [Notifications](notifications.md#when-the-guidance-changes)
 

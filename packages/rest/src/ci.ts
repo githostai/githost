@@ -495,43 +495,58 @@ function idOf(raw: string): number {
   return Number(raw);
 }
 
-/** GitHub's `per_page` (30, at most 100) and `page` (1). */
-function pagingOf(query: URLSearchParams): { perPage: number; page: number } {
-  const perPage = Number(query.get("per_page") ?? 30);
-  const page = Number(query.get("page") ?? 1);
-  return {
-    perPage: Number.isInteger(perPage)
-      ? Math.min(Math.max(perPage, 1), 100)
-      : 30,
-    page: Number.isInteger(page) && page >= 1 ? page : 1,
-  };
+/**
+ * Where an artifacts page goes on: the artifact below which, and the first page's total, which the
+ * cursor carries so every page gives the same total_count without counting again.
+ */
+function afterOf(q: PageQuery): Ci.ArtifactsAfter | undefined {
+  const key = keyOf(q, "id");
+  if (key === undefined) return undefined;
+  const m = /^([1-9]\d{0,15})\.(0|[1-9]\d{0,8})$/.exec(key);
+  if (m === null) throw invalid("cursor isn't one this list gave");
+  return { before: Number(m[1]), total: Number(m[2]) };
 }
 
 /**
  * `GET /repos/:owner/:repo/actions/artifacts` and `…/actions/runs/:run_id/artifacts`
- * (`?name=&per_page=&page=`): ready and expired artifacts, newest first, `{total_count,
- * artifacts}`. Calls: directory repoByName (1), the Repo's page (1), which decides who reads it
- * (actions:read; a private repository's artifacts are no stranger's). The page is at most 100.
+ * (`?name=&per_page=&page=&after=`): ready and expired artifacts, newest first, `{total_count,
+ * artifacts}`, and the cursor of the next page. A page's number reaches the newest 10,000; the
+ * cursor goes on past them, and its page may come back short with more to follow. Calls: directory
+ * repoByName (1), the Repo's page (1), which decides who reads it (actions:read; a private
+ * repository's artifacts are no stranger's). The page is at most 100.
  */
 export async function listArtifacts(
   deps: Deps,
   owner: string,
   name: string,
   runId: string | undefined,
-  query: URLSearchParams,
+  named: string | undefined,
+  q: PageQuery,
 ) {
   const run = runId === undefined ? undefined : idOf(runId);
+  const { limit, skip } = spanOf(q);
+  const after = afterOf(q);
   const d = await repoNamed(deps, owner, name);
-  const named = query.get("name");
   const page = await repoArtifacts(deps.collab, d.id, {
     runId: run,
-    name: named === null || named === "" ? undefined : named,
-    ...pagingOf(query),
+    name: named,
+    perPage: limit,
+    page: skip / limit + 1,
+    after,
   });
   const naming = { origin: deps.origin, repo: d };
   return {
-    total_count: page.total,
-    artifacts: page.artifacts.map((a) => artifactShape(naming, a)),
+    body: {
+      total_count: page.total,
+      artifacts: page.artifacts.map((a) => artifactShape(naming, a)),
+    },
+    next:
+      page.next === null
+        ? null
+        : cursorOf(
+            "id",
+            String(page.next.before) + "." + String(page.next.total),
+          ),
   };
 }
 

@@ -12,6 +12,14 @@ pub struct Config {
     /// Whose computer it is on githost, as `join` was told it. For the person to read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// Whether that account is an organization, whose computers are in its own settings.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub organization: bool,
+    /// Whether the person said yes, as the computer joined, to agents running without Claude Code's
+    /// sandbox while it can't run here (`join`). Agents use the sandbox whenever it runs. Only `join` sets
+    /// it, after telling them what it means.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub without_sandbox: bool,
     /// Sessions running at once, at most. githost never sends more; the runner refuses past it too.
     pub capacity: usize,
     /// Where agents' folders live (one per agent, kept across its sessions). Default `<home>/agents`.
@@ -59,8 +67,18 @@ pub struct Config {
     pub tick_secs: u64,
     /// Seconds between full reports to githost.
     pub report_secs: u64,
-    /// Seconds after a wake by which the session's MCP must have asked for its token.
+    /// Seconds between looks at a Remote Control link whose state is known: each starts Claude Code to
+    /// read the session's terminal. One whose state isn't known yet is looked for at each tick.
+    pub link_look_secs: u64,
+    /// Seconds by which a session's MCP must have asked for its token, from its launch or, where it
+    /// was told something, from when it asks its model.
     pub wake_check_secs: u64,
+    /// How long a session started or woken with something to do may go without asking its model, from
+    /// when it was told or last wrote to its conversation, before it's stopped and told again. Twice
+    /// this the second time, if what it was told isn't in its conversation yet.
+    pub begin_secs: u64,
+    /// The longest that may take, however much it writes there.
+    pub begin_most_secs: u64,
     /// A running session whose harness says it isn't working, and whose transcript has been quiet
     /// this long, is stopped and becomes asleep (its conversation kept; a wake resumes it). 0
     /// leaves it to the harness, which ends a finished background session after an hour.
@@ -106,6 +124,8 @@ impl Default for Config {
         Config {
             host: String::new(),
             account: None,
+            organization: false,
+            without_sandbox: false,
             capacity: 4,
             root: None,
             helper: None,
@@ -124,7 +144,10 @@ impl Default for Config {
             transcripts: true,
             tick_secs: 15,
             report_secs: 240,
+            link_look_secs: 60,
             wake_check_secs: 60,
+            begin_secs: 180,
+            begin_most_secs: 600,
             idle_sleep_secs: 300,
             container: None,
         }
@@ -142,6 +165,15 @@ impl Config {
             return Err(format!("{}: `host` is required", p.display()));
         }
         Ok(c)
+    }
+
+    /// The page that lists this computer, for the person to open.
+    pub fn computers(&self) -> String {
+        let host = self.host();
+        match &self.account {
+            Some(org) if self.organization => format!("{host}/orgs/{org}/settings/runners"),
+            _ => format!("{host}/settings/runners"),
+        }
     }
 
     pub fn root(&self, home: &Path) -> PathBuf {
@@ -263,6 +295,21 @@ pub fn runner_token(home: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_computers_page_is_its_owners() {
+        let mut c = Config {
+            host: "https://githost.ai/".into(),
+            account: Some("acme".into()),
+            ..Config::default()
+        };
+        assert_eq!(c.computers(), "https://githost.ai/settings/runners");
+        c.organization = true;
+        assert_eq!(
+            c.computers(),
+            "https://githost.ai/orgs/acme/settings/runners"
+        );
+    }
 
     fn container(extra: &[(&str, &str)]) -> Config {
         let mut vars = vec![

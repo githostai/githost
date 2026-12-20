@@ -1,7 +1,7 @@
 ---
 /**
  * One runner in settings: whether it's online and when it last reported, its capacity (changeable),
- * free disk, what githostd says stands on it, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
+ * free disk, its key found leaked and how to end it, what githostd says stands on it, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
  * Danger zone. As GitHub's runner page, with sessions where GitHub has its active job.
  *
  * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} />
@@ -38,6 +38,9 @@ const folders = r.folders.toSorted((a, b) => b.bytes - a.bytes);
 const working = [...new Set(live.map((s) => s.agent).filter((a) => a !== ""))];
 const affected = onIt(live.length, working);
 const one = live.length === 1;
+/** What "Stop … first" would stop: those not stopping already (githost#245). Only while it's online. */
+const stoppable = on ? live.filter((s) => s.state !== "stopping").length : 0;
+const allStopping = on && live.length > 0 && stoppable === 0;
 const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 ---
 <div class="stack-lg">
@@ -49,6 +52,13 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
     <div><dt>Kind</dt><dd>{r.kind}</dd></div>
     {r.createdAt !== null && <div><dt>Registered</dt><dd><Time at={r.createdAt} />{r.createdBy && <> by {r.createdBy}</>}</dd></div>}
   </dl>
+  {r.keyFound !== null && (
+    <div class="flash flash-danger rv-key">
+      <p><strong>The key for {r.name} was {r.keyFound.where}, and it still works.</strong> Whoever holds it can act as that computer.{r.keyFound.kept ? ' It may still be there for others to read.' : ' githost kept it out of there, but whoever put it in had it.'} <span class="rv-small">Found <Time at={r.keyFound.at} />.</span></p>
+      <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It saves your agents' unpushed work first. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then register it again if you still want it.</p>
+      <p><strong>Afterward, look through your agents,</strong> and at what they've done since this computer was added. A session started with the key can go on for up to an hour, and an agent made with it stays until you remove it.</p>
+    </div>
+  )}
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
       <p><strong>githost-runner on this computer says:</strong></p>
@@ -73,14 +83,14 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 
   <section id="allowed" class="set-sec" aria-labelledby="rv-allow-h">
     <h2 id="rv-allow-h">Who can start agents on it</h2>
-    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever registered it"} can add someone: it’s their computer.`} An agent already running on this computer can start helpers beside itself. Whoever you add reads, in their agents’ conversations, whatever those agents read here.</p>
+    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever registered it"} can add someone: it's their computer.`} An agent already running on this computer can start helpers beside itself. Whoever you add reads, in their agents' conversations, whatever those agents read here.</p>
     <div class="set-sheet">
       {r.allowed.length === 0 ? (
         <p class="set-empty">Nobody else has been added.</p>
       ) : (
         <ul class="set-rows" aria-labelledby="rv-allow-h">
           {r.allowed.map((a) => {
-            const who = a.login ?? "An account that’s gone";
+            const who = a.login ?? "An account that's gone";
             const asking = confirm === `allowed-${a.id}`;
             return (
               <li>
@@ -90,9 +100,9 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
                   {!asking && <span class="rv-off"><Button size="sm" href={`${here}?confirm=allowed-${a.id}#take-off`} aria-label={`Remove ${who}`}>Remove…</Button></span>}
                 </div>
                 {asking && (
-                  <Confirm id="take-off" title={`Remove ${who}?`} action={here} value="disallow" confirm="Yes, remove" cancel={`${here}#allowed`}>
+                  <Confirm id="take-off" title={`Remove ${who}?`} action={here} value="disallow" confirm={`Remove ${who}`} cancel={`${here}#allowed`}>
                     <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="allowed" value={String(a.id)} />{a.login !== null && <input type="hidden" name="login" value={a.login} />}</Fragment>
-                    {who} can’t start anything more on this computer. What they already started here keeps running: stop those sessions to end them.
+                    {who} can't start anything more on this computer. What they already started here keeps running: stop those sessions to end them.
                   </Confirm>
                 )}
               </li>
@@ -108,7 +118,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
             <input id="rv-allow" name="login" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="rv-allow-hint" />
           </div>
           <Button type="submit" name="action" value="allow">Add</Button>
-          <p class="hint" id="rv-allow-hint">A person’s login, or an agent’s as <code>owner/name</code>. Agents here can use this computer’s files and logins. An agent does what the agents above it ask, so adding one means trusting all of them.</p>
+          <p class="hint" id="rv-allow-hint">A person's login, or an agent's as <code>owner/name</code>. Agents here can use what's on this computer, such as your files and keys. An agent does what the agents above it ask, so adding one means trusting all of them.</p>
         </form>
       )}
     </div>
@@ -178,28 +188,36 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
         <li>
           <div class="set-row">
             <div class="set-row-main">
-              <p class="set-row-h">Remove this runner</p>
+              <p class="set-row-h">Remove this computer</p>
               <p class="set-row-d">Its credential stops at once, so it takes no more jobs, and the sessions on it end. Their history stays recorded.</p>
             </div>
-            {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove runner…</Button></div>}
+            {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove computer…</Button></div>}
           </div>
           {confirm === "remove" && (
-            <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm="Yes, remove it" cancel={`${here}#danger`}>
+            <Confirm id="remove" title={`Remove ${r.name}?`} action={here} value="remove" confirm={`Remove ${r.name}`} cancel={`${here}#danger`}>
               <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="name" value={r.name} /></Fragment>
+              {stoppable > 0 && (
+                <form slot="first" method="post" action={here}>
+                  <input type="hidden" name="id" value={r.id} /><input type="hidden" name="name" value={r.name} />
+                  <button class="btn btn-primary" type="submit" name="action" value="stop-sessions">{stoppable === 1 ? "Stop its session first" : `Stop ${stoppable} sessions first`}</button>
+                </form>
+              )}
               {affected !== null && (
                 <>
                   <strong>{affected}</strong>{" "}
-                  {on ? (
-                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn’t" : "they haven’t"} pushed stays only on its disk. To save it first, <a href="#rv-sess-h">stop the {one ? "session" : "sessions"}</a> here. Or, on the computer, run <code>githost-runner leave</code>: it saves their work, ends their sessions and removes the computer.</>
+                  {allStopping ? (
+                    <>{one ? "It's" : "They're"} stopping now, pushing {one ? "its" : "their"} work. Removing the computer before {one ? "it has" : "they have"} ended leaves what {one ? "it hasn't" : "they haven't"} pushed only on its disk.</>
+                  ) : on ? (
+                    <>Removing it ends {one ? "it" : "them"} now, and work {one ? "it hasn't" : "they haven't"} pushed stays only on its disk. Stopping {stoppable === live.length ? (one ? "it" : "them") : "the rest"} first pushes {one ? "its" : "their"} work, and Remove stays here for after. Or, on the computer, run <code>githost-runner leave</code>: it saves their work, ends their sessions and removes the computer.</>
                   ) : (
-                    <>Removing it ends {one ? "it" : "them"} now. This computer is offline, so githost can’t save {one ? "its" : "their"} work from here: what {one ? "it hasn’t" : "they haven’t"} pushed stays on its disk. If you can turn it on, run <code>githost-runner leave</code> there instead.</>
+                    <>Removing it ends {one ? "it" : "them"} now. This computer is offline, so githost can't save {one ? "its" : "their"} work from here: what {one ? "it hasn't" : "they haven't"} pushed stays on its disk. If you can turn it on, run <code>githost-runner leave</code> there instead.</>
                   )}
-                  <span class="rv-left">githost-runner stops {one ? "it" : "them"} on the computer as soon as it hears{on ? "" : ", once the computer is on again"}, and leaves the agents’ folders there.</span>
+                  <span class="rv-left">githost-runner stops {one ? "it" : "them"} on the computer as soon as it hears{on ? "" : ", once the computer is on again"}, and leaves the agents' folders there.</span>
                   <span class="rv-left">{one ? "The agent keeps its goal and budget, and can be started on another computer, where it begins" : "The agents keep their goals and budgets, and can be started on another computer, where each begins"} a new conversation.</span>
                 </>
               )}
-              <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents’ folders stay on its disk, and work they haven’t pushed is only there."}</span>
-              {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn’t be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
+              <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents' folders stay on its disk, and work they haven't pushed is only there."}</span>
+              {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn't be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
               <span class="rv-left">To use the computer again, add it again with a new code.</span>
             </Confirm>
           )}
@@ -209,12 +227,13 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
   </section>
 </div>
 <style>
-  .rv-sum { padding: var(--space-4) var(--card-pad); }
-  .rv-left { display: block; margin-top: var(--space-2); }
-  .rv-cap { display: grid; grid-template-columns: 9rem auto; justify-content: start; align-items: end; gap: var(--space-2) var(--space-3); }
+  .rv-sum { padding: var(--pad-sheet); }
+  .rv-key p + p { margin-top: var(--space-inline); }
+  .rv-left { display: block; margin-top: var(--space-inline); }
+  .rv-cap { display: grid; grid-template-columns: 9rem auto; justify-content: start; align-items: end; gap: var(--space-inline) var(--space-parts); }
   .rv-cap-hint { grid-column: 1 / -1; margin: 0; }
   /* A row of words on one baseline (not .set-row, which stacks its parts on a phone). */
-  .rv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--card-pad); }
+  .rv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-parts); padding: var(--pad-row); }
   .rv-cap :global(.btn) { justify-self: start; }
   .rv-allowed { align-items: center; }
   .rv-off { margin-left: auto; }
@@ -223,7 +242,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
   .rv-open, .rv-when { margin-left: auto; }
   .rv-reported { min-width: 9rem; text-align: right; }
   @media (max-width: 33.99rem) {
-    .rv-row { padding: var(--space-3) var(--space-4); }
+    .rv-row { padding: var(--pad-row); }
     .rv-reported { min-width: 0; }
   }
   .rv-kind { font-weight: var(--fw-medium); min-width: 4.5rem; }

@@ -1,38 +1,102 @@
 ---
 /**
- * The sheet under "What it may do" on an agent's page (lib/account/may-do.ts): a sentence for each limit it has, and
- * where whoever made it can do less than it was given, the repositories that lowers. Reading only.
+ * The sheet under "What it may do" on an agent's page (lib/account/may-do.ts): where it works, and whether it starts
+ * agents, each with the limits on it, and everything it can and can't do behind a disclosure. Where whoever made it can
+ * do less than it was given, the repositories that lowers too.
  *
- * @example <MayDo labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories="/agents/ines/builder-7?tab=repositories" />
+ * Whether it starts agents is changed in place, by whoever chooses what it may do (`change`): a link to the same page
+ * with the form open, then a post with the version of its grant that was read.
+ *
+ * @example <MayDo short="builder-7" labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories="/agents/ines/builder-7?tab=repositories" hasBelow change={{ page: "/agents/ines/builder-7", open: false, running: true }} />
  */
-import type { MayDo } from "../../lib/account/may-do";
+import type { MayDo, MaySentence } from "../../lib/account/may-do";
 import type { Narrowed } from "../../lib/account/profile";
 import { repoPath } from "../../lib/format";
-import Time from "../Time.astro";
+import Button from "../Button.astro";
+import Sentence from "./MaySentence.astro";
 
 interface Props {
+  /** Its name without its owner's. */
+  short: string;
   may: MayDo;
   narrowed: readonly Narrowed[];
   /** The id of the section's heading. */
   labelledby: string;
   /** Its Repositories tab, with its role in each; null where the viewer isn't shown them. */
   repositories: string | null;
+  /** Whether it made any agents, which its grant holds too when a person changes it. */
+  hasBelow: boolean;
+  /**
+   * Its page, whether the form is open, and whether it's running now, which a save that hasn't reached it yet pauses;
+   * null for who only reads it.
+   */
+  change: { readonly page: string; readonly open: boolean; readonly running: boolean } | null;
 }
-const { may, narrowed, labelledby, repositories } = Astro.props;
-// What joins the i-th of `n` things to the one before it, in a sentence.
-const join = (i: number, n: number) => (i === 0 ? " " : i === n - 1 ? " and " : ", ");
+const { short, may, narrowed, labelledby, repositories, hasBelow, change } = Astro.props;
+const starts = may?.starts ?? null;
+const form = change !== null && change.open && starts !== null;
+// Each sentence that only says its role is set elsewhere needs somewhere to point.
+const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repositories !== null);
 ---
-<ul class="sheet may-list" aria-labelledby={labelledby}>
-  {may !== null && may.map((m) => {
-    const n = m.repos.length + (m.more > 0 ? 1 : 0);
-    return (
-      <li>{m.words}{m.repos.map((r, i) => <>{join(i, n)}<a href={repoPath(r)}>{r}</a></>)}{m.more > 0 && `${join(m.repos.length, n)}${m.more} more`}{m.code.map((c, i) => <>{join(i, m.code.length)}<code>{c}</code></>)}{m.on !== null && <> <Time at={m.on} format="date" /></>}{m.roles && <> {repositories !== null ? <a href={repositories}>its repositories</a> : "its repositories"}</>}.</li>
-    );
-  })}
+<ul class="set-sheet set-rows" aria-labelledby={labelledby}>
+  {may !== null && (
+    <li class="set-row may-row">
+      <div class="set-row-main">
+        <p class="may-says"><Sentence of={may.works.says} {repositories} /></p>
+        {shown(may.works.limits).map((m) => <p class="set-row-d"><Sentence of={m} {repositories} />.</p>)}
+      </div>
+    </li>
+  )}
+  {starts !== null && !form && (
+    <li class="set-row may-row">
+      <div class="set-row-main">
+        <p class="may-says"><Sentence of={starts.says} {repositories} /></p>
+        {starts.limits.map((m) => <p class="set-row-d"><Sentence of={m} {repositories} />.</p>)}
+      </div>
+      {change !== null && <div class="set-row-side"><Button size="sm" href={`${change.page}?starts=1#starts`} aria-label={`Change whether ${short} starts agents`}>Change…</Button></div>}
+    </li>
+  )}
+  {starts !== null && form && (
+    <li>
+      <form id="starts" method="post" action={change.page} aria-labelledby="starts-h">
+        <input type="hidden" name="version" value={String(may?.version)} />
+        {change.running && <input type="hidden" name="running" value="1" />}
+        <div class="set-body">
+          <fieldset class="may-choices">
+            <legend id="starts-h">Whether {short} starts agents</legend>
+            <label class="may-choice"><input type="radio" name="starts" value="yes" checked={starts.may} /><span>It can make agents, and start and steer them</span></label>
+            <label class="may-choice"><input type="radio" name="starts" value="no" checked={!starts.may} /><span>It does the work itself{starts.may && hasBelow && <span class="set-row-d may-lost">The agents it made stay, and what's running keeps running. They can't make or start agents any more either, and letting {short} do it again doesn't let them.</span>}</span></label>
+          </fieldset>
+        </div>
+        <div class="set-foot">
+          {hasBelow && <p class="set-foot-note">Saving also holds the agents below it to everything {short} may do, not only this.</p>}
+          <div class="may-acts"><Button href={`${change.page}#may-h`}>Cancel</Button><Button type="submit" variant="primary" name="action" value="starts">Save</Button></div>
+        </div>
+      </form>
+    </li>
+  )}
   {narrowed.map((x) => (
-    <li>{x.now === null ? "Has no access to" : `Has only ${x.now} access to`} {x.repo !== null ? <a href={repoPath(x.repo)}>{x.repo}</a> : "a repository you can't see"}. It was given {x.was}, but {x.by} has {x.now ?? "none"} there, and it has the lower of the two.</li>
+    <li class="set-row"><p class="may-says">{x.now === null ? "Has no access to" : `Has only ${x.now} access to`} {x.repo !== null ? <a href={repoPath(x.repo)}>{x.repo}</a> : "a repository you can't see"}. It was given {x.was}, but {x.by} has {x.now ?? "none"} there, and it has the lower of the two.</p></li>
   ))}
 </ul>
+{may !== null && may.all.length > 0 && (
+  <details class="may-all">
+    <summary>Everything it can and can't do</summary>
+    <ul>{shown(may.all).map((m) => <li><Sentence of={m} {repositories} />.</li>)}</ul>
+  </details>
+)}
 <style>
-  .may-list { list-style: none; margin: 0; padding: var(--space-4) var(--head-inset); display: flex; flex-direction: column; gap: var(--space-2); overflow-wrap: anywhere; }
+  .may-row { align-items: flex-start; }
+  .may-says { margin: 0; overflow-wrap: anywhere; }
+  .set-row-d { overflow-wrap: anywhere; }
+  .may-choices { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
+  .may-choices > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: var(--fw-medium); }
+  .may-choice { display: flex; align-items: flex-start; gap: var(--space-inline); font-size: var(--text-sm); }
+  .may-choice > input { flex: none; }
+  .may-lost { display: none; }
+  .may-choice:has(input:checked) .may-lost { display: block; }
+  .may-acts { display: flex; gap: var(--space-inline); margin-inline-start: auto; }
+  .may-all { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
+  .may-all > summary { cursor: pointer; width: fit-content; }
+  .may-all > ul { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); overflow-wrap: anywhere; }
 </style>

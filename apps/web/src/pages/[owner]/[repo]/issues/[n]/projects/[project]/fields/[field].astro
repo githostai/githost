@@ -1,0 +1,71 @@
+---
+/**
+ * One Project field's value on an issue or pull request, chosen from its options: the page the
+ * sidebar's Projects opens in place as a menu (its `menu` fragment), and this page whole for anyone
+ * without JavaScript. Its form sets the value as the viewer, by the Project's own write, and comes
+ * back to the issue's or pull request's page saying what it did. Only a single select for now: Status
+ * (lib/projects/side-field.ts).
+ *
+ * Subrequests: the repository (2), the Project's fields and the issue's place in it (2); setting it,
+ * the Project (1).
+ */
+import { HttpError } from "@githost/lib/http-error";
+import FieldChoice from "../../../../../../../../components/collab/FieldChoice.astro";
+import Flash from "../../../../../../../../components/Flash.astro";
+import PageHeader from "../../../../../../../../components/PageHeader.astro";
+import Layout from "../../../../../../../../layouts/Layout.astro";
+import { after, failure } from "../../../../../../../../lib/collab-forms";
+import { fieldChoicePath, issuePath, repoParam, repoPath } from "../../../../../../../../lib/format";
+import { fieldChoice, noneOf, setChoice } from "../../../../../../../../lib/projects/side-field";
+import { repoPage } from "../../../../../../../../lib/repo/page";
+
+const name = repoParam(Astro.params);
+const num = Number(Astro.params.n);
+const projectId = Number(Astro.params.project);
+const field = Astro.params.field ?? "";
+if (!Number.isSafeInteger(num) || num <= 0 || !Number.isSafeInteger(projectId) || projectId <= 0) return Astro.rewrite("/404");
+const { me, services: s } = Astro.locals;
+const here = fieldChoicePath(name, num, projectId, field);
+if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(here)}`, 303);
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+const choice = await fieldChoice(s, found.repoId, num, projectId, field);
+if (choice === undefined) return Astro.rewrite("/404");
+
+// Back to the issue or pull request it came from, on this repository only.
+const itemPaths = [`${repoPath(name)}/issues/${String(num)}`, `${repoPath(name)}/pull/${String(num)}`];
+const backOf = (v: FormDataEntryValue | string | null): string => (typeof v === "string" && itemPaths.includes(v) ? v : issuePath(name, num));
+let back = backOf(Astro.url.searchParams.get("back"));
+let refused: string | null = null;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  back = backOf(form.get("back"));
+  const picked = String(form.get("option") ?? "");
+  const option = choice.field.options.find((o) => o.id === picked);
+  if (picked !== "" && option === undefined) refused = `That isn't one of ${choice.field.name}'s options any more. Choose again.`;
+  else {
+    try {
+      await setChoice(s, choice, option === undefined ? null : option.id);
+      const said = `${choice.field.name}: ${option === undefined ? noneOf(choice.field) : option.name}, in ${choice.project.title}.`;
+      return Astro.redirect(`${after(back, { done: said })}#side-projects`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      refused = failure(e);
+    }
+  }
+}
+---
+<Layout title={`${choice.field.name} in ${choice.project.title} · #${String(num)} · ${name}`} repo={{ name, tab: "issues", detail: found.detail, openPulls: found.openPulls }}>
+  <PageHeader title={`${choice.field.name} in ${choice.project.title}`}>
+    <Fragment slot="description">Where <a href={back}>#{num}</a> stands in this Project. Choosing one sets it there for everyone, as you.</Fragment>
+  </PageHeader>
+  <div class="fc-sheet">
+    {refused !== null && <Flash variant="danger" title={`${choice.field.name} wasn't set.`} focus>{refused}</Flash>}
+    <FieldChoice choice={choice} action={here} back={back} />
+    <p><a href={back}>Back to #{num}</a></p>
+  </div>
+</Layout>
+<style>
+  .fc-sheet { display: flex; flex-direction: column; gap: var(--space-parts); max-width: 28rem; }
+</style>

@@ -57,25 +57,25 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
         </div>
       )}
       {most !== null && <p class="ink-links"><a href={agentPath(most.agent.login)}>{short(most.agent.login)}</a> and any agents under it spent {usd(most.today_usd)} of it.</p>}
-      {s.left_usd !== null && <p>{usd(s.left_usd)} left in your agents’ budgets{outWords !== null && <>, {outWords} at the last hour’s pace</>}.</p>}
+      {s.left_usd !== null && <p>{usd(s.left_usd)} left in your agents' budgets{outWords !== null && <>, {outWords} at the last hour's pace</>}.</p>}
       {s.unlimited_agents_count > 0 && <p class="ink-links">{plural(s.unlimited_agents_count, "agent")} {s.unlimited_agents_count === 1 ? "has" : "have"} no limit.</p>}
-      {unread.length > 0 && <p>Without {unread.join(", ")}, which couldn’t be read just now.</p>}
+      {unread.length > 0 && <p>Without {unread.join(", ")}, which couldn't be read just now.</p>}
       <p class="sp-note">An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usual === null && s.since !== null && <>{" "}Counted since <Time at={Date.parse(s.since)} format="date" />.</>}</p>
     </div>
   </section>
 )}
 <style>
-  .sp { display: flex; flex-direction: column; gap: var(--space-3); }
-  .sp-card { display: flex; flex-direction: column; gap: var(--space-2); }
+  .sp { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .sp-card { display: flex; flex-direction: column; gap: var(--space-inline); }
   .sp-card p { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .sp-top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-4); }
+  .sp-top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--gap-rows); }
   .sp-card .sp-big { font-size: var(--text-xl); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; color: var(--fg-default); }
   .sp-big span { font-size: var(--text-sm); font-weight: var(--fw-normal); letter-spacing: 0; color: var(--fg-muted); white-space: nowrap; }
   .sp-card .sp-high { color: var(--fg-attention); font-weight: var(--fw-medium); }
   .sp-card .sp-note { font-size: var(--text-meta); color: var(--fg-subtle); }
-  .sp-bars { flex: none; display: flex; gap: var(--space-1); height: 4rem; }
-  .sp-bars span { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; width: 0.9rem; height: 100%; text-align: center; }
-  .sp-bars i { display: block; flex: none; background: var(--border-default); border-radius: 3px 3px 0 0; }
+  .sp-bars { flex: none; display: flex; gap: var(--space-pair); height: 4rem; }
+  .sp-bars span { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; width: 0.9rem; height: 100%; text-align: center; } /* spacing: parts of one drawn control */
+  .sp-bars i { display: block; flex: none; background: var(--border-default); border-radius: 3px 3px 0 0; } /* spacing: a drawn mark's corner, smaller than any control's */
   .sp-bars .today i { background: var(--fg-accent); }
   .sp-bars.high .today i { background: var(--fg-attention); }
   .sp-bars b { font: 400 0.6875rem/1 var(--font-sans); color: var(--fg-subtle); }

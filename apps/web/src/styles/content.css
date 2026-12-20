@@ -4,7 +4,7 @@
 .event {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-1) var(--space-4);
+  gap: var(--space-pair) var(--gap-rows);
 }
 .event .what {
   min-width: 0;
@@ -32,7 +32,7 @@
 .event .who > .mark {
   display: inline-grid;
   vertical-align: 0.15em;
-  margin-right: var(--space-1);
+  margin-right: var(--space-pair);
 }
 .event .who > a {
   display: inline-block;
@@ -54,23 +54,23 @@
 }
 .run-list {
   list-style: none;
-  margin: var(--space-1) 0 0;
-  padding: 0 0 0 var(--space-3);
+  margin: var(--space-pair) 0 0;
+  padding: 0 0 0 var(--space-parts);
   border-left: 2px solid var(--border-default);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-pair);
 }
 .run-list li {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 var(--space-3);
+  gap: 0 var(--space-parts);
 }
 .feedbar {
   justify-content: space-between;
   /* Its own room below: the feed's .list sets margin 0, which overrides .stack's. */
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-parts);
 }
 
 /* ---- The activity feed (islands/ActivityFeed.tsx): one sheet, a row per act, read like the
@@ -86,8 +86,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--card-pad);
+  gap: var(--space-parts);
+  padding: var(--space-inline) var(--space-parts) var(--space-inline) var(--pad-inline);
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-default);
   font-size: var(--text-meta);
@@ -106,7 +106,7 @@
 }
 .feed-empty {
   margin: 0;
-  padding: var(--space-6) var(--card-pad);
+  padding: var(--gap-section) var(--pad-inline);
   color: var(--fg-muted);
   font-size: var(--text-sm);
   text-align: center;
@@ -119,9 +119,9 @@
 .fe {
   display: grid;
   grid-template-columns: 1.5rem minmax(0, 1fr) auto;
-  gap: 0 var(--space-3);
+  gap: 0 var(--space-parts);
   align-items: start;
-  padding: var(--space-3) var(--card-pad);
+  padding: var(--pad-row);
   border-top: 1px solid var(--border-muted);
 }
 .fe:first-child {
@@ -132,13 +132,13 @@
 }
 .fe-mark {
   display: flex;
-  padding-top: 0.0625rem;
+  padding-top: 0.0625rem; /* spacing: sets it on the line beside it by eye */
 }
 .fe-main {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-line);
 }
 .fe-main p {
   margin: 0;
@@ -181,8 +181,8 @@
 }
 /* What someone wrote: their words at reading color, set off by a rule, never muted. */
 .fe-quote {
-  margin-top: var(--space-1) !important;
-  padding-left: var(--space-3);
+  margin-top: var(--space-pair) !important;
+  padding-left: var(--space-parts);
   border-left: 2px solid var(--border-default);
   font-size: var(--text-sm);
   line-height: 1.45;
@@ -197,13 +197,13 @@
 .fe-path {
   color: var(--fg-muted);
   font-size: var(--text-xs);
-  margin-right: var(--space-2);
+  margin-right: var(--space-inline);
 }
 .fe-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 var(--space-4);
+  gap: 0 var(--gap-rows);
   min-height: 24px;
   font-size: var(--text-meta);
   color: var(--fg-muted);
@@ -249,7 +249,7 @@
 @media (max-width: 33.99rem) {
   .fe {
     grid-template-columns: 1.5rem minmax(0, 1fr);
-    padding: var(--space-3) var(--space-4);
+    padding: var(--pad-row);
   }
   .fe[data-who="self"] {
     grid-template-columns: minmax(0, 1fr);
@@ -265,7 +265,7 @@
 /* A feed in a side column, at any width: the time goes under its sentence. */
 .feed-narrow .fe {
   grid-template-columns: 1.5rem minmax(0, 1fr);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-parts) var(--gap-rows);
 }
 .feed-narrow .fe > .fe-when {
   grid-column: 2;
@@ -282,7 +282,7 @@ pre.message {
 }
 pre.cmd {
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-inline) var(--space-parts);
   background: var(--bg-subtle);
   border: 1px solid var(--border-surface);
   border-radius: var(--radius-container);
@@ -291,7 +291,6 @@ pre.cmd {
   position: relative; /* contains its absolutely placed sr-only text, so that can't widen the page */
   color: var(--fg-default);
 }
-.empty pre.cmd,
 .blankslate pre.cmd {
   display: inline-block;
   max-width: 100%;
@@ -321,8 +320,8 @@ pre.cmd {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-4);
+  gap: var(--space-inline) var(--space-parts);
+  padding: var(--space-inline) var(--gap-rows);
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border-default);
 }
@@ -336,12 +335,15 @@ pre.cmd {
 /* A changed file's head (Diff and collab's FileDiff): the path in mono, its directory muted and its
    name in ink; the status; +/− and GitHub's five blocks at the right. */
 .file > header .fd-path, .file > .fd > .fd-head .fd-path { margin: 0; font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--fw-normal); overflow-wrap: anywhere; }
+/* A fold's path stays beside its chevron: a path wider than the head would otherwise wrap onto a
+   line of its own and leave the chevron alone above it. The rest is the chevron's width and gap. */
+.file > .fd > .fd-head .fd-path { min-width: 0; max-width: calc(100% - 1.5em - var(--space-parts)); }
 .fd-dir { color: var(--fg-muted); }
 .fd-name { color: var(--fg-default); font-weight: var(--fw-semibold); }
-.fd-stat { display: inline-flex; align-items: baseline; gap: var(--space-1); margin-left: auto; font-family: var(--font-mono); font-size: var(--text-xs); }
+.fd-stat { display: inline-flex; align-items: baseline; gap: var(--space-pair); margin-left: auto; font-family: var(--font-mono); font-size: var(--text-xs); }
 .fd-stat > .fd-bar { align-self: center; } /* a box among words: centered on them */
 .fd-stat .adds, .fd-stat .dels { font-weight: var(--fw-medium); }
-.fd-bar { display: inline-flex; gap: 2px; margin-left: var(--space-1); }
+.fd-bar { display: inline-flex; gap: 2px; margin-left: var(--space-pair); } /* spacing: parts of one drawn control */
 .fd-b { width: 8px; height: 8px; border-radius: 2px; /* spacing: a data mark (a diff-stat block), not a corner */ background: var(--bg-neutral); }
 .fd-a { background: var(--bg-success-emphasis); }
 .fd-d { background: var(--bg-danger-emphasis); }
@@ -393,7 +395,7 @@ table.code {
   line-height: 1.6;
 }
 table.code td {
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-inline);
   vertical-align: top;
   white-space: pre;
 }
@@ -407,7 +409,7 @@ table.code td.ln {
 }
 table.code td.mk {
   width: 1%;
-  padding: 0 var(--space-1) 0 var(--space-2);
+  padding: 0 var(--space-pair) 0 var(--space-inline);
   user-select: none;
 }
 /* A diff row's marker, drawn rather than sent: two spans a row were a large diff's weight. The
@@ -424,10 +426,10 @@ table.code tr.del {
 table.code tr.hunk td {
   background: var(--diff-hunk-bg);
   color: var(--fg-muted);
-  padding-top: var(--space-1);
-  padding-bottom: var(--space-1);
+  padding-top: var(--space-pair);
+  padding-bottom: var(--space-pair);
   /* The "@@" line starts where its file head's path does (.file > header), not 8px left of it. */
-  padding-inline-start: var(--space-4);
+  padding-inline-start: var(--gap-rows);
 }
 /* A diff's code lines soft-wrap, so nothing hides off the edge. A continuation line hangs 2ch past
    the line's own indentation (--ind, lib/diff.ts indentStyle), so wrapped code keeps its structure
@@ -436,16 +438,16 @@ table.code tr.hunk td {
 .file .body table.code :is(tr.add, tr.del, tr.ctx, tr.hunk) > td:last-child {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  padding-left: calc(var(--space-2) + var(--ind, 0ch) + 2ch);
+  padding-left: calc(var(--space-inline) + var(--ind, 0ch) + 2ch); /* spacing: in characters, to the code's own indent */
   text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
 }
 .file .body table.code tr.hunk > td:last-child {
-  padding-left: calc(var(--space-4) + 2ch);
+  padding-left: calc(var(--gap-rows) + 2ch); /* spacing: in characters, to the code's own indent */
 }
 /* On phones (below 640px), one line-number column (the new line's; a removed line's old one),
    narrower, so the code has the width. */
 @media (max-width: 39.99rem) {
-  .file .body table.code :is(tr.add, tr.del, tr.ctx) > td.ln { min-width: 2rem; padding-inline: var(--space-1); }
+  .file .body table.code :is(tr.add, tr.del, tr.ctx) > td.ln { min-width: 2rem; padding-inline: var(--space-pair); }
   .file .body table.code :is(tr.add, tr.ctx) > td.ln:first-child,
   .file .body table.code tr.del > td.ln:nth-child(2) { display: none; }
   /* An added file has no old lines: its empty old-number column gives its width to the code. */
@@ -459,10 +461,10 @@ table.code tr.hunk td {
   .file .body table.code.blame td.src {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    padding-left: calc(var(--space-2) + var(--ind, 0ch) + 2ch);
+    padding-left: calc(var(--space-inline) + var(--ind, 0ch) + 2ch); /* spacing: in characters, to the code's own indent */
     text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
   }
-  .file .body table.code.lines td.ln { min-width: 2rem; padding-inline: var(--space-1); }
+  .file .body table.code.lines td.ln { min-width: 2rem; padding-inline: var(--space-pair); }
 }
 /* Split (githost/githost#294): old beside new, each row a pair (lib/diff.ts splitRows). Each side's
    cells carry its change, so the colors and markers are per cell, not per row; a side with nothing
@@ -483,7 +485,7 @@ table.code.split tr.note.sides > td.r { border-left: 1px solid var(--border-mute
 .file .body table.code.split tr.pair > td.code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  padding-left: calc(var(--space-2) + var(--ind, 0ch) + 2ch);
+  padding-left: calc(var(--space-inline) + var(--ind, 0ch) + 2ch); /* spacing: in characters, to the code's own indent */
   text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
 }
 /* On phones there's no room for two halves: each pair stacks, the old line over the new, an unchanged
@@ -526,7 +528,7 @@ table.code tr.note td {
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   background: var(--bg-canvas);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-inline) var(--space-parts);
   border-top: 1px solid var(--border-default);
   border-bottom: 1px solid var(--border-default);
 }
@@ -534,13 +536,13 @@ table.code tr.note td {
 /* ---- Timeline */
 .timeline {
   list-style: none;
-  margin: 0 0 0 var(--space-3);
+  margin: 0 0 0 var(--space-parts);
   padding: 0;
   border-left: 2px solid var(--border-default);
 }
 .timeline > li {
   position: relative;
-  padding: 0 0 var(--space-4) var(--space-4);
+  padding: 0 0 var(--gap-rows) var(--gap-rows);
 }
 .timeline > li::before {
   content: "";
@@ -566,8 +568,8 @@ table.code tr.note td {
   border: 1px solid var(--border-surface);
   box-shadow: var(--shadow-card);
   border-radius: var(--radius-container);
-  padding: var(--space-3) var(--space-4);
-  margin-top: var(--space-1);
+  padding: var(--pad-row);
+  margin-top: var(--space-pair);
 }
 
 /* ---- Phones */
@@ -620,8 +622,8 @@ table.code tr.note td {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-1) var(--space-3);
-    padding: var(--space-3) var(--sheet-inset);
+    gap: var(--space-pair) var(--space-parts);
+    padding: var(--pad-row);
     border-bottom: 1px solid var(--border-muted);
   }
   .cards table.data tbody tr:last-child {
@@ -652,7 +654,7 @@ table.code tr.note td {
   .cards table.data td.actions {
     width: auto;
     flex-basis: 100%;
-    padding-top: var(--space-1);
+    padding-top: var(--space-pair);
   }
   /* A card says only what's there. */
   .cards table.data td.nil {
@@ -666,12 +668,12 @@ table.code tr.note td {
   }
   .cards table.data td.corner {
     position: absolute;
-    inset-block-start: calc(var(--space-3) - 0.25rem);
-    inset-inline-end: calc(var(--sheet-inset) - var(--space-2));
+    inset-block-start: calc(var(--space-parts) - 0.25rem);
+    inset-inline-end: calc(var(--sheet-inset) - var(--space-inline));
     padding: 0;
   }
   .cards table.data tbody tr:has(> td.corner) th {
-    padding-inline-end: var(--corner-room, 4rem);
+    padding-inline-end: var(--corner-room, 4rem); /* spacing: computed from what it's drawn beside */
   }
 }
 
@@ -696,16 +698,16 @@ table.code tr.note td {
   max-inline-size: var(--measure);
 }
 .markdown :is(p, ul, ol, blockquote, pre, table, hr, .footnote-definition) {
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--gap-rows);
 }
 .markdown :is(h1, h2, h3, h4, h5, h6) {
-  margin: var(--space-5) 0 var(--space-4);
+  margin: var(--space-5) 0 var(--gap-rows); /* spacing: prose's rhythm, in its own type */
   font-weight: var(--fw-semibold);
   line-height: var(--lh-tight);
   scroll-margin-top: var(--space-8);
 }
-.markdown h1 { font-size: 2em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); }
-.markdown h2 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); }
+.markdown h1 { font-size: 2em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); } /* spacing: scales with its text */
+.markdown h2 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); } /* spacing: scales with its text */
 .markdown h3 { font-size: 1.25em; }
 .markdown h4 { font-size: 1em; }
 .markdown h5 { font-size: 0.875em; }
@@ -717,33 +719,33 @@ table.code tr.note td {
 .markdown.notes h2 { font-size: 1.125em; }
 .markdown.notes h3 { font-size: 1em; }
 .markdown.notes h4 { font-size: 0.875em; }
-.markdown :is(ul, ol) { padding-left: 2em; }
+.markdown :is(ul, ol) { padding-left: 2em; } /* spacing: scales with its text */
 /* A list's bullets go by its depth in the text, not by the page's own lists around it (a timeline, the releases). */
 :where(.markdown) ul { list-style-type: disc; }
 :where(.markdown) :is(ul, ol) ul { list-style-type: circle; }
 :where(.markdown) :is(ul, ol) :is(ul, ol) ul { list-style-type: square; }
-.markdown li + li { margin-top: 0.25em; }
-.markdown li > :is(ul, ol) { margin: 0.25em 0 0; }
+.markdown li + li { margin-top: 0.25em; } /* spacing: scales with its text */
+.markdown li > :is(ul, ol) { margin: 0.25em 0 0; } /* spacing: scales with its text */
 /* GFM task lists: li > label > input[type=checkbox][disabled] + the item text, so the box has
    an accessible name (a bare li > input fails axe "label"). */
 .markdown li:has(> input[type="checkbox"], > label > input[type="checkbox"]) { list-style: none; }
 /* Pulled left by its own 1rem, its gap and the space written after it, so the item's first line starts
    where its wrapped lines do. */
 .markdown li :is(input[type="checkbox"]) {
-  margin: 0 0.4em 0 calc(-1rem - 0.67em);
+  margin: 0 0.4em 0 calc(-1rem - 0.67em); /* spacing: scales with its text */
   vertical-align: -0.15em;
 }
 /* A task list's box is read-only, not unavailable: it keeps full strength. */
 .markdown li :is(input[type="checkbox"]):disabled { opacity: 1; cursor: default; }
 .markdown blockquote {
-  padding: 0 1em;
+  padding: 0 1em; /* spacing: scales with its text */
   color: var(--fg-muted);
   border-left: 0.25em solid var(--border-default);
 }
 .markdown code {
   font-family: var(--font-mono);
   font-size: 85%;
-  padding: 0.2em 0.4em;
+  padding: 0.2em 0.4em; /* spacing: scales with its text */
   background: var(--bg-neutral);
   border-radius: var(--radius-control);
 }
@@ -758,7 +760,7 @@ table.code tr.note td {
   overflow-wrap: anywhere;
 }
 .markdown pre {
-  padding: var(--space-4);
+  padding: var(--gap-rows);
   overflow-x: auto;
   position: relative; /* contains its absolutely placed sr-only text, so that can't widen the page */
   font-size: 85%;
@@ -788,7 +790,7 @@ table.code tr.note td {
   overflow-wrap: normal;
 }
 .markdown :is(th, td) {
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-pair) var(--space-parts);
   border: 1px solid var(--border-default);
 }
 /* A cell keeps its code spans whole, so a table too wide for the column scrolls in its frame
@@ -814,13 +816,13 @@ table.code tr.note td {
 .markdown del { color: var(--fg-muted); }
 /* A status (StatusText, AgentStatus): a comment's Markdown in the size of what holds it. */
 .status-md { font-size: inherit; line-height: inherit; }
-.markdown.status-md :is(p, ul, ol, blockquote, pre, table, hr) { margin-bottom: var(--space-2); }
+.markdown.status-md :is(p, ul, ol, blockquote, pre, table, hr) { margin-bottom: var(--space-inline); }
 .markdown.status-md :last-child { margin-bottom: 0; }
-.markdown.status-md :is(ul, ol) { padding-left: 1.5em; }
+.markdown.status-md :is(ul, ol) { padding-left: 1.5em; } /* spacing: scales with its text */
 /* A page's list of statuses is a list itself: one in a status still starts with a solid dot. */
 .markdown.status-md > ul { list-style-type: disc; }
 .markdown.status-md > :is(ul, ol) > li > ul { list-style-type: circle; }
-.markdown.status-md pre { padding: var(--space-3); }
+.markdown.status-md pre { padding: var(--space-parts); }
 /* The same status as one run: in a dense list's row, or folded until its Show all (the next
    element) is open. Blocks follow one another in the line, with a dot between list items and table rows. */
 .markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(p, ul, ol, li, blockquote, pre, pre code, table, thead, tbody, tr, th, td) {
@@ -846,7 +848,7 @@ table.code tr.note td {
   font-size: var(--text-sm);
   color: var(--fg-muted);
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 .markdown .footnote-definition > sup { flex-shrink: 0; }
 .markdown .footnote-definition > p { margin: 0; }
@@ -855,8 +857,8 @@ table.code tr.note td {
    with a quarter-em rule in the alert's color, its title in that color after its Octicon (Primer
    Octicons, MIT, as components/icons.ts vendors them), drawn as a mask so it takes the color. */
 .markdown .markdown-alert {
-  margin: 0 0 var(--space-4);
-  padding: var(--space-2) var(--space-4);
+  margin: 0 0 var(--gap-rows);
+  padding: var(--space-inline) var(--gap-rows);
   border-left: 0.25em solid var(--alert-color);
   border-radius: 0;
 }
@@ -864,8 +866,8 @@ table.code tr.note td {
 .markdown .markdown-alert-title {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-1);
+  gap: var(--space-inline);
+  margin: 0 0 var(--space-pair);
   font-weight: var(--fw-medium);
   line-height: 1;
   color: var(--alert-color);
@@ -890,14 +892,14 @@ table.code tr.note td {
 /* Math: MathML from the renderer. A display equation is a block that scrolls in its own frame. */
 .markdown math[display="block"] {
   display: block math;
-  margin: var(--space-2) 0;
+  margin: var(--space-inline) 0;
   overflow-x: auto;
   max-width: 100%;
 }
 /* An inline formula wider than the line scrolls inside itself, as a code block does, rather than
    pushing the page sideways on a phone (#68: a 459px span panned a 390px page by 130px). WebKit
    lays inline math out as display: inline, where max-width and overflow don't apply, so the
-   renderer wraps it in span.math-inline and the wrapper scrolls (design-head measured both
+   renderer wraps it in span.math-inline and the wrapper scrolls (measured in both
    engines: contained, the formula about 1px off the text's baseline).
    baseline: never shows, as vertical-align: middle places the box by its middle in both engines,
    so WebKit's bottom-edge baseline for a scrolling box doesn't move it. */

@@ -1,0 +1,60 @@
+---
+/**
+ * The top of an issue's page and a pull request's: its title and number with the actions beside
+ * them, the state and author line, then whose move it is, and what the last form post did. While
+ * it's being edited, the form for its title and description stands in their place.
+ *
+ * What differs between the two is theirs to pass, in slots: `meta` (the state, then who opened it),
+ * `facts` (a line under it), `next` (a NextBand), `acts` (the buttons), `news` (above the form post's
+ * outcome) and, last, the default slot (a pull request's tabs).
+ *
+ * @example
+ * <ItemHead noun="issue" number={7} title={issue.title}>
+ *   <Fragment slot="meta"><IssueState state="open" /><span>…</span></Fragment>
+ * </ItemHead>
+ */
+import MarkdownBox from "../MarkdownBox.astro";
+import Box from "../Box.astro";
+import Button from "../Button.astro";
+import Flash from "../Flash.astro";
+import TitleText from "../TitleText.astro";
+interface Props {
+  noun: "issue" | "pull request";
+  number: number;
+  title: string;
+  /** Being edited: its description as written, and the page Save posts to and Cancel goes back to. */
+  editing?: { body: string; here: string } | undefined;
+  /** The outcome of the last form post. */
+  note?: { kind: "ok" | "bad"; text: string } | null;
+  class?: string;
+}
+const { noun, number, title, editing, note, class: cls } = Astro.props;
+// Rendered to see whether there are any: a slot whose button isn't shown still counts as filled, and
+// an empty row of actions pushes the title down on a phone.
+const acts = Astro.slots.has("acts") ? (await Astro.slots.render("acts")).trim() : "";
+---
+<header class:list={[cls, "stack"]}>
+  {editing !== undefined ? (
+    <Box title={`Edit ${noun} #${number}`} level={1}>
+      <form method="post" class="stack" action={editing.here} data-awaits>
+        <input type="hidden" name="action" value="edit" />
+        <input type="hidden" name="title_was" value={title} />
+        <input type="hidden" name="body_was" value={editing.body} />
+        <div class="field"><label for="edit-title">Title</label><input id="edit-title" name="title" data-keep="edit-title" type="text" required value={title} maxlength="1024" /></div>
+        <div class="field"><label for="edit-body">Description</label><MarkdownBox><textarea id="edit-body" name="body" data-keep="edit-body" rows="8">{editing.body}</textarea></MarkdownBox></div>
+        <div class="btn-group"><Button type="submit" variant="primary">Save</Button><Button href={editing.here} data-keep-cancel="">Cancel</Button></div>
+      </form>
+    </Box>
+  ) : (
+    <div class="item-head-row">
+      <h1 class="item-head-title title-with-number"><TitleText text={title} /> <span class="muted num">#{number}</span></h1>
+      <p class="item-head-meta"><slot name="meta" /></p>
+      <slot name="facts" />
+      <slot name="next" />
+      {acts !== "" && <div class="btn-group item-head-acts" set:html={acts} />}
+    </div>
+  )}
+  <slot name="news" />
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+  <slot />
+</header>

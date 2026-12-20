@@ -2,12 +2,15 @@
 // through a binding (repo, auth, the Cache API, KV) spends one, so a page's count is fixed by
 // construction and a page that would pass the limit fails in tests, not in production.
 
+import { FOUND_RETRIES } from "@githost/directory/read";
+
 /**
- * 21, a fixed count far inside the Workers Paid limit. Home sets it, 19 of its own and the shell's 2
- * (lib/home/read.ts), and so does an agent's page (lib/account/profile.ts). Each page's own count is
- * held by its ceiling, not by this.
+ * 22, a fixed count far inside the Workers Paid limit. Home sets it, 19 of its own and the shell's 2
+ * (lib/home/read.ts), and so does an agent's page (lib/account/profile.ts), plus found()'s one
+ * primary retry for the directory, the one database a page reads through it (d1.ts FOUND_RETRIES).
+ * Each page's own count is held by its ceiling, not by this.
  */
-export const BUDGET = 21;
+export const BUDGET = 21 + FOUND_RETRIES;
 
 /**
  * Calls a page may make again, apart from its BUDGET, when a seal is refused for its grant
@@ -142,7 +145,7 @@ const LOGGED = 40;
  * One line per signed-in page, logged when its body has streamed (Workers Logs): its route, who
  * viewed it, its time to headers and to its last byte, and each call as [what, asked at, ms], in
  * the order asked. A component that reads while it renders finishes after the headers, so
- * Server-Timing can't name it; this can. Read for #393: is each start page under a second for the
+ * Server-Timing can't name it; this can. Read for program#393: is each start page under a second for the
  * person who leads the agents, and if not, which calls in a row made it slow. The viewer's login
  * and the calls' paths (an internal id, a login) are in it on purpose, to trace one person's slow
  * page: it belongs in Workers Logs, for operators, and is never copied anywhere public.

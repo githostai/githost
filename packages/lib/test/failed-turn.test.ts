@@ -41,6 +41,24 @@ void describe("a failed turn's cause", () => {
     }
   });
 
+  void it("says as it is that every command failed in Claude Code's sandbox", () => {
+    const sentence =
+      "Every command it ran failed: its sandbox can't run on this computer.";
+    assert.equal(
+      failedWhy("its last turn failed: " + sentence),
+      "its last turn failed: " + sentence,
+    );
+  });
+
+  void it("says as it is that a session never answered", () => {
+    const sentence =
+      "It hasn't answered since it was last started, though it was tried again.";
+    assert.equal(
+      failedWhy("its last turn failed: " + sentence),
+      "its last turn failed: " + sentence,
+    );
+  });
+
   void it("says githostd's own sentences as they are", () => {
     const source = readFileSync(
       new URL("../../../crates/githostd/src/cause.rs", import.meta.url),

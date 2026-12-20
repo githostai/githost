@@ -9,7 +9,6 @@ import * as Queue from "@githost/lib/queue";
 import type * as AgentWork from "../agent-work/agent-work.ts";
 import * as AuditActor from "../audit/audit-actor.ts";
 import * as CiActor from "../ci/ci-actor.ts";
-import * as RecordActor from "../record/record-actor.ts";
 import * as IssuesActor from "../issues/issues-actor.ts";
 import * as ProjectItemsOps from "../project-items/project-items-ops.ts";
 import * as MergeActor from "../merge/merge-actor.ts";
@@ -20,6 +19,7 @@ import * as ProtectionActor from "../protection/protection-actor.ts";
 import * as ProvenanceActor from "../provenance/provenance-actor.ts";
 import * as PullsActor from "../pulls/pulls-actor.ts";
 import * as ReleasesActor from "../releases/releases-actor.ts";
+import * as ImagesActor from "../images/images-actor.ts";
 import * as RefsActor from "../refs/refs-actor.ts";
 import * as ObjectsActor from "../objects/objects-actor.ts";
 import * as ReplicationActor from "../replication/replication-actor.ts";
@@ -55,9 +55,9 @@ type RepoDomainMessage =
   | PacksActor.Message
   | MergeActor.Message
   | MergeQueueActor.Message
-  | RecordActor.Message
   | ProtectionActor.Message
   | ReleasesActor.Message
+  | ImagesActor.Message
   | WatchesActor.Message
   | OverlapsActor.Message
   | ProvenanceActor.Message
@@ -119,8 +119,6 @@ async function receiveRepoDomainMessage(
         access,
         message as MergeQueueActor.Message,
       );
-    case "record":
-      return RecordActor.receive(access, message as RecordActor.Message);
     case "protection":
       return ProtectionActor.receive(
         access,
@@ -134,6 +132,8 @@ async function receiveRepoDomainMessage(
       return CiActor.receive(access, message as CiActor.Message);
     case "releases":
       return ReleasesActor.receive(access, message as ReleasesActor.Message);
+    case "images":
+      return ImagesActor.receive(access, message as ImagesActor.Message);
     case "forks":
       return ForksActor.receive(access, message as ForksActor.Message);
     case "wiki":
@@ -171,10 +171,10 @@ const repoDomainPolicies: Queue.Policies<RepoDomainMessage> = {
   ...ReplicationActor.policies,
   ...MergeActor.policies,
   ...MergeQueueActor.policies,
-  ...RecordActor.policies,
   ...PacksActor.policies,
   ...ProtectionActor.policies,
   ...ReleasesActor.policies,
+  ...ImagesActor.policies,
   ...WatchesActor.policies,
   ...OverlapsActor.policies,
   ...ProvenanceActor.policies,
@@ -245,6 +245,41 @@ function description(v: unknown): string | null | undefined {
         "description: at most " + String(MAX_DESCRIPTION) + " characters",
     });
   return d;
+}
+
+/** A repository's topics at most, as GitHub's. */
+const MAX_TOPICS = 20;
+
+/** One topic, as GitHub takes it: lowercase letters, digits and hyphens, starting with a letter or digit, 50 at most. */
+const TOPIC = /^[a-z0-9][a-z0-9-]{0,49}$/;
+
+/**
+ * A repository's topics: each lowercased and trimmed, as GitHub stores them, repeats dropped, and a
+ * 422 for one GitHub wouldn't take or past MAX_TOPICS.
+ */
+function topics(v: unknown): readonly string[] | undefined {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || !v.every((t) => typeof t === "string"))
+    return contract("topics must be an array of strings");
+  const names = [
+    ...new Set(v.map((t: string) => t.trim().toLowerCase())),
+  ].filter((t) => t !== "");
+  const bad = names.find((t) => !TOPIC.test(t));
+  if (bad !== undefined)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message:
+        `topics: "${bad}" isn't a topic. Topics must start with a lowercase letter or number, ` +
+        "consist of 50 characters or less, and can include hyphens.",
+    });
+  if (names.length > MAX_TOPICS)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message: "topics: at most " + String(MAX_TOPICS),
+    });
+  return names;
 }
 
 /** POST /'s body: the repository's defining fields, and the slot's reservation when a create made one. */
@@ -442,6 +477,7 @@ function parseEdit(body: unknown): Repo.Edit {
     name: optStr(body["name"], "name"),
     description: description(body["description"]),
     homepage: nullableStr(body["homepage"], "homepage"),
+    topics: topics(body["topics"]),
     defaultBranch: optStr(body["defaultBranch"], "defaultBranch"),
     visibility,
     settings: parseSettings(body["settings"]),
@@ -458,7 +494,6 @@ function parseTransfer(body: unknown): Repo.Transfer {
     from: int(body["from"], "from"),
     to: int(body["to"], "to"),
     toTenant: int(body["toTenant"], "toTenant"),
-    generation: int(body["generation"], "generation"),
     reason,
   };
 }
@@ -480,6 +515,8 @@ function parseHandBack(body: unknown): AgentWork.HandBackBody {
       ownerId: toOwner === null ? null : int(toOwner, "to.ownerId"),
       chain: chain.map((id: unknown) => int(id, "to.chain")),
     },
+    above:
+      body["above"] === undefined ? undefined : int(body["above"], "above"),
   };
 }
 

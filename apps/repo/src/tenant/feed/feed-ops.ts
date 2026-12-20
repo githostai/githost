@@ -6,6 +6,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { ZERO_OID } from "../../refs/refs.ts";
+import { isAgentId } from "@githost/directory/read";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import type * as Directory from "../directory/directory.ts";
@@ -18,15 +19,14 @@ import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as EventPermissions from "../../events/event-permissions.ts";
 import * as FeedSql from "./feed-sql.ts";
 import type * as Feed from "./feed.ts";
-import { NO_SIG, SHARED_LISTED } from "./feed.ts";
+import { NO_SIG, REPOS_COUNTED } from "./feed.ts";
 
 /** Most rows one page scans for a reader who sees few: a short page and a cursor, never more work. */
 const MAX_SCAN = 2000;
 /** Rows read per scan step. */
 const STEP = 100;
-/** The most agents the agents page counts, and the count at which an agent's reads "at least". */
+/** The most agents the agents page counts. */
 const MAX_AGENTS = 100;
-const AGENT_EVENTS_CAP = 1000;
 
 const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
@@ -237,67 +237,15 @@ function head(context: Tenant.Context): Feed.Head {
 
 /**
  * `GET /feed/agents`: the owner's agents this Tenant holds (≤ MAX_AGENTS), or those among `ids`
- * (≤ MAX_AGENTS; any other account is left out), each with what it did at any Tenant (its home's
- * actor_feed: events counted to AGENT_EVENTS_CAP, its latest event's and latest push's times), and
- * the repositories it holds a grant on, here and at other Tenants (received_grants); and those here
- * the reader sees, named, at most SHARED_LISTED (main's /agents rows).
+ * (≤ MAX_AGENTS; any other account is left out), each with its latest event's and latest push's
+ * times at any Tenant (its home's actor_feed, a row each), and how many repositories it holds a
+ * grant on, here and at other Tenants, counted to REPOS_COUNTED: a fixed number of rows an agent.
  */
 function agents(
   context: Tenant.Context,
-  reader: Directory.Reader,
   ids: readonly number[] | null,
-  now: number,
 ): Feed.AgentsAnswer {
   const owner = context.entity.tenantId;
-  const rank = DirectoryOps.readerRank(reader);
-  const granted = DirectoryOps.readerGrants(reader, now);
-  const sharedOf = (
-    agentId: number,
-    made: MadeOps.Made | undefined,
-  ): Pick<Feed.AgentStats, "shared" | "sharedMore"> => {
-    const its = made?.repos ?? null;
-    const rows = FeedSql.sharedRepos(
-      context.sql,
-      made?.anchorId ?? agentId,
-      rank,
-      its === null
-        ? granted
-        : granted === null
-          ? its
-          : its.filter((id) => granted.includes(id)),
-      SHARED_LISTED + 1,
-    );
-    // An agent another agent made holds what's above it there, less where it's lowered or shut out.
-    const levelOf = (r: FeedSql.SharedRepoRow): number => {
-      if (made === undefined) return r.level;
-      const held = MadeOps.rankOn(context, r.repoId, agentId, {
-        public: false,
-        direct: true,
-      });
-      return held >= ReachSql.rankOf("admin")
-        ? 3
-        : held >= ReachSql.rankOf("write")
-          ? 2
-          : held > 0
-            ? 1
-            : 0;
-    };
-    return {
-      shared: rows.slice(0, SHARED_LISTED).flatMap((r) => {
-        const level = levelOf(r);
-        return level === 0
-          ? []
-          : [
-              {
-                repoId: r.repoId,
-                name: r.owner + "/" + r.name,
-                role: level === 3 ? "admin" : level === 2 ? "writer" : "reader",
-              },
-            ];
-      }),
-      sharedMore: rows.length > SHARED_LISTED,
-    };
-  };
   const rows =
     ids === null
       ? DirectorySql.selectAgentsOf(context.sql, owner, MAX_AGENTS)
@@ -309,13 +257,15 @@ function agents(
       const made = MadeOps.of(context, a.accountId);
       const from = made?.anchorId ?? a.accountId;
       const only = made?.repos ?? null;
+      const here = FeedSql.grantedRepos(context.sql, from, only, REPOS_COUNTED);
       return {
         agentId: a.accountId,
-        ...ViewsSql.actedSummary(context.sql, a.accountId, AGENT_EVENTS_CAP),
-        repos:
-          FeedSql.grantedRepos(context.sql, from, only) +
-          ViewsSql.countGrants(context.sql, from, only, AGENT_EVENTS_CAP),
-        ...sharedOf(a.accountId, made),
+        ...ViewsSql.latestActed(context.sql, a.accountId),
+        repos: Math.min(
+          REPOS_COUNTED,
+          here +
+            ViewsSql.countGrants(context.sql, from, only, REPOS_COUNTED - here),
+        ),
         now: TimelineSql.selectAgentNow(context.sql, a.accountId),
       };
     }),
@@ -328,7 +278,7 @@ const SIG_TEAMS = 100;
 /**
  * The reader's role signature here: a hash of every input of the rule its pages depend on, so two
  * readers with one signature see the same pages (org-views-design.md, "Pages by role signature").
- * Per link of the chain, its member role and sorted teams; the org's base role; an agent grant's
+ * Of the reader and the person at its chain's root, the member role and sorted teams; the org's base role; an agent grant's
  * repositories and a token's. A reader the inputs don't describe gets NO_SIG: an owner here (the
  * owner term reads the account itself), a direct grant, an expiring grant, or too many teams.
  */
@@ -347,20 +297,17 @@ async function signature(
   const { sql } = context;
   if (reader.grant !== null && reader.grant.expiresAt !== null) return NO_SIG;
   const links: {
-    readonly maker?: true | undefined;
     readonly m: string | null;
     readonly t: readonly number[];
   }[] = [];
   for (const [i, accountId] of reader.accounts.entries()) {
+    // The agents between a reader and its person cap nothing (ReachSql.lowestRank).
+    if (i > 0 && isAgentId(accountId)) continue;
     if (ReachSql.ownsHere(sql, accountId) || ReachSql.hasAccess(sql, accountId))
       return NO_SIG;
     const teams = ReachSql.teamsOf(sql, accountId);
     if (teams.length >= SIG_TEAMS) return NO_SIG;
-    const maker = ReachSql.inherits(reader.accounts, i);
-    // Shut out of a repository here: a fact about that one, as a direct grant is.
-    if (maker && ReachSql.isShutOutAnywhere(sql, accountId)) return NO_SIG;
     links.push({
-      ...(maker ? { maker } : {}),
       m: ReachSql.selectMember(sql, accountId)?.role ?? null,
       t: teams,
     });

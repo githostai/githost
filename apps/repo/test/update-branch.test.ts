@@ -1,13 +1,15 @@
 // PUT /pulls/:n/update-branch (update-branch.ts): the base's tip into the head branch, judged as a
 // push of it. The world is collab-world's: repository 1001, owned by OWNER, whose pull 1 (the
 // agent's) is `feature` at B into main at A.
-import type { CodeActions } from "@githost/engine/contract";
+import { REBASE_LIMIT, type CodeActions } from "@githost/engine/contract";
 import type { Claims } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
 import * as EventsSql from "../src/events/events-sql.ts";
 import type * as Merge from "../src/merge/merge.ts";
+import { REBASE_COMMITS } from "../src/merge/merge-routes.ts";
 import { updateBranch } from "../src/merge/update-branch.ts";
+import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
@@ -25,6 +27,7 @@ import {
 } from "./fixtures/collab-world.ts";
 import { actOf } from "./fixtures/acts.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import { rowsIn } from "./rows-of.ts";
 import * as Rules from "./fixtures/rules.ts";
 
 const A = "a".repeat(40);
@@ -176,16 +179,19 @@ const run = (g: Given = {}) =>
     );
     g.before?.(access);
     let out: unknown;
-    try {
-      out = await updateBranch(access, 1, { method: "merge", ...g.req });
-    } catch (e) {
-      if (!(e instanceof HttpError)) throw e;
-      out = { status: e.status, message: e.message };
-    }
+    const rows = await rowsIn(sql, async () => {
+      try {
+        out = await updateBranch(access, 1, { method: "merge", ...g.req });
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        out = { status: e.status, message: e.message };
+      }
+    });
     const count = (table: string): number =>
       sql.exec<{ n: number }>("SELECT count(*) AS n FROM " + table).one().n;
     return {
       out,
+      rows,
       calls,
       reserved,
       feature: RefsSql.select(sql, "refs/heads/feature")?.oid,
@@ -423,5 +429,50 @@ describe("update-branch", () => {
     });
     expect(r.out).toMatchObject({ status: 409 });
     expect(r).toMatchObject({ feature: D, packs: 0, garbage: 1, receives: 0 });
+  });
+
+  it("reads and writes what it declares, and each commit a rebase replays no more than its share", async () => {
+    // A rebase's commits, each [original, replayed], the last replayed the new head.
+    const replayed = (n: number): [string, string][] =>
+      Array.from({ length: n }, (_, i) => [
+        i === n - 1 ? B : String(i).padStart(40, "e"),
+        i === n - 1 ? D : String(i).padStart(40, "f"),
+      ]);
+    const rebased = async (n: number) =>
+      (
+        await run({
+          req: { method: "rebase" },
+          engine: () =>
+            made({ method: "rebase", oid: D, rewritten: replayed(n) }),
+        })
+      ).rows;
+    const merged = (await run({ req: { expected: B } })).rows;
+    const [one, many] = [await rebased(1), await rebased(201)];
+    const own = OBJECT_ROUTES["RepoDomain"]?.find(
+      (r) =>
+        r.method === "PUT" && r.path === "/pulls/:number(\\d+)/update-branch",
+    )?.rows;
+    const each = own?.each ?? { read: 0, written: 0, most: 0 };
+    const floor = OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 };
+    const allowed = (n: number) => ({
+      read: (own?.read ?? 0) + floor.read + each.read * n,
+      written: (own?.written ?? 0) + floor.written + each.written * n,
+    });
+    for (const [used, n] of [
+      [merged, 0],
+      [one, 1],
+      [many, 201],
+    ] as const) {
+      expect(used.read).toBeLessThanOrEqual(allowed(n).read);
+      expect(used.written).toBeLessThanOrEqual(allowed(n).written);
+    }
+    // Each commit costs its share and no more: nothing else grows with the rebase.
+    expect((many.read - one.read) / 200).toBeLessThanOrEqual(each.read);
+    expect((many.written - one.written) / 200).toBeLessThanOrEqual(
+      each.written,
+    );
+  });
+  it("counts a rebase's commits up to the engine's own limit", () => {
+    expect(REBASE_COMMITS).toBe(REBASE_LIMIT);
   });
 });

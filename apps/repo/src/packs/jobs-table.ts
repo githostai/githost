@@ -34,7 +34,9 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Reclaim's state (Packs.ReclaimState): the first 200 listed packs with what the last scan found in each, the totals, when the next step is due, the job under way, and why reclaim does what it does next or nothing. An administrator's, through api's `reclaim-state` seal.",
-    rows: { read: 40, written: 0 },
+    // About 3 rows for each listed pack (tests/system/rows.json's `grows`): 130 holds about 35,
+    // what merges keep a busy repository's list near.
+    rows: { read: 130, written: 0 },
   },
   {
     aspect: "packs",
@@ -44,6 +46,9 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "An administrator's ask for reclaim's next step now, through api's `reclaim-due` seal: it marks reclaim due and changes nothing else, so the next scan looks at every pack, and a rewrite follows when the scan finds one due. 202 with reclaim's state (Packs.ReclaimState) as it then stands.",
+    // Its mark, then reclaim's state: 14 read with 3 packs listed, and 3 more for each listed pack
+    // (storage-rows.test.ts; tests/system/rows.json's `grows`), so 130 holds about 35.
+    rows: { read: 130, written: 10 },
   },
   {
     aspect: "packs",
@@ -53,6 +58,9 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "An administrator's connectivity check, through api's `check` seal: recorded as the repository's pack job and its start enqueued (packs/check). 202 {id, running}; 200 {id: null, empty} for a repository that stores nothing; 409 while another pack job runs or the repository is being deleted.",
+    // Whether any pack is listed, the job running, and the job and its two messages written: 7 read
+    // and 9 written however many are listed (storage-rows.test.ts).
+    rows: { read: 15, written: 15 },
   },
   {
     aspect: "packs",
@@ -62,6 +70,8 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A check's state (Packs.CheckState): 202 {id, running} until its report swaps, then 200 with the engine's answer {objects, roots, missing_total, complete, missing, set_apart_total, set_apart, names}, names counting the walked trees' entries a push is now refused for, by kind (dot_git, linked_gitmodules, too_long, other), never a name,, or {id, error}. 404 for an id that isn't a check of this repository.",
+    // The job's row: 2 read (storage-rows.test.ts).
+    rows: { read: 5, written: 0 },
   },
 ];
 

@@ -1,5 +1,5 @@
-// Writing a wiki page from the browser (design w7, w8; program#395): the form's fields read and
-// checked, and the save made through plat-wiki's client, making the wiki on its first page. Every
+// Writing a wiki page from the browser (program#395): the form's fields read and
+// checked, and the save made through repo's client, making the wiki on its first page. Every
 // save is one commit by the person (or agent) signed in; a page someone else saved meanwhile is
 // merged when the two edits touch different lines, and answered with the passages when they don't.
 import * as CommitsClient from "@githost/repo/commits-client";

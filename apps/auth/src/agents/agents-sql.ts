@@ -5,12 +5,14 @@ import { MAX_CLAIMS_CHAIN } from "@githost/lib/claims";
 import { MAX_AGENT_ID } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import migration0017 from "../../migrations/agents/0017-tables.sql";
+import migration0018 from "../../migrations/agents/0018-owner-demoted.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import * as Agents from "./agents.ts";
 
 /** The agents aspect's migrations, spread into the Domain's list. Append only. */
 const agentsMigrations: readonly Migration[] = [
   { aspect: "agents", version: 17, name: "tables", sql: migration0017 },
+  { aspect: "agents", version: 18, name: "owner-demoted", sql: migration0018 },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
 ];
@@ -218,21 +220,25 @@ function pageOwned(
   limit: number,
   creatorId: number | null = null,
   skip = 0,
-): Owned[] {
+): Listing[] {
   const rows =
     creatorId === null
-      ? sql.exec<OwnedRow>(
+      ? sql.exec<ListingRow>(
           "SELECT " +
             OWNED_COLUMNS +
+            ", " +
+            LISTING_COLUMNS +
             " FROM OwnedAgent WHERE retiredAt IS NULL AND made = 1 AND nameLc > ? " +
             "ORDER BY nameLc LIMIT ? OFFSET ?",
           (after ?? "").toLowerCase(),
           limit + 1,
           skip,
         )
-      : sql.exec<OwnedRow>(
+      : sql.exec<ListingRow>(
           "SELECT " +
             OWNED_COLUMNS +
+            ", " +
+            LISTING_COLUMNS +
             " FROM OwnedAgent WHERE creatorId = ? AND retiredAt IS NULL AND made = 1 " +
             "AND nameLc > ? ORDER BY nameLc LIMIT ? OFFSET ?",
           creatorId,
@@ -240,7 +246,7 @@ function pageOwned(
           limit + 1,
           skip,
         );
-  return rows.toArray().map(fromOwnedRow);
+  return rows.toArray().map(fromListingRow);
 }
 
 /** An agent in a tree's page: how deep below its root, its path there (the cursor), its children. */
@@ -308,8 +314,14 @@ function pageTree(
       limit + 1,
     )
     .toArray();
+  // Who made each root: on the page itself, which is in path order, but for the one it starts inside.
+  const tops = new Map(rows.map((r) => [r.accountId, r.creatorId]));
   const roots = new Set(rows.map((r) => idsOfPath(r.path)[0] ?? r.accountId));
-  const tops = selectCreators(sql, [...roots]);
+  for (const [id, creatorId] of selectCreators(
+    sql,
+    [...roots].filter((id) => !tops.has(id)),
+  ))
+    tops.set(id, creatorId);
   const base = under === null ? 0 : depthOfPath(prefix) + 1;
   return rows.map((r) => {
     const root = idsOfPath(r.path)[0] ?? r.accountId;
@@ -338,7 +350,7 @@ function selectCreators(
   return new Map(rows.map((r) => [r.accountId, r.creatorId]));
 }
 
-// ---- The owner's tree (MECHANISMS.md §1): its order and counts are here; each agent's state is
+// ---- The owner's tree (docs/contributing/agents.md#the-row-every-list-reads): its order and counts are here; each agent's state is
 // its home Tenant's listing row (account/run, account/spend, account/grant), read by id. 0010's
 // state columns are no longer written or read; a later landing drops them.
 
@@ -383,25 +395,6 @@ function selectListing(
     )
     .toArray()[0];
   return row === undefined ? undefined : fromListingRow(row);
-}
-
-/** Several of the owner's agents where the tree has them, by id (a page's: at most a page). */
-function selectListings(
-  sql: SqlStorage,
-  ids: readonly number[],
-): ReadonlyMap<number, Listing> {
-  if (ids.length === 0) return new Map();
-  const rows = sql
-    .exec<ListingRow>(
-      "SELECT " +
-        OWNED_COLUMNS +
-        ", " +
-        LISTING_COLUMNS +
-        " FROM OwnedAgent WHERE accountId IN (SELECT value FROM json_each(?))",
-      JSON.stringify(ids),
-    )
-    .toArray();
-  return new Map(rows.map((r) => [r.accountId, fromListingRow(r)]));
 }
 
 /**
@@ -800,14 +793,29 @@ function repathPage(sql: SqlStorage, repath: Repath): boolean {
 }
 
 export type { InTree, Listing, Marked, Owned, Repath, Tree };
-/** A member who left, as of `at`: a newer leaving starts the walk again; an older one is ignored. */
-function putMemberLeft(sql: SqlStorage, memberId: number, at: number): boolean {
+/** Where the walk for each kind of standing lost keeps its cursor. */
+const LOST_TABLE: Readonly<Record<Agents.StandingLost, string>> = {
+  left: "MemberLeft",
+  demoted: "OwnerDemoted",
+};
+
+/**
+ * A member who left, or an owner made a member, as of `at`: a newer one starts its walk again; an
+ * older one is ignored.
+ */
+function putMemberLeft(
+  sql: SqlStorage,
+  lost: Agents.StandingLost,
+  memberId: number,
+  at: number,
+): boolean {
+  const table = LOST_TABLE[lost];
   return (
     sql
       .exec<{ memberId: number }>(
-        "INSERT INTO MemberLeft (memberId, at, after) VALUES (?, ?, 0) " +
+        `INSERT INTO ${table} (memberId, at, after) VALUES (?, ?, 0) ` +
           "ON CONFLICT (memberId) DO UPDATE SET at = excluded.at, after = 0 " +
-          "WHERE excluded.at > MemberLeft.at RETURNING memberId",
+          `WHERE excluded.at > ${table}.at RETURNING memberId`,
         memberId,
         at,
       )
@@ -818,36 +826,44 @@ function putMemberLeft(sql: SqlStorage, memberId: number, at: number): boolean {
 /** The walk's cursor for `memberId`, or undefined when it's done. */
 function selectMemberLeft(
   sql: SqlStorage,
+  lost: Agents.StandingLost,
   memberId: number,
 ): { readonly at: number; readonly after: number } | undefined {
   return sql
     .exec<{ at: number; after: number }>(
-      "SELECT at, after FROM MemberLeft WHERE memberId = ?",
+      `SELECT at, after FROM ${LOST_TABLE[lost]} WHERE memberId = ?`,
       memberId,
     )
     .toArray()[0];
 }
 
-/** Move the walk past `after`. */
+/** Move the walk as of `at` past `after`: one a newer change restarted stays where it is. */
 function advanceMemberLeft(
   sql: SqlStorage,
+  lost: Agents.StandingLost,
   memberId: number,
+  at: number,
   after: number,
 ): void {
   sql
     .exec(
-      "UPDATE MemberLeft SET after = ? WHERE memberId = ? RETURNING memberId",
+      `UPDATE ${LOST_TABLE[lost]} SET after = ? WHERE memberId = ? AND at = ? RETURNING memberId`,
       after,
       memberId,
+      at,
     )
     .toArray();
 }
 
 /** The walk is done. */
-function deleteMemberLeft(sql: SqlStorage, memberId: number): void {
+function deleteMemberLeft(
+  sql: SqlStorage,
+  lost: Agents.StandingLost,
+  memberId: number,
+): void {
   sql
     .exec(
-      "DELETE FROM MemberLeft WHERE memberId = ? RETURNING memberId",
+      `DELETE FROM ${LOST_TABLE[lost]} WHERE memberId = ? RETURNING memberId`,
       memberId,
     )
     .toArray();
@@ -977,7 +993,6 @@ export {
   putGeneration,
   repathPage,
   selectListing,
-  selectListings,
   selectPath,
   pathSegment,
   isBelow,

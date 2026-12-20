@@ -3,7 +3,6 @@
 // and keeps no copy. The other way round, the directory holds a copy of each organization's owners
 // (org_owners), told from here whenever they change, so a revoke can say which organizations it
 // leaves without one, and an administrator can list them.
-import { reads } from "@githost/directory/d1";
 import { ownersWhoAct, setOrgOwners } from "@githost/directory/org-owners";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import { HttpError } from "@githost/lib/http-error";
@@ -22,7 +21,7 @@ async function othersWhoAct(
   except: number,
 ): Promise<ReadonlySet<number>> {
   return await ownersWhoAct(
-    reads(context.env.directory),
+    context.directory,
     OwnersSql.selectOwnerIds(context.sql).filter((id) => id !== except),
   );
 }
@@ -51,7 +50,7 @@ function requireAnother(
 }
 
 /** Queue telling the directory, when the owners have changed since it was told. */
-function queueAt(context: Tenant.Context, at: number): void {
+function queueAt(context: Tenant.Kept, at: number): void {
   if (context.entity.kind !== "Organization") return;
   const { changed, told } = OwnersSql.selectTold(context.sql);
   if (changed === told) return;
@@ -67,14 +66,14 @@ function queueAt(context: Tenant.Context, at: number): void {
  * (POST /reach/owners/tell). An owner changed while it's being written is told after.
  */
 async function tell(context: Tenant.Context, now: number): Promise<void> {
-  const { sql, env, entity } = context;
+  const { sql, entity, directory } = context;
   if (entity.kind !== "Organization") return;
   const { changed, at } = OwnersSql.startTelling(sql, now);
   const owners = OwnersSql.selectOwnerIds(sql);
   countItems(owners.length);
   await setOrgOwners(
     {
-      reads: reads(env.directory),
+      reads: directory,
       expected: DIRECTORY_MIGRATIONS,
     },
     entity.tenantId,

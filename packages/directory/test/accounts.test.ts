@@ -15,6 +15,7 @@ import {
   joinKeyByLoginQuery,
   takeJoinClaim,
   releaseJoinClaims,
+  raiseIds,
 } from "../src/accounts.ts";
 import { Conflict, primary, reads, type Writer } from "../src/d1.ts";
 import {
@@ -54,6 +55,58 @@ const count = (d1: SqliteD1, sql: string): number => {
   const [row] = d1.db.prepare(sql).all();
   return Number(row?.n);
 };
+
+void describe("former ids and ids above a backup's (githost#197)", () => {
+  void it("raises the next account id and agent block past a backup's, once, and never lowers them", async () => {
+    const { d1, w } = fresh();
+    const first = await createAccount(w, { login: "claimer", type: "User" });
+    const agentAt = AGENT_IDS + 7 * BLOCK_SIZE + 3;
+    await raiseIds(w, { account: 500, agent: agentAt });
+    // Asked again, or for less, it changes nothing.
+    await raiseIds(w, { account: 500, agent: agentAt });
+    await raiseIds(w, { account: 20, agent: AGENT_IDS });
+    const next = await createAccount(w, { login: "newcomer", type: "User" });
+    assert.ok(first.id < 500);
+    assert.equal(next.id, 501);
+    const block = await takeIdBlock(w, next.id);
+    assert.equal(block?.block, 8);
+    // Nothing of it is left: no account, no block of nobody's.
+    assert.equal(
+      count(d1, "SELECT COUNT(*) AS n FROM accounts WHERE login_lc LIKE ' %'"),
+      0,
+    );
+    assert.equal(
+      count(d1, "SELECT COUNT(*) AS n FROM id_blocks WHERE owner_id = 0"),
+      0,
+    );
+  });
+
+  void it("keeps the former ids a restore gives a person and an agent, and reads them back by login", async () => {
+    const { w } = fresh();
+    const { id } = await createAccount(w, {
+      login: "hal",
+      type: "User",
+      formerIds: [7, 42],
+    });
+    const plain = await createAccount(w, { login: "ada", type: "User" });
+    const block = await takeIdBlock(w, id);
+    if (block === undefined) throw new Error("no block");
+    await putAgent(w, {
+      id: block.first,
+      ownerId: id,
+      name: "scout",
+      formerIds: [AGENT_IDS + 9],
+    });
+    // A later write of its name keeps them.
+    await putAgent(w, { id: block.first, ownerId: id, name: "scout" });
+    const r = w.reads;
+    assert.deepEqual((await accountByLogin(r, "hal"))?.formerIds, [7, 42]);
+    assert.deepEqual((await accountByLogin(r, "ada"))?.formerIds, []);
+    assert.equal(plain.id > 0, true);
+    const agents = await agentsByLogins(r, ["hal/scout"], "retired-too");
+    assert.deepEqual(agents.get("hal/scout")?.formerIds, [AGENT_IDS + 9]);
+  });
+});
 
 void describe("accounts' writes", () => {
   void it("claims an account with its own tenant, and refuses a taken login whole", async () => {
@@ -509,15 +562,27 @@ void describe("accounts' writes", () => {
     const p1 = await exportAccounts(w.reads, "", 2);
     assert.deepEqual(
       p1.items.map((a) => a.login),
-      ["acceptance", "b"],
+      ["b", "c"],
     );
-    assert.equal(p1.next, "b");
+    assert.equal(p1.next, "c");
     const p2 = await exportAccounts(w.reads, p1.next, 2);
     assert.deepEqual(
       p2.items.map((a) => a.login),
-      ["c", "d"],
+      ["d"],
     );
     assert.equal(p2.next, undefined);
+  });
+
+  void it("exports the acceptance organization only once its interface has been used", async () => {
+    const { w } = fresh();
+    await createAccount(w, { login: "b", type: "User" });
+    const logins = async (): Promise<string[]> =>
+      (await exportAccounts(w.reads)).items.map((a) => a.login);
+    // Every directory starts with its row, and nothing is behind it: no account to export.
+    assert.deepEqual(await logins(), ["b"]);
+    // The interface's first agent: auth claims the holder, then makes the organization.
+    await createAccount(w, { login: "acceptance-agents", type: "User" });
+    assert.deepEqual(await logins(), ["acceptance", "acceptance-agents", "b"]);
   });
 
   void it("exports live owned agents as owner/name among the accounts, in login order", async () => {
@@ -553,7 +618,6 @@ void describe("accounts' writes", () => {
     assert.deepEqual(
       all.items.map((a) => `${a.login}:${a.type}`),
       [
-        "acceptance:Organization",
         "Ada:User",
         "Ada/kid:Bot",
         "Ada/Scout:Bot",
@@ -577,20 +641,15 @@ void describe("accounts' writes", () => {
     const p1 = await exportAccounts(w.reads, "", 3);
     assert.deepEqual(
       p1.items.map((a) => a.login),
-      ["acceptance", "Ada", "Ada/kid"],
+      ["Ada", "Ada/kid", "Ada/Scout"],
     );
-    assert.equal(p1.next, "ada/kid");
+    assert.equal(p1.next, "ada/scout");
     const p2 = await exportAccounts(w.reads, p1.next, 3);
     assert.deepEqual(
       p2.items.map((a) => a.login),
-      ["Ada/Scout", "gone", "zed"],
+      ["gone", "zed", "zed/helper"],
     );
-    const p3 = await exportAccounts(w.reads, p2.next, 3);
-    assert.deepEqual(
-      p3.items.map((a) => a.login),
-      ["zed/helper"],
-    );
-    assert.equal(p3.next, undefined);
+    assert.equal(p2.next, undefined);
   });
 });
 

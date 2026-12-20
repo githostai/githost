@@ -79,6 +79,8 @@ const CAUSE_TABLE = {
   "machine-minutes": failed,
   /** Its account's cloud machines reached their monthly limit: raised, or the month turned, it goes on. */
   "machine-limit": waits,
+  /** As many of its owner's agents are running as may at once: it starts when one of them finishes. */
+  "no-place": waits,
   /** No machine ever took its start. */
   "never-taken": failed,
   /** Its machine has no working credential for its model provider. */
@@ -91,6 +93,10 @@ const CAUSE_TABLE = {
   "memory-failed": failed,
   /** Its provider refused its last turn for good. */
   "turn-refused": waits,
+  /** It was started or woken, and again by its runner, and never began on what it was told: started again, it's told it again. */
+  unanswered: waits,
+  /** Every command it ran failed, since Claude Code's sandbox can't run on its computer: started again once that's put right. */
+  "sandbox-failed": waits,
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
   "no-model": waits,
   /** There's no Claude secret it can use, removed or not chosen for it: a message or a start wakes it once there is. */

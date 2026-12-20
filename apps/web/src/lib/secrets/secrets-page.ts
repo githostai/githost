@@ -141,7 +141,7 @@ export function notYours(p: Place): string {
   return l.kind === "user"
     ? "Only you can change your secrets, signed in yourself."
     : l.kind === "organization"
-      ? `Only ${l.login}’s owners can change its secrets.`
+      ? `Only ${l.login}'s owners can change its secrets.`
       : p.kind === "codespaces"
         ? `Only people who administer ${l.name} can change its Codespaces secrets.`
         : `Only people who can write to ${l.name} can change its secrets.`;
@@ -342,7 +342,7 @@ async function save(
       problems.value =
         text(f, "sealing") === "1"
           ? "Give it a value."
-          : "Give it a value. Your browser seals it before it’s sent, which needs JavaScript.";
+          : "Give it a value. Your browser seals it before it's sent, which needs JavaScript.";
   }
   const hosts = typed.hosts
     .split(/\s+/)
@@ -364,14 +364,14 @@ async function save(
       typed.agentIds.length > 0)
   )
     problems.name =
-      "This one goes to the agents Remote Control is on for, so it can’t be held back or given to agents here. Turn Remote Control on or off on each agent’s page.";
+      "This one goes to the agents Remote Control is on for, so it can't be held back or given to agents here. Turn Remote Control on or off on each agent's page.";
   if (holdsBack(p) && typed.held && !remoteLogin) {
     const bad = hosts.filter((h) => !HOST.test(h));
     if (hosts.length === 0)
       problems.hosts =
         "Name at least one host it goes to, such as api.cloudflare.com.";
     else if (bad.length > 0)
-      problems.hosts = `${bad.join(", ")} ${bad.length === 1 ? "isn’t a host name" : "aren’t host names"}. Give each as a name, such as api.cloudflare.com.`;
+      problems.hosts = `${bad.join(", ")} ${bad.length === 1 ? "isn't a host name" : "aren't host names"}. Give each as a name, such as api.cloudflare.com.`;
   }
   if (
     p.level.kind === "organization" &&
@@ -508,7 +508,7 @@ async function reply(
   if (m === null) return false;
   const held =
     put.heldBack !== undefined && put.heldBack !== null
-      ? ` It’s held back: the value goes only to ${put.heldBack.hosts.join(", ")}, never into the machine.`
+      ? ` It's held back: the value goes only to ${put.heldBack.hosts.join(", ")}, never into the machine.`
       : "";
   const body = `\`${name}\` is set, as ${whereSet(p)}, by @${astro.locals.me?.name ?? "someone"}.${held} ${p.kind === "actions" ? "Workflows get it from their next run" : "Agents get it from their next start"}.`;
   try {
@@ -561,7 +561,7 @@ export async function secretsPage(
           e.status === 403
             ? refused403(p, e)
             : e.status === 404
-              ? `There’s no secret ${name} here now.`
+              ? `There's no secret ${name} here now.`
               : sentence(e.message);
         astro.response.status = e.status;
       }

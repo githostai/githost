@@ -1,6 +1,6 @@
 ---
 /**
- * A pending invitation as a settings row (H6), for those who manage access (repository Access,
+ * A pending invitation as a settings row, for those who manage access (repository Access,
  * org People): the invitee, the role offered, who invited and when it expires, and Cancel… that
  * opens Confirm at the row. `confirming` shows the Confirm in place of the button.
  *
@@ -68,7 +68,7 @@ const expired = at !== null && at <= Date.now();
     )}
   </div>
   {confirming && (
-    <Confirm id="cancel-invite" title={`Cancel ${login ? `${login}'s` : "this"} invitation?`} action={action} value="cancel-invite" confirm="Yes, cancel it" cancel={action} focus={focus}>
+    <Confirm id="cancel-invite" title={`Cancel ${login ? `${login}'s` : "this"} invitation?`} action={action} value="cancel-invite" confirm="Cancel the invitation" cancel={action} focus={focus}>
       It stops working at once; {login ? `${login} never ${join ? "joins" : "gets access"}` : `they never ${join ? "join" : "get access"}`} through it. You can invite them again.
       <input slot="fields" type="hidden" name="id" value={id} />
       <input slot="fields" type="hidden" name="login" value={login ?? ""} />

@@ -37,7 +37,6 @@ import * as CredentialClient from "@githost/auth/credential-client";
 import {
   agentsByLogins,
   namedByIds,
-  reads,
   type Named,
 } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
@@ -128,7 +127,7 @@ async function resolve(
   const found = [
     ...(
       await agentsByLogins(
-        reads(call.env.directory),
+        call.directory,
         [login],
         write ? "live" : "retired-too",
       )
@@ -167,7 +166,7 @@ async function namesOf(
   sessions: readonly Session.View[],
 ): Promise<(id: number | null) => string | null> {
   const ids = [...new Set(sessions.flatMap(idsOf))];
-  const named: Named = await namedByIds(reads(call.env.directory), ids);
+  const named: Named = await namedByIds(call.directory, ids);
   return (id) =>
     id === null
       ? null
@@ -222,6 +221,7 @@ function endingOut(
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
     waitsUntil: s.waitsUntil ?? null,
+    queued: s.queued,
     exhausted: false,
     by: renewer ?? login(s.endedBy),
     place: s.place,
@@ -630,7 +630,7 @@ async function start(call: RestCall, login: string): Promise<Response> {
     runner,
     goal: goal ?? null,
     message,
-    role: role ?? null,
+    role,
     repos,
     fresh: false,
     resume: !fresh,
@@ -688,7 +688,7 @@ async function renew(
     runner,
     goal: goal ?? null,
     message,
-    role: role ?? null,
+    role,
     repos,
     fresh: true,
     resume: false,
@@ -1102,7 +1102,7 @@ async function getBudget(call: RestCall, login: string): Promise<Response> {
     before,
     limit,
   });
-  const named: Named = await namedByIds(reads(call.env.directory), [
+  const named: Named = await namedByIds(call.directory, [
     ...new Set(
       [
         ...view.ledger.flatMap((e) => [e.by, e.other]),

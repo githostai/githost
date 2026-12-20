@@ -75,16 +75,16 @@ const ownerHref = project.ownerType === "Organization" ? orgPath(project.ownerLo
 </Layout>
 <style>
   .pfn { max-width: 48rem; }
-  :global(.pfn-flash) { margin-bottom: var(--space-4); }
-  .pfn-kinds { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: var(--space-2); }
-  .pfn-kinds legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  :global(.pfn-flash) { margin-bottom: var(--gap-rows); }
+  .pfn-kinds { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: var(--space-inline); }
+  .pfn-kinds legend { padding: 0; margin-bottom: var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .pfn-kind { font-size: var(--text-sm); }
   .pfn-kind strong { font-weight: var(--fw-medium); }
   /* The kind's name, and under it what it's for. */
-  .pfn-kind-t { display: grid; gap: 2px; }
+  .pfn-kind-t { display: grid; gap: var(--space-line); }
   /* What a kind needs, shown once it's the one chosen. */
   .pfn-part { display: none; }
-  form:has([value="SINGLE_SELECT"]:checked) .pfn-options { display: grid; }
-  form:has([value="ITERATION"]:checked) .pfn-iteration { display: grid; grid-template-columns: minmax(0, 12rem) 7rem; gap: var(--space-2) var(--space-3); }
+  form:has(:is([value="SINGLE_SELECT"], [value="MULTI_SELECT"]):checked) .pfn-options { display: grid; }
+  form:has([value="ITERATION"]:checked) .pfn-iteration { display: grid; grid-template-columns: minmax(0, 12rem) 7rem; gap: var(--space-inline) var(--space-parts); }
   .pfn-iteration .hint { grid-column: 1 / -1; }
 </style>

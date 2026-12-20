@@ -30,7 +30,7 @@
 // (1), auth's site-admin (1): CALLER_CALLS, as a credential's own. Remembered per request, so the
 // route's own call to exportReader (adminCaller, callerOf) makes none.
 import { checkSiteAdmin } from "@githost/auth/service-client";
-import { reads, siteAdminsBetween } from "@githost/directory/read";
+import { siteAdminsBetween, type Reads } from "@githost/directory/read";
 import { unb64url } from "@githost/lib/bytes";
 import {
   importIssuerKeys,
@@ -70,10 +70,15 @@ const PROJECT_EXPORT = "/api/admin/projects/[0-9]+/export";
 const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
   ["GET", /^\/api\/admin\/export\/accounts$/],
   ["GET", new RegExp("^/api/admin/accounts/" + NAME + "$")],
-  ["GET", new RegExp("^/api/v3/admin/accounts/" + NAME + "/plan$")],
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/plan$")],
+  // An owner's agents holding all of its repositories (admin-agents-all.ts), as each holds it now.
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/agents-all$")],
   ["GET", /^\/api\/admin\/signin$/],
   ["GET", /^\/api\/admin\/repos$/],
-  ["GET", new RegExp("^/api/admin/orgs/" + NAME + "/(members|teams)$")],
+  [
+    "GET",
+    new RegExp("^/api/admin/orgs/" + NAME + "/(members|teams|invitations)$"),
+  ],
   [
     "GET",
     new RegExp("^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/members$"),
@@ -89,7 +94,7 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
         EXPORT +
         "/" +
         ID +
-        "/(objects|object|collaborators|teams|shut-out)$",
+        "/(objects|object|collaborators|teams|shut-out|invitations|makers)$",
     ),
   ],
   // The repository's saved keys (program#364, backup.ts exportKeys): each box still sealed to the
@@ -100,6 +105,8 @@ const EXPORT_READS: readonly (readonly [string, RegExp])[] = [
   ],
   // Each owner's statuses (admin/admin-statuses.ts), a page at a time.
   ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/statuses$")],
+  // Each owner's audit log and the names it kept (admin/admin-audit.ts), a page at a time.
+  ["GET", new RegExp("^/api/admin/accounts/" + NAME + "/audit(/names)?$")],
   // Every Project on the instance (admin/admin-projects.ts), by its id: its export, and nothing else of it.
   ["GET", /^\/api\/admin\/projects$/],
   ["POST", new RegExp("^" + PROJECT_EXPORT + "$")],
@@ -133,6 +140,8 @@ interface ExportReader {
 
 interface ExportCall {
   readonly env: Bindings;
+  /** The request's one Reads of the directory, made where it starts (@githost/directory/read). */
+  readonly directory: Reads;
   readonly request: Request;
 }
 
@@ -198,7 +207,7 @@ async function readerOf(
       message: "API rate limit exceeded",
       retryAfter: CREDENTIAL_PERIOD_S,
     });
-  const [admin] = await siteAdminsBetween(reads(env.directory), "", null, 1);
+  const [admin] = await siteAdminsBetween(call.directory, "", null, 1);
   if (admin === undefined)
     throw new HttpError({
       status: 409,

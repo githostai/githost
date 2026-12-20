@@ -1,6 +1,7 @@
 // Each route's subrequest bound (routes.ts): its worst case, driven through the service against the
 // fakes, makes no more calls than the table says (resources.ts declares the table's most).
 import { issueId } from "@githost/github-shapes/ids";
+import { FOUND_RETRIES } from "@githost/directory/read";
 import { describe, expect, it } from "vitest";
 import { agentAccount, messageInbox } from "./agent-fakes.ts";
 import * as Orgs from "@githost/rest/orgs";
@@ -28,7 +29,6 @@ import * as Code from "@githost/rest/code";
 import * as Contents from "@githost/rest/contents";
 import * as ProvenanceRest from "@githost/rest/provenance";
 import * as PushHooksRest from "@githost/rest/pushhooks";
-import * as RecordRest from "@githost/rest/record";
 import * as Repos from "@githost/rest/repos";
 import * as Search from "@githost/rest/search";
 import * as Users from "@githost/rest/users";
@@ -67,6 +67,7 @@ import {
   SCOUT_ID,
   reportSeal,
   fakeWorld,
+  instanceExportSeal,
   keyUseSeal,
   update,
   type FakeWorld,
@@ -74,6 +75,9 @@ import {
 import { ADMIN_AUTH, ORIGIN, call } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
+
+/** An authenticated caller's fixed calls (routes.ts CALLER_CALLS): the limiter and auth (3), and found()'s retry. */
+const CALLER = 3 + FOUND_RETRIES;
 
 function boundOf(method: string, path: string): number {
   const route = API_ROUTES.find((r) => r.method === method && r.path === path);
@@ -242,7 +246,7 @@ const pullsRoute = (path: string): boolean =>
 
 /** A write of the accounts and repositories area: its key is `METHOD path`. */
 const accountRoute = (key: string): boolean =>
-  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path|POST \/api\/repos\/:owner\/:repo\/projects)$/.test(
+  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream|transfer)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path)$/.test(
     key,
   );
 
@@ -527,6 +531,8 @@ const ACCOUNT_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ],
   ["GET", R_ + "/collaborators", PIN_ + "/collaborators", undefined],
   ["PATCH", R_, PIN_, { description: "Pins." }],
+  ["GET", R_ + "/topics", PIN_ + "/topics", undefined],
+  ["PUT", R_ + "/topics", PIN_ + "/topics", { names: ["pins"] }],
   ["DELETE", R_, PIN_, undefined],
   ["GET", R_ + "/activity", PIN_ + "/activity?direction=asc", undefined],
   ["GET", R_ + "/events", PIN_ + "/events?per_page=10", undefined],
@@ -538,6 +544,7 @@ const ACCOUNT_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/merge-upstream",
     { branch: "main" },
   ],
+  ["POST", R_ + "/transfer", PIN_ + "/transfer", { new_owner: "acceptance" }],
   [
     "GET",
     "/api/v3/user/repository_invitations",
@@ -837,6 +844,7 @@ const RELEASE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/releases/1/assets?name=a.txt",
     { bytes: "x" },
   ],
+  ["POST", R_ + "/images", PIN_ + "/images?alt=A+shot", { bytes: "x" }],
   [
     "POST",
     R_ + "/releases/:release_id/assets/uploads",
@@ -1825,6 +1833,12 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     ],
     [
       "GET",
+      "/api/admin/orgs/:org/invitations",
+      "/api/admin/orgs/acceptance/invitations?after=0",
+      undefined,
+    ],
+    [
+      "GET",
       "/api/admin/orgs/:org/teams",
       "/api/admin/orgs/acceptance/teams?after=1",
       undefined,
@@ -1878,10 +1892,16 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
       undefined,
     ],
     [
-      "POST",
-      "/api/admin/accounts/:login/statuses",
-      "/api/admin/accounts/mona/statuses",
-      { statuses: [] },
+      "GET",
+      "/api/admin/accounts/:login/audit",
+      "/api/admin/accounts/mona/audit",
+      undefined,
+    ],
+    [
+      "GET",
+      "/api/admin/accounts/:login/audit/names",
+      "/api/admin/accounts/mona/audit/names?after=0",
+      undefined,
     ],
     [
       "GET",
@@ -1899,6 +1919,86 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     const w = fakeWorld();
     await call(w, method, path, {
       auth: "Bearer " + w.accounts.admin.token,
+      body,
+    });
+    return w;
+  },
+}));
+
+/** One invitation, as a backup has it. */
+const WAITING = {
+  invitations: [
+    {
+      login: "mona",
+      role: "member",
+      refs: null,
+      paths: null,
+      by: "mona",
+      createdAt: 1,
+      expiresAt: 2,
+    },
+  ],
+};
+
+/** What the instance's restore alone may write, asked as it asks: anyone else is refused before the calls these count. */
+const RESTORE_CASES: readonly Case[] = (
+  [
+    ["/ids-above", "/ids-above", { account: 500, agent: 4100 }],
+    ["/accounts/:login/statuses", "/accounts/mona/statuses", { statuses: [] }],
+    [
+      "/accounts/:login/audit",
+      "/accounts/mona/audit",
+      {
+        top: 0,
+        entries: [],
+        names: [],
+        named: { account: {}, repository: {}, team: {}, project: {} },
+      },
+    ],
+    [
+      "/accounts/:login/settings",
+      "/accounts/mona/settings",
+      {
+        limits: {
+          caps: { agents: 900 },
+          jobs: null,
+          sessions: null,
+          machineMicros: null,
+        },
+        issueTypes: null,
+      },
+    ],
+    ["/orgs/:org/invitations", "/orgs/acceptance/invitations", WAITING],
+    [
+      "/repos/:repo/invitations",
+      "/repos/acceptance%2Fpin/invitations",
+      WAITING,
+    ],
+    [
+      "/repos/:repo/makers",
+      "/repos/acceptance%2Fpin/makers",
+      { agents: ["mona/scout"] },
+    ],
+  ] as const
+).map(([route, path, body]): Case => ({
+  method: "POST",
+  route: "/api/admin" + route,
+  name: "the instance's restore",
+  // auth confirmed the administrator as it made the restore's seal, so that call isn't made again.
+  exact: false,
+  async run() {
+    const w = fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+    const seal = await instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    });
+    await call(w, "POST", "/api/admin" + path, {
+      auth: "Bearer " + seal,
       body,
     });
     return w;
@@ -1963,6 +2063,13 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/members/mona",
       undefined,
       OrgV3.BOUNDS.deleteMember,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/outside_collaborators/:username",
+      "/api/v3/orgs/acceptance/outside_collaborators/mona",
+      undefined,
+      OrgV3.BOUNDS.putOutsideCollaborator,
     ],
     [
       "DELETE",
@@ -2293,6 +2400,7 @@ const TUNNEL_CASES: readonly Case[] = (
 
 const CASES: readonly Case[] = [
   ...ORG_PEOPLE_CASES,
+  ...RESTORE_CASES,
   ...TUNNEL_CASES,
   ...PROJECTS.map(([method, route, path, body]): Case => ({
     method,
@@ -2335,6 +2443,8 @@ const CASES: readonly Case[] = [
         ["GET", "/:id/collaborators"],
         ["GET", "/:id/teams"],
         ["GET", "/:id/shut-out"],
+        ["GET", "/:id/invitations"],
+        ["GET", "/:id/makers"],
         ["GET", "/:id/objects"],
         ["GET", "/:id/object"],
       ] as const
@@ -2374,6 +2484,7 @@ const CASES: readonly Case[] = [
         ["POST", "/:id/tables/:table"],
         ["POST", "/:id/keys/:part"],
         ["POST", "/:id/commit"],
+        ["POST", "/:id/deleted"],
         ["PUT", "/:id/object"],
         ["POST", "/:id/uploads"],
         ["PUT", "/:id/uploads/:upload/parts/:n"],
@@ -2444,20 +2555,6 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
-  {
-    method: "POST",
-    route: "/api/repos/:owner/:repo/projects",
-    name: "a signed-in caller makes a project",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "POST", "/api/repos/acceptance/pin/projects", {
-        auth: "Bearer " + w.accounts.person.token,
-        body: { name: "Web header" },
-      });
-      return w;
-    },
-  },
   ...(
     [
       ["GET", "", undefined],
@@ -2543,35 +2640,6 @@ const CASES: readonly Case[] = [
       return w;
     },
   })),
-  ...[
-    "/api/repos/acceptance/pin/projects",
-    "/api/repos/acceptance/pin/projects?path=",
-  ].map((path): Case => ({
-    method: "GET",
-    route: "/api/repos/:owner/:repo/projects",
-    name: "a signed-in caller's projects: " + path,
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "GET", path, {
-        auth: "Bearer " + w.accounts.person.token,
-      });
-      return w;
-    },
-  })),
-  {
-    method: "GET",
-    route: "/api/repos/:owner/:repo/record",
-    name: "a signed-in caller's record page, its authors named",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "GET", "/api/repos/acceptance/pin/record", {
-        auth: "Bearer " + w.accounts.person.token,
-      });
-      return w;
-    },
-  },
   {
     method: "GET",
     route: "/api/v3/orgs/:org/teams/:team_slug/repos/:owner/:repo",
@@ -2829,7 +2897,13 @@ const CASES: readonly Case[] = [
       const w = fakeWorld({
         engine: () => ({
           status: 200,
-          body: { running: null, last: null, failed: [], wasPublic: [] },
+          body: {
+            running: null,
+            last: null,
+            failed: [],
+            wasPublic: [],
+            joinWas: null,
+          },
         }),
       });
       await call(w, "GET", "/api/admin/restore", {
@@ -2889,6 +2963,67 @@ const CASES: readonly Case[] = [
         auth: "Bearer " + w.accounts.admin.token,
         body: { object: "repo", name: "acceptance/pin", bookmark: "b" },
       });
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/admin/accounts/:login/agents-all",
+    name: "a site administrator reads an owner's agents holding all of its repositories, a giver named",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", "/api/admin/accounts/mona/agents-all", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "PUT",
+    route: "/api/admin/accounts/:login/agents/:agent/all",
+    name: "a site administrator gives an agent all of its owner's repositories back, with its giver",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(
+        w,
+        "PUT",
+        "/api/admin/accounts/acceptance-agents/agents/acceptance-agents%2Fw/all",
+        {
+          auth: "Bearer " + w.accounts.admin.token,
+          body: { role: "write", giverRoot: "acceptance-agents/w" },
+        },
+      );
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/admin/repos/:repo/statuses/names",
+    name: "the instance's restore says what a repository's statuses name",
+    exact: false,
+    async run() {
+      const w = fakeWorld({
+        engine: () => ({ status: 200, body: { running: true } }),
+      });
+      await call(
+        w,
+        "POST",
+        "/api/admin/repos/acceptance%2Fpin/statuses/names",
+        {
+          auth:
+            "Bearer " +
+            (await instanceExportSeal({
+              purpose: `instance-restore/${PROJECT_HANDLE}`,
+              forId: 101,
+            })),
+          body: {
+            seqs: [4],
+            repositories: [{ was: 9, name: "acceptance/pin" }],
+          },
+        },
+      );
       return w;
     },
   },
@@ -3192,12 +3327,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/refused",
+    route: "/api/admin/accounts/:login/refused",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      const res = await call(w, "GET", "/api/v3/admin/accounts/mona/refused", {
+      const res = await call(w, "GET", "/api/admin/accounts/mona/refused", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       expect(res.status).toBe(200);
@@ -3206,7 +3341,7 @@ const CASES: readonly Case[] = [
   },
   {
     method: "POST",
-    route: "/api/v3/admin/accounts/:login/refused/replay",
+    route: "/api/admin/accounts/:login/refused/replay",
     name: "a site administrator",
     exact: false,
     async run() {
@@ -3214,7 +3349,7 @@ const CASES: readonly Case[] = [
       const res = await call(
         w,
         "POST",
-        "/api/v3/admin/accounts/mona/refused/replay",
+        "/api/admin/accounts/mona/refused/replay",
         {
           auth: "Bearer " + w.accounts.admin.token,
           body: { stream: { kind: "account", id: 9 }, seq: 3 },
@@ -3226,12 +3361,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/caps",
+    route: "/api/admin/accounts/:login/caps",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/caps", {
+      await call(w, "GET", "/api/admin/accounts/mona/caps", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3239,12 +3374,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/caps",
+    route: "/api/admin/accounts/:login/caps",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/caps", {
+      await call(w, "PUT", "/api/admin/accounts/mona/caps", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { agents: 2_000, reason: "runs a program" },
       });
@@ -3253,12 +3388,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/plan",
+    route: "/api/admin/accounts/:login/plan",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/plan", {
+      await call(w, "GET", "/api/admin/accounts/mona/plan", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3266,12 +3401,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/places",
+    route: "/api/admin/accounts/:login/places",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/places", {
+      await call(w, "GET", "/api/admin/accounts/mona/places", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3279,12 +3414,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/places",
+    route: "/api/admin/accounts/:login/places",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/places", {
+      await call(w, "PUT", "/api/admin/accounts/mona/places", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { jobs: 100, sessions: 100 },
       });
@@ -3293,12 +3428,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/accounts/:login/machines",
+    route: "/api/admin/accounts/:login/machines",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "GET", "/api/v3/admin/accounts/mona/machines", {
+      await call(w, "GET", "/api/admin/accounts/mona/machines", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3306,12 +3441,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/machines",
+    route: "/api/admin/accounts/:login/machines",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/machines", {
+      await call(w, "PUT", "/api/admin/accounts/mona/machines", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { limit_usd: 50 },
       });
@@ -3320,12 +3455,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
-    route: "/api/v3/admin/accounts/:login/plan",
+    route: "/api/admin/accounts/:login/plan",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PUT", "/api/v3/admin/accounts/mona/plan", {
+      await call(w, "PUT", "/api/admin/accounts/mona/plan", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { plan: "pro", reason: "restored" },
       });
@@ -3334,12 +3469,12 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PATCH",
-    route: "/api/v3/admin/users/:login/rate_limit",
+    route: "/api/admin/users/:login/rate_limit",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(w, "PATCH", "/api/v3/admin/users/mona/rate_limit", {
+      await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
         auth: "Bearer " + w.accounts.admin.token,
         body: { rate_limit: { core: 100 } },
       });
@@ -3348,17 +3483,14 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/v3/admin/users/:login/notification-stats",
+    route: "/api/admin/users/:login/notification-stats",
     name: "a site administrator",
     exact: false,
     async run() {
       const w = fakeWorld();
-      await call(
-        w,
-        "GET",
-        "/api/v3/admin/users/mona/notification-stats?hours=2",
-        { auth: "Bearer " + w.accounts.admin.token },
-      );
+      await call(w, "GET", "/api/admin/users/mona/notification-stats?hours=2", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
       return w;
     },
   },
@@ -3800,6 +3932,71 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
+  // An organization's Actions variables (org-variables-ops.ts).
+  ...(
+    [
+      ["GET", "", undefined],
+      [
+        "POST",
+        "",
+        {
+          name: "A",
+          value: "v",
+          visibility: "selected",
+          selected_repository_ids: [1],
+        },
+      ],
+      ["GET", "/:name", undefined],
+      ["PATCH", "/:name", { selected_repository_ids: [1] }],
+      ["DELETE", "/:name", undefined],
+      ["GET", "/:name/repositories", undefined],
+      ["PUT", "/:name/repositories", { selected_repository_ids: [1] }],
+      ["PUT", "/:name/repositories/:repository_id", undefined],
+      ["DELETE", "/:name/repositories/:repository_id", undefined],
+    ] satisfies readonly (readonly [string, string, object | undefined])[]
+  ).map(([method, suffix, body]): Case => ({
+    method,
+    route: "/api/v3/orgs/:org/actions/variables" + suffix,
+    name: "an organization's variable's call",
+    exact: false,
+    async run() {
+      const variable = {
+        name: "A",
+        value: "v",
+        visibility: "all",
+        createdAt: 0,
+        updatedAt: 0,
+      };
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/claim"
+            ? { status: 200, body: { token: "claim", by: 101 } }
+            : undefined,
+        keys: (s) =>
+          s.method !== "GET"
+            ? { status: 204, body: null }
+            : s.path.includes("/repositories")
+              ? { status: 200, body: { totalCount: 1, repoIds: [1] } }
+              : s.path.endsWith("/A")
+                ? { status: 200, body: variable }
+                : {
+                    status: 200,
+                    body: { totalCount: 1, variables: [variable] },
+                  },
+      });
+      await call(
+        w,
+        method,
+        "/api/v3/orgs/acceptance/actions/variables" +
+          suffix.replace(":name", "A").replace(":repository_id", "1"),
+        {
+          auth: "Bearer " + w.accounts.person.token,
+          ...(body === undefined ? {} : { body }),
+        },
+      );
+      return w;
+    },
+  })),
   // Which of a person's agents use their secret (codespaces-secrets-ops.ts agentsRoute): a person's level only.
   ...(
     [
@@ -4258,19 +4455,25 @@ const CASES: readonly Case[] = [
     // One under: the caller's worst (a cached seal that no longer opens) isn't this cold one.
     exact: false,
     async run() {
+      const refusing = fakeWorld();
+      const refused = await call(refusing, "POST", "/api/v3/user/statuses", {
+        auth: "Bearer " + refusing.accounts.agent.token,
+        body: { text: "On it", mood: "ok" },
+      });
+      expect(refused.status).toBe(422);
+      expect(refused.body).toMatchObject({
+        message: 'unknown field "mood": this takes text',
+      });
+      expect(refusing.sent.filter((s) => s.to === "tenant")).toEqual([]);
       const w = fakeWorld();
       const r = await call(w, "POST", "/api/v3/user/statuses", {
         auth: "Bearer " + w.accounts.agent.token,
         body: {
           // A status is just text: the issue it names first indexes it.
-          text: "Moving the carriers",
-          // A client written before a status was just text may still send its other fields.
-          issue: "acceptance/pin#7",
-          assuming: ["One server runs it; I haven't checked"],
+          text: "Moving the carriers for acceptance/pin#7",
         },
       });
       expect(r.status, JSON.stringify(r.body)).toBe(201);
-      // The status and who reads it: no dropped beliefs asked about.
       expect(r.body).toEqual({
         ...SAID,
         readers:
@@ -4279,7 +4482,7 @@ const CASES: readonly Case[] = [
       expect(
         w.sent.find((s) => s.to === "tenant" && s.path === "/statuses")?.body,
       ).toEqual({
-        text: "Moving the carriers (acceptance/pin#7). One server runs it; I haven't checked.",
+        text: "Moving the carriers for acceptance/pin#7",
         issue: { repoId: 501, repo: "acceptance/pin", number: 7 },
         copies: [],
       });
@@ -4902,24 +5105,24 @@ describe("each route's subrequest bound", () => {
         ]),
       ),
     ).toEqual({
-      ["GET " + N_]: 3 + Math.max(B.listNotifications, B.takeDelivery),
-      ["PUT " + N_]: 3 + B.markAllRead,
-      ["GET " + N_ + "/count"]: 3 + B.countNotifications,
-      ["GET " + N_ + "/threads/:thread_id"]: 3 + B.getThread,
-      ["PATCH " + N_ + "/threads/:thread_id"]: 3 + B.markThreadRead,
-      ["DELETE " + N_ + "/threads/:thread_id"]: 3 + B.markThreadDone,
+      ["GET " + N_]: CALLER + Math.max(B.listNotifications, B.takeDelivery),
+      ["PUT " + N_]: CALLER + B.markAllRead,
+      ["GET " + N_ + "/count"]: CALLER + B.countNotifications,
+      ["GET " + N_ + "/threads/:thread_id"]: CALLER + B.getThread,
+      ["PATCH " + N_ + "/threads/:thread_id"]: CALLER + B.markThreadRead,
+      ["DELETE " + N_ + "/threads/:thread_id"]: CALLER + B.markThreadDone,
       ["GET " + N_ + "/threads/:thread_id/subscription"]:
-        3 + B.getThreadSubscription,
+        CALLER + B.getThreadSubscription,
       ["PUT " + N_ + "/threads/:thread_id/subscription"]:
-        3 + B.setThreadSubscription,
+        CALLER + B.setThreadSubscription,
       ["DELETE " + N_ + "/threads/:thread_id/subscription"]:
-        3 + B.deleteThreadSubscription,
-      ["POST " + N_ + "/deliveries/:delivery_id/ack"]: 3 + B.ackDelivery,
-      ["POST " + N_ + "/read"]: 3 + B.readSubject,
-      ["GET " + R_ + "/notifications"]: 3 + B.repoNotifications,
-      ["PUT " + R_ + "/notifications"]: 3 + B.markRepoRead,
-      ["GET /api/v3/user/notices"]: 3 + B.listNotices,
-      ["GET /api/v3/user/ready"]: 3 + ReadyRest.BOUNDS.listReady,
+        CALLER + B.deleteThreadSubscription,
+      ["POST " + N_ + "/deliveries/:delivery_id/ack"]: CALLER + B.ackDelivery,
+      ["POST " + N_ + "/read"]: CALLER + B.readSubject,
+      ["GET " + R_ + "/notifications"]: CALLER + B.repoNotifications,
+      ["PUT " + R_ + "/notifications"]: CALLER + B.markRepoRead,
+      ["GET /api/v3/user/notices"]: CALLER + B.listNotices,
+      ["GET /api/v3/user/ready"]: CALLER + ReadyRest.BOUNDS.listReady,
     });
   });
 
@@ -4933,10 +5136,10 @@ describe("each route's subrequest bound", () => {
         ]),
       ),
     ).toEqual({
-      "GET /api/v3/user/deleted-repos": 3 + B.viewerDeletedRepos,
-      "GET /api/v3/orgs/:org/deleted-repos": 3 + B.deletedRepos,
-      "POST /api/v3/deleted-repos/:id/restore": 3 + B.restoreDeletedRepo,
-      "DELETE /api/v3/deleted-repos/:id": 3 + B.purgeDeletedRepo,
+      "GET /api/v3/user/deleted-repos": CALLER + B.viewerDeletedRepos,
+      "GET /api/v3/orgs/:org/deleted-repos": CALLER + B.deletedRepos,
+      "POST /api/v3/deleted-repos/:id/restore": CALLER + B.restoreDeletedRepo,
+      "DELETE /api/v3/deleted-repos/:id": CALLER + B.purgeDeletedRepo,
     });
   });
 
@@ -4949,18 +5152,20 @@ describe("each route's subrequest bound", () => {
       ),
     ).toEqual({
       "GET /api/v3/user/agents":
-        3 +
+        CALLER +
         Math.max(
           AgentsRest.BOUNDS.listOwnAgents,
           AgentsRest.BOUNDS.listOwnListing,
         ),
-      "GET /api/v3/user/home/stops": 3 + HomeRest.BOUNDS.homeStops,
-      "GET /api/v3/user/home/spend": 3 + HomeRest.BOUNDS.homeSpend,
-      "GET /api/v3/user/home/statuses": 3 + HomeRest.BOUNDS.homeStatuses,
-      "DELETE /api/v3/user/agents/:login": 3 + AgentsRest.BOUNDS.revokeOwnAgent,
-      "PATCH /api/v3/user/agents/:login": 3 + AgentsRest.BOUNDS.capOwnAgent,
+      "GET /api/v3/user/home/stops": CALLER + HomeRest.BOUNDS.homeStops,
+      "GET /api/v3/user/home/spend": CALLER + HomeRest.BOUNDS.homeSpend,
+      "GET /api/v3/user/home/statuses": CALLER + HomeRest.BOUNDS.homeStatuses,
+      "DELETE /api/v3/user/agents/:login":
+        CALLER + AgentsRest.BOUNDS.revokeOwnAgent,
+      "PATCH /api/v3/user/agents/:login":
+        CALLER + AgentsRest.BOUNDS.capOwnAgent,
       "POST /api/v3/user/agents/:login/restore":
-        3 + AgentsRest.BOUNDS.restoreOwnAgent,
+        CALLER + AgentsRest.BOUNDS.restoreOwnAgent,
     });
   });
 
@@ -4974,15 +5179,17 @@ describe("each route's subrequest bound", () => {
         ]),
       ),
     ).toEqual({
-      "GET /api/v3/user/codespaces": 3 + B.listOwnCodespaces,
-      "GET /api/v3/repos/:owner/:repo/codespaces": 3 + B.listOwnCodespaces,
-      "GET /api/v3/repos/:owner/:repo/codespaces/machines": 3 + B.repoMachines,
-      "GET /api/v3/user/codespaces/:codespace_name": 3 + B.getOwnCodespace,
+      "GET /api/v3/user/codespaces": CALLER + B.listOwnCodespaces,
+      "GET /api/v3/repos/:owner/:repo/codespaces": CALLER + B.listOwnCodespaces,
+      "GET /api/v3/repos/:owner/:repo/codespaces/machines":
+        CALLER + B.repoMachines,
+      "GET /api/v3/user/codespaces/:codespace_name": CALLER + B.getOwnCodespace,
       "POST /api/v3/user/codespaces/:codespace_name/start":
-        3 + B.actOnCodespace,
-      "POST /api/v3/user/codespaces/:codespace_name/stop": 3 + B.actOnCodespace,
+        CALLER + B.actOnCodespace,
+      "POST /api/v3/user/codespaces/:codespace_name/stop":
+        CALLER + B.actOnCodespace,
       "GET /api/v3/user/codespaces/:codespace_name/machines":
-        3 + B.codespaceMachines,
+        CALLER + B.codespaceMachines,
     });
   });
 
@@ -4995,31 +5202,32 @@ describe("each route's subrequest bound", () => {
         ]),
       ),
     ).toEqual({
-      "GET /api/v3/user/push": 3 + Push.BOUNDS.pushInfo,
-      "GET /api/v3/user/push/devices": 3 + Push.BOUNDS.listDevices,
-      "POST /api/v3/user/push/devices": 3 + Push.BOUNDS.addDevice,
-      "PATCH /api/v3/user/push/devices/:id": 3 + Push.BOUNDS.updateDevice,
-      "DELETE /api/v3/user/push/devices/:id": 3 + Push.BOUNDS.removeDevice,
-      "POST /api/v3/user/push/devices/:id/test": 3 + Push.BOUNDS.testDevice,
-      "GET /api/v3/user/mutes": 3 + Watches.BOUNDS.listMutes,
+      "GET /api/v3/user/push": CALLER + Push.BOUNDS.pushInfo,
+      "GET /api/v3/user/push/devices": CALLER + Push.BOUNDS.listDevices,
+      "POST /api/v3/user/push/devices": CALLER + Push.BOUNDS.addDevice,
+      "PATCH /api/v3/user/push/devices/:id": CALLER + Push.BOUNDS.updateDevice,
+      "DELETE /api/v3/user/push/devices/:id": CALLER + Push.BOUNDS.removeDevice,
+      "POST /api/v3/user/push/devices/:id/test":
+        CALLER + Push.BOUNDS.testDevice,
+      "GET /api/v3/user/mutes": CALLER + Watches.BOUNDS.listMutes,
       "GET /api/v3/user/subscriptions":
-        3 + Watches.BOUNDS.listUserSubscriptions,
-      "DELETE /api/v3/user/mutes": 3 + Watches.BOUNDS.deleteMute,
-      "GET /api/v3/user/watches": 3 + Watches.BOUNDS.listWatches,
-      "PUT /api/v3/user/marks/*thing": 3 + Push.BOUNDS.mark,
+        CALLER + Watches.BOUNDS.listUserSubscriptions,
+      "DELETE /api/v3/user/mutes": CALLER + Watches.BOUNDS.deleteMute,
+      "GET /api/v3/user/watches": CALLER + Watches.BOUNDS.listWatches,
+      "PUT /api/v3/user/marks/*thing": CALLER + Push.BOUNDS.mark,
     });
   });
 
   it("GitHub's org writes are the caller's 3 and org-v3's own BOUNDS", () => {
     for (const [method, route, , , bound] of ORG_V3)
-      expect(boundOf(method, route), method + " " + route).toBe(3 + bound);
+      expect(boundOf(method, route), method + " " + route).toBe(CALLER + bound);
   });
 
   it("Projects' bounds are the caller's 3 and projects-ops' BOUNDS", () => {
     const B = ProjectsOps.BOUNDS;
     for (const r of REST_ROUTES.filter((x) => projectsRoute(x.path)))
       expect(r.subrequests, r.method + " " + r.path).toBe(
-        3 +
+        CALLER +
           (r.method === "GET" && r.path.endsWith("/projectsV2")
             ? B.list
             : r.method === "POST" && r.path.endsWith("/items")
@@ -5027,9 +5235,12 @@ describe("each route's subrequest bound", () => {
               : r.path.startsWith("/api/v3/user/") ||
                   r.path.includes("/users/:user_id/")
                 ? B.userDraft
-                : r.method !== "DELETE" && /\/items(\/:item_id)?$/.test(r.path)
-                  ? B.items
-                  : B.one),
+                : r.path.endsWith("/views/:view_number/items")
+                  ? B.viewItems
+                  : r.method !== "DELETE" &&
+                      /\/items(\/:item_id)?$/.test(r.path)
+                    ? B.items
+                    : B.one),
       );
   });
 
@@ -5057,66 +5268,72 @@ describe("each route's subrequest bound", () => {
         ).map((r) => [r.path, r.subrequests]),
       ),
     ).toEqual({
-      "/api/v3": 3,
-      "/api/v3/orgs/:org/audit-log": 3 + OrgPeople.ROUTE_CALLS.auditLog,
-      "/api/v3/user": 3 + Users.BOUNDS.getViewer,
-      "/api/v3/user/plan": 3 + Plans.BOUNDS.viewerPlan,
-      "/api/v3/users/:username": 3 + Users.BOUNDS.getUser,
+      "/api/v3": CALLER,
+      "/api/v3/orgs/:org/audit-log": CALLER + OrgPeople.ROUTE_CALLS.auditLog,
+      "/api/v3/user": CALLER + Users.BOUNDS.getViewer,
+      "/api/v3/user/plan": CALLER + Plans.BOUNDS.viewerPlan,
+      "/api/v3/users/:username": CALLER + Users.BOUNDS.getUser,
       // auth's app at the person's account, the person from the directory (apps-ops.ts).
-      "/api/v3/apps/:slug": 3 + 2,
-      "/api/v3/users/:agent/reach": 3 + Reach.BOUNDS.getReach,
+      "/api/v3/apps/:slug": CALLER + 2,
+      "/api/v3/users/:agent/reach": CALLER + Reach.BOUNDS.getReach,
       "/api/v3/repos/:owner/:repo/collaborators/:username":
-        3 + Collaborator.BOUNDS.getCollaborator,
+        CALLER + Collaborator.BOUNDS.getCollaborator,
       "/api/v3/repos/:owner/:repo/collaborators/:username/permission":
-        3 + Collaborator.BOUNDS.getCollaboratorPermission,
-      "/api/v3/repos/:owner/:repo/teams": 3 + Collaborator.BOUNDS.getRepoTeams,
+        CALLER + Collaborator.BOUNDS.getCollaboratorPermission,
+      "/api/v3/repos/:owner/:repo/teams":
+        CALLER + Collaborator.BOUNDS.getRepoTeams,
       // The path's last method, DELETE: it and PUT take one call more than GET.
       "/api/v3/repos/:owner/:repo/subscription":
-        3 + Watches.BOUNDS.deleteRepoSubscription,
+        CALLER + Watches.BOUNDS.deleteRepoSubscription,
       "/api/v3/repos/:owner/:repo/subscribers":
-        3 + Watches.BOUNDS.listSubscribers,
-      "/api/v3/repos/:owner/:repo/overlaps": 3 + Overlaps.BOUNDS.listOverlaps,
+        CALLER + Watches.BOUNDS.listSubscribers,
+      "/api/v3/repos/:owner/:repo/overlaps":
+        CALLER + Overlaps.BOUNDS.listOverlaps,
+      // The repository by name, then RepoService's upload stream (images-ops.ts).
+      "/api/v3/repos/:owner/:repo/images": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
-        3 + SecretScanning.BOUNDS.createPushProtectionBypass,
-      "/api/v3/repos/:owner/:repo/watches": 3 + Watches.BOUNDS.repoWatches,
-      "/api/v3/repos/:owner/:repo/watches/:id": 3 + Watches.BOUNDS.putRepoWatch,
+        CALLER + SecretScanning.BOUNDS.createPushProtectionBypass,
+      "/api/v3/repos/:owner/:repo/watches": CALLER + Watches.BOUNDS.repoWatches,
+      "/api/v3/repos/:owner/:repo/watches/:id":
+        CALLER + Watches.BOUNDS.putRepoWatch,
       "/api/v3/orgs/:org/teams/:team_slug/repos/:owner/:repo":
-        3 + Collaborator.BOUNDS.teamRepo,
-      "/api/v3/users/:username/repos": 3 + Users.BOUNDS.userRepos,
-      "/api/v3/user/repos": 3 + Users.BOUNDS.accountRepos,
-      "/api/v3/user/orgs": 3 + Orgs.BOUNDS.userOrgs,
-      "/api/v3/orgs/:org": 3 + Orgs.BOUNDS.getOrg,
-      "/api/v3/orgs/:org/repos": 3 + Orgs.BOUNDS.orgRepos,
-      "/api/v3/orgs/:org/members": 3 + Orgs.BOUNDS.orgMembers,
-      "/api/v3/orgs/:org/teams": 3 + Orgs.BOUNDS.orgTeams,
-      "/api/v3/orgs/:org/members/:username": 3 + Orgs.BOUNDS.orgMember,
-      "/api/v3/orgs/:org/memberships/:username": 3 + Orgs.BOUNDS.orgMembership,
-      "/api/v3/orgs/:org/teams/:team_slug": 3 + Orgs.BOUNDS.orgTeam,
+        CALLER + Collaborator.BOUNDS.teamRepo,
+      "/api/v3/users/:username/repos": CALLER + Users.BOUNDS.userRepos,
+      "/api/v3/user/repos": CALLER + Users.BOUNDS.accountRepos,
+      "/api/v3/user/orgs": CALLER + Orgs.BOUNDS.userOrgs,
+      "/api/v3/orgs/:org": CALLER + Orgs.BOUNDS.getOrg,
+      "/api/v3/orgs/:org/repos": CALLER + Orgs.BOUNDS.orgRepos,
+      "/api/v3/orgs/:org/members": CALLER + Orgs.BOUNDS.orgMembers,
+      "/api/v3/orgs/:org/teams": CALLER + Orgs.BOUNDS.orgTeams,
+      "/api/v3/orgs/:org/members/:username": CALLER + Orgs.BOUNDS.orgMember,
+      "/api/v3/orgs/:org/memberships/:username":
+        CALLER + Orgs.BOUNDS.orgMembership,
+      "/api/v3/orgs/:org/teams/:team_slug": CALLER + Orgs.BOUNDS.orgTeam,
       "/api/v3/orgs/:org/teams/:team_slug/members":
-        3 + Orgs.BOUNDS.orgTeamMembers,
+        CALLER + Orgs.BOUNDS.orgTeamMembers,
       "/api/v3/orgs/:org/teams/:team_slug/memberships/:username":
-        3 + Orgs.BOUNDS.orgTeamMembership,
-      "/api/v3/repos/:owner/:repo": 3 + Repos.BOUNDS.getRepo,
-      "/api/v3/repositories/:id": 3 + Repos.BOUNDS.getRepoById,
-      "/api/v3/meta": 3,
-      "/api/v3/rate_limit": 3,
-      "/api/v3/search/code": 3 + Search.BOUNDS.searchCode,
-      "/api/v3/search/commits": 3 + Search.BOUNDS.searchCommits,
-      "/api/v3/search/issues": 3 + Search.BOUNDS.searchIssues,
-      "/api/v3/search/repositories": 3 + Search.BOUNDS.searchRepositories,
+        CALLER + Orgs.BOUNDS.orgTeamMembership,
+      "/api/v3/repos/:owner/:repo": CALLER + Repos.BOUNDS.getRepo,
+      // By path, so the last method's: PUT's, past GET's getTopics.
+      "/api/v3/repos/:owner/:repo/topics": CALLER + Repos.BOUNDS.replaceTopics,
+      "/api/v3/repositories/:id": CALLER + Repos.BOUNDS.getRepoById,
+      "/api/v3/meta": CALLER,
+      "/api/v3/rate_limit": CALLER,
+      "/api/v3/search/code": CALLER + Search.BOUNDS.searchCode,
+      "/api/v3/search/commits": CALLER + Search.BOUNDS.searchCommits,
+      "/api/v3/search/issues": CALLER + Search.BOUNDS.searchIssues,
+      "/api/v3/search/repositories": CALLER + Search.BOUNDS.searchRepositories,
       // The path's last method, POST: the directory, then the Repo.
-      "/api/v3/search/index/:owner/:repo": 3 + 2,
-      "/api/repos/:owner/:repo/record": 3 + RecordRest.BOUNDS.getRecord,
-      "/api/repos/:owner/:repo/projects": 3 + RecordRest.BOUNDS.getProjects,
-      "/api/repos/:owner/:repo/keys/:name": 3 + 2,
-      "/api/repos/:owner/:repo/keys/:name/uses": 3 + 2,
-      "/api/repos/:owner/:repo/keys/asks": 3 + 2,
-      "/api/repos/:owner/:repo/keys/asks/:id": 3 + 2,
-      "/api/repos/:owner/:repo/keys/:name/agents/:login": 3 + 3,
-      "/api/repos/:owner/:repo/keys/:name/workflows": 3 + 2,
-      "/api/repos/:owner/:repo/keys/:name/mirror": 3 + 2,
-      "/api/repos/:owner/:repo/mirror": 3 + 2,
-      "/api/repos/:owner/:repo/mirror/push": 3 + 2,
+      "/api/v3/search/index/:owner/:repo": CALLER + 2,
+      "/api/repos/:owner/:repo/keys/:name": CALLER + 2,
+      "/api/repos/:owner/:repo/keys/:name/uses": CALLER + 2,
+      "/api/repos/:owner/:repo/keys/asks": CALLER + 2,
+      "/api/repos/:owner/:repo/keys/asks/:id": CALLER + 2,
+      "/api/repos/:owner/:repo/keys/:name/agents/:login": CALLER + 3,
+      "/api/repos/:owner/:repo/keys/:name/workflows": CALLER + 2,
+      "/api/repos/:owner/:repo/keys/:name/mirror": CALLER + 2,
+      "/api/repos/:owner/:repo/mirror": CALLER + 2,
+      "/api/repos/:owner/:repo/mirror/push": CALLER + 2,
     });
     const P = "/api/v3/repos/:owner/:repo";
     expect(
@@ -5127,63 +5344,67 @@ describe("each route's subrequest bound", () => {
         ]),
       ),
     ).toEqual({
-      "POST /pulls": 3 + Pulls.BOUNDS.createPull,
-      "GET /pulls": 3 + Pulls.BOUNDS.listPulls,
-      "GET /pulls/:number": 3 + Pulls.BOUNDS.getPull,
-      "GET /commits/:commit_sha/pulls": 3 + Pulls.BOUNDS.listCommitPulls,
-      "PATCH /pulls/:number": 3 + Pulls.BOUNDS.editPull,
-      "PUT /pulls/:number/merge": 3 + Pulls.BOUNDS.mergePull,
-      "PUT /pulls/:number/update-branch": 3 + Pulls.BOUNDS.updateBranch,
-      "POST /pulls/:number/reviews": 3 + Pulls.BOUNDS.createReview,
-      "GET /pulls/:number/reviews": 3 + Pulls.BOUNDS.listReviews,
-      "GET /pulls/:number/comments": 3 + Pulls.BOUNDS.listReviewComments,
-      "POST /pulls/:number/comments": 3 + Pulls.BOUNDS.createReviewComment,
+      "POST /pulls": CALLER + Pulls.BOUNDS.createPull,
+      "GET /pulls": CALLER + Pulls.BOUNDS.listPulls,
+      "GET /pulls/:number": CALLER + Pulls.BOUNDS.getPull,
+      "GET /commits/:commit_sha/pulls": CALLER + Pulls.BOUNDS.listCommitPulls,
+      "PATCH /pulls/:number": CALLER + Pulls.BOUNDS.editPull,
+      "PUT /pulls/:number/merge": CALLER + Pulls.BOUNDS.mergePull,
+      "PUT /pulls/:number/update-branch": CALLER + Pulls.BOUNDS.updateBranch,
+      "POST /pulls/:number/reviews": CALLER + Pulls.BOUNDS.createReview,
+      "GET /pulls/:number/reviews": CALLER + Pulls.BOUNDS.listReviews,
+      "GET /pulls/:number/comments": CALLER + Pulls.BOUNDS.listReviewComments,
+      "POST /pulls/:number/comments": CALLER + Pulls.BOUNDS.createReviewComment,
       "POST /pulls/:number/comments/:comment_id/replies":
-        3 + Pulls.BOUNDS.createReply,
-      "PUT /pulls/:number/queue": 3 + Pulls.BOUNDS.enqueuePull,
-      "DELETE /pulls/:number/queue": 3 + Pulls.BOUNDS.dequeuePull,
-      "GET /pulls/comments": 3 + Pulls.BOUNDS.listRepoReviewComments,
-      "GET /pulls/comments/:comment_id": 3 + Pulls.BOUNDS.getReviewComment,
-      "GET /pulls/:number/merge": 3 + Pulls.BOUNDS.isMerged,
+        CALLER + Pulls.BOUNDS.createReply,
+      "PUT /pulls/:number/queue": CALLER + Pulls.BOUNDS.enqueuePull,
+      "DELETE /pulls/:number/queue": CALLER + Pulls.BOUNDS.dequeuePull,
+      "GET /pulls/comments": CALLER + Pulls.BOUNDS.listRepoReviewComments,
+      "GET /pulls/comments/:comment_id": CALLER + Pulls.BOUNDS.getReviewComment,
+      "GET /pulls/:number/merge": CALLER + Pulls.BOUNDS.isMerged,
       "GET /pulls/:number/requested_reviewers":
-        3 + Pulls.BOUNDS.requestedReviewers,
+        CALLER + Pulls.BOUNDS.requestedReviewers,
       "POST /pulls/:number/requested_reviewers":
-        3 + Pulls.BOUNDS.requestReviewers,
+        CALLER + Pulls.BOUNDS.requestReviewers,
       "DELETE /pulls/:number/requested_reviewers":
-        3 + Pulls.BOUNDS.requestReviewers,
-      "GET /pulls/:number/reviews/:review_id": 3 + Pulls.BOUNDS.getReview,
+        CALLER + Pulls.BOUNDS.requestReviewers,
+      "GET /pulls/:number/reviews/:review_id": CALLER + Pulls.BOUNDS.getReview,
       "GET /pulls/:number/reviews/:review_id/comments":
-        3 + Pulls.BOUNDS.listReviewCommentsOf,
-      "GET /pulls/:number/threads/:thread_id": 3 + Pulls.BOUNDS.getThread,
+        CALLER + Pulls.BOUNDS.listReviewCommentsOf,
+      "GET /pulls/:number/threads/:thread_id": CALLER + Pulls.BOUNDS.getThread,
       "POST /pulls/:number/reviews/:review_id/events":
-        3 + Reviews.BOUNDS.submitReview,
-      "PUT /pulls/:number/reviews/:review_id": 3 + Reviews.BOUNDS.editReview,
+        CALLER + Reviews.BOUNDS.submitReview,
+      "PUT /pulls/:number/reviews/:review_id":
+        CALLER + Reviews.BOUNDS.editReview,
       "DELETE /pulls/:number/reviews/:review_id":
-        3 + Reviews.BOUNDS.discardReview,
+        CALLER + Reviews.BOUNDS.discardReview,
       "PUT /pulls/:number/reviews/:review_id/dismissals":
-        3 + Reviews.BOUNDS.dismissReview,
+        CALLER + Reviews.BOUNDS.dismissReview,
       "POST /pulls/:number/reviews/:review_id/comments":
-        3 + Reviews.BOUNDS.addReviewComment,
-      "PATCH /pulls/comments/:comment_id": 3 + Reviews.BOUNDS.editReviewComment,
+        CALLER + Reviews.BOUNDS.addReviewComment,
+      "PATCH /pulls/comments/:comment_id":
+        CALLER + Reviews.BOUNDS.editReviewComment,
       "DELETE /pulls/comments/:comment_id":
-        3 + Reviews.BOUNDS.deleteReviewComment,
+        CALLER + Reviews.BOUNDS.deleteReviewComment,
       "GET /pulls/comments/:comment_id/reactions":
-        3 + Reviews.BOUNDS.listCommentReactions,
+        CALLER + Reviews.BOUNDS.listCommentReactions,
       "POST /pulls/comments/:comment_id/reactions":
-        3 + Reviews.BOUNDS.createCommentReaction,
+        CALLER + Reviews.BOUNDS.createCommentReaction,
       "DELETE /pulls/comments/:comment_id/reactions/:reaction_id":
-        3 + Reviews.BOUNDS.deleteCommentReaction,
-      "GET /pulls/:number/threads": 3 + Reviews.BOUNDS.listThreads,
+        CALLER + Reviews.BOUNDS.deleteCommentReaction,
+      "GET /pulls/:number/threads": CALLER + Reviews.BOUNDS.listThreads,
       "PUT /pulls/:number/threads/:thread_id/resolution":
-        3 + Reviews.BOUNDS.setResolution,
+        CALLER + Reviews.BOUNDS.setResolution,
       "DELETE /pulls/:number/threads/:thread_id/resolution":
-        3 + Reviews.BOUNDS.setResolution,
-      "POST /pulls/:number/suggestions": 3 + Reviews.BOUNDS.applySuggestions,
-      "PUT /pulls/:number/auto-merge": 3 + Reviews.BOUNDS.setAutoMerge,
-      "DELETE /pulls/:number/auto-merge": 3 + Reviews.BOUNDS.clearAutoMerge,
-      "GET /pulls/:number/files": 3 + Commits.BOUNDS.listPullFiles,
-      "GET /pulls/:number/commits": 3 + Commits.BOUNDS.listPullCommits,
-      "GET /merge-queue": 3 + Pulls.BOUNDS.mergeQueue,
+        CALLER + Reviews.BOUNDS.setResolution,
+      "POST /pulls/:number/suggestions":
+        CALLER + Reviews.BOUNDS.applySuggestions,
+      "PUT /pulls/:number/auto-merge": CALLER + Reviews.BOUNDS.setAutoMerge,
+      "DELETE /pulls/:number/auto-merge":
+        CALLER + Reviews.BOUNDS.clearAutoMerge,
+      "GET /pulls/:number/files": CALLER + Commits.BOUNDS.listPullFiles,
+      "GET /pulls/:number/commits": CALLER + Commits.BOUNDS.listPullCommits,
+      "GET /merge-queue": CALLER + Pulls.BOUNDS.mergeQueue,
     });
     expect(
       Object.fromEntries(
@@ -5193,82 +5414,88 @@ describe("each route's subrequest bound", () => {
         ]),
       ),
     ).toEqual({
-      "GET /actions/jobs/:job_id/logs": 3 + 4,
-      "GET /actions/jobs/:job_id/summary": 3 + 2,
-      "GET /actions/jobs/:job_id": 3 + Ci.BOUNDS.getJob,
-      "GET /actions/workflows": 3 + Actions.BOUNDS.listWorkflows,
-      "GET /actions/workflows/:workflow_id": 3 + Actions.BOUNDS.getWorkflow,
-      "GET /actions/workflows/:workflow_id/runs": 3 + Actions.BOUNDS.listRuns,
-      "GET /actions/runs": 3 + Actions.BOUNDS.listRuns,
-      "GET /actions/runs/:run_id": 3 + Actions.BOUNDS.getRun,
-      "DELETE /actions/runs/:run_id": 3 + Actions.BOUNDS.deleteRun,
-      "GET /actions/runs/:run_id/jobs": 3 + Actions.BOUNDS.listRunJobs,
+      "GET /actions/jobs/:job_id/logs": CALLER + 4,
+      "GET /actions/jobs/:job_id/summary": CALLER + 2,
+      "GET /actions/jobs/:job_id": CALLER + Ci.BOUNDS.getJob,
+      "GET /actions/workflows": CALLER + Actions.BOUNDS.listWorkflows,
+      "GET /actions/workflows/:workflow_id":
+        CALLER + Actions.BOUNDS.getWorkflow,
+      "GET /actions/workflows/:workflow_id/runs":
+        CALLER + Actions.BOUNDS.listRuns,
+      "GET /actions/runs": CALLER + Actions.BOUNDS.listRuns,
+      "GET /actions/runs/:run_id": CALLER + Actions.BOUNDS.getRun,
+      "DELETE /actions/runs/:run_id": CALLER + Actions.BOUNDS.deleteRun,
+      "GET /actions/runs/:run_id/jobs": CALLER + Actions.BOUNDS.listRunJobs,
       "GET /actions/runs/:run_id/attempts/:attempt_number/jobs":
-        3 + Actions.BOUNDS.listRunJobs,
-      "POST /actions/runs/:run_id/rerun": 3 + Actions.BOUNDS.rerunRun,
+        CALLER + Actions.BOUNDS.listRunJobs,
+      "POST /actions/runs/:run_id/rerun": CALLER + Actions.BOUNDS.rerunRun,
       "POST /actions/runs/:run_id/rerun-failed-jobs":
-        3 + Actions.BOUNDS.rerunRun,
-      "POST /actions/runs/:run_id/cancel": 3 + Actions.BOUNDS.cancelRun,
-      "POST /actions/runs/:run_id/approve": 3 + Actions.BOUNDS.approveRun,
-      "POST /actions/jobs/:job_id/rerun": 3 + Actions.BOUNDS.rerunJob,
-      "GET /check-suites/:check_suite_id": 3 + Ci.BOUNDS.getCheckSuite,
-      "GET /check-runs/:check_run_id": 3 + Ci.BOUNDS.getCheckRun,
-      "PATCH /check-runs/:check_run_id": 3 + Ci.BOUNDS.updateCheckRun,
+        CALLER + Actions.BOUNDS.rerunRun,
+      "POST /actions/runs/:run_id/cancel": CALLER + Actions.BOUNDS.cancelRun,
+      "POST /actions/runs/:run_id/approve": CALLER + Actions.BOUNDS.approveRun,
+      "POST /actions/jobs/:job_id/rerun": CALLER + Actions.BOUNDS.rerunJob,
+      "GET /check-suites/:check_suite_id": CALLER + Ci.BOUNDS.getCheckSuite,
+      "GET /check-runs/:check_run_id": CALLER + Ci.BOUNDS.getCheckRun,
+      "PATCH /check-runs/:check_run_id": CALLER + Ci.BOUNDS.updateCheckRun,
       "GET /check-suites/:check_suite_id/check-runs":
-        3 + Ci.BOUNDS.listSuiteCheckRuns,
+        CALLER + Ci.BOUNDS.listSuiteCheckRuns,
       "GET /commits/:ref/check-annotations":
-        3 + Ci.BOUNDS.listCommitAnnotations,
-      "GET /commits/:ref/status": 3 + Ci.BOUNDS.getCombinedStatus,
-      "GET /commits/:ref/statuses": 3 + Ci.BOUNDS.listCommitStatuses,
-      "GET /commits/:ref/rollup": 3 + Ci.BOUNDS.getRollup,
-      "GET /actions/commit-states": 3 + Ci.BOUNDS.commitStates,
-      "GET /commits/:ref/check-suites": 3 + Ci.BOUNDS.listCommitCheckSuites,
-      "GET /actions/jobs/:job_id/logs/live": 3 + Ci.BOUNDS.getJobLogsLive,
-      "GET /actions/runs/:run_id/logs": 3 + 2,
-      "GET /actions/runs/:run_id/attempts/:attempt_number/logs": 3 + 2,
-      "GET /actions/permissions/artifact-and-log-retention": 3 + 2,
-      "GET /actions/caches": 3 + 2,
-      "DELETE /actions/caches": 3 + 2,
-      "DELETE /actions/caches/:cache_id": 3 + 2,
-      "GET /actions/cache/usage": 3 + 2,
-      "GET /actions/cache/usage-policy": 3 + 2,
-      "PATCH /actions/cache/usage-policy": 3 + 2,
-      "GET /actions/secrets": 3 + 2,
-      "GET /actions/secrets/public-key": 3 + 2,
-      "GET /actions/secrets/:secret_name": 3 + 2,
-      "PUT /actions/secrets/:secret_name": 3 + 2,
-      "DELETE /actions/secrets/:secret_name": 3 + 2,
-      "GET /actions/variables": 3 + 2,
-      "POST /actions/variables": 3 + 2,
-      "GET /actions/variables/:name": 3 + 2,
-      "PATCH /actions/variables/:name": 3 + 2,
-      "DELETE /actions/variables/:name": 3 + 2,
-      "GET /actions/artifacts": 3 + Ci.BOUNDS.listArtifacts,
-      "GET /actions/runs/:run_id/artifacts": 3 + Ci.BOUNDS.listArtifacts,
-      "GET /actions/artifacts/:artifact_id": 3 + Ci.BOUNDS.getArtifact,
-      "DELETE /actions/artifacts/:artifact_id": 3 + Ci.BOUNDS.deleteArtifact,
-      "GET /actions/artifacts/:artifact_id/:archive_format": 3 + 2,
-      "PUT /actions/permissions/artifact-and-log-retention": 3 + 2,
-      "POST /actions/workflows/:workflow_id/dispatches": 3 + 2,
-      "PUT /actions/workflows/:workflow_id/enable": 3 + 2,
-      "PUT /actions/workflows/:workflow_id/disable": 3 + 2,
-      "GET /commits/:ref/check-runs": 3 + Ci.BOUNDS.listCheckRuns,
-      "POST /check-runs": 3 + Ci.BOUNDS.createCheckRun,
+        CALLER + Ci.BOUNDS.listCommitAnnotations,
+      "GET /commits/:ref/status": CALLER + Ci.BOUNDS.getCombinedStatus,
+      "GET /commits/:ref/statuses": CALLER + Ci.BOUNDS.listCommitStatuses,
+      "GET /commits/:ref/rollup": CALLER + Ci.BOUNDS.getRollup,
+      "GET /actions/commit-states": CALLER + Ci.BOUNDS.commitStates,
+      "GET /commits/:ref/check-suites":
+        CALLER + Ci.BOUNDS.listCommitCheckSuites,
+      "GET /actions/jobs/:job_id/logs/live": CALLER + Ci.BOUNDS.getJobLogsLive,
+      "GET /actions/runs/:run_id/logs": CALLER + 2,
+      "GET /actions/runs/:run_id/attempts/:attempt_number/logs": CALLER + 2,
+      "GET /actions/permissions/artifact-and-log-retention": CALLER + 2,
+      "GET /actions/caches": CALLER + 2,
+      "DELETE /actions/caches": CALLER + 2,
+      "DELETE /actions/caches/:cache_id": CALLER + 2,
+      "GET /actions/cache/usage": CALLER + 2,
+      "GET /actions/cache/usage-policy": CALLER + 2,
+      "PATCH /actions/cache/usage-policy": CALLER + 2,
+      "GET /actions/secrets": CALLER + 2,
+      "GET /actions/secrets/public-key": CALLER + 2,
+      "GET /actions/secrets/:secret_name": CALLER + 2,
+      "PUT /actions/secrets/:secret_name": CALLER + 2,
+      "DELETE /actions/secrets/:secret_name": CALLER + 2,
+      "GET /actions/variables": CALLER + 2,
+      "POST /actions/variables": CALLER + 2,
+      "GET /actions/variables/:name": CALLER + 2,
+      "PATCH /actions/variables/:name": CALLER + 2,
+      "DELETE /actions/variables/:name": CALLER + 2,
+      "GET /actions/artifacts": CALLER + Ci.BOUNDS.listArtifacts,
+      "GET /actions/runs/:run_id/artifacts": CALLER + Ci.BOUNDS.listArtifacts,
+      "GET /actions/artifacts/:artifact_id": CALLER + Ci.BOUNDS.getArtifact,
+      "DELETE /actions/artifacts/:artifact_id":
+        CALLER + Ci.BOUNDS.deleteArtifact,
+      "GET /actions/artifacts/:artifact_id/:archive_format": CALLER + 2,
+      "PUT /actions/permissions/artifact-and-log-retention": CALLER + 2,
+      "POST /actions/workflows/:workflow_id/dispatches": CALLER + 2,
+      "PUT /actions/workflows/:workflow_id/enable": CALLER + 2,
+      "PUT /actions/workflows/:workflow_id/disable": CALLER + 2,
+      "GET /commits/:ref/check-runs": CALLER + Ci.BOUNDS.listCheckRuns,
+      "POST /check-runs": CALLER + Ci.BOUNDS.createCheckRun,
       "GET /check-runs/:check_run_id/annotations":
-        3 + Ci.BOUNDS.listCheckRunAnnotations,
-      "POST /statuses/:sha": 3 + Ci.BOUNDS.createStatus,
-      "PUT /branches/:branch/protection": 3 + Protection.BOUNDS.putProtection,
-      "GET /branches/:branch/protection": 3 + Protection.BOUNDS.getProtection,
+        CALLER + Ci.BOUNDS.listCheckRunAnnotations,
+      "POST /statuses/:sha": CALLER + Ci.BOUNDS.createStatus,
+      "PUT /branches/:branch/protection":
+        CALLER + Protection.BOUNDS.putProtection,
+      "GET /branches/:branch/protection":
+        CALLER + Protection.BOUNDS.getProtection,
       "DELETE /branches/:branch/protection":
-        3 + Protection.BOUNDS.deleteProtection,
-      "GET /branches": 3 + Branches.BOUNDS.listBranches,
-      "GET /branches/*branch": 3 + Branches.BOUNDS.getBranch,
-      "GET /rules/branches/*branch": 3 + Branches.BOUNDS.branchRules,
-      "GET /rulesets": 3 + Branches.BOUNDS.listRulesets,
-      "GET /rulesets/:ruleset_id": 3 + Branches.BOUNDS.getRuleset,
-      "POST /rulesets": 3 + Branches.BOUNDS.createRuleset,
-      "PUT /rulesets/:ruleset_id": 3 + Branches.BOUNDS.updateRuleset,
-      "DELETE /rulesets/:ruleset_id": 3 + Branches.BOUNDS.deleteRuleset,
+        CALLER + Protection.BOUNDS.deleteProtection,
+      "GET /branches": CALLER + Branches.BOUNDS.listBranches,
+      "GET /branches/*branch": CALLER + Branches.BOUNDS.getBranch,
+      "GET /rules/branches/*branch": CALLER + Branches.BOUNDS.branchRules,
+      "GET /rulesets": CALLER + Branches.BOUNDS.listRulesets,
+      "GET /rulesets/:ruleset_id": CALLER + Branches.BOUNDS.getRuleset,
+      "POST /rulesets": CALLER + Branches.BOUNDS.createRuleset,
+      "PUT /rulesets/:ruleset_id": CALLER + Branches.BOUNDS.updateRuleset,
+      "DELETE /rulesets/:ruleset_id": CALLER + Branches.BOUNDS.deleteRuleset,
     });
     expect(
       Object.fromEntries(
@@ -5278,19 +5505,19 @@ describe("each route's subrequest bound", () => {
         ]),
       ),
     ).toEqual({
-      "GET /hooks": 3 + Webhooks.BOUNDS.listHooks,
-      "POST /hooks": 3 + Webhooks.BOUNDS.createHook,
-      "GET /hooks/:hook_id": 3 + Webhooks.BOUNDS.getHook,
-      "PATCH /hooks/:hook_id": 3 + Webhooks.BOUNDS.updateHook,
-      "DELETE /hooks/:hook_id": 3 + Webhooks.BOUNDS.deleteHook,
-      "GET /hooks/:hook_id/config": 3 + Webhooks.BOUNDS.getHookConfig,
-      "PATCH /hooks/:hook_id/config": 3 + Webhooks.BOUNDS.updateHookConfig,
-      "POST /hooks/:hook_id/pings": 3 + Webhooks.BOUNDS.pingHook,
-      "GET /hooks/:hook_id/deliveries": 3 + Webhooks.BOUNDS.listDeliveries,
+      "GET /hooks": CALLER + Webhooks.BOUNDS.listHooks,
+      "POST /hooks": CALLER + Webhooks.BOUNDS.createHook,
+      "GET /hooks/:hook_id": CALLER + Webhooks.BOUNDS.getHook,
+      "PATCH /hooks/:hook_id": CALLER + Webhooks.BOUNDS.updateHook,
+      "DELETE /hooks/:hook_id": CALLER + Webhooks.BOUNDS.deleteHook,
+      "GET /hooks/:hook_id/config": CALLER + Webhooks.BOUNDS.getHookConfig,
+      "PATCH /hooks/:hook_id/config": CALLER + Webhooks.BOUNDS.updateHookConfig,
+      "POST /hooks/:hook_id/pings": CALLER + Webhooks.BOUNDS.pingHook,
+      "GET /hooks/:hook_id/deliveries": CALLER + Webhooks.BOUNDS.listDeliveries,
       "GET /hooks/:hook_id/deliveries/:delivery_id":
-        3 + Webhooks.BOUNDS.getDelivery,
+        CALLER + Webhooks.BOUNDS.getDelivery,
       "POST /hooks/:hook_id/deliveries/:delivery_id/attempts":
-        3 + Webhooks.BOUNDS.redeliver,
+        CALLER + Webhooks.BOUNDS.redeliver,
     });
     expect(
       Object.fromEntries(
@@ -5300,24 +5527,24 @@ describe("each route's subrequest bound", () => {
         ]),
       ),
     ).toEqual({
-      "GET /releases": 3 + Releases.BOUNDS.listReleases,
-      "POST /releases": 3 + Releases.BOUNDS.createRelease,
-      "GET /releases/latest": 3 + Releases.BOUNDS.getRelease,
-      "GET /releases/tags/:tag": 3 + Releases.BOUNDS.getRelease,
-      "GET /releases/:release_id": 3 + Releases.BOUNDS.getRelease,
-      "PATCH /releases/:release_id": 3 + Releases.BOUNDS.updateRelease,
-      "DELETE /releases/:release_id": 3 + Releases.BOUNDS.deleteRelease,
-      "GET /releases/:release_id/assets": 3 + Releases.BOUNDS.listAssets,
-      "POST /releases/:release_id/assets": 3 + Releases.BOUNDS.uploadAsset,
+      "GET /releases": CALLER + Releases.BOUNDS.listReleases,
+      "POST /releases": CALLER + Releases.BOUNDS.createRelease,
+      "GET /releases/latest": CALLER + Releases.BOUNDS.getRelease,
+      "GET /releases/tags/:tag": CALLER + Releases.BOUNDS.getRelease,
+      "GET /releases/:release_id": CALLER + Releases.BOUNDS.getRelease,
+      "PATCH /releases/:release_id": CALLER + Releases.BOUNDS.updateRelease,
+      "DELETE /releases/:release_id": CALLER + Releases.BOUNDS.deleteRelease,
+      "GET /releases/:release_id/assets": CALLER + Releases.BOUNDS.listAssets,
+      "POST /releases/:release_id/assets": CALLER + Releases.BOUNDS.uploadAsset,
       "POST /releases/:release_id/assets/uploads":
-        3 + Releases.BOUNDS.beginAssetUpload,
+        CALLER + Releases.BOUNDS.beginAssetUpload,
       "PUT /releases/assets/:asset_id/parts/:n":
-        3 + Releases.BOUNDS.uploadAssetPart,
+        CALLER + Releases.BOUNDS.uploadAssetPart,
       "POST /releases/assets/:asset_id/complete":
-        3 + Releases.BOUNDS.completeAssetUpload,
-      "GET /releases/assets/:asset_id": 3 + Releases.BOUNDS.getAsset,
-      "PATCH /releases/assets/:asset_id": 3 + Releases.BOUNDS.updateAsset,
-      "DELETE /releases/assets/:asset_id": 3 + Releases.BOUNDS.deleteAsset,
+        CALLER + Releases.BOUNDS.completeAssetUpload,
+      "GET /releases/assets/:asset_id": CALLER + Releases.BOUNDS.getAsset,
+      "PATCH /releases/assets/:asset_id": CALLER + Releases.BOUNDS.updateAsset,
+      "DELETE /releases/assets/:asset_id": CALLER + Releases.BOUNDS.deleteAsset,
     });
     expect(
       Object.fromEntries(
@@ -5327,24 +5554,25 @@ describe("each route's subrequest bound", () => {
         ]),
       ),
     ).toEqual({
-      "GET /deployments": 3 + Deployments.BOUNDS.listDeployments,
-      "POST /deployments": 3 + Deployments.BOUNDS.createDeployment,
-      "GET /deployments/:deployment_id": 3 + Deployments.BOUNDS.getDeployment,
+      "GET /deployments": CALLER + Deployments.BOUNDS.listDeployments,
+      "POST /deployments": CALLER + Deployments.BOUNDS.createDeployment,
+      "GET /deployments/:deployment_id":
+        CALLER + Deployments.BOUNDS.getDeployment,
       "DELETE /deployments/:deployment_id":
-        3 + Deployments.BOUNDS.deleteDeployment,
+        CALLER + Deployments.BOUNDS.deleteDeployment,
       "GET /deployments/:deployment_id/statuses":
-        3 + Deployments.BOUNDS.listStatuses,
+        CALLER + Deployments.BOUNDS.listStatuses,
       "POST /deployments/:deployment_id/statuses":
-        3 + Deployments.BOUNDS.createStatus,
+        CALLER + Deployments.BOUNDS.createStatus,
       "GET /deployments/:deployment_id/statuses/:status_id":
-        3 + Deployments.BOUNDS.getStatus,
-      "GET /environments": 3 + Deployments.BOUNDS.listEnvironments,
+        CALLER + Deployments.BOUNDS.getStatus,
+      "GET /environments": CALLER + Deployments.BOUNDS.listEnvironments,
       "GET /environments/:environment_name":
-        3 + Deployments.BOUNDS.getEnvironment,
+        CALLER + Deployments.BOUNDS.getEnvironment,
       "PUT /environments/:environment_name":
-        3 + Deployments.BOUNDS.putEnvironment,
+        CALLER + Deployments.BOUNDS.putEnvironment,
       "DELETE /environments/:environment_name":
-        3 + Deployments.BOUNDS.deleteEnvironment,
+        CALLER + Deployments.BOUNDS.deleteEnvironment,
     });
     expect(
       Object.fromEntries(
@@ -5353,99 +5581,111 @@ describe("each route's subrequest bound", () => {
         ),
       ),
     ).toEqual({
-      "POST /api/v3/user/repos": 3 + Repos.BOUNDS.createUserRepo,
-      "POST /api/v3/orgs/:org/repos": 3 + Repos.BOUNDS.createOrgRepo,
-      "PATCH /api/v3/user": 3 + Users.BOUNDS.updateViewer,
-      "PUT /api/v3/users/:username/site_admin": 3 + Users.BOUNDS.putSiteAdmin,
+      "POST /api/v3/user/repos": CALLER + Repos.BOUNDS.createUserRepo,
+      "POST /api/v3/orgs/:org/repos": CALLER + Repos.BOUNDS.createOrgRepo,
+      "PATCH /api/v3/user": CALLER + Users.BOUNDS.updateViewer,
+      "PUT /api/v3/users/:username/site_admin":
+        CALLER + Users.BOUNDS.putSiteAdmin,
       "DELETE /api/v3/users/:username/site_admin":
-        3 + Users.BOUNDS.putSiteAdmin,
+        CALLER + Users.BOUNDS.putSiteAdmin,
       "PUT /api/v3/repos/:owner/:repo/collaborators/:username":
-        3 + Collaborators.BOUNDS.putCollaborator,
+        CALLER + Collaborators.BOUNDS.putCollaborator,
       "DELETE /api/v3/repos/:owner/:repo/collaborators/:username":
-        3 + Collaborators.BOUNDS.deleteCollaborator,
-      "PATCH /api/v3/repos/:owner/:repo": 3 + Repos.BOUNDS.editRepo,
-      "DELETE /api/v3/repos/:owner/:repo": 3 + Repos.BOUNDS.deleteRepo,
+        CALLER + Collaborators.BOUNDS.deleteCollaborator,
+      "PATCH /api/v3/repos/:owner/:repo": CALLER + Repos.BOUNDS.editRepo,
+      "DELETE /api/v3/repos/:owner/:repo": CALLER + Repos.BOUNDS.deleteRepo,
       "GET /api/v3/repos/:owner/:repo/collaborators":
-        3 + Collaborators.BOUNDS.listCollaborators,
+        CALLER + Collaborators.BOUNDS.listCollaborators,
       "GET /api/v3/repos/:owner/:repo/activity":
-        3 + Activity.BOUNDS.listActivity,
-      "GET /api/v3/repos/:owner/:repo/events": 3 + Events.BOUNDS.listRepoEvents,
-      "POST /api/v3/repos/:owner/:repo/forks": 3 + Forks.BOUNDS.createFork,
-      "GET /api/v3/repos/:owner/:repo/forks": 3 + Forks.BOUNDS.listForks,
+        CALLER + Activity.BOUNDS.listActivity,
+      "GET /api/v3/repos/:owner/:repo/events":
+        CALLER + Events.BOUNDS.listRepoEvents,
+      "POST /api/v3/repos/:owner/:repo/forks": CALLER + Forks.BOUNDS.createFork,
+      "GET /api/v3/repos/:owner/:repo/forks": CALLER + Forks.BOUNDS.listForks,
       "POST /api/v3/repos/:owner/:repo/merge-upstream":
-        3 + Forks.BOUNDS.mergeUpstream,
+        CALLER + Forks.BOUNDS.mergeUpstream,
+      "POST /api/v3/repos/:owner/:repo/transfer":
+        CALLER + Repos.BOUNDS.transferRepo,
       "GET /api/v3/user/repository_invitations":
-        3 + Invitations.BOUNDS.listReceivedInvitations,
+        CALLER + Invitations.BOUNDS.listReceivedInvitations,
       "PATCH /api/v3/user/repository_invitations/:invitation_id":
-        3 + Invitations.BOUNDS.acceptReceivedInvitation,
+        CALLER + Invitations.BOUNDS.acceptReceivedInvitation,
       "DELETE /api/v3/user/repository_invitations/:invitation_id":
-        3 + Invitations.BOUNDS.declineReceivedInvitation,
+        CALLER + Invitations.BOUNDS.declineReceivedInvitation,
       "GET /api/v3/repos/:owner/:repo/archived-refs":
-        3 + Archived.BOUNDS.archivedRefs,
+        CALLER + Archived.BOUNDS.archivedRefs,
       "GET /api/v3/repos/:owner/:repo/archived-refs/removed":
-        3 + Archived.BOUNDS.archivedRemovals,
+        CALLER + Archived.BOUNDS.archivedRemovals,
       "POST /api/v3/repos/:owner/:repo/archived-refs/removals":
-        3 + Archived.BOUNDS.askRemoval,
+        CALLER + Archived.BOUNDS.askRemoval,
       "GET /api/v3/repos/:owner/:repo/archived-refs/removals/:id":
-        3 + Archived.BOUNDS.removalOf,
+        CALLER + Archived.BOUNDS.removalOf,
       "POST /api/v3/repos/:owner/:repo/archived-refs/removals/:id/confirm":
-        3 + Archived.BOUNDS.confirmRemoval,
+        CALLER + Archived.BOUNDS.confirmRemoval,
       "DELETE /api/v3/repos/:owner/:repo/archived-refs":
-        3 + Archived.BOUNDS.removeArchived,
+        CALLER + Archived.BOUNDS.removeArchived,
       "POST /api/v3/repos/:owner/:repo/archived-refs/restore":
-        3 + Archived.BOUNDS.restoreArchived,
+        CALLER + Archived.BOUNDS.restoreArchived,
       "DELETE /api/v3/repos/:owner/:repo/git/refs/*ref":
-        3 + Archived.BOUNDS.deleteGitRef,
+        CALLER + Archived.BOUNDS.deleteGitRef,
       "POST /api/v3/repos/:owner/:repo/provenance/sessions":
-        3 + ProvenanceRest.BOUNDS.attachSessions,
+        CALLER + ProvenanceRest.BOUNDS.attachSessions,
       "GET /api/v3/repos/:owner/:repo/commits/:ref":
-        3 + CommitsRest.BOUNDS.getCommit,
+        CALLER + CommitsRest.BOUNDS.getCommit,
       "GET /api/v3/repos/:owner/:repo/provenance/:ref":
-        3 + CommitsRest.BOUNDS.getProvenance,
+        CALLER + CommitsRest.BOUNDS.getProvenance,
       "GET /api/v3/repos/:owner/:repo/push-hooks":
-        3 + PushHooksRest.BOUNDS.listPushHooks,
-      "POST /api/repos/:owner/:repo/projects":
-        3 + RecordRest.BOUNDS.createProject,
+        CALLER + PushHooksRest.BOUNDS.listPushHooks,
       "GET /api/v3/repos/:owner/:repo/commits":
-        3 + CommitsRest.BOUNDS.listCommits,
+        CALLER + CommitsRest.BOUNDS.listCommits,
       "GET /api/v3/repos/:owner/:repo/compare/*basehead":
-        3 + CommitsRest.BOUNDS.compareCommits,
-      "GET /api/v3/repos/:owner/:repo/blame/*path": 3 + Code.BOUNDS.getBlame,
-      "GET /api/v3/repos/:owner/:repo/tarball/*ref": 3 + Code.BOUNDS.getArchive,
-      "GET /api/v3/repos/:owner/:repo/zipball/*ref": 3 + Code.BOUNDS.getArchive,
+        CALLER + CommitsRest.BOUNDS.compareCommits,
+      "GET /api/v3/repos/:owner/:repo/blame/*path":
+        CALLER + Code.BOUNDS.getBlame,
+      "GET /api/v3/repos/:owner/:repo/tarball/*ref":
+        CALLER + Code.BOUNDS.getArchive,
+      "GET /api/v3/repos/:owner/:repo/zipball/*ref":
+        CALLER + Code.BOUNDS.getArchive,
       "GET /api/v3/repos/:owner/:repo/contents/*path":
-        3 + Code.BOUNDS.getContents,
-      "GET /api/v3/repos/:owner/:repo/readme": 3 + Code.BOUNDS.getReadme,
-      "GET /api/v3/repos/:owner/:repo/readme/*dir": 3 + Code.BOUNDS.getReadme,
+        CALLER + Code.BOUNDS.getContents,
+      "GET /api/v3/repos/:owner/:repo/readme": CALLER + Code.BOUNDS.getReadme,
+      "GET /api/v3/repos/:owner/:repo/readme/*dir":
+        CALLER + Code.BOUNDS.getReadme,
       "GET /api/v3/repos/:owner/:repo/git/trees/:sha":
-        3 + Code.BOUNDS.getGitTree,
+        CALLER + Code.BOUNDS.getGitTree,
       "GET /api/v3/repos/:owner/:repo/git/blobs/:sha":
-        3 + Code.BOUNDS.getGitBlob,
-      "GET /api/v3/repos/:owner/:repo/tags": 3 + Tags.BOUNDS.listTags,
-      "GET /api/v3/repos/:owner/:repo/git/refs": 3 + Tags.BOUNDS.getGitRefs,
+        CALLER + Code.BOUNDS.getGitBlob,
+      "GET /api/v3/repos/:owner/:repo/tags": CALLER + Tags.BOUNDS.listTags,
+      "GET /api/v3/repos/:owner/:repo/git/refs":
+        CALLER + Tags.BOUNDS.getGitRefs,
       "GET /api/v3/repos/:owner/:repo/git/refs/*ref":
-        3 + Tags.BOUNDS.getGitRefs,
+        CALLER + Tags.BOUNDS.getGitRefs,
       "GET /api/v3/repos/:owner/:repo/git/matching-refs/*ref":
-        3 + Tags.BOUNDS.getGitRefs,
-      "GET /api/v3/repos/:owner/:repo/git/ref/*ref": 3 + Tags.BOUNDS.getGitRefs,
+        CALLER + Tags.BOUNDS.getGitRefs,
+      "GET /api/v3/repos/:owner/:repo/git/ref/*ref":
+        CALLER + Tags.BOUNDS.getGitRefs,
       "GET /api/v3/repos/:owner/:repo/git/commits/:sha":
-        3 + GitObjects.BOUNDS.getGitCommit,
-      "POST /api/v3/repos/:owner/:repo/git/refs": 3 + GitObjects.BOUNDS.postRef,
+        CALLER + GitObjects.BOUNDS.getGitCommit,
+      "POST /api/v3/repos/:owner/:repo/git/refs":
+        CALLER + GitObjects.BOUNDS.postRef,
       "PATCH /api/v3/repos/:owner/:repo/git/refs/*ref":
-        3 + GitObjects.BOUNDS.patchRef,
+        CALLER + GitObjects.BOUNDS.patchRef,
       "POST /api/v3/repos/:owner/:repo/git/blobs":
-        3 + GitObjects.BOUNDS.postBlob,
+        CALLER + GitObjects.BOUNDS.postBlob,
       "POST /api/v3/repos/:owner/:repo/git/trees":
-        3 + GitObjects.BOUNDS.postTree,
+        CALLER + GitObjects.BOUNDS.postTree,
       "POST /api/v3/repos/:owner/:repo/git/commits":
-        3 + GitObjects.BOUNDS.postCommit,
-      "POST /api/v3/repos/:owner/:repo/git/tags": 3 + GitObjects.BOUNDS.postTag,
-      "GET /api/v3/repos/:owner/:repo/git/tags/:sha": 3 + Tags.BOUNDS.getGitTag,
-      "POST /api/v3/repos/:owner/:repo/files": 3 + Contents.BOUNDS.postFiles,
+        CALLER + GitObjects.BOUNDS.postCommit,
+      "POST /api/v3/repos/:owner/:repo/git/tags":
+        CALLER + GitObjects.BOUNDS.postTag,
+      "GET /api/v3/repos/:owner/:repo/git/tags/:sha":
+        CALLER + Tags.BOUNDS.getGitTag,
+      "POST /api/v3/repos/:owner/:repo/files":
+        CALLER + Contents.BOUNDS.postFiles,
       "PUT /api/v3/repos/:owner/:repo/contents/*path":
-        3 + Contents.BOUNDS.putContents,
+        CALLER + Contents.BOUNDS.putContents,
       "DELETE /api/v3/repos/:owner/:repo/contents/*path":
-        3 + Contents.BOUNDS.deleteContents,
+        CALLER + Contents.BOUNDS.deleteContents,
     });
     expect(
       Object.fromEntries(
@@ -5455,97 +5695,102 @@ describe("each route's subrequest bound", () => {
         ]),
       ),
     ).toEqual({
-      "POST /api/v3/repos/:owner/:repo/issues": 3 + Issues.BOUNDS.createIssue,
+      "POST /api/v3/repos/:owner/:repo/issues":
+        CALLER + Issues.BOUNDS.createIssue,
       "GET /api/v3/repos/:owner/:repo/issues/:number":
-        3 + Issues.BOUNDS.getIssue,
+        CALLER + Issues.BOUNDS.getIssue,
       "PATCH /api/v3/repos/:owner/:repo/issues/:number":
-        3 + Issues.BOUNDS.editIssue,
+        CALLER + Issues.BOUNDS.editIssue,
       "GET /api/v3/repos/:owner/:repo/issues/:number/comments":
-        3 + Issues.BOUNDS.listComments,
+        CALLER + Issues.BOUNDS.listComments,
       "POST /api/v3/repos/:owner/:repo/issues/:number/comments":
-        3 + Issues.BOUNDS.createComment,
+        CALLER + Issues.BOUNDS.createComment,
       "POST /api/v3/repos/:owner/:repo/issues/:number/reactions":
-        3 + Issues.BOUNDS.createReaction,
+        CALLER + Issues.BOUNDS.createReaction,
       "POST /api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions":
-        3 + Issues.BOUNDS.createReaction,
-      "POST /api/v3/repos/:owner/:repo/labels": 3 + Issues.BOUNDS.createLabel,
+        CALLER + Issues.BOUNDS.createReaction,
+      "POST /api/v3/repos/:owner/:repo/labels":
+        CALLER + Issues.BOUNDS.createLabel,
       "POST /api/v3/repos/:owner/:repo/milestones":
-        3 + Issues.BOUNDS.createMilestone,
-      "GET /api/v3/repos/:owner/:repo/issues": 3 + Issues.BOUNDS.listIssues,
+        CALLER + Issues.BOUNDS.createMilestone,
+      "GET /api/v3/repos/:owner/:repo/issues":
+        CALLER + Issues.BOUNDS.listIssues,
       "GET /api/v3/repos/:owner/:repo/issues/comments":
-        3 + Issues.BOUNDS.listRepoComments,
+        CALLER + Issues.BOUNDS.listRepoComments,
       "GET /api/v3/repos/:owner/:repo/issues/comments/:comment_id":
-        3 + Issues.BOUNDS.getComment,
+        CALLER + Issues.BOUNDS.getComment,
       "PATCH /api/v3/repos/:owner/:repo/issues/comments/:comment_id":
-        3 + Issues.BOUNDS.editComment,
+        CALLER + Issues.BOUNDS.editComment,
       "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id":
-        3 + Issues.BOUNDS.deleteComment,
+        CALLER + Issues.BOUNDS.deleteComment,
       "GET /api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions":
-        3 + Issues.BOUNDS.listReactions,
+        CALLER + Issues.BOUNDS.listReactions,
       "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions/:reaction_id":
-        3 + Issues.BOUNDS.deleteReaction,
+        CALLER + Issues.BOUNDS.deleteReaction,
       "GET /api/v3/repos/:owner/:repo/issues/:number/reactions":
-        3 + Issues.BOUNDS.listReactions,
+        CALLER + Issues.BOUNDS.listReactions,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/reactions/:reaction_id":
-        3 + Issues.BOUNDS.deleteReaction,
+        CALLER + Issues.BOUNDS.deleteReaction,
       "GET /api/v3/repos/:owner/:repo/issues/:number/labels":
-        3 + Issues.BOUNDS.listIssueLabels,
+        CALLER + Issues.BOUNDS.listIssueLabels,
       "POST /api/v3/repos/:owner/:repo/issues/:number/labels":
-        3 + Issues.BOUNDS.setIssueLabels,
+        CALLER + Issues.BOUNDS.setIssueLabels,
       "PUT /api/v3/repos/:owner/:repo/issues/:number/labels":
-        3 + Issues.BOUNDS.setIssueLabels,
+        CALLER + Issues.BOUNDS.setIssueLabels,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/labels":
-        3 + Issues.BOUNDS.setIssueLabels,
+        CALLER + Issues.BOUNDS.setIssueLabels,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/labels/:name":
-        3 + Issues.BOUNDS.removeIssueLabel,
+        CALLER + Issues.BOUNDS.removeIssueLabel,
       "POST /api/v3/repos/:owner/:repo/issues/:number/assignees":
-        3 + Issues.BOUNDS.assignIssue,
+        CALLER + Issues.BOUNDS.assignIssue,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/assignees":
-        3 + Issues.BOUNDS.assignIssue,
+        CALLER + Issues.BOUNDS.assignIssue,
       "GET /api/v3/repos/:owner/:repo/issues/:number/sub_issues":
-        3 + Issues.BOUNDS.listSubIssues,
+        CALLER + Issues.BOUNDS.listSubIssues,
       "POST /api/v3/repos/:owner/:repo/issues/:number/sub_issues":
-        3 + Issues.BOUNDS.addSubIssue,
+        CALLER + Issues.BOUNDS.addSubIssue,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/sub_issue":
-        3 + Issues.BOUNDS.removeSubIssue,
+        CALLER + Issues.BOUNDS.removeSubIssue,
       "PATCH /api/v3/repos/:owner/:repo/issues/:number/sub_issues/priority":
-        3 + Issues.BOUNDS.reprioritizeSubIssue,
+        CALLER + Issues.BOUNDS.reprioritizeSubIssue,
       "GET /api/v3/repos/:owner/:repo/issues/:number/dependencies/blocked_by":
-        3 + Issues.BOUNDS.listDependencies,
+        CALLER + Issues.BOUNDS.listDependencies,
       "GET /api/v3/repos/:owner/:repo/issues/:number/dependencies/blocking":
-        3 + Issues.BOUNDS.listDependencies,
+        CALLER + Issues.BOUNDS.listDependencies,
       "POST /api/v3/repos/:owner/:repo/issues/:number/dependencies/blocked_by":
-        3 + Issues.BOUNDS.addBlockedBy,
+        CALLER + Issues.BOUNDS.addBlockedBy,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/dependencies/blocked_by/:issue_id":
-        3 + Issues.BOUNDS.removeBlockedBy,
+        CALLER + Issues.BOUNDS.removeBlockedBy,
       "GET /api/v3/repos/:owner/:repo/issues/:number/parent":
-        3 + Issues.BOUNDS.getParent,
+        CALLER + Issues.BOUNDS.getParent,
       "PUT /api/v3/repos/:owner/:repo/issues/:number/lock":
-        3 + Issues.BOUNDS.lockIssue,
+        CALLER + Issues.BOUNDS.lockIssue,
       "DELETE /api/v3/repos/:owner/:repo/issues/:number/lock":
-        3 + Issues.BOUNDS.lockIssue,
+        CALLER + Issues.BOUNDS.lockIssue,
       "GET /api/v3/repos/:owner/:repo/issues/:number/events":
-        3 + Issues.BOUNDS.listEvents,
+        CALLER + Issues.BOUNDS.listEvents,
       "GET /api/v3/repos/:owner/:repo/issues/:number/timeline":
-        3 + Issues.BOUNDS.listTimeline,
-      "GET /api/v3/repos/:owner/:repo/labels": 3 + Issues.BOUNDS.listLabels,
-      "GET /api/v3/repos/:owner/:repo/labels/:name": 3 + Issues.BOUNDS.getLabel,
+        CALLER + Issues.BOUNDS.listTimeline,
+      "GET /api/v3/repos/:owner/:repo/labels":
+        CALLER + Issues.BOUNDS.listLabels,
+      "GET /api/v3/repos/:owner/:repo/labels/:name":
+        CALLER + Issues.BOUNDS.getLabel,
       "PATCH /api/v3/repos/:owner/:repo/labels/:name":
-        3 + Issues.BOUNDS.editLabel,
+        CALLER + Issues.BOUNDS.editLabel,
       "DELETE /api/v3/repos/:owner/:repo/labels/:name":
-        3 + Issues.BOUNDS.deleteLabel,
+        CALLER + Issues.BOUNDS.deleteLabel,
       "GET /api/v3/repos/:owner/:repo/milestones":
-        3 + Issues.BOUNDS.listMilestones,
+        CALLER + Issues.BOUNDS.listMilestones,
       "GET /api/v3/repos/:owner/:repo/milestones/:number":
-        3 + Issues.BOUNDS.getMilestone,
+        CALLER + Issues.BOUNDS.getMilestone,
       "PATCH /api/v3/repos/:owner/:repo/milestones/:number":
-        3 + Issues.BOUNDS.editMilestone,
+        CALLER + Issues.BOUNDS.editMilestone,
       "DELETE /api/v3/repos/:owner/:repo/milestones/:number":
-        3 + Issues.BOUNDS.deleteMilestone,
+        CALLER + Issues.BOUNDS.deleteMilestone,
       "GET /api/v3/repos/:owner/:repo/assignees":
-        3 + Collaborators.BOUNDS.listCollaborators,
+        CALLER + Collaborators.BOUNDS.listCollaborators,
       "GET /api/v3/repos/:owner/:repo/assignees/:assignee":
-        3 + Collaborator.BOUNDS.getAssignee,
+        CALLER + Collaborator.BOUNDS.getAssignee,
     });
   });
 
@@ -5567,86 +5812,116 @@ describe("each route's subrequest bound", () => {
       "PUT /tunnels/:tunnel_id/ports/:port": 1,
       "DELETE /tunnels/:tunnel_id/ports/:port": 1,
       "GET /acceptance/repos/:name/log": 2,
-      "GET /api/admin/repos": 5,
-      "POST /api/admin/repos": 6,
-      "GET /api/admin/export/accounts": 6,
-      "POST /api/admin/repos/:repo/kept/expire": 6,
-      "GET /api/admin/repos/:repo/reclaim": 6,
-      "POST /api/admin/repos/:repo/reclaim": 6,
-      "GET /api/admin/repos/:repo/check": 6,
-      "PUT /api/admin/repos/:repo/grants/:login": 7,
-      "POST /api/admin/orgs": 3 + AdminOrgs.ROUTE_CALLS.create,
-      "GET /api/admin/orgs/:org/members": 3 + AdminOrgs.ROUTE_CALLS.members,
-      "GET /api/admin/orgs/:org/teams": 3 + AdminOrgs.ROUTE_CALLS.teams,
+      "GET /api/admin/repos": 5 + FOUND_RETRIES,
+      "POST /api/admin/repos": 6 + FOUND_RETRIES,
+      "GET /api/admin/export/accounts": 6 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/kept/expire": 6 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/check": 6 + FOUND_RETRIES,
+      "PUT /api/admin/repos/:repo/grants/:login": 7 + FOUND_RETRIES,
+      // The owner, its Tenant, the names and the givers' trees.
+      "GET /api/admin/accounts/:login/agents-all": CALLER + 5,
+      "PUT /api/admin/accounts/:login/agents/:agent/all": 7 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/statuses/names": 6 + FOUND_RETRIES,
+      // An account's administration: the caller, the site-admin check, the directory and one call,
+      // the places' PUT once for each number it sets.
+      "GET /api/admin/accounts/:login/refused": 6 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/refused/replay": 6 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/caps": 6 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/caps": 6 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/plan": 6 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/plan": 6 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/places": 6 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/places": 7 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/machines": 6 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/machines": 6 + FOUND_RETRIES,
+      "PATCH /api/admin/users/:login/rate_limit": 6 + FOUND_RETRIES,
+      "GET /api/admin/users/:login/notification-stats": 6 + FOUND_RETRIES,
+      "POST /api/admin/orgs": CALLER + AdminOrgs.ROUTE_CALLS.create,
+      "GET /api/admin/orgs/:org/members":
+        CALLER + AdminOrgs.ROUTE_CALLS.members,
+      "GET /api/admin/orgs/:org/teams": CALLER + AdminOrgs.ROUTE_CALLS.teams,
       "GET /api/admin/orgs/:org/teams/:slug/members":
-        3 + AdminOrgs.ROUTE_CALLS.teamMembers,
-      "POST /api/admin/orgs/:org/teams": 3 + AdminOrgs.ROUTE_CALLS.createTeam,
+        CALLER + AdminOrgs.ROUTE_CALLS.teamMembers,
+      "POST /api/admin/orgs/:org/teams":
+        CALLER + AdminOrgs.ROUTE_CALLS.createTeam,
       "PUT /api/admin/orgs/:org/teams/:slug/members/:login":
-        3 + AdminOrgs.ROUTE_CALLS.addTeamMember,
+        CALLER + AdminOrgs.ROUTE_CALLS.addTeamMember,
       "PUT /api/admin/orgs/:org/teams/:slug/repos/:repo":
-        3 + AdminOrgs.ROUTE_CALLS.grantTeam,
+        CALLER + AdminOrgs.ROUTE_CALLS.grantTeam,
       "PUT /api/admin/orgs/:org/members/:login":
-        3 + AdminOrgs.ROUTE_CALLS.restoreMember,
-      "POST /api/admin/accounts/:login/identities": 4,
-      "POST /api/admin/accounts/:name/revoke": 6,
-      "GET /api/admin/orgs/without-owner": 4 + AdminOwners.BOUNDS.settled,
+        CALLER + AdminOrgs.ROUTE_CALLS.restoreMember,
+      "POST /api/admin/accounts/:login/identities": 4 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:name/revoke": 6 + FOUND_RETRIES,
+      "GET /api/admin/orgs/without-owner":
+        4 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
       "GET /api/admin/accounts/:login/owns-alone":
-        5 + AdminOwners.BOUNDS.settled,
+        5 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
       // The caller's, auth's site-admin, the directory, the Tenant.
-      "GET /api/admin/accounts/:login/statuses": 6,
-      "POST /api/admin/accounts/:login/statuses": 6,
-      "PUT /api/admin/accounts/:login/grant": 8,
-      "PUT /api/admin/accounts/:name": 6,
-      "POST /api/admin/pitr": 9,
-      "GET /api/admin/backup": 5,
-      "GET /api/admin/projects": 5,
-      "POST /api/admin/projects/:id/export": 6,
-      "GET /api/admin/projects/:id/export/:export": 5,
-      "GET /api/admin/projects/:id/export/:export/tables/:table": 5,
-      "DELETE /api/admin/projects/:id/export/:export": 5,
-      "POST /api/admin/projects/restore": 5,
-      "POST /api/admin/projects/:id/restore/:restore/tables/:table": 5,
-      "POST /api/admin/projects/:id/restore/:restore/commit": 5,
-      "POST /api/admin/projects/:id/restore/:restore/repositories/:repo": 5,
-      "DELETE /api/admin/projects/:id/restore/:restore": 5,
-      "POST /api/admin/backup": 5,
-      "GET /api/admin/restore": 5,
-      "POST /api/admin/restore": 5,
-      "GET /api/admin/instance": 5,
-      "POST /api/admin/signin/links": 4,
-      "DELETE /api/admin/signin/links/:login": 4,
-      "GET /api/admin/signin": 5,
-      "PUT /api/admin/signin": 4,
-      "POST /api/admin/signin/invites": 5,
+      "GET /api/admin/accounts/:login/statuses": 6 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/statuses": 6 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/audit/names": 6 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/settings": 6 + FOUND_RETRIES,
+      // The caller's and auth's ids-above.
+      "POST /api/admin/ids-above": 4 + FOUND_RETRIES,
+      "GET /api/admin/orgs/:org/invitations": 7 + FOUND_RETRIES,
+      "POST /api/admin/orgs/:org/invitations": 6 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/invitations": 7 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/makers": 6 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/grant": 8 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:name": 6 + FOUND_RETRIES,
+      "POST /api/admin/pitr": 9 + FOUND_RETRIES,
+      "GET /api/admin/backup": 5 + FOUND_RETRIES,
+      "GET /api/admin/projects": 5 + FOUND_RETRIES,
+      "POST /api/admin/projects/:id/export": 6 + FOUND_RETRIES,
+      "GET /api/admin/projects/:id/export/:export": 5 + FOUND_RETRIES,
+      "GET /api/admin/projects/:id/export/:export/tables/:table":
+        5 + FOUND_RETRIES,
+      "DELETE /api/admin/projects/:id/export/:export": 5 + FOUND_RETRIES,
+      "POST /api/admin/projects/restore": 5 + FOUND_RETRIES,
+      "POST /api/admin/projects/:id/restore/:restore/tables/:table":
+        5 + FOUND_RETRIES,
+      "POST /api/admin/projects/:id/restore/:restore/commit": 5 + FOUND_RETRIES,
+      "POST /api/admin/projects/:id/restore/:restore/repositories/:repo":
+        5 + FOUND_RETRIES,
+      "DELETE /api/admin/projects/:id/restore/:restore": 5 + FOUND_RETRIES,
+      "POST /api/admin/backup": 5 + FOUND_RETRIES,
+      "GET /api/admin/restore": 5 + FOUND_RETRIES,
+      "POST /api/admin/restore": 5 + FOUND_RETRIES,
+      "GET /api/admin/instance": 5 + FOUND_RETRIES,
+      "POST /api/admin/signin/links": 4 + FOUND_RETRIES,
+      "DELETE /api/admin/signin/links/:login": 4 + FOUND_RETRIES,
+      "GET /api/admin/signin": 5 + FOUND_RETRIES,
+      "PUT /api/admin/signin": 4 + FOUND_RETRIES,
+      "POST /api/admin/signin/invites": 5 + FOUND_RETRIES,
       "GET /api/instance": 2,
       "GET /api/instance/backup": 2,
-      "GET /api/v3": 3,
-      "GET /api/me": 3 + Me.BOUNDS.viewerMe,
-      "PUT /api/admin/instance": 4,
-      "GET /api/events": 3 + Events.BOUNDS.feed,
-      "GET /api/admin/accounts/:name": 10,
-      "GET /api/repos/:owner/:repo/record": 3 + RecordRest.BOUNDS.getRecord,
-      "GET /api/repos/:owner/:repo/projects": 3 + RecordRest.BOUNDS.getProjects,
-      "POST /api/repos/:owner/:repo/projects":
-        3 + RecordRest.BOUNDS.createProject,
-      "GET /api/repos/:owner/:repo/keys/:name": 3 + 2,
-      "PUT /api/repos/:owner/:repo/keys/:name": 3 + 2,
-      "DELETE /api/repos/:owner/:repo/keys/:name": 3 + 2,
-      "GET /api/repos/:owner/:repo/keys/:name/uses": 3 + 2,
-      "POST /api/repos/:owner/:repo/keys/asks": 3 + 2,
-      "GET /api/repos/:owner/:repo/keys/asks": 3 + 2,
-      "PUT /api/repos/:owner/:repo/keys/asks/:id": 3 + 2,
-      "DELETE /api/repos/:owner/:repo/keys/asks/:id": 3 + 2,
-      "PUT /api/repos/:owner/:repo/keys/:name/agents/:login": 3 + 3,
-      "DELETE /api/repos/:owner/:repo/keys/:name/agents/:login": 3 + 3,
-      "PUT /api/repos/:owner/:repo/keys/:name/workflows": 3 + 2,
-      "DELETE /api/repos/:owner/:repo/keys/:name/workflows": 3 + 2,
-      "PUT /api/repos/:owner/:repo/keys/:name/mirror": 3 + 2,
-      "DELETE /api/repos/:owner/:repo/keys/:name/mirror": 3 + 2,
-      "GET /api/repos/:owner/:repo/mirror": 3 + 2,
-      "PUT /api/repos/:owner/:repo/mirror": 3 + 2,
-      "DELETE /api/repos/:owner/:repo/mirror": 3 + 2,
-      "POST /api/repos/:owner/:repo/mirror/push": 3 + 2,
+      "GET /api/v3": CALLER,
+      "GET /api/me": CALLER + Me.BOUNDS.viewerMe,
+      "PUT /api/admin/instance": 4 + FOUND_RETRIES,
+      "GET /api/events": CALLER + Events.BOUNDS.feed,
+      "GET /api/admin/accounts/:name": 10 + FOUND_RETRIES,
+      "GET /api/repos/:owner/:repo/keys/:name": CALLER + 2,
+      "PUT /api/repos/:owner/:repo/keys/:name": CALLER + 2,
+      "DELETE /api/repos/:owner/:repo/keys/:name": CALLER + 2,
+      "GET /api/repos/:owner/:repo/keys/:name/uses": CALLER + 2,
+      "POST /api/repos/:owner/:repo/keys/asks": CALLER + 2,
+      "GET /api/repos/:owner/:repo/keys/asks": CALLER + 2,
+      "PUT /api/repos/:owner/:repo/keys/asks/:id": CALLER + 2,
+      "DELETE /api/repos/:owner/:repo/keys/asks/:id": CALLER + 2,
+      "PUT /api/repos/:owner/:repo/keys/:name/agents/:login": CALLER + 3,
+      "DELETE /api/repos/:owner/:repo/keys/:name/agents/:login": CALLER + 3,
+      "PUT /api/repos/:owner/:repo/keys/:name/workflows": CALLER + 2,
+      "DELETE /api/repos/:owner/:repo/keys/:name/workflows": CALLER + 2,
+      "PUT /api/repos/:owner/:repo/keys/:name/mirror": CALLER + 2,
+      "DELETE /api/repos/:owner/:repo/keys/:name/mirror": CALLER + 2,
+      "GET /api/repos/:owner/:repo/mirror": CALLER + 2,
+      "PUT /api/repos/:owner/:repo/mirror": CALLER + 2,
+      "DELETE /api/repos/:owner/:repo/mirror": CALLER + 2,
+      "POST /api/repos/:owner/:repo/mirror/push": CALLER + 2,
       "GET /api/runner": 4,
       "GET /api/runner/channel": 2,
       "POST /api/runner/claude": 2,
@@ -5698,27 +5973,29 @@ describe("each route's subrequest bound", () => {
       "POST /api/graphql": 20,
       ...Object.fromEntries(
         ["/api/repos/:owner/:repo/imports"].flatMap((p) => [
-          ["POST " + p, 3 + 1],
-          ["GET " + p + "/:id/parts/:n", 3 + 1],
-          ["PUT " + p + "/:id/parts/:n", 3 + 1],
-          ["POST " + p + "/:id/complete", 3 + 1],
+          ["POST " + p, CALLER + 1],
+          ["GET " + p + "/:id/parts/:n", CALLER + 1],
+          ["PUT " + p + "/:id/parts/:n", CALLER + 1],
+          ["POST " + p + "/:id/complete", CALLER + 1],
         ]),
       ),
       // Export and restore: the caller, auth's site-admin (a site administrator's backup goes on
       // S(api, admin)), then RepoService; a backup token's start is recorded at auth (1).
       ...Object.fromEntries(
         ["/api/repos/:owner/:repo/export"].flatMap((p) => [
-          ["POST " + p, 3 + 3],
-          ["GET " + p + "/:id", 3 + 2],
-          ["DELETE " + p + "/:id", 3 + 2],
-          ["GET " + p + "/:id/tables/:table", 3 + 2],
-          ["GET " + p + "/:id/keys/:part", 3 + 2],
+          ["POST " + p, CALLER + 3],
+          ["GET " + p + "/:id", CALLER + 2],
+          ["DELETE " + p + "/:id", CALLER + 2],
+          ["GET " + p + "/:id/tables/:table", CALLER + 2],
+          ["GET " + p + "/:id/keys/:part", CALLER + 2],
           // The names, and whose givers are of the agent's own tree (1).
-          ["GET " + p + "/:id/collaborators", 3 + 5],
-          ["GET " + p + "/:id/teams", 3 + 3],
-          ["GET " + p + "/:id/shut-out", 3 + 4],
-          ["GET " + p + "/:id/objects", 3 + 2],
-          ["GET " + p + "/:id/object", 3 + 2],
+          ["GET " + p + "/:id/collaborators", CALLER + 5],
+          ["GET " + p + "/:id/teams", CALLER + 3],
+          ["GET " + p + "/:id/shut-out", CALLER + 4],
+          ["GET " + p + "/:id/invitations", CALLER + 4],
+          ["GET " + p + "/:id/makers", CALLER + 4],
+          ["GET " + p + "/:id/objects", CALLER + 2],
+          ["GET " + p + "/:id/object", CALLER + 2],
         ]),
       ),
       ...Object.fromEntries(
@@ -5729,17 +6006,18 @@ describe("each route's subrequest bound", () => {
             "POST /:id/tables/:table",
             "POST /:id/keys/:part",
             "POST /:id/commit",
+            "POST /:id/deleted",
             "PUT /:id/object",
             "POST /:id/uploads",
             "PUT /:id/uploads/:upload/parts/:n",
             "POST /:id/uploads/:upload/complete",
           ].map((r) => {
             const [m = "", suffix = ""] = r.split(" ");
-            return [m + " " + p + suffix, 3 + 2];
+            return [m + " " + p + suffix, CALLER + 2];
           }),
         ),
       ),
-      "POST /api/repos/:owner/:repo/restore/publish": 3 + 2,
+      "POST /api/repos/:owner/:repo/restore/publish": CALLER + 2,
     });
     // GET /pulls/:number with Accept: …html+json: the merge gate's reads and one body's render.
     expect(CALLER_CALLS + Pulls.BOUNDS.getPull).toBeLessThan(

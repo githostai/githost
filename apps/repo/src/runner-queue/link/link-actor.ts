@@ -1,4 +1,4 @@
-// The link aspect's message: `link/lost`, a self-hosted runner gone past its grace (MECHANISMS.md §8,
+// The link aspect's message: `link/lost`, a self-hosted runner gone past its grace (docs/contributing/runners.md,
 // "Liveness without heartbeats").
 //
 // A person's computer holds a socket to its queue (`GET /socket`). When the last one closes, or goes
@@ -29,8 +29,18 @@ interface LostMessage {
 /** How long a runner may be gone before it's lost. */
 const GRACE_MS = 5 * 60_000;
 
-/** Why a session its computer went away under is asleep: agent-life's cause, in `why` until moveSession takes status and cause. */
-const LOST_WHY = "machine-lost: its computer went offline";
+/**
+ * Why a session its computer went away under is asleep: agent-life's cause, in `why` until moveSession
+ * takes status and cause. It names the computer, because its makers' one line for the incident is the
+ * computer's (auth's session-ops.ts lostFold): a person with two computers has to know which went.
+ */
+const LOST_PREFIX = "machine-lost: ";
+const LOST_SUFFIX = " went offline";
+const lostWhy = (computer: string): string =>
+  LOST_PREFIX + computer + LOST_SUFFIX;
+/** Whether `why` is a lost computer's, as lostWhy writes it. */
+const isLostWhy = (why: string | null): boolean =>
+  why !== null && why.startsWith(LOST_PREFIX) && why.endsWith(LOST_SUFFIX);
 
 /** In the caller's transaction: the runner's last socket closed at `now`. */
 function queueLost(context: Ctx.Context, now: number): void {
@@ -57,10 +67,12 @@ function receiveLostMessage(
     for (const s of SessionsSql.selectLive(context.sql))
       if (s.state === "running")
         SessionsOps.moveSession(context, s.id, "asleep", now, {
-          why: LOST_WHY,
+          why: lostWhy(context.entity.name),
           incident,
         });
-    ToldActor.queueTold(context, now);
+    // A shutdown was told as it left.
+    if (context.entity.leftHow !== "shutdown")
+      ToldActor.queueToldLost(context, now, message.leftAt);
   });
   return Promise.resolve();
 }
@@ -70,13 +82,19 @@ const lostPolicies: Queue.Policies<LostMessage> = {
     kind: "must-not-be-lost",
     why: "A computer that dropped without a word leaves its sessions running and its jobs held: nothing else notices.",
     cost: 0,
+    // A computer back, or gone again since, reads nothing. One lost puts each running session to sleep
+    // and tells its Account (about 10 R and 5 W a session), so it's priced at the most live sessions a
+    // runner keeps (MAX_LIVE_SESSIONS, 200), all running: 2006 read and 1004 written (measured
+    // 2026-12-20), and a fifth more. A runner's capacity, 64 at most, keeps it well under that.
+    rows: { read: 2410, written: 1205 },
   },
 };
 
 export type { LostMessage as Message };
 export {
   GRACE_MS,
-  LOST_WHY,
+  isLostWhy,
+  lostWhy,
   lostPolicies as policies,
   queueLost,
   receiveLostMessage as receive,

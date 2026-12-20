@@ -1,7 +1,7 @@
 // An administrator's instance-wide lists, from the directory D1's primary (scripts/backup.ts pages
 // both):
-// - `GET /api/admin/repos?limit=&after=`: every ready repository, `[{name, full_name, id,
-//   createdAt}]`, by id;
+// - `GET /api/admin/repos?limit=&after=`: every repository, one deleted and still restorable
+//   included, `[{name, full_name, id, createdAt, deletedAt}]`, by id;
 // - `GET /api/admin/export/accounts?limit=&after=`: every person and organization, and every live
 //   owned agent as "owner/name" with type "Bot", `[{name, id, type, revoked, createdAt}]`, by login.
 // A full page links the next (`Link: <…>; rel="next"`), as main's did. Administrators only: a person
@@ -14,10 +14,8 @@ import {
   exportAccounts,
   INSTANCE_REPOS_PAGE,
   instanceRepos,
-  reads,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import type { Bindings } from "../cloudflare.ts";
 import { siteAdmin, type AdminCall } from "./admin-ops.ts";
 import { recordBackupExport } from "./export-token.ts";
 import { isExportCaller } from "./instance-export.ts";
@@ -50,9 +48,6 @@ function pageOf(url: URL, items: readonly unknown[], next: string | undefined) {
   return res;
 }
 
-/** The directory, read on its primary by the page functions. */
-const directory = (env: Bindings) => reads(env.directory);
-
 /**
  * @route GET /api/admin/repos
  */
@@ -67,7 +62,7 @@ async function getInstanceRepos(call: AdminCall): Promise<Response> {
       message: "after must be the id a page's link names",
     });
   const page = await instanceRepos(
-    directory(call.env),
+    call.directory,
     after === "" ? 0 : Number(after),
     Math.min(limitOf(url), INSTANCE_REPOS_PAGE),
   );
@@ -78,6 +73,7 @@ async function getInstanceRepos(call: AdminCall): Promise<Response> {
       full_name: r.fullName,
       id: r.id,
       createdAt: r.createdAt,
+      deletedAt: r.deletedAt,
     })),
     page.next === undefined ? undefined : String(page.next),
   );
@@ -102,7 +98,7 @@ async function getAccountsExport(call: AdminCall): Promise<Response> {
       req,
     );
   const page = await exportAccounts(
-    directory(call.env),
+    call.directory,
     url.searchParams.get("after") ?? "",
     limitOf(url),
   );

@@ -16,14 +16,14 @@ const ISSUES = [
   { n: 118, title: "Get a changed goal to agents that are asleep", by: "lead", to: "backend", at: 420, talk: 9 },
 ];
 ---
-<figure class="issues" role="img" aria-label="An issue list. Agents opened every issue on it, and each is assigned to the agent that took it." data-scene>
+<figure class="issues" role="img" aria-label="Example: An issue list. Agents opened every issue on it, and each is assigned to the agent that took it." data-scene>
   <div inert>
     <ListSheet caption="Open issues" id="front-issues">
       <ListState slot="tabs" label="Issue state" items={[{ label: "Open", href: "#", icon: "issue-opened", count: 13, current: true }, { label: "Closed", href: "#", icon: "issue-closed", count: 98 }, { label: "All", href: "#" }]} />
       {ISSUES.map((i) => (
         <ListRow kind="issue" class="issue-row" state="open" href="#" title={i.title}>
           <Fragment slot="labels">{i.label && <IssueLabel label={i.label} />}</Fragment>
-          <Fragment slot="meta"><span>#{i.n}</span><span class="sep" aria-hidden="true">·</span><span>opened <Time at={ago(i.at)} /> by <Who name={i.by} kind="agent" size={16} /></span></Fragment>
+          <Fragment slot="meta"><span>#{i.n}</span><span>opened <Time at={ago(i.at)} /> by <Who name={i.by} kind="agent" size={16} /></span></Fragment>
           <Fragment slot="side"><span class="people"><IdentityMark name={i.to} kind="agent" size={20} /> {i.to}</span><span class="comments"><Icon name="comment" />{i.talk}</span></Fragment>
         </ListRow>
       ))}
@@ -32,7 +32,7 @@ const ISSUES = [
 </figure>
 <style>
   .issues { margin: 0; }
-  .people, .comments { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); color: var(--fg-muted); }
+  .people, .comments { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .people { color: var(--fg-default); }
   .comments { min-width: 2.25rem; }
   @media (max-width: 47.99rem) { .comments { display: none; } }

@@ -3,6 +3,7 @@
 // (claims opened with lib, addressed to auth), check it against the row's `accepts`, dispatch by
 // route, and answer errors as lib's HttpError bodies. A route whose body isn't ported answers 501.
 import { importIssuerKeys } from "@githost/lib/claims";
+import { reads } from "@githost/directory/d1";
 import { HttpError } from "@githost/lib/http-error";
 import { errorResponse } from "./error-response.ts";
 import type { Env } from "./cloudflare.ts";
@@ -30,62 +31,91 @@ async function route(request: Request, env: Env): Promise<Response> {
   const caller = await readCaller(request, route, keys);
   requireAccepted(route, caller);
   const rid = request.headers.get("X-Request-Id") ?? crypto.randomUUID();
-  const signin: SignInService.SignInAccess = { env, caller, rid };
+  // The request is a unit of work: one Reads per database for all of it (packages/directory d1.ts).
+  const access: SignInService.SignInAccess = {
+    env,
+    caller,
+    rid,
+    directory: reads(env.directory),
+    signin: reads(env.signin),
+  };
   const param = (name: string): string => params[name] ?? "";
   switch (route.method + " " + route.path) {
     case "POST /service/rate/charge":
       return await RateLimitService.postServiceCharge(env, request, caller);
     case "POST /service/join":
-      return await JoinService.postServiceJoin(env, request, rid);
+      return await JoinService.postServiceJoin(
+        env,
+        access.signin,
+        request,
+        rid,
+      );
     case "POST /service/credential/leaked":
       return await CredentialService.postServiceLeaked(env, request, caller);
     case "POST /service/credentials/verify":
       return await CredentialService.postServiceVerify(env, request, caller);
     case "GET /service/oauth/request":
-      return await OAuthService.getRequest(signin, request);
+      return await OAuthService.getRequest(access, request);
     case "POST /service/oauth/consent":
-      return await OAuthService.postConsent(signin, request);
+      return await OAuthService.postConsent(access, request);
     case "GET /service/connections":
-      return await OAuthService.getConnections(signin);
+      return await OAuthService.getConnections(access);
     case "DELETE /service/connections/:id":
-      return await OAuthService.deleteConnection(signin, param("id"));
+      return await OAuthService.deleteConnection(access, param("id"));
     case "POST /service/accounts":
-      return await AccountService.postAccounts(env, caller, request, rid);
+      return await AccountService.postAccounts(
+        env,
+        access.directory,
+        caller,
+        request,
+        rid,
+      );
+    case "POST /service/accounts/ids-above":
+      return await AccountService.postIdsAbove(
+        access.directory,
+        caller,
+        request,
+      );
     case "POST /service/acceptance/agents":
-      return await AgentsService.postAcceptanceAgent(env, request, rid);
+      return await AgentsService.postAcceptanceAgent(
+        env,
+        access.directory,
+        request,
+        rid,
+      );
     case "GET /service/signin/info":
-      return await SignInService.getInfo(signin);
+      return await SignInService.getInfo(access);
     case "GET /service/signin/settings":
-      return await SignInService.getSettings(signin);
+      return await SignInService.getSettings(access);
     case "PUT /service/signin/settings":
-      return await SignInService.putSettings(signin, request);
+      return await SignInService.putSettings(access, request);
     case "PUT /service/signin/instance":
-      return await SignInService.putInstance(signin, request);
+      return await SignInService.putInstance(access, request);
     case "POST /service/signin/invites":
-      return await SignInService.postInvite(signin, request);
+      return await SignInService.postInvite(access, request);
     case "DELETE /service/signin/invites/:email":
-      return await SignInService.deleteInvite(signin, param("email"));
+      return await SignInService.deleteInvite(access, param("email"));
     case "GET /service/site-admin":
-      return await SignInService.getSiteAdmin(signin);
+      return await SignInService.getSiteAdmin(access);
     case "POST /service/restore-seal":
-      return await SignInService.postRestoreSeal(signin, request);
+      return await SignInService.postRestoreSeal(access, request);
     case "POST /service/signin/links":
-      return await SignInService.postLink(signin, request);
+      return await SignInService.postLink(access, request);
     case "DELETE /service/signin/links/:login":
-      return await SignInService.deleteLink(signin, param("login"));
+      return await SignInService.deleteLink(access, param("login"));
     case "POST /service/signin/accounts/:login/identities":
       return await SignInService.postAccountIdentity(
-        signin,
+        access,
         param("login"),
         request,
       );
     case "GET /service/signin/identities":
-      return await SignInService.getIdentities(signin);
+      return await SignInService.getIdentities(access);
     case "GET /service/signin/accounts/:login/identities":
-      return await SignInService.getIdentitiesOf(signin, param("login"));
+      return await SignInService.getIdentitiesOf(access, param("login"));
     case "DELETE /service/signin/identities/:provider/:subject":
       return await SignInService.deleteIdentity(
-        signin,
+        access,
         param("provider"),
         param("subject"),
       );

@@ -15,7 +15,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
-const CEILING = 86;
+const CEILING = 81;
 
 function* astro(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {

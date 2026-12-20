@@ -5,6 +5,7 @@
 // refuses a private repository (404). Its types are stripped before Miniflare loads it, so it
 // imports nothing but the runtime and types.
 import type * as Audit from "@githost/lib/audit";
+import type * as Inbox from "@githost/repo/inbox";
 import type { Listing } from "@githost/repo/tenant";
 
 const H = 3600_000;
@@ -59,7 +60,7 @@ const commits = [
     oid: oid(0xa0),
     parents: [oid(0x9f)],
     // Written days before it was committed here (a rebase), and pushed an hour after: its pages
-    // date it by the commit (design-head, 2026-12-15), and the push only on its own page.
+    // date it by the commit, and the push only on its own page.
     author: sig("Ada Lovelace", now - 74 * H),
     committer: sig("Ada Lovelace", now - 26 * H),
     message: "Add parse()",
@@ -456,6 +457,12 @@ function code(action: string, p: Record<string, unknown>): Response {
         lines: null,
       });
     case "blame": {
+      // The engine refuses a binary file's blame (code.rs blame_binary).
+      if (path === "assets/logo.png")
+        return failed(
+          422,
+          "Binary: assets/logo.png is a binary file, or was one in its history, so it has no lines to blame.",
+        );
       const lines = README.replace(/\n$/, "").split("\n").length;
       const c = commits[1]!;
       return answered({
@@ -506,7 +513,7 @@ function code(action: string, p: Record<string, unknown>): Response {
 }
 
 // acceptance/legacy (13): an almanac whose whole history, written over seven weeks, arrived in one
-// push on Dec 8 (design-head's dates, 2026-12-15): its pages date each commit by its committer
+// push on Dec 8: its pages date each commit by its committer
 // date, so old work reads old; the push is provenance, on a commit's own page. "Moon phases" was
 // written Oct 20 and committed (rebased) Oct 27, so its page says both.
 const LEGACY_PUSH = Date.UTC(2026, 11, 8, 10, 0, 0);
@@ -795,6 +802,7 @@ function legacyRepo(request: Request): Response {
         name: "legacy",
         description: "An almanac, its history pushed in one go.",
         homepage: null,
+        topics: [],
         visibility: "private",
         defaultBranch: "main",
         state: "live",
@@ -823,15 +831,26 @@ function legacyRepo(request: Request): Response {
   }
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
+  if (url.pathname === "/issues/finished") return json({ items: [] });
   if (url.pathname === "/watches") return json({ watches: [] });
   return json({ items: [], next: null });
 }
 
 /** A streamed action's bytes: the blob, its oid and size in the headers. */
 function blob(p: Record<string, unknown>): Response {
-  if (p.path !== "README.md" && p.path !== "src/parse.ts")
+  if (
+    p.path !== "README.md" &&
+    p.path !== "src/parse.ts" &&
+    p.path !== "assets/logo.png"
+  )
     return failed(404, "file not found");
-  const bytes = new TextEncoder().encode(README);
+  // The picture: PNG's signature, NULs and all.
+  const bytes =
+    p.path === "assets/logo.png"
+      ? new Uint8Array([
+          0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d,
+        ])
+      : new TextEncoder().encode(README);
   return new Response(bytes, {
     headers: {
       "content-type": "application/octet-stream",
@@ -864,6 +883,7 @@ const atlasEntry = {
   visibility: "private",
   createdAt: now - 72 * H,
   description: "A CSV toolkit written by agents.",
+  topics: [],
   defaultBranch: "main",
   parentId: null,
   updatedAt: now - 2 * H,
@@ -1334,6 +1354,8 @@ export default {
           : [],
       );
       return json({
+        asOf: Date.now(),
+        unread: { names: [], ids: [] },
         found: [
           ...body.names.flatMap((n) =>
             n.owner === "acceptance" && n.name === "atlas"
@@ -1598,6 +1620,35 @@ const pulls = [
   }),
 ];
 
+/**
+ * The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper, which
+ * ada stopped, its last words withheld. Its page reads them as those below it, in tree order.
+ */
+function builderMade(): Listing.Listed[] {
+  const at = Date.now() - 3_600_000;
+  return [
+    started(BUILDER + 4, "ledger-bot", at, {
+      run: { state: "running", since: at, session: "s9" },
+      spend: {
+        spent: 4_500_000,
+        budget: 20_000_000,
+        allotted: 0,
+        exhaustedAt: null,
+      },
+      status: {
+        id: 90,
+        text: "Adding up the month for #3",
+        issue: { repo: "acceptance/atlas", repoId: 7, number: 3 },
+        at,
+      },
+    }),
+    started(BUILDER + 3, "helper", at - 3_600_000, {
+      stop: { at, by: "ada", why: "" },
+      statusWithheld: true,
+    }),
+  ];
+}
+
 const issues = [
   issue(5, "Empty input crashes parse()", ADA, {
     blockedBy: 1,
@@ -1694,6 +1745,7 @@ async function notesRepo(request: Request): Promise<Response> {
     name: "notes",
     description: "ada's notes.",
     homepage: null,
+    topics: [],
     visibility: "private",
     defaultBranch: "main",
     state: "live",
@@ -1740,6 +1792,7 @@ async function notesRepo(request: Request): Promise<Response> {
   }
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
+  if (url.pathname === "/issues/finished") return json({ items: [] });
   return json({ type: "not-found", message: "Not Found" }, 404);
 }
 
@@ -1756,6 +1809,7 @@ function emptyRepo(request: Request): Response {
         name: "empty-repo",
         description: null,
         homepage: null,
+        topics: [],
         visibility: "private",
         defaultBranch: "main",
         state: "live",
@@ -1776,10 +1830,11 @@ function emptyRepo(request: Request): Response {
     });
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
+  if (url.pathname === "/issues/finished") return json({ items: [] });
   return json({ items: [], next: null });
 }
 
-// atlas's CI, in repo's shapes (plat-actors' ci-runs): one workflow, two runs (builder-1's #4,
+// atlas's CI, in repo's shapes: one workflow, two runs (builder-1's #4,
 // failed in test; ada's #5, waiting for a runner), #4's two jobs, and a check run (30) that isn't
 // a job's.
 const CI_HEAD = "c".repeat(40);
@@ -2426,6 +2481,24 @@ export class RepoDomain {
     // atlas's protected branches: main, a pull request with one approval, test required from
     // githost's runner. A PUT that loses the rest of main's rule (its reviews, its bypass team) is
     // refused, so a page that writes back only what it changed fails; nothing is kept.
+    // atlas's roles: one whose file names a model, one that names nothing, and one that can't be read.
+    if (request.method === "GET" && url.pathname === "/starts/roles")
+      return json({
+        folder: "roles",
+        commit: oid(0xa1),
+        roles: [
+          ["broken", null, "roles/broken.md isn't UTF-8 text"],
+          ["reviewer", "claude-haiku-5-5", null],
+          ["worker", null, null],
+        ].map(([role, model, wrong]) => ({
+          role,
+          path: `roles/${String(role)}.md`,
+          model,
+          effort: null,
+          wrong,
+        })),
+        more: false,
+      });
     if (request.method === "GET" && url.pathname === "/protection")
       return json([
         {
@@ -2491,6 +2564,7 @@ export class RepoDomain {
           name: "atlas",
           description: "A CSV toolkit written by agents.",
           homepage: null,
+          topics: [],
           visibility: "private",
           defaultBranch: "main",
           state: "live",
@@ -2512,6 +2586,7 @@ export class RepoDomain {
           createdAt: now - 72 * H,
           updatedAt: now - 2 * H,
           pushedAt: now - 2 * H,
+          archivedAt: null,
         },
         // ada administers atlas; her agent builder-1 (its own seal) only reads it.
         permission:
@@ -2815,7 +2890,7 @@ export class RepoDomain {
           )
         : json({ commentId: 72 }, 201);
     }
-    // A suggestion applied onto a pull's head: one commit, the comments it took (pull-suggestions).
+    // A suggestion applied onto a pull's head: one commit, the comments it took.
     if (
       request.method === "POST" &&
       /^\/pulls\/\d+\/suggestions$/.test(url.pathname)
@@ -3125,6 +3200,10 @@ export class RepoDomain {
     // The viewer's watches in atlas (the repository keeps them): src/ on main, and README.md on the
     // default branch (a file page's Watch shows it); a put answers with one made (the page doesn't
     // read it), a delete as done.
+    if (request.method === "PUT" && url.pathname === "/subscription")
+      return json({ subscribed: true, at: now });
+    if (request.method === "DELETE" && url.pathname === "/subscription")
+      return new Response(null, { status: 204 });
     if (request.method === "GET" && url.pathname === "/watches")
       return json({
         watches: [
@@ -3191,6 +3270,7 @@ export class RepoDomain {
         },
         201,
       );
+    if (url.pathname === "/issues/finished") return json({ items: [] });
     if (url.pathname === "/issues") {
       // Filtered by label and assignee as repo filters them; the rest of the query is ignored here.
       const lbl = url.searchParams.get("labels");
@@ -3214,8 +3294,17 @@ export class RepoDomain {
       );
       return listed(shown, (i) => i.state, url.searchParams.get("state"));
     }
-    if (url.pathname === "/labels")
+    if (url.pathname === "/labels") {
+      // Searched (`q`), as a Picker with its total; else a page.
+      const q = url.searchParams.get("q");
+      if (q !== null) {
+        const items = [BUG, DOCS].filter((l) =>
+          l.name.toLowerCase().includes(q.toLowerCase()),
+        );
+        return json({ items, total: items.length });
+      }
       return json({ items: [BUG, DOCS], next: null });
+    }
     if (url.pathname === "/milestones") {
       // Those of the state asked for (open by default); searched, as a Picker.
       const q = url.searchParams.get("q");
@@ -3371,6 +3460,14 @@ export class RepoDomain {
         next: all.length > limit ? (items.at(-1)?.name ?? null) : null,
       });
     }
+    // A read that fails after the page has found atlas (githost#393): asked for releases before
+    // 404, it answers 404, as a read of something there can when it goes wrong.
+    if (
+      request.method === "GET" &&
+      url.pathname === "/releases" &&
+      url.searchParams.get("before") === "404"
+    )
+      return json({ type: "not-found", message: "Not Found" }, 404);
     // Its releases: v0.1 published by ada with notes and one asset, and a draft v0.2 (ada may write).
     if (request.method === "GET" && url.pathname === "/releases")
       // The latest is repo's to say (make_latest): v0.1, the newest published one.
@@ -3402,7 +3499,7 @@ export class RepoDomain {
         ? json({ type: "not-found", message: "Release not found" }, 404)
         : json(r);
     }
-    // A kept tip put back: #64's is builder-1's replaced tip of agents/builder-1/csv. A new ref
+    // A kept tip put back: builder-1's replaced tip of agents/builder-1/csv. A new ref
     // that exists is refused, as repo refuses it.
     const restore = /^\/refs\/kept\/(\d+)\/restore$/.exec(url.pathname);
     if (request.method === "POST" && restore !== null) {
@@ -3438,7 +3535,7 @@ export class RepoDomain {
         ? json({ removed: 1 }, 202)
         : json({ type: "not-found", message: "not kept" }, 404);
     }
-    // Its removals of a commit (removal-client): asking for oid(0xa1) starts removal 3, which is
+    // Its removals of a commit: asking for oid(0xa1) starts removal 3, which is
     // ready (old-idea's kept tip and pull #1 let go, a copy of one file elsewhere); 4 has main in
     // the way; 5 is gone. Any other commit is refused as another under way.
     if (url.pathname.startsWith("/refs/kept/removals")) {
@@ -3617,8 +3714,8 @@ const atlasRelease02 = {
 /** An agent of the acceptance org (directory id, past AGENT_IDS): acceptance/scout. */
 const SCOUT = 2 ** 40 + 2;
 /**
- * What atlas answers anyone of scout's, for its page signed out: its newest words there, and what's closed,
- * one its own and one someone else's.
+ * What atlas answers anyone of scout's, for its page signed out: its newest words there, and what
+ * it finished: a pull request merged, and an issue closed with its words.
  */
 const scoutToStrangers = (url: URL): Response | undefined =>
   url.pathname === "/statuses/1/71"
@@ -3632,29 +3729,32 @@ const scoutToStrangers = (url: URL): Response | undefined =>
         at: now - 2 * H,
         removed: null,
       })
-    : url.pathname === "/issues" &&
-        url.searchParams.get("state") === "closed" &&
-        url.searchParams.get("pulls") === "true"
-      ? listed(
-          [
-            issue(8, "Time the header row", SCOUT, {
+    : url.pathname === "/issues/finished" &&
+        url.searchParams.get("by") === String(SCOUT)
+      ? json({
+          items: [
+            {
               isPull: true,
-              state: "closed",
+              number: 8,
+              title: "Time the header row",
+              by: SCOUT,
               at: now - 5 * H,
-              closedAt: now - 5 * H,
-              mergedAt: now - 5 * H,
-            }),
-            issue(1, "Initial parser", ADA, {
-              isPull: true,
-              state: "closed",
-              at: now - 48 * H,
-              closedAt: now - 48 * H,
-              mergedAt: now - 48 * H,
-            }),
+              words: null,
+              commitOid: null,
+              pull: null,
+            },
+            {
+              isPull: false,
+              number: 6,
+              title: "The header row is read twice",
+              by: SCOUT,
+              at: now - 6 * H,
+              words: "It's read **once** now.",
+              commitOid: null,
+              pull: 8,
+            },
           ],
-          (i) => i.state,
-          "closed",
-        )
+        })
       : undefined;
 /** Made by scout: lookout acts with its role on atlas, and courier is shut out of it. */
 const LOOKOUT = 2 ** 40 + 14;
@@ -3905,7 +4005,16 @@ const TENANTS: Record<
         repoIds:
           url.searchParams.get("accountId") === String(SCOUT) ? [13, 7] : [],
       });
-    // The org's agents' newest words: scout has said nothing (Home reads them as its owner, ada).
+    // Home's read of the org's agents, as its owner ada: scout has said nothing, and nobody there is hers to lead.
+    if (method === "GET" && url.pathname === "/agents/said" && !agent)
+      return json({
+        said: {
+          agents: [{ agentId: SCOUT, status: null, actedAt: null }],
+          next: null,
+        },
+        led: { agents: [], more: false },
+      } satisfies Listing.Said);
+    // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
     if (method === "GET" && url.pathname === "/statuses/latest" && !agent)
       return json({
@@ -3998,6 +4107,21 @@ const TENANTS: Record<
         updatedAt: now,
       });
     }
+    const goes = /^\/reach\/members\/(\d+)\/leaving$/.exec(url.pathname);
+    if (method === "GET" && goes !== null)
+      return json(
+        goes[1] === String(SCOUT)
+          ? {
+              agents: 3,
+              more: false,
+              repositories: { count: 0, more: false, names: [] },
+            }
+          : {
+              agents: 1,
+              more: false,
+              repositories: { count: 3, more: false, names: ["atlas", "site"] },
+            },
+      );
     if (method === "GET" && url.pathname === "/reach/members") {
       const after = Number(url.searchParams.get("after") ?? "0");
       const role = url.searchParams.get("role");
@@ -4205,7 +4329,8 @@ const TENANTS: Record<
           {
             accountId: LOOKOUT,
             role: "write",
-            sources: [{ kind: "maker", maker: SCOUT, role: "write" }],
+            sources: [{ kind: "direct", role: "write" }],
+            maker: SCOUT,
             refs: null,
             paths: null,
           },
@@ -4225,7 +4350,7 @@ const TENANTS: Record<
           .filter(
             (p) =>
               url.searchParams.get("affiliation") !== "direct" ||
-              p.sources.some((x) => x.kind === "direct" || x.kind === "maker"),
+              p.sources.some((x) => x.kind === "direct"),
           ),
         shutOut: [{ accountId: COURIER, maker: SCOUT }],
         next: null,
@@ -4271,6 +4396,19 @@ const TENANTS: Record<
     // A repository admin's direct grants and invitations; nothing is kept.
     if (/^\/reach\/access\/7\/\d+$/.test(url.pathname)) {
       if (method === "DELETE") return new Response(null, { status: 204 });
+      // lookout, the organization's own agent: its grant gives it write at most.
+      if (
+        url.pathname.endsWith("/1099511627790") &&
+        Reflect.get(Object(body), "role") === "admin"
+      )
+        return json(
+          {
+            type: "above-grant",
+            message:
+              "This agent's grant gives it at most write on any repository, so admin wouldn't last. Give its grant more first, or choose a lower role",
+          },
+          422,
+        );
       // A PUT answers the grant as it now stands, with the limits it didn't name as they were.
       if (method === "PUT")
         return json({
@@ -4495,7 +4633,9 @@ const TENANTS: Record<
             ? SPOKEN
             : url.searchParams.get("below") === String(LEDGER)
               ? BELOW_LEDGER
-              : TEAM,
+              : url.searchParams.get("below") === String(BUILDER)
+                ? builderMade()
+                : TEAM,
         next: null,
         total: null,
       } satisfies Listing.Page);
@@ -4568,6 +4708,42 @@ const TENANTS: Record<
         cursor: null,
       });
     // ada's agents' newest words (Home, Standing): builder-1 has said nothing yet.
+    // Home's read of her agents: builder-1 is hers to lead, with a goal in words, and hasn't said anything;
+    // ledger-bot, also hers, ran out of budget after its last words.
+    if (method === "GET" && url.pathname === "/agents/said" && !agent) {
+      const at = Date.now() - 3_600_000;
+      const held = {
+        state: "working" as const,
+        sentence: "Anyone can stream a large file without it failing",
+        setBy: 101,
+        setAt: at,
+        claim: null,
+        lastCall: null,
+        version: 1,
+      };
+      return json({
+        said: {
+          agents: [{ agentId: BUILDER, status: null, actedAt: null }],
+          next: null,
+        },
+        led: {
+          agents: [
+            started(BUILDER, "builder-1", at, { creatorId: 101, held }),
+            started(BUILDER + 4, "ledger-bot", at - 1, {
+              creatorId: 101,
+              budgetSpentAt: at,
+              status: {
+                id: 91,
+                text: "Still counting the ledger",
+                issue: null,
+                at: at - 1,
+              },
+            }),
+          ],
+          more: false,
+        },
+      } satisfies Listing.Said);
+    }
     // Every agent's words are ada's alone (status-ops readsAll): her agent asking is refused.
     if (
       method === "GET" &&
@@ -4602,37 +4778,14 @@ const TENANTS: Record<
       url.searchParams.get("creator") !== null
     ) {
       const mine = url.searchParams.get("creator") === String(BUILDER);
-      const at = Date.now() - 3_600_000;
       const page: Listing.Page = {
-        agents: !mine
-          ? []
-          : [
-              started(BUILDER + 4, "ledger-bot", at, {
-                run: { state: "running", since: at, session: "s9" },
-                spend: {
-                  spent: 4_500_000,
-                  budget: 20_000_000,
-                  allotted: 0,
-                  exhaustedAt: null,
-                },
-                status: {
-                  id: 90,
-                  text: "Adding up the month for #3",
-                  issue: { repo: "acceptance/atlas", repoId: 7, number: 3 },
-                  at,
-                },
-              }),
-              started(BUILDER + 3, "helper", at - 3_600_000, {
-                stop: { at, by: "ada", why: "" },
-                statusWithheld: true,
-              }),
-            ],
+        agents: !mine ? [] : builderMade(),
         next: null,
         total: mine ? 2 : 0,
       };
       return json(page);
     }
-    // builder-1's stream, at its home, read whole by ada, who answers for it (program#379, #384):
+    // builder-1's stream, at its home, read whole by ada, who answers for it (program#379, program#384):
     // newest first, a note it hasn't heard, its answer to an earlier one it heard; a status on
     // atlas#3; back at work after waiting on its limit; an
     // older status; and, on Dec 9, s1 renewed into s2, the session its card shows running.
@@ -5251,6 +5404,38 @@ export class InboxDomain {
         createdAt: now,
         until: null,
       });
+    // What's ready for ada (GET /ready, lib/home/ready.ts): builder-1's pull request mentions her.
+    if (request.method === "GET" && path === "/ready")
+      return json({
+        groups: [
+          {
+            kind: "mention",
+            repoId: 7,
+            asks: [
+              {
+                kind: "mention",
+                key: "7/PullRequest/4",
+                repo: { repoId: 7, tenantId: 1, visibility: "public" },
+                subject: {
+                  type: "PullRequest",
+                  number: 4,
+                  title: "Stream large files",
+                  url: "/repos/7/pulls/4",
+                },
+                reason: "mention",
+                mentions: [
+                  {
+                    by: BUILDER,
+                    passages: ["@ada I kept **one** format. Say if not."],
+                  },
+                ],
+              },
+            ],
+            more: false,
+          },
+        ],
+        more: false,
+      } satisfies Inbox.ReadyAnswer);
     if (path.startsWith("/marks/")) return json({ previous: null });
     // A look at Home (lib/inbox/read.ts visitSince): a first visit, with nothing to count from.
     if (request.method === "POST" && path === "/visit")
@@ -5350,6 +5535,19 @@ export class InboxDomain {
       /^\/mutes\/(repo|thread|subject)\/[^/]+$/.test(path)
     )
       return new Response(null, { status: 204 });
+    if (request.method === "PUT" && path === "/mutes/repo/7")
+      return json({
+        kind: "repo",
+        key: "7",
+        target: "7",
+        label: "acceptance/atlas",
+        repoId: 7,
+        until: null,
+        createdAt: now,
+      });
+    // ada watches all of atlas.
+    if (request.method === "GET" && path === "/subscriptions")
+      return json({ subscriptions: [{ repoId: 7, at: now - H }], next: null });
     if (path === "/messages") return json({ messageId: "m2" });
     if (
       request.method === "POST" &&
@@ -5469,6 +5667,9 @@ export class RunnerQueueDomain {
     }
     if (own !== null && key === "POST /revoke")
       return new Response(null, { status: 204 });
+    // Its person stops every session on it (githost#245): the rack's two.
+    if (own !== null && key === "POST /sessions/stop")
+      return json({ stopped: this.name === "rr2" ? 2 : 1 });
     if (own === null || key !== "GET /")
       return json({ type: "not-found", message: "Not Found" }, 404);
     return json({
@@ -5577,6 +5778,7 @@ function auditPage(now: number): Audit.Page {
       { id: SCOUT, name: "acceptance/scout" },
     ],
     teams: [{ id: 1, name: "core" }],
+    projects: [{ id: 5, name: "Atlas roadmap" }],
     repository: "atlas",
     entry: {
       v: 1,
@@ -5597,6 +5799,13 @@ function auditPage(now: number): Audit.Page {
   const hopper = { kind: "account", id: 103 } as const;
   return {
     entries: [
+      entry(5, "admin", {
+        what: "role",
+        who: hopper,
+        on: { kind: "project", id: 5 },
+        before: null,
+        after: { role: "admin" },
+      }),
       entry(4, "take", {
         what: "role",
         who: { kind: "team", id: 1 },

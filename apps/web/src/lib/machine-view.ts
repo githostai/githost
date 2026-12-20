@@ -70,7 +70,7 @@ export function refusalOf(
       kind: "login",
       line:
         message ??
-        "Runs on someone’s Claude login, so only they can open its codespace",
+        "Runs on someone's Claude login, so only they can open its codespace",
     };
   if (type === "machine-secrets-person-only") return { kind: "secrets" };
   if (type === "machine-person-only") return { kind: "person-only" };

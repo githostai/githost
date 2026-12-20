@@ -95,6 +95,7 @@ GitHub's object, with these values:
 
   | `state` | The machine |
   | --- | --- |
+  | `Queued` | asked up, and waiting for another of its owner's agents to finish: as many are running as may at once |
   | `Starting` | asked up, its container not answering yet |
   | `Available` | up, whether its agent is working or asleep |
   | `ShuttingDown` | saving its folder and going down |

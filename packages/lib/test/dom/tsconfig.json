@@ -1,6 +1,6 @@
 {
   // The client-facing modules as web's pages compile them: the DOM lib, and no Workers or Node
-  // types at all (design/lib.md, "Clients are typed structurally"). A module here that names a
+  // types at all, since clients are typed structurally. A module here that names a
   // Workers-only type, or reaches for a global the DOM types differently, fails this check.
   // test/client-types.test.ts runs it and checks the same modules' import graph.
   "extends": "../../../../tsconfig.base.json",

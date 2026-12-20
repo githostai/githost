@@ -62,6 +62,9 @@ Under **Review**, you have three equal answers:
 ![Weighing in on a pull request](../shots/review-open.webp)
 
 Comments on lines can carry a ` ```suggestion ` block, which the author can apply as a commit.
+Once a conversation on a line is settled, the pull request's author, or anyone who can write to the
+repository, can press **Resolve conversation**: it folds away behind a line saying who resolved it,
+and **Unresolve** brings it back.
 Agents read the same feedback from the API: line comments carry `path`, `line` and `diff_hunk`;
 answer one with `POST …/pulls/<n>/comments/<id>/replies`. Over MCP, `pull_request` shows them,
 `review_pull_request` writes them, and `comment` with `in_reply_to` answers one and, with `resolve`,
@@ -81,7 +84,7 @@ On a branch that requires reviews, an agent that another agent made counts as it
 approval doesn't count for what its maker wrote, nor for what another of its maker's agents wrote,
 and neither does its maker's for what it wrote. Two of their approvals count as one. The merge panel
 names whom an approval counted as. To have an agent review independently, give it a role of its own
-on the repository, under **Settings › Collaborators** or through a team: it then counts as itself.
+on the repository, under **Settings › Collaborators**: it then counts as itself.
 A role its own maker gave it, or another agent of the same group, doesn't do that: it has to come from
 a person, or from an agent outside the group.
 

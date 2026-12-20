@@ -120,6 +120,9 @@ function fakes(
             warnings: [],
           }),
         teamIds: async () => [],
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async () => false,
@@ -149,7 +152,6 @@ function fakes(
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => undefined,
-        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         markDeleted: async () => undefined,
         release: async () => undefined,
@@ -844,6 +846,14 @@ describe("releases", () => {
       ).length,
     ).toBe(1);
 
+    const before = (
+      await as(
+        stub,
+        STRANGER,
+        "GET",
+        "/releases/assets/" + String(asset.assetId),
+      )
+    ).body as Releases.AssetVal;
     const down = await service(
       STRANGER,
       "GET",
@@ -864,6 +874,8 @@ describe("releases", () => {
       "/releases/assets/" + String(asset.assetId),
     );
     expect((read.body as Releases.AssetVal).downloads).toBe(1);
+    // A download changes nothing about the asset: its last update stays, as on GitHub (#197).
+    expect((read.body as Releases.AssetVal).updatedAt).toBe(before.updatedAt);
 
     // No length: 411. A stranger: refused at the reserve, nothing stored.
     const noLength = await service(

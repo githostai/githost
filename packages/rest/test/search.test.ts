@@ -706,8 +706,8 @@ void describe("search issues and repositories", () => {
     const { deps, counts } = world(mona);
     const before = total(counts);
     await assert.rejects(
-      searchIssues(deps, meta("header in:body milestone:v1 is:open")),
-      refused(422, "can't apply in:body, milestone:v1:"),
+      searchIssues(deps, meta("header in:body head:v1 is:open")),
+      refused(422, "can't apply in:body, head:v1:"),
     );
     await assert.rejects(
       searchIssues(deps, meta("header state:open is:closed")),
@@ -789,5 +789,72 @@ void describe("search issues and repositories", () => {
         ),
         refused(422, "first 100 results"),
       );
+  });
+
+  void it("pages a search with no words by the number its Link gives, past a page by number", async () => {
+    const { deps: plain } = world(mona);
+    const kept = new Map<string, string>();
+    const deps = {
+      ...plain,
+      searchPages: {
+        get: (key: string) => Promise.resolve(kept.get(key) ?? null),
+        put: (key: string, value: string) => {
+          kept.set(key, value);
+          return Promise.resolve();
+        },
+      },
+    };
+    const names = (b: Readonly<Record<string, unknown>>) =>
+      (b["items"] as { name: string }[]).map((r) => r.name);
+    // Repo reads it in its own order by cursor, so a page by number reads the window to its end
+    // (githost/githost#448: page 2 of user:hubber sent a ranked offset, which that read refuses).
+    const second = await searchRepositories(
+      deps,
+      meta("user:hubber", { page: "2", perPage: "1" }),
+    );
+    assert.equal(lastAsked().get("cursor"), null);
+    assert.equal(lastAsked().get("limit"), "2");
+    assert.deepEqual(names(second), ["docs"]);
+    assert.equal(second.total_count, 3);
+    // Its next page is kept where the read stopped, and reads only its own row.
+    const token = second[NEXT];
+    assert.match(token ?? "", /^[1-9]\d{14}$/);
+    const third = await searchRepositories(
+      deps,
+      meta("user:hubber", { page: token ?? "", perPage: "1" }),
+    );
+    assert.equal(lastAsked().get("cursor"), "s2");
+    assert.equal(lastAsked().get("limit"), "1");
+    assert.equal(lastAsked().get("count"), null);
+    assert.deepEqual(names(third), ["blank"]);
+    assert.equal(third.total_count, 3);
+    assert.equal(third[NEXT], null);
+    // Past the first 100 by number it says to follow the Link; a page it never gave is refused,
+    // and so is a kept page for a ranked search, which pages by number.
+    await assert.rejects(
+      searchRepositories(
+        deps,
+        meta("user:hubber", { page: "2", perPage: "100" }),
+      ),
+      refused(422, "follow its Link header"),
+    );
+    await assert.rejects(
+      searchRepositories(
+        deps,
+        meta("user:hubber", { page: "123456789012345" }),
+      ),
+      refused(422, "start again from page 1"),
+    );
+    await assert.rejects(
+      searchRepositories(deps, meta("web", { page: token ?? "" })),
+      refused(422, "start again from page 1"),
+    );
+    // Words or a topic rank, by offset, with no kept page.
+    const ranked = await searchRepositories(
+      deps,
+      meta("topic:cli user:hubber", { page: "2", perPage: "1" }),
+    );
+    assert.equal(lastAsked().get("cursor"), "r1");
+    assert.equal(ranked[NEXT], undefined);
   });
 });

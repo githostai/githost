@@ -113,6 +113,7 @@ export class AccountDomain {
               at: Date.UTC(2026, 11, 2),
               version: 2,
             },
+            met: null,
             mayCall: true,
           }),
         );
@@ -125,7 +126,12 @@ export class AccountDomain {
         (sent.goal.body === "Both refunds count." || sent.goal.body === "")
       )
         return json(
-          JSON.stringify({ goal: null, lastCall: null, mayCall: false }),
+          JSON.stringify({
+            goal: null,
+            lastCall: null,
+            met: null,
+            mayCall: false,
+          }),
         );
     }
     if (request.method === "PUT" && path === "/goal")
@@ -143,14 +149,35 @@ export class AccountDomain {
           headers: { "content-type": "application/json" },
         });
       return this.name === `a${2 ** 40 + 1}`
-        ? json(JSON.stringify({ goal: null, lastCall: null, mayCall: false }))
+        ? json(
+            JSON.stringify({
+              goal: null,
+              lastCall: null,
+              met: null,
+              mayCall: false,
+            }),
+          )
         : new Response(JSON.stringify({ message: "Not yours to call" }), {
             status: 403,
             headers: { "content-type": "application/json" },
           });
     }
+    // builder-1 ran on ada's laptop, whose transcripts she sends to githost; her choice for builder-1
+    // alone is kept here for the next read, as auth keeps it.
+    if (this.name === `a${2 ** 40 + 1}` && path === "/machine-choices")
+      return json(JSON.stringify({ machines: [builderOnLaptop()] }));
+    if (
+      this.name === `a${2 ** 40 + 1}` &&
+      request.method === "PUT" &&
+      path === "/machine-choices/laptop-0001"
+    ) {
+      const answer = record(await request.json())["answer"];
+      builderChoice =
+        answer === "githost" || answer === "machine" ? answer : null;
+      return json(JSON.stringify(builderOnLaptop()));
+    }
     // builder-1's grant, as ada reads it: its pushes are limited, and it may start agents on Sonnet 5.5
-    // and Haiku 5.5, up to high effort (#236). Every other Account's isn't the mock's to answer.
+    // and Haiku 5.5, up to high effort (githost#236). Every other Account's isn't the mock's to answer.
     if (
       request.method === "GET" &&
       path === "/grant" &&
@@ -187,6 +214,7 @@ export class AccountDomain {
                 claim: null,
               },
               lastCall: null,
+              met: null,
               mayCall: true,
             }),
           )
@@ -206,6 +234,7 @@ export class AccountDomain {
                   claim: null,
                 },
                 lastCall: null,
+                met: null,
                 mayCall: false,
               }),
             )
@@ -224,7 +253,7 @@ export class AccountDomain {
         const value: unknown = await r.json();
         return { value };
       };
-      const [account, tree, grant, goal, sessions, budget, tokens] =
+      const [account, tree, grant, goal, sessions, budget, machines, tokens] =
         await Promise.all([
           part("/"),
           part("/tree"),
@@ -232,6 +261,7 @@ export class AccountDomain {
           part("/goal"),
           part(`/session/list?limit=${q.get("sessions") ?? "10"}`),
           part(`/budget?limit=${q.get("ledger") ?? "1"}`),
+          part("/machine-choices"),
           q.get("tokens") === "1" ? part("/tokens") : Promise.resolve(null),
         ]);
       return json(
@@ -242,10 +272,12 @@ export class AccountDomain {
           goal,
           sessions,
           budget,
+          machines,
           tokens,
           // ada's agents, read by ada: all hers to steer, fund, revoke and restore; giving is an agent's.
           may: {
             goal: true,
+            bio: true,
             start: true,
             wake: true,
             stop: true,
@@ -253,6 +285,8 @@ export class AccountDomain {
             give: false,
             revoke: true,
             restore: true,
+            retire: true,
+            grant: true,
           },
         }),
       );
@@ -409,6 +443,15 @@ function planRoutes(
   return undefined;
 }
 
+/** ada's choice for builder-1 alone on her laptop; null follows the laptop's answer. */
+let builderChoice: "githost" | "machine" | null = null;
+const builderOnLaptop = () => ({
+  machineId: "laptop-0001",
+  name: "Ada's laptop",
+  transcripts: builderChoice ?? "githost",
+  choice: builderChoice,
+});
+
 /** A JSON value as an object's fields; anything else, none. */
 function record(v: unknown): Record<string, unknown> {
   return typeof v === "object" && v !== null ? { ...v } : {};
@@ -422,9 +465,42 @@ async function runnerRoutes(
   request: Request,
 ): Promise<Response | undefined> {
   if (at.name !== "a101" && at.name !== "a1") return undefined;
+  // ada's laptop, which hasn't been asked about yet; her answer is echoed back.
+  const laptop = {
+    machineId: "laptop-0001",
+    name: "Ada's laptop",
+    answer: "unasked",
+    askedAt: 1,
+    answeredAt: null,
+  };
+  if (at.name === "a101" && method === "GET" && path === "/machines")
+    return json(JSON.stringify({ machines: [laptop] }));
+  if (
+    at.name === "a101" &&
+    method === "PUT" &&
+    path === "/machines/laptop-0001"
+  )
+    return json(
+      JSON.stringify({
+        ...laptop,
+        ...record(await request.json()),
+        answeredAt: Date.now(),
+      }),
+    );
   const mine = {
     ...record(JSON.parse(at.env.RUNNER)),
-    ...(at.name === "a1" ? { id: "r2", name: "rack" } : {}),
+    ...(at.name === "a1"
+      ? {
+          id: "r2",
+          name: "rack",
+          // Its key turned up in a push: the page says so, and how to end it.
+          keyFound: {
+            at: Date.now() - 3_600_000,
+            where: "in a push by scout to acme/atlas",
+            kept: false,
+          },
+        }
+      : {}),
   };
   // ada's claude.ai sign-in, held by builder-1 for Remote Control: its page says so, with Revoke.
   if (method === "GET" && path === "/claude-login" && at.name === "a101")
@@ -434,7 +510,7 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
-  // Where agents run asks whether this instance runs containers, and the start form whether the agent could run in
+  // Runners asks whether this instance runs containers, and the start form whether the agent could run in
   // one: it does, and no Claude credential is kept.
   if (method === "GET" && path === "/claude")
     return json(
@@ -456,7 +532,7 @@ async function runnerRoutes(
       JSON.stringify({ chosen: choice, holds: choice, next: choice }),
     );
   }
-  // ada's old laptop took itself off two hours ago (githostd leave).
+  // ada's old laptop took itself off two hours ago (githost-runner leave).
   if (method === "GET" && path === "/runners")
     return json(
       JSON.stringify({
@@ -492,7 +568,7 @@ async function runnerRoutes(
       state,
       expiresAt: Date.now() + 600_000,
       computer: {
-        name: "Sam’s MacBook",
+        name: "Sam's MacBook",
         system: "macOS 26.1 (arm64)",
         ip: "192.0.2.1",
         place: "Lisbon, PT",
@@ -741,6 +817,8 @@ async function agentRoutes(
   if (key.ownerId !== 101 && key.ownerId !== 1) return forbidden();
   if (method === "POST" && path === "/revoke")
     return json(JSON.stringify({ accountId: id, revokedAt: Date.now() }));
+  if (method === "POST" && path === "/retire")
+    return new Response(null, { status: 202 });
   if (method === "POST" && path === "/restore")
     return json(
       JSON.stringify({ agent: { ...key, revoked: false }, token: token(id) }),
@@ -760,7 +838,12 @@ const view = (
   login,
   type,
   name,
-  bio: type === "User" ? "Compilers, mostly." : "",
+  bio:
+    type === "User"
+      ? "Compilers, mostly."
+      : login === "ada/ledger-bot"
+        ? "Keeps the books balanced."
+        : "",
   // As the directory has them: people since January 5, agents since November 3.
   createdAt: type === "User" ? Date.UTC(2026, 0, 5) : Date.UTC(2026, 10, 3),
   retiredAt: null,
@@ -798,6 +881,15 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
     {
       ownerId: 101,
       revokedAt: Date.UTC(2026, 10, 20),
+    },
+  ),
+  [`a${String(2 ** 40 + 5)}`]: view(
+    2 ** 40 + 5,
+    "ada/ledger-bot",
+    "Bot",
+    "ledger-bot",
+    {
+      ownerId: 101,
     },
   ),
   [`a${String(2 ** 40 + 9)}`]: view(

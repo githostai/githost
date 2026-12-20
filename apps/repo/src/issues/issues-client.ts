@@ -102,6 +102,16 @@ async function similarIssues(
   return (await callRepo(access, repoId, "GET", path)).json<Issues.Similar>();
 }
 
+/** `GET /issues/finished`: what agents finished here, or one of them, newest first. */
+async function finishedIssues(
+  access: CollabAccess,
+  repoId: number,
+  q: { readonly by?: number; readonly limit: number },
+): Promise<Issues.Finished> {
+  const path = "/issues/finished" + query({ by: q.by ?? null, limit: q.limit });
+  return (await callRepo(access, repoId, "GET", path)).json<Issues.Finished>();
+}
+
 /** `POST /issues`. */
 async function openIssue(
   access: CollabAccess,
@@ -1124,6 +1134,7 @@ export {
   callRepo,
   listIssues as list,
   similarIssues as similar,
+  finishedIssues as finished,
   issueTexts as texts,
   openIssue as open,
   getIssue as get,

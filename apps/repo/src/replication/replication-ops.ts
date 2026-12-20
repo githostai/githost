@@ -35,13 +35,16 @@ import type * as DefaultChecks from "../default-checks/default-checks.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import type * as Events from "../events/events.ts";
 import { deliveryOf, onceOf } from "../inbox/inbox-json.ts";
+import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Stream from "../inbox/stream/stream.ts";
 import * as NotifyRecord from "../notify/notify-record.ts";
 import type * as Notify from "../notify/notify.ts";
+import { GHOST_ID } from "../export/restore-remap.ts";
 import { isEnded } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Wiki from "../wiki/wiki.ts";
 import { parseEvent } from "../tenant/ingest/ingest-ops.ts";
+import { MAX_PEOPLE } from "../tenant/ingest/ingest.ts";
 import type * as Ingest from "../tenant/ingest/ingest.ts";
 import { isInt, isObject, isStr, isStrs } from "../tenant/tenant-parse.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
@@ -49,6 +52,8 @@ import * as ReplicationSql from "./replication-sql.ts";
 import {
   NONE_ADDED,
   facts,
+  label,
+  milestone,
   review,
   translate,
 } from "./replication-translate.ts";
@@ -101,6 +106,37 @@ interface RetryMessage {
 }
 
 /**
+ * What a repository holds told to its Tenant again, a page past `after` at a time: its labels and
+ * milestones, its issues and pulls, then whom those have had comment and whom they mentioned. Every entry is on the
+ * log before anyone of it, since the Tenant adds nobody to one it hasn't.
+ */
+interface RetellMessage {
+  readonly type: "replication/retell";
+  readonly part:
+    | "labels"
+    | "milestones"
+    | "entries"
+    | "commenters"
+    | "mentioned";
+  /** The last row told: a label's id, or a milestone's or an issue's number, and a person's place in it (else 0). */
+  readonly after: readonly [number, number];
+}
+
+/** The part after each; none after the last. */
+const RETELL_NEXT: Readonly<
+  Record<RetellMessage["part"], RetellMessage["part"] | undefined>
+> = {
+  labels: "milestones",
+  milestones: "entries",
+  entries: "commenters",
+  commenters: "mentioned",
+  mentioned: undefined,
+};
+
+/** The rows one retell step reads. An event holds as many people, so a page of them always fits. */
+const RETELL_PAGE = MAX_PEOPLE;
+
+/**
  * Where a put goes: the payer's Tenant as of the put, a Tenant named (a transfer's old payer), or
  * a principal's Inbox by account.
  */
@@ -114,7 +150,13 @@ type PutTo = "tenant" | EventsSql.Payer | number;
 type Send =
   | { readonly to: PutTo; readonly item: Body }
   | { readonly to: "tenant"; readonly read: "facts" }
-  | { readonly to: "tenant"; readonly read: "review"; readonly number: number };
+  | { readonly to: "tenant"; readonly read: "review"; readonly number: number }
+  | { readonly to: "tenant"; readonly read: "label"; readonly labelId: number }
+  | {
+      readonly to: "tenant";
+      readonly read: "milestone";
+      readonly number: number;
+    };
 
 /**
  * The fan-out's queued work wakes it; it reads the log for what to do. Foreground: it's how everyone
@@ -348,6 +390,121 @@ function recordReview(context: Recording, number: number, now: number): void {
 }
 
 /**
+ * In the caller's transaction: tell the payer's Tenant every label, milestone, issue and pull as they stand, from
+ * the queue: for a restored repository, whose log says them but never sends them, and for a
+ * transferred one, whose new owner has none of them. It tells only the
+ * lists and search that the Tenant keeps: no event is recorded, so nobody is notified, and no hook,
+ * webhook or run hears of it. A wiki's Tenant keeps none of them.
+ */
+function retell(context: Recording): void {
+  const repo = RepoSql.select(context.sql);
+  if (repo === undefined || !streams(repo)) return;
+  const message: RetellMessage = {
+    type: "replication/retell",
+    part: "labels",
+    after: [0, 0],
+  };
+  QueueSql.replace(context.sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+  });
+}
+
+/**
+ * In the caller's transaction: the payer's Tenant lists the repository no more, as after its deletion,
+ * which isn't an event here: a restore brought it back deleted, and its log already says who deleted it.
+ */
+function recordDeleted(context: Recording, now: number): void {
+  const { repoId } = RepoSql.select(context.sql) ?? {};
+  if (repoId !== undefined)
+    put(context, { to: "tenant", item: { type: "repo/deleted", repoId } }, now);
+}
+
+/** One retell page: what it puts on the log, a row each, and the last row read. */
+interface RetellPage {
+  readonly rows: readonly (Send | readonly Send[])[];
+  readonly read: number;
+  readonly last: readonly [number, number];
+}
+
+function retellPage(
+  sql: Recording["sql"],
+  repoId: number,
+  { part, after }: RetellMessage,
+): RetellPage {
+  if (part === "labels" || part === "milestones" || part === "entries") {
+    const ids = (
+      part === "labels"
+        ? IssuesSql.selectLabelIdsAfter
+        : part === "milestones"
+          ? IssuesSql.selectMilestoneNumbersAfter
+          : IssuesSql.selectNumbersAfter
+    )(sql, after[0], RETELL_PAGE);
+    return {
+      rows: ids.map((id) =>
+        part === "labels"
+          ? { to: "tenant", read: "label", labelId: id }
+          : {
+              to: "tenant",
+              read: part === "milestones" ? "milestone" : "review",
+              number: id,
+            },
+      ),
+      read: ids.length,
+      last: [ids.at(-1) ?? after[0], 0],
+    };
+  }
+  const people =
+    part === "commenters"
+      ? IssuesSql.selectCommentersAfter(sql, after, RETELL_PAGE)
+      : IssuesSql.selectMentionedAfter(sql, after, RETELL_PAGE);
+  // Each issue's people on this page, once. Not the ghost, whom a restore puts for an account it
+  // doesn't know: that's nobody to find an issue by.
+  const byIssue = new Map<number, Set<number>>();
+  for (const { number, accountId } of people) {
+    if (accountId === GHOST_ID) continue;
+    const had = byIssue.get(number);
+    if (had === undefined) byIssue.set(number, new Set([accountId]));
+    else had.add(accountId);
+  }
+  const sends = [...byIssue].map(([number, ids]): Send => {
+    const [mentioned, commenters] =
+      part === "mentioned" ? [[...ids], []] : [[], [...ids]];
+    return {
+      to: "tenant",
+      item: { type: "review/people", repoId, number, mentioned, commenters },
+    };
+  });
+  const end = people.at(-1);
+  return {
+    rows: sends.length === 0 ? [] : [sends],
+    read: people.length,
+    last: end === undefined ? after : [end.number, end.id],
+  };
+}
+
+/** replication/retell: one page put on the log, and the next queued. No calls. */
+function retellQueued(context: Repo.Context, message: RetellMessage): void {
+  const { sql } = context;
+  context.storage.transactionSync(() => {
+    const repo = RepoSql.select(sql);
+    if (repo === undefined) return;
+    const page = retellPage(sql, repo.repoId, message);
+    countItems(page.read);
+    const now = Date.now();
+    for (const row of page.rows) put(context, row, now);
+    const part =
+      page.read === RETELL_PAGE ? message.part : RETELL_NEXT[message.part];
+    if (part === undefined) return;
+    const next: RetellMessage = {
+      type: message.type,
+      part,
+      after: part === message.part ? page.last : [0, 0],
+    };
+    QueueSql.enqueue(sql, next, { priority: Queue.PRIORITY_BACKGROUND });
+  });
+}
+
+/**
  * Pages of the repository's wiki as its wiki handed them over (program#442): each as it stands, or
  * gone, after whatever the repository recorded before. A put a page, so each log row holds one page's
  * text (at most Ingest.SEARCH_TEXT characters). At most Wiki.MAX_SHARED a call.
@@ -470,6 +627,10 @@ function itemsOf(
     else if (typeof p.to === "object") toTenant(p.item as Outgoing, p.to);
     else if ("item" in p) toTenant(p.item as Outgoing);
     else if (p.read === "facts") toTenant(facts(sql, repo));
+    else if (p.read === "label")
+      for (const e of label(sql, repo.repoId, p.labelId)) toTenant(e);
+    else if (p.read === "milestone")
+      for (const e of milestone(sql, repo.repoId, p.number)) toTenant(e);
     else toTenant(review(sql, repo.repoId, p.number, NONE_ADDED));
   }
   return items;
@@ -833,7 +994,7 @@ function forgetPending(context: Repo.Context): void {
 }
 
 /** Whether every destination has everything recorded for it: what the delete saga waits for. */
-function drained(context: Repo.Context): boolean {
+function drained(context: Repo.Kept): boolean {
   const { sql } = context;
   return (
     ReplicationSql.selectFanoutDone(sql) >=
@@ -897,8 +1058,18 @@ function inboxEvent(v: unknown): Stream.Event | null {
   }
 }
 
-export type { FanoutMessage, Pending, Send, Recording, RetryMessage };
+export type {
+  FanoutMessage,
+  Pending,
+  Send,
+  Recording,
+  RetellMessage,
+  RetryMessage,
+};
 export {
+  RETELL_PAGE,
+  retell,
+  retellQueued,
   FANOUT_ROWS,
   streams,
   SLOTS,
@@ -912,6 +1083,7 @@ export {
   inboxOutbox,
   pending,
   recordChecks,
+  recordDeleted,
   recordFacts,
   recordMakers,
   recordReview,

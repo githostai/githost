@@ -41,7 +41,7 @@ export interface Grant {
   refs: readonly string[] | null;
   paths: readonly string[] | null;
 }
-/** GitHub's repository permissions for the viewer (platform; optional until it ships). */
+/** GitHub's repository permissions for the viewer. */
 export interface RepoPermissions {
   admin: boolean;
   maintain: boolean;
@@ -50,10 +50,12 @@ export interface RepoPermissions {
   pull: boolean;
 }
 export interface RepoDetail {
-  /** What the viewer may do (platform adds it; until then lib/can.ts falls back to role). */
-  permissions?: RepoPermissions;
+  /** What the viewer may do (lib/can.ts reads it). */
+  permissions: RepoPermissions;
   /** Archived by its owner: read-only for everyone (GitHub's `archived`), so no write is offered. */
   archived: boolean;
+  /** When it was archived; null while it isn't, or where githost didn't keep it. */
+  archivedAt: number | null;
   /** The repository's wiki is on (its Wiki tab shows). */
   has_wiki?: boolean;
   /** The viewer may open its Agents page: what agents say here is shown to everyone, or they have a role here. */
@@ -61,6 +63,8 @@ export interface RepoDetail {
   name: string;
   /** The repository's own description, or null when it has none. */
   description?: string | null;
+  /** Its topics, in the order they were given; none for none. */
+  topics: readonly string[];
   /** `owner/name`, and the owning account (`acceptance` for acceptance repositories). */
   full_name?: string;
   owner?: string;
@@ -85,6 +89,10 @@ export interface RepoDetail {
   }[];
   /** Open issues, pull requests left out: the Issues tab's count. */
   open_issues?: number | undefined;
+  /** The viewer watches it: they hear of its issues, pull requests and what's said on them. */
+  subscribed?: boolean;
+  /** Whether the viewer ignores it, read beside the page's own reads (lib/repo/hears.ts); absent signed out. */
+  ignored?: Promise<boolean>;
   /** Its public forks, not deleted (GitHub's forks_count). */
   forks_count?: number;
   /** On a fork's front pages: the repository it was forked from, null where the viewer can't open it. */
@@ -97,8 +105,6 @@ export interface Ref {
   oid: string;
   peeled: string | null;
   protected: boolean;
-  /** Whether the viewer may push to this ref directly (platform; optional until it ships). */
-  viewerCanPush?: boolean;
   /** On a branch: the pull request (open, closed or merged) whose head is this branch's tip. */
   pull?: number;
 }
@@ -182,7 +188,7 @@ export interface Commit {
   message: string;
   /** Who first pushed it, when, and the ref that carried it in (refs/heads/main) where known. */
   pushedBy: { agent: string; at: number; ref: string | null } | null;
-  /** Who pushed it, for whom, and the sessions behind it (docs/api/record.md "Provenance"), where the API joins it. */
+  /** Who pushed it, for whom, and the sessions behind it (docs/api/provenance.md "Provenance"), where the API joins it. */
   provenance?: CommitProvenance | undefined;
 }
 
@@ -575,6 +581,7 @@ export interface SearchRepo {
   owner: { login: string };
   html_url: string;
   description: string | null;
+  topics: readonly string[];
   default_branch: string | null;
   pushed_at: string | null;
   created_at: string | null;
@@ -637,6 +644,14 @@ export interface BillingView {
     currentPeriodEnd: number | null;
   } | null;
   paymentFailedAt: number | null;
+}
+
+/** The engine refused to blame a binary file, or one that was binary further back: a 422 whose
+ *  error is its "Binary: …". Not a type guard, as overCap. */
+export function binaryBlame(e: unknown): boolean {
+  return (
+    e instanceof ApiError && e.status === 422 && e.message.startsWith("Binary:")
+  );
 }
 
 /** The engine refused a walk over its caps (blame, log, compare): a 422 whose error is its "Timeout: …".

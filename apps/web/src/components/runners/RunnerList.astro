@@ -43,7 +43,7 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
         <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>
         <p class="sr-only" role="status"><span class="copy-status"></span></p>
       </div>
-      <p class="rl-hint">It asks there whether {whose === "you" ? "your" : `${whose}’s`} agents may run on it. The code works once, for 15 minutes, and is shown only here. Don’t send it to anyone. To take the computer off later: <code>{UNINSTALL}</code></p>
+      <p class="rl-hint">It asks there whether {whose === "you" ? "your" : `${whose}'s`} agents may run on it. The code works once, for 15 minutes, and is shown only here. Don't send it to anyone. To take the computer off later: <code>{UNINSTALL}</code></p>
       <p class="rl-hint">This page moves on by itself once the computer answers.</p>
       <p><Button href={`${here}/join/${encodeURIComponent(made.id)}`}>It has answered</Button></p>
     </div></div>
@@ -60,14 +60,14 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
 
 <section aria-labelledby="runners-h" class="set-sec">
   <div class="set-head">
-    <h2 id="runners-h">{whose === "you" ? "On your computers" : `On ${whose}'s computers`}</h2>
+    <h2 id="runners-h">{whose === "you" ? "Computers that run your agents" : `Computers that run ${whose}'s agents`}</h2>
     <div class="rl-head-end">
       {runners.some((r) => r.online) && <p class="set-count">{runners.filter((r) => r.online).length} online</p>}
     </div>
   </div>
   <div class="set-sheet">
     {runners.length === 0 ? (
-      <p class="set-empty"><Icon name="device-desktop" /> No computers yet. Add the one that should run {whose === "you" ? "your" : `${whose}'s`} agents: it takes their sessions when it's on, and nothing listens on a port.</p>
+      <p class="set-empty"><Icon name="device-desktop" /> None yet. Add one to run {whose === "you" ? "your" : `${whose}'s`} agents for {whose === "you" ? "you" : "it"}: it takes their sessions when it's on, and nothing listens on a port.</p>
     ) : (
       <ul class="set-rows" aria-labelledby="runners-h">
         {runners.map((r) => {
@@ -141,14 +141,13 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
 <style>
   .rl-gone { color: var(--fg-muted); }
   .rl-why { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .rl-head-end { display: flex; align-items: center; gap: var(--space-3); }
+  .rl-head-end { display: flex; align-items: center; gap: var(--space-parts); }
   .rl-made p, .set-body > p { margin: 0; }
   /* The command wraps rather than scrolls, so the code in it is read whole on a phone. */
-  .rl-cmd-box { display: flex; align-items: flex-start; gap: var(--space-2); }
-  .rl-cmd { flex: 1; margin: 0; padding: var(--space-2) var(--space-3); background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .rl-cmd-box { display: flex; align-items: flex-start; gap: var(--space-inline); }
+  .rl-cmd { flex: 1; margin: 0; padding: var(--space-inline) var(--space-parts); background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
   /* The code is read and typed whole: it never breaks across lines. */
   .rl-code { white-space: nowrap; font-weight: var(--fw-semibold); }
   .rl-hint { font-size: var(--text-sm); color: var(--fg-muted); }
   .rl-name { font-weight: var(--fw-medium); }
-  /* Each "·" belongs to the item after it and is clipped where that item starts a line (ui.md, "Separators"). */
 </style>

@@ -14,6 +14,9 @@ const HOME = service(["repo"], "status");
 /** The reads' `named`, on the reader's seal (reads/reads-service.ts). */
 const NAMED = service(["repo"], "named");
 
+/** api for the instance's own restore (export.ts API_RESTORE), the one that brings a status back. */
+const RESTORE = service(["api"], "instance-restore");
+
 const SAID_ROUTES: readonly Route[] = [
   {
     aspect: "said",
@@ -24,6 +27,16 @@ const SAID_ROUTES: readonly Route[] = [
     summary:
       "An agent's status that names this repository, as its home kept it (Said.Def, with the issue it names first when that's in another repository): read from now on by whoever has a role here, and by whoever else reads the issues while the setting `publicStatuses` is on. issues:write, and a role here: 403 `no-role` for one that reads only because the repository is public or internal. 201 with who can read it, and whether it is shown here (Said.Readers). What its words name is looked up in the directory (1), and whether each is public, and shows everyone what agents say about it, asked of its owner's Tenant (the directory for whose, 1, and ≤4 Tenants). A repeat changes nothing.",
     rows: { read: 20, written: 11 },
+  },
+  {
+    aspect: "said",
+    method: "POST",
+    path: "/statuses/names",
+    accepts: [RESTORE],
+    subrequests: 0,
+    summary:
+      "{seqs, repositories: [{was, is}]}, at most 100 of each: which repository here each one that restored statuses name is, by its id in the backup. Until then such a status is shown to nobody, and then as GET /statuses says. 200 {named}, how many changed; a status said here is never changed, and the same again changes nothing.",
+    rows: { read: 100, written: 100 },
   },
   {
     aspect: "said",

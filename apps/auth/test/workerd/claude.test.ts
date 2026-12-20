@@ -1,6 +1,7 @@
 // The container an account's agents run in once it keeps a Claude credential: a start's pick becoming the agent's own
 // container; and the engine's claim, which opens that one agent's runner and no other's, and may call Claude while
 // the agent stands.
+import { reads } from "@githost/directory/d1";
 import { importIssuerKeys, getAuthClaims } from "@githost/lib/claims";
 import { devcontainerStart } from "@githost/lib/devcontainer";
 import {
@@ -234,7 +235,6 @@ describe("a start's pick", () => {
       {
         goal: null,
         message: null,
-        role: null,
         runner: null,
         fresh: false,
         resume: false,
@@ -275,7 +275,6 @@ describe("a start's pick", () => {
     const body = {
       goal: null,
       message: null,
-      role: null,
       runner: null,
       fresh: false,
       resume: false,
@@ -341,7 +340,6 @@ describe("a start's pick", () => {
     const body = {
       goal: { repo: "mona/site", number: 1 },
       message: null,
-      role: null,
       runner: null,
       fresh: false,
       resume: false,
@@ -381,7 +379,6 @@ describe("a start's pick", () => {
     const body = {
       goal: null,
       message: null,
-      role: null,
       runner: null,
       fresh: false,
       resume: false,
@@ -444,7 +441,6 @@ describe("a start's pick", () => {
     const body = {
       goal: null,
       message: null,
-      role: null,
       runner: null,
       fresh: false,
       resume: false,
@@ -572,7 +568,6 @@ describe("a start's pick", () => {
       {
         goal: null,
         message: null,
-        role: null,
         runner: null,
         fresh: false,
         resume: false,
@@ -780,7 +775,9 @@ describe("the engine's claim for a container", () => {
       limit?: { models: string[]; effort: string },
     ) =>
       runInDurableObject(stubOf("agent"), (_i, state) => {
-        state.storage.sql.exec("UPDATE Session SET state = 'ended'");
+        state.storage.sql.exec(
+          "UPDATE Session SET state = 'ended', endedAt = since",
+        );
         SessionSql.insert(
           state.storage.sql,
           {
@@ -804,12 +801,11 @@ describe("the engine's claim for a container", () => {
     // Where its harness's own small calls go, as its job tells the runner.
     const small = (): Promise<unknown> =>
       runInDurableObject(stubOf("agent"), (instance) => {
-        if (
-          !(instance instanceof AccountDomain) ||
-          instance.context === undefined
-        )
+        if (!(instance instanceof AccountDomain))
           throw new Error("not an Account that has woken");
-        const { context } = instance;
+        const context = instance.view(reads(env.directory), reads(env.signin));
+        if (context === undefined)
+          throw new Error("not an Account that has woken");
         return SessionOps.smallModelOf(
           context,
           SessionSql.selectLive(context.sql, ACCOUNTS.agent),

@@ -92,11 +92,6 @@ interface Tool {
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly annotations: Readonly<Record<string, boolean | string>>;
-  /**
-   * Arguments it took before and no longer lists, which a session that began then may still send
-   * (it keeps the tool list it began with): they reach the handler, which says what becomes of them.
-   */
-  readonly older?: readonly string[] | undefined;
   /** The purpose its service claims carry: what the callee's route accepts. */
   readonly purpose: string;
   /**
@@ -363,7 +358,6 @@ function numbered(schema: unknown, v: unknown): unknown {
 function named(
   schema: Readonly<Record<string, unknown>>,
   args: ToolArgs,
-  older: readonly string[] = [],
 ): ToolArgs | string {
   const properties = schema["properties"];
   if (!isObject(properties)) return args;
@@ -378,9 +372,7 @@ function named(
   }
   if (schema["additionalProperties"] === false) {
     const known = Object.keys(properties);
-    const unknown = Object.keys(out).find(
-      (k) => !Object.hasOwn(properties, k) && !older.includes(k),
-    );
+    const unknown = Object.keys(out).find((k) => !Object.hasOwn(properties, k));
     if (unknown !== undefined) return unknownArgument(unknown, known);
   }
   for (const [key, property] of Object.entries(properties)) {

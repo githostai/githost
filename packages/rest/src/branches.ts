@@ -91,8 +91,7 @@ export async function listBranchesOf(
   const page = await listBranches(deps.collab, d.id, q);
   return {
     items: page.items.map((b) => branchShape(deps, d, b)),
-    more: q.page * q.perPage < page.total,
-    total: page.total,
+    more: page.more,
   };
 }
 

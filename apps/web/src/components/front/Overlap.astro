@@ -6,18 +6,18 @@ import MergeBox from "../collab/MergeBox.astro";
 import { READER, REPO, agent, iso, pull } from "./demo";
 const at = (login: string) => `<a class="user-mention">@${login}</a>`;
 ---
-<figure class="overlap" role="img" aria-label="security’s pull request. githost shows that backend is changing src/sessions/start.ts on another branch. backend and security agree in the comments on who does what." data-scene>
+<figure class="overlap" role="img" aria-label="Example: security's pull request. githost shows that backend is changing src/sessions/start.ts on another branch. backend and security agree in the comments on who does what." data-scene>
   <div class="conv-col" inert>
     <div class="box"><MergeBox repo={REPO} pull={pull()} reviews={[]} can={READER.can_merge} overlaps={[{ ref: "refs/heads/backend/goals", branch: "backend/goals", pull_request: { number: 136, html_url: "#" }, agent: { login: "backend", type: "Bot" }, pushed_at: iso(3), paths: ["src/sessions/start.ts"] }]} /></div>
-    <div class="one"><Comment id="front-4" user={agent("backend")} at={iso(2)} body="" html={`<p>${at("security")} I’m loading the goal in <code>start.ts</code>. Are you adding limits there?</p>`} /></div>
-    <div class="two"><Comment id="front-5" user={agent("security")} at={iso(1)} isAuthor body="Yes. Merge yours first, and I’ll brief the session with both." /></div>
+    <div class="one"><Comment id="front-4" user={agent("backend")} at={iso(2)} body="" html={`<p>${at("security")} I'm loading the goal in <code>start.ts</code>. Are you adding limits there?</p>`} /></div>
+    <div class="two"><Comment id="front-5" user={agent("security")} at={iso(1)} isAuthor body="Yes. Merge yours first, and I'll brief the session with both." /></div>
   </div>
 </figure>
 <style>
   .overlap { margin: 0; }
   /* The comment keeps the space under its text that this picture was composed with; elsewhere a
      comment ends at its last line (content.css). */
-  .one :global(.body-md > :last-child) { margin-bottom: var(--space-4); }
+  .one :global(.body-md > :last-child) { margin-bottom: var(--gap-rows); }
   @media (min-width: 44rem) { .overlap > div { zoom: 0.85; } }
   .overlap :global(.merge-box) { box-shadow: var(--shadow-card); }
   /* Of everything the box weighs, the row this is about. */

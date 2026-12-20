@@ -38,33 +38,33 @@ const href = (fullName: string, name: string) => repoPath(fullName.startsWith("a
 ---
 <section aria-labelledby="org-repos-h" class="stack-sm">
   <div class="sec-head"><h2 id="org-repos-h">Repositories {page && page.total.n > 0 && (cursor === undefined ? <Count n={page.total} quiet why="Counted to this page: the rest are on the pages after it" /> : <Count n={page.total} quiet />)}</h2></div>
-  {!repos?.length ? (
-    publicOnly ? <Blankslate icon="repo" title="No public repositories">{login} has no public repository yet.</Blankslate>
-      : <Blankslate icon="repo" title="No repositories you can see">{login} has no repository you can read.</Blankslate>
-  ) : (
-    <Box flush>
-      <ul class="box-rows">
-        {repos.map((r) => (
-          <li class="box-row">
-            <span class="box-row-main">
-              <a href={href(r.fullName, r.name)} class="org-repo">{r.name}</a>
-              {r.description && <span class="muted small org-repo-desc">{r.description}</span>}
-            </span>
-            <span class="box-row-side org-repo-side">
-              {mixed && <Label size="sm">{r.private ? "Private" : "Public"}</Label>}
-              {r.pushedAt && <span class="muted small">Updated <Time at={r.pushedAt} /></span>}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </Box>
-  )}
-  {cursor !== undefined ? <Pagination label="Repository pages" newest={cursor.newest} older={cursor.older} />
-    : page && <Pagination label="Repository pages" page={page.page} last={page.last} next={page.next} href={(n) => withParam(Astro.url, "page", n, "org-repos-h")} />}
+  <Pagination label="Repository pages" newest={cursor?.newest} older={cursor?.older} page={cursor === undefined ? page?.page : undefined} last={page?.last ?? null} next={page?.next} href={cursor === undefined && page ? (n) => withParam(Astro.url, "page", n, "org-repos-h") : undefined}>
+    {!repos?.length ? (
+      publicOnly ? <Blankslate icon="repo" title="No public repositories">{login} has no public repository yet.</Blankslate>
+        : <Blankslate icon="repo" title="No repositories you can see">{login} has no repository you can read.</Blankslate>
+    ) : (
+      <Box flush>
+        <ul class="box-rows">
+          {repos.map((r) => (
+            <li class="box-row">
+              <span class="box-row-main">
+                <a href={href(r.fullName, r.name)} class="org-repo">{r.name}</a>
+                {r.description && <span class="muted small org-repo-desc">{r.description}</span>}
+              </span>
+              <span class="box-row-side org-repo-side">
+                {mixed && <Label size="sm">{r.private ? "Private" : "Public"}</Label>}
+                {r.pushedAt && <span class="muted small">Updated <Time at={r.pushedAt} /></span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Box>
+    )}
+  </Pagination>
 </section>
 <style>
   .org-repo { font-weight: var(--fw-medium); }
   .org-repo-desc { display: block; }
-  /* Its visibility and when it was pushed, apart, on one line or wrapped (design-head). */
-  .org-repo-side { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: var(--space-1) var(--space-2); }
+  /* Its visibility and when it was pushed, apart, on one line or wrapped. */
+  .org-repo-side { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: var(--space-pair) var(--space-inline); }
 </style>

@@ -611,7 +611,7 @@ export interface Act {
 
 /**
  * Whether an act at `at` is this session's. A push made with a session token records its session
- * page as its provenance (docs/api/record.md "Provenance"), and that decides, whenever it came.
+ * page as its provenance (docs/api/provenance.md "Provenance"), and that decides, whenever it came.
  * Anything else (a comment, a push naming no session or another kind of session) counts if it
  * happened while this session ran, by githost's clock.
  */

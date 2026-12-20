@@ -13,6 +13,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as RecordEvent from "../events/record.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
@@ -397,22 +398,22 @@ function addPacks(
 ): void {
   const listed = new Set(PacksSql.select(sql).map((p) => p.key));
   const fresh = packs.filter((p) => !listed.has(p.key));
-  const against = packs.map((p) => p.key);
-  for (const { key, objects, bytes, duplicates, stray } of fresh)
-    PacksSql.insert(
-      sql,
-      {
-        key,
-        objects,
-        bytes,
-        agent: "fork",
-        cut: null,
-        merged: null,
-        stray: stray ? [PacksSql.UNKNOWN_TIP] : [],
-      },
-      { kind: "counted", duplicates, against },
-      now,
-    );
+  // Every pack of the page is among those each was counted against: what's listed is read once.
+  PacksSql.insertPacks(
+    sql,
+    fresh.map(({ key, objects, bytes, duplicates, stray }) => ({
+      key,
+      objects,
+      bytes,
+      duplicates,
+      agent: "fork",
+      cut: null,
+      merged: null,
+      stray: stray ? [PacksSql.UNKNOWN_TIP] : [],
+    })),
+    packs.map((p) => p.key),
+    now,
+  );
   if (fresh.length > 0) JobsOps.noteInsert(sql, now);
 }
 
@@ -495,6 +496,8 @@ async function copyRefsStep(
   );
   // Gone, or made less widely read than this fork: the copy stops with what it has.
   if (page === "gone") return;
+  // Each ref and pack the page carried is one of the step's items (forks-actor.ts's rows).
+  countItems(page.refs.length + page.packs.length);
   const listed = new Set(PacksSql.select(context.sql).map((p) => p.key));
   const fresh = page.packs.filter((p) => !listed.has(p.key));
   if (fresh.length > 0)
@@ -743,6 +746,8 @@ async function followStep(
     }),
   );
   if (follows.size === 0) return;
+  // Each pull that follows is one of the step's items (forks-actor.ts's rows): its head moves.
+  countItems(follows.size);
   const pushed = ActsSql.select(context.sql, m.act);
   // It held no role here to push with: the one it had was the head repository's.
   const act: Acts.Def = {
@@ -1009,89 +1014,13 @@ function headGone(
   return { marked: marking.length, more };
 }
 
-/**
- * The one recount of this repository's fork count (forks migration 9): its fork rows checked against
- * the directory, a page a step, and those it no longer has marked gone. Before migration 8 a parent
- * wasn't told of a fork's deletion, so those rows were counted. `after`: the last fork id checked.
- */
-interface ForksRecountMessage {
-  readonly type: "forks/recount";
-  readonly after: number;
-}
-
-/** Fork rows one recount step checks: the directory's MAX_LOOKUP, one call. */
-const RECOUNT_PAGE = 100;
-
-/** A fork younger than this may not be in the directory yet (its row is settled after it's made): left as it is. */
-const RECOUNT_SETTLED_MS = 60 * 60 * 1000;
-
-/**
- * Once per repository, at a wake: queue the recount where it has fork rows, else mark it done.
- * Nothing here may stop a repository from starting: a throw is logged and the next wake tries again.
- */
-function recountBackfill(context: Repo.Context, now: number): void {
-  const { sql } = context;
-  try {
-    if (!ForksSql.recountDue(sql)) return;
-    context.storage.transactionSync(() => {
-      ForksSql.setRecounted(sql);
-      if (ForksSql.selectForkPage(sql, 0, 1).length > 0)
-        QueueSql.ensure(
-          sql,
-          { type: "forks/recount", after: 0 } satisfies ForksRecountMessage,
-          { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
-        );
-    });
-  } catch (error) {
-    console.error(
-      "forks: the recount wasn't queued:",
-      error instanceof Error ? error.message : String(error),
-    );
-  }
-}
-
-/** One step of forks/recount: ≤ RECOUNT_PAGE rows, those not gone against the directory (1 call), the next page queued. */
-async function recountStep(
-  context: Repo.Context,
-  message: ForksRecountMessage,
-  now: number,
-): Promise<void> {
-  const { sql } = context;
-  const page = ForksSql.selectForkPage(sql, message.after, RECOUNT_PAGE);
-  const counted = page.filter((f) => f.gone === 0);
-  const live =
-    counted.length === 0
-      ? new Set<number>()
-      : await context.ports.directory.liveRepos(counted.map((f) => f.repoId));
-  const last = page[page.length - 1]?.repoId ?? message.after;
-  context.storage.transactionSync(() => {
-    ForksSql.markForksGone(
-      sql,
-      counted
-        .filter(
-          (f) => !live.has(f.repoId) && f.createdAt < now - RECOUNT_SETTLED_MS,
-        )
-        .map((f) => f.repoId),
-    );
-    if (page.length === RECOUNT_PAGE)
-      QueueSql.enqueue<ForksRecountMessage>(
-        sql,
-        { type: "forks/recount", after: last },
-        { priority: Queue.PRIORITY_BACKGROUND },
-      );
-  });
-}
-
 export type {
-  ForksRecountMessage as RecountMessage,
   ForksHeadGoneMessage as HeadGoneMessage,
   ForksCopyRefsMessage as CopyRefsMessage,
   ForksSyncOutgoingMessage as SyncOutgoingMessage,
   ForksFollowMessage as FollowMessage,
 };
 export {
-  recountBackfill,
-  recountStep,
   addPacks,
   borrowedFor,
   loanFor,

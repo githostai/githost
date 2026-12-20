@@ -18,7 +18,7 @@ import type { SearchIssue, SearchPage, SearchRepo } from "../api";
 import { repoPath } from "../format";
 import { repoAndLogins } from "@githost/directory/read";
 import { reviewsPage } from "../reviews/read";
-import type { IssueQuery, RepoQuery } from "./issue-query";
+import { readOrder, type IssueQuery, type RepoQuery } from "./issue-query";
 import type { Services } from "../services/request";
 
 /** Results a page lists. */
@@ -55,6 +55,7 @@ export async function searchRepos(
       narrow: {
         ...(q.in === undefined ? {} : { in: q.in }),
         ...(q.owner === null ? {} : { owner: q.owner }),
+        ...(q.topic === null ? {} : { topic: q.topic }),
         ...(q.pushed === undefined ? {} : { pushed: q.pushed }),
         ...(cursor === null ? { count: true } : {}),
       },
@@ -78,6 +79,7 @@ export async function searchRepos(
           owner: { login: r.ownerLogin },
           html_url: e.PUBLIC_ORIGIN + repoPath(full),
           description: r.description,
+          topics: r.topics,
           default_branch: r.defaultBranch,
           pushed_at: iso(r.pushedAt),
           created_at: iso(r.createdAt),
@@ -131,13 +133,14 @@ export async function recentRepos(
 
 export {
   issueQuery,
+  leftOut,
   repoQuery,
   type IssueQuery,
   type RepoQuery,
 } from "./issue-query";
 
 /**
- * Issues and pull requests matching `q` (lib/search/read.ts issueQuery), newest update first,
+ * Issues and pull requests matching `q` (lib/search/read.ts issueQuery), newest update first or in its sort:'s order,
  * with how many match on a first page. A login or repository the query names that the directory
  * doesn't know matches nothing, and is returned in `unknown` for the page to say so.
  */
@@ -182,7 +185,10 @@ export async function searchIssues(
       involvesId: named.ids.involves,
       ownerId: named.ids.owner,
       labels: q.labels.length > 0 ? q.labels : undefined,
+      notLabels: q.notLabels.length > 0 ? q.notLabels : undefined,
       noLabel: q.noLabel ? true : undefined,
+      milestone: q.milestone ?? undefined,
+      noMilestone: q.noMilestone ? true : undefined,
       parent: q.parent?.number,
       type: q.issueType ?? undefined,
       hasParent: q.hasParent,
@@ -190,6 +196,9 @@ export async function searchIssues(
       subIssues: q.subIssues,
       merged: q.merged,
       draft: q.draft,
+      base: q.base ?? undefined,
+      review: q.review,
+      status: q.status,
       // GitHub's search includes archived repositories unless archived: says otherwise.
       archived: q.archived ?? "any",
       inTitle: q.inTitle ? true : undefined,
@@ -199,6 +208,7 @@ export async function searchIssues(
       closed: q.closed,
       mergedAt: q.mergedAt,
       count: cursor === null,
+      order: readOrder(q.sort, only !== null) ?? undefined,
     },
     cursor,
     limit: SEARCH_LISTED,

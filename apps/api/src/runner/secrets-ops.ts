@@ -16,7 +16,7 @@
 // "private" secrets don't apply. That fails toward fewer secrets, never more.
 import * as RunnerClient from "@githost/auth/runner-client";
 import type * as Runner from "@githost/auth/runner";
-import { reads, repoByName } from "@githost/directory/read";
+import { repoByName, type Reads } from "@githost/directory/read";
 import * as Codespaces from "@githost/repo/codespaces";
 import * as CodespacesClient from "@githost/repo/codespaces-client";
 import * as CodespacesRepo from "@githost/repo/codespaces-repo-client";
@@ -54,6 +54,8 @@ interface StartSecretsAnswer {
 
 interface SecretsCall {
   readonly env: Bindings;
+  /** The request's one Reads of the directory, made where it starts (@githost/directory/read). */
+  readonly directory: Reads;
   readonly access: {
     readonly AccountDomain: Bindings["AccountDomain"];
     readonly token: string;
@@ -112,7 +114,7 @@ async function resolve(call: SecretsCall): Promise<Resolved> {
   const [owner, name, ...rest] = (start.repo ?? "").split("/");
   const named =
     owner !== undefined && name !== undefined && rest.length === 0
-      ? await repoByName(reads(env.directory), owner, name)
+      ? await repoByName(call.directory, owner, name)
       : undefined;
   const token = await serviceClaim(
     env.SERVICE_KEYS,
@@ -190,7 +192,7 @@ interface UseQuestion {
  * and place, judged afresh by the start's own rule (resolve's three calls, then the one level's keys object, 4
  * in all). A level this start doesn't read, a secret deleted, deselected for its repository or agent, or no
  * longer held back: refused, in a sentence its person can act on. The door caches an answer for at most
- * SecretUse's 10 s, so a revocation applies within seconds (MECHANISMS.md §9).
+ * SecretUse's 10 s, so a revocation applies within seconds (the wiki's How-an-agent-uses-a-key-it-never-sees).
  */
 async function useSecret(
   call: SecretsCall,

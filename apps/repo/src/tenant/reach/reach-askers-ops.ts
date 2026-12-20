@@ -12,7 +12,7 @@
 // forgets who asked before it, so a role changed soon after a Tenant wakes may go untold to a
 // repository that asked the previous wake; that repository holds the old answer to its end, at most
 // ROLE_HELD_MS, which is the design's own bound for a read ("a read may keep the answer a minute",
-// MECHANISMS.md §2). A write always asks the Tenant afresh, so it never rests on a held answer.
+// docs/contributing/access.md). A write always asks the Tenant afresh, so it never rests on a held answer.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { HttpError } from "@githost/lib/http-error";

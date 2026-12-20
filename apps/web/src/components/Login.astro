@@ -1,0 +1,17 @@
+---
+/**
+ * A login as text, wrapping after its "/" first ("ines/" | "migration-planner-for-legacy-billing-v2")
+ * and never at a hyphen that happens to fit ("builder-" | "7"), which reads as two names
+ * (githost#388). A login is a path for this: Path does the breaking.
+ *
+ * Every login a page shows goes through this, or through Who, which uses it.
+ *
+ * @example <Login name="ines/builder-7" />
+ */
+import Path from "./Path.astro";
+interface Props {
+  name: string;
+}
+const { name } = Astro.props;
+---
+<Path path={name} />

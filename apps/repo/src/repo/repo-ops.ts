@@ -14,6 +14,8 @@ import * as AuditActor from "../audit/audit-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import type * as Forks from "../forks/forks.ts";
 import * as CiDefaultOps from "../ci/ci-default-ops.ts";
+import * as CiRunsSql from "../ci/ci-runs-sql.ts";
+import * as CiSecretsSql from "../ci/ci-secrets-sql.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
@@ -23,10 +25,12 @@ import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
-import * as RecordSql from "../record/record-sql.ts";
+import * as ProjectItemsSql from "../project-items/project-items-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
+import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as WatchesOps from "../watches/watches-ops.ts";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -34,9 +38,11 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
+import * as Acting from "./acting.ts";
 import * as Can from "./can.ts";
 import { can } from "./can.ts";
 import type * as Repo from "./repo.ts";
+import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import * as RepoSql from "./repo-sql.ts";
 import { overLimit } from "./over-limit.ts";
 
@@ -192,14 +198,17 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     // Bounded: at most Protection.MAX_RULES rows.
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
-    openIssues: IssuesSql.selectStateCounts(sql, false).open,
+    openIssues: IssuesSql.selectStateCounts(sql, "issues").open,
     // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index).
     forksCount:
       ForksSql.selectForkCount(sql) +
       (viewer === null ? 0 : ForksSql.selectOwnForkCount(sql, viewer)),
+    subscribersCount: SubscriptionsSql.count(sql),
     inside: answer.inside,
+    ...(viewer !== null && SubscriptionsSql.selectAt(sql, viewer) !== undefined
+      ? { subscribed: true }
+      : {}),
     ...(answer.visitor === true ? { visitor: true } : {}),
-    record: RecordSql.hasRecord(sql),
     usage,
     ...sourceOf(sql, entity.parentId),
   };
@@ -380,33 +389,55 @@ async function removeRepo(
       { act: ActsSql.put(context.sql, act) },
     );
     if (current.visibility === "public") enqueueBeaconPurge(context, now);
-    const restorableUntil = now + RESTORE_WINDOW_MS;
-    RepoSql.setState(context.sql, "deleted", now);
-    RepoSql.insertDeletion(
-      context.sql,
+    // Its pulls into other repositories show their head as deleted (forks/head-gone).
+    ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
+    enterWindow(
+      context,
       {
-        repoId: current.repoId,
         byId: subject.accountId,
         lastSeq,
-        restorableUntil,
+        restorableUntil: now + RESTORE_WINDOW_MS,
       },
       now,
     );
-    // Its pulls into other repositories show their head as deleted (forks/head-gone).
-    ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
-    QueueSql.enqueue(
-      context.sql,
-      { type: "repo/delete" },
-      { priority: Queue.PRIORITY_BACKGROUND },
-    );
-    QueueSql.enqueue(
-      context.sql,
-      { type: "repo/purge" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: restorableUntil },
-    );
-    const after = RepoSql.select(context.sql);
-    if (after !== undefined) context.entity = after;
   });
+}
+
+/**
+ * In the caller's act: the repository is deleted, and can be undeleted until `restorableUntil`, when its
+ * purge begins. The rest of the deletion drains from the queue (repo-actor.ts repo/delete). It counts as
+ * deleted a whole window before that, which is how everyone reads the time it has left: for one a
+ * restore brings back deleted, that's as long before now as it had been deleted when it was backed up.
+ * `now` is the row's last change, its `updated_at`: a restore gives the backup's.
+ */
+function enterWindow(
+  context: Repo.Context,
+  d: {
+    readonly byId: number | null;
+    readonly lastSeq: number;
+    readonly restorableUntil: number;
+  },
+  now: number,
+): void {
+  const { sql } = context;
+  RepoSql.setState(sql, "deleted", now);
+  RepoSql.insertDeletion(
+    sql,
+    { ...d, repoId: context.entity.repoId },
+    d.restorableUntil - RESTORE_WINDOW_MS,
+  );
+  QueueSql.enqueue(
+    sql,
+    { type: "repo/delete" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+  QueueSql.enqueue(
+    sql,
+    { type: "repo/purge" },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: d.restorableUntil },
+  );
+  const after = RepoSql.select(sql);
+  if (after !== undefined) context.entity = after;
 }
 
 const actorOf = (subject: Can.Subject): Repo.Actor | null =>
@@ -432,6 +463,14 @@ function restorable(context: Repo.Context): RepoSql.Deletion {
       status: 404,
       type: "not-found",
       message: "the repository was purged: it can't be restored",
+    });
+  // Its window is over, though its purge, queued for then, hasn't run yet: as gone as once it has.
+  if (job.restorableUntil <= Date.now())
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message:
+        "the repository's time to be restored is over: it's being purged",
     });
   if (!(job.marked && job.drained && job.uncounted))
     return conflict(
@@ -487,6 +526,9 @@ async function restoreRepo(
     );
     // And its pulls elsewhere have their head again.
     ForksOps.tellBases(context, actorOf(subject), seq, true);
+    // Its owner's lists and search hear its issues and pulls: one a restore brought back deleted has
+    // never told them, and to any other it's the same again.
+    ReplicationOps.retell(context);
     QueueSql.enqueue(
       context.sql,
       { type: "repo/restore" },
@@ -604,25 +646,70 @@ async function purgeRepo(
  * then settles both payers when the payer changed, and lists the row at the owner this object holds,
  * so the directory agrees with it even when two transfers raced.
  *
- * Its only caller is a retired agent's hand-back to its owner. A transfer between owners, when it's
- * built, has three more things to settle here:
- * - saved keys and workflow secrets stay behind unless the person says they go along;
- * - a stored/settle still queued bills the old owner, whose bytes they were: stored-actor.ts bills
- *   whoever holds the repository when it runs;
- * - branch rules' bypassTeams are dropped, as below.
+ * Two callers. Auth's retire hand-back gives a retired agent's repository to its owner, within one
+ * payer. A person's move (`user`) is checked here, at both ends: they administer this repository, and
+ * the new owner's Tenant lets them create repositories there (its reserve's `creator`: the account
+ * itself, or an organization's owner), on their own full credential. Its stored bytes are counted at
+ * the new payer. It's refused while a workflow run is unfinished, before and again in the moving
+ * transaction, since a running job's token writes here until its runner ends it.
+ *
+ * Between owners, what the last owner's people chose stays behind, in the transaction that moves it:
+ * branch rules' bypass lists (its people, and its teams by its own numbering), webhooks, Actions
+ * secrets and variables, and the Projects that added from here by themselves. Collaborators and
+ * team access stay in the last owner's Tenant, which no longer decides anything from the move on and
+ * drops them when told the repository left (repo/removed); saved keys and Codespaces secrets go when
+ * the keys object hears of the new payer (keys-ops.ts settled). Its issues stay items of the Projects
+ * they're in, which show them only to people who can read it. An agent the new owner gave all of its
+ * repositories reaches this one from the move on, as it would one made there.
  */
 async function transferRepo(
   access: Repo.ContextAccess,
   t: Repo.Transfer,
-  bytes: number,
   now: number,
 ): Promise<Repo.Val> {
   const { context } = access;
   notAWiki(context);
+  const person = t.reason === "user";
+  const by = person ? (await can(access, "members:admin")).subject : undefined;
   const before = liveRow(context);
-  // A stale or repeated transfer is a no-op, answered with the row as it stands.
-  if (before.ownerId !== t.from || t.generation <= before.generation)
-    return before;
+  if (person) {
+    // A person, on their seal (a front's claim carries it): never an agent, an app or a job. The new
+    // owner's Tenant would refuse an agent as `creator` too (ReachOps.mayCreate).
+    if (by === undefined || by.kind !== "user" || by.accountId === null)
+      throw new HttpError({
+        status: 403,
+        type: "forbidden",
+        message: "Only a person can move a repository",
+      });
+    // A move takes away, at once, what the last owner set up and who it let in, and only the new
+    // owner can send it back: it takes the person's own full credential (a session or a full-access
+    // token), as leaving an organization does, never a fine-grained token or a connector.
+    if (!Acting.fullCredential(access))
+      throw new HttpError({
+        status: 403,
+        type: "forbidden",
+        message:
+          "Moving a repository takes your own full credential, not a fine-grained token or a connector",
+      });
+    if (t.to !== t.toTenant)
+      return invalid("to", "A repository moves to a person or an organization");
+    if (before.ownerId !== t.from)
+      conflict("this repository changed hands since: look again");
+    if (t.toTenant === before.tenantId)
+      conflict("the repository is already there");
+    const runs = CiRunsSql.selectUnfinished(context.sql, 0).count;
+    if (runs > 0)
+      conflict(
+        `${String(runs)} workflow ${runs === 1 ? "run hasn't" : "runs haven't"} finished: cancel ${runs === 1 ? "it" : "them"} or wait, then move it`,
+      );
+  }
+  // A repeated hand-back is a no-op, answered with the row as it stands.
+  if (before.ownerId !== t.from) return before;
+  // The next generation is this object's alone to choose, for every move: it's the replication
+  // epoch at the new owner, whose versions are epoch * 2^32 + seq, so it stays small.
+  const generation = before.generation + 1;
+  // A person's move counts what's stored at the new payer; a hand-back stays within one, uncounted.
+  const bytes = person ? StoredSql.select(context.sql).bytes : 0;
   let reservationId: string | null = null;
   if (t.toTenant !== before.tenantId) {
     const held = await context.ports.tenant.reserve(t.toTenant, {
@@ -631,6 +718,9 @@ async function transferRepo(
       // A transfer in brings the repository's stored bytes: counted as a push's are.
       use: "push",
       repo: true,
+      ...(by === undefined || by.accountId === null
+        ? {}
+        : { creator: by.accountId }),
     });
     if (!held.ok) throw overLimit(held);
     reservationId = held.reservationId;
@@ -672,65 +762,112 @@ async function transferRepo(
           ? "the new owner already has a repository named " + before.name
           : "the new owner isn't a live account",
     });
-  return AuditActs.byCaller(access, { now, toTenant: t.toTenant }, () => {
-    const current = liveRow(context);
-    if (current.ownerId !== t.from || t.generation <= current.generation) {
-      // Another transfer won while the directory moved: list the row at the owner that holds.
+  const answer = AuditActs.byCaller(
+    access,
+    { now, toTenant: t.toTenant },
+    () => {
+      const current = liveRow(context);
+      // A run set going while the directory moved: its job's token would write here under the new owner.
+      const runStarted =
+        person && CiRunsSql.selectUnfinished(context.sql, 0).count > 0;
+      if (
+        runStarted ||
+        current.ownerId !== t.from ||
+        current.generation !== before.generation
+      ) {
+        // Another transfer won, or a run started, while the directory moved: list the row at the owner
+        // that holds, keyed by the generation it holds (a winner's own job there already relists, and
+        // the next move's key stays free). A held reservation lapses at its TTL.
+        enqueueTransfer(
+          context,
+          {
+            generation: current.generation,
+            fromId: current.ownerId,
+            fromTenant: current.tenantId,
+            toId: current.ownerId,
+            toTenant: current.tenantId,
+            reservationId: null,
+            bytes: 0,
+          },
+          now,
+        );
+        return { row: current, runStarted };
+      }
+      if (renamed !== null)
+        RepoSql.update(context.sql, current, { name: renamed }, now);
+      if (person) leaveBehind(context.sql, now);
+      const after = RepoSql.updateOwner(context.sql, t, generation, now);
+      RecordEvent.event(
+        context,
+        {
+          type: "repo.transferred",
+          actor: null,
+          subject: { kind: "repo", id: String(after.repoId) },
+          payload: {
+            from: t.from,
+            to: t.to,
+            reason: t.reason,
+            generation,
+            name: after.name,
+            renamedFrom: renamed === null ? null : current.name,
+          },
+        },
+        now,
+        { act: Acts.NOBODY },
+      );
+      // The new owner's lists and search hear its labels, milestones, issues and pull requests, a page at
+      // a time from the queue; the old one's dropped them on repo/removed. A transfer before the last
+      // one's telling is done starts it again, for whoever owns it then.
+      ReplicationOps.retell(context);
       enqueueTransfer(
         context,
         {
-          generation: t.generation,
-          fromId: current.ownerId,
+          generation,
+          fromId: t.from,
           fromTenant: current.tenantId,
-          toId: current.ownerId,
-          toTenant: current.tenantId,
-          reservationId: null,
-          bytes: 0,
+          toId: t.to,
+          toTenant: t.toTenant,
+          reservationId,
+          bytes,
         },
         now,
       );
-      return current;
-    }
-    if (renamed !== null)
-      RepoSql.update(context.sql, current, { name: renamed }, now);
-    // Branch rules' bypassTeams are the old owner's teams (protection-ops.ts resolveTeams). An agent
-    // has no teams, so a retired one's hand-back holds none. A transfer from an organization drops them
-    // here, in this transaction, as GitHub drops a team's access when a repository moves.
-    const after = RepoSql.updateOwner(context.sql, t, now);
-    RecordEvent.event(
-      context,
-      {
-        type: "repo.transferred",
-        actor: null,
-        subject: { kind: "repo", id: String(after.repoId) },
-        payload: {
-          from: t.from,
-          to: t.to,
-          reason: t.reason,
-          generation: t.generation,
-          name: after.name,
-          renamedFrom: renamed === null ? null : current.name,
-        },
-      },
-      now,
-      { act: Acts.NOBODY },
+      context.entity = after;
+      return { row: after, runStarted: false };
+    },
+  );
+  if (answer.runStarted)
+    conflict(
+      "a workflow run started while it was moving, so it stays: wait for it or cancel it, then move it",
     );
-    enqueueTransfer(
-      context,
-      {
-        generation: t.generation,
-        fromId: t.from,
-        fromTenant: current.tenantId,
-        toId: t.to,
-        toTenant: t.toTenant,
-        reservationId,
-        bytes,
-      },
-      now,
-    );
-    context.entity = after;
-    return after;
-  });
+  return answer.row;
+}
+
+/**
+ * What stays with the last owner when a person moves the repository (transferRepo), in its
+ * transaction. Each is bounded, whatever the repository's history: MAX_RULES rules; MAX_HOOKS hooks
+ * with at most KEEP_DELIVERIES deliveries each, as deleting one hook by hand deletes its log;
+ * MAX_SECRETS secrets and MAX_VARIABLES variables; one auto-add a Project.
+ */
+function leaveBehind(sql: SqlStorage, now: number): void {
+  ProtectionSql.dropBypass(sql, now);
+  WebhooksSql.deleteAll(sql);
+  CiSecretsSql.deleteAll(sql);
+  ProjectItemsSql.endAutoAdds(sql);
+}
+
+/** What leaveBehind would remove here, counted for the move's confirmation: for who may move it. */
+async function leftBehind(
+  access: Repo.ContextAccess,
+): Promise<Repo.LeftBehind> {
+  await can(access, "members:admin");
+  const { sql } = access.context;
+  return {
+    hooks: WebhooksSql.count(sql),
+    secrets: CiSecretsSql.countSecrets(sql),
+    variables: CiSecretsSql.countVariables(sql),
+    bypassRules: ProtectionSql.countBypass(sql),
+  };
 }
 
 /** The names a retire hand-back tries: `<name>-<agent>`, then `-2` to `-10`. */
@@ -822,10 +959,12 @@ export {
   validName,
   viewRepo,
   editRepo,
+  enterWindow,
   removeRepo,
   restoreRepo,
   purgeRepo,
   beginPurge,
   transferRepo,
+  leftBehind,
   liveRow,
 };

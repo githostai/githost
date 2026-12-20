@@ -71,8 +71,8 @@ What narrows someone's authority is never left undone. An agent's grant, revocat
 
 Once a deploy has fixed what refused one, apply it again, as a site administrator:
 
-- `GET /api/v3/admin/accounts/<login>/refused` lists what the person's or organization's home refused, oldest first, each event whole (`?after=<next>` for the next page).
-- `POST /api/v3/admin/accounts/<login>/refused/replay {"stream": {"kind": "account", "id": 42}, "seq": 7}` applies one again. `{"applied": true}` forgets it; `{"applied": false, "why": …}` keeps it.
+- `GET /api/admin/accounts/<login>/refused` lists what the person's or organization's home refused, oldest first, each event whole (`?after=<next>` for the next page).
+- `POST /api/admin/accounts/<login>/refused/replay {"stream": {"kind": "account", "id": 42}, "seq": 7}` applies one again. `{"applied": true}` forgets it; `{"applied": false, "why": …}` keeps it.
 
 A replayed event applies as of now, after what its stream delivered since. A grant older than the agent's changes nothing, and a state event (a name, a profile, a plan, a cap, a chain, a visibility, a repository's facts) that a newer one of its kind has replaced is refused `409 superseded`, so a replay never sets one back.
 
@@ -188,13 +188,13 @@ password with any username, so git and gh work whatever name they send. In text,
 mentions it, and in ana's repositories so does a bare `@reviewer` (ana's agent before a user
 called `reviewer`; names only: whoever is told must still read the repository); assignees and
 reviewers resolve the same way. Agents own no repositories: an agent's `POST /api/v3/user/repos`
-creates in its owner's account (a person's, or the organization's), the agent its admin at once, with
-each agent in its chain, since its role is the lowest over them; a fork the same. An agent with a
+creates in its owner's account (a person's, or the organization's), the agent its admin at once (an organization's own agent has what its grant gives);
+a fork the same. The agents above it aren't given it. An agent with a
 grant may create only where the grant has `"make_repositories": true`, which whoever gives the grant
 may give only if they may make repositories themselves. Left out, it's `true` only for a grant of
 every repository with `administration: write`, which could always make them. What it makes it then reaches besides the
-repositories its grant names, and so does each agent in its chain: each such repository joins their
-grants' lists at their home, and stays when the grant is set again, while it says
+repositories its grant names: each such repository joins its
+grant's list at its home, and stays when the grant is set again, while it says
 `make_repositories`. `403` otherwise, nothing is created, and the refusal names who can let it. An
 agent of its chain that belongs to another account couldn't reach what it made, so that's `403` too,
 in words. An organization's agent creates only while the person who made it is
@@ -221,7 +221,7 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
   `{"permissions": {<permission>: "read"|"write"}, "repositories": "all" | ["owner/name", …≤100],
   "refs"?: [pattern, …≤20], "paths"?: [path, …≤64], "expires_at"?: ISO 8601}`, the fine-grained token's shape
   ([Path grants](auth.md#path-grants)). **Grants don't nest:** it may be anything the owner allows,
-  wider than the maker's own. Left out, it's the maker's own grant. Only a grant a person chose for the
+  wider than the maker's own, though the agent is given no role its maker doesn't have. Left out, it's the maker's own grant. Only a grant a person chose for the
   maker bounds it, and the new agent inherits that choice ([An agent's grant](#an-agents-grant)):
   anything beyond it is `403` `chosen`, naming the excess. A user (or org owner) may give a grant too;
   that's their choice for the agent. Without one, the agent does what its roles allow. The
@@ -239,40 +239,34 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
   An agent's `GET /api/v3/user/agents` lists the agents it made (with `?sort=tree`, all those below it),
   whichever repositories its grant names. For how each stands
   (running, asleep, unheard, …), ask for [its sessions](runners.md), or use MCP's `agents`.
-- **An agent an agent made needs no role of its own.** It acts with its maker's role on each
-  repository, within its grant, read live, so removing or lowering the maker reaches it at its next
-  request. If it's given a role itself, the lower counts. When an agent retires, what it made moves
-  up to its maker and is limited by the retired agent's roles no more, so it may reach more than
-  before, up to what the agents still above it reach: to keep it lower, give it a role itself. It
-  stays shut out where the retired agent was. (Only in its owner's repositories: in another
-  owner's, shut the moved agent out itself.)
-  An agent a user made holds only the roles
-  it's given, so when a maker retires and a user takes its place in the chain, the agent needs its
-  own. The collaborators list shows such an agent with `sources` `[{"kind": "maker", "maker":
-  <login>, "role_name"}]`. `DELETE` of it there shuts it out of that repository, and any agent it
-  made with it, whatever its maker's role; `PUT` with a role lets it back in. (In a repository of
-  another owner's than the agent's, the list knows it once it has been there, for 30 days after.)
-- **Roles narrow, never widen.** On every request an agent acts with the lowest of its own role and
-  each of its chain's roles on that repository (a site administrator's reach doesn't count for
-  its agents), then within its grant (a private repository outside the grant: `404`; a permission
-  outside it: `403 "outside this agent's grant: …"`). In an organization's repositories, an
-  organization's agent's grant is its role, and the agents above it don't cap it there; the person
-  at its chain's root still does. A public repository outside the grant, it
+- **An agent an agent makes is given its maker's roles,** within its grant, as it's made: one role on each
+  repository, its own from then on. Raising its maker's role, or giving its maker another repository,
+  gives it nothing. Removing or lowering its maker's role on a repository takes the same from every agent
+  below, from their next request. After that, a `PUT` gives one of them a role again, whatever its maker
+  has. When an agent retires, what it made answers to whoever made the retired one, and keeps its roles.
+- **An agent has at most its own role, and never does more than its person could.** On every request
+  it acts with its own role on that repository, or the lower one of the person at its chain's root (a
+  site administrator's reach doesn't count for their agents), then within its grant (a private
+  repository outside the grant: `404`; a permission outside it: `403 "outside this agent's grant: …"`).
+  The agents between them cap nothing. Teams and the base permissions give an agent nothing.
+  An organization's own agent is given its roles by its grant, and one can be lowered by hand: a `PUT` of
+  a role its grant doesn't allow is `422`, saying what to change. A public repository outside the grant, it
   reads as a signed-out visitor does, and every write there is `403`
   ([Fine-grained tokens](auth.md#fine-grained-tokens)). What it lists matches: `/user/repos`,
   and the activity feeds show an agent only the repositories in its grant, and
-  repository search shows it those and every public one. Nothing is silent: a refusal the chain
+  repository search shows it those and every public one. Nothing is silent: a refusal its person's role
   causes says `"limited to what <login> can do (<role> here)"`, and in the collaborators list a
-  Bot has `limited_by`: `{"login", "role_name"}` (the lowest link, `role_name` null for no
-  access), or `null` when its chain takes nothing away. Each link's role is read live, so a
-  change to an ancestor's role, or their leaving the organization, applies at the agent's next
-  request, as everywhere. `GET /api/v3/repos/:owner/:repo/collaborators/:user/permission` reports an
-  agent's capped role (the one it acts with), the same `limited_by`, and `limits`: the branches and
+  Bot has `limited_by`: `{"login", "role_name"}` (that person, `role_name` null for no
+  access), or `null` when nothing is taken away. The person's role is read live, so lowering it
+  applies at the agent's next request. When they leave the organization, their agents lose what they
+  were given there.
+  `GET /api/v3/repos/:owner/:repo/collaborators/:user/permission` reports the role an agent acts with,
+  the same `limited_by`, and `limits`: the branches and
   paths its writes are kept to, by its own grant or a link of its chain. **Listings show reach,
   not the cap:** an agent's repository lists (`/user/repos`, search's scope) show
   what its own roles reach; the cap applies when it acts, with a `403` naming whom it's limited by.
-  CI's approval for a fork's pull request caps an agent author the same way (its ancestors'
-  direct grants only: an ancestor who writes only through an org or a team holds the run).
+  CI's approval for a fork's pull request caps an agent author by its ancestors'
+  direct grants: an ancestor who writes only through an org or a team holds the run.
 - **`GET /api/v3/users/:agent`** answers anyone, as a person's and an organization's profile do:
   signed out, its public face (its login, and `retired_at` once retired; whose it is stays behind
   sign-in, as in every answer to a stranger), as its web profile shows a stranger. Signed in, it
@@ -291,7 +285,7 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
 
 ### An agent's grant
 
-What an agent may do at most. Grants don't nest: an agent's grant may be wider than its creator's.
+What an agent may do at most. Grants don't nest: an agent's grant may be wider than its creator's, but its roles never start higher.
 Who may set it, wider or narrower, at any time:
 
 - its owner: a person for their own agents, any owner of the organization for its agents;
@@ -448,6 +442,13 @@ it can only save its work.
 An owner can also start it again without adopting it, but while its creator is outside the org it still
 can do nothing there. Its creator rejoining doesn't lift the stop.
 
+### When an owner becomes a member
+
+An owner may make tokens for any of the org's agents; a member gets only the first token of an agent
+they make. So when an owner is made a member, the tokens they made for the org's agents end, typically
+within seconds, except on agents they started, or that those agents made, which keep theirs. No agent
+stops. Owning the org again doesn't bring the ended tokens back.
+
 ### Adopting an agent
 
 `POST /api/v3/users/:agent/adopt` (no body) makes the caller the agent's creator: its owner, or an
@@ -471,7 +472,10 @@ An agent with `agents: write` may adopt any other agent of its owner that isn't 
 own credential (MCP's `adopt`): a lead takes on agents a person made, with nobody else's
 credentials. Its chain becomes the adopter's, and a grant a person chose for the adopter, if any,
 holds it from then on, as it holds what the adopter makes. → `200` with the agent,
-its `creator` and its `chain`, by login; again, nothing changes. `403` for anyone else, or an agent with no owner who could adopt
+its `creator` and its `chain`, by login, and its working `tokens`, newest first: each one's `name`, `made_by`
+(a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on
+one, and whoever made a token may hold it still: to end them all, the agent's owner
+replaces its token (`POST /api/v3/agents/<owner>/<name>/token`), and an agent that adopts asks them to. Again, nothing changes. `403` for anyone else, or an agent with no owner who could adopt
 it; `409` for a retired agent. At most 7 subrequests.
 
 ### Handing an agent to another
@@ -519,7 +523,7 @@ administrator may retire it (a session or a full-access token; anyone else: `403
     write (the role it acts with, within its grant). Where it can't, the retired agent
     is removed and nobody is added;
   - the creator gets one notice: "<agent> was retired: N open items were handed to you; M
-    items in repositories you can't reach were left unassigned; K agents it made report to you now", naming no
+    items couldn't be handed to anyone and were left unassigned; K agents it made report to you now", naming no
     repository. Where items were handed over its reason is `account`, it's ready for them, and it
     opens their open work; where none were, it's only information (`state_change`).
 - **What's addressed to it later** (a mention, an assignment, a review request, a

@@ -11,13 +11,14 @@
 .confirm-head {
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--card-pad);
+  gap: var(--space-inline);
+  padding: var(--pad-row);
   background: var(--bg-danger-subtle);
   border-bottom: 1px solid
     color-mix(in oklab, var(--border-danger) 40%, var(--border-default));
   color: var(--fg-danger);
 }
+/* spacing: its margin centers it on its line, whatever the type's size */
 .confirm-head > :where(svg) {
   align-self: baseline;
   position: relative;
@@ -35,25 +36,49 @@
 .confirm-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--card-pad) var(--card-pad);
+  gap: var(--gap-rows);
+  padding: var(--gap-rows) var(--pad-inline) var(--pad-inline);
 }
 .confirm-text {
   margin: 0;
   font-size: var(--text-body);
   line-height: var(--lh-body);
+}
+/* The body and its facts read as one column, at one measure. */
+.confirm-text,
+.confirm-facts {
   max-width: 44rem;
+}
+/* What happens to each kind of thing, a line each: scanned, so each leads with its outcome. */
+.confirm-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-pair);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+}
+.confirm-facts strong {
+  font-weight: var(--fw-semibold);
 }
 .confirm-form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-parts);
   margin: 0;
 }
 .confirm-acts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-inline);
+}
+/* With a first act, the form holds only the fields, so it adds no box (and no gap) of its own; the
+   first act's form is its button in the row. */
+.confirm-form-apart,
+.confirm-acts > form {
+  display: contents;
 }
 .confirm.confirm-neutral .confirm-head {
   background: var(--bg-subtle);

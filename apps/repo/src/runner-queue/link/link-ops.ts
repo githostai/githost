@@ -1,5 +1,5 @@
-// The link aspect's ops: a self-hosted runner's socket (MECHANISMS.md §8, "Taking a job is pushed down
-// that socket, not polled"; "Liveness without heartbeats").
+// The link aspect's ops: a self-hosted runner's socket (docs/contributing/runners.md,
+// "Jobs come down a socket": taken jobs are pushed down that socket, not polled, and liveness needs no heartbeat).
 //
 // A person's computer holds one Hibernatable WebSocket to its queue, tagged `push`. Jobs go down it as
 // they become its to run (`{"kind":"job","job":…}`): on connecting, and wherever the queue would have
@@ -86,11 +86,31 @@ function pushSockets(context: Ctx.Context, but?: WebSocket): WebSocket[] {
     .sort((a, b) => sinceOf(b) - sinceOf(a));
 }
 
-/** Whether `ws` has pinged (or connected) within STALE_MS of `now`. */
-function heard(context: Ctx.Context, ws: WebSocket, now: number): boolean {
+/** When `ws` last pinged, or connected. */
+function heardAt(context: Ctx.Context, ws: WebSocket): number {
   const pinged =
     context.state.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0;
-  return now - Math.max(pinged, sinceOf(ws)) <= STALE_MS;
+  return Math.max(pinged, sinceOf(ws));
+}
+
+/** Whether `ws` has pinged (or connected) within STALE_MS of `now`. */
+function heard(context: Ctx.Context, ws: WebSocket, now: number): boolean {
+  return now - heardAt(context, ws) <= STALE_MS;
+}
+
+/** Whether the runner has a socket open, heard from lately or not: it closes none, so it writes nothing. */
+function connected(context: Ctx.Context): boolean {
+  return pushSockets(context).length > 0;
+}
+
+/** `entity`, seen when its socket last was, if that's later than its last report. */
+function withPing(
+  context: Ctx.Context,
+  entity: RunnerQueue.Val,
+): RunnerQueue.Val {
+  const at = pushSockets(context).map((ws) => heardAt(context, ws));
+  const seenAt = Math.max(entity.seenAt ?? 0, ...at);
+  return seenAt === 0 ? entity : { ...entity, seenAt };
 }
 
 /**
@@ -264,10 +284,12 @@ export {
   WATCH_MS,
   accept,
   closed,
+  connected,
   nextWatch,
   offer,
   online,
   onlineSince,
   removed,
   watch,
+  withPing,
 };

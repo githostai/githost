@@ -1,5 +1,5 @@
 ---
-// Answering an agent's ask for a key it lacks (keys-store's asks): what it asked for and why, in its words,
+// Answering an agent's ask for a key it lacks (apps/repo/src/keys): what it asked for and why, in its words,
 // then where the key may go, said by the person. The ask's place is only the agent's suggestion: where the
 // name is a service githost knows and the agent asked for another host, the known host is filled in and the
 // page says so first, naming both, since that's where a key could go to the wrong place; where the name isn't
@@ -42,7 +42,7 @@ const agent = ask.agent ?? "This agent";
 const saved = listed.keys.find((k) => k.name === ask.name);
 // The known service's hosts, where the agent asked for others: filled in instead of the asked ones.
 const elsewhere = ask.usual !== null && !ask.usualHosts;
-// An ask that names no requests starts with neither choice made: the person picks (keys-lead, design-head).
+// An ask that names no requests starts with neither choice made: the person picks.
 const startAt: KeyTyped = { ...typedOf(ask.place), any: ask.place.calls === null ? null : false, name: ask.name, hosts: (elsewhere && ask.usual !== null ? ask.usual.hosts : ask.place.hosts).join("\n") };
 const now = Date.now();
 
@@ -98,7 +98,7 @@ const hostList = (hosts: readonly string[]) => hosts.join(", ");
   <div class="stack-lg">
     {elsewhere && ask.usual !== null && (
       <Flash variant="attention" title="Check where it goes.">
-        {agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>; this key is for <span class="mono">{hostList(ask.usual.hosts)}</span>, {ask.usual.service}’s. That’s what’s filled in below. Change it only if you know the asked address is {ask.usual.service}’s.
+        {agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>; this key is for <span class="mono">{hostList(ask.usual.hosts)}</span>, {ask.usual.service}'s. That's what's filled in below. Change it only if you know the asked address is {ask.usual.service}'s.
       </Flash>
     )}
     {ask.why !== "" && (
@@ -111,15 +111,15 @@ const hostList = (hosts: readonly string[]) => hosts.join(", ");
       <div class="set-body">
         <h2 id="answer-h" class="ask-h">{saved !== undefined ? `Let ${agent} use ${ask.name}` : `Save ${ask.name} for ${agent}`}</h2>
         {saved !== undefined ? (
-          <p class="key-plain">There’s a key called {ask.name} here already, so {agent} gets to use that one, where it’s allowed to go: {hostList(saved.hosts)}.</p>
+          <p class="key-plain">There's a key called {ask.name} here already, so {agent} gets to use that one, where it's allowed to go: {hostList(saved.hosts)}.</p>
         ) : (
           <>
-            {!elsewhere && <p class="key-plain">{agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>{ask.usual === null ? ". githost doesn’t know this name, so check that address is the service’s own." : `, which is ${ask.usual.service}’s.`}</p>}
-            <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint={`Once it’s saved, nobody can read it back here, you included, and ${agent} uses it without having it.`} />
+            {!elsewhere && <p class="key-plain">{agent} asks to use it at <span class="mono">{hostList(ask.place.hosts)}</span>{ask.usual === null ? ". githost doesn't know this name, so check that address is the service's own." : `, which is ${ask.usual.service}'s.`}</p>}
+            <KeyPaste label="The key" why={problems.key} focus={focus === "key"} hint={`Once it's saved, nobody can read it back here, you included, and ${agent} uses it without having it.`} />
             <KeyFields typed={typed} problems={problems} focus={focus} />
             {elsewhereKey !== undefined && (
               <div class="ask-sure" role="alert">
-                <p>{elsewhereKey} Check the address above. The key isn’t kept until you save again.</p>
+                <p>{elsewhereKey} Check the address above. The key isn't kept until you save again.</p>
                 <label class="ask-sure-box"><input type="checkbox" name="sure" value="1" /> Send it there anyway</label>
               </div>
             )}
@@ -142,9 +142,9 @@ const hostList = (hosts: readonly string[]) => hosts.join(", ");
 </KeysFrame>
 
 <style>
-  .ask-why { margin: 0; padding: var(--space-3) var(--space-4); border-left: 3px solid var(--border-default); color: var(--fg-default); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ask-why { margin: 0; padding: var(--pad-row); border-left: 3px solid var(--border-default); color: var(--fg-default); white-space: pre-wrap; overflow-wrap: anywhere; }
   .ask-h { margin: 0; font-size: var(--text-md); }
-  .ask-sure { display: grid; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
+  .ask-sure { display: grid; gap: var(--space-inline); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
   .ask-sure p { margin: 0; }
-  .ask-sure-box { display: flex; gap: var(--space-2); align-items: center; font-weight: 600; }
+  .ask-sure-box { display: flex; gap: var(--space-inline); align-items: center; font-weight: 600; }
 </style>

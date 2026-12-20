@@ -31,6 +31,7 @@ import type * as Inbox from "./inbox-port.ts";
 import type * as Tenant from "./tenant-port.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import type * as WebhooksPort from "../webhooks/webhooks-port.ts";
+import type { Reads } from "@githost/directory/d1";
 
 /** An account's id (directory.accounts): a user, an organization or an agent. */
 type AccountId = number;
@@ -102,6 +103,8 @@ interface RepoDef extends RepoRef {
 interface RepoVal extends RepoDef, RepoVersioned {
   readonly description: string | null;
   readonly homepage: string | null;
+  /** Its topics, lowercase, in the order they were given; at most MAX_TOPICS (repo-messages.ts). */
+  readonly topics: readonly string[];
   readonly defaultBranch: string;
   readonly state: RepoState;
   /** Bumped by each transfer: a stale transfer (an older generation) is a no-op. */
@@ -113,6 +116,11 @@ interface RepoVal extends RepoDef, RepoVersioned {
   readonly updatedAt: Millis;
   /** The last push to any ref, or null. */
   readonly pushedAt: Millis | null;
+  /**
+   * When it was archived; null while it isn't (settings.archived), and in one archived before this
+   * was kept. A wiki doesn't keep it: its repository's says.
+   */
+  readonly archivedAt: Millis | null;
   /**
    * In a wiki, its parent's id: who may read and write it is decided as for the parent (can.ts).
    * Null for any other repository.
@@ -170,17 +178,22 @@ interface RepoView {
    */
   readonly forksCount?: number;
   /**
+   * How many watch it (GitHub's subscribers_count): one row, kept by triggers. Always answered by
+   * GET /; optional for the views other callers build (tests' fakes): read as 0.
+   */
+  readonly subscribersCount?: number;
+  /**
    * The caller holds a role here (owner, grant, team, membership), not only the visibility's read:
    * who holds roles is shown to those inside.
    */
   readonly inside: boolean;
+  /** Set when the caller watches it (the subscriptions aspect): they're told what's said here. */
+  readonly subscribed?: true;
   /**
    * Set when the caller's token or grant doesn't include this public repository: it's read as a
    * visitor's, and nothing may be done here as the caller.
    */
   readonly visitor?: true;
-  /** The default branch has `.githost/config` as the record's last pass read it (the Record tab). */
-  readonly record: boolean;
   /**
    * The payer's limits, counters and warnings, for an administrator; null for anyone else, or
    * when the payer's Tenant didn't answer (the view doesn't fail for it).
@@ -198,18 +211,31 @@ interface RepoEdit {
   readonly name?: string | undefined;
   readonly description?: string | null | undefined;
   readonly homepage?: string | null | undefined;
+  /** The whole list, replacing what was there, as GitHub's PUT /topics does. */
+  readonly topics?: readonly string[] | undefined;
   readonly defaultBranch?: string | undefined;
   readonly visibility?: RepoVisibility | undefined;
   readonly settings?: Partial<RepoSettings> | undefined;
 }
 
-/** POST /transfer. Applied only while the owner is still `from` and `generation` is newer. */
+/** POST /transfer. Applied only while the owner is still `from`; the repository picks the next generation. */
 interface RepoTransfer {
   readonly from: AccountId;
   readonly to: AccountId;
   readonly toTenant: AccountId;
-  readonly generation: number;
   readonly reason: "user" | "retire";
+}
+
+/**
+ * GET /transfer: what a person's move would leave behind here, for the confirmation to name.
+ * People, teams and saved keys are counted where they're kept, the Tenant and the keys object.
+ */
+interface RepoLeftBehind {
+  readonly hooks: number;
+  readonly secrets: number;
+  readonly variables: number;
+  /** Branch rules that let someone skip them by name, which stops. */
+  readonly bypassRules: number;
 }
 
 /** Why a ref moved (the gateway's ref_log `reason`). */
@@ -297,8 +323,11 @@ interface RepoFieldError {
   readonly message?: string | undefined;
 }
 
-/** The Repo Domain's loaded state, cached on the object after the first load (backend-types). */
-interface RepoContext {
+/**
+ * The Repo Domain's loaded state, cached on the object after the first load (backend-types): what
+ * outlives a unit of work, so never a directory Reads.
+ */
+interface RepoKept {
   readonly env: Env;
   readonly state: DurableObjectState;
   readonly storage: DurableObjectStorage;
@@ -307,6 +336,16 @@ interface RepoContext {
   entity: RepoVal;
   /** Set while a queue message runs, for receivers that honor preemption. */
   activeStream: AbortController | undefined;
+}
+
+/**
+ * One unit of work's context (a fetch, or an actor-queue message): the kept state, and ports whose
+ * directory reads go through that unit's one Reads (packages/directory d1.ts). Made at the unit's
+ * start (RepoDomain.initContext), passed down, and never kept past it.
+ */
+interface RepoContext extends RepoKept {
+  /** The unit's one directory Reads: what its ports read the directory through, and its ops too. */
+  readonly directory: Reads;
   /** The other Domains and stores the Repo calls, each through its typed client. */
   readonly ports: RepoPorts;
 }
@@ -381,6 +420,7 @@ interface RepoDomainAccess {
 
 export type {
   RepoContext as Context,
+  RepoKept as Kept,
   RepoPorts as Ports,
   RepoStartsPort as StartsPort,
   RepoContextAccess as ContextAccess,
@@ -402,6 +442,7 @@ export type {
   RepoView as View,
   RepoEdit as Edit,
   RepoTransfer as Transfer,
+  RepoLeftBehind as LeftBehind,
   RepoRefUpdate as RefUpdate,
   RepoRefReason as RefReason,
   RepoErrorType as ErrorType,

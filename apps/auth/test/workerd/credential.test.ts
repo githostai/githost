@@ -21,6 +21,7 @@ import {
   serviceSeal,
   stubOf,
 } from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 
 /** POST /verify with `credential` as the bearer, for `aud`. */
 async function verify(
@@ -310,15 +311,16 @@ describe("making a person's full-access token", () => {
 });
 
 describe("ending a person's credentials", () => {
-  /** DELETE /credentials at `account`, on `as`'s session seal. */
+  /** DELETE /credentials at `account`, on `as`'s seal: a web session's, or a token's. */
   async function endAll(
     account: "person" | "agent",
     as: "person" | "admin" | "stranger",
+    token: "session" | "full" | "fine-grained" = "session",
   ): Promise<Response> {
     return await stubOf(account).fetch("https://auth/credentials", {
       method: "DELETE",
       headers: {
-        Authorization: "Bearer " + (await principalSeal(as, "session")),
+        Authorization: "Bearer " + (await principalSeal(as, token)),
       },
     });
   }
@@ -383,6 +385,17 @@ describe("ending a person's credentials", () => {
     const refused = await endAll("person", "stranger");
     expect(refused.status).toBe(403);
     expect((await verify(token, ["repo"])).status).toBe(200);
+  });
+
+  it("takes a full credential: a fine-grained token, the person's or an administrator's, ends nothing", async () => {
+    await world();
+    const [token, session] = await signedIn();
+    for (const as of ["person", "admin"] as const)
+      expect((await endAll("person", as, "fine-grained")).status).toBe(403);
+    expect((await verify(token, ["repo"])).status).toBe(200);
+    expect((await verify(session, ["auth"])).status).toBe(200);
+    expect((await endAll("person", "person", "full")).status).toBe(200);
+    expect((await verify(token, ["repo"])).status).toBe(401);
   });
 
   it("an agent's end at its tokens, not here", async () => {
@@ -964,7 +977,9 @@ describe("an instance_export token (program#375)", () => {
     const forAdmin = await serviceSeal("api", "instance-export", {
       for: ACCOUNTS.admin,
     });
+    const rows = await countRowsAt("admin");
     expect(await record(view.tokenId, forAdmin, 501)).toBe(204);
+    expectWithinRoute("POST /tokens/:tokenId/exported", rows());
     expect(await record(view.tokenId, forAdmin, null)).toBe(204);
     expect(await record(view.tokenId, forAdmin, 0, { project: 7 })).toBe(204);
     // One kind at a time, and an id for a Project.

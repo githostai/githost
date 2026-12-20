@@ -5,6 +5,7 @@
 import { actOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
 import type { Claims } from "@githost/lib/claims";
 import { describe, expect, it, vi } from "vitest";
@@ -35,7 +36,7 @@ import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
-import { listPack } from "./fixtures/packs.ts";
+import { listPack, writePacksByHand } from "./fixtures/packs.ts";
 import { moveRef } from "./fixtures/ref-moves.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -55,7 +56,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -117,7 +118,7 @@ async function repository(
 ): Promise<string[]> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         async putRoots(_granted, key, roots, bytes) {
@@ -206,6 +207,7 @@ async function reportAndSwap(
   repoId: number,
   req: JobRequest,
   result: PackJobReport["result"],
+  ownStep = false,
 ): Promise<void> {
   const report: PackJobReport = {
     repo: "r" + String(repoId),
@@ -217,6 +219,9 @@ async function reportAndSwap(
   expect((await post(repoId, req.job_id, report)).status).toBe(200);
   await inRepo(repoId, async (c) => {
     await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+    // A test that takes the next step itself (step) after changing something: the object's own
+    // alarm, which the swap armed, would otherwise take it between visits, before the change.
+    if (ownStep) await c.storage.deleteAlarm();
   });
 }
 
@@ -290,8 +295,11 @@ describe("reclaim and repack", () => {
     await step(9266);
     expect(started.map((r) => r.job.kind)).toEqual(["scan"]);
     started.length = 0;
-    // The last job was a reclaim step, and a repack is due and queued: reclaim waits its turn.
-    await inRepo(9266, (c) => {
+    // The last job was a reclaim step, and a repack is due and queued: reclaim waits its turn. In one
+    // visit, with the object's own alarm off: between two, it could take the repack first, and reclaim
+    // would rightly go.
+    await inRepo(9266, async (c) => {
+      await c.storage.deleteAlarm();
       c.sql.exec("DELETE FROM pack_jobs");
       ended(c.sql, "s-1", "scan", 1);
       QueueSql.enqueue(
@@ -299,8 +307,9 @@ describe("reclaim and repack", () => {
         { type: "packs/repack" },
         { priority: Queue.PRIORITY_BACKGROUND },
       );
+      ReclaimOps.markReclaim(c.sql, Date.now());
+      await ReclaimOps.reclaim(c);
     });
-    await step(9266);
     expect(started).toEqual([]);
     // The repack went (here, as one that ended): reclaim goes now.
     await inRepo(9266, (c) => {
@@ -374,7 +383,11 @@ describe("reclaim and repack", () => {
         hidden: false,
       });
       // A visible pack's rewrite marks nothing.
-      c.sql.exec("UPDATE packs SET duplicates = 0 WHERE key = ?", later);
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET duplicates = 0 WHERE key = ?",
+        later,
+      );
       PacksSql.replaceInPlace(c.sql, p1, {
         key: "r9268/1700000000008-p1.pack",
         objects: 9,
@@ -517,7 +530,11 @@ describe("reclaim", () => {
         reach: null,
         fresh: [p0, p1],
       });
-      c.sql.exec("UPDATE packs SET stray = 'unknown' WHERE key = ?", p1);
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET stray = 'unknown' WHERE key = ?",
+        p1,
+      );
       expect(PacksSql.selectReadable(c.sql)).toEqual({
         reach: null,
         fresh: [p0],
@@ -556,16 +573,21 @@ describe("reclaim", () => {
       hidden: 0,
       duplicates: 0,
     });
-    await reportAndSwap(9250, scan, {
-      ok: true,
-      kind: "scan",
-      value: {
-        packs: [live(p0, 0), live(p1, 400)],
-        reachable: 25,
-        missing: 0,
-        reach,
+    await reportAndSwap(
+      9250,
+      scan,
+      {
+        ok: true,
+        kind: "scan",
+        value: {
+          packs: [live(p0, 0), live(p1, 400)],
+          reachable: 25,
+          missing: 0,
+          reach,
+        },
       },
-    });
+      true,
+    );
     await inRepo(9250, (c) => {
       expect(PacksSql.selectReach(c.sql)?.key).toBe(reach);
       expect(garbageAll(c.sql)).not.toContain(reach);
@@ -1057,7 +1079,8 @@ describe("reclaim", () => {
     });
     // Both hold a refused ref's commits, as far as anyone knew: p2's are reached after all.
     await inRepo(9201, (c) => {
-      c.sql.exec(
+      writePacksByHand(
+        c.sql,
         "UPDATE packs SET stray = 'unknown' WHERE key IN (?, ?)",
         p1,
         p2,
@@ -1155,12 +1178,32 @@ describe("reclaim", () => {
       const none = new Set<string>();
       expect(PacksSql.selectForgetNow(c.sql, none, at - 60_000)).toEqual([]);
       expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
+      // Within it or past it, without reading each key's garbage row: every push and fetch makes a grant.
+      const asked: string[] = [];
+      const watched = new Proxy(c.sql, {
+        get(target, key, receiver) {
+          const value: unknown = Reflect.get(target, key, receiver);
+          if (key !== "exec" || typeof value !== "function") return value;
+          return (query: string, ...bindings: unknown[]): unknown => {
+            asked.push(query);
+            return Reflect.apply(value, target, [query, ...bindings]);
+          };
+        },
+      });
+      expect(PacksSql.selectForgetNow(watched, none, at + 1)).toEqual([p1]);
+      expect(PacksSql.selectForgetNow(watched, none, at - 60_000)).toEqual([]);
+      expect(asked.filter((q) => q.includes("pack_garbage"))).toEqual([]);
       expect(PacksSql.selectForgetNow(c.sql, new Set([p1]), at + 1)).toEqual(
         [],
       );
+      // A list kept without the recent row (from before it, or restored without it) is judged by
+      // its keys' garbage rows: held back within the hold all the same.
+      c.sql.exec("DELETE FROM pack_work WHERE name = 'forget-recent'");
+      expect(PacksSql.selectForgetNow(c.sql, none, at - 60_000)).toEqual([]);
+      expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
       // Its garbage row gone, deleted from R2 long since: named still, until the engine says so.
       c.sql.exec("DELETE FROM pack_garbage WHERE key = ?", p1);
-      expect(PacksSql.selectForgetNow(c.sql, none, Date.now())).toEqual([p1]);
+      expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
     });
   });
 
@@ -1469,7 +1512,7 @@ describe("reclaim", () => {
     });
     const visible = { ...row(1000, 0), key: p0 };
     await inRepo(9290, (c) => {
-      c.sql.exec("UPDATE packs SET hidden = 1 WHERE key = ?", p1);
+      writePacksByHand(c.sql, "UPDATE packs SET hidden = 1 WHERE key = ?", p1);
       const stray = () => PacksSql.select(c.sql).map((p) => p.stray ?? null);
       // Listed unmarked, yet a visible root reaches 400 bytes of it: marked, even by a scan that
       // may clear marks, so a fetch's grant lists the hidden packs again.
@@ -2193,8 +2236,9 @@ describe("reclaim", () => {
     await inRepo(9205, (c) => {
       c.storage.transactionSync(() => {
         ForksSql.setNetwork(c.sql, 7);
-        c.sql.exec("UPDATE packs SET seq = seq + 1");
-        c.sql.exec(
+        writePacksByHand(c.sql, "UPDATE packs SET seq = seq + 1");
+        writePacksByHand(
+          c.sql,
           "INSERT INTO packs (seq, key, objects, bytes, duplicates, agent, at) VALUES (1, ?, 10, 1000, 0, 'acme', 1)",
           borrowed,
         );
@@ -2233,7 +2277,8 @@ describe("reclaim", () => {
     await inRepo(9207, (c) => {
       c.storage.transactionSync(() => {
         ForksSql.setNetwork(c.sql, 8);
-        c.sql.exec(
+        writePacksByHand(
+          c.sql,
           "INSERT INTO packs (key, objects, bytes, duplicates, agent, at) VALUES ('r9105/old.pack', 10, 1000, 0, 'acme', 1)",
         );
         PacksSql.replaceLive(
@@ -2268,7 +2313,7 @@ describe("reclaim", () => {
     const started: JobRequest[] = [];
     await repository(9206, 1, started);
     await runInDurableObject(stub(9206), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       const { sql } = context;
       sql.exec(
@@ -2345,7 +2390,7 @@ describe("reclaim", () => {
     expect(await asked.json()).toMatchObject({ kept: 1 });
 
     await runInDurableObject(stub(9221), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await instance.alarm();
       expect(context.sql.exec("SELECT 1 FROM kept_tips").toArray()).toEqual([]);
@@ -2372,7 +2417,7 @@ describe("reclaim", () => {
       },
     });
     await runInDurableObject(stub(9221), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       context.sql.exec(
         "UPDATE actor_queue SET scheduled = 0, heldUntil = NULL",

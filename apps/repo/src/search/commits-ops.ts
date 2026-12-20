@@ -34,7 +34,7 @@ import { parseCommitQuery } from "./commits-query.ts";
 const COMMITS = "commits";
 /**
  * Commits one step reads: a step of the longest messages took 558 ms at 500 (commit-search.test.ts,
- * on GitHub), and a step is held to a fraction of a second (MECHANISMS.md §5).
+ * on GitHub), and a step is held to a fraction of a second (docs/contributing/search.md).
  */
 const PAGE = 250;
 /**
@@ -49,7 +49,7 @@ const PAGE = 250;
  * commit (its row and commit_index's three indexes), and full-text search writes its shadow tables
  * beneath the statement, where no cursor counts them, 10.7 more at 64,000-byte pages
  * (57 at FTS5's default): 3,927 written in a step of 250, about 15.7 a
- * commit. Priced with them, whether billed or not, and a little room (MECHANISMS.md §5, rule 1).
+ * commit. Priced with them, whether billed or not, and a little room (the wiki's What-githost-may-cost, rule 1).
  */
 const STEP_ROWS = { read: 60, written: 40 };
 const COMMIT_ROWS = { read: 5, written: 17 };

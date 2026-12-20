@@ -3,11 +3,10 @@
 // journey 1; the wiki's What-the-main-pages-read). The opening line answers it (lib/home/answer.ts), from what stopped
 // the agents they answer for and what those spent. Under it: what's gone wrong, one entry a cause,
 // with what the agents do next and the one thing a person could; what comes first, from the Projects
-// their agents' issues are on; what's ready for them, lib/ready-list.ts's one list, a few and then Show all, never counted; what it costs; and what each
-// agent they answer for said since. A repository the work is in whose default branch fails is among what's gone wrong. /agents keeps every agent's words, newest first (githost#157).
+// their agents' issues are on; what someone asked of them by name, from their Inbox (lib/home/ready.ts), a few and the rest on Notifications, never counted; what it costs; and what the
+// agents they lead directly say now, each with its goal where no Project says what comes first (lib/home/led.ts). A repository the work is in whose default branch fails is among what's gone wrong. /agents keeps every agent's words, newest first (githost#157).
 // Each part says why it's empty, and says so when it couldn't read (githost#135): the opening line too.
 // "Since" counts from the start of their visit before this one (lib/inbox/read.ts visitSince), with nothing to press.
-import Blankslate from "../components/Blankslate.astro";
 import Button from "../components/Button.astro";
 import CloneUrl from "../components/CloneUrl.astro";
 import CouldntRead from "../components/CouldntRead.astro";
@@ -15,27 +14,19 @@ import Steps from "../components/Steps.astro";
 import Step from "../components/Step.astro";
 import { AGENT_WORDS, CLONE_AS_AGENT } from "../lib/start";
 import Time from "../components/Time.astro";
-import StatusText from "../components/StatusText.astro";
-import LineCounts from "../components/LineCounts.astro";
 import { statusWords } from "../lib/status-html";
-import { refKey, statusParts, statusRefs } from "../lib/status-refs";
-import Who from "../components/Who.astro";
-import IdentityMark from "../components/IdentityMark.astro";
 import Layout from "../layouts/Layout.astro";
+import LedAgents from "../components/home/LedAgents.astro";
 import Spend from "../components/home/Spend.astro";
 import SubNav from "../components/SubNav.astro";
 import Troubles from "../components/home/Troubles.astro";
-import { momentWords } from "../lib/account/cause-words";
 import { answerOf, troublesOf } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
-import { firstRunOf, HOME_PULLS, readHome, UNREAD } from "../lib/home/read";
+import { firstRunOf, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
-import { onCard, type OrderCard } from "../lib/home/order";
-import type { HomeRow } from "../lib/home/row";
-import type { Listed as ReadyEntry } from "../lib/reviews/read";
-import { accountPath, agentShown, currentZone, issuePath, ownerObvious, plural, projectsPath, pullPath, pullsPath, refName, repoPath } from "../lib/format";
+import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
+import { accountPath, agentShown, currentZone, plural, projectsPath, repoPath } from "../lib/format";
 import { flash } from "../lib/page";
-import { leftOut } from "../lib/reviews/read";
 
 const { me, services } = Astro.locals;
 const note = flash(Astro.url);
@@ -45,17 +36,9 @@ const note = flash(Astro.url);
 // spent; the top of the order; and the people and repositories these name.
 const home = await readHome(services);
 
-// Ready for you: lib/ready-list.ts's one list. A short list
-// first; "Show all" (?ready=all) the rest, so a busy person sees what comes first above the fold.
-const READY_SHOWN = 5;
-const showAll = Astro.url.searchParams.get("ready") === "all";
+// Ready for you: what someone asked of them by name, from their Inbox (lib/home/ready.ts, githost#386).
+// A few; the rest are on Notifications, one press away, never counted.
 const ready = home.ready;
-const readyShown = showAll ? ready : ready.slice(0, READY_SHOWN);
-const readyCount = ready.length;
-/** The checks at its head, as /agents says them; nothing where none reported. A failing required one isn't ready. */
-const CHECKS_WORDS = { passing: "checks pass", pending: "checks running", failing: "checks failing" } as const;
-const checksWords = (c: HomeRow["checks"]) => (c?.state == null ? null : CHECKS_WORDS[c.state]);
-const itemHref = (e: ReadyEntry) => (e.pull !== null ? pullPath(home.repoOf(e.repoId) ?? "", e.number) : issuePath(home.repoOf(e.repoId) ?? "", e.number));
 
 /** An agent's owner from its login (`owner/name`), where nothing else says it. */
 const ownerOfLogin = (login: string): string | undefined => (login.includes("/") ? login.slice(0, login.indexOf("/")) : undefined);
@@ -74,57 +57,61 @@ const views = [
 ];
 const since = (at: number) => seen === undefined || at > seen;
 
-/** An agent's session beside its name, quietly, where it's worth saying: why it stopped (as /agents says it), or waiting for its limit. */
-function stateOf(now: AgentSaid["now"]): { words: string; tone: "quiet" | "attention" } | null {
-  const why = momentWords(now);
-  if (why !== null) return { words: why, tone: "attention" };
-  if (now?.moment === "waiting") return { words: "waiting for its usage limit", tone: "quiet" };
-  return null;
-}
-
-// The agents the viewer answers for, by what they said. Only what's new since the marker: the whole
-// team, each with its newest words, is /agents'. With no marker, everyone who said something.
-const AGENTS_SHOWN = 6;
-type AgentRow = { login: string; owner: string | undefined; said: AgentSaid["said"]; now: AgentSaid["now"] };
+// The agents the viewer answers for, by what they said: who's on each card, and how many have said
+// something since.
+type AgentRow = { login: string; owner: string | undefined; said: AgentSaid["said"] };
 const agentRows: AgentRow[] = home.agents.flatMap((a) => {
   const u = home.who(a.agentId);
   if (u.type !== "Bot" || u.login === me?.name) return [];
-  return [{ login: u.login, owner: u.agent_owner?.login ?? ownerOfLogin(u.login), said: a.said, now: a.now }];
+  return [{ login: u.login, owner: u.agent_owner?.login ?? ownerOfLogin(u.login), said: a.said }];
 });
 const active = agentRows.flatMap((r) => (r.said !== null && since(r.said.at) ? [{ ...r, said: r.said }] : [])).sort((a, b) => b.said.at - a.said.at);
-const shown = active.slice(0, AGENTS_SHOWN);
+// The ones they lead directly: the list itself. Everyone else's words are on /agents.
+const led = home.led.agents;
 /** Home read the agents who spoke last; whether others have spoken since, past the last one read. */
 const othersToo = home.readBackTo !== null && home.readBackTo > 0 && since(home.readBackTo);
 const anyAgents = agentRows.length > 0;
 /** The agents a card names as on it; past them, how many others. */
 const ON_SHOWN = 3;
+/** On a phone, past this many the first is named and the rest counted: "lead and 3 others". */
+const ON_SHORT = 2;
 // The agents whose newest words are about a card of the order: who's on it, in their own words below.
 // Where Home read only some agents' words (readBackTo), one on it may have spoken before those, so a
 // card nobody was read as on says nothing rather than "Nobody's on this yet".
 const onIt = (c: OrderCard) => agentRows.filter((r) => onCard(r.said, c));
-// Whom an agent acts for, said only where it isn't obvious (lib/format.ts ownerObvious).
-const saidFor = (r: AgentRow) => (r.owner === undefined || ownerObvious(r.owner, r.said?.issue?.repo, me) ? undefined : r.owner);
-const issueHref = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => issuePath(i.repo, i.number);
-/** Whether an agent's words already link the issue they're on: then the line under them doesn't say it again. */
-const names = (text: string, i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => statusRefs({ text, issue: null }).some((r) => refKey(r) === refKey(i)) || statusParts(text, i.repo).some((p) => p.href === issueHref(i));
-const issueText = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => `#${i.number} in ${i.repo}`;
+/** Nobody's on it, as far as githost knows: said only where Home read every agent's words. */
+const nobodyOn = (c: OrderCard) => onIt(c).length === 0 && c.assignees.length === 0 && home.readBackTo === null;
+/** A sentence's words as a clause after another: "no change in 7 days". */
+const lowFirst = (w: string) => w.charAt(0).toLowerCase() + w.slice(1);
+/** Whether it moved. "Since you last looked" is the last visit, however far back the page looks. */
+const moved = (c: OrderCard) => moveWords(c, { now: Date.now(), seen: lastVisit, nobody: nobodyOn(c) });
+/** What a card would say of who's on it and how still it is, so what an order's cards share is said once. */
+const factsOf = (c: OrderCard): CardFacts => ({
+  unowned: onIt(c).length > 0 || c.assignees.length > 0 ? false : nobodyOn(c) ? "known" : "unassigned",
+  still: stillDays(c, { now: Date.now(), seen: lastVisit }),
+});
 const orders = home.orders === UNREAD ? [] : home.orders.shown;
 const noOrder = home.orders === UNREAD ? undefined : home.orders.none;
+/** With no Project's order, what the work is for is the goals of the agents they lead: those come first instead. */
+const goalsFirst = home.orders !== UNREAD && orders.length === 0 && led.length > 0;
 
 // The lede: since when, and how many of them have said something.
 // With no marker, "lately" would be anything: the last hour is true and checkable.
 const HOUR = 3_600_000;
 const hourAgo = Date.now() - HOUR;
 const news = seen !== undefined ? active : active.filter((r) => r.said.at > hourAgo);
-const newsMore = othersToo && (seen !== undefined || (home.readBackTo ?? 0) > hourAgo);
-const newsWords = news.length > 0 ? `${newsMore ? "more than " : ""}${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
+// A count only where it's exact: where Home read only the agents who spoke last, others may have
+// spoken too, so it says who spoke last instead, which it knows.
+const newsExact = !(othersToo && (seen !== undefined || (home.readBackTo ?? 0) > hourAgo));
+const newsWords = news.length > 0 && newsExact ? `${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
+const latest = newsExact ? undefined : news[0];
 
 // First run: nothing ready, no agents, and no repository you can push to. Home is then the steps to
 // get started, in order. Asked only then (tests/web/budget.ts).
-const quiet = me !== null && !home.pullsUnread && readyCount === 0 && !anyAgents && !home.agentsUnread;
+const computers = home.computers;
+const quiet = me !== null && !home.readyUnread && ready.length === 0 && computers.shown.length === 0 && !anyAgents && !home.agentsUnread;
 const firstRun = quiet && (await firstRunOf(services)) === true;
 const cloneCommand = `git clone ${Astro.url.protocol}//${Astro.url.host}/${me?.name ?? "<you>"}/<repository>.git`;
-const back = "/";
 
 // The answer, from what stopped the agents they answer for and what those spent. An agent's own Home,
 // or a stranger's, has neither: then it's the page's name.
@@ -145,20 +132,19 @@ const filling = totals?.stops.filling ?? [];
     {firstRun || answer === null ? <h1>Home</h1> : (
       <h1 class="hm-answer">{answer.lead}{answer.rest !== "" && <>{" "}<span class="hm-rest">{answer.rest}</span></>}</h1>
     )}
-    {!firstRun && (newsWords !== "" || (seen !== undefined && (far === null || !home.agentsUnread))) && (
+    {!firstRun && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (
       <p class="hm-lede">
-        {seen !== undefined
-          ? <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : home.agentsUnread ? "." : <>, nothing is new.</>}</>
-          : <>In the last hour, {newsWords}.</>}
+        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : latest !== undefined || home.agentsUnread ? "." : <>, nothing is new.</>}</>}
+        {seen === undefined && newsWords !== "" && <>In the last hour, {newsWords}.</>}
+        {latest !== undefined && <>{seen !== undefined && " "}<a class="hm-latest" href={accountPath(latest.login, "agent")}>{agentShown(latest.login, latest.owner)}</a> spoke last, <Time at={latest.said.at} format="words" />.</>}
       </p>
     )}
     {!firstRun && anyAgents && <SubNav label="How far back" items={views} />}
     {!firstRun && home.totals === UNREAD && <CouldntRead what="what has stopped, or what your agents spent" />}
     {!firstRun && !seenRead && <CouldntRead what="when you last looked" />}
-    {!firstRun && home.failing === UNREAD && <CouldntRead what="whether your repositories’ default branches pass" />}
-    {past.length > 0 && <p class="hint ink-links">Not counted here: {past.map((o, i) => <>{i > 0 && ", "}<a href={`/agents/tree?org=${encodeURIComponent(o)}`}>{o}’s agents</a></>)}.</p>}
-    {filling.length > 0 && <p class="hint">Still adding up {filling.join(", ")}’s agents, so there may be more here soon.</p>}
-    {!firstRun && leftOut(home.omitted) !== null && <p class="hint">{leftOut(home.omitted)}</p>}
+    {!firstRun && home.failing === UNREAD && <CouldntRead what="whether your repositories' default branches pass" />}
+    {past.length > 0 && <p class="hint ink-links">Not counted here: {past.map((o, i) => <>{i > 0 && ", "}<a href={`/agents/tree?org=${encodeURIComponent(o)}`}>{o}'s agents</a></>)}.</p>}
+    {filling.length > 0 && <p class="hint">Still adding up {filling.join(", ")}'s agents, so there may be more here soon.</p>}
   </header>
   {note && <div class:list={["notice", note.kind, "flash"]} role={note.kind === "bad" ? "alert" : "status"} tabindex="-1" data-focus-on-load><strong>{note.kind === "ok" ? "Done." : "Not done."}</strong> {note.text}</div>}
   {firstRun ? (
@@ -191,10 +177,18 @@ const filling = totals?.stops.filling ?? [];
           <div class="sec-head"><h2 id="order-none">What comes first</h2></div>
           <CouldntRead what="the order your work is in" />
         </section>
+      ) : goalsFirst ? (
+        <section aria-labelledby="agents-h" class="hm-sec">
+          <div class="sec-head"><h2 id="agents-h">What your agents are working toward</h2><a class="see-all" href="/agents">All agents</a></div>
+          {home.agentsUnread && <CouldntRead what="some of your agents" />}
+          <LedAgents agents={led} goals me={me} who={home.who} />
+          {home.led.more && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
+          {noOrder?.why === "no-project" && <p class="hint ink-links">Their issues aren't in a Project yet. Once they are, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
+        </section>
       ) : orders.length === 0 ? (
         <section aria-labelledby="order-none" class="hm-sec">
           <div class="sec-head"><h2 id="order-none">What comes first</h2></div>
-          <p class="hm-empty ink-links">{noOrder?.why === "no-project"
+          <p class="empty ink-links">{noOrder?.why === "no-project"
             ? <>None of the issues your agents are on is in a Project yet. Once one is, the top of that Project shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></>
             : noOrder?.why === "nothing-open"
             ? "There's nothing open at the top of the Projects you can see."
@@ -202,101 +196,92 @@ const filling = totals?.stops.filling ?? [];
               ? "None of your agents has said which issue it's on, so there's no order to show."
               : "When your agents say which issues they're on, the top of the Projects those issues are in shows here."}</p>
         </section>
-      ) : orders.map((o) => (
+      ) : orders.map((o) => { const shared = orderShared(o.cards.map(factsOf)); const sharedLine = sharedWords(shared); return (
         <section aria-labelledby={`order-${o.key}`} class="hm-sec">
-          <div class="sec-head"><h2 id={`order-${o.key}`}>What comes first{orders.length > 1 && <span class="hm-in"> in {o.name}</span>}</h2><a class="see-all" href={o.href}>{orders.length > 1 ? "The whole order" : `The whole order in ${o.name}`}</a></div>
+          <div class="sec-head"><h2 id={`order-${o.key}`} class="hm-order-h" title={orders.length > 1 ? `What comes first in ${o.name}` : undefined}>What comes first{orders.length > 1 && <span class="hm-in"> in {o.name}</span>}</h2><a class="see-all" href={o.href}>{orders.length > 1 ? "The whole order" : `The whole order in ${o.name}`}</a></div>
+          {sharedLine !== "" && <p class="hint hm-order-shared">{sharedLine}</p>}
           <ol class="sheet hm-order">
-            {o.cards.map((c, i) => { const on = onIt(c); return (
+            {o.cards.map((c, i) => {
+              const on = onIt(c);
+              const nobody = nobodyOn(c);
+              // What every card shares is on the heading; a card says only where it differs.
+              const move = shared.still === undefined ? moved(c) : undefined;
+              const who = on.length > 0 || c.assignees.length > 0 || shared.unowned === undefined;
+              const names = (n: number) => <>{on.slice(0, n).map((r, j) => <>{j > 0 && (j === on.length - 1 ? " and " : ", ")}<a class="hm-on" href={accountPath(r.login, "agent")} title={r.login}>{agentShown(r.login, r.owner)}</a></>)}{on.length > n && ` and ${plural(on.length - n, "other")}`} {on.length === 1 ? "is" : "are"} on it</>;
+              return (
               <li class="item-row hm-card">
                 <span class="hm-rank" aria-hidden="true">{i + 1}</span>
                 <div class="item-main">
                   <p class="hm-card-head"><a class="item-title" href={c.href}>{c.title}</a>{c.state !== undefined && <span class="hm-card-state">{c.state}</span>}</p>
-                  {(on.length > 0 || c.assignees.length > 0 || home.readBackTo === null) && <p class="meta-line">{on.length > 0
-                    ? <span>{on.slice(0, ON_SHOWN).map((r, j) => <>{j > 0 && (j === on.length - 1 ? " and " : ", ")}<a class="hm-on" href={accountPath(r.login, "agent")} title={r.login}>{agentShown(r.login, r.owner)}</a></>)}{on.length > ON_SHOWN && ` and ${plural(on.length - ON_SHOWN, "other")}`} {on.length === 1 ? "is" : "are"} on it</span>
-                    : c.assignees.length > 0 ? <>Assigned to {c.assignees.map((a) => a.split("/").at(-1) ?? a).join(", ")}</> : <>Nobody's on this yet</>}</p>}
+                  {(c.state !== undefined || who || move !== undefined) && (
+                  <p class:list={["meta-line", "facts-line", !who && move === undefined && "hm-narrow"]}>
+                    {c.state !== undefined && <span class="hm-card-state-line">{c.state}</span>}
+                    {!who ? null
+                      : on.length > ON_SHORT ? <span><span class="hm-on-full">{names(ON_SHOWN)}</span><span class="hm-on-short">{names(1)}</span></span>
+                      : on.length > 0 ? <span>{names(ON_SHOWN)}</span>
+                      : c.assignees.length > 0 ? <span>Assigned to {c.assignees.map((a) => a.split("/").at(-1) ?? a).join(", ")}</span>
+                      : nobody ? <span>{move === undefined ? "Nobody's on this yet" : `${move}, nobody on it`}</span>
+                      : <span>Nobody assigned</span>}
+                    {move !== undefined && !(who && nobody) && <span class:list={[!who && (c.state === undefined ? "hm-move-first" : "hm-move-lead")]}>{lowFirst(move)}</span>}
+                  </p>
+                  )}
                 </div>
               </li>
             ); })}
           </ol>
           {o.more !== undefined && o.more > 0 && <p class="hint">{plural(o.more, "more open card")} after these.</p>}
         </section>
-      ))}
+      ); })}
 
       <section aria-labelledby="ready-h" class="hm-sec">
-        <div class="sec-head"><h2 id="ready-h">Ready for you</h2>{readyCount > READY_SHOWN && (showAll ? <a class="see-all" href="/">Show the first {READY_SHOWN}</a> : <a class="see-all" href="/?ready=all#ready-h">Show all<span class="sr-only"> that's ready for you</span></a>)}</div>
-        {(home.pullsUnread || home.agentsUnread) && <CouldntRead what="everything that's ready for you" />}
-        {readyCount > 0 ? (
+        <div class="sec-head"><h2 id="ready-h">Ready for you</h2>{home.readyMore && <a class="see-all" href="/notifications#g-ready">Everything ready for you</a>}</div>
+        {home.readyUnread && <CouldntRead what="everything that's ready for you" />}
+        {ready.length + computers.shown.length > 0 ? (
           <ul class="sheet hm-ready">
-            {readyShown.map((it) => {
-              const e = it.entry; const r = home.rowOf(e); const repo = home.repoOf(e.repoId);
-              if (it.kind === "mention" || r === undefined) return repo === undefined ? null : (
-                <li class="item-row hm-ask">
-                  <div class="item-main">
-                    <a class="item-title" href={itemHref(e)}>{e.title}</a>
-                    <p class="meta-line hm-segs"><span class="seg">mentions you<span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><Time at={e.updatedAt} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><a href={repoPath(repo)}>{repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span></p>
-                  </div>
-                  <a class="btn btn-sm item-act" href={itemHref(e)}>Open #{e.number}<span class="sr-only"> {e.title}</span></a>
-                </li>
-              );
-              return it.kind === "merge" ? (
-                <li class="item-row hm-ask">
-                  <div class="item-main">
-                    <a class="item-title" href={pullPath(r.repo, r.id)}>{r.title}</a>
-                    <p class="meta-line hm-segs"><span class="seg"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg">{r.myVerdict === "approve" ? "you approved it" : "approved"}<span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg wrap">into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span>{checksWords(r.checks) !== null && <> <span class="seg">{checksWords(r.checks)}<span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
-                  </div>
-                  <form method="post" action={pullPath(r.repo, r.id)} class="item-act">
-                    <input type="hidden" name="action" value="merge" /><input type="hidden" name="return" value={back} /><input type="hidden" name="title" value={r.title} />
-                    <button class="btn btn-sm btn-merge merge" type="submit">Merge<span class="sr-only"> {r.title}</span></button>
-                  </form>
-                </li>
-              ) : (
-                <li class="item-row hm-ask">
-                  <div class="item-main">
-                    <a class="item-title" href={pullPath(r.repo, r.id)}>{r.title}</a>
-                    <p class="meta-line hm-segs"><span class="seg"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><Time at={r.updatedAt} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg wrap">into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span>{checksWords(r.checks) !== null && <> <span class="seg">{checksWords(r.checks)}<span class="sep" aria-hidden="true">&nbsp;·</span></span></>}{r.size && <> <span class="seg">{plural(r.size.files, "file")} <LineCounts adds={r.size.adds} dels={r.size.dels} /><span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
-                  </div>
-                  <a class="btn btn-sm item-act" href={`${pullPath(r.repo, r.id)}#review`}>Review<span class="sr-only"> {r.title}</span></a>
-                </li>
-              );
-            })}
+            {ready.map((it) => (
+              <li class="item-row hm-ask">
+                <div class="item-main">
+                  <a class="item-title" href={it.href}>{it.title}</a>
+                  {it.quote !== null && <blockquote class="hm-quote">{it.quote.author !== null && <><a href={accountPath(it.quote.author, it.quote.author.includes("/") ? "agent" : "user")}>{agentShown(it.quote.author, ownerOfLogin(it.quote.author))}</a>: </>}{statusWords(it.quote.quote)}</blockquote>}
+                  <p class="meta-line facts-line"><span>{it.words}</span>{it.repo !== null && <span><a href={repoPath(it.repo)}>{it.repo}</a></span>}</p>
+                </div>
+                <a class="btn btn-sm item-act" href={it.href}>{it.act}<span class="sr-only"> {it.title}</span></a>
+              </li>
+            ))}
+            {computers.shown.map((c) => (
+              <li class="item-row hm-ask">
+                <div class="item-main">
+                  <a class="item-title" href={c.href}>Transcripts from {c.name}</a>
+                  <p class="meta-line">Its agents' transcripts stay on it until you choose whether they come to githost</p>
+                </div>
+                <a class="btn btn-sm item-act" href={c.href}>Choose<span class="sr-only"> for {c.name}</span></a>
+              </li>
+            ))}
           </ul>
-        ) : !home.pullsUnread && !home.agentsUnread && (
-          <p class="hm-empty">Nothing new to look at.</p>
+        ) : !home.readyUnread && (
+          <p class="empty">Nothing new to look at.</p>
         )}
-        {home.truncated && <p class="hint ink-links">Home reads the {HOME_PULLS} pull requests waiting longest. <a href={pullsPath()}>All pull requests</a> has every one.</p>}
+        {computers.more > 0 && <p class="hint ink-links">And {plural(computers.more, "more computer")} on <a href="/settings/runners">Runners</a>.</p>}
       </section>
 
       </div>
       <div class="hm-col">
       {totals !== null && <Spend spend={totals.spend} />}
 
-      <section aria-labelledby="agents-h" class="hm-sec">
-        <div class="sec-head"><h2 id="agents-h">{seen !== undefined ? "What your agents said" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
-        {home.agentsUnread && <CouldntRead what={shown.length === 0 ? "your agents" : "some of your agents"} />}
-        {shown.length > 0 ? (
-          <ul class="sheet">
-            {shown.map((r) => { const st = stateOf(r.now); const f = saidFor(r); return (
-              <li class="item-row roomy hm-agent">
-                <span class="hm-mark"><IdentityMark name={r.login} kind="agent" size={32} /></span>
-                <div class="item-main">
-                  <p class="hm-who">
-                    <a class="hm-name" href={accountPath(r.login, "agent")} title={r.login}>{agentShown(r.login, r.owner)}</a><span class="sr-only"> (agent)</span>
-                    {f !== undefined && <span class="hm-for ink-links">for <a href={`/${f}`}>{f}</a></span>}
-                    {st !== null && <span class:list={["hm-state", `tone-${st.tone}`]}>{st.words}</span>}
-                  </p>
-                  <div class="hm-said ink-links"><StatusText text={r.said.text} home={r.said.issue?.repo ?? null} /></div>
-                  <p class="meta-line ink-links"><Time at={r.said.at} />{r.said.issue !== null && !names(r.said.text, r.said.issue) && <> · on <a href={issueHref(r.said.issue)}>{issueText(r.said.issue)}</a></>}</p>
-                </div>
-              </li>
-            ); })}
-          </ul>
-        ) : home.agentsUnread ? null : anyAgents ? (
-          <p class="hm-empty ink-links">{seen !== undefined ? far === "today" ? "Nothing from your agents yet today." : far === "week" ? "Nothing from your agents in the last 7 days." : "Nothing new from your agents since you last looked." : "None of your agents has said anything yet."} <a href="/agents">Agents</a> has each one's newest words, and how it stands.</p>
-        ) : (
-          <Blankslate icon="pulse" title="No agents at work yet">When an agent says what it's on, it shows here. <a href="/settings/agents">Make an agent</a> and give it a token.</Blankslate>
-        )}
-        {active.length > shown.length && <p class="hint ink-links">{othersToo ? <a href="/agents">More on the Agents page</a> : <>{plural(active.length - shown.length, "more agent")} said something. <a href="/agents">See every agent</a>.</>}</p>}
-      </section>
+      {!goalsFirst && (
+        <section aria-labelledby="agents-h" class="hm-sec">
+          <div class="sec-head"><h2 id="agents-h">What your agents say</h2><a class="see-all" href="/agents">All agents</a></div>
+          {home.agentsUnread && <CouldntRead what={led.length === 0 ? "your agents" : "some of your agents"} />}
+          {led.length > 0 ? (
+            <LedAgents agents={led} goals={false} me={me} who={home.who} />
+          ) : home.agentsUnread ? null : anyAgents ? (
+            <p class="empty ink-links">You don't lead any of these agents directly. <a href="/agents">Agents</a> has what each one says.</p>
+          ) : (
+            <p class="empty ink-links">When an agent says what it's on, it shows here. <a href="/settings/agents">Make an agent</a> and give it a token.</p>
+          )}
+          {home.led.more && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
+        </section>
+      )}
 
       </div>
       </div>
@@ -308,12 +293,12 @@ const filling = totals?.stops.filling ?? [];
   /* The answer first, at the size of one; what's gone wrong across the page under it; then the work
      on the left and what it costs and says on the right, one column where there isn't room. Sheets,
      rows, meta lines and section heads are the library's (styles/components/). */
-  .hm { max-width: 75rem; margin-inline: auto; display: flex; flex-direction: column; gap: var(--space-6); }
-  .hm-head { display: flex; flex-direction: column; gap: var(--space-2); }
+  .hm { max-width: 75rem; margin-inline: auto; display: flex; flex-direction: column; gap: var(--gap-section); }
+  .hm-head { display: flex; flex-direction: column; gap: var(--space-inline); }
   .hm-head h1 { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
   .hm-answer { max-width: 26em; text-wrap: pretty; overflow-wrap: anywhere; }
   .hm-rest { color: var(--fg-subtle); }
-  .hm-cols, .hm-col { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+  .hm-cols, .hm-col { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; }
   @media (min-width: 64rem) {
     .hm-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
     .hm-head .hm-answer { font-size: var(--text-2xl); }
@@ -321,42 +306,42 @@ const filling = totals?.stops.filling ?? [];
   @media (max-width: 47.99rem) { .hm-head .hm-answer { font-size: var(--text-xl); } }
   .hm-lede { margin: 0; font-size: var(--text-md); color: var(--fg-muted); }
   .hm-lede strong { color: var(--fg-default); font-weight: var(--fw-normal); }
-  .hm-sec { display: flex; flex-direction: column; gap: var(--space-3); }
-  .hm-start { padding: var(--space-5) var(--card-pad); display: flex; flex-direction: column; gap: var(--space-2); }
+  .hm-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .hm-start { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
   .hm-start h2 { margin: 0; font-size: var(--text-lg); }
-  .hm-start-lede { margin: 0 0 var(--space-3); color: var(--fg-muted); font-size: var(--text-sm); }
+  .hm-start-lede { margin: 0 0 var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); }
   /* What's ready: each with its one act at the row's end. */
   .hm-ask.item-row { grid-template-columns: minmax(0, 1fr) auto; }
-  /* Each agent: its mark, its name (and a stop or a wait, quietly), then what it says, in ink at
-     reading size: the line a person comes for. */
-  .hm-agent.item-row { grid-template-columns: 2rem minmax(0, 1fr); }
-  .hm-mark { display: flex; padding-top: 0.1rem; }
-  .hm-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-2); margin: 0; font-size: var(--text-sm); }
-  .hm-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
-  .hm-name:not(:hover, :focus-visible) { text-decoration-line: none; }
-  .hm-for { color: var(--fg-muted); }
-  .hm-state { color: var(--fg-muted); }
-  .hm-state.tone-attention { color: var(--fg-attention); }
-  .hm-said { margin: var(--space-1) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
-  .hm-empty { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  /* An empty state stands where a sheet would: its head and its words are inset as a sheet's (section-head.css), so heads line up down the column. */
-  .hm-sec:has(> .hm-empty) > :is(.sec-head, .hm-empty) { padding-inline: var(--head-inset); }
-  /* A row's line breaks after a separator, never before one, and a login stays whole: one wider
-     than the line ends in an ellipsis. */
-  /* Each piece keeps the separator after it, so a line never starts with one; the last has none. */
-  .hm-segs .seg { white-space: nowrap; }
-  .hm-segs .seg:last-child .sep { display: none; }
-  /* Where it goes can be long (a repository's name): it may wrap, and its separator stays on its last line. */
-  .hm-segs .seg.wrap { white-space: normal; }
-  .hm-segs .seg.wrap a { white-space: nowrap; } /* a repository's name stays whole */
-  .hm-agent .meta-line { margin-top: var(--space-1); }
-  .hm-agent .meta-line + .meta-line { margin-top: 0; }
+  /* What an agent said to them: its own words, under what they're about. */
+  .hm-quote { margin: var(--space-line) 0 0; padding: 0; border: 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
   .hm-in { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hm-card.item-row { grid-template-columns: 1.25rem minmax(0, 1fr); }
-  .hm-rank { color: var(--fg-muted); font-variant-numeric: tabular-nums; padding-top: 0.05rem; }
-  .hm-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin: 0; }
+  .hm-rank { color: var(--fg-muted); font-variant-numeric: tabular-nums; padding-top: 0.05rem; } /* spacing: sets it on the line beside it by eye */
+  .hm-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); margin: 0; }
   .hm-card-state { flex: none; font-size: var(--text-sm); color: var(--fg-muted); }
+  .hm-card-state-line, .hm-on-short { display: none; }
+  /* What every card of an order shares, said once under its heading. */
+  .hm-order-shared { margin: 0; padding-inline: var(--head-inset); }
+  /* Where the state is the only thing a phone says on that line, there's nothing to say there at desk width. */
+  @media (min-width: 48rem) {
+    .hm-narrow { display: none; }
+    /* A card's move that starts its line starts with a capital, as a sentence would. */
+    .hm-move-lead { display: inline-block; }
+    .hm-move-lead::first-letter { text-transform: uppercase; }
+  }
+  .hm-move-first { display: inline-block; }
+  .hm-move-first::first-letter { text-transform: uppercase; }
+  /* On a phone a card's title has two lines before it's cut, since it's what the card is for; its state
+     goes on the line under it, and a Project's long name is one line of heading, its whole order a press away. */
+  @media (max-width: 47.99rem) {
+    .hm-card-head .item-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
+    .hm-card-state { display: none; }
+    .hm-card-state-line { display: inline; }
+    .hm-on-full { display: none; }
+    .hm-on-short { display: inline; }
+    .hm-order-h { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  }
   .hm-on { color: var(--fg-default); font-weight: var(--fw-medium); }
   .flash { margin: 0; }
 </style>

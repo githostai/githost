@@ -1,5 +1,7 @@
 // What a running job says of itself: its state, its steps and annotations, and how its run stands for it.
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { importIssuerKeys, openClaims } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -97,7 +99,7 @@ describe("a job's reports", () => {
     const tokenWrites = (): Promise<true | number> =>
       runInDurableObject(w.stub, async (instance: RepoDomain) => {
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no repository");
         try {
           await allows(

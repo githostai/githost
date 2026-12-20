@@ -2,10 +2,18 @@
 // statement reads or writes one Project's rows by key, or a page of them by an index; nothing here
 // reaches beyond the object.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import type { StatusFacts } from "@githost/directory/projects";
 import type { Migration } from "@githost/lib/migrate";
 import migration0019 from "../../migrations/projects/0019-tables.sql";
 import migration0020 from "../../migrations/projects/0020-no-folder.sql";
 import migration0021 from "../../migrations/projects/0021-status-updates.sql";
+import migration0022 from "../../migrations/projects/0022-moved-at.sql";
+import migration0023 from "../../migrations/projects/0023-no-seeding.sql";
+import migration0024 from "../../migrations/projects/0024-charts-over-time.sql";
+import migration0025 from "../../migrations/projects/0025-multi-select.sql";
+import migration0026 from "../../migrations/projects/0026-state-log.sql";
+import migration0027 from "../../migrations/projects/0027-more-workflows.sql";
+import migration0028 from "../../migrations/projects/0028-team-collaborators.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -17,6 +25,28 @@ const projectsMigrations: readonly Migration[] = [
     version: 21,
     name: "status-updates",
     sql: migration0021,
+  },
+  { aspect: "projects", version: 22, name: "moved-at", sql: migration0022 },
+  { aspect: "projects", version: 23, name: "no-seeding", sql: migration0023 },
+  {
+    aspect: "projects",
+    version: 24,
+    name: "charts-over-time",
+    sql: migration0024,
+  },
+  { aspect: "projects", version: 25, name: "multi-select", sql: migration0025 },
+  { aspect: "projects", version: 26, name: "state-log", sql: migration0026 },
+  {
+    aspect: "projects",
+    version: 27,
+    name: "more-workflows",
+    sql: migration0027,
+  },
+  {
+    aspect: "projects",
+    version: 28,
+    name: "team-collaborators",
+    sql: migration0028,
   },
 ];
 
@@ -390,11 +420,20 @@ function fieldsNaming(
   });
 }
 
+/** The most iteration fields a filter's far offsets are read for (fieldsTitled): a Project seldom has two. */
+const MAX_REACHED_FIELDS = 2;
+
 /**
- * `fields` with the iterations `filters` name by title that aren't in their field's kept window:
- * for each value of a qualifier naming an ITERATION field that isn't `@current` and the like and
- * matches no kept iteration's title (case aside), one point read on field_iterations_title. What's
- * found is put in its field in startDate order. No read when every title named is kept.
+ * `fields` with the iterations `filters` name that aren't in their field's kept window, so the filter
+ * reads them in order. For each qualifier naming an ITERATION field: each title it names (a value, or
+ * a side of a range or comparison) that no kept iteration has, case aside, one point read on
+ * field_iterations_title; and when a keyword's offset reaches past the kept window (`@current-5`
+ * when KEPT_COMPLETED are kept, ProjectsFilter.iterationReach), the iterations from today back or
+ * forward as far as it reaches, read on field_iterations_start with a LIMIT of at most
+ * MAX_ITERATION_OFFSET + 3 rows, one read each way for each of the first MAX_REACHED_FIELDS fields
+ * that need it (so at most 2 × 2 × 53 = 212 rows, whatever the filter); a further field's offsets count
+ * among the iterations in hand. What's found is put in its field in startDate order. No read when
+ * everything named is kept.
  */
 function fieldsTitled(
   sql: SqlStorage,
@@ -402,6 +441,8 @@ function fieldsTitled(
   filters: readonly (string | null)[],
 ): Projects.FieldVal[] {
   const missing = new Map<string, readonly [number, string]>();
+  const back = new Map<number, number>();
+  const ahead = new Map<number, number>();
   for (const filter of filters) {
     if (filter === null) continue;
     for (const t of ProjectsFilter.parse(filter)) {
@@ -411,29 +452,74 @@ function fieldsTitled(
       if (f === undefined || f.iteration === null) continue;
       const kept = f.iteration.iterations;
       for (const v of t.values) {
-        if (v.startsWith("@")) continue;
-        const want = v.toLowerCase();
-        if (kept.some((i) => i.title.toLowerCase() === want)) continue;
-        missing.set(String(f.fieldId) + ":" + want, [f.fieldId, v]);
+        const reach = ProjectsFilter.iterationReach(v);
+        back.set(f.fieldId, Math.max(back.get(f.fieldId) ?? 0, reach.back));
+        ahead.set(f.fieldId, Math.max(ahead.get(f.fieldId) ?? 0, reach.ahead));
+        for (const title of reach.titles) {
+          const want = title.toLowerCase();
+          if (kept.some((i) => i.title.toLowerCase() === want)) continue;
+          missing.set(String(f.fieldId) + ":" + want, [f.fieldId, title]);
+        }
       }
     }
   }
-  if (missing.size === 0) return [...fields];
-  const found = [...missing.values()].flatMap(([fieldId, title]) =>
-    sql
-      .exec<IterationRow>(
-        ITERATION_COLUMNS + "WHERE field_id = ? AND title = ? COLLATE NOCASE",
-        fieldId,
-        title,
-      )
-      .toArray()
-      .map((r) => [r.field_id, iterationOfRow(r)] as const),
-  );
+  const day = today();
+  const far = [
+    ...new Set([
+      ...[...back].filter(([, n]) => n > KEPT_COMPLETED).map(([id]) => id),
+      ...[...ahead].filter(([, n]) => n > KEPT_UPCOMING).map(([id]) => id),
+    ]),
+  ].slice(0, MAX_REACHED_FIELDS);
+  const reached = [
+    ...[...back]
+      .filter(([id, n]) => n > KEPT_COMPLETED && far.includes(id))
+      .flatMap(([fieldId, n]) =>
+        sql
+          .exec<IterationRow>(
+            ITERATION_COLUMNS +
+              "WHERE field_id = ? AND start_date <= ? ORDER BY start_date DESC, iteration_id DESC LIMIT ?",
+            fieldId,
+            day,
+            n + 2,
+          )
+          .toArray(),
+      ),
+    ...[...ahead]
+      .filter(([id, n]) => n > KEPT_UPCOMING && far.includes(id))
+      .flatMap(([fieldId, n]) =>
+        sql
+          .exec<IterationRow>(
+            ITERATION_COLUMNS +
+              "WHERE field_id = ? AND start_date > ? ORDER BY start_date, iteration_id LIMIT ?",
+            fieldId,
+            day,
+            n + 1,
+          )
+          .toArray(),
+      ),
+  ];
+  if (missing.size === 0 && reached.length === 0) return [...fields];
+  const found = [
+    ...reached,
+    ...[...missing.values()].flatMap(([fieldId, title]) =>
+      sql
+        .exec<IterationRow>(
+          ITERATION_COLUMNS + "WHERE field_id = ? AND title = ? COLLATE NOCASE",
+          fieldId,
+          title,
+        )
+        .toArray(),
+    ),
+  ].map((r) => [r.field_id, iterationOfRow(r)] as const);
   return fields.map((f) => {
     if (f.iteration === null) return f;
     const ids = new Set(f.iteration.iterations.map((i) => i.id));
     const more = found
-      .filter(([fieldId, i]) => fieldId === f.fieldId && !ids.has(i.id))
+      .filter(([fieldId, i]) => {
+        if (fieldId !== f.fieldId || ids.has(i.id)) return false;
+        ids.add(i.id);
+        return true;
+      })
       .map(([, i]) => i);
     return more.length === 0
       ? f
@@ -693,7 +779,7 @@ function setOptions(
 
 /**
  * When one of `had`, a field's options or iterations before a write, is gone after it: the values
- * naming it go a page an alarm (fillOpenValues), and no read gives them meanwhile (valueGone).
+ * naming it go a page an alarm (fillOpenValues), and no read gives them meanwhile (valueReader).
  */
 function valuesStale(
   sql: SqlStorage,
@@ -703,6 +789,13 @@ function valuesStale(
   if (had.size === 0) return;
   const has = choicesOf(sql, fieldId);
   if ([...had].every((id) => has.has(id))) return;
+  // A multi-select's (migration 0024): no open_fields row, so the update below finds none.
+  sql.exec(
+    "INSERT INTO stale_options (field_id, after) " +
+      "SELECT field_id, 0 FROM fields WHERE field_id = ? AND data_type = 'MULTI_SELECT' " +
+      "ON CONFLICT (field_id) DO UPDATE SET after = 0",
+    fieldId,
+  );
   sql.exec(
     "UPDATE open_fields SET stale_after = 0 WHERE field_id = ?",
     fieldId,
@@ -713,26 +806,46 @@ function valuesStale(
 const PENDING = "state != 'filled' OR stale_after IS NOT NULL";
 
 /**
- * Whether a stored value is on its way out: its field is deleted, or the option or iteration it names
- * is. Undefined when none is, nearly always: one look at open_fields' pending index.
+ * What a stored value reads as: undefined for one on its way out, its field deleted, or the option or
+ * iteration it names; a multi-select's less the options that are. Nearly always nothing is going: one
+ * look at open_fields' pending index and at stale_options, empty.
  */
-function valueGone(
+function valueReader(
   sql: SqlStorage,
-): ((v: { field_id: number; text: string | null }) => boolean) | undefined {
+): (v: ValueRow) => Projects.ItemValue | undefined {
   const stale = sql
     .exec<{ field_id: number; state: string; stale_after: number | null }>(
-      "SELECT field_id, state, stale_after FROM open_fields WHERE " + PENDING,
+      "SELECT field_id, state, stale_after FROM open_fields WHERE " +
+        PENDING +
+        " UNION ALL SELECT field_id, 'options', after FROM stale_options",
     )
     .toArray()
     .filter((f) => f.stale_after !== null);
-  if (stale.length === 0) return undefined;
+  if (stale.length === 0) return valueOf;
   const has = new Map(
     stale.map((f) => [
       f.field_id,
-      f.state === "clearing" ? new Set<string>() : choicesOf(sql, f.field_id),
+      f.state === "clearing" ? undefined : choicesOf(sql, f.field_id),
     ]),
   );
-  return (v) => has.get(v.field_id)?.has(v.text ?? "") === false;
+  return (v) => {
+    const value = valueOf(v);
+    if (!has.has(v.field_id)) return value;
+    const choices = has.get(v.field_id);
+    if (choices === undefined) return undefined;
+    switch (value.kind) {
+      case "option":
+        return choices.has(value.optionId) ? value : undefined;
+      case "iteration":
+        return choices.has(value.iterationId) ? value : undefined;
+      case "options": {
+        const optionIds = value.optionIds.filter((id) => choices.has(id));
+        return optionIds.length === 0 ? undefined : { ...value, optionIds };
+      }
+      default:
+        return value;
+    }
+  };
 }
 
 /** The ids of a field's options or iterations, every one it holds. */
@@ -832,22 +945,31 @@ function fieldUse(sql: SqlStorage, fieldId: number): Projects.FieldUse {
   // Counted here rather than with GROUP BY, whose sort would read the rows a second time.
   let used = 0;
   const usedBy: Record<string, number> = {};
-  const gone = valueGone(sql);
-  for (const r of sql.exec<{ value: string | null }>(
-    "SELECT CASE WHEN kind IN ('option', 'iteration') THEN text END AS value FROM item_values WHERE field_id = ? LIMIT ?",
+  const read = valueReader(sql);
+  for (const r of sql.exec<ValueRow>(
+    "SELECT item_id, field_id, kind, text, number FROM item_values WHERE field_id = ? LIMIT ?",
     fieldId,
     Projects.FIELD_USE_COUNTED,
   )) {
-    if (gone?.({ field_id: fieldId, text: r.value }) === true) continue;
+    const v = read(r);
+    if (v === undefined) continue;
     used += 1;
-    if (r.value !== null) usedBy[r.value] = (usedBy[r.value] ?? 0) + 1;
+    const ids =
+      v.kind === "option"
+        ? [v.optionId]
+        : v.kind === "options"
+          ? v.optionIds
+          : v.kind === "iteration"
+            ? [v.iterationId]
+            : [];
+    for (const id of ids) usedBy[id] = (usedBy[id] ?? 0) + 1;
   }
   return { used, usedBy };
 }
 
 /**
  * A field goes, and the fields after it move up. Its values go a page an alarm (fillOpenValues), and
- * no read gives them meanwhile (valueGone).
+ * no read gives them meanwhile (valueReader).
  */
 function deleteField(sql: SqlStorage, fieldId: number): void {
   fieldsChanged(sql);
@@ -863,6 +985,7 @@ function deleteField(sql: SqlStorage, fieldId: number): void {
     row.position,
   );
   sql.exec("DELETE FROM field_options WHERE field_id = ?", fieldId);
+  sql.exec("DELETE FROM stale_options WHERE field_id = ?", fieldId);
   sql.exec("DELETE FROM field_iterations WHERE field_id = ?", fieldId);
 }
 
@@ -877,12 +1000,14 @@ type ItemRow = {
   creator: string;
   created_at: number;
   updated_at: number;
+  moved_at: number | null;
 };
 
 type ValueRow = {
   item_id: number;
   field_id: number;
   kind: Projects.ItemValue["kind"];
+  /** 'options' holds a JSON list of option ids. */
   text: string | null;
   number: number | null;
 };
@@ -897,6 +1022,13 @@ const valueOf = (v: ValueRow): Projects.ItemValue => {
       return { fieldId: v.field_id, kind: "date", date: v.text ?? "" };
     case "option":
       return { fieldId: v.field_id, kind: "option", optionId: v.text ?? "" };
+    case "options":
+      // Written only by setValue and clearOptions, from a list of ids.
+      return {
+        fieldId: v.field_id,
+        kind: "options",
+        optionIds: JSON.parse(v.text ?? "[]") as string[],
+      };
     case "iteration":
       return {
         fieldId: v.field_id,
@@ -912,18 +1044,20 @@ function itemsOf(
   rows: readonly ItemRow[],
 ): Projects.ItemVal[] {
   if (rows.length === 0) return [];
-  const gone = valueGone(sql);
+  const read = valueReader(sql);
   const values = sql
     .exec<ValueRow>(
       "SELECT item_id, field_id, kind, text, number FROM item_values WHERE item_id IN (SELECT value FROM json_each(?))",
       JSON.stringify(rows.map((r) => r.item_id)),
     )
-    .toArray()
-    .filter((v) => gone?.(v) !== true);
+    .toArray();
   const byItem = Map.groupBy(values, (v) => v.item_id);
   return rows.map((r) => ({
     ...itemOfRow(r),
-    values: (byItem.get(r.item_id) ?? []).map(valueOf),
+    values: (byItem.get(r.item_id) ?? []).flatMap((v) => {
+      const value = read(v);
+      return value === undefined ? [] : [value];
+    }),
   }));
 }
 
@@ -947,11 +1081,12 @@ function itemOfRow(r: ItemRow): Omit<Projects.ItemVal, "values"> {
     archivedAt: r.archived_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    movedAt: r.moved_at,
   };
 }
 
 const ITEM_COLUMNS =
-  "item_id, content_type, facts, position, archived_at, creator, created_at, updated_at";
+  "item_id, content_type, facts, position, archived_at, creator, created_at, updated_at, moved_at";
 
 const archivedWhere = (a: Projects.Archived): string =>
   a === "all"
@@ -986,7 +1121,7 @@ const inOrder = (a: Projects.ItemVal, b: Projects.ItemVal): number =>
  */
 function readLiveItems(sql: SqlStorage): Projects.ItemVal[] {
   const items: Projects.ItemVal[] = [];
-  const gone = valueGone(sql);
+  const read = valueReader(sql);
   let at: { row: ItemRow; values: Projects.ItemValue[] } | undefined;
   const done = (): void => {
     if (at !== undefined)
@@ -1000,7 +1135,7 @@ function readLiveItems(sql: SqlStorage): Projects.ItemVal[] {
       number: number | null;
     }
   >(
-    "SELECT i.item_id, i.content_type, i.facts, i.position, i.archived_at, i.creator, i.created_at, i.updated_at, " +
+    "SELECT i.item_id, i.content_type, i.facts, i.position, i.archived_at, i.creator, i.created_at, i.updated_at, i.moved_at, " +
       "v.field_id, v.kind, v.text, v.number " +
       "FROM items i LEFT JOIN item_values v ON v.item_id = i.item_id " +
       "WHERE i.archived_at IS NULL ORDER BY i.position, i.item_id",
@@ -1009,20 +1144,15 @@ function readLiveItems(sql: SqlStorage): Projects.ItemVal[] {
       done();
       at = { row: r, values: [] };
     }
-    if (
-      r.field_id !== null &&
-      r.kind !== null &&
-      gone?.({ field_id: r.field_id, text: r.text }) !== true
-    )
-      at.values.push(
-        valueOf({
-          item_id: r.item_id,
-          field_id: r.field_id,
-          kind: r.kind,
-          text: r.text,
-          number: r.number,
-        }),
-      );
+    if (r.field_id === null || r.kind === null) continue;
+    const value = read({
+      item_id: r.item_id,
+      field_id: r.field_id,
+      kind: r.kind,
+      text: r.text,
+      number: r.number,
+    });
+    if (value !== undefined) at.values.push(value);
   }
   done();
   return items;
@@ -1249,8 +1379,8 @@ function selectContained(
 }
 
 /**
- * The repositories of the archived items (drafts have none), at most as many as one standing call
- * takes: which of them a caller reads is asked before a search. A skip down items_archived_repo, one
+ * The repositories of the archived items (drafts have none), at most one more than one standing call
+ * takes, so a caller can tell there are more: which of them a caller reads is asked before a search. A skip down items_archived_repo, one
  * entry a repository, in repository order: grouping every archived item would read them all, and
  * sort them besides.
  */
@@ -1265,8 +1395,7 @@ function selectArchivedRepos(sql: SqlStorage): number[] {
       Projects.MAX_STANDING_REPOS + 1,
     )
     .toArray()
-    .map((r) => r.repo_id)
-    .slice(0, Projects.MAX_STANDING_REPOS);
+    .map((r) => r.repo_id);
 }
 
 /**
@@ -1370,7 +1499,7 @@ function storedValue(
   stored:
     | { readonly kind: "number"; readonly number: number }
     | {
-        readonly kind: "text" | "date" | "option" | "iteration";
+        readonly kind: "text" | "date" | "option" | "options" | "iteration";
         readonly text: string;
       },
 ): Projects.ItemValue {
@@ -1536,11 +1665,12 @@ function insertItem(
     )
     .toArray();
   if (row === undefined) throw new Error("item insert returned no row");
+  const state = Projects.itemStateOf(c);
   sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was) VALUES (?, ?, ?, NULL)",
+    "INSERT INTO item_states (item_id, at, state, was, logged) VALUES (?, ?, ?, NULL, 1)",
     row.item_id,
-    at,
-    Projects.itemStateOf(c),
+    logChange(sql, at, state, null, false),
+    state,
   );
   const stored: ItemRow = {
     item_id: row.item_id,
@@ -1551,6 +1681,7 @@ function insertItem(
     creator: JSON.stringify(creator),
     created_at: at,
     updated_at: at,
+    moved_at: null,
   };
   liveChanged(sql, row.item_id, () => ({ ...itemOfRow(stored), values: [] }));
   return row.item_id;
@@ -1558,7 +1689,8 @@ function insertItem(
 
 /**
  * The item's state now, kept as a change when it differs from the last one kept: the item's newest
- * row, read down its key. Two changes in one millisecond keep the later.
+ * row, read down its key. Two changes in one millisecond keep the later. One that closes or reopens
+ * it moves the card; one closed state for another doesn't.
  */
 function recordState(
   sql: SqlStorage,
@@ -1566,91 +1698,68 @@ function recordState(
   state: Projects.ItemState,
   at: number,
 ): void {
-  sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was) " +
-      "SELECT ?, ?, ?, s.was FROM (SELECT (SELECT state FROM item_states WHERE item_id = ? ORDER BY at DESC LIMIT 1) AS was) s " +
-      "WHERE s.was IS NOT ? " +
-      "ON CONFLICT (item_id, at) DO UPDATE SET state = excluded.state",
-    itemId,
-    at,
-    state,
-    itemId,
-    state,
-  );
-}
-
-/** The most items fillItemStates takes at a time. */
-const ITEM_STATES_PAGE = 500;
-
-/** How far the seeding of the items' past has got (migration 0018's states_after); null: done. */
-const statesAfter = (sql: SqlStorage): number | null =>
-  sql
-    .exec<{ after: number | null }>("SELECT states_after AS after FROM project")
-    .toArray()[0]?.after ?? null;
-
-/** Whether the items' past is still being seeded: one row read. */
-const itemStatesPending = (sql: SqlStorage): boolean =>
-  statesAfter(sql) !== null;
-
-/** An item's state from its row, as Projects.itemStateOf reads it. */
-const CLOSED_STATE =
-  "CASE WHEN facts ->> '$.isPull' THEN CASE WHEN facts ->> '$.merged' THEN 'completed' ELSE 'closed' END " +
-  "WHEN facts ->> '$.stateReason' IN ('not_planned', 'duplicate') THEN 'not_planned' ELSE 'completed' END";
-
-/**
- * The past of the items after `after` and up to `last` that have none kept, from what each holds: its
- * close at its closedAt, if that's after its add, then its add, in the state it had then.
- */
-function seedStates(sql: SqlStorage, after: number, last: number): void {
-  const closedSince =
-    "content_type != 'DraftIssue' AND facts ->> '$.state' = 'closed' AND coalesce(facts ->> '$.closedAt', 0) > created_at";
-  sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was) SELECT item_id, facts ->> '$.closedAt', " +
-      CLOSED_STATE +
-      ", 'open' FROM items WHERE item_id > ? AND item_id <= ? AND " +
-      closedSince +
-      " AND NOT EXISTS (SELECT 1 FROM item_states s WHERE s.item_id = items.item_id)",
-    after,
-    last,
-  );
-  sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was) SELECT item_id, created_at, " +
-      "CASE WHEN content_type = 'DraftIssue' OR facts ->> '$.state' = 'open' OR " +
-      closedSince +
-      " THEN 'open' ELSE " +
-      CLOSED_STATE +
-      " END, NULL FROM items WHERE item_id > ? AND item_id <= ? " +
-      "AND NOT EXISTS (SELECT 1 FROM item_states s WHERE s.item_id = items.item_id AND s.was IS NULL)",
-    after,
-    last,
-  );
-}
-
-/** One page of the items' past, in the order of their ids: an alarm's. Nothing once it's done. */
-function fillItemStates(sql: SqlStorage): void {
-  const after = statesAfter(sql);
-  if (after === null) return;
-  const ids = sql
-    .exec<{ item_id: number }>(
-      "SELECT item_id FROM items WHERE item_id > ? ORDER BY item_id LIMIT ?",
-      after,
-      ITEM_STATES_PAGE,
+  const was = sql
+    .exec<{ state: Projects.ItemState }>(
+      "SELECT state FROM item_states WHERE item_id = ? ORDER BY at DESC LIMIT 1",
+      itemId,
+    )
+    .toArray()[0]?.state;
+  if (was === state) return;
+  const [item] = sql
+    .exec<{ archived_at: number | null }>(
+      "SELECT archived_at FROM items WHERE item_id = ?",
+      itemId,
     )
     .toArray();
-  const last = ids.at(-1)?.item_id ?? after;
-  seedStates(sql, after, last);
+  const removed = item !== undefined && item.archived_at !== null;
+  // Kept at the time it's logged at, so the row and the log agree. A second change logged in the same
+  // millisecond keeps the row's `was`: it reads as the two changes together, as the log sums them.
   sql.exec(
-    "UPDATE project SET states_after = ?",
-    ids.length < ITEM_STATES_PAGE ? null : last,
+    "INSERT INTO item_states (item_id, at, state, was, logged) VALUES (?, ?, ?, ?, 1) " +
+      "ON CONFLICT (item_id, at) DO UPDATE SET state = excluded.state",
+    itemId,
+    logChange(sql, at, state, was ?? null, removed),
+    state,
+    was ?? null,
   );
+  if (was !== undefined && (was === "open") !== (state === "open"))
+    itemMoved(sql, itemId, at);
 }
 
 /**
- * Before an item's facts change while the past is being seeded: its own is seeded first, from the facts
- * it has. Otherwise its first kept change would read as its add.
+ * The card moved (ItemVal.movedAt). Not in the write that added it: the Status it's given there is
+ * where it starts.
  */
-function seedBefore(sql: SqlStorage, itemId: number): void {
-  if (itemStatesPending(sql)) seedStates(sql, itemId - 1, itemId);
+function itemMoved(sql: SqlStorage, itemId: number, at: number): void {
+  const moved = sql
+    .exec(
+      "UPDATE items SET moved_at = ? WHERE item_id = ? AND created_at <> ? RETURNING item_id",
+      at,
+      itemId,
+      at,
+    )
+    .toArray();
+  if (moved.length === 0) return;
+  liveChanged(sql, itemId, (was) =>
+    was === undefined ? was : { ...was, movedAt: at },
+  );
+}
+
+/** The option an item's Status holds; null for none, or one that's been deleted. */
+function statusHeld(
+  sql: SqlStorage,
+  itemId: number,
+  fieldId: number,
+): string | null {
+  const [v] = sql
+    .exec<ValueRow>(
+      "SELECT item_id, field_id, kind, text, number FROM item_values WHERE item_id = ? AND field_id = ?",
+      itemId,
+      fieldId,
+    )
+    .toArray();
+  const held = v === undefined ? undefined : valueReader(sql)(v);
+  return held?.kind === "option" ? held.optionId : null;
 }
 
 /** A kept item's state change since the burn-up's start (selectStates). */
@@ -1679,6 +1788,276 @@ function selectStates(
     .toArray();
 }
 
+/**
+ * The changes from before the log (logFrom) after `since`, newest first, `limit` at most: the
+ * burn-up's walk from where the log begins back to the days before it, down item_states_at.
+ */
+function selectStatesBefore(
+  sql: SqlStorage,
+  since: number,
+  before: number,
+  limit: number,
+): StateRow[] {
+  return sql
+    .exec<StateRow>(
+      "SELECT item_id, at, state, was FROM item_states WHERE at > ? AND at < ? ORDER BY at DESC LIMIT ?",
+      since,
+      before,
+      limit,
+    )
+    .toArray();
+}
+
+/**
+ * How many changes from before the log fall after `since`, `limit` at most: whether a chart of every
+ * item walks them all. Reads that many entries of item_states_at.
+ */
+function countStatesBefore(
+  sql: SqlStorage,
+  since: number,
+  before: number,
+  limit: number,
+): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM (SELECT 1 FROM item_states WHERE at > ? AND at < ? ORDER BY at DESC LIMIT ?)",
+      since,
+      before,
+      limit,
+    )
+    .one().n;
+}
+
+/** How much each state gained, or lost where it's less than 0. */
+type StateCounts = Record<Projects.ItemState, number>;
+
+const noCounts = (): StateCounts => ({
+  open: 0,
+  completed: 0,
+  not_planned: 0,
+  closed: 0,
+});
+
+/** A change from `was` (null: an add) to `state`, `sign` times over. */
+function changeOf(
+  state: Projects.ItemState,
+  was: Projects.ItemState | null,
+  sign: number,
+): StateCounts {
+  const c = noCounts();
+  c[state] += sign;
+  if (was !== null) c[was] -= sign;
+  return c;
+}
+
+/** removed_tree's levels: level L sums by time / 16^L, so the top one holds every change till 2527. */
+const TREE_FAN = 16;
+const TREE_LEVELS = 11;
+const TOP = TREE_LEVELS - 1;
+
+/** A logged change taken out of the counts (or put back, negated) at its time. */
+type TreeChange = { readonly at: number; readonly change: StateCounts };
+
+/** The most rows a statement upserts: six values each, within a statement's 100. */
+const TREE_CHUNK = 16;
+
+/**
+ * Adds the changes to removed_tree: a row a level each, summed first, so changes that share a level's
+ * bucket write it once. Rows written: about one a change at the lowest levels, and fewer above.
+ */
+function addToTree(sql: SqlStorage, changes: readonly TreeChange[]): void {
+  const rows = new Map<
+    string,
+    { level: number; bucket: number; n: StateCounts }
+  >();
+  for (const { at, change } of changes)
+    for (
+      let level = 0, span = 1;
+      level < TREE_LEVELS;
+      level += 1, span *= TREE_FAN
+    ) {
+      const bucket = Math.floor(at / span);
+      const key = String(level) + ":" + String(bucket);
+      const row = rows.get(key) ?? { level, bucket, n: noCounts() };
+      row.n.open += change.open;
+      row.n.completed += change.completed;
+      row.n.not_planned += change.not_planned;
+      row.n.closed += change.closed;
+      rows.set(key, row);
+    }
+  const all = [...rows.values()];
+  for (let k = 0; k < all.length; k += TREE_CHUNK) {
+    const chunk = all.slice(k, k + TREE_CHUNK);
+    sql.exec(
+      "INSERT INTO removed_tree (level, bucket, open, completed, not_planned, closed) VALUES " +
+        chunk.map(() => "(?, ?, ?, ?, ?, ?)").join(", ") +
+        " ON CONFLICT (level, bucket) DO UPDATE SET open = open + excluded.open, completed = completed + excluded.completed, " +
+        "not_planned = not_planned + excluded.not_planned, closed = closed + excluded.closed",
+      ...chunk.flatMap((r) => [
+        r.level,
+        r.bucket,
+        r.n.open,
+        r.n.completed,
+        r.n.not_planned,
+        r.n.closed,
+      ]),
+    );
+  }
+}
+
+/**
+ * Logs a change of an item's state at `at`: state_log's row for its time, which is the last, gains it.
+ * One of an item not counted (`removed`) goes into removed_tree too. Returns the time it's logged at:
+ * `at`, or the last logged time where the clock reads earlier, so the log's times only grow.
+ */
+function logChange(
+  sql: SqlStorage,
+  at: number,
+  state: Projects.ItemState,
+  was: Projects.ItemState | null,
+  removed: boolean,
+): number {
+  // The last row, by the key's max (a search: ORDER BY at DESC would plan as a scan).
+  const [last] = sql
+    .exec<{ at: number } & StateCounts>(
+      "SELECT at, open, completed, not_planned, closed FROM state_log WHERE at = (SELECT max(at) FROM state_log)",
+    )
+    .toArray();
+  const loggedAt = Math.max(at, last?.at ?? 0, 0);
+  const change = changeOf(state, was, 1);
+  // On conflict the row there is the last, so what the insert would have written is the sum.
+  sql.exec(
+    "INSERT INTO state_log (at, open, completed, not_planned, closed) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT (at) DO UPDATE SET open = excluded.open, completed = excluded.completed, " +
+      "not_planned = excluded.not_planned, closed = excluded.closed",
+    loggedAt,
+    (last?.open ?? 0) + change.open,
+    (last?.completed ?? 0) + change.completed,
+    (last?.not_planned ?? 0) + change.not_planned,
+    (last?.closed ?? 0) + change.closed,
+  );
+  if (removed) addToTree(sql, [{ at: loggedAt, change }]);
+  return loggedAt;
+}
+
+/**
+ * An item's logged changes, to take it out of the counts (`sign` 1: archived or deleted) or put it
+ * back (-1: restored) through addToTree. Rows read: its changes.
+ */
+function loggedChanges(
+  sql: SqlStorage,
+  itemId: number,
+  sign: 1 | -1,
+): TreeChange[] {
+  return sql
+    .exec<{
+      at: number;
+      state: Projects.ItemState;
+      was: Projects.ItemState | null;
+    }>(
+      "SELECT at, state, was FROM item_states WHERE item_id = ? AND logged = 1",
+      itemId,
+    )
+    .toArray()
+    .map((r) => ({ at: r.at, change: changeOf(r.state, r.was, sign) }));
+}
+
+/** When the log begins: its first change's time; undefined before any change is logged. */
+function logFrom(sql: SqlStorage): number | undefined {
+  return (
+    sql.exec<{ at: number | null }>("SELECT min(at) AS at FROM state_log").one()
+      .at ?? undefined
+  );
+}
+
+/** The log's row for a time: the last at or before it; none before the log. */
+function loggedBy(sql: SqlStorage, t: number): StateCounts {
+  const [row] = sql
+    .exec<StateCounts>(
+      "SELECT open, completed, not_planned, closed FROM state_log WHERE at <= ? ORDER BY at DESC LIMIT 1",
+      t,
+    )
+    .toArray();
+  return row === undefined ? noCounts() : { ...row };
+}
+
+type SumRow = {
+  open: number | null;
+  completed: number | null;
+  not_planned: number | null;
+  closed: number | null;
+};
+
+const SUMS =
+  "SELECT sum(open) AS open, sum(completed) AS completed, sum(not_planned) AS not_planned, sum(closed) AS closed FROM removed_tree WHERE ";
+
+const summed = (row: SumRow | undefined): StateCounts => ({
+  open: row?.open ?? 0,
+  completed: row?.completed ?? 0,
+  not_planned: row?.not_planned ?? 0,
+  closed: row?.closed ?? 0,
+});
+
+/**
+ * removed_tree's sum of the changes logged at or before `t`: at each level, the buckets before t's
+ * own under the same parent (and at level 0, t's own). At most 166 rows, one range a level.
+ */
+function removedBy(sql: SqlStorage, t: number): StateCounts {
+  if (t < 0) return noCounts();
+  const ranges: number[] = [];
+  for (
+    let level = 0, span = 1;
+    level < TREE_LEVELS;
+    level += 1, span *= TREE_FAN
+  ) {
+    const own = Math.floor(t / span);
+    const first = level === TOP ? 0 : Math.floor(own / TREE_FAN) * TREE_FAN;
+    const last = level === 0 ? own : own - 1;
+    if (last >= first) ranges.push(level, first, last);
+  }
+  const [row] = sql
+    .exec<SumRow>(
+      SUMS +
+        Array.from(
+          { length: ranges.length / 3 },
+          () => "(level = ? AND bucket BETWEEN ? AND ?)",
+        ).join(" OR "),
+      ...ranges,
+    )
+    .toArray();
+  return summed(row);
+}
+
+/**
+ * For each time, what the changes after it did to the items counted now: every change logged since,
+ * less those of the items not counted. What a state held then is what it holds now less this. Exact
+ * for any time; before the log (logFrom) it's every logged change, and the walk reads the rest. Rows
+ * read: the log's row and at most 166 of removed_tree's a time, and the log's last and its top level once.
+ */
+function changesAfter(
+  sql: SqlStorage,
+  times: readonly number[],
+): StateCounts[] {
+  const logged = loggedBy(sql, Number.MAX_SAFE_INTEGER);
+  const removed = summed(
+    sql.exec<SumRow>(SUMS + "level = ?", TOP).toArray()[0],
+  );
+  return times.map((t) => {
+    const l = loggedBy(sql, t);
+    const r = removedBy(sql, t);
+    return {
+      open: logged.open - l.open - (removed.open - r.open),
+      completed:
+        logged.completed - l.completed - (removed.completed - r.completed),
+      not_planned:
+        logged.not_planned -
+        l.not_planned -
+        (removed.not_planned - r.not_planned),
+      closed: logged.closed - l.closed - (removed.closed - r.closed),
+    };
+  });
+}
+
 /** When the Project began keeping its items' changes (migration 0018); null: from its start. */
 function statesFrom(sql: SqlStorage): number | null {
   return (
@@ -1705,6 +2084,7 @@ function restated(
       creator: JSON.stringify(was.creator),
       created_at: was.createdAt,
       updated_at: at,
+      moved_at: was.movedAt,
     }),
     values: was.values,
   };
@@ -1717,7 +2097,6 @@ function convertItem(
   f: Projects.ContentFacts,
   at: number,
 ): void {
-  seedBefore(sql, itemId);
   sql.exec(
     "UPDATE items SET content_type = 'Issue', repo_id = ?, number = ?, facts = ?, title = ?, updated_at = ? " +
       "WHERE item_id = ? AND content_type = 'DraftIssue'",
@@ -1746,7 +2125,6 @@ function setFacts(
   f: Projects.ContentFacts,
   at: number,
 ): void {
-  seedBefore(sql, itemId);
   sql.exec(
     "UPDATE items SET facts = ?, title = ?, updated_at = ? WHERE item_id = ?",
     JSON.stringify(f),
@@ -1790,18 +2168,31 @@ function setDraft(
   );
 }
 
+/**
+ * An item archived (`archivedAt`) or restored (null). Its logged changes go into `tree`, or come out,
+ * for the caller to write once for all it archives (addToTree), so the levels they share are written once.
+ */
 function setArchived(
   sql: SqlStorage,
   itemId: number,
   archivedAt: number | null,
   at: number,
+  tree: TreeChange[],
 ): void {
+  const [had] = sql
+    .exec<{ archived_at: number | null }>(
+      "SELECT archived_at FROM items WHERE item_id = ?",
+      itemId,
+    )
+    .toArray();
   sql.exec(
     "UPDATE items SET archived_at = ?, updated_at = ? WHERE item_id = ?",
     archivedAt,
     at,
     itemId,
   );
+  if (had !== undefined && (had.archived_at !== null) !== (archivedAt !== null))
+    tree.push(...loggedChanges(sql, itemId, archivedAt !== null ? 1 : -1));
   liveChanged(sql, itemId, (was) => {
     if (archivedAt !== null) return undefined;
     if (was !== undefined) return { ...was, updatedAt: at };
@@ -1896,10 +2287,11 @@ function respread(sql: SqlStorage, moving: number, at: number): void {
 /** The most items a fill, or rows a clear, takes at a time. */
 const OPEN_VALUES_PAGE = 500;
 
-/** Whether anything is left to fill or clear: at most one row read. */
+/** Whether anything is left to fill or clear: at most one row read of each. */
 const openValuesPending = (sql: SqlStorage): boolean =>
   sql.exec("SELECT 1 FROM open_fields WHERE " + PENDING + " LIMIT 1").toArray()
-    .length > 0;
+    .length > 0 ||
+  sql.exec("SELECT 1 FROM stale_options LIMIT 1").toArray().length > 0;
 
 /** A page of a deleted field's open_values deleted; whether it was a full one. */
 function clearRows(sql: SqlStorage, fieldId: number): boolean {
@@ -1953,6 +2345,50 @@ function clearValues(
 }
 
 /**
+ * A page of one multi-select field's values written again without the options it no longer has, or
+ * deleted when none is left. A value set meanwhile names only options it has.
+ */
+function clearOptions(sql: SqlStorage): void {
+  const [f] = sql
+    .exec<{ field_id: number; after: number }>(
+      "SELECT field_id, after FROM stale_options ORDER BY field_id LIMIT 1",
+    )
+    .toArray();
+  if (f === undefined) return;
+  const has = choicesOf(sql, f.field_id);
+  const rows = sql
+    .exec<{ id: number; text: string }>(
+      "SELECT rowid AS id, text FROM item_values WHERE field_id = ? AND rowid > ? ORDER BY rowid LIMIT ?",
+      f.field_id,
+      f.after,
+      OPEN_VALUES_PAGE,
+    )
+    .toArray();
+  for (const r of rows) {
+    const ids = JSON.parse(r.text) as string[];
+    const left = ids.filter((id) => has.has(id));
+    if (left.length === ids.length) continue;
+    if (left.length === 0)
+      sql.exec("DELETE FROM item_values WHERE rowid = ?", r.id);
+    else
+      sql.exec(
+        "UPDATE item_values SET text = ? WHERE rowid = ?",
+        JSON.stringify(left),
+        r.id,
+      );
+  }
+  const last = rows.at(-1)?.id;
+  if (rows.length < OPEN_VALUES_PAGE || last === undefined)
+    sql.exec("DELETE FROM stale_options WHERE field_id = ?", f.field_id);
+  else
+    sql.exec(
+      "UPDATE stale_options SET after = ? WHERE field_id = ?",
+      last,
+      f.field_id,
+    );
+}
+
+/**
  * One page of what one field has left: its open_values filled in from the items, the values naming a
  * removed option or iteration deleted, or, for a deleted field, all it had. A write between pages
  * keeps the rows already there (migration 0017's triggers), and the fill adds only those missing,
@@ -1971,7 +2407,10 @@ function fillOpenValues(sql: SqlStorage): void {
         " ORDER BY field_id LIMIT 1",
     )
     .toArray();
-  if (f === undefined) return;
+  if (f === undefined) {
+    clearOptions(sql);
+    return;
+  }
   if (f.state === "clearing") {
     // Its rows here first: a value deleted after them has none to move.
     if (clearRows(sql, f.field_id)) return;
@@ -2094,17 +2533,19 @@ function itemBefore(
 }
 
 function deleteItem(sql: SqlStorage, itemId: number): boolean {
-  const gone =
-    sql
-      .exec<{ item_id: number }>(
-        "DELETE FROM items WHERE item_id = ? RETURNING item_id",
-        itemId,
-      )
-      .toArray().length > 0;
+  const [gone] = sql
+    .exec<{ archived_at: number | null }>(
+      "DELETE FROM items WHERE item_id = ? RETURNING archived_at",
+      itemId,
+    )
+    .toArray();
+  // Its changes stay in the log, so it leaves the counts as an archived item does: for good.
+  if (gone !== undefined && gone.archived_at === null)
+    addToTree(sql, loggedChanges(sql, itemId, 1));
   sql.exec("DELETE FROM item_values WHERE item_id = ?", itemId);
   sql.exec("DELETE FROM item_states WHERE item_id = ?", itemId);
   liveChanged(sql, itemId, () => undefined);
-  return gone;
+  return gone !== undefined;
 }
 
 /** One value set, or cleared (`value` undefined). */
@@ -2115,12 +2556,17 @@ function setValue(
   value:
     | { readonly kind: "number"; readonly number: number }
     | {
-        readonly kind: "text" | "date" | "option" | "iteration";
+        readonly kind: "text" | "date" | "option" | "options" | "iteration";
         readonly text: string;
       }
     | undefined,
   at: number,
 ): void {
+  if (fieldId === fieldNamed(sql, "Status")) {
+    const to =
+      value === undefined || value.kind === "number" ? null : value.text;
+    if (statusHeld(sql, itemId, fieldId) !== to) itemMoved(sql, itemId, at);
+  }
   if (value === undefined) {
     sql.exec(
       "DELETE FROM item_values WHERE item_id = ? AND field_id = ?",
@@ -2497,6 +2943,15 @@ function selectStatusUpdate(
   return row === undefined ? undefined : statusUpdateOf(row);
 }
 
+/** What the lists of Projects show of the newest status update: its status and target date. */
+function newestStatus(sql: SqlStorage): StatusFacts {
+  const newest = selectStatusUpdates(sql, 1, null).updates[0];
+  return {
+    status: newest?.status ?? undefined,
+    targetDate: newest?.targetDate ?? undefined,
+  };
+}
+
 function countStatusUpdates(sql: SqlStorage): number {
   return sql
     .exec<{ n: number }>("SELECT count(*) AS n FROM status_updates")
@@ -2565,27 +3020,64 @@ function deleteStatusUpdate(sql: SqlStorage, id: number): boolean {
 type ChartRow = {
   number: number;
   name: string;
-  layout: Projects.ChartLayout;
-  x_field: number;
+  layout: Projects.ChartLayout | null;
+  x_field: number | null;
   group_field: number | null;
+  time_range: Projects.BurnupRange | null;
+  time_from: number | null;
+  time_to: number | null;
   sum_field: number | null;
   filter: string | null;
 };
 
-const chartOf = (r: ChartRow): Projects.ChartVal => ({
-  number: r.number,
-  name: r.name,
-  layout: r.layout,
-  xField: r.x_field,
-  groupField: r.group_field,
-  sumField: r.sum_field,
-  filter: r.filter,
-});
+/** The table's checks keep one of the two: a field and a layout, or a range over time. */
+function chartOf(r: ChartRow): Projects.ChartVal {
+  const both = {
+    number: r.number,
+    name: r.name,
+    sumField: r.sum_field,
+    filter: r.filter,
+  };
+  if (r.x_field !== null && r.layout !== null)
+    return {
+      ...both,
+      kind: "field",
+      layout: r.layout,
+      xField: r.x_field,
+      groupField: r.group_field,
+    };
+  return {
+    ...both,
+    kind: "time",
+    range: r.time_range ?? "2w",
+    from: r.time_from,
+    to: r.time_to,
+  };
+}
+
+/** What a chart draws, as CHART_COLUMNS takes it. */
+const chartValues = (c: Projects.ChartSave): (string | number | null)[] =>
+  c.kind === "field"
+    ? [
+        c.name,
+        c.layout,
+        c.xField,
+        c.groupField,
+        null,
+        null,
+        null,
+        c.sumField,
+        c.filter,
+      ]
+    : [c.name, null, null, null, c.range, c.from, c.to, c.sumField, c.filter];
+
+const CHART_COLUMNS =
+  "name, layout, x_field, group_field, time_range, time_from, time_to, sum_field, filter";
 
 function selectCharts(sql: SqlStorage): Projects.ChartVal[] {
   return sql
     .exec<ChartRow>(
-      "SELECT number, name, layout, x_field, group_field, sum_field, filter FROM charts ORDER BY number",
+      "SELECT number, " + CHART_COLUMNS + " FROM charts ORDER BY number",
     )
     .toArray()
     .map(chartOf);
@@ -2598,14 +3090,11 @@ function insertChart(
 ): number {
   return sql
     .exec<{ number: number }>(
-      "INSERT INTO charts (number, name, layout, x_field, group_field, sum_field, filter, created_at, updated_at) " +
-        "VALUES ((SELECT coalesce(max(number), 0) + 1 FROM charts), ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
-      c.name,
-      c.layout,
-      c.xField,
-      c.groupField,
-      c.sumField,
-      c.filter,
+      "INSERT INTO charts (number, " +
+        CHART_COLUMNS +
+        ", created_at, updated_at) " +
+        "VALUES ((SELECT coalesce(max(number), 0) + 1 FROM charts), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
+      ...chartValues(c),
       at,
       at,
     )
@@ -2619,13 +3108,10 @@ function updateChart(
   at: number,
 ): void {
   sql.exec(
-    "UPDATE charts SET name = ?, layout = ?, x_field = ?, group_field = ?, sum_field = ?, filter = ?, updated_at = ? WHERE number = ?",
-    c.name,
-    c.layout,
-    c.xField,
-    c.groupField,
-    c.sumField,
-    c.filter,
+    "UPDATE charts SET (" +
+      CHART_COLUMNS +
+      ", updated_at) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) WHERE number = ?",
+    ...chartValues(c),
     at,
     number,
   );
@@ -2646,19 +3132,27 @@ type WorkflowRow = {
   enabled: number;
   option_id: string | null;
   updated_at: number;
+  by_id: number | null;
+  by_login: string | null;
+  by_type: Projects.ProjectPerson["type"] | null;
 };
+
+/** A workflow as someone changed it: on or off, its option, and who last changed it (none for a copy's). */
+interface WorkflowSet {
+  readonly enabled: boolean;
+  readonly optionId: string | null;
+  readonly updatedAt: number;
+  readonly by: Projects.ProjectPerson | undefined;
+}
 
 /** The workflows someone has changed, by kind; a kind not here runs as GitHub's default. */
 function selectWorkflows(
   sql: SqlStorage,
-): Map<
-  Projects.WorkflowKind,
-  { enabled: boolean; optionId: string | null; updatedAt: number }
-> {
+): Map<Projects.WorkflowKind, WorkflowSet> {
   return new Map(
     sql
       .exec<WorkflowRow>(
-        "SELECT kind, enabled, option_id, updated_at FROM workflows",
+        "SELECT kind, enabled, option_id, updated_at, by_id, by_login, by_type FROM workflows",
       )
       .toArray()
       .map((r) => [
@@ -2667,26 +3161,36 @@ function selectWorkflows(
           enabled: r.enabled === 1,
           optionId: r.option_id,
           updatedAt: r.updated_at,
+          by:
+            r.by_id === null || r.by_login === null || r.by_type === null
+              ? undefined
+              : { id: r.by_id, login: r.by_login, type: r.by_type },
         },
       ]),
   );
 }
 
+/** A workflow set; `by` undefined keeps whoever last changed it (a copy's, or Status's rename). */
 function setWorkflow(
   sql: SqlStorage,
   kind: Projects.WorkflowKind,
   enabled: boolean,
   optionId: string | null,
   at: number,
+  by?: Projects.ProjectPerson,
 ): void {
   sql.exec(
-    "INSERT INTO workflows (kind, enabled, option_id, updated_at) VALUES (?, ?, ?, ?) " +
+    "INSERT INTO workflows (kind, enabled, option_id, updated_at, by_id, by_login, by_type) VALUES (?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT (kind) DO UPDATE SET enabled = excluded.enabled, option_id = excluded.option_id, " +
-      "updated_at = excluded.updated_at",
+      "updated_at = excluded.updated_at, by_id = coalesce(excluded.by_id, by_id), " +
+      "by_login = coalesce(excluded.by_login, by_login), by_type = coalesce(excluded.by_type, by_type)",
     kind,
     enabled ? 1 : 0,
     optionId,
     at,
+    by?.id ?? null,
+    by?.login ?? null,
+    by?.type ?? null,
   );
 }
 
@@ -2833,8 +3337,62 @@ function setCollaborators(
       );
 }
 
-export type { StateRow };
+const roleOfText = (r: string): Projects.ProjectRole =>
+  r === "admin" ? "admin" : r === "write" ? "write" : "read";
+
+/** The teams given a role here, by id (at most MAX_TEAM_COLLABORATORS). */
+function selectTeamCollaborators(sql: SqlStorage): Projects.TeamCollaborator[] {
+  return sql
+    .exec<{ readonly team_id: number; readonly role: string }>(
+      "SELECT team_id, role FROM team_collaborators ORDER BY team_id",
+    )
+    .toArray()
+    .map((r) => ({ teamId: r.team_id, role: roleOfText(r.role) }));
+}
+
+/** The highest role any of `teams` (the caller's, as the standing call names them) holds here. */
+function selectTeamRole(
+  sql: SqlStorage,
+  teams: readonly number[],
+): Projects.ProjectRole | undefined {
+  if (teams.length === 0) return undefined;
+  const r = sql
+    .exec<{ readonly role: string | null }>(
+      "SELECT MAX(CASE role WHEN 'admin' THEN 3 WHEN 'write' THEN 2 ELSE 1 END) AS role" +
+        " FROM team_collaborators WHERE team_id IN (SELECT value FROM json_each(?))",
+      JSON.stringify(teams),
+    )
+    .toArray()[0];
+  const rank = r?.role ?? null;
+  return rank === null
+    ? undefined
+    : (["read", "write", "admin"] as const)[Number(rank) - 1];
+}
+
+/** Each set gives a team a role here, or takes it away ("none"). */
+function setTeamCollaborators(
+  sql: SqlStorage,
+  sets: readonly Projects.TeamCollaboratorSet[],
+  at: number,
+): void {
+  for (const s of sets)
+    if (s.role === "none")
+      sql.exec("DELETE FROM team_collaborators WHERE team_id = ?", s.teamId);
+    else
+      sql.exec(
+        "INSERT INTO team_collaborators (team_id, role, updated_at) VALUES (?, ?, ?) " +
+          "ON CONFLICT (team_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at",
+        s.teamId,
+        s.role,
+        at,
+      );
+}
+
+export type { StateCounts, StateRow, TreeChange };
 export {
+  selectTeamCollaborators,
+  selectTeamRole,
+  setTeamCollaborators,
   selectCollaboratorRole,
   setBaseRole,
   selectCollaborators,
@@ -2863,9 +3421,12 @@ export {
   recountItems,
   deleteField,
   deleteItem,
-  fillItemStates,
-  itemStatesPending,
   selectStates,
+  selectStatesBefore,
+  countStatesBefore,
+  changesAfter,
+  addToTree,
+  logFrom,
   statesFrom,
   fieldNamed,
   insertField,
@@ -2906,6 +3467,7 @@ export {
   selectStatusUpdates,
   selectStatusUpdate,
   countStatusUpdates,
+  newestStatus,
   insertStatusUpdate,
   updateStatusUpdate,
   deleteStatusUpdate,

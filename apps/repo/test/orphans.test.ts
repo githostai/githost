@@ -3,10 +3,12 @@
 // through the engine port, and makes garbage of those no row names that are older than the age.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
-import type { ListPage } from "@githost/engine/contract";
+import { LIST_PAGE, type ListPage } from "@githost/engine/contract";
 import { describe, expect, it } from "vitest";
 import * as OrphansOps from "../src/packs/orphans-ops.ts";
+import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as SearchSql from "../src/search/search-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -15,6 +17,7 @@ import { listPack } from "./fixtures/packs.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import { rowsIn } from "./rows-of.ts";
 
 const AGE = OrphansOps.ORPHAN_AGE_MS;
 
@@ -29,7 +32,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -51,7 +54,7 @@ interface Stored {
 async function repository(repoId: number, stored: Stored): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         listPacks(_repo, cursor, area) {
@@ -278,5 +281,45 @@ describe("the orphan sweep", () => {
       await OrphansOps.sweep(c);
       expect(stored.cursors).toEqual(["6"]);
     });
+  });
+});
+
+describe("a step of the orphan sweep's rows", () => {
+  it("stay within what's declared for each key its page lists, at 3 keys and at 300", async () => {
+    const { rows } = PacksActor.policies["packs/orphans"];
+    if (rows?.each === undefined) throw new Error("no rows for each key");
+    const { each } = rows;
+    expect(each.most).toBe(LIST_PAGE);
+    for (const [repoId, n] of [
+      [9313, 3],
+      [9314, 300],
+    ] as const) {
+      const old = Date.now() - AGE - 60_000;
+      // Every key an orphan: each looked up, and each made garbage.
+      const stored: Stored = {
+        objects: Array.from({ length: n }, (_, i) => ({
+          key: `r${String(repoId)}/${String(i)}-orphan.pack`,
+          uploaded: old,
+          size: 100,
+        })),
+        per: LIST_PAGE,
+        cursors: [],
+        down: false,
+      };
+      await repository(repoId, stored);
+      const used = await inRepo(repoId, async (c) => {
+        c.storage.transactionSync(() => {
+          OrphansOps.noteWriter(c.sql, Date.now());
+        });
+        due(c.sql);
+        return rowsIn(c.sql, () => OrphansOps.sweep(c), true);
+      });
+      expect(used.read, `${String(n)} keys: read`).toBeLessThanOrEqual(
+        rows.read + each.read * n,
+      );
+      expect(used.written, `${String(n)} keys: written`).toBeLessThanOrEqual(
+        rows.written + each.written * n,
+      );
+    }
   });
 });

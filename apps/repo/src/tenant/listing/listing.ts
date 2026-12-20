@@ -1,7 +1,8 @@
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
+import type * as Status from "../status/status.ts";
 
-// The listing aspect's contract (MECHANISMS.md §1, "Reading agents as a team"): one row per agent
+// The listing aspect's contract (docs/contributing/agents.md#the-row-every-list-reads): one row per agent
 // this Tenant is home to, copied from facts that arrive here anyway, and read a page at a time by
 // GET /agents/listing, which the agents pages, GET /user/agents and GET /orgs/:org/agents read.
 
@@ -24,11 +25,11 @@ interface ListingRun {
   readonly session: string | null;
 }
 
-/** A stop that stands on it: when, whose login, and why in their words ('' when none). */
+/** A stop that stands on it: when, whose login, and why in their words (absent where they gave none). */
 interface ListingStop {
   readonly at: number;
   readonly by: string;
-  readonly why: string;
+  readonly why?: string | undefined;
 }
 
 /** As much of a message as a row carries, in characters: what a line shows. */
@@ -36,6 +37,9 @@ const MAX_SAID = 1_200;
 
 /** Most incidents one answer names, the ones with most agents first. */
 const MAX_INCIDENTS = 20;
+
+/** Most agents one answer names as the caller's own to lead: the rest are on the Agents page. */
+const MAX_LED = 6;
 
 /**
  * What stopped an agent that nobody chose: auth's cause (session/ending.ts), the one thing that would
@@ -88,6 +92,19 @@ interface ListingSpending {
 interface ListingHome {
   readonly incidents: ListingIncidents;
   readonly spend: ListingSpending;
+}
+
+/** GET /agents/said's answer: the agents' newest words, and the agents the caller leads, in one call. */
+interface ListingSaid {
+  readonly said: Status.LatestPage;
+  readonly led: ListingLed;
+}
+
+/** The agents that answer to the caller directly, whoever spoke last first. */
+interface ListingLed {
+  readonly agents: readonly ListingListed[];
+  /** It leads more than these. */
+  readonly more: boolean;
 }
 
 /** Its spend, in micro-dollars: budget null is unlimited. */
@@ -317,7 +334,45 @@ interface ListingRows {
   readonly agents: readonly ListingListed[];
 }
 
-export { MAX_INCIDENTS, MAX_PAGE, MAX_SAID };
+/** The most agents one POST /agents/startable asks about: as many as one register.ts has hooks. */
+const MAX_STARTABLE = 64;
+
+/** A person or an agent, as a start names them. */
+interface ListingStartableWho {
+  readonly id: number;
+  readonly kind: "user" | "agent";
+}
+
+/** POST /agents/startable's body: whether a mod `lander` put in place could start these agents now, told to `reader`. */
+interface ListingStartableBody {
+  /** Whoever put register.ts in place, whose standing a mod's start takes. */
+  readonly lander: ListingStartableWho;
+  /** Who is told; null: no one githost knows, who is told nothing. */
+  readonly reader: ListingStartableWho | null;
+  readonly agents: readonly number[];
+}
+
+/**
+ * How a mod's start of one agent would go now. `unseen`: the reader couldn't start it by hand, so
+ * nothing more is said, the same whether it's stopped, retired or not here at all. `lander`: whoever
+ * put register.ts in place couldn't start it by hand. An agent lander's own switch to start agents
+ * isn't judged here: auth asks it when a hook starts one.
+ */
+type ListingStartableState =
+  | "could"
+  | "unseen"
+  | "lander"
+  | "retired"
+  | "stopped"
+  | "unbudgeted"
+  | "spent";
+
+/** POST /agents/startable's answer: one state for each agent asked about, in the order asked. */
+interface ListingStartableAnswer {
+  readonly states: readonly ListingStartableState[];
+}
+
+export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingChoice as Choice,
   ListingIncident as Incident,
@@ -339,8 +394,14 @@ export type {
   ListingRunState as RunState,
   ListingSpend as Spend,
   ListingHome as Home,
+  ListingSaid as Said,
+  ListingLed as Led,
   ListingSpending as Spending,
   ListingStatus as Status,
+  ListingStartableAnswer as StartableAnswer,
+  ListingStartableBody as StartableBody,
+  ListingStartableState as StartableState,
+  ListingStartableWho as StartableWho,
   ListingStop as Stop,
   ListingWithMe as WithMe,
 };

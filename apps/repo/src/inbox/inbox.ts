@@ -271,6 +271,18 @@ interface Delivery {
    * anything: a facet that isn't held is left alone, and nothing rings.
    */
   readonly rewrite?: boolean | undefined;
+  /**
+   * Each facet in `state.now` is so, and it's no news: held as seen already, on a slot this Inbox has.
+   * It tells nobody anything, and only what's ready follows it (slots/asks.ts: whose move a review is).
+   */
+  readonly quiet?: boolean | undefined;
+  /**
+   * What a folded account notice (one with a subject `id`) said is over: its line takes this title and
+   * page and is read, so it's no longer something gone wrong, and says what became of it where it's
+   * listed. It changes only a line that's there, and tells nobody anything: a computer back online
+   * settles the line its going offline made, and makes none where its going stopped nobody (githost#229).
+   */
+  readonly settled?: boolean | undefined;
   /** The recipient reads the repository as a site administrator. */
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
@@ -402,7 +414,10 @@ interface Taken {
    */
   readonly deliveryId: string;
   readonly threads: readonly Thread[];
-  /** Ready threads past this delivery's: they come in the next one. */
+  /**
+   * Ready threads past this delivery's, counted up to one more delivery's worth: they come in the
+   * next one, and at the most, the next one is full.
+   */
   readonly more: number;
   /** Unacked past it, they're takeable again. */
   readonly leaseUntil: number;
@@ -616,8 +631,10 @@ type WakeMessage =
       readonly agentId: number;
       /** ≤ 100 ids. */
       readonly authors: readonly number[];
-      /** What its first author wrote that waits (lib's Inbound.WakeMessage, as `asked` is). */
+      /** What its first author did that waits, the others named and how many (lib's Inbound.WakeMessage, as `asked` is). */
       readonly from?: Inbound.WakeFrom | undefined;
+      readonly also?: readonly Inbound.WakeFrom[] | undefined;
+      readonly count?: number | undefined;
       /** The newest its owner, or someone in its chain, addressed to it. */
       readonly asked?: Inbound.WakeAsked | undefined;
       readonly reasons: readonly string[];
@@ -804,6 +821,16 @@ interface ReadyAsk {
   readonly reason: string;
   /** Since when it has been ready, with `times` only: a page shows no age. */
   readonly at?: number | undefined;
+  /**
+   * What was written there that @mentions someone, unheard by the owner, newest first: who wrote it and
+   * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
+   */
+  readonly mentions: readonly ReadyMention[];
+}
+
+interface ReadyMention {
+  readonly by: number;
+  readonly passages: readonly string[];
 }
 
 /** `GET /ready`'s groups: one kind in one repository, the longest waiting first, at most 3 each. */
@@ -828,6 +855,7 @@ interface ReadyAnswer {
 export type {
   AskKind,
   ReadyAsk,
+  ReadyMention,
   ReadyGroup,
   ReadyAnswer,
   Wrote,

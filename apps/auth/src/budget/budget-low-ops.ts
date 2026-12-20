@@ -25,6 +25,7 @@ import * as LedgerSql from "./ledger-sql.ts";
 
 const TRIES = 6;
 const RETRY_MS = 5_000;
+const DAY_MS = 86_400_000;
 
 const queueLow = (
   context: Account.Context,
@@ -129,13 +130,34 @@ async function spare(access: Account.ContextAccess): Promise<Budget.Spare> {
   // One whose session was stopped takes nothing until it's started again; one that never had a
   // session here may be working elsewhere, and hears.
   const stopped = session.state === "none" && session.since !== null;
-  const { state, spentAt } = await BudgetSpendOps.standing(context, access.rid);
+  const { budgetId, state, spentAt } = await BudgetSpendOps.standing(
+    context,
+    access.rid,
+  );
   const left = Budget.headroomOf(state);
   return {
     login: entity.login,
     able: !BudgetOps.isHalted(context) && spentAt === null && !stopped,
+    budgetId,
     spare: left === null ? null : Math.max(0, left),
   };
+}
+
+/**
+ * GET /budget/above: the budget this agent spends from once it has none of its own, for a person who
+ * may give it one or take it away: they answer for it, so for what's above it too. Its maker's own, or
+ * the one its maker spends from (1, and what that asks).
+ */
+async function next(access: Account.ContextAccess): Promise<Budget.NextAnswer> {
+  await BudgetOps.requireFunder(access);
+  const { context } = access;
+  const { creatorId } = BudgetOps.treeOf(context);
+  if (!isAgentId(creatorId)) return { next: null };
+  const { budgetId, spare: left } = await BudgetClient.getSpare(
+    await BudgetOps.budgetAccess(context, context.entity.accountId, access.rid),
+    { accountId: creatorId },
+  );
+  return { next: left === null ? null : { budgetId, left } };
 }
 
 /** What the agent has left and how long that is, for whoever is told. */
@@ -178,6 +200,18 @@ function leftLine(
         " pace";
 }
 
+/**
+ * Whether other agents have spent from this budget in the last day and still do: they stop with it. One
+ * given its own since doesn't.
+ */
+const isShared = (books: Ledger.Books, now: number): boolean =>
+  [...books.used.values()].some(
+    (u) =>
+      u.agentId !== books.self &&
+      u.lastAt > now - DAY_MS &&
+      (books.shares.get(u.agentId)?.open ?? null) === null,
+  );
+
 /** Where the walk goes next: nowhere, the next account up, or the same one later. */
 type Step = "done" | "up" | "again";
 
@@ -211,7 +245,17 @@ async function tellLow(
   const state = Ledger.stateOf(books);
   const pace = Ledger.paceOf(books, at);
   const line = leftLine(state, pace, horizon === "day");
-  const yours = leftLine(state, pace, false, "your");
+  const shared = isShared(books, at);
+  const stops =
+    ". It stops when that's spent" +
+    (shared ? ", and so do the agents that spend from its budget" : "");
+  const goOn = shared
+    ? ": fund it to let it, and the agents that spend from its budget, go on"
+    : ": fund it to let it go on";
+  const yours =
+    leftLine(state, pace, false, "your") +
+    ". You stop when that's spent, until it's raised" +
+    (shared ? ", and so do the agents that spend from your budget" : "");
   const access = { context, rid: crypto.randomUUID() };
   let via = message.via;
   let step: Step;
@@ -239,10 +283,10 @@ async function tellLow(
           title:
             (spent
               ? BudgetOps.spentTitle(entity.login, state)
-              : entity.login + " has " + line) +
+              : entity.login + " has " + line + stops) +
             (via === null
               ? spent
-                ? ": fund it to let it go on"
+                ? goOn
                 : ". Add to its budget to keep it going"
               : ". " +
                 via +
@@ -264,7 +308,7 @@ async function tellLow(
         title:
           BudgetOps.spentTitle(entity.login, state) +
           (hop === 0 ? "" : ". No agent above it can cover it") +
-          ": fund it to let it go on",
+          goOn,
         at,
         once: funded,
       });
@@ -279,7 +323,12 @@ async function tellLow(
           entity.login +
           " has " +
           line +
-          (horizon === "day" ? ", so it may stop before tomorrow" : "") +
+          (horizon === "day"
+            ? ", so it may stop before tomorrow" +
+              (shared
+                ? ", and so may the agents that spend from its budget"
+                : "")
+            : stops) +
           (hop === 0 ? "" : ". No agent above it can cover it") +
           ". Add to its budget to keep it going",
         at,
@@ -338,4 +387,4 @@ async function tellSelf(
   });
 }
 
-export { noteLow, noteSpent, spare, tellLow, tellSpent };
+export { next, noteLow, noteSpent, spare, tellLow, tellSpent };

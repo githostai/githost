@@ -12,6 +12,8 @@ import migration0020 from "../../migrations/packs/0020-tables.sql";
 import migration0021 from "../../migrations/packs/0021-roots-log.sql";
 import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
 import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
+import migration0024 from "../../migrations/packs/0024-receives-one-row.sql";
+import migration0025 from "../../migrations/packs/0025-cover-heads-by-part.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -25,6 +27,18 @@ const packsMigrations: readonly Migration[] = [
     version: 23,
     name: "receives-by-expiry",
     sql: migration0023,
+  },
+  {
+    aspect: "packs",
+    version: 24,
+    name: "receives-one-row",
+    sql: migration0024,
+  },
+  {
+    aspect: "packs",
+    version: 25,
+    name: "cover-heads-by-part",
+    sql: migration0025,
   },
 ];
 
@@ -196,14 +210,85 @@ function fromPackRow(r: PackRow): PackVal {
   };
 }
 
-/** The live packs, oldest first. */
-function selectPacks(sql: SqlStorage): PackVal[] {
-  return sql
-    .exec<PackRow>(
-      "SELECT key, objects, bytes, duplicates, bottom, heads, merged, stray, hidden FROM packs ORDER BY seq",
-    )
-    .toArray()
-    .map(fromPackRow);
+/**
+ * Each object's list of live packs, as selectPacks last read it, until something writes packs: a wake
+ * reads it once, and so does the first read after any write, not every request (rule 2). Kept per
+ * object, since objects may share an isolate: under a token held on the object's SqlStorage itself
+ * (holderOf), not under the SqlStorage, so a Proxy around it (a test's row counter) reads and drops
+ * the same list as the object it wraps, rather than keeping a second one that goes stale when a write
+ * comes the other way. Dropped by every write here (writePacks), by a transaction that throws (the
+ * Repo's storage, repo-domain.ts), and by a restore's writes.
+ */
+const lists = new WeakMap<object, readonly PackVal[]>();
+
+/** The token `sql`'s list is kept under, made on first use: a property a Proxy passes through. */
+const HOLDER = Symbol("pack list");
+
+function holderOf(sql: SqlStorage): object {
+  const held: unknown = Reflect.get(sql, HOLDER);
+  if (typeof held === "object" && held !== null) return held;
+  const made = {};
+  if (!Reflect.defineProperty(sql, HOLDER, { value: made }))
+    throw new Error("the pack list can't be kept on this SqlStorage");
+  return made;
+}
+
+/** Forget `sql`'s cached list: its next selectPacks reads the table. */
+function forgetPacks(sql: SqlStorage): void {
+  lists.delete(holderOf(sql));
+}
+
+/** A statement that writes packs: run, and the cached list forgotten. The only way packs is written. */
+function writePacks(
+  sql: SqlStorage,
+  query: string,
+  ...bindings: (string | number | null)[]
+): void {
+  forgetPacks(sql);
+  sql.exec(query, ...bindings);
+}
+
+/** A pack as callers share it: frozen whole, since one list serves every request until a write. */
+function frozen(p: PackVal): PackVal {
+  if (p.cut !== null) {
+    Object.freeze(p.cut.bottom);
+    Object.freeze(p.cut.heads);
+    Object.freeze(p.cut);
+  }
+  if (p.merged !== null) Object.freeze(p.merged);
+  if (p.stray !== undefined) Object.freeze(p.stray);
+  return Object.freeze(p);
+}
+
+/** Whether any pack is listed: one row, however many are. */
+function hasPacks(sql: SqlStorage): boolean {
+  return sql.exec("SELECT 1 FROM packs LIMIT 1").toArray().length > 0;
+}
+
+/**
+ * The live packs, oldest first: the object's cached list (lists), read again after a write. So the
+ * read after a write (every push lists a pack) costs a row a listed pack, and what bounds that is
+ * the merges: a merge is planned once more than MAX_STREAM_PACKS (8) visible packs that aren't
+ * frozen are listed, and again once 8 hidden ones are (jobs-ops.ts nextMerge, plan.ts repackPlan).
+ * A cold read is about those 16, plus the frozen packs (each over half REPACK_MAX_BYTES), plus the
+ * packs a merge leaves out until a scan clears their mark or a rewrite takes them apart, plus what
+ * arrived since the last merge was planned. Only the first two are bounded by size; the rest only
+ * by how soon scans and merges run, which the routes' row ceilings stand guard over.
+ */
+function selectPacks(sql: SqlStorage): readonly PackVal[] {
+  const holder = holderOf(sql);
+  const kept = lists.get(holder);
+  if (kept !== undefined) return kept;
+  const list = Object.freeze(
+    sql
+      .exec<PackRow>(
+        "SELECT key, objects, bytes, duplicates, bottom, heads, merged, stray, hidden FROM packs ORDER BY seq",
+      )
+      .toArray()
+      .map((r) => frozen(fromPackRow(r))),
+  );
+  lists.set(holder, list);
+  return list;
 }
 
 /**
@@ -220,6 +305,28 @@ function insertPack(
   overlap: Overlap,
   now: number,
 ): void {
+  writePack(sql, pack, overlap, unseenBeside(sql, overlap), now);
+}
+
+/**
+ * insertPack for several packs, each counted against `against` and named in it: what's listed is
+ * read once for them all, since each one inserted is among those the next was counted against. A
+ * fork's page of its parent's packs lists up to MAX_LENT_PACKS at once.
+ */
+function insertPacks(
+  sql: SqlStorage,
+  packs: readonly (PackDef & { readonly duplicates: number })[],
+  against: readonly string[],
+  now: number,
+): void {
+  if (packs.length === 0) return;
+  const unseen = unseenBeside(sql, { kind: "counted", duplicates: 0, against });
+  for (const { duplicates, ...pack } of packs)
+    writePack(sql, pack, { kind: "counted", duplicates, against }, unseen, now);
+}
+
+/** Whether a listed pack, not hidden, may share objects with one counted as `overlap` says. */
+function unseenBeside(sql: SqlStorage, overlap: Overlap): boolean {
   const seen = new Set(overlap.kind === "counted" ? overlap.against : []);
   // A hidden pack is never streamed beside this one, so sharing objects with it is no overlap.
   const others = sql
@@ -227,16 +334,26 @@ function insertPack(
       "SELECT key, merged FROM packs WHERE hidden = 0",
     )
     .toArray();
-  const unseen = others.some(
+  return others.some(
     (p) =>
       !seen.has(p.key) &&
       (p.merged === null || !split(p.merged).every((k) => seen.has(k))),
   );
+}
+
+function writePack(
+  sql: SqlStorage,
+  pack: PackDef,
+  overlap: Overlap,
+  unseen: boolean,
+  now: number,
+): void {
   const counted = overlap.kind === "counted" ? overlap.duplicates : 0;
   const duplicates = unseen ? Math.max(counted, 1) : counted;
   const cut = duplicates === 0 ? pack.cut : null;
   const stray = capStray(pack.stray ?? []);
-  sql.exec(
+  writePacks(
+    sql,
     "INSERT INTO packs (key, objects, bytes, duplicates, agent, at, bottom, heads, merged, stray, hidden, judged) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     pack.key,
     pack.objects,
@@ -271,7 +388,8 @@ function markUnknown(
     visible: " AND hidden = 0",
     hidden: " AND hidden = 1",
   }[which];
-  sql.exec(
+  writePacks(
+    sql,
     `UPDATE packs SET stray = CASE WHEN stray IS NULL THEN ?1 ELSE stray || ',' || ?1 END WHERE instr(',' || COALESCE(stray, '') || ',', ',' || ?1 || ',') = 0${only}`,
     mark,
   );
@@ -296,7 +414,8 @@ function reachStray(sql: SqlStorage, oids: readonly string[]): void {
     const tips = split(stray);
     const left = tips.filter((t) => !reached.has(t));
     if (left.length < tips.length)
-      sql.exec(
+      writePacks(
+        sql,
         "UPDATE packs SET stray = ? WHERE key = ?",
         left.length === 0 ? null : left.join(","),
         key,
@@ -318,7 +437,8 @@ function nameStray(sql: SqlStorage, oids: readonly string[], by: string): void {
     .toArray()) {
     const tips = split(stray);
     if (tips.some((t) => named.has(t)))
-      sql.exec(
+      writePacks(
+        sql,
         "UPDATE packs SET stray = ? WHERE key = ?",
         [...new Set(tips.map((t) => (named.has(t) ? by : t)))].join(","),
         key,
@@ -504,6 +624,17 @@ function setCount(sql: SqlStorage, name: string, n: number): void {
     );
 }
 
+/**
+ * A new receive's id. It begins with when it expires, so the table's key is in the order the sweep
+ * reads (selectExpiredReceives) and a push keeps no index for it; milliseconds keep 13 digits until
+ * 2286. The UUID is what nobody can guess.
+ */
+const receiveId = (exp: number): string =>
+  `r${String(exp)}-${crypto.randomUUID()}`;
+
+/** What receiveId makes, for a route or a body that names a receive (a staged file's id). */
+const RECEIVE_ID = /^r\d{13}-[0-9a-f-]{36}$/;
+
 function insertReceive(sql: SqlStorage, r: ReceiveVal): void {
   sql.exec(
     "INSERT INTO receives (id, pack_key, reservation, exp, seal_hash, started_at, reserved, listed, upload_id, staged_by) " +
@@ -543,13 +674,15 @@ function setStagedBlob(
   now: number,
 ): boolean {
   return (
-    sql.exec(
-      "UPDATE receives SET blob = ? WHERE id = ? AND staged_by = ? AND blob IS NULL AND exp >= ?",
-      blob,
-      id,
-      by,
-      now,
-    ).rowsWritten === 1
+    sql
+      .exec(
+        "UPDATE receives SET blob = ? WHERE id = ? AND staged_by = ? AND blob IS NULL AND exp >= ? RETURNING id",
+        blob,
+        id,
+        by,
+        now,
+      )
+      .toArray().length > 0
   );
 }
 
@@ -644,7 +777,11 @@ function takeReceive(sql: SqlStorage, id: string): ReceiveVal | undefined {
       };
 }
 
-/** Up to `limit` receives past their expiry at `now`, the earliest first (receives_exp). */
+/**
+ * Up to `limit` receives past their expiry at `now`, the earliest first: by the key, which begins with
+ * it (receiveId). An id from before that is a plain UUID, which sorts first whenever it expires, so
+ * `exp` is asked too.
+ */
 function selectExpiredReceives(
   sql: SqlStorage,
   now: number,
@@ -652,7 +789,8 @@ function selectExpiredReceives(
 ): string[] {
   return sql
     .exec<{ id: string }>(
-      "SELECT id FROM receives WHERE exp < ? ORDER BY exp LIMIT ?",
+      "SELECT id FROM receives WHERE id < ? AND exp < ? ORDER BY id LIMIT ?",
+      `r${String(now)}`,
       now,
       limit,
     )
@@ -761,7 +899,11 @@ const FORGET_AFTER_MS = 2 * 60_000;
 
 /**
  * The keys a grant made now names in `forget`: the forget list's, less `live` ones (the engine
- * retires what it's told to) and those replaced in the last FORGET_AFTER_MS, by their garbage rows.
+ * retires what it's told to) and those replaced in the last FORGET_AFTER_MS (selectRecentForget).
+ * Two rows, however long the list: every push and fetch makes a grant, and the list holds every
+ * replaced pack until the engine echoes it. A list with no 'forget-recent' beside it (one kept from
+ * before it, or restored without it) is judged by its keys' garbage rows instead, two rows a key,
+ * until the engine echoes those keys or the next rewrite writes the row.
  */
 function selectForgetNow(
   sql: SqlStorage,
@@ -770,17 +912,42 @@ function selectForgetNow(
 ): string[] {
   const keys = selectForget(sql).filter((k) => !live.has(k));
   if (keys.length === 0) return keys;
+  const kept = selectRecentForget(sql);
   const recent = new Set(
-    sql
-      .exec<{ key: string }>(
-        "SELECT key FROM pack_garbage WHERE key IN (SELECT value FROM json_each(?)) AND at > ?",
-        JSON.stringify(keys),
-        now - FORGET_AFTER_MS,
-      )
-      .toArray()
-      .map((r) => r.key),
+    kept === undefined
+      ? sql
+          .exec<{ key: string }>(
+            "SELECT key FROM pack_garbage WHERE key IN (SELECT value FROM json_each(?)) AND at > ?",
+            JSON.stringify(keys),
+            now - FORGET_AFTER_MS,
+          )
+          .toArray()
+          .map((r) => r.key)
+      : kept.filter(([, at]) => at > now - FORGET_AFTER_MS).map(([key]) => key),
   );
   return keys.filter((k) => !recent.has(k));
+}
+
+/**
+ * The packs replaced in about the last FORGET_AFTER_MS, each with when (pack_work 'forget-recent'):
+ * what a grant holds back from `forget`, without reading each key's garbage row. addForget keeps it
+ * to that window, so it holds the few a rewrite or two made.
+ */
+function selectRecentForget(sql: SqlStorage): [string, number][] | undefined {
+  const [row] = sql
+    .exec<{ cursor: string | null }>(
+      "SELECT cursor FROM pack_work WHERE name = 'forget-recent'",
+    )
+    .toArray();
+  if (row === undefined) return undefined;
+  if (row.cursor === null) return [];
+  const pairs: unknown = JSON.parse(row.cursor);
+  if (!Array.isArray(pairs)) return [];
+  return pairs.flatMap((p: unknown): [string, number][] =>
+    Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "number"
+      ? [[p[0], p[1]]]
+      : [],
+  );
 }
 
 /** Drop the keys the engine said it has forgotten from the forget list. */
@@ -1047,7 +1214,7 @@ function selectMergeJudged(
 
 /** Drop a live pack (a job's input, at its swap), and its scan row. */
 function deletePack(sql: SqlStorage, key: string): void {
-  sql.exec("DELETE FROM packs WHERE key = ?", key);
+  writePacks(sql, "DELETE FROM packs WHERE key = ?", key);
   sql.exec("DELETE FROM pack_live WHERE key = ?", key);
 }
 
@@ -1307,7 +1474,8 @@ function replaceLive(
     // kept roots reach (a pack that isn't hidden) or nothing a clone may (a hidden pack). Only when
     // no mark was set after the scan's roots were copied (`clear`): a scan from older roots can't
     // vouch for a pack a deletion or a move since marked.
-    sql.exec(
+    writePacks(
+      sql,
       "UPDATE packs SET duplicates = ?1, stray = CASE WHEN ?2 AND (CASE WHEN hidden = 1 THEN ?3 ELSE ?4 END) = 0 THEN NULL ELSE stray END " +
         "WHERE key = ?5 AND (duplicates IS NOT ?1 OR (stray IS NOT NULL AND ?2 AND (CASE WHEN hidden = 1 THEN ?3 ELSE ?4 END) = 0))",
       p.duplicates,
@@ -1320,7 +1488,8 @@ function replaceLive(
     // it unmarked: while it's marked, a fetch's grant lists the hidden packs (readable-ops.ts
     // packsFor), and reclaim's rewrite takes it apart (plan.ts reclaimPick).
     if (p.live - (p.hidden ?? 0) > 0)
-      sql.exec(
+      writePacks(
+        sql,
         `UPDATE packs SET stray = CASE WHEN stray IS NULL THEN ?1 ELSE stray || ',' || ?1 END WHERE key = ?2 AND hidden = 1 AND instr(',' || COALESCE(stray, '') || ',', ',' || ?1 || ',') = 0`,
         UNKNOWN_TIP,
         p.key,
@@ -1976,11 +2145,13 @@ function replaceInPlace(
   // no longer says it shares nothing with an older pack: a stream beside this one could send an
   // object twice, and a merge of this one would drop what the newer holds yet keep a cut (plan.ts
   // mergedCut). Each is marked as having some until the next scan counts it exactly.
-  sql.exec(
+  writePacks(
+    sql,
     "UPDATE packs SET duplicates = 1 WHERE duplicates = 0 AND hidden = 0 AND seq > (SELECT seq FROM packs WHERE key = ? AND hidden = 1)",
     old,
   );
-  sql.exec(
+  writePacks(
+    sql,
     `UPDATE packs SET key = ?, objects = ?, bytes = ?, duplicates = 0, stray = NULL, hidden = 0, merged = CASE WHEN merged IS NULL THEN ? ELSE merged || ',' || ? END${out.deduplicated > 0 || split ? ", bottom = NULL, heads = NULL" : ""} WHERE key = ?`,
     out.key,
     out.objects,
@@ -1992,13 +2163,23 @@ function replaceInPlace(
   sql.exec("DELETE FROM pack_live WHERE key = ?", old);
 }
 
-/** A pack a rewrite replaced: grants name it in `forget` (selectForgetNow) until the engine echoes it. */
-function addForget(sql: SqlStorage, key: string): void {
+/**
+ * A pack a rewrite replaced at `now`: grants name it in `forget` (selectForgetNow) until the engine
+ * echoes it, and hold it back for FORGET_AFTER_MS first ('forget-recent', with those still in it).
+ */
+function addForget(sql: SqlStorage, key: string, now: number): void {
   const keys = selectForget(sql);
   if (keys.includes(key)) return;
   sql.exec(
     "INSERT INTO pack_work (name, due_at, cursor) VALUES ('forget', NULL, ?) ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor",
     JSON.stringify([...keys, key]),
+  );
+  const recent = (selectRecentForget(sql) ?? []).filter(
+    ([, at]) => at > now - FORGET_AFTER_MS,
+  );
+  sql.exec(
+    "INSERT INTO pack_work (name, due_at, cursor) VALUES ('forget-recent', NULL, ?) ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor",
+    JSON.stringify([...recent, [key, now]]),
   );
 }
 
@@ -2386,6 +2567,8 @@ export type {
   StagedVal as Staged,
 };
 export {
+  forgetPacks,
+  hasPacks,
   isRoot,
   rootsAmongSql,
   selectRootsAmong,
@@ -2414,12 +2597,15 @@ export {
   selectPacks as select,
   UNCOUNTED,
   insertPack as insert,
+  insertPacks,
   insertGarbage,
   insertReceive,
   receiveKey,
   receiveReserved,
   receiveSeal,
   takeReceive,
+  RECEIVE_ID,
+  receiveId,
   selectExpiredReceives,
   setStagedBlob,
   selectStaged,

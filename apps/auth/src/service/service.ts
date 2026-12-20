@@ -269,6 +269,16 @@ interface ServiceAccountCreateBody {
    * come back after it, scripts/backup.ts); otherwise the creator is its first owner.
    */
   readonly ownerless?: boolean | undefined;
+  /**
+   * When it was made, on the instance a backup came from, in ms: an instance restore's alone (its
+   * seal), never after now. Absent: now.
+   */
+  readonly createdAt?: number | undefined;
+  /**
+   * Its ids on the instances a backup came from, oldest first: an instance restore's alone (its seal).
+   * A commit's noreply address that names one of them is this account's (githost#197).
+   */
+  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** POST /accounts' answer. */

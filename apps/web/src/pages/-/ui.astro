@@ -36,6 +36,7 @@ import { atLeast, exactly } from "../../lib/paging";
 import PageHeader from "../../components/PageHeader.astro";
 import Ref from "../../components/Ref.astro";
 import RepoHeader from "../../components/RepoHeader.astro";
+import WatchMenu from "../../components/WatchMenu.astro";
 import Specimen from "../../components/Specimen.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import SubNav from "../../components/SubNav.astro";
@@ -61,7 +62,7 @@ import RoadmapLayout from "../../components/projects/RoadmapLayout.astro";
 import { viewHref } from "../../lib/projects/view-href";
 
 // The specimens' "now" is fixed, the UI gate's own story time (tests/ui SEED_NOW), not the clock: this
-// page renders in the web worker, which the gateway's dev clock doesn't reach, so Date.now() moved its
+// page renders in the web worker, which no test clock reaches, so Date.now() would move its
 // day groups and an invitation's expiry with the hour of the run.
 const now = Date.parse("2026-12-01T12:00:00.000Z");
 // A Project's roadmap around that day: grouped by Squad, with a milestone, iterations and item dates as markers.
@@ -97,7 +98,7 @@ const feedEvents: GitEvent[] = [
   { ...feedBase, id: 3, at: now - 7_200_000, agent: "rhea", kind: "user", type: "pull_request_review", action: "submitted", number: 4, title: "Implement reverse geocoding", pull: true, state: "APPROVED", body: "Thanks: the fixture with ocean coordinates covers it." },
   { ...feedBase, id: 4, at: now - 7_200_000, agent: "rhea", kind: "user", type: "pull_request", action: "closed", number: 4, title: "Implement reverse geocoding", pull: true, merged: true, merge_commit_sha: oid("3c4d"), merge_method: "merge", pull_request: { base: { ref: "main" } } },
 ];
-const detail: RepoDetail = { name: repo, url: "http://example.invalid/atlas.git", archived: false, role: "admin", visibility: "private", defaultBranch: "refs/heads/main", createdAt: now - 96 * H, protected: ["refs/heads/main"], inside: true };
+const detail: RepoDetail = { name: repo, topics: [], url: "http://example.invalid/atlas.git", archived: false, archivedAt: null, role: "admin", permissions: { admin: true, maintain: true, push: true, triage: true, pull: true }, visibility: "private", defaultBranch: "refs/heads/main", createdAt: now - 96 * H, protected: ["refs/heads/main"], inside: true };
 const log: LogEntry[] = [
   { seq: 4, agent: "rhea", kind: "user", ref: "refs/heads/main", old: oid("1a2b"), new: oid("3c4d"), at: now - 2 * H, reason: "merge" },
   { seq: 3, agent: "migration-planner-for-legacy-billing-v2", kind: "agent", ref: "refs/heads/agents/migration/billing-regions", old: ZERO, new: oid("5e6f"), at: now - 7 * H, reason: "push" },
@@ -207,7 +208,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
       <Specimen title="Button" note="variant default, primary (the view's one), merge (the one green), danger, outline-danger, invisible, link; size sm, md, lg, and xl for a public page's one way in; icon; disabled; href" wide>
         {(["default", "primary", "danger", "outline-danger", "invisible", "link"] as const).map((v) => (
           <div class="row">
-            {(["sm", "md", "lg"] as const).map((s) => <Button variant={v} size={s}>{v === "default" ? "Comment" : v === "primary" ? "Create" : v === "danger" ? "Yes, revoke access" : v === "outline-danger" ? "Revoke…" : v === "invisible" ? "Edit" : "Sign out"}</Button>)}
+            {(["sm", "md", "lg"] as const).map((s) => <Button variant={v} size={s}>{v === "default" ? "Comment" : v === "primary" ? "Create" : v === "danger" ? "Revoke access" : v === "outline-danger" ? "Revoke…" : v === "invisible" ? "Edit" : "Sign out"}</Button>)}
             <Button variant={v} icon="git-merge">With icon</Button>
             <Button variant={v} disabled>Disabled</Button>
             <code class="muted">variant="{v}"</code>
@@ -328,6 +329,12 @@ const iconNames = Object.keys(ICONS) as IconName[];
           <div class="sec-head" role="figure" aria-label="Section head with actions"><p class="h2-like">Agent activity</p><div class="sec-acts"><a class="see-all" href="#lists">Full activity</a><Button size="sm">Mark all as seen</Button></div></div>
         </div>
       </Specimen>
+      <Specimen title="FactsLine" note=".facts-line: facts about one thing, each in an element of its own; the · between them is drawn, and no line starts or ends with one, as the narrow one shows">
+        <div class="stack">
+          <p class="meta-line facts-line"><span>Closed <Time at={now - 2 * H} /></span><span>by ines</span><span>2 comments</span></p>
+          <p class="meta-line facts-line" style="max-width:10rem"><span>Closed <Time at={now - 2 * H} /></span><span>by ines</span><span>2 comments</span></p>
+        </div>
+      </Specimen>
       <Specimen title="Sheet, ItemRow, MetaLine" note=".sheet of .sheet-rows, or of .sheet-group under a small head; .item-row: a 2rem lead, .item-main (.item-title, .meta-line, a why in .ink-links), one .item-act or a time; roomy when the item is the subject; on a phone the act drops under the title. .sheet-stack of .sheet.padded cards; tone-success for one whose state is the point" wide>
         <div class="sheet">
           <section class="sheet-group" aria-label="Has conflicts">
@@ -360,7 +367,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
                 <span><IdentityMark name={rhea.login} kind="user" size={32} /></span>
                 <div class="item-main">
                   <a class="item-title" href="#lists">roomy: Tighten the README</a>
-                  <p class="meta-line"><span>2 comments in <a href="#lists">atlas</a></span><span aria-hidden="true">·</span><span>also read, as a member of acme</span></p>
+                  <p class="meta-line facts-line"><span>2 comments in <a href="#lists">atlas</a></span><span>also read, as a member of acme</span></p>
                 </div>
                 <span class="small muted"><Time at={now - 26 * H} /></span>
               </li>
@@ -426,15 +433,15 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <Flash variant="attention" title="Copy this token now.">It won't be shown again.<Button slot="actions" size="sm">Dismiss</Button></Flash>
         <Flash variant="danger" title="Not done.">The target branch moved while merging. Try again.</Flash>
       </Specimen>
-      <Specimen title="Blankslate" note="what would be here and how it gets here; bare without its frame; inline: one dashed line where a section's sheet would be">
+      <Specimen title="Blankslate" note="where a page's own list is empty: what would be here and how it gets here; bare without its frame. .empty: one line, where one part of a page is empty">
         <Blankslate icon="git-pull-request" title="No open pull requests">Agents open one with <code>git push origin HEAD:refs/for/main</code>.<Button slot="action">Read how</Button></Blankslate>
         <Blankslate title="Nothing new since your last visit" />
-        <p class="blankslate inline">inline: none right now.</p>
+        <p class="empty">No branches deleted in the last 90 days.</p>
       </Specimen>
       <Specimen title="Confirm" note="the dialog-less confirmation at ?confirm=: danger, neutral, with fields" scope="c">
-        <Confirm id="ui-confirm" title="Revoke builder-7's access?" action="#feedback" value="revoke" confirm="Yes, revoke access" cancel="#feedback" focus={false}>Its token stops working at once, for git and the API. Its history stays.</Confirm>
-        <Confirm id="ui-confirm-2" title="Rotate the token?" action="#feedback" value="rotate" confirm="Yes, rotate the token" cancel="#feedback" neutral focus={false}>The old token stops working; the new one is shown once.</Confirm>
-        <Confirm id="ui-confirm-3" title="Delete acme/atlas?" action="#feedback" value="delete" confirm="Delete this repository" cancel="#feedback" focus={false}>
+        <Confirm id="ui-confirm" title="Revoke builder-7's access?" action="#feedback" value="revoke" confirm="Revoke builder-7's access" cancel="#feedback" focus={false}>Its token stops working at once, for git and the API. Its history stays.</Confirm>
+        <Confirm id="ui-confirm-2" title="Rotate the token?" action="#feedback" value="rotate" confirm="Rotate the token" cancel="#feedback" neutral focus={false}>The old token stops working; the new one is shown once.</Confirm>
+        <Confirm id="ui-confirm-3" title="Delete acme/atlas?" action="#feedback" value="delete" confirm="Delete acme/atlas" cancel="#feedback" focus={false}>
           Nothing is deleted unless the name matches.
           <div class="field" slot="fields"><label for="ui-verify">To confirm, type <strong class="mono">acme/atlas</strong></label><input id="ui-verify" name="verify" type="text" class="mono" autocomplete="off" spellcheck="false" /></div>
         </Confirm>
@@ -533,7 +540,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <ReviewForm pull={pull()} can={writer} me="rhea" id="review-folded" approved={{ at: Date.now() - 120_000, href: "#review-folded" }} />
       </Specimen>
       <Specimen title="Composer" note="the comment box at the end; quiet when another act leads the view" wide scope="cm">
-        <Composer noun="pull request" state="open" can={writer} quiet />
+        <Composer noun="pull request" state="open" can={writer} quiet gutter={false} />
       </Specimen>
     </section>
 
@@ -541,6 +548,13 @@ const iconNames = Object.keys(ICONS) as IconName[];
       <h2 id="shell-h">Shell</h2>
       <Specimen title="RepoHeader" note="the repository band, as Layout renders it for repo={{ name, tab }}, with tabs from lib/nav.ts" wide>
         <div class="repo-demo"><RepoHeader name={repo} tab="pulls" detail={detail} openPulls={3} /></div>
+      </Specimen>
+      <Specimen title="WatchMenu" note="what you hear from a repository, in its header: as everyone starts, watching it, ignoring it">
+        <div class="row">
+          <WatchMenu repo={repo} subscribed={false} ignored={false} />
+          <WatchMenu repo={repo} subscribed ignored={false} />
+          <WatchMenu repo={repo} subscribed={false} ignored />
+        </div>
       </Specimen>
       <p class="ui-lede">Its link goes to <a href={repoPath(repo)}>/r/atlas</a>.</p>
     </section>
@@ -553,30 +567,30 @@ const iconNames = Object.keys(ICONS) as IconName[];
   .bl { display: inline-block; width: 0; height: 0; vertical-align: baseline; }
   /* In a flex row the guide is an item of its own: it gives back its gap, and the next item keeps the
      free space after it, so the row lays out as it would without the guide. */
-  .side-pair > .bl { margin-inline-end: calc(-1 * var(--space-1)); }
+  .side-pair > .bl { margin-inline-end: calc(-1 * var(--space-pair)); }
   .side-pair > .bl + :global(*) { margin-inline-end: auto; } /* global: a specimen's layout on /-/ui, placing whatever component it shows */
   .bl::after { content: ""; position: absolute; left: 0; right: 0; height: 1px; background: color-mix(in oklab, var(--fg-danger) 55%, transparent); pointer-events: none; }
-  .ui { display: flex; flex-direction: column; gap: var(--space-8); }
-  .ui > section { display: flex; flex-direction: column; gap: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--border-default); }
-  .ui-lede { margin: calc(-1 * var(--space-3)) 0 0; color: var(--fg-muted); }
-  .ui-plain { display: flex; flex-direction: column; gap: var(--space-2); }
+  .ui { display: flex; flex-direction: column; gap: var(--space-8); } /* spacing: sets a page's parts apart, farther than its sections */
+  .ui > section { display: flex; flex-direction: column; gap: var(--gap-rows); padding-top: var(--gap-rows); border-top: 1px solid var(--border-default); }
+  .ui-lede { margin: calc(-1 * var(--space-parts)) 0 0; color: var(--fg-muted); }
+  .ui-plain { display: flex; flex-direction: column; gap: var(--space-inline); }
   .ui-plain h3 { font-size: var(--text-sm); }
-  .ui-toc ul { list-style: none; margin: 0 0 var(--space-5); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+  .ui-toc ul { list-style: none; margin: 0 0 var(--gap-rows); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); }
   .ui-toc a { display: inline-flex; min-height: 24px; align-items: center; }
-  .swatches { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--space-2) var(--space-4); width: 100%; }
-  .swatches li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+  .swatches { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--space-inline) var(--gap-rows); width: 100%; }
+  .swatches li { display: flex; align-items: center; gap: var(--space-inline); min-width: 0; }
   .swatch { width: 2rem; height: 2rem; border: 1px solid var(--border-default); flex-shrink: 0; }
-  .ui-scale, .spaces, .ui-matrix, .ui-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-  .ui-scale li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-4); }
-  .spaces li { display: flex; align-items: center; gap: var(--space-3); }
+  .ui-scale, .spaces, .ui-matrix, .ui-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
+  .ui-scale li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-pair) var(--gap-rows); }
+  .spaces li { display: flex; align-items: center; gap: var(--space-parts); }
   .space { display: inline-block; height: 0.75rem; background: var(--fg-accent); border-radius: 2px; /* spacing: a drawn bar of the scale, not a corner */ }
   .radius { display: inline-flex; align-items: center; justify-content: center; width: 9rem; height: 4rem; border: 1px solid var(--border-control); background: var(--bg-subtle); }
   .radius.card { background: var(--bg-canvas); border-color: var(--border-default); box-shadow: var(--shadow-card); }
   .radius.overlay { box-shadow: var(--shadow-overlay); background: var(--bg-overlay); border-color: var(--border-default); }
-  .icons { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--space-2) var(--space-4); }
-  .icons li { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+  .icons { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--space-inline) var(--gap-rows); }
+  .icons li { display: flex; align-items: baseline; gap: var(--space-inline); min-width: 0; }
   .icons code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ui-matrix li { display: flex; flex-direction: column; gap: var(--space-2); }
+  .ui-matrix li { display: flex; flex-direction: column; gap: var(--space-inline); }
   .state-kind { color: var(--fg-muted); }
   .narrow-row { display: flex; align-items: baseline; gap: var(--space-inline); max-width: 16rem; }
   .narrow-row > span:last-child { flex: none; }

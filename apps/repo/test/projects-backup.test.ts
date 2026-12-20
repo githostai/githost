@@ -152,7 +152,7 @@ async function copyOf(id: number, then?: () => Promise<void>): Promise<Copy> {
       after = page.next;
     }
     expect([t.name, rows.length]).toEqual([t.name, t.rows]);
-    tables[t.name] = { columns: t.columns, rows, next: null };
+    tables[t.name] = { columns: t.columns, rows, next: null, people: [] };
   }
   await ok(P, token, "DELETE", `/export/${manifest.id}`);
   return { manifest, tables };
@@ -238,6 +238,14 @@ async function makeFull(title: string): Promise<Made> {
     options: [{ name: "Small", color: "BLUE", description: "" }],
   });
   await ok(P, owner, "POST", "/fields", {
+    name: "Areas",
+    dataType: "MULTI_SELECT",
+    options: [
+      { name: "Web", color: "BLUE", description: "" },
+      { name: "API", color: "GREEN", description: "" },
+    ],
+  });
+  await ok(P, owner, "POST", "/fields", {
     name: "Sprint",
     dataType: "ITERATION",
     iteration: {
@@ -275,6 +283,7 @@ async function makeFull(title: string): Promise<Made> {
         { field: "Status", value: "In Progress" },
         { field: "Notes", value: "note on " + r.name },
         { field: "Size", value: "Small" },
+        { field: "Areas", value: ["API", "Web"] },
       ],
     });
     await ok(P, owner, "PUT", `/links/${String(r.id)}`);
@@ -293,11 +302,21 @@ async function makeFull(title: string): Promise<Made> {
   });
   await ok(P, owner, "POST", "/charts", {
     name: "By size",
+    kind: "field",
     layout: "bar",
     xField: size.field.fieldId,
     groupField: null,
     sumField: null,
     filter: "",
+  });
+  await ok(P, owner, "POST", "/charts", {
+    name: "Since the start",
+    kind: "time",
+    range: "custom",
+    from: 1_790_000_000_000,
+    to: null,
+    sumField: null,
+    filter: "is:issue",
   });
   await ok(P, owner, "POST", "/drafts", { title: "Later", body: "a draft's" });
   return { project, here, gone, issue };
@@ -662,6 +681,36 @@ describe("a Project's backup", () => {
     ).toBe(project.id);
   });
 
+  it("takes no page once its commit has begun", async () => {
+    const { project } = await makeFull("Begun");
+    const copy = await copyOf(project.id);
+    await ok(projectOf(project.id), await sealOf(OWNER), "DELETE", "/");
+    const token = await restorer();
+    const { id, restore } = await ok<{ id: number; restore: string }>(
+      service,
+      token,
+      "POST",
+      "/projects/restore",
+      { manifest: copy.manifest },
+    );
+    const P = projectOf(id);
+    const page = { columns: ["id", "login"], rows: [[OWNER, "b5801"]] };
+    const people = `/restore/${restore}/tables/people`;
+    // One more by a login nobody here has: left out, and said, so the restore can tell its operator (#475).
+    expect(
+      await ok(P, token, "POST", people, {
+        ...page,
+        rows: [...page.rows, [990_001, "nobody-here"]],
+      }),
+    ).toEqual({ staged: 1, unfound: 1 });
+    // Its first call makes the tables, and puts no row in yet.
+    expect(
+      await ok(P, token, "POST", `/restore/${restore}/commit`),
+    ).toMatchObject({ done: false, rows: 0 });
+    expect(await statusOf(P, token, "POST", people, page)).toBe(409);
+    await ok(P, token, "DELETE", `/restore/${restore}`);
+  });
+
   it("gives up what's left open: an export unread for its hold, and a restore never committed", async () => {
     const { project } = await makeFull("Left open");
     const token = await administrator();
@@ -696,6 +745,43 @@ describe("a Project's backup", () => {
     expect(await projectById(reads(env.directory), begun.id)).toBeUndefined();
     // So it can be begun again.
     expect((await bringBack(copy, [])).rows).toBeGreaterThan(0);
+  });
+
+  it("brings a multi-select's value back with the options the copy has, and not at all with none", async () => {
+    const { project } = await makeFull("Options going");
+    const copy = await copyOf(project.id);
+    const page = copy.tables["field_options"];
+    if (page === undefined) throw new Error("no options in the copy");
+    const name = page.columns.indexOf("name");
+    const id = page.columns.indexOf("option_id");
+    const api = page.rows.find((r) => r[name] === "API")?.[id];
+    expect(api).toBeTypeOf("string");
+    const without = (names: readonly string[]): Copy => ({
+      ...copy,
+      tables: {
+        ...copy.tables,
+        field_options: {
+          ...page,
+          rows: page.rows.filter((r) => !names.includes(String(r[name]))),
+        },
+      },
+    });
+    const held = async (at: number): Promise<unknown[]> =>
+      runInDurableObject(projectDomain(at), (_, state) =>
+        state.storage.sql
+          .exec<{ text: string }>(
+            "SELECT DISTINCT text FROM item_values WHERE kind = 'options'",
+          )
+          .toArray()
+          .map((r) => JSON.parse(r.text) as unknown),
+      );
+    expect((await held(project.id))[0]).toHaveLength(2);
+    await ok(projectOf(project.id), await sealOf(OWNER), "DELETE", "/");
+    const some = await bringBack(without(["Web"]), []);
+    expect(await held(some.id)).toEqual([[api]]);
+    await ok(projectOf(some.id), await sealOf(OWNER), "DELETE", "/");
+    const none = await bringBack(without(["Web", "API"]), []);
+    expect(await held(none.id)).toEqual([]);
   });
 
   it("is no Project while its commit is partway, a step a call, and is given up whole", async () => {
@@ -741,6 +827,79 @@ describe("a Project's backup", () => {
         state.storage.sql.exec("PRAGMA table_info(items)").toArray(),
       ).toEqual([]);
     });
+  });
+
+  it("comes back from a backup made before a chart could be over time, its charts as they were", async () => {
+    const { project } = await makeFull("Before Time");
+    const copy = await copyOf(project.id);
+    const token = await sealOf(OWNER);
+    await ok(projectOf(project.id), token, "DELETE", "/");
+    const charts = copy.tables["charts"];
+    if (charts === undefined) throw new Error("no charts in the copy");
+    const after = ["time_range", "time_from", "time_to"];
+    const kept = charts.columns.filter((c) => !after.includes(c));
+    // Nor could it hold a multi-select's value (projects/25).
+    const values = copy.tables["item_values"];
+    if (values === undefined) throw new Error("no item values in the copy");
+    const kindAt = values.columns.indexOf("kind");
+    const single = values.rows.filter((r) => r[kindAt] !== "options");
+    // Nor the burn-up's log (projects/26): no tables of it, and no change with a place in it.
+    const states = copy.tables["item_states"];
+    if (states === undefined) throw new Error("no item states in the copy");
+    const unlogged = states.columns.filter((c) => c !== "logged");
+    const { state_log: _log, removed_tree: _tree, ...before } = copy.tables;
+    const old: Copy = {
+      manifest: {
+        ...copy.manifest,
+        // A backup from before charts over time names none of the projects migrations from 24 on.
+        migrations: copy.manifest.migrations.filter(
+          (m) => !/^projects\/(\d+)$/.test(m) || Number(m.split("/")[1]) < 24,
+        ),
+        tables: copy.manifest.tables
+          .filter((t) => t.name !== "state_log" && t.name !== "removed_tree")
+          .map((t) =>
+            t.name === "charts"
+              ? { ...t, columns: kept, rows: 1 }
+              : t.name === "item_values"
+                ? { ...t, rows: single.length }
+                : t.name === "item_states"
+                  ? { ...t, columns: unlogged }
+                  : t,
+          ),
+      },
+      tables: {
+        ...before,
+        item_values: { ...values, rows: single },
+        item_states: {
+          ...states,
+          columns: unlogged,
+          rows: states.rows.map((r) =>
+            r.filter((_, i) => unlogged.includes(states.columns[i] ?? "")),
+          ),
+        },
+        charts: {
+          columns: kept,
+          rows: charts.rows
+            .slice(0, 1)
+            .map((r) =>
+              r.filter((_, i) => kept.includes(charts.columns[i] ?? "")),
+            ),
+          next: null,
+          people: [],
+        },
+      },
+    };
+    expect(old.manifest.migrations).not.toEqual(copy.manifest.migrations);
+    const { id } = await bringBack(old, []);
+    const { charts: read } = await ok<Projects.Insights>(
+      projectOf(id),
+      token,
+      "GET",
+      "/insights",
+    );
+    expect(read).toMatchObject([
+      { number: 1, name: "By size", kind: "field", layout: "bar" },
+    ]);
   });
 
   it("is listed with every other, by id", async () => {

@@ -30,7 +30,6 @@ import type * as Projects from "@githost/repo/projects";
 import type { CodeAnswered, Refused } from "@githost/repo/packs";
 import type * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
-import type * as Record_ from "@githost/repo/record";
 import type * as Refs from "@githost/repo/refs";
 import type * as Repo from "@githost/repo/repo";
 import type * as Said from "@githost/repo/said";
@@ -116,8 +115,6 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     statuses: { agent: "mona/scout" },
     timeline: {},
     remove_status: { id: 4, agent: "mona/scout", repo: "mona/kiosk" },
-    record: { repo: "mona/kiosk" },
-    project: { repo: "mona/kiosk", path: "web" },
     projects: { owner: "mona" },
     project_view: { owner: "mona", number: 1, view: 1 },
     project_archived: { owner: "mona", number: 1, query: "plan" },
@@ -138,6 +135,12 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       number: 1,
       name: "Target date",
       type: "date",
+    },
+    project_change_field: {
+      owner: "mona",
+      number: 1,
+      field: "Status",
+      options: ["Todo", "Done"],
     },
     project_save_view: {
       owner: "mona",
@@ -238,10 +241,8 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     promote: { repo: "mona/kiosk", number: 7, item: "Do it" },
     overlaps: { repo: "mona/kiosk", ref: "fix" },
     session: {},
-    program_status: { repo: "mona/kiosk" },
-    show_project: { repo: "mona/kiosk", project: "app" },
+    record: { repo: "mona/kiosk", read: "file", path: "README.md" },
     show_open: {},
-    view_mark_seen: { thing: "record:501/app", at: 1 },
     commit_files: {
       repo: "mona/kiosk",
       message: "Note",
@@ -261,18 +262,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     },
   };
 
-/** The connector's own `record`: an agent has another tool of that name. */
-const CONNECTOR_ARGS: typeof VALID_ARGS = {
-  record: { repo: "mona/kiosk", read: "file", path: "README.md" },
-};
-const onlyConnectors = (t: Tool): boolean =>
-  CONNECTOR_TOOLS.includes(t) &&
-  !AGENT_TOOLS.includes(t) &&
-  !SUPERVISOR_TOOLS.includes(t);
-const argsFor = (t: Tool) =>
-  (onlyConnectors(t) ? CONNECTOR_ARGS[t.name] : undefined) ??
-  VALID_ARGS[t.name] ??
-  {};
+const argsFor = (t: Tool) => VALID_ARGS[t.name] ?? {};
 
 const SCOUT = DIRECTORY.agents[0].id;
 
@@ -487,6 +477,7 @@ const WHO: Account.WhoAmI = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    wokenAlso: null,
     overflowed: null,
     kept: null,
     guide: null,
@@ -553,6 +544,7 @@ const SCOUT_SESSION: Session.View = {
   wokenBy: null,
   wokenAt: null,
   wokenFrom: null,
+  wokenAlso: null,
   overflowed: null,
   kept: null,
   guide: null,
@@ -619,6 +611,7 @@ function goalAnswer(s: Sent): Goal.View {
             claim: null,
           },
     lastCall: null,
+    met: null,
     mayCall: false,
   };
 }
@@ -694,6 +687,7 @@ function accountAnswer(s: Sent): Answer {
         accountId: SCOUT,
         creatorId: SCOUT + 1,
         chain: [SCOUT + 1],
+        tokens: [{ name: "first", madeBy: SCOUT + 1, expiresAt: null }],
       } satisfies Agents.Adopted,
     };
   if (s.path.startsWith("/agents?"))
@@ -775,6 +769,7 @@ function accountAnswer(s: Sent): Answer {
       body: {
         state: FIVE_DOLLARS,
         pace: { perHour: 0, lastDay: 0 },
+        slots: [],
         lowAt: null,
         ledger: [
           {
@@ -882,77 +877,6 @@ const REVIEWS_BLOCKER: Merge.Blocker = {
 };
 
 /** The Repo's answers to the issue, pull and merge tools' calls. */
-/** A root record page, as the repository object answers it (one branch past the list). */
-const RECORD_COMMIT: Record_.Commit = {
-  sha: HEAD,
-  subject: "Wrap the header",
-  at: Date.UTC(2026, 11, 3),
-  author: { accountId: 101, name: "Mona" },
-};
-const RECORD_PROJECT: Record_.ProjectPage = {
-  path: "web",
-  name: "web",
-  title: null,
-  parent: "",
-  statusPath: "web/STATUS.md",
-  statusLine: "Shipping the header.",
-  statusBranch: null,
-  plan: null,
-  last: RECORD_COMMIT,
-  authors: [{ accountId: 101, name: "Mona" }],
-  branch: null,
-  below: 2,
-};
-const RECORD_STATUS: Record_.Doc = {
-  path: "STATUS.md",
-  branch: "refs/heads/main",
-  markdown: "# Kiosk",
-  html: "<h1>Kiosk</h1>",
-  truncated: false,
-  tooLarge: null,
-  last: RECORD_COMMIT,
-};
-const RECORD: Record_.Summary = {
-  pending: false,
-  computedAt: Date.UTC(2026, 11, 3),
-  config: {
-    status: ["STATUS.md"],
-    plan: ["PLAN.md"],
-    include: [],
-    exclude: [],
-    branch: "project/{name}",
-  },
-  ref: "refs/heads/main",
-  builtFrom: HEAD,
-  configError: null,
-  configWarnings: [],
-  status: RECORD_STATUS,
-  plan: null,
-  projectsTruncated: false,
-  notes: [],
-  branches: [
-    {
-      name: "refs/heads/wrap",
-      sha: HEAD,
-      ahead: 2,
-      behind: 1000,
-      capped: true,
-      aheadCapped: false,
-      behindCapped: true,
-      last: RECORD_COMMIT,
-    },
-  ],
-  branchesTotal: 3,
-  branchesTruncated: true,
-  activity: [{ ...RECORD_COMMIT, branch: "refs/heads/main", project: "web" }],
-  project: null,
-  projects: [RECORD_PROJECT],
-  projectsTotal: 1,
-  projectActivity: [],
-  activityMore: false,
-  workers: [],
-};
-
 /** Status 4 of mona/scout's, as mona/kiosk keeps it: about issue 7 there. */
 const SCOUT_STATUS: Said.Val = {
   homeId: 101,
@@ -1294,37 +1218,6 @@ function repoAnswer(s: Sent): Answer {
         version: "v1",
       } satisfies Pulls.ReviewVal,
     };
-  if (s.path === "/record?project=app")
-    return {
-      status: 200,
-      body: {
-        ...RECORD,
-        project: {
-          ...RECORD_PROJECT,
-          path: "app",
-          plan: { path: "app/PLAN.md", heading: "Plan" },
-        },
-        status: { ...RECORD_STATUS, markdown: "# App\n\nShipping the app.\n" },
-        projectActivity: [
-          {
-            ...RECORD_COMMIT,
-            subject: "Old",
-            at: Date.UTC(2026, 11, 2),
-            branch: "refs/heads/main",
-            project: "app",
-          },
-          {
-            ...RECORD_COMMIT,
-            subject: "New",
-            at: Date.UTC(2026, 11, 4),
-            branch: "refs/heads/main",
-            project: "app",
-          },
-        ],
-      } satisfies Record_.Summary,
-    };
-  if (s.path === "/record" || s.path.startsWith("/record?"))
-    return { status: 200, body: RECORD };
   if (s.path.startsWith("/issues/similar?"))
     return {
       status: 200,
@@ -1489,12 +1382,9 @@ const SINCE: Tenant.Status.Since = {
 /** Scout's newest session, failed at its start clone, as its owner's Tenant has it. */
 const SCOUT_FAILED: Tenant.Feed.AgentStats = {
   agentId: 2 ** 40 + 1,
-  events: 0,
   lastAt: null,
   lastPushAt: null,
   repos: 0,
-  shared: [],
-  sharedMore: false,
   now: {
     session: "0123456789abcdef0123",
     moment: "failed",
@@ -1561,6 +1451,7 @@ const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   visibility: "public",
   createdAt: 0,
   description: null,
+  topics: [],
   defaultBranch: "main",
   parentId: null,
   updatedAt: 0,
@@ -1684,17 +1575,6 @@ function answerFor(s: Sent): Answer {
       } satisfies Reads.ReadableAnswer,
     };
   const code = /^\/code\/(\w+)$/.exec(s.path)?.[1];
-  if (code !== undefined && at(s.body, "params", "path") === "app/PLAN.md")
-    return {
-      status: 200,
-      body: new TextEncoder().encode("# Plan\n\n## First\n\n## Second\n"),
-      headers: { "x-githost-oid": "f".repeat(40) },
-    };
-  if (s.path.startsWith("/marks/"))
-    return {
-      status: 200,
-      body: { previous: Date.UTC(2026, 11, 3) } satisfies Inbox.MarkAnswer,
-    };
   if (code !== undefined) return codeAnswer(code);
   if (s.path.startsWith("/reads/repos"))
     return {
@@ -2117,9 +1997,7 @@ describe("the tool table", () => {
     expect(await names(w.accounts.person.token)).toEqual(both);
     expect(await names(w.accounts.connector.token)).toEqual([
       "repos",
-      "program_status",
       "record",
-      "project",
       "projects",
       "project_view",
       "search",
@@ -2314,33 +2192,21 @@ describe("each tool", () => {
     ]);
   });
 
-  it("status says in its words what a session started before it was just text sends beside them", async () => {
+  it("status takes text and nothing else", async () => {
     const w = fakeWorld({
       reads: answerFor,
       tenant: tenantAnswer,
       repo: repoAnswer,
     });
-    const agent = w.accounts.agent.token;
-    const r = await callTool(w, agent, "status", {
-      text: "Moving the carriers",
-      issue: "mona/kiosk#7",
-      assuming: ["One server runs it", "Nobody calls v1."],
-      answers: [{ status: 3, n: 1 }],
-    });
-    expect(at(r.body, "result", "isError")).not.toBe(true);
-    expect(w.repoCalls().find((s) => s.name === "t101")?.body).toEqual({
-      text: "Moving the carriers (mona/kiosk#7). One server runs it. Nobody calls v1.",
-      issue: { repoId: 501, repo: "mona/kiosk", number: 7 },
-      copies: [],
-    });
-    // Anything else it doesn't take is still refused, and nothing more is said.
-    const calls = w.repoCalls().length;
-    const bad = await callTool(w, agent, "status", {
+    const r = await callTool(w, w.accounts.agent.token, "status", {
       text: "On it",
       mood: "ok",
     });
-    expect(at(bad.body, "result", "isError")).toBe(true);
-    expect(w.repoCalls()).toHaveLength(calls);
+    expect(at(r.body, "result", "isError")).toBe(true);
+    expect(JSON.stringify(r.body)).toContain(
+      "no argument mood: this tool takes text",
+    );
+    expect(w.repoCalls()).toHaveLength(0);
   });
 
   it("status says who reads it where the repository refuses the copy, and never that it's private where it didn't answer", async () => {
@@ -3565,6 +3431,72 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
+    const ids = [
+      "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81",
+      "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e82",
+    ];
+    let n = 0;
+    const w = fakeWorld({
+      repo: repoAnswer,
+      reads: (s) =>
+        /^\/repos\/\d+\/images$/.test(s.path) && s.method === "POST"
+          ? {
+              status: 201,
+              body: { imageId: ids[n++], type: "image/png", bytes: 8 },
+            }
+          : { status: 404, body: { message: "Not Found" } },
+    });
+    const png = btoa(
+      String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10),
+    );
+    const r = await callTool(w, w.accounts.person.token, "comment", {
+      repo: "mona/kiosk",
+      number: 7,
+      markdown: "Before: ![The old header](image:1), written `![…](image:1)`",
+      images: [
+        { content_base64: png, alt: "The old header" },
+        { content_base64: png, alt: "The [new] header" },
+      ],
+    });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    const uploads = w
+      .repoCalls()
+      .filter((c) => c.to === "reads" && c.path.endsWith("/images"));
+    expect(uploads).toHaveLength(2);
+    const comment = repoWork(w).find((c) => c.path === "/issues/7/comments");
+    const body = String(at(comment?.body, "body"));
+    expect(body).toMatch(
+      new RegExp(
+        "^Before: !\\[The old header\\]\\(https?://[^)]+/mona/kiosk/images/" +
+          ids[0] +
+          "\\), written ",
+      ),
+    );
+    expect(body).toContain("![The \\[new\\] header](");
+    expect(body).toContain("written `![…](image:1)`");
+    expect(body.endsWith("/mona/kiosk/images/" + ids[1] + ")")).toBe(true);
+  });
+
+  it("comment refuses an image given as a path without the plugin, and more than four", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const at7 = { repo: "mona/kiosk", number: 7, markdown: "look" };
+    const path = await callTool(w, w.accounts.person.token, "comment", {
+      ...at7,
+      images: [{ path: "/tmp/shot.png" }],
+    });
+    expect(at(path.body, "result", "isError")).toBe(true);
+    expect(JSON.stringify(path.body)).toContain("Claude Code plugin");
+    const many = await callTool(w, w.accounts.person.token, "comment", {
+      ...at7,
+      images: Array.from({ length: 5 }, () => ({ content_base64: "iVBORw==" })),
+    });
+    expect(at(many.body, "result", "isError")).toBe(true);
+    expect(repoWork(w).filter((c) => c.path === "/issues/7/comments")).toEqual(
+      [],
+    );
+  });
+
   it("takes a text as markdown or body, whichever the tool names it, and refuses two different ones", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const at7 = { repo: "mona/kiosk", number: 7 };
@@ -4485,83 +4417,6 @@ describe("the merge tools", () => {
     expect(w.repoCalls().length).toBeLessThanOrEqual((tool?.bound ?? 0) + 1);
   });
 
-  it("project reads one project's page without the root's branches, and needs a path", async () => {
-    const w = fakeWorld({ repo: repoAnswer });
-    const r = await callTool(w, w.accounts.agent.token, "project", {
-      repo: "mona/kiosk",
-      path: "/web/",
-    });
-    const page = at(r.body, "result", "structuredContent");
-    expect(page).toMatchObject({ pending: false, activity_more: false });
-    expect(at(page, "branches")).toBeUndefined();
-    expect(
-      w
-        .repoCalls()
-        .filter((c) => c.to === "repo")
-        .map((c) => c.method + " " + c.path),
-    ).toEqual(["GET /record?project=web"]);
-    const root = await callTool(w, w.accounts.agent.token, "project", {
-      repo: "mona/kiosk",
-      path: "",
-    });
-    expect(at(root.body, "result", "isError")).toBeUndefined();
-    const none = await callTool(w, w.accounts.agent.token, "project", {
-      repo: "mona/kiosk",
-    });
-    expect(at(none.body, "result", "isError")).toBe(true);
-  });
-
-  it("record reads the page in one Repo call, names its authors, and keeps the top when brief", async () => {
-    const w = fakeWorld({ repo: repoAnswer });
-    const r = await callTool(w, w.accounts.agent.token, "record", {
-      repo: "mona/kiosk",
-    });
-    expect(at(r.body, "result", "isError")).toBeUndefined();
-    expect(at(r.body, "result", "structuredContent")).toMatchObject({
-      pending: false,
-      config: { status: ["STATUS.md"], plan: ["PLAN.md"] },
-      status: { path: "STATUS.md", markdown: "# Kiosk" },
-      branches: [
-        { name: "refs/heads/wrap", ahead_capped: false, behind_capped: true },
-      ],
-      branches_total: 3,
-      branches_truncated: true,
-      projects: [
-        {
-          path: "web",
-          status_line: "Shipping the header.",
-          below: 2,
-          last: { author: { login: "mona", name: "Mona" } },
-        },
-      ],
-      activity: [{ sha: HEAD, author: { login: "mona" }, project: "web" }],
-      activity_more: false,
-    });
-    expect(
-      w
-        .repoCalls()
-        .filter((c) => c.to === "repo")
-        .map((c) => c.method + " " + c.path),
-    ).toEqual(["GET /record"]);
-    const tool = ALL_TOOLS.find((t) => t.name === "record");
-    expect(w.repoCalls().length).toBeLessThanOrEqual(tool?.bound ?? 0);
-    const brief = await callTool(w, w.accounts.agent.token, "record", {
-      repo: "mona/kiosk",
-      project: "/web/",
-      brief: true,
-    });
-    const top = at(brief.body, "result", "structuredContent");
-    expect(top).toMatchObject({
-      brief: true,
-      status: { path: "STATUS.md" },
-      projects: [{ path: "web", below: 2 }],
-    });
-    expect(at(top, "branches")).toBeUndefined();
-    expect(at(top, "activity")).toBeUndefined();
-    expect(at(top, "page")).toMatch(/\/mona\/kiosk\/projects\/web$/);
-    expect(w.repoCalls().map((c) => c.path)).toContain("/record?project=web");
-  });
-
   it("cancel_merge turns auto-merge off, or takes the pull out of the merge queue", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const off = await callTool(w, w.accounts.person.token, "cancel_merge", {
@@ -5071,7 +4926,6 @@ describe("the supervisor tools", () => {
         runner: null,
         goal: null,
         message: null,
-        role: null,
         fresh: false,
         resume: false,
       },
@@ -5079,7 +4933,6 @@ describe("the supervisor tools", () => {
         runner: null,
         goal: null,
         message: "again",
-        role: null,
         fresh: true,
         resume: false,
         model: null,
@@ -5246,7 +5099,6 @@ describe("the supervisor tools", () => {
         runner: null,
         goal: null,
         message: "go on",
-        role: null,
         fresh: false,
         resume: false,
       },
@@ -6235,11 +6087,15 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       machine_id: "0b5e2a4c-6f1d-4e8a",
       machine_name: "Ada's laptop",
     });
-    expect(at(begun.body, "result", "structuredContent")).toEqual({
+    // Whose run, on which githost: without them the plugin sends nothing (parseBegun).
+    const said = at(begun.body, "result", "structuredContent");
+    expect(said).toMatchObject({
       session: "0123456789abcdef0123",
       transcripts: "githost",
       again: false,
+      agent_id: w.accounts.agent.principal.id,
     });
+    expect(typeof at(said, "origin")).toBe("string");
     const appended = await callTool(w, token, "append_transcript", {
       session: "0123456789abcdef0123",
       offset: 8,
@@ -6356,6 +6212,10 @@ describe("turn_end and turn_rest", () => {
         },
         reason: "review_requested",
         at: until,
+        // Words written there, which turn_end leaves out: it gives each ask's title.
+        mentions: [
+          { by: 101, passages: ["@mona/scout is this the right one?"] },
+        ],
       },
     ],
     more: false,
@@ -7489,76 +7349,6 @@ describe("a connected chat's record", () => {
   });
 });
 
-describe("the project view", () => {
-  it("show_project reads the page, plan and marker; Mark seen moves the marker to the newest change shown", async () => {
-    const w = fakeWorld({
-      repo: repoAnswer,
-      reads: answerFor,
-      inbox: answerFor,
-    });
-    const token = w.accounts.connector.token;
-    // A 2026 client: no session, and each request says it draws views.
-    const tap = (name: string, args: Readonly<Record<string, unknown>>) =>
-      callTool(w, token, name, args, {
-        params: {
-          _meta: {
-            "io.modelcontextprotocol/clientCapabilities": {
-              "io.modelcontextprotocol/ui": {},
-            },
-          },
-        },
-      });
-    const shown = await tap("show_project", {
-      repo: "mona/kiosk",
-      project: "app",
-    });
-    const out = at(shown.body, "result", "structuredContent");
-    expect(at(out, "status", "opening")).toBe("Shipping the app.");
-    expect(at(out, "plan", "outline")).toEqual(["First", "Second"]);
-    expect(arrayAt(at(out, "changed")).map((c) => at(c, "subject"))).toEqual([
-      "New",
-    ]);
-    // Showing reads the marker (at 0) and moves nothing.
-    const marks = () =>
-      w.repoCalls().filter((c) => c.path.startsWith("/marks/"));
-    expect(marks().map((c) => at(c.body, "at"))).toEqual([0]);
-    const mark = at(out, "mark_seen");
-    expect(mark).toEqual({
-      thing: "record:501/app",
-      at: Date.UTC(2026, 11, 4),
-    });
-    // The view passes back what it was given.
-    const seen = await tap("view_mark_seen", {
-      thing: at(mark, "thing"),
-      at: at(mark, "at"),
-    });
-    expect(at(seen.body, "result", "isError")).toBeUndefined();
-    expect(marks().map((c) => [c.path, at(c.body, "at")])).toEqual([
-      ["/marks/record%3A501%2Fapp", 0],
-      ["/marks/record%3A501%2Fapp", Date.UTC(2026, 11, 4)],
-    ]);
-    // Only a project page's marker, and never past now.
-    const other = await tap("view_mark_seen", {
-      thing: "feed",
-      at: 1,
-    });
-    expect(at(other.body, "result", "isError")).toBe(true);
-    expect(String(at(other.body, "result", "content", 0, "text"))).toContain(
-      "the one show_project gave",
-    );
-    const later = Date.now() + 86_400_000;
-    await tap("view_mark_seen", {
-      thing: "record:501/app",
-      at: later,
-    });
-    const last = at(marks()[2]?.body, "at");
-    expect(typeof last === "number" && last < later).toBe(true);
-    expect(
-      (await refusedOf("the project view", w.repoCalls())).refused,
-    ).toEqual([]);
-  });
-});
-
 describe("the open view", () => {
   it("lists review requests and goals closed, newest first", async () => {
     const w = fakeWorld({
@@ -7677,6 +7467,7 @@ const P_ITEM: Projects.ItemVal = {
   archivedAt: null,
   createdAt: 1,
   updatedAt: 1,
+  movedAt: null,
   values: [{ fieldId: 2, kind: "option", optionId: "o2" }],
 };
 
@@ -7705,6 +7496,7 @@ function projectAnswer(s: Sent): Answer {
       body: {
         ...framed,
         page: { rows: [P_ITEM], total: 1, after: null },
+        unasked: false,
         view: P_VIEW,
         views: [P_VIEW],
       } satisfies Projects.FramedViewItems,
@@ -7715,6 +7507,7 @@ function projectAnswer(s: Sent): Answer {
       body: {
         ...framed,
         role: "write",
+        unasked: false,
         page: { rows: [{ ...P_ITEM, archivedAt: 2 }], total: 4, after: "a1" },
       } satisfies Projects.FramedArchive,
     };
@@ -7756,6 +7549,11 @@ function projectAnswer(s: Sent): Answer {
     return {
       status: s.method === "POST" ? 201 : 200,
       body: { ...framed, view: P_VIEW } satisfies Projects.FramedView,
+    };
+  if (s.path.startsWith("/fields/"))
+    return {
+      status: 200,
+      body: { ...framed, field: P_FIELDS[1] ?? P_FIELDS[0] },
     };
   if (s.path === "/fields") {
     const [field] = P_FIELDS;
@@ -7810,7 +7608,7 @@ describe("the Projects tools", () => {
     expect(at(r.body, "result", "isError")).toBeUndefined();
     const asked = w.sent.find((c) => c.to === "project");
     expect(asked?.method).toBe("GET");
-    expect(asked?.path).toBe("/archive?query=plan&first=10&after=a0");
+    expect(asked?.path).toBe("/archive?query=plan&first=10&after=a0&whole=1");
     expect(at(r.body, "result", "structuredContent", "items")).toEqual([
       {
         item: 3,
@@ -7830,6 +7628,59 @@ describe("the Projects tools", () => {
     expect(String(at(archived.body, "result", "content", 0, "text"))).toContain(
       "until project_set_item with archived false brings it back",
     );
+  });
+
+  it("project_view goes on checking the items' owners, and says so rather than answer no items", async () => {
+    // The Project is still checking for `checks` calls, then lists its one item.
+    const view = async (checks: number) => {
+      let calls = 0;
+      const w = fakeWorld({
+        tenant: tenantAnswer,
+        project: (s) => {
+          if (!/^\/views\/\d+\/items/.test(s.path)) return projectAnswer(s);
+          calls++;
+          return calls > checks
+            ? projectAnswer(s)
+            : {
+                status: 200,
+                body: {
+                  project: P_PROJECT,
+                  fields: P_FIELDS,
+                  page: { rows: [], total: 0, after: "c" + String(calls) },
+                  unasked: true,
+                  view: P_VIEW,
+                  views: [P_VIEW],
+                } satisfies Projects.FramedViewItems,
+              };
+        },
+      });
+      const r = await callTool(w, w.accounts.person.token, "project_view", {
+        owner: "mona",
+        number: 1,
+      });
+      expect(at(r.body, "result", "isError")).toBeUndefined();
+      return {
+        answer: at(r.body, "result", "structuredContent"),
+        said: String(at(r.body, "result", "content", 0, "text")),
+        asked: w.sent.filter((c) => c.to === "project").map((c) => c.path),
+      };
+    };
+    const soon = await view(2);
+    expect(soon.asked).toEqual([
+      "/views/0/items?first=30&whole=1",
+      "/views/0/items?first=30&after=c1&whole=1",
+      "/views/0/items?first=30&after=c2&whole=1",
+    ]);
+    expect(soon.answer).toMatchObject({ total: 1, next: null });
+    expect(at(soon.answer, "still_checking")).toBeUndefined();
+    const later = await view(9);
+    expect(later.asked).toHaveLength(3);
+    expect(later.answer).toMatchObject({ items: [], total: null, next: "c3" });
+    for (const words of [
+      String(at(later.answer, "still_checking")),
+      later.said,
+    ])
+      expect(words).toContain("This isn't an empty answer: call again");
   });
 
   it("project_status_updates lists them, and project_save_status_update posts one or changes what's given", async () => {
@@ -7951,7 +7802,7 @@ describe("the Projects tools", () => {
     for (const wrong of [
       { name: "Area", type: "single_select" },
       { name: "Due", type: "date", options: ["Soon"] },
-      { name: "Sprint", type: "iteration" },
+      { name: "Sprint", type: "iteration", options: ["One"] },
     ])
       expect(at((await add(wrong)).body, "result", "isError")).toBe(true);
     expect(posted().length).toBe(1);
@@ -7960,6 +7811,160 @@ describe("the Projects tools", () => {
       { id: null, name: "Web", color: "GRAY", description: "" },
       { id: null, name: "API", color: "GRAY", description: "" },
     ]);
+    expect(
+      at(
+        (await add({ name: "Areas", type: "multi_select" })).body,
+        "result",
+        "isError",
+      ),
+    ).toBe(true);
+    await add({ name: "Areas", type: "multi_select", options: ["Web"] });
+    expect(at(posted()[2]?.body, "dataType")).toBe("MULTI_SELECT");
+  });
+
+  it("project_add_field makes an iteration field from its start and length", async () => {
+    const w = world();
+    const add = (more: object) =>
+      callTool(w, w.accounts.person.token, "project_add_field", {
+        owner: "mona",
+        number: 1,
+        name: "Sprint",
+        ...more,
+      });
+    const made = await add({
+      type: "iteration",
+      start_date: "2027-01-04",
+      duration_days: 7,
+    });
+    expect(at(made.body, "result", "isError")).toBeUndefined();
+    const posted = () =>
+      w.sent.filter((c) => c.to === "project" && c.path === "/fields");
+    expect(at(posted()[0]?.body, "iteration")).toEqual({
+      startDate: "2027-01-04",
+      duration: 7,
+      iterations: [],
+    });
+    await add({ type: "iteration" });
+    expect(at(posted()[1]?.body, "iteration", "duration")).toBe(14);
+    for (const wrong of [
+      { type: "iteration", start_date: "next week" },
+      { type: "iteration", duration_days: 99 },
+      { type: "date", start_date: "2027-01-04" },
+    ])
+      expect(at((await add(wrong)).body, "result", "isError")).toBe(true);
+    expect(posted().length).toBe(2);
+  });
+
+  it("project_change_field renames, replaces options by name, adds iterations and deletes, in a read and a write", async () => {
+    const sprint: Projects.FieldVal = {
+      ...P_FIELD(4, "Sprint", "ITERATION"),
+      updatedAt: 7,
+      iteration: {
+        startDay: 1,
+        duration: 14,
+        iterations: [
+          {
+            id: "i1",
+            title: "Iteration 1",
+            startDate: "2027-01-04",
+            duration: 14,
+          },
+          {
+            id: "i2",
+            title: "Iteration 2",
+            startDate: "2027-01-18",
+            duration: 14,
+          },
+        ],
+      },
+    };
+    const fields = [...P_FIELDS, sprint];
+    const w = fakeWorld({
+      project: (s) =>
+        s.method === "GET" && s.path === "/fields"
+          ? { status: 200, body: { project: P_PROJECT, fields } }
+          : projectAnswer(s),
+      tenant: tenantAnswer,
+    });
+    const change = (more: object) =>
+      callTool(w, w.accounts.person.token, "project_change_field", {
+        owner: "mona",
+        number: 1,
+        ...more,
+      });
+    const writes = () =>
+      w.sent.filter((c) => c.to === "project" && c.method !== "GET");
+
+    const options = await change({
+      field: "status",
+      options: ["Todo", "doing", "DONE"],
+    });
+    expect(at(options.body, "result", "isError")).toBeUndefined();
+    expect(writes()[0]?.path).toBe("/fields/2");
+    expect(writes()[0]?.body).toEqual({
+      name: null,
+      options: [
+        { id: "o1", name: "Todo", color: "GRAY", description: "" },
+        { id: null, name: "doing", color: "GRAY", description: "" },
+        { id: "o2", name: "DONE", color: "GREEN", description: "" },
+      ],
+      iteration: null,
+      expectUpdatedAt: 1,
+    });
+    // One read of the fields and one write: the bound of 3 with the directory.
+    expect(w.sent.filter((c) => c.to === "project").length).toBe(2);
+
+    await change({ field: "Sprint", add_iterations: 2, new_name: "Cycle" });
+    expect(writes()[1]?.body).toEqual({
+      name: "Cycle",
+      options: null,
+      iteration: {
+        startDate: "2027-01-04",
+        duration: 14,
+        iterations: [
+          {
+            id: "i1",
+            title: "Iteration 1",
+            startDate: "2027-01-04",
+            duration: 14,
+          },
+          {
+            id: "i2",
+            title: "Iteration 2",
+            startDate: "2027-01-18",
+            duration: 14,
+          },
+          {
+            id: null,
+            title: "Iteration 3",
+            startDate: "2027-02-01",
+            duration: 14,
+          },
+          {
+            id: null,
+            title: "Iteration 4",
+            startDate: "2027-02-15",
+            duration: 14,
+          },
+        ],
+      },
+      expectUpdatedAt: 7,
+    });
+
+    const gone = await change({ field: "Points", delete: true });
+    expect(at(gone.body, "result", "isError")).toBeUndefined();
+    expect(writes()[2]?.method).toBe("DELETE");
+    expect(writes()[2]?.path).toBe("/fields/3");
+
+    for (const wrong of [
+      { field: "Points" },
+      { field: "Points", delete: true, new_name: "P" },
+      { field: "Points", add_iterations: 1 },
+      { field: "Points", options: [] },
+      { field: "Effort", new_name: "Size" },
+    ])
+      expect(at((await change(wrong)).body, "result", "isError")).toBe(true);
+    expect(writes().length).toBe(3);
   });
 
   it("project_save_view saves a view whole by field names, and moves it", async () => {
@@ -8033,6 +8038,9 @@ describe("the Projects tools", () => {
         state: "open",
       },
       parent: null,
+      parentTitle: null,
+      draft: false,
+      linkedPulls: [],
       reviewers: [
         { person: P_PERSON, word: "commented" },
         { person: { ...P_PERSON, login: "ines" }, word: "requested" },
@@ -8047,7 +8055,7 @@ describe("the Projects tools", () => {
       number: 20,
       isPull: false,
       milestone: null,
-      reviewers: undefined,
+      reviewers: [],
       linkedPulls: [
         {
           number: 21,

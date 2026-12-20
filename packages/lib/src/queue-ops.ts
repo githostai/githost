@@ -76,6 +76,13 @@ interface QueueDrainParams<C extends Queue.Context, M extends Queue.Message> {
    * dropped, so the deploy that fixes its cost runs it.
    */
   readonly budget?: number | undefined;
+  /**
+   * What a message may make past its type's cost: a unit of work's own lookups, such as the
+   * directory's one primary retry (directory d1.ts FOUND_RETRIES). Charged to each message whose type
+   * makes any call (a cost of 0 makes none, so it can't make that one), so a drain of many stays
+   * within its budget. Undefined: 0.
+   */
+  readonly perMessage?: number | undefined;
   /** The wait before a failed message's next attempt, from its attempts and its type's retry policy. */
   readonly retryAfter: (attempts: number, retry: Queue.Retry) => number;
   /**
@@ -221,17 +228,18 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
         continue;
       }
       const retry = policy.retry ?? RETRY;
-      if (params.budget !== undefined && policy.cost > params.budget) {
+      const cost = charged(policy.cost, params.perMessage ?? 0);
+      if (params.budget !== undefined && cost > params.budget) {
         QueueSql.hold(context.sql, message, {
           until: now() + OVER_BUDGET_HOLD_MS,
           attempts: message.attempts,
         });
         console.error(
-          `NEVER RUNS ${params.entity} ${message.type} #${String(message.messageId)}: its type costs ${String(policy.cost)} subrequests, more than an invocation's whole budget of ${String(params.budget)}. Held until code whose cost fits is deployed.`,
+          `NEVER RUNS ${params.entity} ${message.type} #${String(message.messageId)}: its type costs ${String(cost)} subrequests, more than an invocation's whole budget of ${String(params.budget)}. Held until code whose cost fits is deployed.`,
         );
         continue;
       }
-      if (policy.cost > params.budgetLeft()) {
+      if (cost > params.budgetLeft()) {
         QueueSql.unclaim(context.sql);
         QueueSql.leaveGroups(context.sql);
         memory.next = now();
@@ -329,7 +337,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
  * `_retention` passes, while a class moves onto the queue; undefined when it has none). Called only
  * on a constructed Domain: the skill's fetch tail runs it only when the context exists.
  *
- * What it reads (MECHANISMS.md §0): nothing, when this wake already knows when the queue is next due
+ * What it reads (the wiki's What-githost-may-cost, rule 2): nothing, when this wake already knows when the queue is next due
  * (each enqueue and each claim keeps that in memory) and what alarm is stored; otherwise one row per
  * priority, the first of each, and the alarm, once. It calls setAlarm only when the time moves.
  *
@@ -381,7 +389,7 @@ async function scheduleNextAlarm(
 
 /**
  * One alarm's drain held to a fixed number of subrequests, `budget`: each message is charged its
- * type's declared cost as it runs, and the drain stops before a message whose cost no longer fits
+ * type's declared cost and `perMessage` as it runs, and the drain stops before a message whose cost no longer fits
  * (the rest wait for the next alarm). The budget is the alarm's declared bound in its Worker's route
  * table, so `limits.subrequests` covers it whatever the queue holds. It must cover every type's
  * cost, or a message of that type would never run: the Worker's tests hold it to that.
@@ -390,7 +398,11 @@ function drainBudget<C extends Queue.Context, M extends Queue.Message>(
   budget: number,
   policies: Queue.Policies<M>,
   receive: (access: Queue.ReceiveAccess<C>, message: M) => Promise<void>,
-): Pick<QueueDrainParams<C, M>, "receive" | "budgetLeft" | "budget"> {
+  perMessage = 0,
+): Pick<
+  QueueDrainParams<C, M>,
+  "receive" | "budgetLeft" | "budget" | "perMessage"
+> {
   const costs = new Map<string, number>(
     Object.entries<Queue.TypePolicy>(policies).map(([type, p]) => [
       type,
@@ -400,21 +412,35 @@ function drainBudget<C extends Queue.Context, M extends Queue.Message>(
   let spent = 0;
   return {
     budget,
+    perMessage,
     budgetLeft: () => budget - spent,
     receive: async (access, message) => {
       // The drain runs only types with a policy, so every message here has its cost.
-      spent += costs.get(message.type) ?? 0;
+      spent += charged(costs.get(message.type) ?? 0, perMessage);
       await receive(access, message);
     },
   };
 }
 
-/** The most any one message type of `policies` declares it costs. */
-function maxCost<M extends Queue.Message>(policies: Queue.Policies<M>): number {
+/** The most any one message of `policies` may cost: its type's declared cost, and `perMessage`. */
+function maxCost<M extends Queue.Message>(
+  policies: Queue.Policies<M>,
+  perMessage = 0,
+): number {
   return Math.max(
     0,
-    ...Object.values<Queue.TypePolicy>(policies).map((p) => p.cost),
+    ...Object.values<Queue.TypePolicy>(policies).map((p) =>
+      charged(p.cost, perMessage),
+    ),
   );
+}
+
+/**
+ * What a message of a type costing `cost` is charged: its cost, and `perMessage` when it makes any
+ * call at all (a type of cost 0 makes none, so none of a unit's own lookups either).
+ */
+function charged(cost: number, perMessage: number): number {
+  return cost === 0 ? 0 : cost + perMessage;
 }
 
 export type {
@@ -437,6 +463,7 @@ export {
   forgetQueue as forget,
   drainQueue as drain,
   drainBudget,
+  charged,
   maxCost,
   scheduleNextAlarm,
   QUEUE_DRAIN_MAX as DRAIN_MAX,

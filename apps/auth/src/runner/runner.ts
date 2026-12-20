@@ -36,8 +36,9 @@ const CONTAINER_RUNNER = "githost";
 /** A runner with no socket is online when it called within this long. */
 const ONLINE_MS = 3 * 60_000;
 /**
- * A runner's lastUsedAt is written at most this often: unlike a token's (Credential.TOUCH_MS), it's
- * how a runner is seen online, so it moves well within ONLINE_MS.
+ * The lastUsedAt of a runner with no socket is written at most this often: it's how that one is seen
+ * online, so it moves well within ONLINE_MS. With its socket open, the socket says so, and its use is
+ * written as a token's is (Credential.TOUCH_MS): an idle computer's reports write nothing between.
  */
 const SEEN_MS = 60_000;
 /**
@@ -76,6 +77,20 @@ interface RunnerView {
   readonly revokedAt: number | null;
   /** Who removed it, its owner or itself; null while it isn't removed. */
   readonly revokedBy: RunnerRevokedBy | null;
+}
+
+/** Where a computer's credential was last found leaked: it still works, and its owner ends it. */
+interface RunnerKeyFound {
+  readonly at: number;
+  /** After "was": "in a push by scout to acme/atlas". */
+  readonly where: string;
+  /** Whether what held it may still be there to read, not only seen and kept out. */
+  readonly kept: boolean;
+}
+
+/** GET /runners/:id: one runner; and to an owner, who can end it, where its credential was found. */
+interface RunnerDetail extends RunnerView {
+  readonly keyFound: RunnerKeyFound | null;
 }
 
 /** A runner's address: its owner's account and its id (its RunnerQueue is `r<id>`). */
@@ -331,6 +346,11 @@ type RunnerPick =
       readonly container: RunnerContainer | null;
       /** A computer, for an agent that goes to githost when it's offline or full, and can. */
       readonly overflows?: boolean;
+      /**
+       * Another computer than the one its conversation is on, because that one is offline (githost#237):
+       * the start begins a new conversation here, and says why.
+       */
+      readonly moved?: "offline";
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
   | {
@@ -441,6 +461,8 @@ export type {
   RunnerLoad as Load,
   RunnerKind as Kind,
   RunnerView as View,
+  RunnerKeyFound as KeyFound,
+  RunnerDetail as Detail,
   RunnerList as List,
   RunnerCapacity as Capacity,
   RunnerStartSecrets as StartSecrets,

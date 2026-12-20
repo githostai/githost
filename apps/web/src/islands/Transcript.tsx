@@ -11,7 +11,15 @@
 // got to every few seconds, as a job's log tails a running job. Each poll is one request. It holds
 // HOLD_BYTES from where the page starts (`?offset=`, or `?latest=1` for the newest words), then stops
 // and links what comes after, so a page never grows with its session.
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ICONS } from "../components/icons";
 import { lookOf } from "../components/states";
 import { agentWord } from "../lib/account/agent-state";
@@ -29,7 +37,13 @@ import {
 } from "../lib/transcript";
 import { folds, heardPieces, heardRuns, isLong, isPerson } from "../lib/heard";
 import { sessionActs } from "../lib/acts";
-import { agentPath, moment, profilePath, timeOfDay } from "../lib/format";
+import {
+  agentNamed,
+  agentPath,
+  moment,
+  profilePath,
+  timeOfDay,
+} from "../lib/format";
 
 type ActRow = Act & { key: string };
 type Tool = Extract<Row, { kind: "tool" }>;
@@ -37,6 +51,8 @@ type Step = Tool | Extract<Row, { kind: "thought" }>;
 
 interface Props {
   agent: string;
+  /** The page's owner and reader, so names read as they do in the rest of the page. */
+  naming: NamingAt;
   /** The session's id, and its page's path (what its pushes name as their Agent-Session). */
   session: string;
   page: string;
@@ -49,6 +65,8 @@ interface Props {
   /** A wake was asked for and not yet taken: stored as asleep until its runner starts it, it's said as
    *  starting (lib/account/woken-from.ts wokenWhen), and a poll's "asleep" doesn't undo that. */
   waking?: boolean;
+  /** It's up and between turns (lib/account/agent-state.ts restingSince). */
+  resting: boolean;
   /** Opened for its latest words (`?latest=1`): it goes to its end. */
   latest?: boolean;
   /** The first chunk, read and rendered on the server. */
@@ -103,11 +121,13 @@ function Mark({ name, person }: { name: string; person: boolean }) {
 
 const STATE_WORDS: Record<string, string> = {
   starting: "Starting: its words appear once its computer has started it.",
+  // Waiting for a place: the page above says why, and there's nothing of its own yet to say.
+  queued: "",
   running: "Live: new words appear as it works.",
   unheard: "Live, but unreachable: nothing has taken its messages lately.",
   // Out of budget: said once, in the page's pill, with Fund beside it; nothing here.
   exhausted: "",
-  asleep: "Asleep: the conversation goes on when it wakes.",
+  asleep: "Done for now: it goes on when something reaches it.",
   stopping: "Stopping: its last words arrive as its computer ends it.",
 };
 
@@ -146,16 +166,29 @@ function When({ at }: { at: number | null }) {
 
 // ---- who spoke ----
 
-/** A login as a link to its page; an agent's short name in its own transcript. */
-const short = (login: string) => login.slice(login.indexOf("/") + 1);
+/** Where the page stands and who reads it: an agent is named as the server's Who names it on this page. */
+export interface NamingAt {
+  where: string;
+  me: { readonly name: string; readonly kind: string } | null;
+}
+const Naming = createContext<NamingAt>({ where: "", me: null });
 
+/** An agent's name as the rest of the page says it (lib/format.ts agentNamed): one agent, one name. */
+function useNamed(): (login: string) => string {
+  const { where, me } = useContext(Naming);
+  return (login) => agentNamed(login, undefined, where, me).shown;
+}
+
+/** A login as a link to its page, named as the page names it. */
 function Who({ login }: { login: string }) {
+  const named = useNamed();
   return (
     <a
       className="tx-name"
       href={login.includes("/") ? agentPath(login) : profilePath(login)}
+      title={login}
     >
-      {login}
+      {named(login)}
     </a>
   );
 }
@@ -508,6 +541,7 @@ function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
 }
 
 function ActView({ a, agent }: { a: ActRow; agent: string }) {
+  const named = useNamed();
   return (
     <li
       className="tx-event tx-act"
@@ -518,7 +552,7 @@ function ActView({ a, agent }: { a: ActRow; agent: string }) {
       </span>
       <div className="tx-event-body">
         <p className="tx-event-head">
-          <span className="tx-who">{short(agent)}</span> {a.verb}{" "}
+          <span className="tx-who">{named(agent)}</span> {a.verb}{" "}
           <a href={a.href}>
             {a.what}
             {a.code !== undefined && (
@@ -568,6 +602,7 @@ export default function Transcript(p: Props) {
   const [rows, setRows] = useState<Row[]>(p.first.rows);
   const [acts, setActs] = useState<ActRow[]>(p.acts);
   const [state, setState] = useState(p.state);
+  const [resting, setResting] = useState(p.resting);
   const [complete, setComplete] = useState(
     p.first.final && p.first.next === null,
   );
@@ -710,6 +745,7 @@ export default function Transcript(p: Props) {
                   ? "starting"
                   : got.state,
               );
+              setResting(got.resting);
               ended = got.state === "ended";
               const now = sessionActs([...got.events], {
                 id: p.session,
@@ -756,24 +792,27 @@ export default function Transcript(p: Props) {
 
   // The page names the state too, server-rendered: the agent's header for its current session
   // (#ah-state, in the agent's own words), the session's head for any other (#ss-state). Keep it true.
-  const firstState = useRef(p.state);
+  const shown = useRef({ state: p.state, resting: p.resting });
   useEffect(() => {
-    if (state === firstState.current) return;
-    firstState.current = state;
+    if (state === shown.current.state && resting === shown.current.resting)
+      return;
+    shown.current = { state, resting };
     const own = document.getElementById("ss-state");
     const label = own ?? document.getElementById("ah-state");
     if (label === null) return;
-    const said = own !== null ? { state } : agentWord(state);
+    const said = own !== null ? { state } : agentWord(state, resting);
     const l = lookOf(said.state, "session");
     label.className = label.className.replace(/label-\w+/, `label-${l.v}`);
     label.innerHTML = `<svg class="octicon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[l.icon]}</svg>${said.label ?? l.word ?? state}`;
     if (own !== null) return;
-    // What the header said beside the old state (since when, on what, Wake) was that state's.
+    // What the header said beside the old state (since when, on what, why it rests, Wake) was that state's.
     for (const x of label.closest(".ah-state")?.children ?? [])
       if (!x.contains(label)) (x as HTMLElement).hidden = true;
+    const why = document.querySelector<HTMLElement>(".ah-names .resting");
+    if (why !== null) why.hidden = true;
     const wake = document.querySelector<HTMLElement>(".ah-wake");
     if (wake !== null) wake.hidden = state !== "asleep";
-  }, [state]);
+  }, [state, resting]);
 
   // Where the page after this one starts, and when this one's last row was: an act between the two
   // pages' rows shows on that one.
@@ -897,69 +936,72 @@ export default function Transcript(p: Props) {
   // transcript was received" over "Starting…" read as two states. The bar then only announces it.
   const startingEmpty = rows.length === 0 && state === "starting";
   return (
-    <div className="tx" ref={root}>
-      {p.part && (
-        <p className="tx-more-page">
-          <a href={p.page}>From the start of the conversation</a>
-        </p>
-      )}
-      {rows.length === 0 ? (
-        <p className="tx-empty">
-          {startingEmpty
-            ? STATE_WORDS.starting
-            : p.part
-              ? next.current !== null
-                ? "Still reading."
-                : live
-                  ? "Nothing after this yet."
-                  : "That's the end of the conversation."
-              : p.reported
-                ? "It worked, and no transcript was received."
-                : live
-                  ? "Nothing here yet: its computer sends the conversation at each turn's end."
-                  : "This session left no transcript."}
-        </p>
-      ) : (
-        <ol className="tx-list" aria-label="Conversation">
-          {heardRuns(out).map((e) =>
-            "node" in e ? (
-              e.node
-            ) : (
-              <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
-            ),
-          )}
-        </ol>
-      )}
-      {next.current !== null && !hydrated && (
-        <p className="tx-more-page">
-          <a href={after(next.current)}>More of the conversation</a> ·{" "}
-          <a href={`${p.page}?latest=1`}>Its latest words</a>
-        </p>
-      )}
-      {stoppedAt !== null && (
-        <p className="tx-more-page">
-          This page holds {HOLD_BYTES >> 20} MB of the conversation.{" "}
-          <a href={after(stoppedAt)}>What comes next</a> ·{" "}
-          <a href={`${p.page}?latest=1`}>Its latest words</a>
-        </p>
-      )}
-      <p className={status === "" || startingEmpty ? "sr-only" : "tx-bar"}>
-        {status !== "" && (
-          <span className={`tx-dot tx-dot-${look.v}`} aria-hidden="true">
-            <Svg name={look.icon} size={12} />
-          </span>
+    <Naming.Provider value={p.naming}>
+      <div className="tx" ref={root}>
+        {p.part && (
+          <p className="tx-more-page">
+            <a href={p.page}>From the start of the conversation</a>
+          </p>
         )}
-        <span role="status" aria-live="polite">
-          {status}
-        </span>
-      </p>
-      {hydrated && away && (
-        <div className="jump-latest">
-          <button type="button" className="btn btn-sm" onClick={jump}>
-            {live ? "Jump to latest" : "Jump to the end"}
-          </button>
-        </div>
-      )}
-    </div>
+        {/* Waiting for a place, the page above says so: no box saying it again. */}
+        {rows.length === 0 && state === "queued" ? null : rows.length === 0 ? (
+          <p className="empty">
+            {startingEmpty
+              ? STATE_WORDS.starting
+              : p.part
+                ? next.current !== null
+                  ? "Still reading."
+                  : live
+                    ? "Nothing after this yet."
+                    : "That's the end of the conversation."
+                : p.reported
+                  ? "It worked, and no transcript was received."
+                  : live
+                    ? "Nothing here yet: its computer sends the conversation at each turn's end."
+                    : "This session left no transcript."}
+          </p>
+        ) : (
+          <ol className="tx-list" aria-label="Conversation">
+            {heardRuns(out).map((e) =>
+              "node" in e ? (
+                e.node
+              ) : (
+                <Heard key={`h${e[0]?.delivery?.n ?? ""}`} run={e} />
+              ),
+            )}
+          </ol>
+        )}
+        {next.current !== null && !hydrated && (
+          <p className="tx-more-page">
+            <a href={after(next.current)}>More of the conversation</a> ·{" "}
+            <a href={`${p.page}?latest=1`}>Its latest words</a>
+          </p>
+        )}
+        {stoppedAt !== null && (
+          <p className="tx-more-page">
+            This page holds {HOLD_BYTES >> 20} MB of the conversation.{" "}
+            <a href={after(stoppedAt)}>What comes next</a> ·{" "}
+            <a href={`${p.page}?latest=1`}>Its latest words</a>
+          </p>
+        )}
+        <p className={status === "" || startingEmpty ? "sr-only" : "tx-bar"}>
+          {status !== "" && (
+            <span className={`tx-dot tx-dot-${look.v}`} aria-hidden="true">
+              <Svg name={look.icon} size={12} />
+            </span>
+          )}
+          <span role="status" aria-live="polite">
+            {status}
+          </span>
+        </p>
+        {hydrated && away && rows.length > 0 && (
+          <div className="jump-latest">
+            <button type="button" className="btn btn-sm" onClick={jump}>
+              {live ? "Jump to latest" : "Jump to the end"}
+            </button>
+          </div>
+        )}
+      </div>
+    </Naming.Provider>
   );
 }

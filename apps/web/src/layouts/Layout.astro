@@ -25,6 +25,7 @@ import Menu from "../components/Menu.astro";
 import Icon from "../components/Icon.astro";
 import Mermaid from "../components/Mermaid.astro";
 import LocalTimes from "../components/LocalTimes.astro";
+import Time from "../components/Time.astro";
 import { CODE_VIEWS, type SectionKey } from "../lib/nav";
 import { icon } from "../lib/icons";
 
@@ -99,7 +100,7 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
       <AgentLine />
       {repo && <RepoHeader {...repo} />}
       <div class:list={["page", { narrow }]}>
-        {repo?.detail?.archived === true && <Flash variant="attention" class="archived-banner">This repository has been archived by the owner. It is now read-only.</Flash>}
+        {repo?.detail?.archived === true && <Flash variant="attention" class="archived-banner">{repo.detail.archivedAt === null ? <>This repository has been archived by the owner. It is now read-only.</> : <>This repository was archived by the owner on <Time at={repo.detail.archivedAt} format="long" />. It is now read-only.</>}</Flash>}
         {crumbs.length > 0 && <Breadcrumbs items={crumbs} />}
         {repo?.code && <UnderlineNav label="Code" class="code-nav" items={codeViews.map((v) => ({ label: v.label, href: v.href(repo.name), icon: v.icon, current: v.key === repo.code }))} />}
         {/* On a phone the Code views are one button naming where you are, not a second clipped strip
@@ -123,6 +124,7 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
       </div>
     </footer>
     <script>
+      import { landOnTab } from "../lib/tab-strip.ts";
       // Progressive enhancement only: every menu (a popover) and the drawer (a <dialog>) work
       // without this.
       // 1. After a form post redirects back, move focus to its outcome (data-focus-on-load), so
@@ -241,13 +243,11 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
           else nav.dataset.more = atStart ? "end" : atEnd ? "start" : "both";
         };
         const cur = nav.querySelector<HTMLElement>("[aria-current=page]");
-        // Bring the current tab into the middle, clear of both fades (the browser clamps at the ends,
-        // so a first or last tab sits at its end of the strip, where nothing fades).
-        const center = () => {
-          if (cur && nav.scrollWidth > nav.clientWidth)
-            nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
-          return nav.scrollLeft;
-        };
+        // Bring the current tab toward the middle, clear of both fades, with a tab's start where the
+        // start side's fade ends (2.5rem hidden, seen in full from 5.5rem: underline-nav.css).
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        const center = () =>
+          cur === null ? nav.scrollLeft : landOnTab(nav, cur, { edge: 2.5 * rem, clear: 5.5 * rem });
         // Center again once the face has loaded (tab widths change with it), unless the reader has scrolled.
         const first = center();
         document.fonts?.ready.then(() => { if (nav.scrollLeft === first) { center(); mark(); } });
