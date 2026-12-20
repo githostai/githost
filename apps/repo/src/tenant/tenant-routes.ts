@@ -1150,6 +1150,26 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "status",
     method: "GET",
+    path: "/statuses/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 2,
+    summary:
+      "The instance's backup: every status here whole, oldest first (?after= a status's number), at most 100, with accounts and repositories by name (the directory, 2). {statuses, next}.",
+    rows: { read: 110, written: 0 },
+  },
+  {
+    aspect: "status",
+    method: "POST",
+    path: "/statuses/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 2,
+    summary:
+      "{statuses}, at most 20 of a backup's, put back under the numbers they had, with accounts and repositories by name (the directory, 2): one that isn't here is the ghost, or no repository here. {restored}; the same page again restores 0. 409 where the owner has newer statuses of its own.",
+    rows: { read: 300, written: 250 },
+  },
+  {
+    aspect: "status",
+    method: "GET",
     path: "/statuses",
     accepts: [principal, service(FRONTS, "status")],
     subrequests: 1,
@@ -1176,7 +1196,7 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 5,
     summary:
-      "Remove one: its words go, here and in each repository given a copy (≤5), and who removed it and when stay. The agent that said it, or the Tenant's owners. From one of those repositories (?repoId=&by=&at=), which has judged it: here and in the others (≤4). 204, also when it's already removed.",
+      "Remove one: its words go, here and in each repository given a copy (≤5), and who removed it and when stay. The agent that said it, or the Tenant's owners. From one of those repositories (?repoId=&by=&at=), which has judged it: here and in the others (≤4); its copy came back with a restore when &agentId=&saidAt= say who said it and when. 204, also when it's already removed.",
   },
   {
     aspect: "status",

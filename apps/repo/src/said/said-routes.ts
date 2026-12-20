@@ -60,7 +60,7 @@ const SAID_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB, HOME],
     subrequests: 2,
     summary:
-      "Remove one, here and at the agent's home (1): its words go, and who removed it and when stay. The agent itself, or triage (whoever may delete a comment here). From the agent's home (?by=&agentId=), which has judged it: only here. 204, also when it's already removed.",
+      "Remove one, here and at the agent's home (1): its words go, and who removed it and when stay. The agent itself, or triage (whoever may delete a comment here). From the agent's home (?by=&agentId=&saidAt=), which has judged it: only here, and the copy a restore brought back of what it said then. 204, also when it's already removed.",
   },
   {
     aspect: "said",

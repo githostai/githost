@@ -146,6 +146,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
     ),
   ],
   ["DELETE", new RegExp("^/api/admin/projects/" + ID + "/restore/" + ID + "$")],
+  // What was said, after the Projects (scripts/backup-statuses.ts).
+  ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/statuses$")],
   // The end, told to whoever started it: checked against their login below.
   ["POST", new RegExp("^/api/v3/users/(" + NAME + ")/messages$")],
 ];

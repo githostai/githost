@@ -81,7 +81,7 @@ export const spokeAt = (s: Spoke): number => s.said?.at ?? s.madeAt;
 export const actOf = (cause: string, until: number | null) =>
   until !== null
     ? ("wait" as const)
-    : cause === "budget" || cause === "budget-spent"
+    : cause === "budget"
       ? ("fund" as const)
       : ("start" as const);
 
