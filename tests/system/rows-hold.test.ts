@@ -130,8 +130,20 @@ void describe("findCeilings", () => {
         read: CEILING.read + 5,
         written: 1,
         ceiling: CEILING,
-        top: [top[1], top[0]],
+        top,
       },
+    ]);
+  });
+
+  void it("lists the statements that wrote most first when its writes are over", () => {
+    const top = [
+      { sql: "SELECT a", read: 5, written: 0, statements: 1 },
+      { sql: "kv.put", read: 0, written: 1, statements: 1 },
+    ];
+    const written = CEILING.written + 1;
+    deepStrictEqual(findCeilings([use({ written, top })])[0]?.top, [
+      top[1],
+      top[0],
     ]);
   });
 
