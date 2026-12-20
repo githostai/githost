@@ -788,6 +788,20 @@ export function eventOf(
     case "issue_type_changed":
     case "issue_type_removed":
       return { ...base, issue_type: { name: d.typeName, from: d.fromName } };
+    case "base_ref_deleted":
+      return { ...base, from: d.ref };
+    case "base_ref_changed":
+      return { ...base, from: d.from, to: d.to };
+    case "automatic_base_change_succeeded":
+      return {
+        ...base,
+        from: d.from,
+        to: d.to,
+        pull_request: {
+          number: d.pull,
+          url: `/${places.here.full}/pull/${d.pull}`,
+        },
+      };
     case "moved_columns_in_project":
       // A numbered issue moved on the board: EventRow's "moved".
       return { ...base, event: "moved", from: d.from, to: d.column };

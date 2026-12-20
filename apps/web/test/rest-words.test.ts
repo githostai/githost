@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  restIds,
+  restShown,
+  restWords,
+  type RestRead,
+} from "../src/lib/account/rest-words.ts";
+
+const who = (id: number) =>
+  id === 7
+    ? { login: "harbor/hooks-lead", href: "/agents/harbor/hooks-lead" }
+    : undefined;
+// 1 the reader reads; 2 they don't.
+const repo = (id: number) => (id === 1 ? "harbor/host" : undefined);
+const said = (r: ReturnType<typeof restWords>): string =>
+  r === null
+    ? ""
+    : r.kind !== "waiting"
+      ? r.kind
+      : r.clauses
+          .map(
+            (c) =>
+              c.words +
+              (c.from === null ? "" : ` from ${c.from.text}`) +
+              (c.on === null ? "" : c.pre + c.on.text) +
+              c.after,
+          )
+          .join(" | ");
+const rest = (o: Partial<RestRead>): RestRead => ({
+  as: "waiting",
+  on: [],
+  at: 1,
+  wakeAt: null,
+  ...o,
+});
+
+void test("who and what it waits on, people first, linked where the reader may read them", () => {
+  const r = restWords(
+    rest({
+      on: ["check", "review", "message"],
+      what: [
+        { on: "review", account: 7, repoId: 1, thing: "pull/142" },
+        { on: "check", account: null, repoId: 1, thing: "pull/142" },
+        { on: "message", account: 7, repoId: null, thing: null },
+      ],
+    }),
+    who,
+    repo,
+  );
+  assert.equal(
+    said(r),
+    "for a review from harbor/hooks-lead on harbor/host#142 | for an answer from harbor/hooks-lead | for checks to finish on harbor/host#142",
+  );
+  assert.equal(
+    r?.kind === "waiting" ? r.clauses[0]?.on?.href : "",
+    "/harbor/host/pull/142",
+  );
+});
+
+void test("a repository the reader can't read isn't named, nor anything in it", () => {
+  assert.equal(
+    said(
+      restWords(
+        rest({
+          on: ["review", "watch"],
+          what: [
+            { on: "review", account: 7, repoId: 2, thing: "pull/9" },
+            { on: "watch", account: null, repoId: 2, thing: "run/41" },
+          ],
+        }),
+        who,
+        repo,
+      ),
+    ),
+    "for a review from harbor/hooks-lead | on something it's watching",
+  );
+});
+
+void test("an older rest says the kind alone; one it doesn't know says nothing; idle and stalled say so", () => {
+  assert.equal(
+    said(restWords(rest({ on: ["message"] }), who, repo)),
+    "for an answer to a message",
+  );
+  assert.equal(restWords(rest({ on: ["telepathy"] }), who, repo), null);
+  assert.equal(restWords(rest({ on: [] }), who, repo), null);
+  assert.equal(said(restWords(rest({ as: "idle" }), who, repo)), "idle");
+  assert.equal(said(restWords(rest({ as: "stalled" }), who, repo)), "stalled");
+});
+
+void test("what it watches: a run to finish, an issue to close", () => {
+  assert.equal(
+    said(
+      restWords(
+        rest({
+          on: ["watch"],
+          what: [{ on: "watch", account: null, repoId: 1, thing: "issue/12" }],
+        }),
+        who,
+        repo,
+      ),
+    ),
+    "for harbor/host#12 to close",
+  );
+});
+
+void test("on a page: whom it names join the page's names, links go to each, and what's in a repository waits", () => {
+  const r = rest({
+    on: ["review", "message"],
+    what: [
+      { on: "review", account: 7, repoId: 1, thing: "pull/142" },
+      { on: "message", account: 9, repoId: null, thing: null },
+    ],
+  });
+  assert.deepEqual(restIds(r), [7, 9]);
+  assert.deepEqual(restIds(null), []);
+  const names = (id: number) =>
+    id === 7 ? "harbor/hooks-lead" : id === 9 ? "mara" : String(id);
+  const shown = restShown(r, names);
+  assert.equal(
+    said(shown),
+    "for a review from harbor/hooks-lead | for an answer from mara",
+  );
+  assert.ok(shown !== null && shown.kind === "waiting");
+  assert.deepEqual(
+    shown.clauses.map((c) => c.from?.href),
+    ["/agents/harbor/hooks-lead", "/mara"],
+  );
+  // A name the page couldn't read is said as no one in particular.
+  assert.equal(
+    said(restShown(r, (id) => (id === 7 ? "someone" : String(id)))),
+    "for a review | for an answer to a message",
+  );
+  assert.equal(restShown(null, names), null);
+});

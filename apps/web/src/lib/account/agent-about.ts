@@ -14,6 +14,7 @@ import {
   sessionIds,
   shownName,
 } from "./page-parts";
+import { restIds, restShown } from "./rest-words";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 
 /** How many of its newest sessions say how it stands now: the current one, and how the newest started. */
@@ -51,6 +52,7 @@ export function aboutIds({ page }: AboutRead): number[] {
     ...tree.chain,
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
     ...(partOrNull(page.sessions)?.sessions ?? []).flatMap(sessionIds),
+    ...restIds(partOrNull(page.goal)?.rest ?? null),
   ];
 }
 
@@ -80,6 +82,7 @@ export function aboutOf(
     goal: partOrNull(page.goal)?.goal ?? null,
     halt: tree.stopped?.reason === "stopped" ? tree.stopped : null,
     retired: tree.retired,
+    resting: restShown(partOrNull(page.goal)?.rest ?? null, who),
     sessions:
       list === null || shown === null
         ? null
