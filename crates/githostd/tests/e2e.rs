@@ -1484,6 +1484,16 @@ fn a_turn_its_computer_stopped_under_is_told_apart_from_an_agent_at_rest() {
         ),
         (&json!(true), &json!(false)),
     );
+    // Woken, each goes on with its own conversation, not a copy of it.
+    for (login, session, job) in [("erin", "s-erin", "e2"), ("fern", "s-fern", "f2")] {
+        let was = st["sessions"][session]["native"]["session_id"].clone();
+        fake.push_job(
+            json!({ "id": job, "kind": "wake", "agent": { "login": login }, "session": session }),
+        );
+        let woken = ack_of(&fake, job, 60);
+        assert_eq!(woken["ok"], true, "{woken}");
+        assert_eq!(woken["native_id"], was, "{woken}");
+    }
 }
 
 /// On a socket, githost hands what it holds unanswered the moment it's accepted. A job done here whose

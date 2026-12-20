@@ -458,6 +458,7 @@ impl Claude {
                 return Ok(n.clone());
             }
         }
+        self.stop_the_dead(n, &l.env);
         let mut args = vec!["--resume".to_string(), n.session_id.clone(), "--bg".into()];
         // A resume given any flag goes on in a copy (below), so a new model or effort comes with the
         // rest rather than alone.
@@ -597,6 +598,35 @@ impl Claude {
         match remote_link(&out) {
             Some(u) => (Some(u), None),
             None => (None, remote_problem(&out)),
+        }
+    }
+
+    /// Tells Claude Code that a session about to be resumed is over. One whose process died with
+    /// nobody stopping it (a crash, a computer that restarted) stays "working" in its list, and it
+    /// goes on with that one only as a copy under another id, without githost's plugin. Stopped
+    /// first, it goes on with the conversation itself (2.1.348 on Linux: 10 of 10, where taking its
+    /// process files away, waiting, or trying again never did).
+    ///
+    /// Only one Claude Code lists with no process alive: a session somebody is in, or a list that
+    /// can't be read, is left as it is.
+    fn stop_the_dead(&self, n: &Native, env: &[(String, String)]) {
+        let Ok(rows) = self.list(env) else { return };
+        let its: Vec<&Row> = rows
+            .iter()
+            .filter(|r| r.session_id.as_deref() == Some(n.session_id.as_str()))
+            .collect();
+        if its.iter().any(|r| r.alive()) {
+            return;
+        }
+        for id in its.iter().filter_map(|r| r.id.clone()) {
+            // Refused, there's only the resume to try, which says what came of it.
+            let _ = self.stop(
+                &Native {
+                    id,
+                    session_id: n.session_id.clone(),
+                },
+                env,
+            );
         }
     }
 

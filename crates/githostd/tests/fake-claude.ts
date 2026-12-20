@@ -794,7 +794,10 @@ function resume(a: Parsed, target: string): number {
     );
     return 0;
   }
-  const copy = knobs.resumeCopy === true;
+  // One whose process died with nobody stopping it is still "working" to Claude Code 2.1.348, which
+  // then goes on in a copy and says nothing of it (10 of 10 on Linux, 2026-12-20).
+  const died = r0.state === "working";
+  const copy = knobs.resumeCopy === true || died;
   const row = withRoster((rows) => {
     let r: Row = rows.find((x) => x.id === r0.id) ?? r0;
     if (copy) {
@@ -830,7 +833,7 @@ function resume(a: Parsed, target: string): number {
     if (r !== undefined) r.pid = pid;
   });
   // Claude Code 2.1.348 says nothing of a copy it makes for flags given again.
-  if (copy && knobs.copyQuietly !== true)
+  if (copy && !died && knobs.copyQuietly !== true)
     process.stdout.write(
       `note: continuing as a copy, session ${row.sessionId}\n`,
     );
