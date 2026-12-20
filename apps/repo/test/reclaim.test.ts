@@ -206,6 +206,7 @@ async function reportAndSwap(
   repoId: number,
   req: JobRequest,
   result: PackJobReport["result"],
+  ownStep = false,
 ): Promise<void> {
   const report: PackJobReport = {
     repo: "r" + String(repoId),
@@ -217,6 +218,9 @@ async function reportAndSwap(
   expect((await post(repoId, req.job_id, report)).status).toBe(200);
   await inRepo(repoId, async (c) => {
     await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+    // A test that takes the next step itself (step) after changing something: the object's own
+    // alarm, which the swap armed, would otherwise take it between visits, before the change.
+    if (ownStep) await c.storage.deleteAlarm();
   });
 }
 
@@ -560,16 +564,21 @@ describe("reclaim", () => {
       hidden: 0,
       duplicates: 0,
     });
-    await reportAndSwap(9250, scan, {
-      ok: true,
-      kind: "scan",
-      value: {
-        packs: [live(p0, 0), live(p1, 400)],
-        reachable: 25,
-        missing: 0,
-        reach,
+    await reportAndSwap(
+      9250,
+      scan,
+      {
+        ok: true,
+        kind: "scan",
+        value: {
+          packs: [live(p0, 0), live(p1, 400)],
+          reachable: 25,
+          missing: 0,
+          reach,
+        },
       },
-    });
+      true,
+    );
     await inRepo(9250, (c) => {
       expect(PacksSql.selectReach(c.sql)?.key).toBe(reach);
       expect(garbageAll(c.sql)).not.toContain(reach);

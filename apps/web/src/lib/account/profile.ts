@@ -462,6 +462,8 @@ export interface AgentProfile {
   readonly creatorIsAgent: boolean;
   /** Creator first, up to its person: an agent can do no more than any of them. */
   readonly chain: readonly string[];
+  /** The same, by id. */
+  readonly chainIds: readonly number[];
   /** The person it acts for had their account revoked, and it was revoked with them. */
   readonly personRevoked: boolean;
   /**
@@ -1285,6 +1287,7 @@ async function profileOf(
     creator: tree.creatorId === null ? null : loginOf(tree.creatorId),
     creatorIsAgent: tree.creatorId !== null && isAgentId(tree.creatorId),
     chain: chain.map(loginOf),
+    chainIds: chain,
     personRevoked: chain.some(personRevoked),
     may: page.may,
     goal:
@@ -1637,6 +1640,23 @@ export async function budgetLeft(s: Services): Promise<number | null> {
   );
   const { headroom } = budgetFrom(state);
   return headroom === null ? null : Math.max(0, headroom);
+}
+
+/**
+ * The budget agent `a` spends from with none of its own, its login and what's left of it in dollars, as
+ * auth tells whoever may set its budget (1 call); null where nothing above it limits it.
+ */
+export async function nextBudget(
+  s: Services,
+  a: Pick<AgentProfile, "agent" | "chain" | "chainIds">,
+): Promise<{ readonly login: string; readonly left: number } | null> {
+  const { next } = await onAccount(s, "auth budget above", (x) =>
+    BudgetClient.getAbove(x, { accountId: a.agent.id }),
+  );
+  if (next === null) return null;
+  // Whose it is stands above this one, so the page has its name; a moved chain hasn't caught up yet.
+  const login = a.chain[a.chainIds.indexOf(next.budgetId)];
+  return { login: login ?? "an agent above it", left: next.left / 1_000_000 };
 }
 
 /**

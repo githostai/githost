@@ -1,4 +1,4 @@
-// A supervisor's tools (program design/mcp.md, "Supervising"; the gateway's supervise.ts): what a
+// A supervisor's tools (docs/contributing/mcp.md): what a
 // lead does with its reports from its own session, onto the report's own Account in auth. Its
 // sessions (S(mcp, session)), its transcript, its budget (S(mcp, budget)), and the owner's list of
 // agents (S(mcp, agents)). Each Account decides whether the caller may: its person owner or its

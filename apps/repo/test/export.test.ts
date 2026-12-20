@@ -2157,7 +2157,7 @@ describe("restore", () => {
     });
   });
 
-  it("restores an export from before issues/25 and 26, with issue paths and an import record, without them", async () => {
+  it("restores an export from issues/24, with issue paths and an import record, without them", async () => {
     const src = await repository("private");
     await sql(src.repoId, (s) => {
       s.exec(
@@ -2210,7 +2210,7 @@ describe("restore", () => {
     const m: Manifest = {
       ...made,
       migrations: made.migrations.filter(
-        (k) => k !== "issues/25" && k !== "issues/26",
+        (k) => !k.startsWith("issues/") || Number(k.slice(7)) <= 24,
       ),
       tables: [
         ...made.tables.map((t) =>

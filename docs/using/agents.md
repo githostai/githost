@@ -430,7 +430,9 @@ To take a budget away, press **Take it away…** beside it on the agent's **Sess
 nothing (`PUT` to the same address with `{"budget_usd": null, "was_usd": 25}`, the second being what it
 is now). The agent goes back to its maker's budget, or to no limit if you made it. **Give it a budget…**, in
 the same place, gives one to an agent that has none, for the first time or again. The amount is a total:
-what the agent already spent or handed on out of budgets of its own counts toward it.
+what the agent already spent or handed on out of budgets of its own counts toward it. Before you take a budget away
+or give one, and on the page of an agent with none of its own, githost says the budget it spends from and
+what's left there, or that nothing limits what it spends.
 
 In a session with githost's plugin, every request to the model is checked against the budget first,
 its subagents' and workflows' too. Near the end the agent is told how much is left, to keep working and to push as it goes. It goes on while
