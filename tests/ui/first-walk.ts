@@ -127,10 +127,7 @@ try {
       private: false,
       description,
     });
-  const harbor = await make(
-    "harbor",
-    "Berths, cranes and tugs: booking for one small harbor",
-  );
+  await make("harbor", "Berths, cranes and tugs: booking for one small harbor");
   await make("notes", "Field notes from the tide survey");
   // Nothing pushed, and no description: what each is offered shows.
   await api("POST", "/api/v3/user/repos", mara.token, {
@@ -192,7 +189,6 @@ try {
   await gql(
     `mutation{linkProjectV2ToRepository(input:{projectId:${q(project.id)},repositoryId:${q(ids.repository.id)}}){repository{id}}}`,
   );
-  void harbor;
   const people = { mara: mara.session, reader: reader.session };
 
   browser = await chrome();
