@@ -392,16 +392,6 @@ function isIssueVal(v: unknown): v is Issues.Val {
   );
 }
 
-/** PUT /folder: a repository and a folder in it (its Repo checks the folder's form). */
-function parseFolder(b: Json): {
-  readonly repoId: number;
-  readonly path: string;
-} {
-  // As its Repo keeps it: no slash at either end (the Repo refuses what isn't a folder).
-  const path = str(b["path"], "path").replace(/^\/+|\/+$/g, "");
-  return { repoId: id(b["repoId"], "repoId"), path };
-}
-
 /** An item's extras, as its Repo sends them. */
 function extrasOf(v: unknown): Projects.ContentExtras {
   if (!isObject(v)) return contract("extras must be an object");
@@ -1070,7 +1060,6 @@ export {
   parseArchiveQuery,
   parseArchiveSet,
   parseFactsTold,
-  parseFolder,
   parseItemAdd,
   parseItemsAdd,
   parseItemPatch,

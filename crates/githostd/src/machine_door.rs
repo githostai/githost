@@ -299,7 +299,10 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if let Err(answer) = guard(door, &h) {
         return w.write_all(&answer);
     }
-    door.touch();
+    // A page left open asks this by itself, to hear of the month's limit: that's nobody in it.
+    if h.path != "/lately" {
+        door.touch();
+    }
     if h.path == "/health" {
         return w.write_all(&plain(200, "ok"));
     }
@@ -1430,7 +1433,7 @@ mod tests {
         std::fs::create_dir_all(d.join("repo/.git")).unwrap();
         std::fs::write(d.join("repo/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
         std::fs::write(d.join("log.txt"), "0123456789").unwrap();
-        let (_door, port) = door_on(&d);
+        let (door, port) = door_on(&d);
         let (s, _, body) = get(port, "/ls");
         assert_eq!(s, 200);
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -1503,8 +1506,10 @@ mod tests {
             "a refused write leaves no temporary file"
         );
 
+        let used = door.last_activity();
         let (s, _, body) = get(port, "/lately?within=600");
         assert_eq!(s, 200);
+        assert_eq!(door.last_activity(), used, "asking isn't a visit");
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let paths: Vec<&str> = v["entries"]
             .as_array()

@@ -3,43 +3,13 @@
 // set after, once.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/timeline/0001-messages.sql";
-import migration0002 from "../../../migrations/timeline/0002-sessions.sql";
-import migration0003 from "../../../migrations/timeline/0003-steering.sql";
-import migration0004 from "../../../migrations/timeline/0004-session-by.sql";
-import migration0005 from "../../../migrations/timeline/0005-session-remote-control.sql";
-import via0001 from "../../../migrations/message-via/0001-via.sql";
-import causes0001 from "../../../migrations/timeline-causes/0001-failed-causes.sql";
+import migration0005 from "../../../migrations/timeline/0005-tables.sql";
 import type * as Ingest from "../ingest/ingest.ts";
 import type * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
 const timelineMigrations: readonly Migration[] = [
-  { aspect: "timeline", version: 1, name: "messages", sql: migration0001 },
-  { aspect: "timeline", version: 2, name: "sessions", sql: migration0002 },
-  { aspect: "timeline", version: 3, name: "steering", sql: migration0003 },
-  { aspect: "timeline", version: 4, name: "session-by", sql: migration0004 },
-  {
-    aspect: "timeline",
-    version: 5,
-    name: "session-remote-control",
-    sql: migration0005,
-  },
-  // A column of timeline_message: an aspect of its own, after the table it adds to.
-  { aspect: "message-via", version: 1, name: "via", sql: via0001 },
-];
-
-/**
- * Failed turns' stored words made causes: an aspect of its own, after timeline's, so it runs on
- * every object whatever numbers that aspect's record already holds. Append only.
- */
-const causesMigrations: readonly Migration[] = [
-  {
-    aspect: "timeline-causes",
-    version: 1,
-    name: "failed-causes",
-    sql: causes0001,
-  },
+  { aspect: "timeline", version: 5, name: "tables", sql: migration0005 },
 ];
 
 type MessageRow = {
@@ -301,6 +271,5 @@ export {
   selectActsOf,
   selectMessages,
   spokeWith,
-  causesMigrations,
   timelineMigrations as migrations,
 };

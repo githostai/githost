@@ -88,6 +88,8 @@ interface StatusRemoved {
 /** A removal judged by a repository that has a copy. */
 interface StatusRemovedFrom extends StatusRemoved {
   readonly repoId: number;
+  /** Set when the copy came back with a restore, whose number isn't the status's: who said it, and when. */
+  readonly said?: { readonly agentId: number; readonly at: number };
 }
 
 /** A status as kept. Its words never change; removed, they're gone and the rest stays. */
@@ -290,7 +292,7 @@ const OLDER_FIELDS = ["issue", "assuming", "answers"] as const;
 /**
  * A status's words with what an older caller sent beside them said in them, so its call works and
  * nothing it said is lost: the issue in parentheses, unless the words name it, then each thing it
- * was assuming as a sentence, as the migration said the kept ones (migrations/status/0006).
+ * was assuming as a sentence, as the migration said the kept ones (migrations/status).
  * `answers` named beliefs by number, for an ask that's gone, so it's dropped.
  */
 function wordsOf(

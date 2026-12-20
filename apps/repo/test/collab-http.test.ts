@@ -183,7 +183,8 @@ function fakes(
         }),
         removeStatus: async (homeId, statusId, from) => {
           calls.push(
-            `removeStatus ${String(homeId)}/${String(statusId)} r${String(from.repoId)} by ${String(from.by)}`,
+            `removeStatus ${String(homeId)}/${String(statusId)} r${String(from.repoId)} by ${String(from.by)}` +
+              (from.said === undefined ? "" : ` at ${String(from.said.at)}`),
           );
         },
         audit: () => Promise.resolve(),
@@ -996,7 +997,7 @@ describe("pulls over HTTP", () => {
     ).toBe(201);
   });
 
-  it("lets a reader comment in a review, pending or sent, and give no verdict", async () => {
+  it("lets a reader approve and ask for changes, says those don't count, and refuses them a dismissal", async () => {
     const f = fakes(new Map([[MEMBER, "read"]]));
     const { stub, repoId } = await repo("private", f);
     const opened = await call(stub, OWNER, "POST", "/pulls", {
@@ -1013,10 +1014,36 @@ describe("pulls over HTTP", () => {
     expect(await statusOf(reviews, { event: "COMMENT", body: "Hm." })).toBe(
       201,
     );
-    expect(await statusOf(reviews, { event: "APPROVE" })).toBe(403);
-    expect(
-      await statusOf(reviews, { event: "REQUEST_CHANGES", body: "No." }),
-    ).toBe(403);
+    const box = async (): Promise<unknown> => {
+      const read = await call(
+        stub,
+        OWNER,
+        "GET",
+        reviews.replace("/reviews", "/merge"),
+      );
+      return (read.body as Merge.MergeBox).notCounted;
+    };
+    expect(await box()).toEqual([]);
+    for (const given of [
+      { event: "APPROVE" },
+      { event: "REQUEST_CHANGES", body: "No." },
+    ]) {
+      const done = await call(stub, MEMBER, "POST", reviews, given);
+      expect(done.status, JSON.stringify(done.body)).toBe(201);
+      expect(await box()).toEqual([MEMBER]);
+      const { reviewId } = done.body as Pulls.ReviewVal;
+      expect(
+        (
+          await call(
+            stub,
+            MEMBER,
+            "PUT",
+            `${reviews}/${String(reviewId)}/dismissals`,
+            { message: "Mine" },
+          )
+        ).status,
+      ).toBe(403);
+    }
   });
 
   it("pages reviews and threads newest first on ?order=desc, each once", async () => {
@@ -3067,7 +3094,7 @@ describe("what agents said, over HTTP", () => {
           sub: { kind: "service", purpose: "status", anonymous: true },
         })),
     };
-    const by = `?by=55&agentId=${String(AGENT)}`;
+    const by = `?by=55&agentId=${String(AGENT)}&saidAt=1`;
     expect(await remove(home, 3, by)).toBe(204);
     expect(await remove(home, 4, by)).toBe(204);
     expect(told()).toHaveLength(2);
@@ -3077,14 +3104,26 @@ describe("what agents said, over HTTP", () => {
     });
     // The copy that arrives after its removal isn't kept.
     await send(stub, mine, "POST", "/statuses", said(4, 7));
-    // One restored from another instance has no original at the home its agent has here.
+    // One a restore brought back has a number of its own: its home is told when it was said.
     const restored = 2 ** 40 + 1;
     await send(stub, mine, "POST", "/statuses", said(restored, 7));
     expect(await remove(mine, restored)).toBe(204);
-    expect(told()).toHaveLength(2);
+    expect(told().slice(2)).toEqual([
+      `removeStatus 55/${String(restored)} r${String(repoId)} by ${String(AGENT)} at ${String(restored * 10)}`,
+    ]);
+    // And one removed at its home goes by who said it and when.
+    const other = restored + 1;
+    await send(stub, mine, "POST", "/statuses", said(other, 7));
+    const when = `?by=55&agentId=${String(AGENT)}&saidAt=`;
+    expect(await remove(home, 12, when + "1")).toBe(204);
+    expect(
+      await call(stub, MEMBER, "GET", `/statuses/55/${String(other)}`),
+    ).toMatchObject({ body: { text: "On 7" } });
+    expect(await remove(home, 12, when + String(other * 10))).toBe(204);
     const all = await call(stub, MEMBER, "GET", "/statuses");
     expect(all.body).toMatchObject({
       statuses: [
+        { statusId: other, text: "", removed: { by: 55 } },
         { statusId: restored, text: "", removed: { by: AGENT } },
         // 4 was never here: nothing keeps its place.
         { statusId: 3, text: "", removed: { by: 55 } },

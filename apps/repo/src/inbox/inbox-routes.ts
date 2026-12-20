@@ -15,7 +15,6 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_EVENTS } from "./stream/stream.ts";
 
 /** Tenant calls a page of threads, watches, subscriptions or mutes makes at most, each for up to 20 of one Tenant's repositories. */
 const MAX_ROLE_CALLS = 10;
@@ -32,6 +31,8 @@ const STATS_PURPOSE = "notification-stats";
 /** Threads one delivery carries at most; the rest come in the next. */
 const DELIVERY_LINES = 20;
 
+/** The most events one batch carries (the sender's cap; more is refused 413). */
+const MAX_EVENTS = 100;
 const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "inbox",
@@ -209,7 +210,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1 + READABLE_CALLS,
     summary:
-      "The agent's take channel: a Hibernatable WebSocket upgrade. 'ready' frames carry takeable deliveries; taking stays leased in slots.",
+      "The agent's take channel: a Hibernatable WebSocket upgrade. 'ready' frames carry deliveries, remembered as handed out until they're acknowledged or two minutes pass.",
     rows: { read: 70, written: 15 },
   },
   {
@@ -228,8 +229,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1 + READABLE_CALLS,
     summary:
-      "Lease what's ready now and return it, with no wait (MCP's take_delivery, REST's wait=0, the plugin until the channel is proven for it). ?turn=1: a turn is starting, so what waits for one comes too. Within a narrowed token's repositories.",
-    // Its items are the lines that go. What's ready is read to clear it and again to lease it, with
+      "Hand over what's ready now, with no wait (MCP's take_delivery, REST's wait=0, the plugin until the channel is proven for it). ?turn=1: a turn is starting, so what waits for one comes too. Within a narrowed token's repositories.",
+    // Its items are the lines that go. What's ready is read to clear it and again to hand it over, with
     // the lines that wait for a turn beside it, so a take of one reads about 36.
     rows: {
       read: 28,
@@ -244,7 +245,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 0,
     summary:
-      "What a take beside a turn would hand over now, read and not leased (githost#287: each of a person's sessions says what waits). Only lines that need no Tenant asked: fresh ones, and messages. Within a narrowed token's repositories.",
+      "What a take beside a turn would hand over now, read and not handed over (githost#287: each of a person's sessions says what waits). Only lines that need no Tenant asked: fresh ones, and messages. Within a narrowed token's repositories.",
     rows: { read: 40, written: 0 },
   },
   {
@@ -292,7 +293,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary:
-      "Whether the principal waits on a watch that answers once (a build, a commit, an issue or pull request closing), set in the last day: for the goal check at an agent's turn's end. Within a narrowed token's repositories.",
+      "The watch that answers once (a build, a commit, an issue or pull request closing) the principal waits on longest, of those set in the last day, and when it stops counting; or null: for the goal check at an agent's turn's end. Within a narrowed token's repositories.",
     // The write: an agent's first call to its Inbox keeps its chain and its scope, a row each, and a
     // class's request allows one. This can be that call; from then on it writes nothing.
     rows: { read: 20, written: 1 },
@@ -437,6 +438,7 @@ const INBOX_ROUTES: readonly Route[] = [
 ];
 
 export {
+  MAX_EVENTS,
   DELIVERY_LINES,
   INBOX_ROUTES,
   MAX_ROLE_CALLS,

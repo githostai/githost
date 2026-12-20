@@ -543,7 +543,8 @@ const self = here();
   .nt-waiting .n-said-by {
     margin: 0;
     color: var(--fg-muted);
-    line-height: 1.45;
+    /* As NoticeRow's: wrapped lines' 24px targets don't overlap. */
+    line-height: 1.7;
     overflow-wrap: anywhere;
     text-wrap: pretty;
   }
@@ -552,8 +553,8 @@ const self = here();
   }
   .nt-waiting .n-title,
   .nt-waiting .n-said-by :global(.who a) {
-    padding-block: 2px;
-    margin-block: -2px;
+    padding-block: 3px;
+    margin-block: -3px;
   }
   .nt-waiting .n-title {
     color: var(--fg-default);

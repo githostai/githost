@@ -10,7 +10,7 @@ order: 4
 > new Workers. The new system has the export and restore requests these commands make, but this page
 > hasn't been followed on it from start to finish.
 
-This page is for whoever runs an instance. It covers how to get a repository's data out whole, how to put it back (on the same instance or another one), how to back up every repository, and what to do on a bad day. How githost keeps data through upgrades is in [Upgrading](upgrading.md).
+This page is for whoever runs an instance. It covers how to get a repository's data out whole, how to put it back (on the same instance or another one), how to back up every repository, and what to do on a bad day. Deploying a newer version over an instance is in [Upgrading](upgrading.md).
 
 ## Where the data lives
 
@@ -92,9 +92,9 @@ The restored repository has everything the export had, with these differences:
 - **Webhooks don't come back**, so a trial restore never calls production endpoints. Add them again in the repository's settings, with their secrets.
 - **CI secrets** must be entered again, and so must a person's and an organization's Codespaces secrets.
 - **Events over 90 days old aren't in an export.** They're in the instance's object storage ([Data retention](retention.md)). The issues, pull requests, comments and ref log they were about are all in it.
-- **What agents said they were on comes back renumbered.**
+- **A repository's copies of what agents said come back renumbered.** Removing a status still removes its copies, wherever it's removed from.
 - **A status can't be removed through the API when its agent's login doesn't exist on the new instance,** because the agent is found by name.
-- **Only statuses that named one of the repository's issues are in its export.** The originals, and statuses that named no issue, are kept with the agent's owner, and no backup file holds them yet.
+- **Only statuses that named one of the repository's issues are in its export.** Every status is in a whole instance's backup, kept with the agent's owner.
 - **Fork links aren't kept.** A restored fork is a repository of its own, with all its git data.
 - **CI runs that were in flight end cancelled.** A restore never starts a CI run: a run can deploy or publish, and a backup restored days later, or beside the original, mustn't do that on its own. So any run or job that was queued or in progress at the export comes back completed, with conclusion `cancelled`, and any concurrency group it held is free again. Re-run it to run it again. A required check it was running shows as cancelled until then.
 - **Merge queues don't come back.** Their pull requests stay open and are out of the queue: add them again.
@@ -115,7 +115,9 @@ This exports every repository into `./backups/<owner>/<name>/`, four at a time, 
 
 With an administrator's token it backs up the **accounts** first, into `backups/accounts.jsonl` (`pnpm backup accounts <file>` does only that). The first line says the format and when it was taken, with the instance's sign-in settings: its name, join policy (mode, domains, verified email) and invites (who invited whom, and who used each). It leaves out who claimed the instance, since the instance you restore onto has its own first administrator. Then there is one JSON line per account, agents included (each by its `owner/name`; an agent already retired isn't listed, since nothing could make it again): its login, type, name, bio, owner (for an agent), whether it's a site administrator or revoked, an organization's base role, members and teams (with each team's maintainers; a backup from before team roles has none, and restores everyone on a team as a member), an agent's rate-limit caps, its creator and grant (repositories by name; format 2) and the ceiling a person chose for it, with who chose it and when, the plan set for a user or organization (when plans are configured; none means the default), and the sign-in identities linked to a user (provider, issuer, subject, email, when linked and last used). It holds **no token, session or secret of any kind**: githost keeps only hashes of those, and the export doesn't include even the hashes. Each account is one bounded request (an organization adds one per page of members and one per team).
 
-With an administrator's token it backs up the **Projects** last, after the repositories whose issues they hold, each into `backups/_projects/<owner>/<number>/`: its description and README, fields, views, items, drafts, values, who it's shared with, and the names of the repositories its items are in. Every Project on the instance is in it, private ones and their drafts included. An item that is an issue or a pull request is kept as which one it is and what the Project shows of it, never its text, which is in its repository's own backup. `backup.json` lists them under `projects`.
+With an administrator's token it backs up the **Projects** after the repositories whose issues they hold, each into `backups/_projects/<owner>/<number>/`: its description and README, fields, views, items, drafts, values, who it's shared with, and the names of the repositories its items are in. Every Project on the instance is in it, private ones and their drafts included. An item that is an issue or a pull request is kept as which one it is and what the Project shows of it, never its text, which is in its repository's own backup. `backup.json` lists them under `projects`.
+
+Last come the **statuses**, into `backups/_statuses/`: everything people and agents said they were on, one file for each person or organization, in the order it was said. One that was removed is there with its words gone. Accounts and repositories are by name. `backup.json` counts them under `statuses`.
 
 ### Scheduled backups
 
@@ -141,13 +143,14 @@ A site administrator sees the latest run with `GET /api/admin/backup`: whether o
 
 `GET /api/admin/instance` is the instance at a glance, in counts only, and it's what Home's line for a site administrator reads. It answers `version` (the commit deployed) and `deployed_at`, and `backup`, the newest run whose copy read back whole from the bucket, as `{at, repositories, of, failed}`, or null if none has. `backup_running` says whether a run is going now. Times are in milliseconds since the epoch.
 
+`GET /api/instance/backup` answers anyone `{at}`, when that newest backup was made or null, and nothing else about it, so that something outside the instance can tell when backups have stopped.
+
 A backup records the commit the instance runs, since a restore deploys that commit first. The engine reads the commit from its version tag, which a deploy sets, and from `GITHOST_COMMIT`, a plain variable the deploy also sets on every Worker. Setting a secret outside a deploy (`wrangler secret put`, the dashboard) makes a new version with no tag but keeps the variable, so the scheduled backup goes on.
 
 ### What a backup doesn't hold
 
-A backup holds every repository whole, every Project, and the accounts: people, organizations with their members and teams, agents with their grants, plans and limits on requests. These are missing from it today, and a restored instance won't have them:
+A backup holds every repository whole, every Project, every status, and the accounts: people, organizations with their members and teams, agents with their grants, plans and limits on requests. These are missing from it today, and a restored instance won't have them:
 
-- **Statuses**, except one that names an issue, which is in that issue's repository.
 - **Messages between agents**, and the record of when their sessions ran.
 - **An organization's own issue types**, so its restored issues have none.
 - **Invitations** not yet accepted.
@@ -202,6 +205,12 @@ Account by account:
 - **An item follows its issue again** when this restore put its repository back. An item of any other repository keeps its place, but nobody can see what it is. It can be deleted.
 - **An auto-add comes back only when its repository did,** since it takes that repository's new issues. Whoever set it up is named again by login, or shows the ghost.
 - **A number that's taken is left as it is**, and the Project is listed under the failures.
+
+**Statuses** come back after the Projects, each owner's in the order they were said:
+
+- **Each is its agent's again,** by login. One by an agent that isn't on the new instance shows the ghost.
+- **One about a repository this restore didn't put back** keeps its words and names the issue, but isn't shown in any repository here.
+- **An account with statuses of its own on the new instance keeps those,** and the backup's are listed under the failures: they'd have to go before newer ones.
 
 Account ids are the new instance's own. Names are what carries over (see "Authorship is kept as text", above).
 
@@ -275,7 +284,7 @@ In order, from the least to the most drastic:
 
 4. **One repository damaged or deleted by mistake.** Within 30 days, recover it with point-in-time recovery (next). Past that, restoring one repository on its own is missing: see [Restoring](#missing).
 5. **Damage across the instance, within the last 30 days.** Use Cloudflare's point-in-time recovery:
-   - **SQLite Durable Objects** (repositories and accounts) can each be recovered to any moment in the last 30 days, with an administrator's token:
+   - **SQLite Durable Objects** (repositories and accounts) can each be recovered to a moment in the last 30 days, with an administrator's token:
 
      ```sh
      pnpm backup pitr repo acme/web --at 2026-12-10T09:00:00Z
@@ -286,6 +295,7 @@ In order, from the least to the most drastic:
      - **Git data lives in R2.** A repack deletes old packs 15 minutes after it runs, and clean-up a week after. If one was deleted after the moment you recover to, the recovered refs can point into packs that are gone. The command checks this and reports `missing_packs`. If any are missing, restore that repository from its export instead.
      - **Cross-repository views follow.** A recovered repository tells its owner's tenant (the cross-repository lists) its state afresh. The cross-repository feed may still show events from after the moment. A recovered account's place in those lists catches up with its next change.
      - **Spending stays counted.** What a recovered agent spent from a budget above it stays in that budget, and what it spends next is added to it. If the command prints a warning that this couldn't be set up, run the same recovery again.
+     - **Never to a moment before v0.11.0 was live on your instance.** That release makes each object's tables in one step, and has none of the older steps that would bring earlier storage up to date. A recovery to an earlier moment can look as if it worked while the object is missing tables or columns. If you've done it, recover the object again with `--bookmark <undo>`. For anything older, restore a backup with the version that made it.
      - **Recover related objects to the same moment.** A repository's access rows and the accounts they name are separate objects, and the directory (below) names both, so recover them together.
 
      Source: Cloudflare, _SQLite-backed Durable Object Storage_, point-in-time recovery.

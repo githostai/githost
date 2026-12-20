@@ -31,7 +31,7 @@ import type { AgentSaid } from "../lib/home/agents";
 import { onCard, type OrderCard } from "../lib/home/order";
 import type { HomeRow } from "../lib/home/row";
 import type { Listed as ReadyEntry } from "../lib/reviews/read";
-import { accountPath, agentShown, issuePath, ownerObvious, plural, pullPath, pullsPath, refName, repoPath, reviewPath } from "../lib/format";
+import { accountPath, agentShown, issuePath, ownerObvious, plural, pullPath, pullsPath, refName, repoPath } from "../lib/format";
 import { issueFilePath, projectsPath } from "../lib/record";
 import { flash } from "../lib/page";
 import { leftOut } from "../lib/reviews/read";
@@ -226,7 +226,7 @@ const filling = totals?.stops.filling ?? [];
                 <li class="item-row hm-ask">
                   <div class="item-main">
                     <a class="item-title" href={itemHref(e)}>{e.title}</a>
-                    <p class="meta-line">mentions you · <Time at={e.updatedAt} /> · <a href={repoPath(repo)}>{repo}</a></p>
+                    <p class="meta-line hm-segs"><span class="seg">mentions you<span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><Time at={e.updatedAt} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><a href={repoPath(repo)}>{repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span></p>
                   </div>
                   <a class="btn btn-sm item-act" href={itemHref(e)}>Open #{e.number}<span class="sr-only"> {e.title}</span></a>
                 </li>
@@ -234,10 +234,10 @@ const filling = totals?.stops.filling ?? [];
               return it.kind === "merge" ? (
                 <li class="item-row hm-ask">
                   <div class="item-main">
-                    <a class="item-title" href={reviewPath(r.repo, r.id)}>{r.title}</a>
-                    <p class="meta-line"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /> · {r.myVerdict === "approve" ? "you approved it" : "approved"} · into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a>{checksWords(r.checks) !== null && <> · {checksWords(r.checks)}</>}</p>
+                    <a class="item-title" href={pullPath(r.repo, r.id)}>{r.title}</a>
+                    <p class="meta-line hm-segs"><span class="seg"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg">{r.myVerdict === "approve" ? "you approved it" : "approved"}<span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg wrap">into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span>{checksWords(r.checks) !== null && <> <span class="seg">{checksWords(r.checks)}<span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
                   </div>
-                  <form method="post" action={reviewPath(r.repo, r.id)} class="item-act">
+                  <form method="post" action={pullPath(r.repo, r.id)} class="item-act">
                     <input type="hidden" name="action" value="merge" /><input type="hidden" name="return" value={back} /><input type="hidden" name="title" value={r.title} />
                     <button class="btn btn-sm btn-merge merge" type="submit">Merge<span class="sr-only"> {r.title}</span></button>
                   </form>
@@ -245,10 +245,10 @@ const filling = totals?.stops.filling ?? [];
               ) : (
                 <li class="item-row hm-ask">
                   <div class="item-main">
-                    <a class="item-title" href={reviewPath(r.repo, r.id)}>{r.title}</a>
-                    <p class="meta-line"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /> · <Time at={r.updatedAt} /> · into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a>{checksWords(r.checks) !== null && <> · {checksWords(r.checks)}</>}{r.size && <> · {plural(r.size.files, "file")} <LineCounts adds={r.size.adds} dels={r.size.dels} /></>}</p>
+                    <a class="item-title" href={pullPath(r.repo, r.id)}>{r.title}</a>
+                    <p class="meta-line hm-segs"><span class="seg"><Who name={r.author} kind={r.authorKind} size={16} forWhom={r.authorOwner !== "" ? r.authorOwner : undefined} where={r.repo} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg"><Time at={r.updatedAt} /><span class="sep" aria-hidden="true">&nbsp;·</span></span> <span class="seg wrap">into <span class="ref"><span class="ref-t">{refName(r.target)}</span></span> in <a href={repoPath(r.repo)}>{r.repo}</a><span class="sep" aria-hidden="true">&nbsp;·</span></span>{checksWords(r.checks) !== null && <> <span class="seg">{checksWords(r.checks)}<span class="sep" aria-hidden="true">&nbsp;·</span></span></>}{r.size && <> <span class="seg">{plural(r.size.files, "file")} <LineCounts adds={r.size.adds} dels={r.size.dels} /><span class="sep" aria-hidden="true">&nbsp;·</span></span></>}</p>
                   </div>
-                  <a class="btn btn-sm item-act" href={`${reviewPath(r.repo, r.id)}#review`}>Review<span class="sr-only"> {r.title}</span></a>
+                  <a class="btn btn-sm item-act" href={`${pullPath(r.repo, r.id)}#review`}>Review<span class="sr-only"> {r.title}</span></a>
                 </li>
               );
             })}
@@ -342,6 +342,15 @@ const filling = totals?.stops.filling ?? [];
   .hm-empty { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* An empty state stands where a sheet would: its head and its words are inset as a sheet's (section-head.css), so heads line up down the column. */
   .hm-sec:has(> .hm-empty) > :is(.sec-head, .hm-empty) { padding-inline: var(--head-inset); }
+  /* A row's line breaks after a separator, never before one, and a login stays whole: one wider
+     than the line ends in an ellipsis. */
+  /* Each piece keeps the separator after it, so a line never starts with one; the last has none. */
+  .hm-segs .seg { white-space: nowrap; }
+  .hm-segs .seg:last-child .sep { display: none; }
+  /* Where it goes can be long (a repository's name): it may wrap, and its separator stays on its last line. */
+  .hm-segs .seg.wrap { white-space: normal; }
+  .hm-segs .seg.wrap :global(a) { white-space: nowrap; }
+  .hm-ask .meta-line :global(.who > span:not(.mark)) { overflow: clip; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; min-width: 0; }
   .hm-agent .meta-line { margin-top: var(--space-1); }
   .hm-agent .meta-line + .meta-line { margin-top: 0; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */

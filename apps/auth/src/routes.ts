@@ -840,20 +840,20 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/places/:agentId",
     accepts: [principal],
-    subrequests: 1,
-    rows: { read: 40, written: 0 },
+    subrequests: 2,
+    rows: { read: 60, written: 0 },
     summary:
-      "Where an owned agent runs: {chosen, holds}, each {place, runner} or null. `chosen` is its own; `holds` is what a start goes by, its own within what the agents above it have. The runners' readers (whichMembers, 1).",
+      "Where an owned agent runs: {chosen, holds, next}, each {place, runner}, the first two null while nobody chose. `chosen` is its own; `holds` is its own within what the agents above it have; `next` is where its next start goes, or `no-computer` where it runs on a computer and its owner has none now. The runners' readers (whichMembers, 1); where it last ran is its own record's (GET /session/ran, 1).",
   },
   {
     aspect: "place",
     method: "PUT",
     path: "/places/:agentId",
     accepts: [principal],
-    subrequests: 1,
-    rows: { read: 50, written: 1 },
+    subrequests: 2,
+    rows: { read: 70, written: 1 },
     summary:
-      "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start.",
+      "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
   },
   {
     aspect: "runner",
@@ -862,7 +862,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "session")],
     subrequests: 1,
     summary:
-      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, or the owner's pick (its container when the owner's keys object, 1, keeps a Claude credential for the agent), and a computer only for whoever registered it or its list (`not-allowed` with whose it is). Where the agent runs, chosen by a person (GET /places/:agentId), comes before that pick and binds an agent that names a runner (`not-there`).",
+      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`).",
     // The agent's makers are walked up to its owner, a few rows each.
     rows: { read: 40, written: 0 },
   },
@@ -920,7 +920,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
     summary:
-      "Its goal, the last call on one, and whether the caller may call it now (whoever may read its sessions, 2). `goal` is null when it has none: never set, cleared or called done.",
+      "Its goal, the last call on one, and whether the caller may call it now, and why its live session rests (whoever may read its sessions, 2; a colleague gets the sentence alone, 1 more). `goal` is null when it has none: never set, cleared or called done.",
   },
   {
     aspect: "goal",
@@ -966,7 +966,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -1015,6 +1015,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "What the agent runs on, for an agent it made whose start chose no model or effort (session/prepare); null where githost doesn't know.",
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "session",
+    method: "GET",
+    path: "/session/ran",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    rows: { read: 20, written: 0 },
+    summary:
+      "The runner the agent's last session that ran was on, {ran: {runner, place} | null}, for its owner to say where its next start goes. One on somebody's own machine doesn't count.",
   },
   {
     aspect: "session",
@@ -1188,6 +1198,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "Since when the agent has been revoked, retired, stopped or out of budget (its own, or the one above it spends from: POST /budget/below/ask there, 1, and 1 for each it's passed on to), for its owner's runner, or auth's own for its owner (POST /claude/spend).",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/limited",
+    accepts: [runner],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{endsAt}: the agent's container stops then, because its account used the month's machine time (the engine's word, by api's POST /api/runner/limited). The agent hears it in its Inbox (1), in the turn it's in, once for each `endsAt`; asleep, it's told nothing. 204; 404 for any but its owner's runner.",
   },
   {
     aspect: "session",
@@ -1401,6 +1421,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "What one call to Claude used, as the engine read Claude's answer at its door, on its claim for this agent's container: the spend of an agent in githost's own container, on its newest such session, once per call, priced and written to the budget that let it go (`budgetId`, POST /claude/spend; or the one it spends from now), its own or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to). When that can't be reached, with the next call or from the agent's queue (budget/told).",
+    rows: { read: 26, written: 8 },
   },
   {
     aspect: "usage",
@@ -1553,6 +1574,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the budget an agent below spends from (auth `budget`, for that agent): what its calls came to, as running totals (`runs`): each is sent whole, and the larger of it and what's here is kept, so one sent again changes nothing (2 W). Or who to ask instead as POST /budget/below/ask answers, with what this budget has of each total (`had`), for the rest to go on to the other. With `letGo`, this budget let the call go, and takes its cost though the agent has a share of its own by now. Who hears that it's spent or running low hears it from this account's queue.",
+    rows: { read: 15, written: 4 },
   },
   {
     aspect: "budget",
@@ -1562,7 +1584,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "May the agent asking, on its own seal, hand this one money: it made it (or auth says so, for it), or it has agents: write in its organization and isn't under it (DeputyOps: its Tenant and Account, 2, and its chain, 1). Answers whether this one has a budget of its own. 409 when that isn't what the asker saw (`was`).",
-    rows: { read: 10, written: 0 },
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "budget",
@@ -1581,7 +1603,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Money from another budget (auth `budget`): a share handed to this agent, or one given out from here coming back, when it was lowered, retired or never made. Once by its entry's id, however often it's sent. Or `ask`: the budget it goes to instead, when this account spends from another's.",
-    rows: { read: 5, written: 5 },
+    rows: { read: 30, written: 8 },
   },
   {
     aspect: "budget",
@@ -1601,6 +1623,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Fund this agent: its person owner, a person in its chain or an owner of its organization (the organization's Tenant says, 1), or an administrator (the caller's Account says it is one, 1). One with no budget of its own gets one, and whether the one it spent from was spent is asked there first (1, and 1 for each it's passed on to). Never itself: an agent hands on its own (PUT /budget/children/:id). It's told on its own Inbox from its queue (budget/tell), after the answer, so its session goes on. The owner's list hears the change from the agent's queue (session/listed).",
+    rows: { read: 35, written: 10 },
   },
   {
     aspect: "budget",
@@ -1610,6 +1633,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
+    rows: { read: 30, written: 10 },
   },
   {
     aspect: "budget",

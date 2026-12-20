@@ -38,6 +38,7 @@
     "./merge-queue-client": "./src/merge-queue/merge-queue-client.ts",
     "./mirror": "./src/mirror/mirror.ts",
     "./mirror-client": "./src/mirror/mirror-client.ts",
+    "./search-client": "./src/search/search-client.ts",
     "./objects": "./src/objects/objects.ts",
     "./objects-client": "./src/objects/objects-client.ts",
     "./overlaps": "./src/overlaps/overlaps.ts",

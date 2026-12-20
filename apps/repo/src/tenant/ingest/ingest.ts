@@ -13,6 +13,7 @@ import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
 import type * as WikiText from "../wiki-text/wiki-text.ts";
+import { MAX_DELIVER_EVENTS } from "../tenant-routes.ts";
 
 /** Whose stream: a repository's, or an account's (a person, an org, or an agent the owner owns). */
 type StreamKind = "repo" | "account";
@@ -222,7 +223,7 @@ interface AccountRunEvent extends StreamEventBase {
   readonly state: Listing.RunState;
   readonly since: number | null;
   readonly session: string | null;
-  /** What its live session is on (`owner/name#12`, `owner/name:path`), or null. */
+  /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
   readonly stopped: AgentStopped | null;
@@ -542,9 +543,6 @@ interface WikiPageRemovedEvent extends StreamEventBase {
 }
 
 type StreamEvent = AccountEvent | RepoEvent;
-
-/** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
-const MAX_DELIVER_EVENTS = 100;
 
 interface DeliverBody {
   readonly stream: StreamRef;

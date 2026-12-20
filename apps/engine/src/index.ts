@@ -8,7 +8,12 @@ import {
   importIssuerKeys,
   requireService,
 } from "@githost/lib/claims";
-import { BACKUP_PURPOSE, type InstanceStatus } from "@githost/lib/backup-run";
+import {
+  BACKUP_PURPOSE,
+  type InstanceStatus,
+  NEWEST_BACKUP_PURPOSE,
+  type NewestBackup,
+} from "@githost/lib/backup-run";
 import { codeVersionOf } from "@githost/lib/code-version";
 import {
   INSTANCE_RESTORE,
@@ -275,6 +280,11 @@ const START_MAX_BYTES = 1024;
 const PLAN = { iss: ["repo"], purpose: "ci.plan" } as const;
 /** api's claim for a site administrator's backup calls (lib's backup-run.ts): api asked auth first. */
 const BACKUP_ADMIN = { iss: ["api"], purpose: BACKUP_PURPOSE } as const;
+/** api's claim for when the newest good backup was made, which anyone may ask of api. */
+const BACKUP_NEWEST = {
+  iss: ["api"],
+  purpose: NEWEST_BACKUP_PURPOSE,
+} as const;
 
 /**
  * An agent's or a CI job's Container's HTTPS calls to one host its saved keys go to (key-egress.ts): a
@@ -414,7 +424,8 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
   /**
    * A site administrator's backup calls, on api's S(api, backup): `GET /backup`, the latest run and its
    * report (BackupDomain.status); `POST /backup/run`, start one (`?force=1` passes over the schedule,
-   * never over a run that's going). One call to BackupDomain.
+   * never over a run that's going). And `GET /backup/newest`, for anyone, on S(api, backup.newest): when
+   * the newest run that read back whole ended. One call to BackupDomain.
    */
   private async backup(
     req: Request,
@@ -423,7 +434,8 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
   ): Promise<Response> {
     const get = route === undefined && req.method === "GET";
     const run = route === "run" && req.method === "POST";
-    if (!get && !run) {
+    const newest = route === "newest" && req.method === "GET";
+    if (!get && !run && !newest) {
       await req.body?.cancel();
       throw new HttpError({ status: 404, message: "Not found" });
     }
@@ -433,9 +445,13 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
     );
     requireService(
       await getAuthClaims(req, { keys, self: "engine" }),
-      BACKUP_ADMIN,
+      newest ? BACKUP_NEWEST : BACKUP_ADMIN,
     );
     const domain = this.env.BackupDomain.getByName(BACKUP_OBJECT);
+    if (newest) {
+      const { backup } = await domain.instance();
+      return Response.json({ at: backup?.at ?? null } satisfies NewestBackup);
+    }
     const answer = get
       ? await domain.status()
       : await domain.run(url.searchParams.get("force") === "1");

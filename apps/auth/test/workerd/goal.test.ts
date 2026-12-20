@@ -156,6 +156,7 @@ describe("an agent's goal", () => {
       goal: null,
       lastCall: null,
       mayCall: false,
+      rest: null,
     });
     expect(await set()).toMatchObject({
       status: 200,
@@ -498,10 +499,7 @@ describe("an agent's goal", () => {
         .exec("UPDATE actor_queue SET scheduled = 0 WHERE type = 'goal/look'")
         .toArray(),
     );
-    for (let i = 0; i < 3; i++)
-      await runInDurableObject(stubOf("agent"), async (instance) => {
-        await instance.alarm?.();
-      });
+    for (let i = 0; i < 3; i++) await runDurableObjectAlarm(stubOf("agent"));
   };
 
   it("asks an agent nobody answered to look again at the hour, once, and wakes it if it's asleep", async () => {
@@ -530,6 +528,46 @@ describe("an agent's goal", () => {
         state === "asleep" ? 1 : 0,
       );
     }
+  });
+
+  it("says whom it rests waiting for to whoever reads its sessions, and to nobody else", async () => {
+    await start(null);
+    await set();
+    const what = [
+      { on: "mention", account: LEAD, repoId: 41, thing: "issue/12" },
+    ];
+    const resting = { as: "waiting", on: ["mention"], what };
+    await rest(resting);
+    const first = await lastRest();
+    expect(first).toMatchObject(resting);
+    await rest(resting);
+    expect(await lastRest()).toEqual(first);
+    // Another of the same kind is another rest.
+    const other = [{ ...what[0], thing: "issue/13" }];
+    await rest({ ...resting, what: other });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      rest: { ...resting, what: other },
+    });
+    for (const bad of [
+      [{ on: "mention" }],
+      [{ ...what[0], account: -1 }],
+      [{ ...what[0], thing: "issue/12 <b>" }],
+      "hazel",
+    ])
+      expect((await rest({ ...resting, what: bad })).status).toBe(422);
+    // A rest kept before it said so reads as its kinds alone.
+    await inAgent((c) =>
+      c.sql
+        .exec(
+          "UPDATE GoalRest SET rest = json_remove(rest, '$.what', '$.lookAt')",
+        )
+        .toArray(),
+    );
+    expect(await lastRest()).toMatchObject({ what: [], lookAt: null });
+    await set(null);
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      rest: null,
+    });
   });
 
   it("asks nothing of an agent that has rested on something else since, is idle, or has no goal", async () => {
@@ -562,6 +600,11 @@ describe("an agent's goal", () => {
     expect(await goalState()).toBe("idle");
     await rest({ ...waiting, version: goal.version });
     expect(await looksQueued()).toEqual([]);
+    // A watch it then sets is work of its own: worked on again, with a look when the watch's day ends.
+    await rest({ ...waiting, on: ["message", "watch"], version: goal.version });
+    expect(await goalState()).toBe("working");
+    expect(await looksQueued()).toEqual([at]);
+    await rest({ version: goal.version });
     await pass();
     expect(await looks()).toEqual([]);
   });

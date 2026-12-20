@@ -48,7 +48,7 @@ const PAGE = 250;
  * distinct words, into an index already a page deep): the cursors count about 4 read and 5 written a
  * commit (its row and commit_index's three indexes), and full-text search writes its shadow tables
  * beneath the statement, where no cursor counts them, 10.7 more at 64,000-byte pages
- * (0004-commits-pages.sql; 57 at FTS5's default): 3,927 written in a step of 250, about 15.7 a
+ * (57 at FTS5's default): 3,927 written in a step of 250, about 15.7 a
  * commit. Priced with them, whether billed or not, and a little room (MECHANISMS.md §5, rule 1).
  */
 const STEP_ROWS = { read: 60, written: 40 };

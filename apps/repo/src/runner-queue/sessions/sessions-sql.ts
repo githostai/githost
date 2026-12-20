@@ -1,35 +1,13 @@
 // The sessions aspect's tables: the queue's view of the sessions on its runner, and the agents'
 // folders the runner last reported. Only this module writes them.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/runner-queue/sessions/0001-sessions.sql";
-import migration0002 from "../../../migrations/runner-queue/sessions/0002-cuts.sql";
-import migration0003 from "../../../migrations/runner-queue/sessions/0003-limit-waits.sql";
-import migration0004 from "../../../migrations/runner-queue/sessions/0004-remote-control.sql";
-import ran0001 from "../../../migrations/runner-queue/ran/0001-ran.sql";
+import migration0004 from "../../../migrations/runner-queue/sessions/0004-tables.sql";
 import { ranOnOf, type RanOn } from "@githost/lib/agent-model";
 import type { Migration } from "@githost/lib/migrate";
 import type * as RunnerQueue from "../runner-queue.ts";
 
 const sessionsMigrations: readonly Migration[] = [
-  { aspect: "sessions", version: 1, name: "sessions", sql: migration0001 },
-  { aspect: "sessions", version: 2, name: "cuts", sql: migration0002 },
-  {
-    aspect: "sessions",
-    version: 3,
-    name: "limit-waits",
-    sql: migration0003,
-  },
-  {
-    aspect: "sessions",
-    version: 4,
-    name: "remote-control",
-    sql: migration0004,
-  },
-];
-
-/** Columns of sessions and of the outbox's table: an aspect of its own, after both. */
-const ranMigrations: readonly Migration[] = [
-  { aspect: "ran", version: 1, name: "ran", sql: ran0001 },
+  { aspect: "sessions", version: 4, name: "tables", sql: migration0004 },
 ];
 
 /** Most sessions not ended on one runner (live ones, and those starting or stopping). */
@@ -284,7 +262,6 @@ function selectFolders(sql: SqlStorage): FolderRow[] {
 
 export type { SessionRow };
 export {
-  ranMigrations,
   ranOfRow,
   setRan,
   ENDED_KEEP_MS,

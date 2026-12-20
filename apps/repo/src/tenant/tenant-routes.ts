@@ -19,15 +19,17 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_DELIVER_EVENTS } from "./ingest/ingest.ts";
 import { TOLD_AT_ONCE } from "./reach/reach-askers.ts";
-import { MAX_RECEIVE_ITEMS } from "./views/views.ts";
 
 /** Copies one `POST /audit/copies` carries (AuditSql.MAX_COPIES, whose file needs a Worker's loader). */
 const AUDIT_COPIES = 100;
 /** `GET /reach/agent-keys/:accountId/uses`: how many repositories one page asks, at most. */
 const KEY_REPOS = 8;
 
+/** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
+const MAX_DELIVER_EVENTS = 100;
+/** Most items one receive carries. */
+const MAX_RECEIVE_ITEMS = 100;
 const TENANT_ROUTES: readonly Route[] = [
   // tenant
   {
@@ -753,7 +755,31 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "admit")],
     subrequests: 0,
     summary:
-      "May an agent's container start: 403 over-limit past the period's minutes, which it shares with CI. One running is never stopped.",
+      "May an agent's container start, {runnerId}: 403 machine-limit once the month's limit on what cloud machines cost is reached, and the runner is told when it's raised or the month turns; 403 over-limit past the period's minutes, which it shares with CI. Reads two rows for each machine running, and only where a limit is set.",
+  },
+  {
+    aspect: "usage",
+    method: "GET",
+    path: "/usage/machines",
+    accepts: [
+      service(["auth"], "usage"),
+      service(["api"], "places"),
+      principal,
+    ],
+    subrequests: 0,
+    summary:
+      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, usedMicros, running, rates}, what runs now included. For the owner (an org's owners). Reads two rows for each machine running, which the places bound (20 unless the operator raised it).",
+    rows: { read: 50, written: 0 },
+  },
+  {
+    aspect: "usage",
+    method: "PUT",
+    path: "/usage/machines",
+    accepts: [service(["api"], "places")],
+    subrequests: 0,
+    summary:
+      "The most the payer's cloud machines may cost a month, {limitMicros}, micro-dollars; null for no limit. At the limit nothing new starts on one. The state, as GET.",
+    rows: { read: 50, written: 1 },
   },
   {
     aspect: "usage",
@@ -863,7 +889,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "places")],
     subrequests: 0,
     summary:
-      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants}: renews, gives back and takes places in one call. {granted, places, taken, until}. What isn't granted waits its turn, and is told when a place is free.",
+      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free.",
   },
   {
     aspect: "places",
@@ -928,8 +954,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     // GET /agents/incidents and GET /agents/spend together: 63 read with 300 agents, each a lead
-    // spending on all nine days (listing.test, "keeps Home's reads").
-    rows: { read: 70, written: 0 },
+    // spending on all nine days (listing.test, "keeps Home's reads"), and up to 20 more where every
+    // incident stopped a single agent, which it names.
+    rows: { read: 90, written: 0 },
     summary:
       "Home's reads 1 and 2 in one call: {incidents, spend}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. Whoever reads the Tenant's people.",
   },
@@ -939,10 +966,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/incidents",
     accepts: [principal],
     subrequests: 1,
-    // 46 read with 300 agents stopped by 30 causes (listing.test).
-    rows: { read: 50, written: 0 },
+    // 46 read with 300 agents stopped by 30 causes (listing.test), and up to 20 more where every
+    // incident stopped a single agent, which it names.
+    rows: { read: 70, written: 0 },
     summary:
-      "What stopped the owner's agents that nobody chose, by cause and what it's about (MECHANISMS.md, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
+      "What stopped the owner's agents that nobody chose, by cause and what it's about (MECHANISMS.md, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
   },
   {
     aspect: "listing",
@@ -1053,6 +1081,17 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "views",
     method: "GET",
+    path: "/views/public",
+    // Web only, for anyone: ids its home last knew were public, which web asks each as nobody.
+    accepts: [service(["web"], "public-work")],
+    subrequests: 0,
+    summary:
+      "The public repositories an agent homed here last acted in, newest first, at most 4 (?accountId=): {repoIds}, from the last 90 days, among this Tenant's own and those elsewhere it was added to. For its page signed out.",
+    rows: { read: 1100, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
     path: "/views/activity",
     accepts: [principal],
     subrequests: 0,
@@ -1111,6 +1150,26 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "status",
     method: "GET",
+    path: "/statuses/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 2,
+    summary:
+      "The instance's backup: every status here whole, oldest first (?after= a status's number), at most 100, with accounts and repositories by name (the directory, 2). {statuses, next}.",
+    rows: { read: 110, written: 0 },
+  },
+  {
+    aspect: "status",
+    method: "POST",
+    path: "/statuses/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 2,
+    summary:
+      "{statuses}, at most 20 of a backup's, put back under the numbers they had, with accounts and repositories by name (the directory, 2): one that isn't here is the ghost, or no repository here. {restored}; the same page again restores 0. 409 where the owner has newer statuses of its own.",
+    rows: { read: 300, written: 250 },
+  },
+  {
+    aspect: "status",
+    method: "GET",
     path: "/statuses",
     accepts: [principal, service(FRONTS, "status")],
     subrequests: 1,
@@ -1137,7 +1196,7 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 5,
     summary:
-      "Remove one: its words go, here and in each repository given a copy (≤5), and who removed it and when stay. The agent that said it, or the Tenant's owners. From one of those repositories (?repoId=&by=&at=), which has judged it: here and in the others (≤4). 204, also when it's already removed.",
+      "Remove one: its words go, here and in each repository given a copy (≤5), and who removed it and when stay. The agent that said it, or the Tenant's owners. From one of those repositories (?repoId=&by=&at=), which has judged it: here and in the others (≤4); its copy came back with a restore when &agentId=&saidAt= say who said it and when. 204, also when it's already removed.",
   },
   {
     aspect: "status",
@@ -1217,7 +1276,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), and whether only people can move it. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
     rows: { read: 40, written: 0 },
   },
   {
@@ -1231,4 +1290,4 @@ const TENANT_ROUTES: readonly Route[] = [
   },
 ];
 
-export { KEY_REPOS, TENANT_ROUTES };
+export { KEY_REPOS, MAX_DELIVER_EVENTS, MAX_RECEIVE_ITEMS, TENANT_ROUTES };

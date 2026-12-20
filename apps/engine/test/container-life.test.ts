@@ -1,5 +1,6 @@
 // An agent's container's life (container-life.ts), with the container, the clock and githost in the
 // test's hands.
+import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { sealBox } from "@githost/lib/sealed-box";
@@ -224,6 +225,19 @@ void describe("an agent's container", () => {
       finishing.ends = { spent_at: 1, [name]: 2 };
       assert.equal((await finishing.life.boot(OF)).kind, "up", name);
     }
+    // The month's machine time holds it back the same way, from when it runs out and not before.
+    const month = new World();
+    month.ends = { limited_at: month.now + 1 };
+    assert.equal((await month.life.boot(OF)).kind, "up");
+    const out = new World();
+    out.ends = { limited_at: out.now };
+    assert.deepEqual(await out.life.boot(OF), {
+      kind: "refused",
+      message: "its account's cloud machines reached their limit for the month",
+    });
+    assert.equal(out.starts, 0);
+    out.ends = { limited_at: out.now, stopped_at: 2 };
+    assert.equal((await out.life.boot(OF)).kind, "up");
     // No answer is no reason to say it's spent.
     w.away.add("/api/runner");
     assert.equal((await w.life.boot(OF)).kind, "retry");
@@ -466,6 +480,48 @@ void describe("an agent's container", () => {
     assert.deepEqual(w.reports.at(-1), {});
   });
 
+  void it("ends one ten minutes after the month's machine time runs out, known ahead, and lets it go on if the limit is raised", async () => {
+    const w = new World();
+    await working(w);
+    const ahead = 20;
+    w.ends = { limited_at: w.now + ahead * Life.CHECK_MS };
+    const limit = w.now + ahead * Life.CHECK_MS;
+    const told = (): number =>
+      w.calls.filter((c) => c === "POST /api/runner/limited").length;
+    for (let i = 1; i < ahead; i++) await w.tick();
+    assert.equal(told(), 0);
+    // githost hears when the ten minutes start, again if it didn't take it, and then no more.
+    w.away.add("/api/runner/limited");
+    await w.tick();
+    w.away.delete("/api/runner/limited");
+    for (let i = 1; i < checks(MACHINE_FINISH_MS); i++) await w.tick();
+    assert.equal(told(), 2);
+    assert.equal(w.record?.limitTold, limit);
+    assert.deepEqual(w.signals, []);
+    await w.tick();
+    assert.deepEqual([w.signals, w.destroyed], [[15], 0]);
+    for (let i = 0; i < Life.STOP_CHECKS; i++) await w.tick();
+    assert.equal(w.destroyed, 1);
+    assert.deepEqual(w.reports.at(-1), {});
+
+    const raised = new World();
+    await working(raised);
+    raised.ends = { limited_at: raised.now };
+    for (let i = 1; i < checks(MACHINE_FINISH_MS); i++) await raised.tick();
+    raised.ends = {};
+    for (let i = 0; i < 5; i++) await raised.tick();
+    assert.deepEqual(raised.signals, []);
+  });
+
+  void it("has one woken that was cut off before the month's machine time ran out", async () => {
+    const w = new World();
+    await working(w);
+    w.ends = { limited_at: w.now + Life.CHECK_MS };
+    w.exit(new Error("exited with code 137"));
+    await settle();
+    assert.match(JSON.stringify(w.reports.at(-1)), /"cut":/);
+  });
+
   void it("ends one whose githostd went silent while the platform says it runs, and its session is woken", async () => {
     const w = new World();
     await working(w);
@@ -650,7 +706,7 @@ void describe("an agent's container", () => {
       const w = new World();
       w.ends = { [name]: 1, spent_at: 1 };
       await working(w);
-      for (let i = 1; i < checks(Life.FINISH_MS); i++) await w.tick();
+      for (let i = 1; i < checks(MACHINE_FINISH_MS); i++) await w.tick();
       assert.deepEqual(w.signals, [], name);
       await w.tick();
       assert.deepEqual(w.signals, [15], name);
@@ -658,7 +714,13 @@ void describe("an agent's container", () => {
   });
 
   void it("doesn't have one woken that ended when its agent shouldn't be running", async () => {
-    for (const name of ["spent_at", "revoked_at", "retired_at", "stopped_at"]) {
+    for (const name of [
+      "spent_at",
+      "limited_at",
+      "revoked_at",
+      "retired_at",
+      "stopped_at",
+    ]) {
       const w = new World();
       await working(w);
       w.ends = { [name]: w.now };

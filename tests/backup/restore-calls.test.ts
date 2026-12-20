@@ -19,6 +19,9 @@ const R = "/api/repos/acme/web";
 
 void test("every request restoreAll and restore-run.ts make is a restore's", () => {
   for (const [m, p] of [
+    ["PUT", "/api/admin/accounts/ada"],
+    ["PUT", "/api/admin/accounts/acme%2Fbot"],
+    ["POST", "/api/admin/accounts/ada/revoke"],
     ["POST", "/api/principals"],
     ["DELETE", "/api/principals/ada/token"],
     ["POST", "/api/admin/orgs"],
@@ -51,6 +54,7 @@ void test("every request restoreAll and restore-run.ts make is a restore's", () 
     ["POST", "/api/admin/projects/12/restore/r9/commit"],
     ["POST", "/api/admin/projects/12/restore/r9/repositories/40"],
     ["DELETE", "/api/admin/projects/12/restore/r9"],
+    ["POST", "/api/admin/accounts/acme/statuses"],
   ] as const)
     assert.ok(isRestoreCall(m, p), `${m} ${p}`);
 });

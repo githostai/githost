@@ -11,9 +11,8 @@ const sql = (path: string): string =>
 
 void test("a session from before who is asked was kept says its agent's owner", () => {
   const db = new DatabaseSync(":memory:");
-  db.exec(sql("account/0001-initial.sql"));
-  for (const name of ["0001-initial", "0002-asked", "0003-choice"])
-    db.exec(sql(`session-machines/${name}.sql`));
+  db.exec(sql("account/0002-tables.sql"));
+  db.exec(sql("session-machines/0003-tables.sql"));
   db.exec(
     "INSERT INTO Account (accountId, login, type, name, bio, siteAdmin, ownerId, createdAt) " +
       "VALUES (7, 'sam/scribe', 'Bot', 'scribe', '', 0, 3, 0)",

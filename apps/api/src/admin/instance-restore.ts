@@ -62,14 +62,16 @@ const RESTORE = "/api/repos/" + PART + "/" + PART + "/restore";
  * The requests a restore makes (scripts/backup.ts restoreAll, restoreAccounts, restoreRepo, regrant,
  * regrantAgents, nameRetired; scripts/restore-run.ts), by method and whole path; any query. Nothing
  * else: not an export, not publishing (an administrator's own step, by name), and never one that makes
- * a token: POST /api/principals makes a restore's agent without its first one, whatever the body asks
- * (legacy-accounts-ops.ts). The one token call is its revocation: an account the backup has revoked
+ * a token: PUT /api/admin/accounts/:name (and main's POST /api/principals, until backup.ts moves)
+ * makes a restore's agent without its first one, whatever the body asks (admin-restored-accounts.ts). The one token call is its revocation: an account the backup has revoked
  * comes back revoked, and restoreAccounts sends it only for an account this run made.
  */
 const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
   // Accounts: people and agents (placeholders for retired ones too), organizations, members, teams.
+  ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "$")],
   ["POST", /^\/api\/principals$/],
   // Revoking, never making: an account revoked in the backup, made by this run (restoreAccounts).
+  ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/revoke$")],
   ["DELETE", new RegExp("^/api/principals/" + NAME + "/token$")],
   ["POST", /^\/api\/admin\/orgs$/],
   ["PUT", new RegExp("^/api/admin/orgs/" + NAME + "/members/" + NAME + "$")],
@@ -144,6 +146,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
     ),
   ],
   ["DELETE", new RegExp("^/api/admin/projects/" + ID + "/restore/" + ID + "$")],
+  // What was said, after the Projects (scripts/backup-statuses.ts).
+  ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/statuses$")],
   // The end, told to whoever started it: checked against their login below.
   ["POST", new RegExp("^/api/v3/users/(" + NAME + ")/messages$")],
 ];

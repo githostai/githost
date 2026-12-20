@@ -1,17 +1,15 @@
-// The goal aspect's DO SQL (migrations/goal/0001-initial.sql), at an agent's own object. Each write
+// The goal aspect's DO SQL (migrations/goal), at an agent's own object. Each write
 // is the goal's row and its act's, together: call them in a transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/goal/0001-initial.sql";
-import migration0002 from "../../migrations/goal/0002-rest.sql";
+import migration0002 from "../../migrations/goal/0002-tables.sql";
 import type * as Session from "../session/session.ts";
 import type * as Goal from "./goal.ts";
 import * as GoalJson from "./goal-json.ts";
 
 /** The goal aspect's migrations, spread into the Domain's list. Append only. */
 const goalMigrations: readonly Migration[] = [
-  { aspect: "goal", version: 1, name: "initial", sql: migration0001 },
-  { aspect: "goal", version: 2, name: "rest", sql: migration0002 },
+  { aspect: "goal", version: 2, name: "tables", sql: migration0002 },
 ];
 
 type GoalRow = {

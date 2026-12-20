@@ -985,6 +985,26 @@ function agentRepos(
   };
 }
 
+/**
+ * `GET /views/public`: where an agent's public work is, the repository it acted in last first. Chosen among
+ * the public ones alone, so what it does in private, or takes back, changes nothing here. No calls.
+ */
+function publicWorked(
+  context: Tenant.Context,
+  accountId: number,
+): Views.PublicWorked {
+  return {
+    repoIds: ViewsSql.selectPublicWorkedIn(
+      context.sql,
+      accountId,
+      // Elsewhere, an agent an agent made works on the grants of the one above it that a person made.
+      MadeOps.of(context, accountId)?.anchorId ?? accountId,
+      Views.PUBLIC_LOOKED,
+      Views.PUBLIC_WORKED,
+    ),
+  };
+}
+
 export {
   MAX_SOURCES,
   acted,
@@ -997,6 +1017,7 @@ export {
   grantChanged,
   invited,
   parseItem,
+  publicWorked,
   receive,
   received,
   repoGone,

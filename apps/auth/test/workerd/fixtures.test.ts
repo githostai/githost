@@ -117,6 +117,7 @@ const PORTED = new Set([
   "GET /session/model",
   "PUT /session/model",
   "GET /session/runs-on",
+  "GET /session/ran",
   "PUT /session/role",
   "POST /session/wake",
   "POST /session/undo",
@@ -371,7 +372,7 @@ const SETUP: Readonly<Record<string, () => Promise<void>>> = {
       turn("a1", { input: 1, output: 31, cacheRead: 5 }),
     );
     await reported(
-      { repo: "mona/notes", path: "issues/plan.md" },
+      { repo: "mona/notes", number: 8 },
       turn("a2", { input: 0, output: 10, cacheRead: 0 }),
     );
   },

@@ -512,6 +512,81 @@ try {
   assert.deepEqual(ranOn(s, earlier), ["claude-sonnet-5-5 high"]);
   step("and so does its next wake");
   await ends();
+
+  // Somebody mistypes a model's name: they're told which name there's no model for, where an agent
+  // that only went to sleep looks like one with nothing to do.
+  job("j18", "stop", "s7");
+  boot();
+  await until("stopped", (x) => x.acks.j18 !== undefined);
+  await ends();
+  job("j19", "start", "s8", {
+    message: "REMEMBER a slip",
+    agent: { ...agent, model: "claude-opus-55", effort: "medium" },
+  });
+  boot();
+  s = await until(
+    "the slip is answered for",
+    (x) =>
+      x.acks.j19?.ok === false ||
+      x.states.some((y) => y.session === "s8" && y.state === "asleep"),
+    180,
+  );
+  const answered = JSON.stringify([
+    s.acks.j19,
+    s.states.filter((y) => y.session === "s8"),
+  ]);
+  console.log(answered);
+  assert.match(answered, /failed.*claude-opus-55/);
+  step("a model that doesn't exist ends its first turn, and says which");
+  await ends();
+
+  // githost has no Claude secret for it, as the engine's door says it (agent-egress.ts): asleep at
+  // once, though it may idle for an hour, and it carries on when it's woken with one.
+  job("j20", "stop", "s8");
+  boot();
+  await until("stopped", (x) => x.acks.j20 !== undefined);
+  await ends();
+  ask("/test/away", {
+    away: "/claude/",
+    status: 400,
+    error: {
+      type: "no_key_error",
+      message:
+        "This agent has no Claude secret it can use. ANTHROPIC_API_KEY isn't for this agent",
+    },
+  });
+  job("j21", "start", "s9", {
+    message: "REMEMBER a secret",
+    idle_timeout_minutes: 60,
+  });
+  boot();
+  s = await until("asleep, and why", (x) =>
+    x.states.some((y) => y.session === "s9" && y.state === "asleep"),
+  );
+  assert.equal(
+    s.states.find((y) => y.session === "s9" && y.state === "asleep")?.why,
+    "its last turn failed: There's no secret for its model that it can use.",
+  );
+  ask("/test/away", { away: null });
+  await ends();
+  job("j22", "wake", "s9");
+  boot();
+  s = await until(
+    "woken, and asleep again",
+    (x) =>
+      x.states.filter((y) => y.session === "s9" && y.state === "asleep")
+        .length > 1,
+  );
+  assert.equal(s.acks.j22?.ok, true, JSON.stringify(s.acks.j22));
+  // The refusal before its wake isn't said again: what comes next stands on its own.
+  assert.equal(
+    s.states.filter((y) => y.session === "s9" && y.state === "asleep")[1]?.why,
+    undefined,
+  );
+  step(
+    "with no Claude secret it sleeps at once and says so, and a wake starts afresh",
+  );
+  await ends();
   s = state();
   console.log(
     JSON.stringify(
