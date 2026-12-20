@@ -5683,6 +5683,11 @@ export class RunnerQueueDomain {
         seenAt: this.name === "rr2" ? Date.now() : now - H,
         diskFree: 120e9,
         conditions: [],
+        // The laptop's githost-runner was upgraded but not started again, and its Claude Code is old; the
+        // rack hasn't said what it runs.
+        runnerVersion: this.name === "rr1" ? "0.1.0" : null,
+        runnerInstalledVersion: this.name === "rr1" ? "0.2.0" : null,
+        claudeCodeVersion: this.name === "rr1" ? "2.1.300" : null,
       },
       // The rack's socket is open; the laptop's isn't.
       online: this.name === "rr2",

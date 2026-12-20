@@ -4,6 +4,7 @@
 // through the outbox.
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
+import type { RunnerVersions } from "@githost/lib/runner-versions";
 import { failedCause } from "@githost/lib/failed-turn";
 import * as OutboxActor from "../outbox/outbox-actor.ts";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -297,7 +298,7 @@ function moved(
  * started writes (the runner row and its folders), unless the computer's socket is open: between an idle
  * one's reports this object sleeps, so each is the first since it started, and it's held to what's
  * stored, written once that's SEEN_STEP_MS old. Past that only a change: whether it keeps
- * budgets, what stands on it (its conditions), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
+ * budgets, what stands on it (its conditions), what it runs (its versions; left out, none is known), its disk free by DISK_STEP, its folders' set or one's size by FOLDER_STEP. A report
  * that changes nothing writes nothing.
  */
 function noteHeard(
@@ -309,6 +310,7 @@ function noteHeard(
   const before = context.heard;
   const diskFree = report.disk_free ?? null;
   const conditions = report.conditions ?? [];
+  const versions = report.versions ?? {};
   const folders = report.folders.map((f) => ({
     agent: f.agent.toLowerCase(),
     bytes: f.bytes,
@@ -325,6 +327,7 @@ function noteHeard(
     fresh ||
     report.budgets !== context.entity.budgets ||
     !sameConditions(conditions, context.entity.conditions) ||
+    !sameVersions(versions, context.entity) ||
     moved(storedDiskFree, diskFree, DISK_STEP)
   ) {
     const entity = RunnerSql.seen(
@@ -333,6 +336,7 @@ function noteHeard(
       diskFree,
       report.budgets,
       conditions,
+      versions,
     );
     if (entity !== undefined) context.entity = entity;
     storedDiskFree = diskFree;
@@ -360,6 +364,15 @@ function noteHeard(
 
 function sameConditions(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((c, i) => c === b[i]);
+}
+
+/** Whether a report's versions are those stored, a version not said matching none stored. */
+function sameVersions(said: RunnerVersions, stored: RunnerQueue.Val): boolean {
+  return (
+    (said.running ?? null) === stored.runnerVersion &&
+    (said.installed ?? null) === stored.runnerInstalledVersion &&
+    (said.claude ?? null) === stored.claudeCodeVersion
+  );
 }
 
 /** The runner row with what was heard since the object started in place of what's stored. */
