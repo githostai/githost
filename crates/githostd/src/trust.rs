@@ -83,14 +83,20 @@ fn trust_with(file: &Path, root: &Path, before_rename: impl FnMut()) -> Result<O
     )
 }
 
-/// For `leave`: remove the entries for `root` and every folder inside it from `projects` in `file`,
-/// whole. They're there because githostd made those folders, trusted them (a launch also trusts an
-/// agent's folder that is itself a repository) and ran agents' sessions in them, which Claude Code
-/// recorded beside the trust. Nothing else in the file changes, and folders outside `root` are the
-/// person's. An entry matches by whole path components, so a folder beside `root` whose name starts
-/// the same is never touched, and by `root` as given or with its links resolved, either of which
-/// Claude Code may have recorded. `Already` when there's nothing to take back, the file included.
-pub fn forget(file: &Path, root: &Path) -> Result<Outcome, String> {
+/// For `leave`: take back what the agents' folders brought into `projects` in `file`, for `root` and
+/// every folder inside it (a launch also trusts an agent's folder that is itself a repository).
+///
+/// When githostd made `root` (`ours`: the default, in its own folder), the entries go whole: they're
+/// there because it made those folders, trusted them and ran agents' sessions in them, which Claude
+/// Code recorded beside the trust. A `root` set in config.json may be one of the person's own, with
+/// their projects in it, and the runner can't tell by a path's shape which folders under it are an
+/// agent's; so there only `hasTrustDialogAccepted` goes, the one key githostd added, and Claude Code's
+/// own keys stay. Nothing else in the file changes, and folders outside `root` are the person's.
+///
+/// An entry matches by whole path components, so a folder beside `root` whose name starts the same is
+/// never touched, and by `root` as given or with its links resolved, either of which Claude Code may
+/// have recorded. `Already` when there's nothing to take back, the file included.
+pub fn forget(file: &Path, root: &Path, ours: bool) -> Result<Outcome, String> {
     if !file.exists() {
         return Ok(Outcome::Already);
     }
@@ -105,9 +111,20 @@ pub fn forget(file: &Path, root: &Path) -> Result<Outcome, String> {
             let Some(projects) = v["projects"].as_object_mut() else {
                 return Ok(false);
             };
-            let before = projects.len();
-            projects.retain(|key, _| !within(key));
-            Ok(projects.len() != before)
+            if ours {
+                let before = projects.len();
+                projects.retain(|key, _| !within(key));
+                return Ok(projects.len() != before);
+            }
+            let mut changed = false;
+            for (key, p) in projects.iter_mut() {
+                if within(key)
+                    && let Some(p) = p.as_object_mut()
+                {
+                    changed |= p.remove("hasTrustDialogAccepted").is_some();
+                }
+            }
+            Ok(changed)
         },
         || {},
     )
@@ -298,7 +315,7 @@ mod tests {
         let root = d.join("home/agents");
         let resolved = root.canonicalize().unwrap();
         assert!(
-            matches!(forget(&f, &root).unwrap(), Outcome::Already),
+            matches!(forget(&f, &root, true).unwrap(), Outcome::Already),
             "no file: nothing to take back, nothing written"
         );
         assert!(!f.exists());
@@ -315,7 +332,7 @@ mod tests {
             json!({"hasTrustDialogAccepted": true, "allowedTools": ["Bash"]});
         std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
         assert!(matches!(
-            forget(&f, &root).unwrap(),
+            forget(&f, &root, true).unwrap(),
             Outcome::Trusted { .. }
         ));
         let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
@@ -340,7 +357,52 @@ mod tests {
             json!(["Bash"])
         );
         assert_eq!(v["numStartups"], 3);
-        assert!(matches!(forget(&f, &root).unwrap(), Outcome::Already));
+        assert!(matches!(forget(&f, &root, true).unwrap(), Outcome::Already));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn under_a_root_of_theirs_only_the_trust_goes() {
+        let d = std::env::temp_dir().join(format!("githostd-forget-theirs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("work")).unwrap();
+        let f = d.join(".claude.json");
+        std::fs::write(&f, r#"{"numStartups": 3, "projects": {}}"#).unwrap();
+        // config.json's `root` set to a folder of the person's, with a project of theirs in it.
+        let root = d.join("work");
+        trust(&f, &root).unwrap();
+        let project = root.join("site");
+        let agent = root.join("quarry/scribe");
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+        let theirs = json!({"hasTrustDialogAccepted": true, "allowedTools": ["Bash"], "mcpServers": {"x": {}}});
+        v["projects"][project.display().to_string()] = theirs.clone();
+        v["projects"][agent.display().to_string()] =
+            json!({"hasTrustDialogAccepted": true, "lastSessionId": "e00a819e"});
+        std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
+        assert!(matches!(
+            forget(&f, &root, false).unwrap(),
+            Outcome::Trusted { .. }
+        ));
+        let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+        let mut kept = theirs;
+        kept.as_object_mut()
+            .unwrap()
+            .remove("hasTrustDialogAccepted");
+        assert_eq!(
+            v["projects"][project.display().to_string()],
+            kept,
+            "their project keeps all but the trust"
+        );
+        assert_eq!(
+            v["projects"][agent.display().to_string()],
+            json!({"lastSessionId": "e00a819e"})
+        );
+        assert_eq!(v["projects"][root.display().to_string()], json!({}));
+        assert!(!trusted(&f, &root));
+        assert!(matches!(
+            forget(&f, &root, false).unwrap(),
+            Outcome::Already
+        ));
         let _ = std::fs::remove_dir_all(&d);
     }
 
