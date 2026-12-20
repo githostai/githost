@@ -1495,6 +1495,76 @@ describe("the record of who changed whether a repository can be reached", () => 
     });
   });
 
+  it("gives the new owner its issues, pull requests and labels on a transfer, and the old one again when it's handed back", async () => {
+    const f = fakes();
+    const { stub, repoId } = await repo("private", f);
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      sql.exec("INSERT INTO labels (name, created_at) VALUES ('bug', 1)");
+      sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 1), (2, 'pull', 1)",
+      );
+      sql.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) " +
+          "VALUES (1, 0, 't', 11, 'owner', 'open', 1, 1), (2, 1, 'p', 11, 'owner', 'open', 1, 1)",
+      );
+      sql.exec("INSERT INTO issue_labels (number, label_id) VALUES (1, 1)");
+    });
+    await drain(stub);
+    const front = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: { kind: "service", purpose: "transfer", for: OWNER },
+    });
+    const transfer = async (
+      from: number,
+      to: number,
+      generation: number,
+    ): Promise<number> =>
+      send(
+        stub,
+        "POST",
+        "/transfer",
+        { Authorization: "Bearer " + front },
+        { from, to, toTenant: to, generation, reason: "user" },
+      );
+    // What the owner's Tenant is told after it's told the repository is its own.
+    const told = (): string[] => {
+      const at = f.sent.findLastIndex((e) => e.type === "repo/created");
+      return f.sent
+        .slice(at + 1)
+        .flatMap((e) => {
+          const told = e as {
+            type: string;
+            repoId?: number;
+            label?: { labelId: number };
+            entry?: { repoId: number; number: number };
+          };
+          if (told.type === "repo/label" && told.repoId === repoId)
+            return [told.type + " " + String(told.label?.labelId)];
+          if (told.type === "review/upsert" && told.entry?.repoId === repoId)
+            return [told.type + " " + String(told.entry.number)];
+          return [];
+        })
+        .sort();
+    };
+    const all = ["repo/label 1", "review/upsert 1", "review/upsert 2"];
+    expect(await transfer(OWNER, 88, 5)).toBe(200);
+    await drain(stub);
+    await drain(stub);
+    // Handed back: the old owner dropped them when it was told the repository left.
+    expect(await transfer(88, OWNER, 6)).toBe(200);
+    await drain(stub);
+    await drain(stub);
+    expect(told()).toEqual(all);
+    // A second transfer before the first one's telling is done starts it again for the newest owner.
+    expect(await transfer(OWNER, 88, 7)).toBe(200);
+    expect(await transfer(88, 99, 8)).toBe(200);
+    await drain(stub);
+    await drain(stub);
+    expect(told()).toEqual(all);
+  });
+
   it("has the delete, the restore and the purge, and the purge waits until its owner has them", async () => {
     const f = fakes();
     const { stub, repoId } = await repo("private", f);
