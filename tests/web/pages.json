@@ -828,5 +828,8 @@
   ],
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field]/menu.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
+  ],
+  "../components/collab/SideProjects.astro": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ]
 }
