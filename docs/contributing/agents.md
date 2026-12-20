@@ -81,13 +81,13 @@ A budget belongs to one agent and covers every agent below it that hasn't been g
 **Whoever pays writes the entry in their own ledger first, and queues the rest in the same transaction** (`budget-money-ops.ts`). Money on its way is in neither budget, and it lands once however often it's sent, because an entry counts once by its id. Funding, sharing, lowering, removing and retiring all go this way.
 
 - A person's money is new. An agent's comes out of the budget it spends from, at most what's left there.
-- Lowering takes what people gave first, then agents' parts, newest first, each back where it came from. A budget taken away sends back what's left, and the agent spends from its maker's.
+- Lowering takes what people gave first, then agents' parts, newest first, each back where it came from. A budget taken away sends each part of what's left back the same way, and the agent spends from its maker's; one a person made then has no limit. An agent may take a budget away only where no person has given, raised or lowered any of it (`requireRemover`), so a limit a person set stays until a person lifts it.
 - Retiring returns what's left to the maker's budget. An agent a person made keeps it, since a person has no budget to return it to.
 
 ### A call is counted once, where it happens
 
 - **In githost's own container, the engine counts each call** from Claude's answer. **Anywhere else, the plugin reports each turn.** A session has one meter or the other, so nothing is counted twice (`usage-ops.ts`).
-- **A call is added to what's there, never written as a row of its own.** A ledger has one entry for each day, session, goal, rule and model, so it grows by a few rows a day.
+- **A call is added to what's there, never written as a row of its own.** A ledger has one entry for each day, agent, session, goal, rule and model, so it grows by a few rows a day.
 - **Spending from a budget above sends a running total, never what's new,** and the budget keeps the larger. A total that's late, repeated or out of order changes nothing, so nobody has to keep an id for each call. An agent restored to an earlier time ends its open totals and starts new ones with new random ids: a total that went back to 5 where the budget holds 8 would hide the next 3.
 - **Whose budget it is, the agent remembers.** When that changes, the old one says whom to ask and how much of each total it already has. Test each budget's figure by itself, never the sum: a double charge once passed because the sum was right.
 
