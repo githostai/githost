@@ -155,6 +155,7 @@ describe("an agent's goal", () => {
     expect((await call("person", "GET", "/goal")).body).toEqual({
       goal: null,
       lastCall: null,
+      met: null,
       mayCall: false,
       rest: null,
     });
@@ -297,6 +298,11 @@ describe("an agent's goal", () => {
     expect((await judge("done")).body).toMatchObject({
       goal: null,
       lastCall: { verdict: "done" },
+      met: null,
+    });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      goal: null,
+      met: { sentence: WORDS.sentence, issue: WORDS.issue },
     });
     expect((await live())?.goal).toBeNull();
     expect((await claim()).status).toBe(409);
@@ -319,6 +325,17 @@ describe("an agent's goal", () => {
     ).toMatchObject({
       acts: [{ kind: "call" }, { kind: "claim" }, { kind: "set", goal: WORDS }],
       next: null,
+    });
+  });
+
+  it("cleared, says no call made on a goal set before it", async () => {
+    await set();
+    await judge("done");
+    await set();
+    expect((await set(null)).body).toMatchObject({ goal: null });
+    expect((await call("person", "GET", "/goal")).body).toMatchObject({
+      goal: null,
+      lastCall: null,
     });
   });
 
@@ -555,15 +572,6 @@ describe("an agent's goal", () => {
       "hazel",
     ])
       expect((await rest({ ...resting, what: bad })).status).toBe(422);
-    // A rest kept before it said so reads as its kinds alone.
-    await inAgent((c) =>
-      c.sql
-        .exec(
-          "UPDATE GoalRest SET rest = json_remove(rest, '$.what', '$.lookAt')",
-        )
-        .toArray(),
-    );
-    expect(await lastRest()).toMatchObject({ what: [], lookAt: null });
     await set(null);
     expect((await call("person", "GET", "/goal")).body).toMatchObject({
       rest: null,

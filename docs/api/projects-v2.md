@@ -90,6 +90,10 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   `fieldValueByName`.
 - `workflows` and `workflow(number)` are GitHub's built-in workflows, each with its `name` and whether
   it's `enabled`. Their `createdAt` is the project's, since every project has them from the start.
+- `statusUpdates` are where the project stands, newest first, at most 50 a page. Each has its `status`,
+  `startDate`, `targetDate`, `body` and `creator`. Anyone who can change the project posts one; only its
+  writer or the project's admin changes or deletes it. In a change, what's left out stays and `null`
+  clears it.
 - The mutations are `createProjectV2`, `copyProjectV2`, `updateProjectV2` and `deleteProjectV2`;
   `markProjectV2AsTemplate` and `unmarkProjectV2AsTemplate` (an organization's project only);
   `convertProjectV2DraftIssueItemToIssue`; `createProjectV2Field`,
@@ -97,6 +101,7 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   and `updateProjectV2DraftIssue`; `updateProjectV2ItemFieldValue`, `clearProjectV2ItemFieldValue` and
   `updateProjectV2ItemPosition`; `archiveProjectV2Item`, `unarchiveProjectV2Item` and
   `deleteProjectV2Item`; `createProjectV2View`, `updateProjectV2View` and `deleteProjectV2View`;
+  `createProjectV2StatusUpdate`, `updateProjectV2StatusUpdate` and `deleteProjectV2StatusUpdate`;
   and `linkProjectV2ToRepository` and `unlinkProjectV2FromRepository`.
 - A view is saved whole. GitHub's `ProjectV2ViewConfigurationInput` takes only `visibleFieldIds`, and
   githost's takes the rest of what a view keeps, under the names a view reads them by:
@@ -126,6 +131,8 @@ What a request costs doesn't grow with the projects, items or fields it reads:
 Where githost differs:
 
 - `items(query:)` isn't served yet: filtering comes with views.
+- `statusUpdates` pages forward from the newest: `last`, `before` and oldest first are refused, and
+  `bodyHTML` isn't served yet. There's no `projects_v2_status_update` webhook yet.
 - Multi-select fields, team links and a draft's assignees aren't served yet.
 - An iteration field's full history of completed iterations isn't listed yet: `completedIterations`
   shows the last 3, plus any that an item names.
@@ -170,9 +177,20 @@ Where githost differs:
   what a collaborator's role gives an agent or a person on a token.
 - Anyone reads a public project.
 - Adding an issue also takes reading it: its repository decides.
-- An item whose repository the caller doesn't read is GitHub's `REDACTED` item: no content, with the
-  project's own field values. For now, an item from a repository the project's owner doesn't own is
-  always redacted.
+- An item whose repository the caller doesn't read is GitHub's `REDACTED` item: no content and no
+  field values.
+- A project can hold items from any owner's repositories, and each owner says which of theirs the
+  caller reads. One request asks only a few owners, so read a list to its end by its cursor:
+  - A page in the project's order can hold fewer items than asked for. It ends before the first item
+    whose owner it couldn't ask, and the next page goes on from there. Nothing is left out, and
+    `gh project item-list` follows these pages by itself.
+  - A view with a filter or a sort needs every owner's answer before it can list anything. With more
+    than about ten owners, REST's view items can answer `202` with an empty list and a `Link` to go on
+    with: the items aren't ready yet, not missing. If the owners can't all be checked in time, it
+    answers `422` and says so.
+  - An owner that can't be asked just now is an error to try again, never a redacted item.
+- GraphQL's `totalCount` counts every item on the project, those the caller can't read too, as a
+  project's own count does.
 - A fine-grained token can't change a project over REST yet, as for every account- or
   organization-level write.
 

@@ -2,10 +2,13 @@
 // statement reads or writes one Project's rows by key, or a page of them by an index; nothing here
 // reaches beyond the object.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import type { StatusFacts } from "@githost/directory/projects";
 import type { Migration } from "@githost/lib/migrate";
 import migration0019 from "../../migrations/projects/0019-tables.sql";
 import migration0020 from "../../migrations/projects/0020-no-folder.sql";
 import migration0021 from "../../migrations/projects/0021-status-updates.sql";
+import migration0022 from "../../migrations/projects/0022-moved-at.sql";
+import migration0023 from "../../migrations/projects/0023-no-seeding.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -18,6 +21,8 @@ const projectsMigrations: readonly Migration[] = [
     name: "status-updates",
     sql: migration0021,
   },
+  { aspect: "projects", version: 22, name: "moved-at", sql: migration0022 },
+  { aspect: "projects", version: 23, name: "no-seeding", sql: migration0023 },
 ];
 
 // ---- the Project ----
@@ -877,6 +882,7 @@ type ItemRow = {
   creator: string;
   created_at: number;
   updated_at: number;
+  moved_at: number | null;
 };
 
 type ValueRow = {
@@ -947,11 +953,12 @@ function itemOfRow(r: ItemRow): Omit<Projects.ItemVal, "values"> {
     archivedAt: r.archived_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    movedAt: r.moved_at,
   };
 }
 
 const ITEM_COLUMNS =
-  "item_id, content_type, facts, position, archived_at, creator, created_at, updated_at";
+  "item_id, content_type, facts, position, archived_at, creator, created_at, updated_at, moved_at";
 
 const archivedWhere = (a: Projects.Archived): string =>
   a === "all"
@@ -1000,7 +1007,7 @@ function readLiveItems(sql: SqlStorage): Projects.ItemVal[] {
       number: number | null;
     }
   >(
-    "SELECT i.item_id, i.content_type, i.facts, i.position, i.archived_at, i.creator, i.created_at, i.updated_at, " +
+    "SELECT i.item_id, i.content_type, i.facts, i.position, i.archived_at, i.creator, i.created_at, i.updated_at, i.moved_at, " +
       "v.field_id, v.kind, v.text, v.number " +
       "FROM items i LEFT JOIN item_values v ON v.item_id = i.item_id " +
       "WHERE i.archived_at IS NULL ORDER BY i.position, i.item_id",
@@ -1249,8 +1256,8 @@ function selectContained(
 }
 
 /**
- * The repositories of the archived items (drafts have none), at most as many as one standing call
- * takes: which of them a caller reads is asked before a search. A skip down items_archived_repo, one
+ * The repositories of the archived items (drafts have none), at most one more than one standing call
+ * takes, so a caller can tell there are more: which of them a caller reads is asked before a search. A skip down items_archived_repo, one
  * entry a repository, in repository order: grouping every archived item would read them all, and
  * sort them besides.
  */
@@ -1265,8 +1272,7 @@ function selectArchivedRepos(sql: SqlStorage): number[] {
       Projects.MAX_STANDING_REPOS + 1,
     )
     .toArray()
-    .map((r) => r.repo_id)
-    .slice(0, Projects.MAX_STANDING_REPOS);
+    .map((r) => r.repo_id);
 }
 
 /**
@@ -1305,12 +1311,10 @@ function selectArchived(
         ITEM_COLUMNS +
         " FROM items WHERE " +
         where +
-        " AND (? IS NULL OR archived_at < ? OR (archived_at = ? AND item_id < ?)) ORDER BY archived_at DESC, item_id DESC LIMIT ?",
+        (q.after === undefined ? "" : " AND (archived_at, item_id) < (?, ?)") +
+        " ORDER BY archived_at DESC, item_id DESC LIMIT ?",
       ...bound,
-      q.after === undefined ? null : 1,
-      q.after?.position ?? 0,
-      q.after?.position ?? 0,
-      q.after?.itemId ?? 0,
+      ...(q.after === undefined ? [] : [q.after.position, q.after.itemId]),
       q.first + 1,
     )
     .toArray();
@@ -1473,18 +1477,6 @@ function recountItems(sql: SqlStorage): void {
   );
 }
 
-/**
- * Values that name a field, option or iteration that isn't here deleted, every value read: for a
- * restore, whose export may have been taken while they were going a page at a time.
- */
-function dropGoneValues(sql: SqlStorage): void {
-  sql.exec(
-    "DELETE FROM item_values WHERE field_id NOT IN (SELECT field_id FROM fields) " +
-      "OR (kind = 'option' AND (field_id, text) NOT IN (SELECT field_id, option_id FROM field_options)) " +
-      "OR (kind = 'iteration' AND (field_id, text) NOT IN (SELECT field_id, iteration_id FROM field_iterations))",
-  );
-}
-
 /** Its items, archived or not: kept on its row (migration 0011's triggers), one row read. */
 function countItems(sql: SqlStorage): number {
   return (
@@ -1565,6 +1557,7 @@ function insertItem(
     creator: JSON.stringify(creator),
     created_at: at,
     updated_at: at,
+    moved_at: null,
   };
   liveChanged(sql, row.item_id, () => ({ ...itemOfRow(stored), values: [] }));
   return row.item_id;
@@ -1572,7 +1565,8 @@ function insertItem(
 
 /**
  * The item's state now, kept as a change when it differs from the last one kept: the item's newest
- * row, read down its key. Two changes in one millisecond keep the later.
+ * row, read down its key. Two changes in one millisecond keep the later. One that closes or reopens
+ * it moves the card; one closed state for another doesn't.
  */
 function recordState(
   sql: SqlStorage,
@@ -1580,91 +1574,58 @@ function recordState(
   state: Projects.ItemState,
   at: number,
 ): void {
+  const was = sql
+    .exec<{ state: Projects.ItemState }>(
+      "SELECT state FROM item_states WHERE item_id = ? ORDER BY at DESC LIMIT 1",
+      itemId,
+    )
+    .toArray()[0]?.state;
+  if (was === state) return;
   sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was) " +
-      "SELECT ?, ?, ?, s.was FROM (SELECT (SELECT state FROM item_states WHERE item_id = ? ORDER BY at DESC LIMIT 1) AS was) s " +
-      "WHERE s.was IS NOT ? " +
+    "INSERT INTO item_states (item_id, at, state, was) VALUES (?, ?, ?, ?) " +
       "ON CONFLICT (item_id, at) DO UPDATE SET state = excluded.state",
     itemId,
     at,
     state,
-    itemId,
-    state,
+    was ?? null,
   );
+  if (was !== undefined && (was === "open") !== (state === "open"))
+    itemMoved(sql, itemId, at);
 }
-
-/** The most items fillItemStates takes at a time. */
-const ITEM_STATES_PAGE = 500;
-
-/** How far the seeding of the items' past has got (migration 0018's states_after); null: done. */
-const statesAfter = (sql: SqlStorage): number | null =>
-  sql
-    .exec<{ after: number | null }>("SELECT states_after AS after FROM project")
-    .toArray()[0]?.after ?? null;
-
-/** Whether the items' past is still being seeded: one row read. */
-const itemStatesPending = (sql: SqlStorage): boolean =>
-  statesAfter(sql) !== null;
-
-/** An item's state from its row, as Projects.itemStateOf reads it. */
-const CLOSED_STATE =
-  "CASE WHEN facts ->> '$.isPull' THEN CASE WHEN facts ->> '$.merged' THEN 'completed' ELSE 'closed' END " +
-  "WHEN facts ->> '$.stateReason' IN ('not_planned', 'duplicate') THEN 'not_planned' ELSE 'completed' END";
 
 /**
- * The past of the items after `after` and up to `last` that have none kept, from what each holds: its
- * close at its closedAt, if that's after its add, then its add, in the state it had then.
+ * The card moved (ItemVal.movedAt). Not in the write that added it: the Status it's given there is
+ * where it starts.
  */
-function seedStates(sql: SqlStorage, after: number, last: number): void {
-  const closedSince =
-    "content_type != 'DraftIssue' AND facts ->> '$.state' = 'closed' AND coalesce(facts ->> '$.closedAt', 0) > created_at";
-  sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was) SELECT item_id, facts ->> '$.closedAt', " +
-      CLOSED_STATE +
-      ", 'open' FROM items WHERE item_id > ? AND item_id <= ? AND " +
-      closedSince +
-      " AND NOT EXISTS (SELECT 1 FROM item_states s WHERE s.item_id = items.item_id)",
-    after,
-    last,
-  );
-  sql.exec(
-    "INSERT INTO item_states (item_id, at, state, was) SELECT item_id, created_at, " +
-      "CASE WHEN content_type = 'DraftIssue' OR facts ->> '$.state' = 'open' OR " +
-      closedSince +
-      " THEN 'open' ELSE " +
-      CLOSED_STATE +
-      " END, NULL FROM items WHERE item_id > ? AND item_id <= ? " +
-      "AND NOT EXISTS (SELECT 1 FROM item_states s WHERE s.item_id = items.item_id AND s.was IS NULL)",
-    after,
-    last,
-  );
-}
-
-/** One page of the items' past, in the order of their ids: an alarm's. Nothing once it's done. */
-function fillItemStates(sql: SqlStorage): void {
-  const after = statesAfter(sql);
-  if (after === null) return;
-  const ids = sql
-    .exec<{ item_id: number }>(
-      "SELECT item_id FROM items WHERE item_id > ? ORDER BY item_id LIMIT ?",
-      after,
-      ITEM_STATES_PAGE,
+function itemMoved(sql: SqlStorage, itemId: number, at: number): void {
+  const moved = sql
+    .exec(
+      "UPDATE items SET moved_at = ? WHERE item_id = ? AND created_at <> ? RETURNING item_id",
+      at,
+      itemId,
+      at,
     )
     .toArray();
-  const last = ids.at(-1)?.item_id ?? after;
-  seedStates(sql, after, last);
-  sql.exec(
-    "UPDATE project SET states_after = ?",
-    ids.length < ITEM_STATES_PAGE ? null : last,
+  if (moved.length === 0) return;
+  liveChanged(sql, itemId, (was) =>
+    was === undefined ? was : { ...was, movedAt: at },
   );
 }
 
-/**
- * Before an item's facts change while the past is being seeded: its own is seeded first, from the facts
- * it has. Otherwise its first kept change would read as its add.
- */
-function seedBefore(sql: SqlStorage, itemId: number): void {
-  if (itemStatesPending(sql)) seedStates(sql, itemId - 1, itemId);
+/** The option an item's Status holds; null for none, or one that's been deleted. */
+function statusHeld(
+  sql: SqlStorage,
+  itemId: number,
+  fieldId: number,
+): string | null {
+  const [v] = sql
+    .exec<{ field_id: number; text: string | null }>(
+      "SELECT field_id, text FROM item_values WHERE item_id = ? AND field_id = ?",
+      itemId,
+      fieldId,
+    )
+    .toArray();
+  return v === undefined || valueGone(sql)?.(v) === true ? null : v.text;
 }
 
 /** A kept item's state change since the burn-up's start (selectStates). */
@@ -1719,6 +1680,7 @@ function restated(
       creator: JSON.stringify(was.creator),
       created_at: was.createdAt,
       updated_at: at,
+      moved_at: was.movedAt,
     }),
     values: was.values,
   };
@@ -1731,7 +1693,6 @@ function convertItem(
   f: Projects.ContentFacts,
   at: number,
 ): void {
-  seedBefore(sql, itemId);
   sql.exec(
     "UPDATE items SET content_type = 'Issue', repo_id = ?, number = ?, facts = ?, title = ?, updated_at = ? " +
       "WHERE item_id = ? AND content_type = 'DraftIssue'",
@@ -1760,7 +1721,6 @@ function setFacts(
   f: Projects.ContentFacts,
   at: number,
 ): void {
-  seedBefore(sql, itemId);
   sql.exec(
     "UPDATE items SET facts = ?, title = ?, updated_at = ? WHERE item_id = ?",
     JSON.stringify(f),
@@ -2135,6 +2095,11 @@ function setValue(
     | undefined,
   at: number,
 ): void {
+  if (fieldId === fieldNamed(sql, "Status")) {
+    const to =
+      value === undefined || value.kind === "number" ? null : value.text;
+    if (statusHeld(sql, itemId, fieldId) !== to) itemMoved(sql, itemId, at);
+  }
   if (value === undefined) {
     sql.exec(
       "DELETE FROM item_values WHERE item_id = ? AND field_id = ?",
@@ -2511,6 +2476,15 @@ function selectStatusUpdate(
   return row === undefined ? undefined : statusUpdateOf(row);
 }
 
+/** What the lists of Projects show of the newest status update: its status and target date. */
+function newestStatus(sql: SqlStorage): StatusFacts {
+  const newest = selectStatusUpdates(sql, 1, null).updates[0];
+  return {
+    status: newest?.status ?? undefined,
+    targetDate: newest?.targetDate ?? undefined,
+  };
+}
+
 function countStatusUpdates(sql: SqlStorage): number {
   return sql
     .exec<{ n: number }>("SELECT count(*) AS n FROM status_updates")
@@ -2868,7 +2842,6 @@ export {
   countFields,
   countItems,
   countOpenItems,
-  dropGoneValues,
   fillOpenValues,
   openValuesFilled,
   openValuesPending,
@@ -2878,8 +2851,6 @@ export {
   recountItems,
   deleteField,
   deleteItem,
-  fillItemStates,
-  itemStatesPending,
   selectStates,
   statesFrom,
   fieldNamed,
@@ -2921,6 +2892,7 @@ export {
   selectStatusUpdates,
   selectStatusUpdate,
   countStatusUpdates,
+  newestStatus,
   insertStatusUpdate,
   updateStatusUpdate,
   deleteStatusUpdate,

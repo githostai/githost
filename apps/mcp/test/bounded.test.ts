@@ -1,5 +1,5 @@
-// The cap on every answer mcp reads (src/transport/bounded.ts; program tests/parity/authority.ts
-// A-677): main's 8 MiB, refused with 413 and never read whole.
+// The cap on every answer mcp reads (src/transport/bounded.ts): 8 MiB, refused with 413 and never
+// read whole.
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
 import { boundedResponse, MAX_INNER } from "../src/transport/bounded.ts";

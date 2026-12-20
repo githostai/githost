@@ -99,12 +99,13 @@ describe("GET /api/v3/repos/:owner/:repo", () => {
     const w = fakeWorld();
     const r = await call(w, "GET", "/api/v3/repos/acceptance/pin");
     expect(r.status).toBe(200);
-    expect(r.headers.get("etag")).toBe('"' + REPO_VIEW.repo.version + '"');
+    expect(r.headers.get("etag")).toBe('"v7.0.0.0"');
     expect(r.headers.get("x-github-media-type")).toBe("github.v3; format=json");
     expect(r.body).toMatchObject({
       id: 501,
       name: "pin",
       full_name: "acceptance/pin",
+      subscribers_count: 0,
     });
     expect(w.anon.keys).toHaveLength(1);
     const repo = w.sent.filter((s) => s.to === "repo");
@@ -198,7 +199,7 @@ describe("GET /api/v3/repositories/:id", () => {
     const r = await call(w, "GET", "/api/v3/repositories/501");
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ id: 501, full_name: "acceptance/pin" });
-    expect(r.headers.get("etag")).toBe('"' + REPO_VIEW.repo.version + '"');
+    expect(r.headers.get("etag")).toBe('"v7.0.0.0"');
     expect((await call(w, "GET", "/api/v3/repositories/x1")).status).toBe(404);
   });
 });
@@ -242,8 +243,8 @@ describe("POST /api/v3/repos/:owner/:repo/pulls", () => {
 describe("REST's HTTP", () => {
   const url = (q: string) => new URL(ORIGIN + "/api/v3/user/repos" + q);
 
-  it("reads cursor, per_page and page, and a cursor over a page number", () => {
-    expect(pageQueryOf(url("?per_page=5&cursor=abc"))).toEqual({
+  it("reads after, per_page and page, and a cursor over a page number", () => {
+    expect(pageQueryOf(url("?per_page=5&after=abc"))).toEqual({
       cursor: "abc",
       limit: 5,
     });
@@ -251,10 +252,12 @@ describe("REST's HTTP", () => {
       limit: 100,
       page: 3,
     });
-    expect(pageQueryOf(url("?page=3&cursor=abc"))).toEqual({
+    expect(pageQueryOf(url("?page=3&after=abc"))).toEqual({
       cursor: "abc",
       limit: undefined,
     });
+    // Where GitHub's API calls it `cursor`.
+    expect(pageQueryOf(url("?cursor=abc"), "cursor").cursor).toBe("abc");
     expect(() => pageQueryOf(url("?page=x"))).toThrow(/whole/);
     expect(() => pageQueryOf(url("?per_page=x"))).toThrow(/whole/);
   });
@@ -265,7 +268,7 @@ describe("REST's HTTP", () => {
       next: "n2",
     });
     expect(r.headers.get("link")).toBe(
-      '<https://githost.test/api/v3/user/repos?per_page=2&cursor=n2>; rel="next"',
+      '<https://githost.test/api/v3/user/repos?per_page=2&after=n2&page=2>; rel="next"',
     );
     expect(await r.json()).toEqual([1, 2]);
     const last = pageResponse("https://githost.test", url(""), {
@@ -281,6 +284,28 @@ describe("REST's HTTP", () => {
       withheld: ["issues", "account"],
     });
     expect(held.headers.get("x-githost-withheld")).toBe("issues, account");
+  });
+
+  it("numbers the next page beside its cursor, for a client that reads only the number", () => {
+    const next = (q: string, by?: "cursor") => {
+      const r = pageResponse(
+        "https://githost.test",
+        url(q),
+        { items: [1], next: "n9" },
+        by,
+      );
+      const link = /\?([^>]*)>; rel="next"$/.exec(r.headers.get("link") ?? "");
+      return link?.[1];
+    };
+    expect(next("")).toBe("after=n9&page=2");
+    expect(next("?page=4")).toBe("after=n9&page=5");
+    expect(next("?after=n8&page=4")).toBe("after=n9&page=5");
+    // A page we can't number, as GitHub answers it.
+    expect(next("?after=n8")).toBe("after=n9");
+    // GitHub's `cursor` lists have no number.
+    expect(next("?cursor=n8&per_page=5", "cursor")).toBe(
+      "cursor=n9&per_page=5",
+    );
   });
 
   it("matches If-None-Match by any listed tag, weak or strong, or *", () => {
@@ -682,7 +707,7 @@ describe("what a stranger reads", () => {
 
 describe("a collaborator's role", () => {
   const PIN = "/api/v3/repos/acceptance/pin/collaborators/";
-  it("answers 204 or 404 and GitHub's permission, an agent's lowest over its chain, on granted roles only", async () => {
+  it("answers 204 or 404 and GitHub's permission, an agent's at most its person's, on granted roles only", async () => {
     const w = fakeWorld({
       reach: {
         session: null,
@@ -772,7 +797,40 @@ describe("a collaborator's role", () => {
     ).toMatchObject({ permission: "none", role_name: "none", limits: [] });
   });
 
-  it("caps an agent by its chain, refuses a reader asking about another 403 and a stranger 401", async () => {
+  it("gives an agent another agent made its own role: the agents above cap nothing, their person does", async () => {
+    const maker = SCOUT_ID + 1;
+    const asked = async (roles: Record<number, string>) => {
+      const w = fakeWorld({
+        reach: {
+          session: null,
+          exhausted: false,
+          above: [maker],
+          roles: { ...roles, 102: "admin" },
+        },
+      });
+      const auth = "Bearer " + w.accounts.person.token;
+      const r = await call(w, "GET", PIN + "mona/scout/permission", { auth });
+      expect(r.status).toBe(200);
+      return r.body;
+    };
+    // Its maker has no role here.
+    expect(await asked({ 101: "admin", [SCOUT_ID]: "read" })).toMatchObject({
+      permission: "read",
+      limited_by: null,
+    });
+    // Nor does its maker's lower one count.
+    expect(
+      await asked({ 101: "admin", [SCOUT_ID]: "write", [maker]: "read" }),
+    ).toMatchObject({ permission: "write", limited_by: null });
+    expect(
+      await asked({ 101: "read", [SCOUT_ID]: "write", [maker]: "admin" }),
+    ).toMatchObject({
+      permission: "read",
+      limited_by: { login: "mona", role_name: "read" },
+    });
+  });
+
+  it("caps an agent by its person, refuses a reader asking about another 403 and a stranger 401", async () => {
     const w = fakeWorld({
       reach: {
         session: null,
@@ -938,7 +996,7 @@ describe("a repository's teams", () => {
     expect((await call(w, "GET", at)).status).toBe(401);
     expect(
       (
-        await call(w, "GET", at + "?cursor=bogus", {
+        await call(w, "GET", at + "?after=bogus", {
           auth: "Bearer " + w.accounts.person.token,
         })
       ).status,

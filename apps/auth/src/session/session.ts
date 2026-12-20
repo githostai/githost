@@ -2,6 +2,10 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import {
+  remoteControlLinkOf,
+  type RemoteControlLink,
+} from "@githost/lib/remote-control";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { ModelChoice, RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -218,6 +222,11 @@ interface SessionView {
    * runs on, the one person it opens for (session-ops.ts withLink). Null for anyone else, or without one.
    */
   readonly remoteControlUrl: string | null;
+  /**
+   * Whether the Claude app can reach it over that link, since when, and why not, as its runner last
+   * said. Null while it isn't running, when nothing holds a link open, and until its runner says.
+   */
+  readonly remoteControlLink: RemoteControlLink | null;
   /**
    * The model it runs on and its effort, as it was started, and where each came from. Null until its
    * start is prepared, and for one from before githost recorded them.
@@ -687,10 +696,10 @@ interface SessionMachineListed {
   readonly loginOf: number | null;
   /** The repository its last start in a container was for; null: a goal in words. */
   readonly repoId: number | null;
-  /** Its state as last told (a transition's, never asked for); null before any was. */
-  readonly state: MachineState | null;
+  /** Its state as last told (a transition's, never asked for): Starting from its first start. */
+  readonly state: MachineState;
   /** When that state began, ms. */
-  readonly since: number | null;
+  readonly since: number;
   /** The idle timeout githostd runs it with, in minutes: 0 never shuts for idleness; null: not said. */
   readonly idleMinutes: number | null;
 }
@@ -907,6 +916,8 @@ interface SessionDef extends SessionRef {
   readonly chosen?: ModelChoice | undefined;
   /** What its starter may start agents on, which every call it makes at githost's door is held to. */
   readonly limit?: SessionModelLimit | undefined;
+  /** What a start by hand was asked (session-ops.ts startKey), so the same one asked again answers it. */
+  readonly startKey?: string | undefined;
 }
 
 /** The SQL row (migrations/session), its guide's columns joined, `g`-prefixed. */
@@ -945,6 +956,7 @@ type SessionRow = {
   readonly cause: string | null;
   readonly waitsUntil: number | null;
   readonly remoteControlUrl: string | null;
+  readonly remoteControlLink: string | null;
   readonly activity: string | null;
   readonly activitySince: number | null;
   readonly activityAt: number | null;
@@ -1165,6 +1177,10 @@ function fromSessionRow(row: SessionRow): SessionVal {
     waitsUntil: row.waitsUntil,
     remoteControl: row.remoteControlUrl !== null,
     remoteControlUrl: null,
+    remoteControlLink:
+      row.state !== "running" || row.remoteControlLink === null
+        ? null
+        : (remoteControlLinkOf(JSON.parse(row.remoteControlLink)) ?? null),
     link: row.remoteControlUrl,
     model: row.model,
     effort: row.effort,
@@ -1240,6 +1256,7 @@ function viewOfSession(session: SessionVal): SessionView {
     waitsUntil: session.waitsUntil,
     remoteControl: session.remoteControl,
     remoteControlUrl: session.remoteControlUrl,
+    remoteControlLink: session.remoteControlLink,
     model: session.model,
     effort: session.effort,
     modelFrom: session.modelFrom,

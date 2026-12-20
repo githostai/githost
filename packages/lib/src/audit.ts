@@ -50,6 +50,17 @@ type AuditWhy =
   | "repository-made"
   /** What a repository's making gave the agents above its maker, taken back (reach 0019). */
   | "chain-roles-removed"
+  /** Roles an agent held through its grant or its maker, written as its own rows (reach 0022). */
+  | "access-set"
+  /**
+   * A repository withdrawn from an agent above (MECHANISMS.md §2's cascade), or lowered there; `act`
+   * is the withdrawal's.
+   */
+  | "withdrawn-above"
+  /** What an agent another agent made was given of its maker's roles, at its making (MECHANISMS.md §2). */
+  | "made-by-agent"
+  /** The rows an organization's agent's grant names, as it was made or its grant replaced. */
+  | "granted"
   | "repository-purged"
   | "repository-transferred"
   /** A deleted repository's window ended; `act` is the deletion's. */
@@ -238,6 +249,11 @@ type AuditWhat =
    * its authors are named.
    */
   | "import"
+  /**
+   * A workflow run deleted, `on` the repository: its id, workflow, number, commit and conclusion. A
+   * write of history, not of access, written since the run and its logs are gone with it.
+   */
+  | "run"
   /**
    * A web sign-in link a person's full personal token made for them, `on` their account (`link:
    * "made"`, when it expires), and its use (`link: "used"`, the web session it opened). Names the

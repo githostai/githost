@@ -11,6 +11,7 @@ import * as Acceptance from "./acceptance/acceptance.ts";
 import * as AcceptanceOps from "./acceptance/acceptance-ops.ts";
 import * as AdminAccounts from "./admin/admin-accounts.ts";
 import * as AdminRestoredAccounts from "./admin/admin-restored-accounts.ts";
+import * as AdminAgentsAll from "./admin/admin-agents-all.ts";
 import * as AdminGrants from "./admin/admin-grants.ts";
 import * as AdminBackup from "./admin/admin-backup.ts";
 import * as AdminRestore from "./admin/admin-restore.ts";
@@ -27,6 +28,7 @@ import * as AdminStatuses from "./admin/admin-statuses.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
 import { routeAdminProjects } from "./admin/admin-projects.ts";
+import { postStatusNames } from "./admin/admin-restored-names.ts";
 import { postRestoredRepo } from "./admin/admin-restored-repo.ts";
 import * as AdminNotifyStats from "./admin/admin-notify-stats.ts";
 import * as AdminOps from "./admin/admin-ops.ts";
@@ -65,6 +67,7 @@ import * as ProjectsOps from "./rest/projects-ops.ts";
 import * as CollaboratorOps from "./rest/collaborator-ops.ts";
 import * as ReposOps from "./rest/repos-ops.ts";
 import * as CodespacesSecretsOps from "./rest/codespaces-secrets-ops.ts";
+import * as OrgVariablesOps from "./rest/org-variables-ops.ts";
 import * as RunnersOps from "./rest/runners-ops.ts";
 import * as MessagesOps from "./rest/messages-ops.ts";
 import * as GoalOps from "./rest/goal-ops.ts";
@@ -399,8 +402,40 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "PUT"
       ? await AdminAccounts.putAccountGrant(call, account)
       : notAllowed();
+  // An owner's agents holding "all of" its repositories, read and given back (admin-agents-all.ts).
+  const [, owner, agentsAll, allAgent, all] = s;
+  if (
+    s.length === 3 &&
+    area === "accounts" &&
+    owner !== undefined &&
+    agentsAll === "agents-all"
+  )
+    return routing.request.method === "GET"
+      ? await AdminAgentsAll.getAgentsAll(call, owner)
+      : notAllowed();
+  if (
+    s.length === 5 &&
+    area === "accounts" &&
+    owner !== undefined &&
+    agentsAll === "agents" &&
+    allAgent !== undefined &&
+    all === "all"
+  )
+    return routing.request.method === "PUT"
+      ? await AdminAgentsAll.putRestoredAgentAll(call, owner, allAgent)
+      : notAllowed();
   // The repository as one segment (`owner%2Fname`, as backup.ts sends it).
   const [, full, grants, login] = s;
+  if (
+    s.length === 4 &&
+    area === "repos" &&
+    full !== undefined &&
+    grants === "statuses" &&
+    login === "names"
+  )
+    return routing.request.method === "POST"
+      ? await postStatusNames(call, full)
+      : notAllowed();
   if (
     s.length === 4 &&
     area === "repos" &&
@@ -803,6 +838,14 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       { kind: "org", login: b },
       s.slice(4),
     );
+  // GitHub's Actions variables at an organization's level (org-variables-ops.ts).
+  if (
+    a === "orgs" &&
+    b !== undefined &&
+    c === "actions" &&
+    s[3] === "variables"
+  )
+    return await OrgVariablesOps.orgVariablesRoute(call, b, s.slice(4));
   // GitHub's Actions secrets at an organization's level, on the same rules (codespaces-secrets-ops.ts).
   if (a === "orgs" && b !== undefined && c === "actions" && s[3] === "secrets")
     return await CodespacesSecretsOps.accountRoute(
@@ -1523,7 +1566,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       if (area === "runs" && tail.length === 2)
         return await get(() => CiOps.listRuns(call, b, c, undefined));
       if (area === "runs" && tail.length === 3 && id !== undefined)
-        return await get(() => CiOps.getRun(call, b, c, id));
+        return method === "DELETE"
+          ? await CiOps.deleteRun(call, b, c, id)
+          : await get(() => CiOps.getRun(call, b, c, id));
       if (
         area === "runs" &&
         tail.length === 4 &&

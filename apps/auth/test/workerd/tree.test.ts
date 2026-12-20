@@ -937,8 +937,8 @@ describe("retiring an agent", () => {
       .filter((body) => body.includes("was retired"));
     expect(told).toHaveLength(1);
     expect(told[0]).toContain(
-      "mona/lead was retired: 2 open items were handed to you; 1 item in a " +
-        "repository you can't reach was left unassigned; 1 agent it made reports to you now",
+      "mona/lead was retired: 2 open items were handed to you; 1 item couldn't be " +
+        "handed to anyone and was left unassigned; 1 agent it made reports to you now",
     );
     // Ready for them, opening the work.
     expect(told[0]).toContain('"reason":"account"');
@@ -958,6 +958,107 @@ describe("retiring an agent", () => {
         (await call(agentStub(lead.id), "person", "GET", path)).status,
         path,
       ).toBe(200);
+  });
+
+  it("names the person above a maker who's an agent, and tells each what came to them", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const lead = await makeAgent("lead");
+    const helper = await makeAgent("helper");
+    const { person } = ACCOUNTS;
+    await runInDurableObject(agentStub(helper.id), (_instance, state) => {
+      state.storage.sql
+        .exec(
+          "UPDATE AgentTree SET creatorId = ?, chain = ? WHERE accountId = ? RETURNING accountId",
+          lead.id,
+          JSON.stringify([lead.id, person]),
+          helper.id,
+        )
+        .toArray();
+    });
+    await runInDurableObject(
+      env.InboxDomain.getByName("i" + String(helper.id)),
+      async (_instance, state) => {
+        await state.storage.put("openWork", [
+          { repoId: 41, key: "1" },
+          { repoId: 42, key: "2" },
+        ]);
+      },
+    );
+    await runInDurableObject(
+      env.RepoDomain.getByName("r42"),
+      async (_instance, state) => {
+        await state.storage.put("above", true);
+      },
+    );
+    const retired = await call(
+      agentStub(helper.id),
+      "person",
+      "POST",
+      "/retire",
+      { reason: null },
+    );
+    expect(retired.status).toBe(202);
+    await settle(helper.id);
+    const asked = (await sentTo(env.RepoDomain, "r42"))
+      .filter((t) => t.path === "/hand-back")
+      .map((t) => t.body);
+    expect(asked[0]).toEqual({
+      agentId: helper.id,
+      ownerId: person,
+      to: { accountId: lead.id, ownerId: person, chain: [person] },
+      above: person,
+    });
+    const told = async (id: number): Promise<string[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(id)))
+        .map((sent) => JSON.stringify(sent.body))
+        .filter((body) => body.includes("was retired"));
+    const maker = await told(lead.id);
+    expect(maker).toHaveLength(1);
+    expect(maker[0]).toContain(
+      "mona/helper was retired: 1 open item was handed to you; 1 item in a " +
+        "repository you can't reach went to the person above you",
+    );
+    const above = await told(person);
+    expect(above).toHaveLength(1);
+    expect(above[0]).toContain(
+      "mona/helper was retired: 1 open item was handed to you, which its maker can't reach",
+    );
+    expect(above[0]).toContain('"reason":"account"');
+  });
+
+  it("says what couldn't be handed to anyone, when that's all there was", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const helper = await makeAgent("helper");
+    await runInDurableObject(
+      env.InboxDomain.getByName("i" + String(helper.id)),
+      async (_instance, state) => {
+        await state.storage.put("openWork", [{ repoId: 43, key: "1" }]);
+      },
+    );
+    await runInDurableObject(
+      env.RepoDomain.getByName("r43"),
+      async (_instance, state) => {
+        await state.storage.put("unreached", true);
+      },
+    );
+    const retired = await call(
+      agentStub(helper.id),
+      "person",
+      "POST",
+      "/retire",
+      { reason: null },
+    );
+    expect(retired.status).toBe(202);
+    await settle(helper.id);
+    const told = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((sent) => JSON.stringify(sent.body))
+      .filter((body) => body.includes("was retired"));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(
+      "mona/helper was retired: 1 item couldn't be handed to anyone and was left unassigned\"",
+    );
+    // Nothing of it is theirs to do.
+    expect(told[0]).toContain('"reason":"state_change"');
   });
 
   it("backs off a hand-back that keeps failing, and passes over its repository in the end", async () => {
@@ -1563,7 +1664,16 @@ describe("an organization's agents whose creator leaves", () => {
 
     await setMembers("org", ["stranger"], []);
     await leave(1_000);
-    const why = { reason: "creator_left", orgId: ACCOUNTS.org };
+    const why = {
+      reason: "creator_left",
+      orgId: ACCOUNTS.org,
+      stop: {
+        at: expect.any(Number) as number,
+        by: "octo-org",
+        rank: "owner",
+        why: "the person it worked for left the organization",
+      },
+    };
     expect([await tree(lead.id), await tree(workerId)]).toEqual([why, why]);
     const org = "octo-org";
     const told = [

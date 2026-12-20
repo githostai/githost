@@ -1,5 +1,5 @@
 // A goal as the pages show it and a form takes it: an issue or words, an issue's
-// with words too (product-head, 2026-12-16: goals can be plain text). Pure, with no imports, so
+// with words too. Pure, with no imports, so
 // a test reads it as it is; sessions.ts re-exports it with goalHref, which needs the pages' paths.
 
 /** A goal: an issue (a number in a repository), which may carry words too, or words. */

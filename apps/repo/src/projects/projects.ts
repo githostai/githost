@@ -1,4 +1,4 @@
-// The Project Domain's contract (the wiki's How-a-Projects-page-works): GitHub's Projects
+// The Project Domain's contract (docs/contributing/projects.md): GitHub's Projects
 // (v2), one object per Project, `p<id>`. A Project is owned by a person or an organization, holds its
 // fields (Title and Status built in; text, number, date, single select and iteration), and its items:
 // issues and pull requests from any repository its owner's people can read, and drafts. Each item keeps
@@ -85,6 +85,32 @@ const MAX_OWNER_ANSWERS = 1000;
 interface OwnersChecked {
   readonly left: number;
 }
+
+/**
+ * Which other owners a standing call asks beside the Project's own:
+ * - `read`: the two with the most repositories here, for a page that shows the rest as unasked.
+ * - `inOrder`: the two whose repositories come first in those asked about, for a page that ends
+ *   before the first item it couldn't ask about (ItemsQuery.whole).
+ * - `whole`: the next three, for an answer that needs every owner's. While some are left their
+ *   answers are remembered (OWNER_ANSWER_MS), so the next call goes on from them.
+ * - `check`: the next three, always remembered (POST /owners/check).
+ */
+type OwnersAsk = "read" | "inOrder" | "whole" | "check";
+
+/**
+ * What a standing call says of its owners: how many other owners these repositories have (`owners`),
+ * and how many of them it neither remembered nor had room to ask (`left`).
+ */
+interface OwnersAsked extends OwnersChecked {
+  readonly owners: number;
+}
+
+/**
+ * The calls past one for each MAX_OWNERS_ASKED owners that a whole read goes on checking for: room
+ * for answers that expired or were lost with the object's memory. Past it, the read says it can't
+ * be done rather than hand out cursors for good.
+ */
+const SPARE_CHECKS = 3;
 
 /** An account as a Project shows it: a creator, an assignee. */
 interface ProjectPerson {
@@ -275,16 +301,16 @@ interface ContentFacts {
     readonly state: "open" | "closed";
   } | null;
   readonly parent: number | null;
-  /** The parent's title as its Repo last told it (stale until this issue's next change); absent before 4b. */
-  readonly parentTitle?: string | null | undefined;
-  /** A draft pull request; absent before 4b, and false for an issue. */
-  readonly draft?: boolean | undefined;
+  /** The parent's title as its Repo last told it (stale until this issue's next change); null for none. */
+  readonly parentTitle: string | null;
+  /** A draft pull request; false for an issue. */
+  readonly draft: boolean;
   /** Blocked by an open issue (GitHub's Blocked icon); absent: not blocked. */
   readonly blocked?: boolean | undefined;
-  /** An issue's linked pull requests (LinkedPull), newest first; absent until its Repo next tells it. */
-  readonly linkedPulls?: readonly LinkedPull[] | undefined;
-  /** A pull request's reviewers (Reviewer); absent until its Repo next tells it. */
-  readonly reviewers?: readonly Reviewer[] | undefined;
+  /** An issue's linked pull requests (LinkedPull), newest first. */
+  readonly linkedPulls: readonly LinkedPull[];
+  /** A pull request's reviewers (Reviewer). */
+  readonly reviewers: readonly Reviewer[];
   readonly subIssues: { readonly total: number; readonly completed: number };
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -346,6 +372,13 @@ interface ItemVal {
   readonly archivedAt: number | null;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /**
+   * When its Status last really changed (to none included), whoever or whatever set it, or its issue
+   * or pull request last closed or reopened. Null when neither has happened since it was added, or
+   * since githost began keeping this. A change of place in the order isn't one, nor is an option of
+   * Status being deleted.
+   */
+  readonly movedAt: number | null;
   readonly values: readonly ItemValue[];
 }
 
@@ -419,12 +452,34 @@ interface ArchiveSet {
   readonly archived: boolean;
 }
 
+/** One item's part of a ValuesSet. */
+interface ItemValueSet {
+  readonly itemId: number;
+  /** What it takes; null clears it. */
+  readonly value: ValueSet["value"];
+  /** What the page showed it holding: an item that holds something else now is left as it is. */
+  readonly was: ValueSet["value"];
+  /** Undo of a write that closed the issue: as ItemPatch.reopen. */
+  readonly reopen: number | null;
+}
+
+/**
+ * POST /items/values: one field's value on many items in one write, each its own (a table's paste,
+ * its clear, its Undo). At most MAX_PASTE.
+ */
+interface ValuesSet {
+  readonly fieldId: number;
+  readonly sets: readonly ItemValueSet[];
+}
+
 /** GET /archive: a page of the archived items, the latest archived first, and the words they match. */
 interface ArchiveQuery {
   /** Words a title holds, every one of them, in any case; empty for all. */
   readonly words: readonly string[];
   readonly first: number;
   readonly after: string | undefined;
+  /** As ItemsQuery's. */
+  readonly whole: boolean;
 }
 
 /** PUT /items/:id/position. */
@@ -872,13 +927,16 @@ function itemStateOf(c: StoredContent): ItemState {
     : "completed";
 }
 
-/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, and everything). */
-const BURNUP_RANGES = ["2w", "1m", "3m", "max"] as const;
+/** The burn-up's time ranges (GitHub's 2 weeks, 1 month, 3 months, everything, and a custom one). */
+const BURNUP_RANGES = ["2w", "1m", "3m", "max", "custom"] as const;
 type BurnupRange = (typeof BURNUP_RANGES)[number];
 
 /** GET /insights/burnup. */
 interface BurnupQuery {
   readonly range: BurnupRange;
+  /** A custom range's first moment (null: the first item's add) and last (null: now); else null. */
+  readonly from: number | null;
+  readonly to: number | null;
   /** A view's filter; null: none. */
   readonly filter: string | null;
 }
@@ -918,8 +976,6 @@ type Burnup = Framed & {
    * kept from the Project's start.
    */
   readonly historyFrom: number | null;
-  /** Its items' past is still being seeded (soon after historyFrom): no points yet, rather than a short past. */
-  readonly reading: boolean;
   /** Past MAX_STATE_ROWS changes, where what was read begins (the chart starts there); else null. */
   readonly cut: number | null;
   /** The filter's items now, the counts' last point. */
@@ -1406,6 +1462,12 @@ interface Grid {
   } | null;
   /** Items the filter (and the slice) match, each once. */
   readonly total: number;
+  /**
+   * Some of the items read are from owners who weren't asked (MAX_OWNERS_ASKED), so this may be
+   * partial: hidden before the filter, such an item matches almost none and is in no row. Judged
+   * before the filter too, so it never says whether a hidden item would match.
+   */
+  readonly unasked: boolean;
   /** The view's slice panel; null when it slices by nothing. */
   readonly slice: Slice | null;
 }
@@ -1494,6 +1556,8 @@ interface ViewItemsQuery {
   readonly after: string | null;
   /** As ItemsQuery's. */
   readonly texts: boolean;
+  /** As ItemsQuery's. */
+  readonly whole: boolean;
 }
 
 /** GET /items: a page of items in order. */
@@ -1506,6 +1570,14 @@ interface ItemsQuery {
    * MAX_TEXT_REPOS repositories, so one GET /items/texts answers them all. The next page goes on.
    */
   readonly texts: boolean;
+  /**
+   * Never a partial answer (the API's and MCP's, whose reader has no page to compare with): no item
+   * is shown as unasked. A list in the Project's order ends before the first item whose owner
+   * wasn't asked, and the next page goes on. A filter, a sort or a search needs every owner's answer
+   * first, so while some are left it answers no rows, `unasked`, and a cursor that checks the next
+   * ones: what's said depends on the Project's repositories alone, never on what would match.
+   */
+  readonly whole: boolean;
 }
 
 /** The most repositories one GET /items/texts reads: one call each. */
@@ -1576,6 +1648,31 @@ function parseItemCursor(
     : null;
 }
 
+/** A whole read's cursor while owners are left: how many calls have checked, and the page it's for. */
+function checkCursor(checks: number, after: string | null): string {
+  return btoa("C" + String(checks) + ":" + (after ?? ""))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+/** The calls so far and the page a cursor is for: any cursor but a checkCursor is the page's own. */
+function parseCheckCursor(raw: string | null): {
+  readonly checks: number;
+  readonly after: string | null;
+} {
+  let s = "";
+  try {
+    s = atob((raw ?? "").replace(/-/g, "+").replace(/_/g, "/"));
+  } catch {
+    // Not base64url: the page's reader says so.
+  }
+  const m = /^C(\d{1,4}):([\w-]*)$/.exec(s);
+  return m === null
+    ? { checks: 0, after: raw }
+    : { checks: Number(m[1]), after: m[2] === "" ? null : (m[2] ?? null) };
+}
+
 /**
  * What a field's or an item's route answers beside its own value: the Project and its fields, so a
  * front shapes GitHub's answer (its URLs, an item's values by field) from the one call.
@@ -1622,6 +1719,18 @@ interface StatusTold {
   /** The issue's state now, when this closed or reopened it. */
   readonly issue: IssueState | null;
 }
+/** One item's part of a Project telling a Repo many Statuses: what StatusTold answers for one. */
+interface StatusTell {
+  readonly number: number;
+  readonly itemId: number;
+  readonly status: ItemStatus;
+  readonly close: boolean;
+  readonly reopen: number | null;
+}
+/** The Repo's answer to them (PUT /project-items/statuses/:projectId), one each, in their order. */
+interface StatusesTold {
+  readonly told: readonly StatusTold[];
+}
 /**
  * A write's answer: the item now, what it changed as it was (ItemBefore), and what auto-close did,
  * null when it had nothing to do (off, another Status, a pull request, an issue closed already).
@@ -1632,7 +1741,15 @@ type ChangedItem = FramedItem & {
   /** What reopening did; null when the write didn't ask, or the issue was open already. */
   readonly reopened: Reopened | null;
 };
-type FramedItems = Framed & { readonly page: Page<ItemVal> };
+type FramedItems = Framed & {
+  readonly page: Page<ItemVal>;
+  /**
+   * Some owners weren't asked whether the caller reads their items. Judged before any filter, so it
+   * never says a hidden item matched. On a `whole` read the page is then empty, its total 0 (nothing
+   * is counted yet) and its `after` goes on checking.
+   */
+  readonly unasked: boolean;
+};
 /**
  * GET /views/:n/items's answer: the page, with the view it's of and every view (≤ MAX_VIEWS), so
  * one call draws a view and its tabs. View 0 asks for the first view.
@@ -1642,9 +1759,35 @@ type FramedViewItems = FramedItems & {
   readonly views: readonly ViewVal[];
 };
 /** The archived items, and what the caller may do here: a writer brings them back. */
-type FramedArchive = FramedItems & { readonly role: ProjectRole };
+type FramedArchive = FramedItems & {
+  readonly role: ProjectRole;
+};
 /** The items a POST /archive changed, as they are now; one gone, or already so, isn't among them. */
 type FramedArchived = Framed & { readonly items: readonly ItemVal[] };
+/** An item a POST /items/values left holding what was asked, and what that did to its issue. */
+interface ItemValueWas {
+  readonly itemId: number;
+  /** What it held before: its Undo's `value`. */
+  readonly value: ValueSet["value"];
+  readonly autoClose: AutoClose | null;
+  /** When this write closed its issue: its Undo's `reopen`. */
+  readonly closedAt: number | null;
+  readonly reopened: Reopened | null;
+}
+
+/**
+ * What a POST /items/values did: the items that hold what was asked, as they are now, with what each
+ * held (`before`, in the same order; one that held it already is among them, unwritten). Left as they
+ * were: `changed`, which held something other than `was`, and `waiting`, whose issues are in more
+ * repositories than one write tells of a Status (MAX_PASTE_REPOS); asked again, they're next. One
+ * gone, or in a repository the caller doesn't read, is in none of them.
+ */
+type FramedValuesSet = Framed & {
+  readonly items: readonly ItemVal[];
+  readonly before: readonly ItemValueWas[];
+  readonly changed: readonly number[];
+  readonly waiting: readonly number[];
+};
 
 /** A page of a list: `after` the cursor of the last row shown; null at the end. */
 interface Page<T> {
@@ -1685,6 +1828,13 @@ const tooLarge = (open: number): string =>
   " for now. Views in the Project's order work.";
 /** The most issues one POST /items/batch adds (GitHub's Add item from repository). */
 const MAX_BATCH_ADD = 50;
+/** The most items one POST /items/values sets. */
+const MAX_PASTE = 50;
+/**
+ * The most repositories one POST /items/values tells of a Status, one call each: the route's calls
+ * stay fixed however many items are set.
+ */
+const MAX_PASTE_REPOS = 5;
 /** The longest title and body, GitHub's: an issue's. */
 const MAX_TITLE = 256;
 const MAX_BODY = 65_536;
@@ -1806,6 +1956,12 @@ export type {
   FramedItem,
   ArchiveQuery,
   ArchiveSet,
+  ItemValueSet,
+  ValuesSet,
+  ItemValueWas,
+  FramedValuesSet,
+  StatusTell,
+  StatusesTold,
   FramedArchive,
   FramedArchived,
   FramedItems,
@@ -1814,6 +1970,8 @@ export type {
   ItemContent,
   StandingAnswer,
   OwnersChecked,
+  OwnersAsk,
+  OwnersAsked,
   StoredContent,
   AssigneesChange,
   ItemBefore,
@@ -1873,6 +2031,9 @@ export {
   ZOOMS,
   itemCursor,
   parseItemCursor,
+  checkCursor,
+  parseCheckCursor,
+  SPARE_CHECKS,
   START_CURSOR,
   MAX_DRAWN_COLUMNS,
   COLORS,
@@ -1884,6 +2045,8 @@ export {
   MAX_ITEMS,
   FIELD_USE_COUNTED,
   MAX_BATCH_ADD,
+  MAX_PASTE,
+  MAX_PASTE_REPOS,
   MAX_OPTIONS,
   MAX_PAGE,
   MAX_TITLE,

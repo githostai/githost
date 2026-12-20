@@ -1627,6 +1627,64 @@ describe("refs", () => {
     expect(paged.status).toBe(400);
   });
 
+  it("reads two rows a ref for a picker they all fit in, however often they're pushed to", async () => {
+    const stub = await fresh("refs-recent-busy");
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const names = ["a", "b", "c", "d"].map((n) => "refs/heads/" + n);
+        for (const [i, name] of names.entries())
+          RefsSql.apply(
+            sql,
+            [{ name, old: ZERO_OID, new: A }],
+            pushBy(7, 11),
+            i + 1,
+            true,
+          );
+        // b, then c, over and over: c last.
+        for (let i = 0; i < 400; i++)
+          RefsSql.apply(
+            sql,
+            [
+              {
+                name: i % 2 === 0 ? "refs/heads/b" : "refs/heads/c",
+                old: i % 4 < 2 ? A : B,
+                new: i % 4 < 2 ? B : A,
+              },
+            ],
+            pushBy(7, 11),
+            10 + i,
+            true,
+          );
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counted = new Proxy(sql, {
+          get: (target, key): unknown =>
+            key === "exec"
+              ? (query: string, ...bindings: unknown[]) => {
+                  const cursor = target.exec(query, ...bindings);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, key),
+        });
+        const listed = (limit: number): string[] =>
+          RefsSql.selectRecent(
+            counted,
+            "refs/heads/",
+            "refs/heads/a",
+            limit,
+          ).map((r) => r.name.slice("refs/heads/".length));
+        expect(listed(4)).toEqual(["a", "c", "b", "d"]);
+        const read = cursors.reduce((n, c) => n + c.rowsRead, 0);
+        // Four counted, then each and its latest move, and the log's last number.
+        expect(read).toBeLessThanOrEqual(4 + 4 * 2 + 2);
+        // One short, it goes by the log's rows, and keeps the same order.
+        expect(listed(3)).toEqual(["a", "c", "b"]);
+      },
+    );
+  });
+
   it("takes a front's collab claim on the caller's seal, deciding as that caller", async () => {
     const stub = await fresh("refs-front");
     await runInDurableObject(

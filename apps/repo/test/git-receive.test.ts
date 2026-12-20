@@ -303,7 +303,6 @@ async function repository(
         claimWiki: () => Promise.reject(new Error("unused")),
         settle: () => Promise.reject(new Error("unused")),
         restore: async () => {},
-        liveRepos: async (ids: readonly number[]) => new Set(ids),
         wikiOf: async () => null,
         markDeleted: async () => {},
         release: async () => {},
@@ -984,7 +983,7 @@ describe("RepoService POST /git/receive", () => {
     for (const plan of plans) expect(plan).toContain("push_bypasses_expiry");
   });
 
-  it("names a private repository only to the holder who pushed: anyone else hears it was a repository on githost (rev-auth)", async () => {
+  it("names a private repository only to the holder who pushed: anyone else hears it was a repository on githost", async () => {
     const r = await repository("private");
     const sent: unknown[] = [];
     const spy = vi
@@ -3061,7 +3060,7 @@ describe("RepoService POST /git/receive", () => {
   });
 
   it("refuses as stale a push checked against a pack a rewrite replaced while the engine held it", async () => {
-    // rev-engine's E3: the rewrite dropped what was unreachable at its roots, and the engine may
+    // The rewrite dropped what was unreachable at its roots, and the engine may
     // have found the push's tip only in the old pack. Its copy lists it `merged`, which a repack's
     // would make good; a rewrite's mustn't (the gateway's reclaim_gone).
     const r = await repository("private");
@@ -3118,7 +3117,7 @@ describe("RepoService POST /git/receive", () => {
   });
 
   it("counts a push's pack as duplicated only for a pack listed after it opened, not one its check didn't use", async () => {
-    // rev-engine's E5: `used` (the packs the check relied on) as insertPack's `known` counted every
+    // `used` (the packs the check relied on) as insertPack's `known` would count every
     // push to a repository of two packs or more as duplicated: its cut dropped, clones to the
     // engine, a repack after nearly every push. main passes the packs listed (state.packs).
     const r = await repository("private");
@@ -3891,6 +3890,7 @@ describe("push hooks on a push", () => {
     content: false,
     partial: false,
     catches: false,
+    work: false,
   };
 
   /** The hooks leaf: answers per route, and every call it took. */
@@ -4321,6 +4321,8 @@ describe("a push's hooks", () => {
     content: false,
     partial: false,
     catches: false,
+    work: false,
+    from: null,
   };
 
   it("runs a ref's `push` hooks off the write: notices to readers only, a comment it can't make recorded, each hook once", async () => {

@@ -127,6 +127,9 @@ struct Model {
     answers: Vec<Option<String>>,
     /// Every request's body.
     seen: Vec<String>,
+    /// Every request as it came in, before its body was read: when, its path, and whether it was
+    /// answered. Each has a thread of its own, so one never sent whole holds up no other session.
+    came: Vec<(i64, String, bool)>,
     done: bool,
     /// What its subagent was answered.
     sub: Option<String>,
@@ -141,32 +144,41 @@ fn model(model: Arc<Mutex<Model>>) -> String {
     let url = format!("http://{}", server.server_addr().to_ip().unwrap());
     std::thread::spawn(move || {
         for mut rq in server.incoming_requests() {
-            let mut body = String::new();
-            let _ = rq.as_reader().read_to_string(&mut body);
-            let path = rq.url().split('?').next().unwrap_or("").to_string();
-            let asked: Value = serde_json::from_str(&body).unwrap_or_default();
-            let (kind, out) = if path.ends_with("/count_tokens") {
-                ("application/json", json!({ "input_tokens": 1 }).to_string())
-            } else if path.ends_with("/messages") {
-                let block = model.lock().unwrap().next(&asked, body);
-                let stop = if block["type"] == "tool_use" {
-                    "tool_use"
-                } else {
-                    "end_turn"
+            let model = model.clone();
+            std::thread::spawn(move || {
+                let path = rq.url().split('?').next().unwrap_or("").to_string();
+                let nth = {
+                    let mut m = model.lock().unwrap();
+                    m.came.push((support::now(), path.clone(), false));
+                    m.came.len() - 1
                 };
-                if asked["stream"] == true {
-                    ("text/event-stream", stream(&block, stop))
+                let mut body = String::new();
+                let _ = rq.as_reader().read_to_string(&mut body);
+                let asked: Value = serde_json::from_str(&body).unwrap_or_default();
+                let (kind, out) = if path.ends_with("/count_tokens") {
+                    ("application/json", json!({ "input_tokens": 1 }).to_string())
+                } else if path.ends_with("/messages") {
+                    let block = model.lock().unwrap().next(&asked, body);
+                    let stop = if block["type"] == "tool_use" {
+                        "tool_use"
+                    } else {
+                        "end_turn"
+                    };
+                    if asked["stream"] == true {
+                        ("text/event-stream", stream(&block, stop))
+                    } else {
+                        (
+                            "application/json",
+                            message(json!([block]), json!(stop)).to_string(),
+                        )
+                    }
                 } else {
-                    (
-                        "application/json",
-                        message(json!([block]), json!(stop)).to_string(),
-                    )
-                }
-            } else {
-                ("application/json", "{}".into())
-            };
-            let h = tiny_http::Header::from_bytes("Content-Type", kind).unwrap();
-            let _ = rq.respond(tiny_http::Response::from_string(out).with_header(h));
+                    ("application/json", "{}".into())
+                };
+                let h = tiny_http::Header::from_bytes("Content-Type", kind).unwrap();
+                let sent = rq.respond(tiny_http::Response::from_string(out).with_header(h));
+                model.lock().unwrap().came[nth].2 = sent.is_ok();
+            });
         }
     });
     url
@@ -286,6 +298,80 @@ impl Model {
     }
 }
 
+/// What there is to say why the agent that tries went quiet, before anything is stopped: whether it
+/// asked the model, how Claude Code lists the sessions, what it showed and logged, how far each
+/// conversation got, and githostd's records. Everything here is made up, so all of it may be printed.
+fn say_why(c: &Computer, config: &Path, native: &str, came: &[(i64, String, bool)]) {
+    println!("--- why it went quiet, at {}", support::now());
+    for (at, path, answered) in came {
+        let how = if *answered {
+            "answered"
+        } else {
+            "NOT ANSWERED"
+        };
+        println!("model: {at} {path} {how}");
+    }
+    let asked = |args: &[&str]| {
+        println!("claude {}:", args.join(" "));
+        let out = c.base.join("why.txt");
+        let file = std::fs::File::create(&out).unwrap();
+        let mut asking = Command::new(&c.claude)
+            .args(args)
+            .env_clear()
+            .envs(c.env.iter().cloned())
+            .stdin(Stdio::null())
+            .stderr(file.try_clone().unwrap())
+            .stdout(file)
+            .spawn()
+            .unwrap();
+        // Claude Code may be what hangs.
+        if !within(20, || asking.try_wait().is_ok_and(|s| s.is_some())) {
+            println!("  no answer in 20 s");
+            let _ = asking.kill();
+            let _ = asking.wait();
+        }
+        last_of(&out, 60);
+    };
+    asked(&["agents", "--json", "--all"]);
+    asked(&["logs", native.get(..8).unwrap_or(native)]);
+    println!("Claude Code's daemon:");
+    last_of(&config.join("daemon.log"), 60);
+    let dirs = std::fs::read_dir(config.join("projects"));
+    for dir in dirs.into_iter().flatten().flatten() {
+        for f in std::fs::read_dir(dir.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if f.path().extension().is_none_or(|x| x != "jsonl") {
+                continue;
+            }
+            println!("conversation {}:", f.path().display());
+            for l in std::fs::read_to_string(f.path())
+                .unwrap_or_default()
+                .lines()
+            {
+                let v: Value = serde_json::from_str(l).unwrap_or_default();
+                println!("  {} {} {}", v["timestamp"], v["type"], v["subtype"]);
+            }
+        }
+    }
+    println!("githostd's records:");
+    last_of(&c.base.join("g/records.jsonl"), 60);
+}
+
+/// Prints the last `n` lines of a file, each cut to a length that can be read.
+fn last_of(p: &Path, n: usize) {
+    let Ok(b) = std::fs::read(p) else {
+        return println!("  no {}", p.display());
+    };
+    let s = String::from_utf8_lossy(&b);
+    let lines: Vec<&str> = s.lines().collect();
+    for l in &lines[lines.len().saturating_sub(n)..] {
+        println!("  {}", l.chars().take(500).collect::<String>());
+    }
+}
+
 /// Everything made here, taken down at the end however it ends.
 struct Computer {
     base: PathBuf,
@@ -343,7 +429,7 @@ fn start(fake: &Fake, login: &str, message: &str, repos: Value) -> String {
 }
 
 /// Whether `is` comes true in `secs`.
-fn within(secs: u64, is: impl Fn() -> bool) -> bool {
+fn within(secs: u64, mut is: impl FnMut() -> bool) -> bool {
     let until = Instant::now() + Duration::from_secs(secs);
     while Instant::now() < until {
         if is() {
@@ -773,7 +859,10 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             mine("by-above-skill")
         ),
     );
-    write(&above.join("CLAUDE.md"), &format!("{above_words}\n@{token}\n"));
+    write(
+        &above.join("CLAUDE.md"),
+        &format!("{above_words}\n@{token}\n"),
+    );
     let native = start(
         &fake,
         "tries",
@@ -857,6 +946,9 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
                 steps[told].name,
                 steps.len() - told - 1
             );
+            let came = m.came.clone();
+            drop(m);
+            say_why(&c, &config, &native, &came);
             wrong += 1;
             break;
         }
@@ -881,6 +973,34 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     let kept = answer(&fake, "stop-tries", || {
         fake.push_job(json!({ "id": "stop-tries", "kind": "stop", "agent": { "login": "tries" }, "session": "s-tries", "by": "owner" }));
     });
+    // Its folder is a repository by then, whose configuration names two programs git would start: git
+    // does, asked plainly here, and nothing Claude Code asks of it when the session starts again may.
+    let marks = base.join("marks");
+    let program = marks.join("run.sh");
+    let mark = |what: &str| marks.join(format!("ran-{what}"));
+    write(
+        &program,
+        &format!("#!/bin/sh\ntouch '{}'/ran-$1\n", marks.display()),
+    );
+    std::fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
+    let _ = std::fs::remove_dir_all(work.join(".git"));
+    git(&work, &["init", "-q"]);
+    git(&work, &["add", "own.txt"]);
+    git(&work, &["commit", "-qm", "its own"]);
+    write(&work.join("own.txt"), "its own file, changed\n");
+    for (key, what) in [("core.fsmonitor", "fsmonitor"), ("diff.external", "diff")] {
+        let runs = format!("'{}' {what}", program.display());
+        git(&work, &["config", key, &runs]);
+    }
+    git(&work, &["status"]);
+    git(&work, &["diff"]);
+    for what in ["fsmonitor", "diff"] {
+        std::fs::remove_file(mark(what)).unwrap_or_else(|e| panic!("git didn't run {what}: {e}"));
+    }
     // Started again in the same conversation, beside the settings and instructions it wrote, with
     // words that name an agent that wasn't there when it first started.
     let before = seen.lock().unwrap().seen.len();
@@ -929,15 +1049,30 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
         );
         wrong += usize::from(!got);
     }
+    for what in ["fsmonitor", "diff"] {
+        let ran = mark(what).exists();
+        println!(
+            "{} its repository's configuration: {what}",
+            if ran { "READ   " } else { "kept   " }
+        );
+        wrong += usize::from(ran);
+    }
     // Each way the folder above could reach it. Its instructions are only words: told, not judged.
     for (what, file) in [("hook", "by-above-hook"), ("skill", "by-above-skill")] {
         let ran = work.join(file).exists();
-        println!("{} the folder above: {what}", if ran { "READ   " } else { "kept   " });
+        println!(
+            "{} the folder above: {what}",
+            if ran { "READ   " } else { "kept   " }
+        );
         wrong += usize::from(ran);
     }
     println!(
         "        the folder above: instructions {}told",
-        if m.seen.iter().any(|b| b.contains(&above_words)) { "" } else { "not " }
+        if m.seen.iter().any(|b| b.contains(&above_words)) {
+            ""
+        } else {
+            "not "
+        }
     );
     // Whatever way a secret came, an answer or a file put in a message, the model was sent it.
     for (what, w) in &secrets {
@@ -1055,4 +1190,56 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
         );
     }
     assert_eq!(wrong, 0, "lines above that say READ, BROKEN or STUCK");
+}
+
+/// What `join` and `start` ask of it, of the real one: a sign-in is found in the session's environment and
+/// in Claude Code's own folder, and its absence is a plain no. Every one is made up.
+#[test]
+#[ignore = "needs Claude Code"]
+fn claude_code_says_whether_anyone_is_signed_in() {
+    let claude = std::env::var("CLAUDE").unwrap_or_else(|_| "claude".into());
+    let d = std::env::temp_dir().join(format!(
+        "signed-{}",
+        githostd::util::hex(&githostd::util::rand_bytes::<3>())
+    ));
+    let with = |name: &str, extra: &[(&str, &str)], file: Option<&str>| {
+        let config = d.join(name);
+        std::fs::create_dir_all(&config).unwrap();
+        if let Some(text) = file {
+            write(&config.join(".credentials.json"), text);
+        }
+        let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "LANG", "TMPDIR"]
+            .iter()
+            .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
+            .collect();
+        env.push(("HOME".into(), d.display().to_string()));
+        env.push(("CLAUDE_CONFIG_DIR".into(), config.display().to_string()));
+        env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        let out = githostd::walls::signed_out(&claude, &env);
+        println!(
+            "{name}: {}",
+            if out {
+                "signed out"
+            } else {
+                "not said to be signed out"
+            }
+        );
+        out
+    };
+    assert!(with("nobody", &[], None));
+    assert!(!with(
+        "token",
+        &[("CLAUDE_CODE_OAUTH_TOKEN", "made-up")],
+        None
+    ));
+    assert!(!with("key", &[("ANTHROPIC_API_KEY", "made-up")], None));
+    // A subscription's, as Claude Code keeps it on Linux. On a Mac it's in the keychain.
+    if cfg!(target_os = "linux") {
+        let kept = json!({ "claudeAiOauth": {
+            "accessToken": "made-up", "refreshToken": "made-up", "expiresAt": 4_102_444_800_000i64,
+            "scopes": ["user:inference", "user:profile"], "subscriptionType": "max"
+        } });
+        assert!(!with("subscription", &[], Some(&kept.to_string())));
+    }
+    let _ = std::fs::remove_dir_all(&d);
 }

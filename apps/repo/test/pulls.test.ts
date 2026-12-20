@@ -2,6 +2,7 @@
 // decision, stale approvals on a push, pending reviews, threads, waiting-on, merging, and undo.
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
+import reviewCounts from "../migrations/pulls/0017-review-counts.sql";
 import { actOf } from "./fixtures/acts.ts";
 import type {
   CodeAction,
@@ -596,6 +597,131 @@ describe("pulls: reviews", () => {
     });
     expect(out.waiting).toEqual({ kind: "author", accounts: [AGENT] });
     expect(out.answered).toEqual({ kind: "reviewers", accounts: [OWNER] });
+  });
+
+  it("tells whoever is asked for a review whose move it is, and takes asking again as the author's answer", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access, "feature", true).number;
+      /** What the Inboxes are sent of whose move it is since `from`: the account and the facet. */
+      const turns = (from: number): unknown[] =>
+        ReplicationOps.pending(access.context)
+          .slice(from)
+          .flatMap((r) => {
+            const sends: unknown = JSON.parse(r.event);
+            return [sends].flat().flatMap((e) => {
+              const at = (v: unknown, k: string): unknown =>
+                Reflect.get(Object(v), k);
+              const item = at(e, "item") ?? e;
+              const d = at(item, "delivery");
+              const turn = at(at(at(d, "state"), "now"), "turn");
+              return turn === undefined
+                ? []
+                : [[at(r, "dest"), turn, at(d, "quiet")]];
+            });
+          });
+      const step = (act: () => void) => {
+        const from = ReplicationOps.pending(access.context).length;
+        act();
+        return {
+          waits: PullsSql.select(sql, 1001, n)?.waitingOn.kind,
+          told: turns(from),
+        };
+      };
+      const ask = (id: number, at: number) => () => {
+        PullsOps.requestReviewers(
+          access,
+          agent,
+          { number: n, accounts: [id], teams: [], mode: "add" },
+          at,
+        );
+      };
+      return {
+        askedInDraft: step(ask(OWNER, T0 + 1)),
+        readied: step(() => {
+          PullsOps.editPull(
+            access,
+            agent,
+            { number: n, patch: { draft: false }, mentions: [] },
+            T0 + 2,
+          );
+        }),
+        askedOnTheirMove: step(ask(PERSON, T0 + 3)),
+        reviewed: step(() => {
+          PullsOps.submitReview(
+            access,
+            owner,
+            n,
+            { event: "REQUEST_CHANGES", body: "Add a test." },
+            T0 + 4,
+          );
+        }),
+        // In the review's own millisecond, with no words.
+        askedAgain: step(ask(OWNER, T0 + 4)),
+        handedOn: step(() => {
+          PullsOps.submitReview(
+            access,
+            owner,
+            n,
+            { event: "COMMENT", body: "Why?" },
+            T0 + 6,
+          );
+          PullsOps.swapReviewer(access, owner, n, PERSON, OWNER, T0 + 7);
+        }),
+      };
+    });
+    const told = (id: number, turn: string) => [
+      "inbox:" + String(id),
+      turn,
+      true,
+    ];
+    expect(out.askedInDraft).toEqual({
+      waits: "author",
+      told: [told(OWNER, "0")],
+    });
+    expect(out.readied).toEqual({
+      waits: "reviewers",
+      told: [told(OWNER, "1")],
+    });
+    expect(out.askedOnTheirMove).toEqual({ waits: "reviewers", told: [] });
+    // Whoever reviewed without approving hears too: the author's answer is theirs to look at.
+    expect(out.reviewed).toEqual({
+      waits: "author",
+      told: [told(PERSON, "0"), told(OWNER, "0")],
+    });
+    expect(out.askedAgain.waits).toBe("reviewers");
+    expect(out.askedAgain.told).toEqual(
+      expect.arrayContaining([told(OWNER, "1"), told(PERSON, "1")]),
+    );
+    // Handing a request on isn't the author's answer.
+    expect(out.handedOn.waits).toBe("author");
+    expect(out.handedOn.told.at(-1)).toEqual(told(OWNER, "0"));
+  });
+
+  it("hands the author's answer back to whoever reviewed, short of an approval", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access).number;
+      const review = (
+        who: Issues.Acting,
+        event: "REQUEST_CHANGES" | "COMMENT" | "APPROVE",
+        at: number,
+      ) => {
+        PullsOps.submitReview(access, who, n, { event, body: "Hm." }, at);
+        return PullsSql.selectAnswerable(sql, n, AGENT);
+      };
+      return [
+        review(owner, "REQUEST_CHANGES", T0 + 1),
+        review(acting(OTHER, "write"), "COMMENT", T0 + 2),
+        // The author's own review of their pull request isn't one to answer.
+        review(agent, "COMMENT", T0 + 3),
+        review(acting(OTHER, "write"), "APPROVE", T0 + 4),
+        // Words after an approval leave it standing.
+        review(acting(OTHER, "write"), "COMMENT", T0 + 5),
+      ].map((ids) => ids.toSorted((a, b) => a - b));
+    });
+    const both = [OWNER, OTHER].toSorted((a, b) => a - b);
+    expect(out).toEqual([[OWNER], both, both, [OWNER], [OWNER]]);
   });
 
   it("orders turns in the same millisecond: a reply stamped with the review's clock still hands the turn back", async () => {
@@ -1759,6 +1885,139 @@ describe("pulls: a line comment's diff hunk", () => {
       return [failed, moved, named].map((cs) => cs.map((c) => c.diffHunk));
     });
     expect(out).toEqual([[undefined], [undefined], ["@@"]]);
+  });
+});
+
+describe("pulls: how many reviews and line comments it has", () => {
+  const kept = (sql: SqlStorage, n: number) =>
+    PullsSql.selectReviewCounts(sql, n);
+  /** The same, counted from the rows themselves. */
+  const counted = (sql: SqlStorage, n: number) =>
+    sql
+      .exec<{ reviews: number; comments: number }>(
+        "SELECT (SELECT COUNT(*) FROM reviews WHERE number = ?1 AND state <> 'DISMISSED') AS reviews, " +
+          "(SELECT COUNT(*) FROM review_comments WHERE number = ?1 AND deleted_at IS NULL) AS comments",
+        n,
+      )
+      .one();
+
+  it("is kept right through a review, its dismissal and that undone, and a comment, its deletion, that undone, and its purge", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access).number;
+      const steps: [string, unknown, unknown][] = [];
+      const step = (name: string): void => {
+        steps.push([name, kept(sql, n), counted(sql, n)]);
+      };
+      step("opened");
+      const review = PullsOps.submitReview(
+        access,
+        owner,
+        n,
+        { event: "APPROVE" },
+        T0 + 1,
+      );
+      step("reviewed");
+      PullsOps.dismissReview(access, owner, n, review.reviewId, "No.", T0 + 2);
+      step("dismissed");
+      PullsOps.restoreVersion(
+        access,
+        owner,
+        { thingId: "review/" + String(review.reviewId), version: 1 },
+        T0 + 3,
+      );
+      step("dismissal undone");
+      const comment = PullsOps.commentOnLine(
+        access,
+        owner,
+        n,
+        { path: "a.ts", line: 1, body: "Why?" },
+        T0 + 4,
+      );
+      step("commented");
+      PullsOps.deleteLineComment(access, owner, comment.commentId, T0 + 5);
+      step("comment deleted");
+      sql
+        .exec(
+          "UPDATE review_comments SET deleted_at = NULL WHERE comment_id = ? RETURNING comment_id",
+          comment.commentId,
+        )
+        .toArray();
+      step("deletion undone");
+      PullsOps.deleteLineComment(access, owner, comment.commentId, T0 + 6);
+      sql.exec("DELETE FROM review_comments").toArray();
+      step("purged");
+      return steps;
+    });
+    expect(out.map(([name, k]) => [name, k])).toEqual([
+      ["opened", { reviews: 0, comments: 0 }],
+      ["reviewed", { reviews: 1, comments: 0 }],
+      ["dismissed", { reviews: 0, comments: 0 }],
+      ["dismissal undone", { reviews: 1, comments: 0 }],
+      ["commented", { reviews: 1, comments: 1 }],
+      ["comment deleted", { reviews: 1, comments: 0 }],
+      ["deletion undone", { reviews: 1, comments: 1 }],
+      ["purged", { reviews: 1, comments: 0 }],
+    ]);
+    for (const [name, k, c] of out) expect([name, k]).toEqual([name, c]);
+  });
+
+  it("is counted once from what's stored when a repository from before it wakes, and a pull reads the same rows however many it has", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access).number;
+      /** The rows reading the whole pull takes. */
+      const reads = (): number => {
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counting = new Proxy(sql, {
+          get: (target, key): unknown =>
+            key === "exec"
+              ? (query: string, ...values: unknown[]) => {
+                  const cursor = target.exec(query, ...values);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, key, target),
+        });
+        PullsSql.select(counting, 1001, n);
+        return cursors.reduce((sum, c) => sum + c.rowsRead, 0);
+      };
+      PullsOps.submitReview(access, owner, n, { event: "APPROVE" }, T0 + 1);
+      PullsOps.commentOnLine(
+        access,
+        owner,
+        n,
+        { path: "a.ts", line: 1, body: "Why?" },
+        T0 + 2,
+      );
+      const few = reads();
+      for (let i = 0; i < 30; i++)
+        PullsOps.commentOnLine(
+          access,
+          owner,
+          n,
+          { path: "a.ts", line: 1, body: "Again" },
+          T0 + 3 + i,
+        );
+      // As a repository from before the counts has it: the rows, and neither the table nor a trigger.
+      for (const { name } of sql
+        .exec<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'pull_review_counts_%'",
+        )
+        .toArray())
+        sql.exec("DROP TRIGGER " + name).toArray();
+      sql.exec("DROP TABLE pull_review_counts").toArray();
+      sql.exec(reviewCounts).toArray();
+      return {
+        few,
+        many: reads(),
+        kept: kept(sql, n),
+        counted: counted(sql, n),
+      };
+    });
+    expect(out.kept).toEqual({ reviews: 1, comments: 31 });
+    expect(out.kept).toEqual(out.counted);
+    expect(out.many).toBe(out.few);
   });
 });
 

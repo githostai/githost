@@ -86,6 +86,11 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
   ["PATCH", new RegExp("^/api/v3/admin/users/" + NAME + "/rate_limit$")],
   ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/identities$")],
   ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "/grant$")],
+  // An agent's "all of" its owner's repositories, once they're back (restoreAgentsAll).
+  [
+    "PUT",
+    new RegExp("^/api/admin/accounts/" + NAME + "/agents/" + NAME + "/all$"),
+  ],
   // The instance's name, its join policy and invitations.
   ["PUT", /^\/api\/admin\/instance$/],
   ["PUT", /^\/api\/admin\/signin$/],
@@ -121,6 +126,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
       "^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/repos/" + NAME + "$",
     ),
   ],
+  // Which repositories its statuses name, once every one is back (admin-restored-names.ts).
+  ["POST", new RegExp("^/api/admin/repos/" + REPO + "/statuses/names$")],
   // Projects, after the repositories their items are issues of (scripts/backup-projects.ts).
   ["POST", /^\/api\/admin\/projects\/restore$/],
   [

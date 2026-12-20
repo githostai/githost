@@ -1,13 +1,13 @@
 ---
 /**
  * "Starts agents here", in a repository's sidebar beside About, as GitHub stacks Releases and
- * Deployments there (design-chief, githost#114): one line per hook in .githost/register.ts that
+ * Deployments there (githost#114): one line per hook in .githost/register.ts that
  * starts an agent, saying what sets it off and whom it starts ("on issues labeled → acme/reader"),
  * linked to register.ts, so anyone reading the repository sees what runs in it. Hidden when nothing
  * does.
  *
  * Each line says what the agents it started spent this week only to a reader who may see their
- * budgets (lib/repo/rules-here.ts, rev-auth's rule as for "Spent on this"), "of what you can see"
+ * budgets (lib/repo/rules-here.ts, as for "Spent on this"), "of what you can see"
  * when some of them it can't, so a part never reads as the whole, and nothing of money otherwise. It's a
  * server island, so the Overview keeps its own budget and its cache.
  *
@@ -72,8 +72,8 @@ const whenOf = (l: RuleLine): string => {
   </section>
 )}
 <style>
-  .rh-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-  .rh-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: var(--space-3); min-width: 0; }
+  .rh-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
+  .rh-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: var(--space-parts); min-width: 0; }
   .rh-list li > div { flex-basis: 100%; }
   .rh-what { min-width: 0; overflow-wrap: anywhere; }
   /* Amounts at the right edge, in tabular figures, so they read down as a column. */

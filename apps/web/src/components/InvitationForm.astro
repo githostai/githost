@@ -1,6 +1,6 @@
 ---
 /**
- * One pending invitation, answered in place (H6): who invited whom to what, a quiet line on what
+ * One pending invitation, answered in place: who invited whom to what, a quiet line on what
  * it gives and when it ends, then Accept and Decline. An agent's person answers for it: "You can
  * accept for builder-7." Used by /:owner/:repo/invitations and /orgs/:org/invitation, inside
  * AuthSheet; the form posts `action` (accept or decline), `invitee`, and `id` when given.
@@ -54,11 +54,11 @@ const whom = self ? "you" : named;
   .inv {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-parts);
   }
   .inv + .inv {
     border-top: 1px solid var(--border-muted);
-    padding-top: var(--space-4);
+    padding-top: var(--gap-rows);
   }
   .inv p {
     margin: 0;
@@ -68,7 +68,7 @@ const whom = self ? "you" : named;
   }
   .inv-actions {
     display: flex;
-    gap: var(--space-2);
+    gap: var(--space-inline);
   }
   .inv-actions > :global(*) {
     flex: 1;

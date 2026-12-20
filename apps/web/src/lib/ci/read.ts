@@ -1,4 +1,4 @@
-// The Actions pages' reads on repo's CI client (plat-actors' ci-runs), as the pages render them:
+// The Actions pages' reads on repo's CI client, as the pages render them:
 // repo's runs and jobs carry people as account ids, so a page names everyone it shows in one
 // directory batch, then maps repo's values onto the GitHub-shaped CiRun and CiJob it already
 // draws. What repo doesn't answer is rendered absent.
@@ -217,7 +217,7 @@ export const WORKFLOWS_LISTED = 100;
 
 /**
  * The Actions tab: a page of the repository's workflows (from `wfCursor`) and a page of its runs,
- * filtered, newest first. A workflow named by file is found on the workflows page read.
+ * filtered, newest first. A workflow asked for by id or file that isn't on that page is read by itself.
  */
 export async function runsPage(
   s: Services,
@@ -268,18 +268,20 @@ export async function runsPage(
       : workflows.find(
           (w) => w.id === byId || w.path.endsWith(`/${ask.workflow}`),
         );
-  // A workflow named by id past this page of workflows: read it (1 more), so its runs keep its
-  // name. One that doesn't exist reads as none.
+  // A workflow named by id or file past this page of workflows: read it (1 more), for its runs and
+  // its name. One that doesn't exist reads as none.
+  const named =
+    byId ?? (/^[^/]+\.ya?ml$/.test(ask.workflow) ? ask.workflow : undefined);
   const workflow =
-    listed !== undefined || byId === undefined
+    listed !== undefined || named === undefined
       ? listed
       : await onRepo(s, "repo ci workflow", (a) =>
-          CiClient.getWorkflow(a, repoId, byId),
+          CiClient.getWorkflow(a, repoId, named),
         ).then(workflowOf, (e: unknown) => {
           if (e instanceof HttpError && e.status === 404) return undefined;
           throw e;
         });
-  // A workflow file that isn't on this page of workflows has no runs it can find.
+  // A file that's no workflow here has no runs.
   const page =
     unnamed ??
     (workflow === undefined

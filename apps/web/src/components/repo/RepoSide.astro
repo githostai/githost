@@ -1,7 +1,7 @@
 ---
 /**
  * A repository's side column, on its Overview and Code's front page: About (its description, and
- * on the Overview a quiet Clone, since Code has its own in the file toolbar), recent ref updates,
+ * on the Overview a quiet Clone, since Code has its own in the file toolbar), recent ref updates once there are any,
  * who's added directly, and open pull requests. What a page adds goes first, in the default slot;
  * what belongs with About (the Overview's "Starts agents here") just after it, in `about-after`.
  *
@@ -17,10 +17,11 @@ import type { LogEntry, Ref as GitRef, RepoDetail } from "../../lib/api";
 import type { ListPage, Pull } from "../../lib/collab";
 import { missingDefault, type Added } from "../../lib/code-home";
 import type { RefsCapped } from "../../lib/repo/read";
+import { viewerCan } from "../../lib/can";
 import { refLimitWords } from "../../lib/access";
 import { workRef } from "../../lib/queueref";
 import { kindOf } from "../../lib/collab";
-import { branchesPath, describeUpdate, forksPath, peoplePath, pullPath, refName, repoActivityPath, repoPullsPath, settingsPath } from "../../lib/format";
+import { branchesPath, describeUpdate, forksPath, peoplePath, pullPath, refName, repoActivityPath, repoPullsPath, repoSettingsPath, settingsPath } from "../../lib/format";
 interface Props {
   name: string;
   repo: RepoDetail;
@@ -32,18 +33,23 @@ interface Props {
   openPulls: ListPage<Pull>;
   /** Who is added directly; null where the viewer isn't shown who has access. */
   added: Added | null;
-  /** The repository's own description, when it has one. */
+  /** The repository's own description, or null when it has none; left out where the page doesn't show it (Code). */
   description?: string | null | undefined;
   /** The clone URL, shown in About (the Overview); Code's file toolbar has its own Clone. */
   url?: string | undefined;
   /** Open pull requests here; false where the page lists them in its main column (the Overview). */
   pulls?: boolean;
 }
-const { name, repo, refs, capped, log, openPulls, added, description = null, url, pulls = true } = Astro.props;
+const { name, repo, refs, capped, log, openPulls, added, description, url, pulls = true } = Astro.props;
 const branches = refs.filter((r) => r.name.startsWith("refs/heads/"));
 // A default branch that isn't there says so beside its name (NoDefault says the rest).
 const missing = missingDefault(repo.defaultBranch, refs, capped);
 const tags = refs.filter((r) => r.name.startsWith("refs/tags/"));
+// Until something is pushed there's no branch to name, protect or count: About is the description alone.
+const pushedTo = branches.length > 0 || tags.length > 0;
+const described = description !== undefined && description !== null && description !== "";
+// Nothing describes it yet: whoever can is offered to.
+const describe = description !== undefined && !described && viewerCan(repo, "administration:write");
 // The totals past a page (repo's GET /refs/counts, read when a page is capped); without them "100+".
 const count = (n: number, more: boolean | undefined, total: number | undefined) => (more === true ? (total === undefined ? `${n}+` : `${total}`) : `${n}`);
 const verb = { created: "created", deleted: "deleted", updated: "pushed to" } as const;
@@ -54,33 +60,36 @@ const pushed = log.filter((l) => l.pull_request !== undefined || workRef(l.ref))
 const REVIEWS_SHOWN = 5;
 const reviews = pulls ? openPulls.items.slice(0, REVIEWS_SHOWN) : [];
 const moreReviews = openPulls.items.length > REVIEWS_SHOWN;
-const signedIn = Astro.locals.me !== null;
+// How git signs in, for whom it asks: anyone may clone a public repository, so there only a push does.
+const anyoneClones = repo.visibility === "public";
+const asks = Astro.locals.me !== null && (!anyoneClones || viewerCan(repo, "contents:write"));
 // The sidebar names the first few grants; Everyone with access (People) has the rest, so a
 // repository sixty agents work in doesn't fill the side with them.
 const ACCESS_SHOWN = 8;
 ---
 <slot />
-<section class="panel panel-pad stack" aria-labelledby="about-h">
+{(pushedTo || described || describe) && <section class="panel panel-pad stack" aria-labelledby="about-h">
   <h2 id="about-h">About</h2>
-  {description !== null && description !== "" && <p class="about-desc">{description}</p>}
+  {described && <p class="about-desc">{description}</p>}
+  {describe && <p class="about-desc"><a href={`${repoSettingsPath(name)}#about-description`}>Add a description</a></p>}
   {url !== undefined && (
     <div class="about-clone">
       <CloneUrl id="about-clone" url={url} label="Clone" />
-      {signedIn && <p class="small muted">git asks for your name and a token: <a href={`${settingsPath("tokens")}?new=1#new`}>make one</a> if you have none.</p>}
+      {asks && <p class="small muted">{anyoneClones ? "To push, git asks for your name and a token:" : "git asks for your name and a token:"} <a href={`${settingsPath("tokens")}?new=1#new`}>make one</a> if you have none.</p>}
     </div>
   )}
-  <dl class="facts">
+  {pushedTo && <dl class="facts">
     <dt>Default</dt><dd>{repo.defaultBranch ? <><Ref name={repo.defaultBranch} />{missing !== undefined && <span class="small muted"> not pushed</span>}</> : "none yet"}</dd>
-    <dt>Protected</dt><dd>{repo.protected.length ? repo.protected.map((p) => <span class="ref" title={p}><span class="ref-t">{refName(p)}</span></span>) : "None"}</dd>
+    {repo.protected.length > 0 && <><dt>Protected</dt><dd>{repo.protected.map((p) => <span class="ref" title={p}><span class="ref-t">{refName(p)}</span></span>)}</dd></>}
     <dt>Branches</dt><dd><a href={branchesPath(name)}>{count(branches.length, capped?.branches, capped?.totals?.branches)}</a></dd>
     {tags.length > 0 && <><dt>Tags</dt><dd>{count(tags.length, capped?.tags, capped?.totals?.tags)}</dd></>}
     {(repo.forks_count ?? 0) > 0 && <><dt>Forks</dt><dd><a href={forksPath(name)}>{repo.forks_count}</a></dd></>}
-  </dl>
-</section>
+  </dl>}
+</section>}
 <slot name="about-after" />
-<section class="panel panel-pad stack" aria-labelledby="activity-h">
+{log.length > 0 && <section class="panel panel-pad stack" aria-labelledby="activity-h">
   <div class="section-head"><h2 id="activity-h">Recent activity</h2><a class="small" href={repoActivityPath(name, null)}>All activity</a></div>
-  {pushed.length === 0 ? <p class="muted small">{log.length === 0 ? "No pushes yet." : "Nothing but githost's own bookkeeping lately."}</p> : (
+  {pushed.length === 0 ? <p class="muted small">Nothing but githost's own bookkeeping lately.</p> : (
     <ul class="activity">
       {pushed.map((l) => (
         <li>
@@ -90,11 +99,11 @@ const ACCESS_SHOWN = 8;
       ))}
     </ul>
   )}
-</section>
+</section>}
 {/* A first page of people with none added directly, and more past it, would be a heading and a
     colon over nothing: the card stays out, and People (the tab) has everyone. */}
 {added !== null && (added.grants.length > 0 || !added.more) && <section class="panel panel-pad stack" aria-labelledby="access-h">
-  {/* The repository's own grants only; owners, org members and teams are on People (githost-product: say what this lists). */}
+  {/* The repository's own grants only; owners, org members and teams are on People, so the link says what that lists. */}
   <div class="section-head"><h2 id="access-h">Access</h2><a class="see-all" href={peoplePath(name)}>Everyone with access</a></div>
   {added.grants.length === 0 ? <p class="muted">No one is added directly.</p> : (<>
     <p class="muted small">Added directly to {(repo.full_name ?? repo.name).split("/").pop()}:</p>
@@ -121,22 +130,22 @@ const ACCESS_SHOWN = 8;
 )}
 <style>
   .grants,
-  .activity { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+  .activity { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
   /* A feed entry: the mark in a gutter, "who did what" on line 1, when under the who on line 2.
      A hanging indent (the mark's 20px and its gap) keeps both lines on one left edge, the name's. */
   .activity li { --hang: calc(20px + var(--space-1)); padding-left: var(--hang); text-indent: calc(-1 * var(--hang)); /* spacing: the hang is the mark's width and the gap after it */ }
   .activity li > :global(*) { text-indent: 0; } /* inherited: the indent is the entry's first line only */
-  .facts .ref + .ref { margin-left: 0.3rem; }
+  .facts .ref + .ref { margin-left: var(--space-pair); }
   /* Access, added directly: a long name gives way (ellipsis, the full name in its title), never the role. */
-  .grant { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+  .grant { display: flex; align-items: baseline; gap: var(--space-inline); min-width: 0; }
   .grant > :global(.who) { flex: 0 1 auto; min-width: 0; }
   .grant > :global(.who > a) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grant > :global(:last-child) { flex: none; }
   /* Every sheet's head has the same air under it (the lists' own margin: 0 had canceled the stack's). */
   .panel > :is(h2, .section-head) { margin-bottom: 0; }
-  .panel > :is(h2, .section-head) + :is(ul, p, .about-clone, .facts) { margin-top: var(--space-4); }
-  .about-clone + .facts { margin-top: var(--space-4); }
+  .panel > :is(h2, .section-head) + :is(ul, p, .about-clone, .facts) { margin-top: var(--gap-rows); }
+  .about-clone + .facts { margin-top: var(--gap-rows); }
   .about-desc { margin: 0; }
-  .about-clone { display: flex; flex-direction: column; gap: var(--space-1); }
+  .about-clone { display: flex; flex-direction: column; gap: var(--space-pair); }
   .about-clone p { margin: 0; }
 </style>

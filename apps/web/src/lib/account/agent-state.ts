@@ -47,8 +47,8 @@ export interface AgentStateFacts {
 }
 
 /**
- * How fast an agent answers when it's reached (githost#145, product-head's promise; the numbers
- * are read from projects/architecture/liveness.md, and change here only): its first act within
+ * How fast an agent answers when it's reached (githost#145; these numbers are
+ * said on the pages, so they change here only): its first act within
  * `typicalMs` typically, `worstMs` at worst. A note past the first reads "on its way"; past the
  * second, githost failed to bring it back, and says so.
  */
@@ -249,7 +249,7 @@ export function agentState(f: AgentStateFacts): AgentState {
 }
 
 /**
- * The one set of agent-state words (githost#145; the wiki's How-the-pages-are-designed,
+ * The one set of agent-state words (githost#145; docs/contributing/agent-pages.md,
  * "How an agent is doing, in one set of words"), for a line with
  * less to go on than the agent's own page: an agent's compact state, whether its budget is spent,
  * whether someone stopped it, and whether it has done anything yet. A StateLabel `session` state and

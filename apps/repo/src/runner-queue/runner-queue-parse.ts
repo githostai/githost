@@ -3,6 +3,7 @@
 // reports) is checked field by field, since crates/runner and githost's callers both send it.
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
+import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
   jobDevcontainerOf,
@@ -393,18 +394,19 @@ function parseResult(body: Json): JobResult {
         ? { bytes: reclaimed.bytes, path: reclaimed.path }
         : undefined,
     saved: typeof body.saved === "boolean" ? body.saved : undefined,
+    save_failed: cutStr(body, "save_failed", MAX_WHY),
     ended: renewedOf(body.ended),
   };
 }
 
 /**
- * A renewal's `ended`, as githostd's `fresh` sends it: its `end`'s answer when the old session was
- * there (ok true: ended), null when it wasn't on this runner. Anything else says nothing was ended.
+ * A renewal's `ended`: api reads githostd's word for it into this shape, and a stored answer holds it
+ * so. Anything else says nothing was ended.
  */
 function renewedOf(v: unknown): RenewedOld | undefined {
-  if (v === null) return { kind: "not-here" };
-  if (isObject(v) && v.ok === true)
-    return { kind: "ended", kept: keptOf(v.kept) };
+  if (!isObject(v)) return undefined;
+  if (v.kind === "not-here") return { kind: "not-here" };
+  if (v.kind === "ended") return { kind: "ended", kept: keptOf(v.kept) };
   return undefined;
 }
 
@@ -466,6 +468,7 @@ function parseReport(body: Json): Report {
         agent: s.agent,
         native_id: optStr(s, "native_id", MAX_ID),
         remote_control_url: linkOf(s.remote_control_url),
+        remote_control_link: remoteControlLinkOf(s.remote_control_link),
         ran: ranOnOf(s.ran),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),
@@ -554,6 +557,7 @@ function parseRan(ran: unknown): Ran {
 }
 
 export {
+  MAX_KEPT,
   parseRan,
   keptOf,
   parseCapacity,

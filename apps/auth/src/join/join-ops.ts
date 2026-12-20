@@ -1,5 +1,5 @@
-// Adding a computer with a code, at the account it will belong to (the wiki's
-// How-a-persons-computer-runs-agents, "Joining with a code"). Whoever may add a computer makes the code and
+// Adding a computer with a code, at the account it will belong to
+// (docs/contributing/runners.md, "Joining a computer"). Whoever may add a computer makes the code and
 // says yes to the computer that answered it, each time signed in to githost themselves: never on a token,
 // nor in a browser a token opened. The person at the computer says yes there. Only then does the computer
 // collect a credential, with the secret it answered with.
@@ -205,7 +205,7 @@ async function answer(
   const { context } = access;
   const codeHash = await Credential.hash(body.code);
   const secretHash = await Credential.hash(body.secret);
-  const { login } = RunnerOps.requireLiveOwner(context);
+  const { login, type } = RunnerOps.requireLiveOwner(context);
   const words = pickWords();
   const row = JoinSql.answer(context.sql, codeHash, {
     secretHash,
@@ -221,6 +221,7 @@ async function answer(
   return {
     join: row.id,
     account: login,
+    accountType: type === "Organization" ? "Organization" : "User",
     words: words.split(" "),
     expiresIn: Math.floor((row.expiresAt - now) / 1000),
   };

@@ -243,6 +243,29 @@ function updateSeen(
     .toArray();
 }
 
+/** Facets held with nothing to tell of them: what's pending stays as it is. */
+function quietSlot(
+  sql: SqlStorage,
+  key: string,
+  seen: Held,
+  now: Held,
+  ask: Inbox.AskKind | null | undefined,
+  t: number,
+): void {
+  const set = askSet(ask, t);
+  sql
+    .exec(
+      "UPDATE slots SET seen_facets = ?, now_facets = ?" +
+        set.sql +
+        " WHERE key = ? RETURNING key",
+      JSON.stringify(seen),
+      JSON.stringify(now),
+      ...set.args,
+      key,
+    )
+    .toArray();
+}
+
 /** A look: `seen` and `now` as the look leaves them; closed (nothing pending) unless `open`. */
 function lookSlot(
   sql: SqlStorage,
@@ -446,19 +469,26 @@ function settleFold(
     .toArray();
 }
 
-/** Fired and rang: the ring and token the channel offers (`<rings>:<token>`). */
+/**
+ * Fired and rang: the ring and token the channel offers (`<rings>:<token>`). `listed`: it's for the
+ * notifications alone, so the channel has nothing to deliver, and no take walks past it.
+ */
 function settleRing(
   sql: SqlStorage,
   key: string,
   t: number,
   token: string,
   change: string,
+  listed: boolean,
 ): string {
   return sql
     .exec<{ fired: string }>(
       "UPDATE slots SET " +
         SETTLED +
-        ", rings = rings + 1, fired = (rings + 1) || ':' || ?, change = ? WHERE key = ? RETURNING fired",
+        ", rings = rings + 1, fired = (rings + 1) || ':' || ?2, change = ?3" +
+        // SETTLED's own is ?1.
+        (listed ? ", delivered = (rings + 1) || ':' || ?2" : "") +
+        " WHERE key = ?4 RETURNING fired",
       t,
       token,
       change,
@@ -850,6 +880,7 @@ export {
   readySlots as ready,
   readyGroup,
   readyRepo,
+  quietSlot as quiet,
   rewriteSlot as rewrite,
   selectLine,
   retrySlot as retry,

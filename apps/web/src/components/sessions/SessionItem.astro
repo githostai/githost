@@ -58,7 +58,7 @@ const ran = ended && s.endedAt !== null && state !== "failed" ? span(new Date(s.
 <style>
   /* Each "·" belongs to the item after it and sits in the gap before it; an item that starts a line
      has its separator left of the box, where it's clipped, as CommitWho does (ui.md, "Separators"). */
-  .session-item .meta-line { --sep-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sep-gap); clip-path: inset(-3px); }
+  .session-item .meta-line { --sep-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sep-gap); clip-path: inset(-3px); } /* spacing: the separator's own measure, shared with its dot */
   .session-item .meta-line > * { position: relative; }
   .sep-item::before { content: "·"; position: absolute; right: 100%; width: var(--sep-gap); text-align: center; color: var(--fg-subtle); }
   .session-fresh { font-size: var(--text-meta); color: var(--fg-attention); }

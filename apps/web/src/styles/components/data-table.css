@@ -18,7 +18,7 @@ table.data {
 }
 table.data caption {
   text-align: left;
-  padding: 0 var(--head-inset) var(--space-2);
+  padding: 0 var(--head-inset) var(--space-inline);
   font-weight: var(--fw-semibold);
 }
 table.data tr:first-child > :first-child {
@@ -30,17 +30,17 @@ table.data tr:first-child > :last-child {
 table.data th,
 table.data td {
   text-align: left;
-  padding: var(--space-2) var(--sheet-inset);
+  padding: var(--space-inline) var(--pad-inline);
   border-bottom: 1px solid var(--border-muted);
   vertical-align: middle;
 }
 table.data td:not(:first-child),
 table.data th:not(:first-child) {
-  padding-left: var(--space-2);
+  padding-left: var(--space-inline);
 }
 table.data td:not(:last-child),
 table.data th:not(:last-child) {
-  padding-right: var(--space-2);
+  padding-right: var(--space-inline);
 }
 table.data thead th {
   font-size: var(--text-xs);
@@ -86,4 +86,11 @@ table.data td.clip .ref {
 table.data .row > * {
   min-width: 0;
   max-width: 100%;
+}
+/* Links at least 24px tall (WCAG target size), on the phone cards too. A ref is a chip already. */
+.tall-links :where(table.data) td a:not(:where(.ref)),
+.tall-links :where(table.data) th a:not(:where(.ref)) {
+  display: inline-block;
+  min-height: 1.5rem;
+  line-height: 1.5rem;
 }

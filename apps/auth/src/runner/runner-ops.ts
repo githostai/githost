@@ -1,4 +1,4 @@
-// The runner aspect's ops (the wiki's How-a-persons-computer-runs-agents and Where-an-agent-runs;
+// The runner aspect's ops (docs/contributing/runners.md;
 // ported from the gateway's runners-sql.ts and Account's runner methods). At an owner's object, a
 // person's or an organization's: its runners and their credentials, a credential to a runner's seal,
 // and the runner an agent's session goes to.
@@ -141,7 +141,7 @@ async function requireRunnerRole(
   // registers, sizes or removes one, never a connector acting for them (an MCP client).
   if (role === "owner" && principal.kind !== "user")
     throw forbidden("Runners are changed by a person, not a connector");
-  // Nor by a fine-grained token: the runner would hold more than it does (rev-authority A1b).
+  // Nor by a fine-grained token: the runner would hold more than it does.
   if (role === "owner") AccountOps.requireFullCredential(access);
   if (entity.type === "User") {
     if (!AccountOps.isSelf(access)) throw forbidden();
@@ -540,7 +540,9 @@ async function sealLive(
   const { context } = access;
   const runner = requireLiveRunner(context, found);
   const entity = context.entity;
-  if (runner.lastUsedAt === null || now - runner.lastUsedAt > Runner.SEEN_MS)
+  const every =
+    runner.link?.open === true ? Credential.TOUCH_MS : Runner.SEEN_MS;
+  if (runner.lastUsedAt === null || now - runner.lastUsedAt > every)
     RunnerSql.touch(context.sql, runner, now);
   const seal = await CredentialOps.sealRunner(context, {
     runner: runner.id,

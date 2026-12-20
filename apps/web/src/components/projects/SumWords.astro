@@ -20,5 +20,5 @@ const totals = sums === null ? [] : fields.flatMap((f) => {
 ---
 {totals.map((t) => <span class="pj-sum">{t.name}: {t.n}</span>)}
 <style>
-  .pj-sum { margin-inline-start: var(--space-2); font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pj-sum { margin-inline-start: var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 </style>

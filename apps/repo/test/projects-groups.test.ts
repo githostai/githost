@@ -46,6 +46,7 @@ const itemsIn = (groups: number, each: number): Projects.ItemVal[] =>
     archivedAt: null,
     createdAt: 0,
     updatedAt: 0,
+    movedAt: null,
     values: [
       {
         fieldId: EPIC,
@@ -274,6 +275,10 @@ describe("a row's Blocked", () => {
         labels: [],
         milestone: null,
         parent: null,
+        parentTitle: null,
+        draft: false,
+        linkedPulls: [],
+        reviewers: [],
         subIssues: { total: 0, completed: 0 },
         createdAt: 0,
         updatedAt: 0,
@@ -286,6 +291,7 @@ describe("a row's Blocked", () => {
     archivedAt: null,
     createdAt: 0,
     updatedAt: 0,
+    movedAt: null,
     values: [],
   });
   const blockedOf = (i: Projects.ItemVal) =>

@@ -14,7 +14,7 @@
 //   answers its item's id and Status, which the membership keeps.
 //
 // How stale an item's copy can be: one queue hop, normally under a second after the write; while a
-// Project is unreachable, as long as the queue's retries (Queue.QUEUE_RETRY, about two minutes).
+// Project is unreachable, as long as the queue's retries (Queue.QUEUE_RETRY, about a minute).
 // What changes elsewhere and not on the issue (a label's color, a milestone's title, a person's
 // login) reaches an item at the issue's next change; a parent's new title is sent to its
 // sub-issues' Projects at once, since the Parent issue column and its groups show it.
@@ -365,6 +365,10 @@ const projectItemsPolicies: Queue.Policies<ProjectItemsMessage> = {
     kind: "must-not-be-lost",
     why: "One Project told that its item's issue changed (one call, idempotent: it carries the issue as it is when it runs). Queued so the write makes no call and a burst is one message per Project, its membership marked waiting meanwhile. Lost, the item's copy would be stale until the issue's next change.",
     cost: 1,
+    // 9 read and 3 written measured: the membership taken and rejoined, the issue, and the message's own
+    // delete. Past that, the issue's labels and people, and 20 linked pull requests (MAX_ITEM_LINKED)
+    // at four rows each.
+    rows: { read: 150, written: 6 },
   },
   "project-items/offer": {
     kind: "must-not-be-lost",

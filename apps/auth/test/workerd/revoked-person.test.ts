@@ -13,8 +13,8 @@
 // org"): the organization's agents they head are stopped by it, as an owner's suspension stops one,
 // from the member-left walk, until an owner adopts them.
 //
-// Revoking one of the person's own tokens leaves their agents working, by design: an agent holds
-// tokens of its own (docs/using/access.md).
+// The person's own credentials end, one token or all of them at once: their agents work on, by design,
+// since an agent holds tokens of its own (docs/using/access.md, "If a token leaks").
 import {
   env,
   runDurableObjectAlarm,
@@ -32,6 +32,7 @@ import {
   keeps,
   makeWorld,
   principalSeal,
+  rawToken,
   runnerSeal,
   sentTo,
   serviceSeal,
@@ -357,6 +358,87 @@ describe("a person an administrator revokes", () => {
   });
 });
 
+describe("a person whose own credentials end, their account staying live", () => {
+  /** The person's own full token: its id and text. */
+  async function ownToken(): Promise<{ id: string; token: string }> {
+    const token = await rawToken("person", "personal", "person");
+    const list = await call(
+      ACCOUNTS.person,
+      await seal("person"),
+      "GET",
+      "/tokens",
+    );
+    const id = field(list.body, "tokens", "0", "tokenId");
+    if (typeof id !== "string")
+      throw new Error("no token: " + JSON.stringify(list.body));
+    return { id, token };
+  }
+
+  for (const [what, end] of [
+    ["one token", (id: string) => "/tokens/" + id],
+    ["every credential", () => "/credentials"],
+  ] as const)
+    it(`keeps their agents' sessions running, on their computer and in githost's container: ${what}`, async () => {
+      await world();
+      const own = await ownToken();
+      const mine = await ownSeal(ACCOUNTS.person, own.token);
+      // On their computer, with the session token it holds.
+      await storeRunner("person", false);
+      const there = await call(ACCOUNTS.person, mine, "POST", "/agents", {
+        name: "scout-there",
+        displayName: null,
+        budget: null,
+        grant: null,
+      });
+      expect(there.status, JSON.stringify(there.body)).toBe(201);
+      const onComputer = Number(field(there.body, "agent", "accountId"));
+      const first = String(field(there.body, "token", "token"));
+      const computer = await startSession(onComputer);
+      expect(computer.runner).toBe("r1");
+      await running(onComputer, computer);
+      const held = field(
+        await runnersToken(onComputer, "person", computer.id),
+        "token",
+      );
+      if (typeof held !== "string") throw new Error("no session token");
+      // In the organization's container.
+      await setMembers("org", ["person"], []);
+      await keeps(ACCOUNTS.org);
+      const inCloud = await makeAgent("org", "scout-cloud");
+      const cloud = await startSession(inCloud);
+      expect(cloud.runner).not.toBe("r1");
+      await running(inCloud, cloud);
+
+      const ended = await call(
+        ACCOUNTS.person,
+        await seal("person"),
+        "DELETE",
+        end(own.id),
+      );
+      expect(ended.status, JSON.stringify(ended.body)).toBeLessThan(300);
+      for (const id of [ACCOUNTS.person, ACCOUNTS.org, onComputer, inCloud])
+        await settle(id);
+
+      expect(await verifies(ACCOUNTS.person, own.token)).toBe(false);
+      // The agent's own token works on, though the token that made it ended, and so does its session's.
+      expect(await verifies(onComputer, first)).toBe(true);
+      expect(await verifies(onComputer, held)).toBe(true);
+      expect(await spend(ACCOUNTS.org, inCloud)).toMatchObject({ may: true });
+      for (const [agent, session] of [
+        [onComputer, computer],
+        [inCloud, cloud],
+      ] as const) {
+        expect(await newest(agent)).toMatchObject({
+          id: session.id,
+          state: "running",
+        });
+        expect(await jobs(session.runner)).not.toContainEqual(
+          stopJob(session.id),
+        );
+      }
+    });
+});
+
 describe("an organization's agent whose creator leaves the organization", () => {
   /** The member-left walk at the organization, for the person, run to its end. */
   async function leave(agents: readonly number[]): Promise<void> {
@@ -394,7 +476,7 @@ describe("an organization's agent whose creator leaves the organization", () => 
     expect((await jobs(session.runner)).at(-1)).toEqual(stopJob(session.id));
     // Its page says why, as before.
     const tree = await call(agent, await seal("stranger"), "GET", "/tree");
-    expect(field(tree.body, "stopped")).toEqual({
+    expect(field(tree.body, "stopped")).toMatchObject({
       reason: "creator_left",
       orgId: ACCOUNTS.org,
     });
@@ -416,6 +498,53 @@ describe("an organization's agent whose creator leaves the organization", () => 
         "stopped",
       ),
     ).toBeNull();
+  });
+
+  it("is restored from a backup stopped, its creator a member there or not, until an owner adopts it", async () => {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    const agent = await makeAgent("org", "org-lead");
+    await leave([agent]);
+    const stoppedAt = async (id: number): Promise<unknown> =>
+      field(
+        (await call(id, await seal("stranger"), "GET", "/tree")).body,
+        "stopped",
+      );
+    const was = await stoppedAt(agent);
+
+    // As a backup's line carries it, to an instance where the person is a member.
+    await setMembers("org", ["person", "stranger"], []);
+    const answer = await call(
+      ACCOUNTS.org,
+      await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
+      "POST",
+      "/agents/restore",
+      {
+        name: "restored",
+        displayName: null,
+        creator: "mona",
+        grant: null,
+        token: false,
+        stopped: field(was, "stop"),
+      },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+    const restored = Number(field(answer.body, "agent", "accountId"));
+    expect(await stoppedAt(restored)).toEqual(was);
+    expect(was).toMatchObject({
+      reason: "creator_left",
+      stop: { by: "octo-org", rank: "owner" },
+    });
+
+    const adopted = await call(
+      restored,
+      await seal("stranger"),
+      "PUT",
+      "/creator",
+      { creatorId: ACCOUNTS.stranger },
+    );
+    expect(adopted.status, JSON.stringify(adopted.body)).toBeLessThan(300);
+    expect(await stoppedAt(restored)).toBeNull();
   });
 
   it("is stopped on the organization's computer", async () => {

@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0011 from "../../migrations/tree/0011-tables.sql";
 import handBack0001 from "../../migrations/hand-back/0001-unreached.sql";
+import handBack0002 from "../../migrations/hand-back/0002-above.sql";
 import * as Audit from "@githost/lib/audit";
 import * as Agents from "../agents/agents.ts";
 
@@ -11,6 +12,7 @@ import * as Agents from "../agents/agents.ts";
 const treeMigrations: readonly Migration[] = [
   { aspect: "tree", version: 11, name: "tables", sql: migration0011 },
   { aspect: "hand-back", version: 1, name: "unreached", sql: handBack0001 },
+  { aspect: "hand-back", version: 2, name: "above", sql: handBack0002 },
 ];
 
 const STATE_COLUMNS =
@@ -399,19 +401,24 @@ function advanceRetireRepos(
     .toArray();
 }
 
-/** How much of a retirement's work its creator couldn't be given. */
-function selectUnreached(sql: SqlStorage): number {
+/** Of a retirement's work, what its creator couldn't be given: the person above took it, or nobody. */
+interface HandedElsewhere {
+  readonly above: number;
+  readonly unreached: number;
+}
+
+function selectElsewhere(sql: SqlStorage): HandedElsewhere {
   return (
     sql
-      .exec<{ unreached: number }>(
-        "SELECT unreached FROM HandBack WHERE id = 1",
+      .exec<{ above: number; unreached: number }>(
+        "SELECT above, unreached FROM HandBack WHERE id = 1",
       )
-      .toArray()[0]?.unreached ?? 0
+      .toArray()[0] ?? { above: 0, unreached: 0 }
   );
 }
 
 /**
- * A page of work handed back: `handed` more, `unreached` of them its creator's only by name, and,
+ * A page of work handed back: `handed` more, `above` and `unreached` of them not its creator's, and,
  * when every repository on it is done, the cursor past it; the hand-back ends after the last page.
  * Where it stands now.
  */
@@ -421,15 +428,15 @@ function advanceRetireWork(
     readonly done: boolean;
     readonly next: string | null;
     readonly handed: number;
-    readonly unreached: number;
-  },
+  } & HandedElsewhere,
 ): TreeState {
-  if (page.unreached > 0)
+  if (page.unreached > 0 || page.above > 0)
     sql
       .exec(
-        "INSERT INTO HandBack (id, unreached) VALUES (1, ?1) " +
-          "ON CONFLICT (id) DO UPDATE SET unreached = unreached + ?1 RETURNING id",
+        "INSERT INTO HandBack (id, unreached, above) VALUES (1, ?1, ?2) " +
+          "ON CONFLICT (id) DO UPDATE SET unreached = unreached + ?1, above = above + ?2 RETURNING id",
         page.unreached,
+        page.above,
       )
       .one();
   return fromRow(
@@ -638,7 +645,7 @@ export {
   advanceRetireChildren,
   advanceRetireRepos,
   advanceRetireWork,
-  selectUnreached,
+  selectElsewhere,
   clearListed,
   deleteChild,
   insertChild,

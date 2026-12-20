@@ -1,4 +1,4 @@
-// Spend (V9; the wiki's How-budgets-and-spend-work): what reported tokens cost, in notional USD at
+// Spend (V9; docs/contributing/agents.md): what reported tokens cost, in notional USD at
 // Anthropic's list prices. Notional: githost bills nobody for it. Amounts are integer micro-dollars
 // (1 USD = 1_000_000), so sums never drift. Ported from the gateway's src/runners/prices.ts.
 import type * as Session from "../session/session.ts";

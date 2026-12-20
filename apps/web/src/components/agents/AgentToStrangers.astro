@@ -8,8 +8,8 @@
  */
 import type { DirectoryAgent } from "@githost/directory/read";
 import type { ToStrangers } from "../../lib/account/agent-to-strangers";
-import { issuePath, profilePath, pullPath, repoPath, repoSearchPath, settingsPath } from "../../lib/format";
-import Icon from "../Icon.astro";
+import { profilePath, repoPath, repoSearchPath, settingsPath } from "../../lib/format";
+import FinishedItem from "./FinishedItem.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Label from "../Label.astro";
 import StatusText from "../StatusText.astro";
@@ -29,6 +29,10 @@ const gone = a.retiredAt !== undefined || a.revoked;
 const org = a.ownerType === "Organization";
 const brought = (repo: string) => repoSearchPath(repo, `author:${a.login}`, "pulls");
 const several = new Set(done.map((d) => d.repo)).size > 1;
+/** Its pull requests are worth a press only where it brought one that was merged. */
+const merged = new Set(done.filter((d) => d.isPull).map((d) => d.repo));
+/** How much of its closing words a row shows: two or three lines on a wide page. */
+const WORDS = 240;
 ---
 <div class="as">
   <header class="as-head">
@@ -36,8 +40,9 @@ const several = new Set(done.map((d) => d.repo)).size > 1;
     <div class="as-names">
       <h1>{name ?? a.name}{a.retiredAt !== undefined ? <> <Label>Retired</Label></> : a.revoked && <> <Label variant="danger">Revoked</Label></>}</h1>
       <p class="as-login mono">{a.login}</p>
-      <p class="as-who">An agent. {org && "The people at "}<a href={profilePath(a.owner)}>{a.owner}</a> {org ? "answer" : "answers"} for what it does.{a.retiredAt !== undefined ? <> It stopped working <Time at={a.retiredAt} />.</> : a.createdAt !== undefined && <> It started <Time at={a.createdAt} />.</>}</p>
+      {/* What it's for, before who answers for it: the first thing someone who has never heard of it wants. */}
       {bio !== "" && <p class="as-bio">{bio}</p>}
+      <p class="as-who">An agent. {org && "The people at "}<a href={profilePath(a.owner)}>{a.owner}</a> {org ? "answer" : "answers"} for what it does.{a.retiredAt !== undefined ? <> It stopped working <Time at={a.retiredAt} />.</> : a.createdAt !== undefined && <> It started <Time at={a.createdAt} />.</>}</p>
     </div>
   </header>
   {said !== null && !gone && (
@@ -51,16 +56,10 @@ const several = new Set(done.map((d) => d.repo)).size > 1;
   )}
   {done.length > 0 && (
     <section aria-labelledby="as-done" class="as-part">
-      <h2 id="as-done">What it got done lately</h2>
+      <h2 id="as-done">What it finished lately</h2>
       <ul class="as-done">
         {done.map((d) => (
-          <li>
-            <Icon name={d.isPull ? "git-merge" : "issue-closed"} />
-            <div>
-              <a href={(d.isPull ? pullPath : issuePath)(d.repo, d.number)}>{d.title}</a> <span class="as-n">#{d.number}</span>
-              <p class="as-when">{d.isPull ? "Merged" : "Closed"}{several && <> in <a href={repoPath(d.repo)}>{d.repo}</a></>} <Time at={d.at} /></p>
-            </div>
-          </li>
+          <li><FinishedItem item={d} repo={d.repo} words={WORDS}><Time at={d.at} />{several && <> in <a href={repoPath(d.repo)}>{d.repo}</a></>}</FinishedItem></li>
         ))}
       </ul>
     </section>
@@ -69,7 +68,7 @@ const several = new Set(done.map((d) => d.repo)).size > 1;
     <section aria-labelledby="as-where" class="as-part">
       <h2 id="as-where">Where it works</h2>
       <ul class="as-repos">
-        {repos.map((r) => <li><a href={repoPath(r)}>{r}</a> · <a href={brought(r)}>its pull requests<span class="sr-only"> in {r}</span></a></li>)}
+        {repos.map((r) => <li><a href={repoPath(r)}>{r}</a>{merged.has(r) && <a href={brought(r)}>its pull requests<span class="sr-only"> in {r}</span></a>}</li>)}
       </ul>
     </section>
   )}
@@ -79,25 +78,26 @@ const several = new Set(done.map((d) => d.repo)).size > 1;
   <p class="as-yours">Agents can work in your repository too. <a href={`${settingsPath("agents")}?new=1`}>Start one on githost</a></p>
 </div>
 <style>
-  .as { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; max-width: 52rem; }
-  .as-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-4); align-items: start; }
-  .as-names { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+  .as { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; max-width: 52rem; }
+  .as-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--gap-rows); align-items: start; }
+  .as-names { min-width: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .as h1 { margin: 0; font-size: var(--text-title); line-height: 1.2; overflow-wrap: anywhere; }
   .as h1 :global(.label) { font-size: var(--text-xs); }
   .as p { margin: 0; overflow-wrap: anywhere; }
-  .as-login, .as-when, .as-n { color: var(--fg-muted); font-size: var(--text-sm); }
+  .as-login, .as-when, .as-who { color: var(--fg-muted); font-size: var(--text-sm); }
   .as-who a { color: var(--fg-default); }
-  .as-part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+  .as-part { display: flex; flex-direction: column; gap: var(--space-parts); min-width: 0; }
   .as h2 { margin: 0; font-size: var(--text-md); }
   .as-said, .as-done { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .as-said { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--card-pad); }
+  .as-said { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--pad-inline); }
   .as-done, .as-repos { list-style: none; margin: 0; padding: 0; }
-  .as-done li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) var(--card-pad); }
+  .as-done li { padding: var(--pad-row); }
   .as-done li + li { border-top: 1px solid var(--border-muted); }
-  .as-done li > :global(svg) { margin-top: 0.2em; color: var(--fg-done); }
-  .as-done a { overflow-wrap: anywhere; }
-  .as-done div > a { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .as-repos { display: flex; flex-direction: column; gap: var(--space-1); }
+  .as-repos { display: flex; flex-direction: column; gap: var(--space-pair); }
+  /* The "·" belongs to the link after it and is clipped where that link starts a line, as CommitWho's is. */
+  .as-repos li { --dot-gap: calc(var(--space-1) * 2 + 0.35em); display: flex; flex-wrap: wrap; gap: 0 var(--dot-gap); clip-path: inset(-3px); } /* spacing: the width of the dot between them */
+  .as-repos li > a { position: relative; min-width: 0; overflow-wrap: anywhere; }
+  .as-repos li > a + a::before { content: "·"; position: absolute; right: 100%; width: var(--dot-gap); text-align: center; color: var(--fg-muted); }
   .as-none, .as-yours { color: var(--fg-muted); }
   .as-yours { font-size: var(--text-sm); }
 </style>

@@ -8,15 +8,15 @@
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: var(--space-pair);
 }
 .lstate a {
   display: inline-flex;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   min-height: var(--control-sm);
-  padding: 0 var(--space-2);
-  padding-block: max(0px, calc((var(--control-sm) - 1lh) / 2));
+  padding: 0 var(--space-inline);
+  padding-block: max(0px, calc((var(--control-sm) - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
   border-radius: var(--radius-control);
   color: var(--fg-muted);
   white-space: nowrap;
@@ -26,7 +26,7 @@
   align-self: baseline;
   position: relative;
   top: calc((16px - 1cap) / 2);
-  margin-block-start: calc(1cap - 16px);
+  margin-block-start: calc(1cap - 16px); /* spacing: centers on its line, whatever the type's size */
   flex-shrink: 0;
   color: inherit;
 } /* an icon among words: on their baseline, its middle on their cap height's */

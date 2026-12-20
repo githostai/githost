@@ -74,6 +74,27 @@ function paged(
   return json(body, 200, link === undefined ? {} : { Link: link });
 }
 
+/** A page of the repositories selected, as GitHub answers them: the directory's rows (1). */
+async function repositoriesPage(
+  call: RestCall,
+  p: { page: number; perPage: number },
+  r: Codespaces.Selected,
+): Promise<Response> {
+  const repos = await reposByIds(reads(call.env.directory), r.repoIds);
+  const origin = new URL(call.url).origin;
+  return paged(call, p, r.totalCount, {
+    total_count: r.totalCount,
+    repositories: [...repos.values()].map((x) => ({
+      id: x.id,
+      name: x.name,
+      full_name: x.owner + "/" + x.name,
+      owner: { login: x.owner, id: x.ownerId, type: x.ownerType },
+      html_url: origin + "/" + x.owner + "/" + x.name,
+      url: origin + "/api/v3/repos/" + x.owner + "/" + x.name,
+    })),
+  });
+}
+
 /** GitHub's shape of a secret at an account's level, and githost's `held_back` (and, a person's, `agents`). */
 function accountShape(
   call: RestCall,
@@ -218,7 +239,7 @@ async function accountRoute(
     {
       write,
       // Every write that names a secret names it to auth, its selection's included: which machines get a
-      // subscriber's credential is as much the site administrator's call as its value (rev-auth).
+      // subscriber's credential is as much the site administrator's call as its value.
       ...(write && secretName !== undefined ? { name: secretName } : {}),
     },
   );
@@ -333,19 +354,7 @@ async function accountRoute(
         p.perPage,
         (p.page - 1) * p.perPage,
       );
-      const repos = await reposByIds(reads(call.env.directory), r.repoIds);
-      const origin = new URL(call.url).origin;
-      return paged(call, p, r.totalCount, {
-        total_count: r.totalCount,
-        repositories: [...repos.values()].map((x) => ({
-          id: x.id,
-          name: x.name,
-          full_name: x.owner + "/" + x.name,
-          owner: { login: x.owner, id: x.ownerId, type: x.ownerType },
-          html_url: origin + "/" + x.owner + "/" + x.name,
-          url: origin + "/api/v3/repos/" + x.owner + "/" + x.name,
-        })),
-      });
+      return await repositoriesPage(call, p, r);
     }
     if (method !== "PUT") return notAllowed();
     const body = await bodyOf(call.request);
@@ -485,4 +494,13 @@ async function repoRoute(
   return done.created ? json({}, 201) : noContent();
 }
 
-export { accountRoute, repoRoute };
+export {
+  VISIBILITIES,
+  accountRoute,
+  idsOf,
+  isId,
+  pageOf,
+  paged,
+  repoRoute,
+  repositoriesPage,
+};
