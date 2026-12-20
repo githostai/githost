@@ -15,6 +15,7 @@ import Button from "../Button.astro";
 import Icon from "../Icon.astro";
 import ProjectViewTabs from "./ProjectViewTabs.astro";
 import { plural } from "../../lib/format";
+import { suggestFields } from "../../lib/projects/filter-suggest";
 
 interface Props {
   views: readonly ViewTab[];
@@ -35,6 +36,8 @@ const { views, view, canWrite, fields, applied, tabHref, href, filter, errors, s
 // The other overrides, kept across a new filter.
 const keep = [...new URL(href.with({ filter: undefined }), "https://githost.invalid").searchParams];
 const errorsId = "pj-filter-errors";
+// What the box suggests as a person types: the fields this page already holds (filter-suggest.ts).
+const suggestions = JSON.stringify(suggestFields(fields));
 ---
 <div class="pj-bar">
   <ProjectViewTabs views={views} view={view} tabHref={tabHref} href={href} canWrite={canWrite} fields={fields} applied={applied} />
@@ -44,7 +47,9 @@ const errorsId = "pj-filter-errors";
       <label for="pj-filter-q" class="sr-only">Filter by keyword or by field</label>
       <span class="pj-filter-box">
         <Icon name="filter" class="pj-filter-i" />
-        <input id="pj-filter-q" class="input" type="search" name="filter" value={filter ?? ""} placeholder="Filter by keyword or by field" autocomplete="off" spellcheck="false" aria-describedby={errors.length > 0 ? errorsId : undefined} aria-invalid={errors.length > 0 ? "true" : undefined} />
+        <input id="pj-filter-q" class="input" type="search" name="filter" value={filter ?? ""} placeholder="Filter by keyword or by field" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pj-filter-list" aria-describedby={errors.length > 0 ? `${errorsId} pj-filter-said` : "pj-filter-said"} aria-invalid={errors.length > 0 ? "true" : undefined} data-suggest={suggestions} />
+        <ul id="pj-filter-list" class="pj-suggest" role="listbox" aria-label="Suggestions" hidden></ul>
+        <span id="pj-filter-said" class="sr-only" aria-live="polite"></span>
       </span>
       <Button type="submit" size="md">Filter</Button>
     </form>
@@ -69,6 +74,111 @@ const errorsId = "pj-filter-errors";
     </ul>
   )}
 </div>
+<script>
+  // Suggestions as a person types (lib/projects/filter-suggest.ts says what): a combobox's list under
+  // the box, the arrows to choose, Enter or Tab to take one, Escape to close it. Without JavaScript
+  // the box is a plain search field and the form still filters.
+  import { applied, suggest, type SuggestField, type Suggested } from "../../lib/projects/filter-suggest";
+
+  const input = document.querySelector<HTMLInputElement>("#pj-filter-q[data-suggest]");
+  const list = document.querySelector<HTMLUListElement>("#pj-filter-list");
+  const said = document.querySelector<HTMLElement>("#pj-filter-said");
+  if (input !== null && list !== null && said !== null) {
+    const fields = JSON.parse(input.dataset["suggest"] ?? "[]") as SuggestField[];
+    let now: Suggested | undefined;
+    let active = -1;
+    const close = (): void => {
+      now = undefined;
+      active = -1;
+      list.hidden = true;
+      list.replaceChildren();
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+    };
+    const mark = (k: number): void => {
+      if (now === undefined) return;
+      active = (k + now.items.length) % now.items.length;
+      [...list.children].forEach((li, j) => li.setAttribute("aria-selected", String(j === active)));
+      const li = list.children[active];
+      if (li instanceof HTMLElement) {
+        li.scrollIntoView({ block: "nearest" });
+        input.setAttribute("aria-activedescendant", li.id);
+      }
+    };
+    const open = (): void => {
+      now = suggest(input.value, input.selectionStart ?? input.value.length, fields);
+      active = -1;
+      input.removeAttribute("aria-activedescendant");
+      if (now === undefined) {
+        close();
+        return;
+      }
+      list.replaceChildren(
+        ...now.items.map((item, k) => {
+          const li = document.createElement("li");
+          li.id = `pj-filter-list-${String(k)}`;
+          li.setAttribute("role", "option");
+          li.setAttribute("aria-selected", "false");
+          const label = document.createElement("span");
+          label.className = "pj-suggest-l";
+          label.textContent = item.label;
+          li.append(label);
+          if (item.note !== "") {
+            const note = document.createElement("span");
+            note.className = "pj-suggest-n";
+            note.textContent = item.note;
+            li.append(note);
+          }
+          return li;
+        }),
+      );
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+      said.textContent = now.items.length === 1 ? "1 suggestion" : `${String(now.items.length)} suggestions`;
+    };
+    const take = (k: number): void => {
+      const item = now?.items[k];
+      if (now === undefined || item === undefined) return;
+      const next = applied(input.value, now, item);
+      input.value = next.text;
+      input.setSelectionRange(next.caret, next.caret);
+      input.focus();
+      open();
+    };
+    input.addEventListener("input", open);
+    input.addEventListener("blur", () => setTimeout(close, 150));
+    input.addEventListener("keydown", (e) => {
+      if (now === undefined) {
+        if (e.key === "ArrowDown") {
+          open();
+          if (now !== undefined) {
+            e.preventDefault();
+            mark(0);
+          }
+        }
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        mark(active + (e.key === "ArrowDown" ? 1 : active < 0 ? 0 : -1));
+      } else if ((e.key === "Enter" || e.key === "Tab") && active >= 0) {
+        e.preventDefault();
+        take(active);
+      } else if (e.key === "Escape") {
+        // The list closes, and the box keeps what's typed.
+        e.preventDefault();
+        close();
+      }
+    });
+    // A press, not a click, so the box keeps its focus.
+    list.addEventListener("pointerdown", (e) => {
+      const li = e.target instanceof Element ? e.target.closest("[role=option]") : null;
+      if (li === null) return;
+      e.preventDefault();
+      take([...list.children].indexOf(li));
+    });
+  }
+</script>
 <style>
   .pj-bar { display: grid; gap: var(--space-parts); min-width: 0; }
   .pj-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--gap-rows); }
@@ -76,6 +186,11 @@ const errorsId = "pj-filter-errors";
   .pj-filter-box { position: relative; display: flex; flex: 1; min-width: 0; }
   .pj-filter-box .input { flex: 1; min-width: 0; padding-inline-start: calc(var(--space-3) + 16px + var(--space-inline)) /* spacing: a field's own padding, past the icon drawn in it */; }
   .pj-filter-box :global(.pj-filter-i) { position: absolute; inset-inline-start: var(--space-3); top: 50%; translate: 0 -50%; color: var(--fg-muted); pointer-events: none; }
+  .pj-suggest { position: absolute; z-index: var(--z-overlay); inset-inline: 0; top: calc(100% + var(--space-pair)); max-height: 18rem; overflow-y: auto; margin: 0; padding: var(--space-pair); list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-overlay, var(--bg-canvas)); box-shadow: var(--shadow-card); }
+  .pj-suggest :global(li) { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-inline); padding: 6px var(--space-inline); border-radius: var(--radius-control); font-size: var(--text-sm); cursor: pointer; } /* spacing: a target around one line, as Add item's list */
+  .pj-suggest :global(li[aria-selected="true"]), .pj-suggest :global(li:hover) { background: var(--bg-selected); }
+  .pj-suggest :global(.pj-suggest-l) { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .pj-suggest :global(.pj-suggest-n) { color: var(--fg-muted); text-align: end; }
   .pj-shown, .pj-unsaved { margin: 0; white-space: nowrap; }
   .pj-unsaved { display: inline-flex; align-items: center; gap: var(--space-inline); }
   .pj-save { display: inline; margin: 0; }
