@@ -648,6 +648,8 @@ kind of job for it says so while it's on. Its `kind` is one of:
   `ended/<agent>/<time>` (a time such as `20261214T231507Z`). An agent may create its own
   ended branch in any repository it may write to, even outside its ref scope, but never update,
   force or delete one, nor touch another's. Branch protection and path grants still apply.
+  If githost says to wait, the runner waits as long as it's told and tries again, for up to five
+  minutes over the session's repositories. Work it still can't push stays in the agent's folder.
 - `retire`: end it and delete the agent's folder, its work kept first. githost doesn't send this one
   yet: retiring an agent sends its runner a `stop`, so its folder stays on that computer.
 
