@@ -297,6 +297,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
 
 3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
    the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
+   Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
    runs commands in the sandbox, reads, searches the web and uses githost's tools without asking.
@@ -341,8 +342,8 @@ your files, on one computer. An agent's package caches are in its folder too, so
   you don't trust with your computer, use the cloud, where each agent has a container of its own.
 
 - **You choose who can start agents on it.** At first that's only you, and agents already running there, which can start
-  helpers beside themselves. Add a person or an agent under **Who can start agents on it**, on the computer's page in
-  **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
+  helpers beside themselves. Name a person or an agent as you add the computer, or later under **Who can start agents on
+  it**, on its page in **Settings › Where agents run**. An agent does what the agents above it ask, so adding one means trusting
   all of them. Their agents' conversations are theirs to read, with whatever those agents read on your computer.
   Removing someone doesn't stop what they already started.
 
