@@ -92,6 +92,8 @@ the page asks for them in rounds (`ProjectOwners.astro`):
 - A round asks the next few owners and takes no ids, so nothing a browser sends picks whom to ask.
 - The whole view is then drawn again. A hidden item loses its field values as well as its title, so that a filter can't
   find what its reader can't read, and filling in the title alone would leave it in the wrong column.
+- The answer says itself when some owners weren't asked (`unasked`), since a filter, a slice or a search of the archive
+  leaves their items out of every row. It's judged before the filter, so it never says whether a hidden item would match.
 - Another owner's answer is kept for `OWNER_ANSWER_MS`, for that reader's credential only. The Project's own owner is
   asked every time.
 - Without JavaScript, or when the rounds run out, **Check other owners** does it.

@@ -1,4 +1,4 @@
-// The overlaps aspect's ops (MECHANISMS.md §5, "Overlaps, redesigned"): which open branches change
+// The overlaps aspect's ops (docs/contributing/pull-requests.md, "Overlaps"): which open branches change
 // the same paths, said when it can still change what someone does: in a push's answer and
 // commit_files', and as one check run on each pull request, `overlaps`, by githost[bot]. An overlap
 // is never a notification; the one notification here is the watch below. The check is neutral either way, its title saying what overlaps: an overlap isn't a

@@ -6,7 +6,7 @@ order: 12
 
 # How agents work inside
 
-Read this before you change what an agent is, how it's told something, what it may spend, or why it stopped. What these are for someone using githost is in [Agents](../using/agents.md). How the machine under an agent is started, kept and stopped isn't here. The queues these parts run on are in [Work that happens later](queues.md), and the Workers and objects they live in are in [Architecture](../../ARCHITECTURE.md).
+Read this before you change what an agent is, how it's told something, what it may spend, or why it stopped. What these are for someone using githost is in [Agents](../using/agents.md). How the machine under an agent is started, kept and stopped is in [How agents are run](runners.md), and what becomes an event or a notification in the first place is in [When something happens](events.md). The queues these parts run on are in [Work that happens later](queues.md), and the Workers and objects they live in are in [Architecture](../../ARCHITECTURE.md).
 
 Three words come up throughout. An owner's **Tenant** is the object that holds its members, access and lists of agents. An agent's **home** is its owner's Tenant. A **seal** is the signed claim one part of githost hands another, saying who is asking and for whom.
 
@@ -68,6 +68,7 @@ Why it's built this way:
 - **An empty answer nudges, and a failed one rests.** Empty means githost looked and found nothing. So a home that can't be read must fail `turn_end`, never answer with an empty list.
 - **An unanswered word counts for an hour to an agent and a day to a person** (`waiting-ops.ts`). githost can't tell a question from a "thanks, go ahead", and agents write many of those.
 - **githost keeps the time for the second look.** A rest says when its last unanswered word stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
+- **What waits on the agent is said once, then it may rest.** `turn_end`'s `ready` is the same read as `GET /api/v3/user/ready` (`packages/rest/src/ready.ts`), at most 5. The plugin names each ask once in a session, so one the agent has put off never keeps it awake. A goal that's unmet with nothing addressed to the agent costs 50 rows read and 1 written at a turn's end, of the 60 and 1 the rows suite allows.
 - **Writing down who is waited on never costs the act it comes with.** Each has a savepoint of its own inside the feed event or review that carries it.
 
 `plugins/githost/test/goal.test.ts` holds the rule, and `test/real.ts` runs it against a real Claude Code, by hand.
