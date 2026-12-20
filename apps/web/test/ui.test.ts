@@ -2533,6 +2533,11 @@ void describe("server rendering", () => {
     const page = await res.text();
     assert.match(page, /No commits yet/);
     assert.doesNotMatch(page, /No README yet/);
+    // ada can write here, so the first commit can be made on the page.
+    assert.match(
+      page,
+      /href="\/acceptance\/empty-repo\/edit\?ref=&(?:amp;|#38;)?new=1&(?:amp;|#38;)?filename=README\.md"/,
+    );
     // identify, the unread count, the repository (2), who is added directly, refs (2), log, pulls:
     // no README or record.
     assert.equal(res.headers.get("x-githost-web-subrequests"), "10");

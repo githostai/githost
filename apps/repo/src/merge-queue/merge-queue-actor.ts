@@ -101,16 +101,27 @@ const mergeQueuePolicies: Queue.Policies<MergeQueueMessage> = {
     kind: "may-be-dropped",
     why: "One group build at a time, ordered behind the change that started it. A lost build leaves its entry building past the stall time, and the base's tick queues it again. MergePath's engine merge and push hooks, or when the engine finds a githost token the refusal's owner login and leaked-queue send (2). Before them, whether the agents that arranged the merge were stopped since (merge-arranged.ts, ≤2).",
     cost: 8,
+    // One group, judged against its base's queue of at most MAX_ENTRIES: 306 read and 50 written with
+    // a full queue, 116 with 5 entries, measured.
+    rows: { read: 360, written: 60 },
   },
   "merge-queue/land": {
     kind: "may-be-dropped",
     why: "Lands the first entries whose groups passed, at most MAX_LAND_TOGETHER (5) whatever the rule's max_entries_to_merge. A lost landing leaves its first entry locked past the stall time, and the base's tick queues it again. MergePath's prepare for each (LAND_SUBREQUESTS_PER_ENTRY, 6): can() for the enqueuer, its changed paths when path-limited (2), the hooks it registers (2), and the enqueuer's login.",
     cost: MergeQueueOps.LAND_SUBREQUESTS,
+    // At most MAX_LAND_TOGETHER merges, each rereading its base's queue of at most MAX_ENTRIES: 4,013
+    // read and 464 written landing 5 from a full queue, 1,655 and 407 from a queue of 5, measured.
+    rows: { read: 4600, written: 540 },
   },
   "merge-queue/tick": {
     kind: "may-be-dropped",
     why: "Scheduled at the base's next deadline (a check timeout, a stalled step, the minimum wait). Its mark clears as it runs, and every change to the queue arms the next, so a lost tick is replaced by the next change's. Local SQL only.",
     cost: 0,
+    // At most TICK_PAGE removals from a queue of at most MAX_ENTRIES, each dropping the groups behind
+    // it and rereading the queue: 9,710 read and 1,506 written clearing a full queue whose 100 groups
+    // were built, 1,819 and 5 when nothing is due, measured. The writes are the groups' refs and
+    // what each removal says.
+    rows: { read: 11000, written: 1700 },
   },
 };
 
