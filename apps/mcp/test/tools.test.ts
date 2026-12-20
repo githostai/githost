@@ -2884,6 +2884,7 @@ describe("the issue tools", () => {
           number,
           title: "From " + String(repoId),
           isPull: false,
+          author: null,
           state: null,
           draft: null,
           mergedAt: null,
