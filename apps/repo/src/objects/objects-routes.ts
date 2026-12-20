@@ -17,7 +17,9 @@ const OBJECTS_ROUTES: readonly Route[] = [
     subrequests: 11,
     summary:
       "One git object made from its parts, {object, api} (Objects.Ask), kept 7 days unless something comes to point at it: 201 Objects.Made. contents:write on no ref in particular. 422 what it names isn't there, or the repository holds too many unused ones; 403 the plan; 409 its storage was being rewritten. can() 1, the Tenant's reserve 1, the directory's login ≤1, the engine's make 1 per try (≤2), when the engine finds a githost token the refusal's owner login and leaked-queue send (2: repo/leaked.ts), and in a fork, when it names an object by id, each repository it borrows packs from asked whether the writer reads it (forks/lend ≤4; more is a 422 before any is asked).",
-    rows: { read: 30, written: 12 },
+    // Measured 75 and 19. Its receive (written, then deleted) is what clears the pack it stores if the
+    // request dies, and a made object's row is also its key, its age and reclaim's log.
+    rows: { read: 102, written: 24 },
   },
   {
     aspect: "objects",
