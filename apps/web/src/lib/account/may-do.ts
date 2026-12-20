@@ -30,6 +30,8 @@ export interface MaySentence {
   readonly roles: boolean;
   /** What follows the repositories the words introduce; empty for nothing. */
   readonly then: string;
+  /** The words end on a link to how it's changed through the API, which no page does yet. */
+  readonly api: boolean;
 }
 
 /** One thing a person decides: what it is now, and each limit on it. */
@@ -78,6 +80,7 @@ const said = (
   on: null,
   roles: false,
   then: "",
+  api: false,
   ...rest,
 });
 
@@ -222,6 +225,16 @@ function worksIn(
   }
   if (g.scopes["contents"] === "write") limits.push(...kept(g));
   if (!org) limits.push(ROLE_IN_EACH);
+  // Until a role alone decides where it works, the list in its grant is changed through the API only.
+  if (org || g.repos !== "all")
+    limits.push(
+      said(
+        org
+          ? "Where it works, and what it can do there, is changed through the API for now"
+          : "Which repositories it's kept to is changed through the API for now",
+        { api: true },
+      ),
+    );
   if (g.expiresAt !== null) limits.push(ends(g.expiresAt));
   return { says, limits };
 }

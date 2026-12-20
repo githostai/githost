@@ -494,6 +494,10 @@ anyone else the page says nothing about it.
 organization. The rest of its grant stays as it is. If somebody changed the grant since you opened the
 page, nothing is saved and the page says what it is now.
 
+Where it works has no **Change…** yet. A person's agent gets its role on each repository from that
+repository's **Settings › Access**, like anyone else. The list of repositories in its grant, and all of
+what an organization's own agent may do, is changed through the API (below), and the page says so.
+
 From the API:
 
 ```sh
