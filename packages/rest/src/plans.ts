@@ -1,5 +1,5 @@
 // An account's plan and this month's usage (docs/api/billing.md "Plan and usage"), githost's
-// addition, in main's shape (the gateway's api/plan.ts planShape). The usage is the payer's
+// addition. The usage is the payer's
 // Account's (auth's plan aspect), which decides who may read it and answers 404 with plans off,
 // as if the route didn't exist.
 

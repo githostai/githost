@@ -1140,7 +1140,7 @@ export async function v3Checks(t: Helpers) {
         await new Promise((r) => setTimeout(r, 250));
         inbox = await notifications();
       }
-      // Gap until plat-git's invites-1 lands (#7): an invitation never reached the invitee's inbox.
+      // Gap (#7): an invitation never reaches the invitee's inbox.
       gap(
         invited(inbox),
         true,
@@ -2699,9 +2699,7 @@ export async function v3Checks(t: Helpers) {
         { "if-none-match": evTag! },
       );
       eq(ev304.status, 304, "events: unchanged");
-      // Retired: that the 304 costs fewer subrequests than the 200 (x-githost-subrequests, the old
-      // gateway's counter; the system's per-route ceilings are tests/api/budget.ts's).
-      // Events made since actor ids were kept carry them.
+      // Events carry their actor's id.
       const a1 = await raw(`/repos/${org}/a1/events?per_page=5`, uma);
       const a1j = (await a1.json()) as { actor: { id: number } }[];
       expect(

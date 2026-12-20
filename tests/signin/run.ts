@@ -10,10 +10,10 @@
 //     tokens (agents', and people's fallback) still work.
 //   node tests/signin/run.ts --serve      (starts serve:system on PORT or a free port)
 //
-// On the system the acceptance token opens only /acceptance/*: the first administrator (ada)
-// claims the instance, and her own token (minted from her session) is the API's administrator.
-// People an administrator makes have no token until they sign in, so a person who needs one signs
-// in once by a sign-in link through a key identity of their own (`<name>-key`, Acme SSO).
+// The acceptance token opens only /acceptance/*: the first administrator (ada) claims the instance,
+// and her own token (minted from her session) is the API's administrator. People an administrator
+// makes have no token until they sign in, so a person who needs one signs in once by a sign-in link
+// through a key identity of their own (`<name>-key`, Acme SSO).
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createWriteStream, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -195,8 +195,6 @@ async function serve(): Promise<ChildProcess> {
       PORT: String(PORT),
       ACCEPTANCE_TOKEN: TOKEN,
       ADMIN_CLAIM: CLAIM,
-      // A sign-in link's expiry is checked by moving the clock (PUT /api/dev/clock).
-      GITHOST_DEV_CLOCK: "1",
       ...idp.env(),
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -946,7 +944,7 @@ try {
     },
   );
 
-  // Google's issuer is fixed on the system (old main read AUTH_GOOGLE_ISSUER), so no mock stands in.
+  // Google's issuer is fixed, so no mock stands in.
   console.log(
     "SKIP Google: a company address on a personal account (no hd): apps/auth/test/oidc.test.ts holds it",
   );
@@ -1086,10 +1084,10 @@ try {
         (await follow(new Jar(), second)) === "/join/link?error=link",
         "a revoked link works",
       );
-      // An expired link: the system has no demo clock (old main's PUT /api/dev/clock), and a
-      // link lives at least an hour, so expiry is auth's unit tests' (signin-ops liveLink), not this run's.
+      // An expired link: githost has no clock to set, and a link lives at least an hour, so expiry is auth's unit
+      // tests' (signin-ops liveLink), not this run's.
       console.log(
-        "SKIP an expired sign-in link: no demo clock on the system; auth's unit tests hold liveLink's expiry",
+        "SKIP an expired sign-in link: no clock to set; auth's unit tests hold liveLink's expiry",
       );
       expect(
         (await api("POST", "/api/admin/signin/links", { login: "nobody-here" }))
@@ -1324,7 +1322,7 @@ try {
       const f = await signIn("github", "zed");
       await api("PUT", "/api/admin/signin", { join: "invite", domains: [] });
       expect(f.to.startsWith("/join?"), `not a new person: ${f.to}`);
-      // On the system an address past auth's limit is sent back to sign-in, which says why.
+      // An address past auth's limit is sent back to sign-in, which says why.
       let r!: Response;
       // The limiter's windows are aligned to the wall clock (60 a minute: miniflare, like Cloudflare,
       // counts per fixed minute), so a burst that straddles a minute starts counting again: 70

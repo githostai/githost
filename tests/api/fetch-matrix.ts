@@ -15,7 +15,6 @@
 // which way githost served each upload-pack answer (x-githost-path: stream or engine).
 //
 //   node tests/api/fetch-matrix.ts --serve [--only <text>] [--warm | --cold] [--wave <n>]
-// plat-fetch, 2026-12-16.
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

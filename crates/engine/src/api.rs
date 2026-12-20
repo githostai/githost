@@ -428,12 +428,11 @@ pub(crate) fn is_generated(path: &str) -> bool {
     GENERATED.contains(&path.rsplit('/').next().unwrap_or(path))
 }
 
-/// What one diff read shows inline, and what it reads to say so (design-head's large-diff rule;
-/// plat-limits2's read bounds). Patches come for the first files until `files`, `lines` changed
-/// lines or `bytes` of patch run out, whichever comes first; after that, every file's patch is
-/// left out (`omitted: "budget"`). A file past `file_lines` changed lines, or a side past
-/// FILE_SIZE, is left out on its own (`"large"`) without spending the budget. Highlighting spends
-/// from it too: only an inline patch is highlighted. `read` bounds the blob bytes loaded at all,
+/// What one diff read shows inline, and what it reads to say so (a large diff's patches, and how much one read may
+/// load). Patches come for the first files until `files`, `lines` changed lines or `bytes` of patch run out,
+/// whichever comes first; after that, every file's patch is left out (`omitted: "budget"`). A file past `file_lines`
+/// changed lines, or a side past FILE_SIZE, is left out on its own (`"large"`) without spending the budget.
+/// Highlighting spends from it too: only an inline patch is highlighted. `read` bounds the blob bytes loaded at all,
 /// for counts as much as patches: past it a file's counts are null.
 pub(crate) struct Budget {
     files: usize,

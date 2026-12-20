@@ -3,13 +3,12 @@
 // framing, the push's count and replay) pays per piece. Stepping a fetch's pack once a piece cost
 // git about 8 s of CPU a GiB where 1 MiB slices cost 0.5 s, and a third of the throughput (docs/contributing/git.md,
 // What runs where; 2026-12-15): past a 32 GiB stream's CPU limit
-// (@githost/engine/contract MAX_STREAM_BYTES). The gateway's `sliced` (packstore.ts), ported.
+// (@githost/engine/contract MAX_STREAM_BYTES).
 //
 // readAtLeast is workerd's own (the standard has no minimum read), so serveGit is given the slicer
 // (GitDeps.slices), and Node's suites give it AS_IT_ARRIVES. A push is sliced before it's counted;
 // repo's answers after their NDJSON lines and the protocol lines they count (Framed), so those pass
-// at once and the pack (with an engine's progress inside it) in slices, as the gateway sliced after
-// its own lines (`first`).
+// at once and the pack (with an engine's progress inside it) in slices.
 
 /** The size of a slice. */
 const SLICE = 1 << 20;

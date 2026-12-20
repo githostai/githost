@@ -1,7 +1,7 @@
-// The heaviest gh project answer (platform-lead's question on MAX_NODES): `gh project field-list`
-// asks items(first: 100) with fieldValues(first: 100) and 10 of each kind inside, 410,200 nodes as
-// GitHub counts them. What a Project can hold bounds what's built: 100 items × 50 fields (MAX_FIELDS),
-// each text value at its 1,024 characters, each issue with 10 labels and 10 assignees.
+// The heaviest gh project answer, for MAX_NODES: `gh project field-list` asks items(first: 100) with
+// fieldValues(first: 100) and 10 of each kind inside, 410,200 nodes as GitHub counts them. What a
+// Project can hold bounds what's built: 100 items × 50 fields (MAX_FIELDS), each text value at its
+// 1,024 characters, each issue with 10 labels and 10 assignees.
 import { describe, expect, it } from "vitest";
 import type * as Projects from "@githost/repo/projects";
 import catalog from "../../../tests/gh/catalog.json";

@@ -12,7 +12,7 @@ import * as MergeArranged from "../src/merge-queue/merge-arranged.ts";
 import * as MergeQueueActor from "../src/merge-queue/merge-queue-actor.ts";
 import * as MergeQueueOps from "../src/merge-queue/merge-queue-ops.ts";
 import type * as Path from "../src/merge-queue/merge-queue-path.ts";
-import { unwiredPath } from "../src/merge-queue/merge-queue-path.ts";
+import { refusingPath } from "./fixtures/refusing-path.ts";
 import * as MergeQueueSql from "../src/merge-queue/merge-queue-sql.ts";
 import { MAX_PAGE_ASKS } from "../src/merge-queue/merge-queue-routes.ts";
 import * as Protection from "../src/protection/protection.ts";
@@ -182,7 +182,7 @@ function enter(
 ): void {
   MergeQueueOps.enqueue(
     access,
-    unwiredPath,
+    refusingPath,
     {
       acting: acting(
         by.accountId,
@@ -246,7 +246,7 @@ interface Calls {
 /** A MergePath that builds every group, and whose prepare refuses the pulls in `refuses`. */
 function fakePath(calls: Calls, refuses: readonly number[] = []): Path.Path {
   return {
-    ...unwiredPath,
+    ...refusingPath,
     group: (_a, ask) => {
       calls.groups.push(ask.number);
       return Promise.resolve({
@@ -341,7 +341,7 @@ describe("a merge a stopped agent arranged", () => {
       enter(access, both, agent);
       w.home = STOPPED;
       for (const n of [mine, persons, both])
-        await MergeArranged.settlePull(access, unwiredPath, n);
+        await MergeArranged.settlePull(access, refusingPath, n);
       expect([mine, persons, both].map((n) => isArmed(access, n))).toEqual([
         false,
         true,
@@ -358,7 +358,7 @@ describe("a merge a stopped agent arranged", () => {
       expect(heard(access)).toEqual(told);
       // Its home is asked once for a minute's pages, and nothing is said twice.
       expect(w.asked).toEqual([AGENT]);
-      await MergeArranged.settlePull(access, unwiredPath, mine);
+      await MergeArranged.settlePull(access, refusingPath, mine);
       expect(heard(access)).toEqual(told);
     });
   });
@@ -368,11 +368,11 @@ describe("a merge a stopped agent arranged", () => {
       const { access } = w;
       const n = open(access, "a", "1");
       arm(access, n, agent);
-      await MergeArranged.settlePull(access, unwiredPath, n);
+      await MergeArranged.settlePull(access, refusingPath, n);
       expect(isArmed(access, n)).toBe(true);
       w.home = STOPPED;
       // A page goes on the answer it had, for a minute.
-      await MergeArranged.settlePull(access, unwiredPath, n);
+      await MergeArranged.settlePull(access, refusingPath, n);
       expect(isArmed(access, n)).toBe(true);
       const { tenant } = access.context.ports;
       await AgentWorkOps.handBack(
@@ -393,7 +393,7 @@ describe("a merge a stopped agent arranged", () => {
         },
         Date.now(),
       );
-      await MergeArranged.settlePull(access, unwiredPath, n);
+      await MergeArranged.settlePull(access, refusingPath, n);
       expect(isArmed(access, n)).toBe(false);
     });
   });
@@ -407,13 +407,13 @@ describe("a merge a stopped agent arranged", () => {
       // Looked at while it was stopped, so a page holds that answer.
       const seen = open(access, "c", "3");
       arm(access, seen, agent);
-      await MergeArranged.settlePull(access, unwiredPath, seen);
+      await MergeArranged.settlePull(access, refusingPath, seen);
       expect(isArmed(access, seen)).toBe(false);
       const began = Date.now();
       w.home = { ...WORKING, stoppedBy: "mona", resumedAt: began };
       arm(access, after, agent, began + 1);
-      await MergeArranged.settlePull(access, unwiredPath, after);
-      await MergeArranged.settlePull(access, unwiredPath, before);
+      await MergeArranged.settlePull(access, refusingPath, after);
+      await MergeArranged.settlePull(access, refusingPath, before);
       expect(isArmed(access, after)).toBe(true);
       expect(isArmed(access, before)).toBe(false);
       expect(said(access, before, "auto_merge_disabled")).toEqual(AUTO_OFF);
@@ -451,7 +451,7 @@ describe("a merge a stopped agent arranged", () => {
           },
         },
       };
-      await MergeArranged.settleQueue(revoked, unwiredPath, "main");
+      await MergeArranged.settleQueue(revoked, refusingPath, "main");
       expect(inQueue(access)).toEqual([]);
       expect(isArmed(access, n)).toBe(true);
       expect(heard(access)).toEqual([]);
@@ -464,7 +464,7 @@ describe("a merge a stopped agent arranged", () => {
       const n = open(access, "a", "1");
       enter(access, n, agent);
       w.home = null;
-      await MergeArranged.settlePull(access, unwiredPath, n);
+      await MergeArranged.settlePull(access, refusingPath, n);
       expect(inQueue(access)).toEqual([n]);
       const calls: Calls = { groups: [], lands: [] };
       await expect(drain(access, fakePath(calls))).rejects.toThrow("away");
@@ -485,7 +485,7 @@ describe("a merge a stopped agent arranged", () => {
             accountId: AGENT + i,
             ownerId: OWNER,
           });
-        await MergeArranged.settleQueue(access, unwiredPath, "main");
+        await MergeArranged.settleQueue(access, refusingPath, "main");
         expect(new Set(w.asked).size).toBe(MAX_PAGE_ASKS);
         expect(w.asked).toHaveLength(MAX_PAGE_ASKS);
         expect(inQueue(access)).toHaveLength(MAX_PAGE_ASKS + 2);
@@ -500,7 +500,7 @@ describe("a person's auto-merge on a pull a stopped agent put in the queue", () 
       "the pull's page",
       async (w: World, n: number) => {
         w.home = STOPPED;
-        await MergeArranged.settlePull(w.access, unwiredPath, n);
+        await MergeArranged.settlePull(w.access, refusingPath, n);
       },
     ],
     [

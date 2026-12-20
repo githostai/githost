@@ -1,6 +1,5 @@
 // The pieces every Domain's edge and client use: routing by path segment, an HttpError's round
-// trip from a route to a client with its type, and a call that fails to arrive. Moved with the
-// modules from apps/gateway/test/util-domain.test.ts.
+// trip from a route to a client with its type, and a call that fails to arrive.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {

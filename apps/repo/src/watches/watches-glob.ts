@@ -1,4 +1,4 @@
-// Path globs, as the gateway's watches/store.ts had them: rooted at the repository's top, `*` and
+// Path globs: rooted at the repository's top, `*` and
 // `?` stay within a directory, `**` as a whole segment spans any number of them (so `**` then
 // `/AGENTS.md` is every AGENTS.md, the top one included), and a trailing `/` means everything under
 // that directory. Pure functions: the index key, a path's lookup keys, and the match.

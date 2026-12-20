@@ -27,7 +27,7 @@ import type {
  *   object's own rows. Anything reaching other objects, D1 or R2 goes through the alarm or a
  *   queue, in pages.
  *
- * Where an entry lives (apps/repo's practice, which platform-lead approved): each aspect keeps its
+ * Where an entry lives: each aspect keeps its
  * SQL in `migrations/<aspect>/NNNN-<name>.sql`, one file per entry and numbered as its version,
  * imported as text (the Workers' Text rule for .sql files, config/wrangler-config.ts) and listed in
  * its `<aspect>-sql.ts` as `{ aspect, version, name, sql }`. A file is an entry, so it is never
@@ -232,9 +232,9 @@ export type Apply = (
  * An object nobody constructed has no version row and no `_migrations` of the list's aspects:
  * `built()` says false and writes nothing, so a stray request (an id that names nothing) leaves no
  * storage behind (backend-domain: construction is an explicit POST). Construction calls `build()`.
- * An object with the list's aspects in `_migrations` but no version row (one an older githost
- * made, or a test that applied its migrations directly) is built: its new entries apply and the row
- * is written.
+ * An object with the list's aspects in `_migrations` but no version row (one whose construction
+ * failed partway, since each entry is its own transaction, or a test that applied its migrations
+ * directly) is built: the entries it lacks apply and the row is written.
  *
  * The row is keyed by `name`, so one object may hold more than one schema (a keys object holds a
  * repository's keys, a level's codespace secrets, or both), each checked and built on its own.

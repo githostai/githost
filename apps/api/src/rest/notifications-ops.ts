@@ -1,6 +1,6 @@
-// REST v3's notifications (docs/api/v3.md, main's events/notifications.ts): GitHub's
+// REST v3's notifications (docs/api/v3.md): GitHub's
 // `/notifications`, a thread, its subscription and `/repos/:owner/:repo/notifications`, each the
-// caller's own Inbox through @githost/rest; and main's own beside them: `/notifications/count` for
+// caller's own Inbox through @githost/rest; and githost's own beside them: `/notifications/count` for
 // a shell's dot, `?wait=` for the agents' channel, a delivery's ack, and `POST /notifications/read`
 // for a subject the caller opened. An anonymous caller has no Inbox: 401, before any call.
 //

@@ -1,4 +1,4 @@
-// A push to refs/for/<branch>[%topic=<t>] (main's propose): it opens a pull request whose head is
+// A push to refs/for/<branch>[%topic=<t>]: it opens a pull request whose head is
 // the pushed commit and no branch, or moves the head of the newest open one its author proposed to
 // that base under that topic. refs/for/* itself is never stored. Called from the push's commit
 // (git-receive.ts applyReceive), one ref at a time inside the push's transaction, with no call: the
@@ -99,7 +99,7 @@ function propose(
 
 /**
  * Move proposal `move.number`'s head to `move.head` as `acting`, in the caller's transaction: a new revision
- * against the base's tip now (main's newRevision), approvals as the base's rule says, and the
+ * against the base's tip now, approvals as the base's rule says, and the
  * comments the change outdates. A refs/for push's update, and a commit githost makes on the proposal
  * (an applied suggestion).
  */

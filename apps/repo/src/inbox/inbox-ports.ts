@@ -1,5 +1,5 @@
 // The Inbox's ports as the Worker wires them: the clock, Web Push (VAPID_KEYS), the wake queue
-// (githost-wake, consumed in auth), and the Tenant reads, through plat-git's tenant-client with
+// (githost-wake, consumed in auth), and the Tenant reads, through the tenant-client with
 // service claims repo mints. Tests give fakes instead (inbox-context.ts).
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import { storageKey } from "../git/git-fetch.ts";

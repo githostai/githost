@@ -1,4 +1,4 @@
-// The Container's credentials (apps/gateway/src/engine-auth.ts, copied). The Container parses packs
+// The Container's credentials. The Container parses packs
 // anyone can push, so it holds no key that opens anything but itself: each is derived by HMAC with
 // a label from the engine Worker's own SERVICE_KEYS ring, so rotating the ring rotates them all,
 // and they're checked with no call.
@@ -107,31 +107,23 @@ export function kidOf(secret: string | undefined): string | undefined {
 
 /** Which key a running Container's secrets came from, read against the engine's ring now. */
 export interface ContainerKey {
-  /** The kid it started on: the one kept, else the ring's first. */
+  /** The kid it started on, undefined while none has started. */
   readonly kid: string | undefined;
-  /** Nothing was kept (a Container started before EngineDomain kept it): keep `kid`. */
-  readonly keep: boolean;
   /** A rotation's switch has moved past it: restart it at its first idle moment. */
   readonly old: boolean;
   /** A retire has removed it: nothing can call the Container. */
   readonly retired: boolean;
 }
 
-/**
- * A running Container's key, from the kid kept for it (`kept`, anything else read as none). With
- * none kept, the Container started before EngineDomain kept one, on the ring's first: no rotation
- * switches before the release that keeps it is deployed.
- */
+/** A running Container's key, from the kid EngineDomain kept as it started (`kept`). */
 export function containerKey(
   kept: unknown,
   secrets: EngineSecrets,
 ): ContainerKey {
-  const first = kidOf(secrets[0]);
-  const kid = typeof kept === "string" ? kept : first;
+  const kid = typeof kept === "string" ? kept : undefined;
   return {
     kid,
-    keep: typeof kept !== "string" && kid !== undefined,
-    old: kid !== undefined && kid !== first,
+    old: kid !== undefined && kid !== kidOf(secrets[0]),
     retired: kid !== undefined && !secrets.some((s) => kidOf(s) === kid),
   };
 }

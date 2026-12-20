@@ -262,7 +262,7 @@ interface ReceiveCommit {
 }
 
 /**
- * What a push's options say of the pull requests its refs/for refs open or update (main's): each
+ * What a push's options say of the pull requests its refs/for refs open or update: each
  * the last one given, null without. An empty title is none (the commit's subject names the pull).
  */
 interface ProposeOptions {

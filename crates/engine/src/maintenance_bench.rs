@@ -27,8 +27,8 @@ fn sink() -> String {
             let (method, path) = (req.method().to_string(), req.url().to_owned());
             let answer = if path.ends_with("/uploads") {
                 r#"{"uploadId":"u1"}"#.to_owned()
-            } else if method == "PUT" && path.contains("/uploads/") {
-                format!(r#"{{"partNumber":{},"etag":"e"}}"#, path.rsplit('/').next().unwrap())
+            } else if method == "POST" && !path.ends_with("/complete") && path.contains("/uploads/") {
+                crate::checked::tests::part_answer(path.rsplit('/').next().unwrap(), b"")
             } else {
                 "{}".to_owned()
             };

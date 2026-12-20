@@ -330,7 +330,7 @@ type AccountEvent =
   | AccountRetiredEvent
   | AccountGrantEvent;
 
-// A repository's facts (plat-actors' Repo stream; the types Tenant applies).
+// A repository's facts (the Repo's stream; the types Tenant applies).
 
 interface RepoCreatedEvent extends StreamEventBase {
   readonly type: "repo/created";

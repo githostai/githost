@@ -200,11 +200,7 @@ void describe("the runner credential", () => {
     assert.equal(Credential.verifiable(Credential.mint("n", 101)), null);
   });
 
-  void it("in the gateway's login-tailed shape, is the format before phase 2", () => {
-    assert.equal(
-      Credential.isLoginTailed("ghn_" + "A".repeat(43) + "mona"),
-      true,
-    );
+  void it("names nothing with a login where its version and id go", () => {
     assert.equal(Credential.parse("ghn_" + "A".repeat(43) + "mona"), undefined);
   });
 });

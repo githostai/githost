@@ -1,6 +1,6 @@
 // GitHub's Actions and checks JSON (docs/api/v3.md): workflows, runs, jobs, check runs and suites,
 // commit statuses, their list envelopes and their webhook payloads, from Repo's own values (apps/repo's
-// Ci types). Ported from the gateway's ci/shape.ts and the envelopes its ci/store.ts built. Our
+// Ci types). Our
 // additions are extra fields only.
 import { issueId, nodeId, type NodeType } from "./ids.ts";
 import { repoHtmlUrl } from "./repos.ts";

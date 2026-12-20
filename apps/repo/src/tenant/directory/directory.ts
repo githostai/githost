@@ -78,7 +78,7 @@ interface AccountEntry {
 }
 
 /**
- * How a repository list orders (GitHub's orders, platform-lead 2026-12-14): `name`, which within one
+ * How a repository list orders (GitHub's orders): `name`, which within one
  * owner is GitHub's full_name (case-insensitive), `created`, `updated` or `pushed` (repo/facts). Each pages by a keyset on (key,
  * repoId) over its own index, never an offset.
  */

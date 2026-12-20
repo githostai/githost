@@ -1,5 +1,5 @@
 // A session's guide: what an agent is told it is, read at its start from its program's repository and
-// pinned to that commit (docs/api/runners.md "Roles"; adapted from the gateway's runners/guide.ts).
+// pinned to that commit (docs/api/runners.md "Roles").
 // The role's file (`roles:` in .githost/config, `roles` without one, then `<role>.md`), then
 // githost's own section (starts-guide-platform.ts), then the program's AGENTS.md with its `@path`
 // imports read in place, one level deep. A harness loads its agent file from the session's folder and

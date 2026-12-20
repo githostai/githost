@@ -176,8 +176,8 @@ describe("what the start form asks", () => {
 });
 
 describe("a start's pick", () => {
-  // Where nobody chose and it never ran, a computer of its owner's comes first, credential or not
-  // (product-head's rule): githost's container only while they have none.
+  // Where nobody chose and it never ran, a computer of its owner's comes first, credential or not: githost's
+  // container only while they have none.
   it("is the agent's own container once there's a credential and no computer, and the computer once there is one", async () => {
     await world();
     await keeps(ACCOUNTS.person);
@@ -298,7 +298,7 @@ describe("a start's pick", () => {
     expect(bad.status).toBe(422);
     expect(bad.text).toContain("standard-4");
 
-    // With a computer, it starts there unless someone chooses githost (product-head's rule).
+    // With a computer, it starts there unless someone chooses githost.
     await keeps(ACCOUNTS.person);
     await chooseGithost();
     const started = await call(
@@ -402,7 +402,7 @@ describe("a start's pick", () => {
     expect(bad.status).toBe(422);
     expect(bad.text).toContain("web");
 
-    // With a computer, it starts there unless someone chooses githost (product-head's rule).
+    // With a computer, it starts there unless someone chooses githost.
     await keeps(ACCOUNTS.person);
     await chooseGithost();
     const started = await call(

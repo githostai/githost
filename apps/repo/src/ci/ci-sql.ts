@@ -1342,7 +1342,7 @@ function checkStates(
   return out;
 }
 
-/** Annotations stored per check run (main's); past it they're counted, not stored. */
+/** Annotations stored per check run; past it they're counted, not stored. */
 const MAX_PER_CHECK = 1000;
 /** A commit's annotations one read answers at most (main's, the Files tab's). */
 const MAX_FOR_SHA = 500;

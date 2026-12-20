@@ -77,9 +77,10 @@ pub(crate) fn gateway_peak(dir: PathBuf, net: Net) -> (String, std::sync::Arc<(s
 fn serve(mut req: tiny_http::Request, dir: &Path, net: Net) {
     let key = req.url().split_once("/internal/packs/").map(|(_, k)| k.replace('/', "_")).unwrap_or_default();
     // A single put (an index stored, `ranged::store_index`): kept as the key's file.
-    if *req.method() == tiny_http::Method::Put {
+    if *req.method() == tiny_http::Method::Post {
         let mut body = Vec::new();
         req.as_reader().read_to_end(&mut body).ok();
+        body.truncate(body.len() - crate::checked::TAIL as usize);
         std::fs::write(dir.join(&key), body).ok();
         req.respond(tiny_http::Response::from_string("{}")).ok();
         return;

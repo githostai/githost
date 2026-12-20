@@ -104,7 +104,7 @@ async function postForks(
       type: "forbidden",
       message: "A repository is forked by a person or an agent",
     });
-  // A fork is a new repository: main's rule for fine-grained tokens holds (repo/creator.ts).
+  // A fork is a new repository, so the rule for fine-grained tokens holds (repo/creator.ts).
   requireCreateRepository(acting.claims.token);
   const fork = parseFork(await readJson(request));
   if (!validName(fork.name))

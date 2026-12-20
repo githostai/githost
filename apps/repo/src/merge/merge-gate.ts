@@ -2,7 +2,7 @@
 // a hint each. A pure function of rows the Domain already holds (the base's rule, the pull, each
 // reviewer's latest verdict, the head's check states, unresolved threads, the stored mergeability
 // check), so it costs no subrequests and runs as a dry run on every page read, and again inside
-// MergePath's transaction before the ref moves. Ported from the gateway's pulls/gate.ts.
+// MergePath's transaction before the ref moves.
 //
 // The required check source (a context githost's runner must produce) is read by
 // CiSql.checkStates: a report of such a context is "reported", and blocks as required_check_source.

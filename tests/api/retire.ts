@@ -213,7 +213,7 @@ export async function run(t: Helpers) {
   const S = `/api/v3/repos/${stranger.name}/${sideName}`;
   const sideFull = `${stranger.name}/${sideName}`;
   for (const login of [person.name, leadLogin, pleadLogin, workerLogin])
-    // An invitation never reaches a person's or an owner's inbox on the system (a known gap), so the
+    // An invitation never reaches a person's or an owner's inbox (a known gap), so the
     // administrator's grant route stands in for the invitation's accept.
     await ok(
       "PUT",

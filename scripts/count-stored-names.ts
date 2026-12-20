@@ -106,10 +106,7 @@ async function checked(fullName: string): Promise<Outcome> {
   }
   const names = body["names"];
   if (body["error"] !== undefined) return { kind: "failed" };
-  if (names === undefined)
-    throw new Error(
-      "a check answered no counts: this instance's engine is from before them, so deploy first",
-    );
+  if (names === undefined) throw new Error("a check answered no counts");
   return isNames(names) ? { kind: "counted", names } : { kind: "failed" };
 }
 

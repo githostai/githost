@@ -762,7 +762,7 @@ async function reach(
     ).filter((r) => r.seq <= through);
     // Re-headed, what the advertised refs reach: no unadvertised ref vouches for anything.
     // Nor a pull's head, read from the pulls table, which moves or is let go with no ref write, so
-    // no ref_log row would ever ask again (plat-mainfix's 97, the same subset).
+    // no ref_log row would ever ask again.
     const tips = [
       ...new Set(
         GitSql.selectAdvertised(

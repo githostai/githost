@@ -666,9 +666,9 @@ export function firstInvalidUtf8(b: Uint8Array): number {
 }
 
 /**
- * What a body that missed its digest looks like, as counts only (selfhost-lead and port-backup-auth,
- * 2026-12-17): whether it parses, and where V8 stopped if not (a broken start says a hop cut or prefixed
- * it; a body that parses says it was made differently); the first NUL; the first byte that isn't UTF-8.
+ * What a body that missed its digest looks like, as counts only: whether it parses, and where V8 stopped if not (a
+ * broken start says a hop cut or prefixed it; a body that parses says it was made differently); the first NUL; the
+ * first byte that isn't UTF-8.
  */
 export function shapeOf(bytes: Buffer): string {
   let parse = "parses";
@@ -756,7 +756,7 @@ export function dropExportsOnSignal(ms = 20_000): void {
     });
 }
 
-/** `owner/name` split; a bare name is the acceptance organization's, as main's POST /api/repos defaulted it. */
+/** `owner/name` split; a bare name is the acceptance organization's. */
 function ownerAndName(full: string): { owner: string; name: string } {
   const [owner = "", name = ""] = full.includes("/")
     ? full.split("/")

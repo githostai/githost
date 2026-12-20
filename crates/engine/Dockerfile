@@ -1,5 +1,5 @@
 # The engine's Container image (production). Built by `cf build --mode production` from the
-# repository root (the gateway's containers: buildContext in apps/gateway/resources.ts).
+# repository root (apps/engine/resources.ts).
 FROM rust:1.98-slim-bookworm AS build
 WORKDIR /src
 # Only what the binary is built from, so its image's tag (scripts/selfhost/images.ts hashes what's

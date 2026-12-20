@@ -1,5 +1,5 @@
 // The ci aspect's Actions secrets and configuration variables (GitHub's actions/secrets and
-// actions/variables; the gateway's ci/store.ts and at-rest.ts), migration ci 14.
+// actions/variables), migration ci 14.
 //
 // - A secret's value goes in and never comes out of the API: it's kept sealed under DATA_KEYS
 //   (webhooks-seal.ts, under its own HKDF use), opened only for a run's registration answer, which

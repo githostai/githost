@@ -1,4 +1,4 @@
-// An administrator's sign-in links (the gateway's signin/api.ts):
+// An administrator's sign-in links:
 // - `POST /api/admin/signin/links {login, hours?}` → 201 `{login, url, expiresAt}`: a one-time
 //   sign-in link for an existing person, replacing any they had;
 // - `DELETE /api/admin/signin/links/<login>` → 204: revoke it (404 when they have none).
@@ -39,11 +39,11 @@ import {
   type ExportCaller,
 } from "./instance-export.ts";
 
-/** How long a sign-in link lasts unless the administrator says: a day (the gateway's, and auth's). */
+/** How long a sign-in link lasts unless the administrator says: a day (auth's default too). */
 const LINK_HOURS = 24;
 /** The longest: a week. */
 const MAX_LINK_HOURS = 7 * 24;
-/** The longest login asked for (the gateway's). */
+/** The longest login asked for. */
 const MAX_LOGIN = 100;
 
 /** What an administrator's call needs: the bindings and the request. */
@@ -229,7 +229,7 @@ function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** `{login, hours?}`, checked as the gateway did: 400 for anything else. */
+/** `{login, hours?}`, checked: 400 for anything else. */
 async function readLinkBody(
   request: Request,
 ): Promise<{ readonly login: string; readonly hours: number }> {

@@ -1624,7 +1624,7 @@ describe("releases", () => {
     expect((await post({ tag: 3 })).status).toBe(400);
   });
 
-  it("bounds a release's text as main did: name 1,000 characters, body 125,000, tag and target 250", async () => {
+  it("bounds a release's text: name 1,000 characters, body 125,000, tag and target 250", async () => {
     const f = fakes();
     const stub = await repo(nextRepo++, f);
     const post = (body: unknown): Promise<Answer> =>

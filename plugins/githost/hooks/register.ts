@@ -118,9 +118,9 @@ export interface Line {
 }
 
 /**
- * How soon a line reaches the agent (program#396, product-head): **ready for you** at once, starting
- * a turn if none is running; **in it** at the next turn that starts anyway, or after about a minute;
- * **machinery** the same, or not at all where the agent's setting drops it.
+ * How soon a line reaches the agent: **ready for you** at once, starting a turn if none is running;
+ * **in it** at the next turn that starts anyway, or after about a minute; **machinery** the same, or
+ * not at all where the agent's setting drops it.
  */
 export type Tier = "ready_for_you" | "in_it" | "machinery";
 
