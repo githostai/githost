@@ -626,11 +626,11 @@ export async function run(t: Helpers): Promise<void> {
       );
       const agent = made.login ?? `${pat.name}/pl-stopped-${R}`;
       const at = `/api/v3/users/${encodeURIComponent(agent)}`;
-      const runner = await ok<{ id: string; token: string }>(
-        "POST",
-        "/api/v3/user/runners",
-        { auth: bearer(pat), body: { name: `pl-stopped-${R}`, capacity: 1 } },
-      );
+      const runner = await joinComputer(t.BASE, {
+        session: must(pat.session, "pat's session"),
+        name: `pl-stopped-${R}`,
+        capacity: 1,
+      });
       const take = async (wait: number) =>
         (
           await ok<{ job: { id: string; kind: string } | null }>(
