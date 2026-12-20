@@ -213,27 +213,34 @@ async function main(system: System): Promise<void> {
             await new Promise((again) => setTimeout(again, 250));
           }
         };
+        const notificationOf = async (of: string): Promise<string> => {
+          const until = Date.now() + 60_000;
+          for (;;) {
+            const r = await send(gus, "GET", "/notifications?all=true");
+            const thread = list(r.json).find((t) =>
+              String(obj(t["subject"])["url"]).endsWith(of),
+            );
+            if (thread !== undefined) return String(idOf(thread));
+            expect(Date.now() < until, "gus has no notification of it");
+            await new Promise((again) => setTimeout(again, 250));
+          }
+        };
         await ok(pia, 201, "POST", `${pull}/requested_reviewers`, {
           reviewers: [gus.login],
         });
         await readyIs(true, "asked");
+        // Done is pressed on the notification, which comes once the request has settled.
+        const notified = done ? await notificationOf(pull) : "";
         await ok(gus, 200, "POST", `${pull}/reviews`, {
           event: "REQUEST_CHANGES",
           body: "Say which number.",
         });
         await readyIs(false, "changes asked for");
         if (done) {
-          const all = list(
-            (await send(gus, "GET", "/notifications?all=true")).json,
-          );
-          const thread = all.find((t) =>
-            String(obj(t["subject"])["url"]).endsWith(pull),
-          );
-          expect(thread !== undefined, "gus has no notification of it");
           const r = await send(
             gus,
             "DELETE",
-            `/notifications/threads/${idOf(thread)}`,
+            `/notifications/threads/${notified}`,
           );
           expect(r.status === 204, `Done → ${String(r.status)}: ${r.text}`);
         }
