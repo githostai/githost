@@ -289,7 +289,7 @@ try {
   const newProject = async (title: string, from: string[]) => {
     await page.goto(BASE + "/rhea/harbor/projects");
     await page
-      .getByRole("button", { name: "New project", exact: true })
+      .locator("summary", { hasText: "New project" })
       .click();
     await page.fill("#np-title", title);
     await page.getByRole("button", { name: "Create project" }).click();
@@ -3425,7 +3425,7 @@ try {
     await page.waitForURL(/\/teams\/crew/);
     await page.goto(BASE + "/orgs/harbor-co/projects");
     await page
-      .getByRole("button", { name: "New project", exact: true })
+      .locator("summary", { hasText: "New project" })
       .click();
     await page.fill("#np-title", "Dock rebuild");
     await page.getByRole("button", { name: "Create project" }).click();
@@ -3493,7 +3493,7 @@ try {
     await page.goto(`${BASE}${p0.path}/views/3`);
     check(
       "a tab dragged before the first is first, after a reload",
-      same(await tabs(), ["View 3", "View 1", "View 2"]),
+      same(await tabs(), ["View 3", "Table", "View 2"]),
       await tabs(),
     );
     await page.locator("button[popovertarget=vt-menu]").focus();
@@ -3512,7 +3512,7 @@ try {
     await page.reload();
     check(
       "Move right puts it second, by keyboard",
-      same(await tabs(), ["View 1", "View 3", "View 2"]),
+      same(await tabs(), ["Table", "View 3", "View 2"]),
       await tabs(),
     );
     await page.locator("button[popovertarget=vt-menu]").click();
@@ -3521,7 +3521,7 @@ try {
     await page.waitForLoadState("load");
     check(
       "Move left puts it back",
-      same(await tabs(), ["View 3", "View 1", "View 2"]),
+      same(await tabs(), ["View 3", "Table", "View 2"]),
       [await tabs(), await flash(page)],
     );
     await four("order-tabs", `${p0.path}/views/3`);

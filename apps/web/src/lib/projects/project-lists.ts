@@ -245,6 +245,13 @@ export const madeHref = (
  * it wasn't made, in words. An empty one's first view takes `layout` (1 more, where it isn't a
  * table); a template's views come with it.
  */
+/** A new Project's first view's name, for the layout it starts in. */
+const LAYOUT_NAMES: Readonly<Record<ViewLayout, string>> = {
+  table: "Table",
+  board: "Board",
+  roadmap: "Roadmap",
+};
+
 export async function makeProject(
   s: Services,
   owner: { readonly id: number; readonly login: string },
@@ -272,18 +279,19 @@ export async function makeProject(
         { title, ownerLogin: owner.login },
       );
     });
-    if (layout !== "table")
-      try {
-        await onProject(s, "project first layout", (a) =>
-          ProjectsClient.patchView(a, made.id, 1, {
-            ...NO_VIEW_CHANGE,
-            layout,
-          }),
-        );
-      } catch (err) {
-        // The Project is made either way: a layout refused leaves its table, which the view menu changes.
-        if (!(err instanceof HttpError) || err.status >= 500) throw err;
-      }
+    // The first view is named for its layout, as GitHub's is: "Table", "Board" or "Roadmap".
+    try {
+      await onProject(s, "project first view", (a) =>
+        ProjectsClient.patchView(a, made.id, 1, {
+          ...NO_VIEW_CHANGE,
+          name: LAYOUT_NAMES[layout],
+          layout: layout === "table" ? null : layout,
+        }),
+      );
+    } catch (err) {
+      // The Project is made either way: a refusal leaves "View 1" as a table, which its view menu changes.
+      if (!(err instanceof HttpError) || err.status >= 500) throw err;
+    }
     return made;
   } catch (err) {
     // The Tenant answers 404 to anyone outside the owner, 403 where making is refused.
