@@ -199,6 +199,8 @@ interface ReviewNarrow {
    * one; it carries one of every group's. At most MAX_NARROW_LABELS groups of as many names.
    */
   readonly labels?: readonly (readonly string[])[] | undefined;
+  /** -label: groups as `labels`' are, of which the entry carries no name at all. */
+  readonly notLabels?: readonly (readonly string[])[] | undefined;
   /** no:label: it carries none. */
   readonly noLabel?: boolean | undefined;
   /** parent-issue: a sub-issue of this number, in the read's repository (the query's repo:). */
@@ -215,6 +217,12 @@ interface ReviewNarrow {
   readonly merged?: boolean | undefined;
   /** draft: or is:draft: pull requests that are (or aren't) drafts. */
   readonly draft?: boolean | undefined;
+  /** base: pull requests that merge into this branch. */
+  readonly base?: string | undefined;
+  /** review: pull requests whose review state this is. */
+  readonly review?: (typeof SEARCH_REVIEWS)[number] | undefined;
+  /** status: pull requests whose checks, rolled up, are this. */
+  readonly status?: (typeof SEARCH_STATUSES)[number] | undefined;
   /** comments: how many comments on the conversation. */
   readonly comments?: ReviewRange | undefined;
   /** updated: the last update, in ms since the epoch. */
@@ -238,7 +246,18 @@ interface ReviewNarrow {
   readonly prefix?: boolean | undefined;
   /** The words are matched in titles alone (in:title); absent, in titles and text. */
   readonly inTitle?: boolean | undefined;
+  /** sort: the matches' order; absent, newest update first. */
+  readonly order?: ReviewSearchOrder | undefined;
 }
+
+/**
+ * An order a search asks for besides newest update first. The created orders are one repository's,
+ * by number, as its issue list's are.
+ */
+type ReviewSearchOrder = (typeof SEARCH_ORDERS)[number];
+const SEARCH_REVIEWS = ["none", "approved", "changes_requested"] as const;
+const SEARCH_STATUSES = ["pending", "success", "failure"] as const;
+const SEARCH_ORDERS = ["created-desc", "created-asc", "updated-asc"] as const;
 
 /** The matches a first page counted: at most MAX_COUNT, past which `capped`. */
 interface ReviewTotal {
@@ -306,6 +325,7 @@ export type {
   ReviewVerdict as Verdict,
   ReviewsQuery as Query,
   ReviewNarrow as Narrow,
+  ReviewSearchOrder as SearchOrder,
   ReviewRange as Range,
   ReviewTotal as Total,
   ReviewPeopleAdded as PeopleAdded,
@@ -321,4 +341,7 @@ export {
   MAX_LABELS,
   MAX_NARROW_LABELS,
   MAX_VERDICTS,
+  SEARCH_ORDERS,
+  SEARCH_REVIEWS,
+  SEARCH_STATUSES,
 };

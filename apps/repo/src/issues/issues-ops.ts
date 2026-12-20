@@ -45,6 +45,8 @@ import * as IssuesReach from "./issues-reach.ts";
 
 /** Rows a sweep step purges per table: a bounded page. */
 const SWEEP_PAGE = 100;
+/** The most rows attached to those (a label on an issue, a reaction) one step clears, of each kind. */
+const SWEEP_ATTACHED = 500;
 
 // ---- refusals ----
 
@@ -2079,19 +2081,31 @@ interface SweepStep {
 
 /**
  * issues/sweep's work: one bounded step of retention, in one transaction. It purges a page of the
- * tombstones and a page of the versions past the restore window, then sets the sweep's mark to when
+ * tombstones (what a label, milestone or comment has attached goes first, SWEEP_ATTACHED a step) and a
+ * page of the versions past the restore window, then sets the sweep's mark to when
  * it's next due (now, if a page was full) and enqueues itself for then, or clears the mark.
  */
 function sweep(access: Repo.ContextAccess, now: number): SweepStep {
   const { context } = access;
   const before = now - RESTORE_WINDOW_MS;
   return context.storage.transactionSync(() => {
-    const comments = IssuesSql.purgeComments(context.sql, before, SWEEP_PAGE);
-    const labels = IssuesSql.purgeLabels(context.sql, before, SWEEP_PAGE);
+    const comments = IssuesSql.purgeComments(
+      context.sql,
+      before,
+      SWEEP_PAGE,
+      SWEEP_ATTACHED,
+    );
+    const labels = IssuesSql.purgeLabels(
+      context.sql,
+      before,
+      SWEEP_PAGE,
+      SWEEP_ATTACHED,
+    );
     const milestones = IssuesSql.purgeMilestones(
       context.sql,
       before,
       SWEEP_PAGE,
+      SWEEP_ATTACHED,
     );
     const tombstones = comments || labels || milestones;
     const swept = sweepVersions(context.sql, IssuesSql.VERSIONS_TABLE, now, {

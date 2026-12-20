@@ -193,11 +193,12 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     // Bounded: at most Protection.MAX_RULES rows.
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
-    openIssues: IssuesSql.selectStateCounts(sql, false).open,
+    openIssues: IssuesSql.selectStateCounts(sql, "issues").open,
     // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index).
     forksCount:
       ForksSql.selectForkCount(sql) +
       (viewer === null ? 0 : ForksSql.selectOwnForkCount(sql, viewer)),
+    subscribersCount: SubscriptionsSql.count(sql),
     inside: answer.inside,
     ...(viewer !== null && SubscriptionsSql.selectAt(sql, viewer) !== undefined
       ? { subscribed: true }

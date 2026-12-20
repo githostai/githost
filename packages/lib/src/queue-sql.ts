@@ -1214,6 +1214,20 @@ function selectQueuePending(sql: SqlStorage, type: string): boolean {
   );
 }
 
+/** Every message of `type` that waits or runs, oldest first: for what one of them hasn't reached yet. */
+function selectQueueMessages<M extends Queue.Message>(
+  sql: SqlStorage,
+  type: M["type"],
+): M[] {
+  return sql
+    .exec<{ payload: string }>(
+      "SELECT payload FROM actor_queue WHERE type = ? ORDER BY messageId",
+      type,
+    )
+    .toArray()
+    .map((row) => JSON.parse(row.payload) as M);
+}
+
 /**
  * Whether `message` is still to run: one waits, or the one running runs again after. One running
  * for the last time isn't: what's due after it has to be queued. With `by`, only one that runs by
@@ -1307,5 +1321,6 @@ export {
   selectNextQueueDue as nextDue,
   selectHeldLanes as heldLanes,
   selectQueuePending as pending,
+  selectQueueMessages as messages,
   selectQueueWaits as waits,
 };

@@ -136,6 +136,6 @@ const b = ref ? refName(ref) : null;
         remove={canRemove ? (archive) => repoActivityPath(name, ref, { before, all, confirm: "remove", archive }) + "#remove" : undefined}
       />
     )}
+    <Pagination label="Activity pages" newest={before ? repoActivityPath(name, ref, { all }) : undefined} older={read.next !== null ? repoActivityPath(name, ref, { before: read.next, all }) : undefined} />
   </div>
-  <Pagination label="Activity pages" newest={before ? repoActivityPath(name, ref, { all }) : undefined} older={read.next !== null ? repoActivityPath(name, ref, { before: read.next, all }) : undefined} />
 </Layout>

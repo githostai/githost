@@ -364,10 +364,15 @@ type ReceiveOpened =
 /**
  * A receive's start, its caller's claim already checked: git's push (startReceive), or a ref pointed
  * at an object stored already (objects-ops.ts), which is a push of an empty pack.
+ * `hold` keeps it until its commit: in a row, for a push whose commit is another request, and whose
+ * pack somebody has to clear if that never comes.
  */
 async function openReceive(
   access: Repo.ContextAccess,
   req: ReceiveStart,
+  hold: (receive: PacksSql.Receive) => void = (receive) => {
+    PacksSql.insertReceive(access.context.sql, receive);
+  },
 ): Promise<ReceiveOpened> {
   const once = roleOnce(access);
   let paths;
@@ -457,16 +462,16 @@ async function openReceive(
   if (!held.ok) return { overLimit: held, refs: refused };
 
   const now = Date.now();
-  const id = crypto.randomUUID();
   const prefix = storageKey(repo.repoId);
   const key = `${prefix}/${String(now)}-${crypto.randomUUID()}.pack`;
   const windowMs = pushWindowMs(req.declared);
   const exp = now + windowMs;
+  const id = PacksSql.receiveId(exp);
   const packs = context.storage.transactionSync((): PacksSql.Val[] => {
     // Not the hidden packs: what a push builds on is then always in a
     // pack a clone is given, so no push makes a ref reach into a hidden one.
     const listed = PacksSql.select(context.sql).filter((p) => !p.hidden);
-    PacksSql.insertReceive(context.sql, {
+    hold({
       id,
       packKey: key,
       reservation: held.reservationId,
@@ -638,6 +643,8 @@ function applyReceive(
   /** Whether the githost tokens it held went to be ended (leakedSent). */
   sent: boolean,
   overLimit?: string,
+  /** The receive, from a caller that held it itself and stored no pack for it (openReceive's `hold`). */
+  held?: PacksSql.Receive,
 ): Report {
   const { context } = access;
   const { sql } = context;
@@ -663,7 +670,7 @@ function applyReceive(
     // The engine retired the grant's forget keys before it checked anything, whatever it answered.
     if (req.outcome.kind === "received")
       PacksSql.dropForgotten(sql, req.outcome.forgotten);
-    const receive = PacksSql.takeReceive(sql, req.id);
+    const receive = held ?? PacksSql.takeReceive(sql, req.id);
     // Gone: the expiry ran first, and released it.
     if (receive === undefined)
       return refusedAll(
@@ -680,7 +687,9 @@ function applyReceive(
       refusals: readonly RefReport[] = [],
       messages: readonly string[] = [],
     ): Report => {
-      PacksActor.expireReceive(context, receive, reason, now);
+      // Held by its caller: no pack was stored, so there's none to clear.
+      if (held !== undefined) PacksActor.enqueueSettle(context, held, 0);
+      else PacksActor.expireReceive(context, receive, reason, now);
       const report = refusedAll(
         req.commands,
         [...req.refused, ...refusals],

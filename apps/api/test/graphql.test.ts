@@ -481,6 +481,10 @@ const ITEM: Projects.ItemVal = {
       labels: [{ name: "bug", color: "d73a4a", description: null }],
       milestone: null,
       parent: null,
+      parentTitle: null,
+      draft: false,
+      linkedPulls: [],
+      reviewers: [],
       subIssues: { total: 0, completed: 0 },
       createdAt: 1,
       updatedAt: 1,
@@ -3666,6 +3670,12 @@ describe("search, and gh pr status", () => {
     expect(answerOf(r2).errors).toEqual([]);
     expect(answerOf(r2).data).toMatchObject({ search: { issueCount: 7 } });
     expect(reads(next, "/reads/reviews")[0]).toContain("cursor=c1");
+    const oldest = finding();
+    const r3 = await gql(oldest, q, {
+      q: "repo:acceptance/pin no:assignee sort:created-asc",
+    });
+    expect(answerOf(r3).errors).toEqual([]);
+    expect(reads(oldest, "/reads/reviews")[0]).toContain("order=created-asc");
   });
 
   it("finds nothing for a login nobody has, with no search made", async () => {
@@ -3706,6 +3716,11 @@ describe("search, and gh pr status", () => {
       "a qualifier it can't apply",
       '{ search(query: "repo:a/b reason:completed", type: ISSUE, first: 5){ issueCount } }',
       "reason:completed",
+    ],
+    [
+      "an order it can't read in",
+      '{ search(query: "repo:a/b sort:comments", type: ISSUE, first: 5){ issueCount } }',
+      "sort:comments",
     ],
     [
       "the status of more than 30 pulls",

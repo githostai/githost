@@ -93,20 +93,32 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     kind: "must-not-be-lost",
     why: "It is the only planner of pending dispatches: lost, the armed mark stays set, nothing arms another, and every run asked for from then on waits forever.",
     cost: CiDispatchOps.DISPATCH_COST,
-    // The step's own, then each job it registers: its check and that one's indexes, its plan, its
+    // The step's own, which is all that one starting nothing takes: about 42 read, and the repository's
+    // packs, listed to read its files from, a few dozen at most once they're merged. Then each job it
+    // registers: its check and that one's indexes, its plan, its
     // place among its commit's checks, and two events. A run counts as three jobs more
-    // (CiDispatchOps.RUN_ITEMS). Runs its own replace in their concurrency group end in it too, and
-    // aren't in this figure.
+    // (CiDispatchOps.RUN_ITEMS). The runs its own replace in their concurrency group end in it too, and
+    // count the same way. Ending a job is what reads the most, about 77: its two events, and why it
+    // ended, on its check.
     rows: {
-      read: 40,
+      read: 80,
       written: 10,
-      each: { read: 58, written: 14, most: CiDispatchOps.DISPATCH_ITEMS },
+      each: { read: 80, written: 14, most: CiDispatchOps.DISPATCH_ITEMS },
     },
   },
   "ci/step": {
     kind: "must-not-be-lost",
     why: "It is what starts a run's next jobs once those they need are over, and lets the next of its concurrency group go: lost, the run waits until something else of it changes, which may be never. It's queued because it calls the planner. Its receiver never throws: a failed call arms its own retry.",
     cost: CiStepOps.STEP_COST,
+    // The run, its plan and its groups, then an item for each job it ends, stops or makes, and one for
+    // every four of the run's it reads, which it does up to three times, and of those it starts. Ending
+    // a job reads about 77, as a ci/dispatch's does; making one writes the most, 15. A run of its
+    // group that one of its jobs replaces counts as it does there.
+    rows: {
+      read: 50,
+      written: 10,
+      each: { read: 100, written: 17, most: CiStepOps.STEP_ITEMS },
+    },
   },
   "ci/pump": {
     kind: "must-not-be-lost",
@@ -118,7 +130,13 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     why: "It is what puts a new schedule on the clock and takes a deleted one off: lost, a schedule waits for the next push to the default branch. Its receiver never throws: a failed read queues its own retry, for 6 hours.",
     // The engine's read of the workflow files.
     cost: 1,
-    rows: { read: 40, written: 5 },
+    // What it reads of each workflow file's row, asks, listeners and schedules; and it writes what
+    // changed in them, a new file's being the most.
+    rows: {
+      read: 25,
+      written: 5,
+      each: { read: 15, written: 6, most: 100 },
+    },
   },
   "ci/trigger": {
     kind: "must-not-be-lost",

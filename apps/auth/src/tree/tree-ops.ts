@@ -688,13 +688,18 @@ async function adopt(
         String(chain.length) +
         ")",
     );
-  const answer = { accountId: agent.accountId, creatorId: principal.id, chain };
+  const adopted = (): Agents.Adopted => ({
+    accountId: agent.accountId,
+    creatorId: principal.id,
+    chain,
+    tokens: CredentialOps.workingTokens(context, Date.now()),
+  });
   if (
     tree.creatorId === principal.id &&
     tree.chain.length === chain.length &&
     tree.chain.every((id, i) => id === chain[i])
   )
-    return answer;
+    return adopted();
   await AgentsClient.addChild(
     {
       AccountDomain: context.env.AccountDomain,
@@ -773,7 +778,7 @@ async function adopt(
       { accountId: principal.id },
       { childId: agent.accountId, tokenId: null, arrived: true },
     );
-  return answer;
+  return adopted();
 }
 
 /** POST /tree/children/:id/reassign's body: the agent of this account's the child is handed to. */
@@ -1439,6 +1444,10 @@ async function handPage(
   }
 }
 
+/** The person at the head of the chain, where the creator is an agent; undefined where it's them. */
+const aboveMaker = (tree: AgentsSql.Tree): number | undefined =>
+  tree.chain.length > 1 ? tree.chain.at(-1) : undefined;
+
 /**
  * Hand one page of this agent's work to its creator (1 + up to WORK_PAGE): its Inbox's open work
  * names the repositories, and each Repo hands back all of the agent's work there, a bounded visit
@@ -1446,7 +1455,9 @@ async function handPage(
  * left. The cursor moves past the page only when every repository on it is done (none says more,
  * or it refused for good); undefined after a failure, so the page is read again. Its creator is `to`:
  * an agent shares this agent's owner, and the timeline names a person by itself. Each Repo judges the
- * creator's own role there and only takes the agent off where the creator may not be assigned.
+ * creator's own role there; where the creator may not be assigned (an agent whose grant leaves the
+ * repository out), the person at the head of its chain takes it, and where neither may, the agent is
+ * only taken off.
  */
 async function workPage(
   context: Account.Context,
@@ -1460,7 +1471,8 @@ async function workPage(
       readonly done: boolean;
       readonly next: string | null;
       readonly handed: number;
-      /** Of those, what its creator may not have. */
+      /** Of those, what its creator may not have: the person above took it, or nobody. */
+      readonly above: number;
       readonly unreached: number;
       /** A repository's hand-back failed and will be tried again, after a backoff. */
       readonly failed: boolean;
@@ -1499,24 +1511,37 @@ async function workPage(
       ownerId: tree.chain.length > 1 ? ownerId : null,
       chain: tree.chain.slice(1),
     };
+    const above = aboveMaker(tree);
     const visits = await Promise.all(
       repoIds.map(async (repoId) => {
         try {
           const answer = await RepoClient.handBack(
             { RepoDomain: env.RepoDomain, token },
             repoId,
-            { agentId: entity.accountId, ownerId, to },
+            {
+              agentId: entity.accountId,
+              ownerId,
+              to,
+              ...(above === undefined ? {} : { above }),
+            },
           );
           return {
             done: !answer.more,
             handed: answer.handed,
+            above: answer.above,
             unreached: answer.unreached,
             failed: false,
           };
         } catch (error) {
           console.error("tree/step: handing back work in", repoId, error);
           if (isFinal(error))
-            return { done: true, handed: 0, unreached: 0, failed: false };
+            return {
+              done: true,
+              handed: 0,
+              above: 0,
+              unreached: 0,
+              failed: false,
+            };
           if (giveUp) {
             console.error(
               "tree/step: gave up handing back work in",
@@ -1525,9 +1550,21 @@ async function workPage(
               attempt,
               "failed steps",
             );
-            return { done: true, handed: 0, unreached: 0, failed: false };
+            return {
+              done: true,
+              handed: 0,
+              above: 0,
+              unreached: 0,
+              failed: false,
+            };
           }
-          return { done: false, handed: 0, unreached: 0, failed: true };
+          return {
+            done: false,
+            handed: 0,
+            above: 0,
+            unreached: 0,
+            failed: true,
+          };
         }
       }),
     );
@@ -1535,6 +1572,7 @@ async function workPage(
       done: visits.every((v) => v.done),
       next: page.next,
       handed: visits.reduce((n, v) => n + v.handed, 0),
+      above: visits.reduce((n, v) => n + v.above, 0),
       unreached: visits.reduce((n, v) => n + v.unreached, 0),
       failed: visits.some((v) => v.failed),
     };
@@ -1554,20 +1592,28 @@ const plural = (n: number, one: string, many: string): string =>
 function retiredNews(
   login: string,
   { workHanded, moved }: Pick<TreeSql.State, "workHanded" | "moved">,
-  unreached: number,
+  { above, unreached }: ReturnType<typeof TreeSql.selectElsewhere>,
 ): { readonly title: string; readonly handed: boolean } {
-  const given = workHanded - unreached;
+  const given = workHanded - above - unreached;
   const parts = [
     ...(given === 0
       ? []
       : [plural(given, "open item was", "open items were") + " handed to you"]),
+    ...(above === 0
+      ? []
+      : [
+          above === 1
+            ? "1 item in a repository you can't reach went to the person above you"
+            : String(above) +
+              " items in repositories you can't reach went to the person above you",
+        ]),
     ...(unreached === 0
       ? []
       : [
           unreached === 1
-            ? "1 item in a repository you can't reach was left unassigned"
+            ? "1 item couldn't be handed to anyone and was left unassigned"
             : String(unreached) +
-              " items in repositories you can't reach were left unassigned",
+              " items couldn't be handed to anyone and were left unassigned",
         ]),
     ...(moved === 0
       ? []
@@ -1597,7 +1643,7 @@ interface TreeNotice {
   /** Its event, so a second sending changes nothing; absent, the retirement's. */
   readonly event?: string | undefined;
   readonly title: string;
-  /** Open items came to them. Absent (queued before this was kept): told as information. */
+  /** Open items came to them. Absent for an adoption, which hands over none: told as information. */
   readonly handed?: boolean | undefined;
   readonly at: number;
   /** Failures before it. */
@@ -1759,6 +1805,7 @@ async function retirePage(
         done: true,
         next: null,
         handed: 0,
+        above: 0,
         unreached: 0,
       });
       return false;
@@ -1774,10 +1821,23 @@ async function retirePage(
     if (page === undefined) return true;
     context.storage.transactionSync(() => {
       const now = TreeSql.advanceRetireWork(sql, page);
-      if (!now.workPending)
+      if (now.workPending) return;
+      const elsewhere = TreeSql.selectElsewhere(sql);
+      enqueueNotice(context, {
+        to: tree.creatorId,
+        ...retiredNews(entity.login, now, elsewhere),
+        at: Date.now(),
+      });
+      const above = aboveMaker(tree);
+      if (above !== undefined && elsewhere.above > 0)
         enqueueNotice(context, {
-          to: tree.creatorId,
-          ...retiredNews(entity.login, now, TreeSql.selectUnreached(sql)),
+          to: above,
+          title:
+            entity.login +
+            " was retired: " +
+            plural(elsewhere.above, "open item was", "open items were") +
+            " handed to you, which its maker can't reach",
+          handed: true,
           at: Date.now(),
         });
     });

@@ -2,7 +2,7 @@
 // snapshot's moment held while writes go on, the people its rows name, and its objects by path,
 // all through RepoService as api calls it.
 import { ELSEWHERE, remapRow } from "../src/export/restore-remap.ts";
-import type { SqlStorage } from "@cloudflare/workers-types";
+import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
@@ -14,6 +14,7 @@ import { type Migration, Schema } from "@githost/lib/migrate";
 import { describe, expect, it } from "vitest";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
+import * as ExportActor from "../src/export/export-actor.ts";
 import * as ExportOps from "../src/export/export-ops.ts";
 import * as ExportSql from "../src/export/export-sql.ts";
 import { EXPORTED, NOT_EXPORTED } from "../src/export/export-tables.ts";
@@ -284,7 +285,84 @@ describe("export: the owner's tables", () => {
   );
 });
 
+/** `context` whose SQL counts the rows its statements read and write. */
+function counted(context: Repo.Context): {
+  readonly context: Repo.Context;
+  readonly rows: () => Rows;
+} {
+  const cursors: { readonly rowsRead: number; readonly rowsWritten: number }[] =
+    [];
+  const bound = (target: object, name: string | symbol): unknown => {
+    const value: unknown = Reflect.get(target, name, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  const sql = new Proxy(context.sql, {
+    get: (target, name) =>
+      name === "exec"
+        ? (query: string, ...args: SqlStorageValue[]) => {
+            const cursor = target.exec(query, ...args);
+            cursors.push(cursor);
+            return cursor;
+          }
+        : bound(target, name),
+  });
+  const storage = new Proxy(context.storage, {
+    get: (target, name) => (name === "sql" ? sql : bound(target, name)),
+  });
+  return {
+    context: { ...context, sql, storage },
+    rows: () => ({
+      read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+      written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+    }),
+  };
+}
+
+interface Rows {
+  readonly read: number;
+  readonly written: number;
+}
+
+/** Hold what a queued job did to the rows it declares. */
+function within(type: ExportActor.Message["type"], did: Rows): void {
+  const most = ExportActor.policies[type].rows;
+  if (most === undefined) throw new Error(`${type} declares no rows`);
+  expect(did.read).toBeLessThanOrEqual(most.read);
+  expect(did.written).toBeLessThanOrEqual(most.written);
+}
+
 describe("RepoService /export", () => {
+  it("drops an export its client left within export/expire's rows, its packs and people with it", async () => {
+    const r = await repository("private");
+    const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
+    await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
+      const context = instance.initContext();
+      if (context === undefined) throw new Error("not constructed");
+      for (let i = 0; i < 1_000; i++) {
+        context.sql.exec(
+          "INSERT INTO export_pins (key) VALUES (?)",
+          `p${String(i)}`,
+        );
+        context.sql.exec(
+          "INSERT INTO pack_garbage (key, at) VALUES (?, 1)",
+          `p${String(i)}`,
+        );
+        context.sql.exec(
+          "INSERT OR IGNORE INTO export_people (account_id) VALUES (?)",
+          1_000 + i,
+        );
+      }
+      context.sql.exec("UPDATE exports SET until = 1");
+      const meter = counted(context);
+      ExportOps.expire(meter.context, m.id);
+      within("export/expire", meter.rows());
+      for (const t of ["exports", "export_pins", "export_people"])
+        expect(
+          context.sql.exec(`SELECT 1 FROM ${t} LIMIT 1`).toArray(),
+        ).toEqual([]);
+    });
+  });
+
   it("leaves out a table the classification doesn't name, and says so, and exports the rest", async () => {
     const r = await repository("private");
     await sql(r.repoId, (s) => {
@@ -1050,6 +1128,51 @@ describe("restore", () => {
   const UNSENT = JSON.stringify([
     { to: 990_002, item: { type: "inbox/delivery", n: 2 } },
   ]);
+
+  it("counts who watches from the rows it restores, whichever version made the backup", async () => {
+    const src = await repository("private");
+    await sql(src.repoId, (s) =>
+      s.exec(
+        "INSERT INTO repo_subscriptions (account_id, at, ended) VALUES (?, 1, NULL), (?, 1, 2)",
+        OWNER_ID,
+        OWNER_ID + 1,
+      ),
+    );
+    const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    type Page = { columns: string[]; rows: unknown[][] };
+    const pages = new Map<string, Page>();
+    for (const { name } of made.tables)
+      pages.set(
+        name,
+        await body<Page>(
+          await call(src.name, "GET", `/${made.id}/tables/${name}`),
+        ),
+      );
+    const restored = async (m: Manifest): Promise<unknown> => {
+      const dst = await repository("private");
+      await payer(dst.repoId);
+      const { id } = await body<{ id: string }>(
+        await restore(dst.name, "POST", "", { manifest: m }),
+        201,
+      );
+      for (const [table, p] of pages)
+        if (p.rows.length > 0)
+          await body(
+            await restore(dst.name, "POST", `/${id}/tables/${table}`, p),
+          );
+      await body(await restore(dst.name, "POST", `/${id}/commit`));
+      return sql(dst.repoId, (s) =>
+        s.exec("SELECT watching FROM repo_subscription_count").toArray(),
+      );
+    };
+    expect(made.migrations).toContain("repo-subscriptions/3");
+    expect(await restored(made)).toEqual([{ watching: 1 }]);
+    // As a githost from before the count wrote it.
+    const older = made.migrations.filter((k) => k !== "repo-subscriptions/3");
+    expect(await restored({ ...made, migrations: older })).toEqual([
+      { watching: 1 },
+    ]);
+  });
 
   it("restores an export into an empty repository, its ids this instance's", async () => {
     const src = await repository("private");
@@ -2684,6 +2807,29 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
     expect((await read(dst.repoId)).status).not.toBe(503);
     // Asked again, as a client whose answer was lost: done, and nothing more.
     expect(await commitOnce(dst.name, dst.id)).toEqual(last);
+  });
+
+  it("undoes a step of a commit nobody finished within export/restore-expire's rows, and its last within them too", async () => {
+    const dst = await pushes(3_000);
+    expect((await commitOnce(dst.name, dst.id)).done).toBe(false);
+    await runInDurableObject(
+      domain(dst.repoId),
+      async (instance: RepoDomain) => {
+        const context = instance.initContext();
+        if (context === undefined) throw new Error("not constructed");
+        context.sql.exec("UPDATE _r_state SET until = 0");
+        RestoreSql.forgetAllHeld();
+        const first = counted(context);
+        await RestoreOps.expire(first.context, dst.id);
+        within("export/restore-expire", first.rows());
+        for (let more = true; more;) {
+          const step = counted(context);
+          more = await RestoreOps.undo(step.context);
+          within("export/restore-expire", step.rows());
+        }
+        expect(RestoreSql.committing(context.sql)).toBeUndefined();
+      },
+    );
   });
 
   it("undoes a commit dropped partway a step at a time, by its alarm, leaving the repository as empty as it was", async () => {

@@ -7,7 +7,8 @@
 //! its subfolders, so trusting the agents' root once covers every agent's folder.
 //!
 //! The file is the person's, so githostd changes only that one key, says what it changed and
-//! where, and keeps a copy of the file as it was.
+//! where, and keeps a copy of the file as it was while the computer is joined, against a merge gone
+//! wrong. `leave` deletes the copy once it has taken the trust back.
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -17,6 +18,15 @@ pub fn state_file() -> PathBuf {
     match std::env::var_os("CLAUDE_CONFIG_DIR") {
         Some(d) if !d.is_empty() => PathBuf::from(d).join(".claude.json"),
         _ => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude.json"),
+    }
+}
+
+/// A path as its person would write it: from `~` when it's in their home folder.
+pub fn shown(path: &Path) -> String {
+    let person = std::env::var_os("HOME").filter(|h| !h.is_empty());
+    match person.and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
     }
 }
 
@@ -72,8 +82,8 @@ fn trust_with(file: &Path, root: &Path, before_rename: impl FnMut()) -> Result<O
     )
 }
 
-/// Take back `trust` for `root` and every folder inside it (each session's launch trusts its own
-/// folder too): remove `hasTrustDialogAccepted` from those entries in `file`, and nothing else.
+/// Take back `trust` for `root` and every folder inside it (a launch trusts an agent's folder that is
+/// itself a repository): remove `hasTrustDialogAccepted` from those entries in `file`, and nothing else.
 /// Claude Code keeps more of its own in them, and folders outside `root` are the person's.
 /// `Already` when there's nothing to take back, the file included.
 pub fn untrust(file: &Path, root: &Path) -> Result<Outcome, String> {
@@ -161,7 +171,7 @@ fn merge_with(
             std::thread::sleep(std::time::Duration::from_millis(50));
             continue;
         }
-        let backup = file.with_file_name(".claude.json.githostd-backup");
+        let backup = backup_of(file);
         crate::util::write_private(&backup, &raw)
             .map_err(|e| format!("{}: {e}", backup.display()))?;
         std::fs::rename(&tmp, file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -171,6 +181,33 @@ fn merge_with(
         "{} kept changing while githost-runner merged its change in ({TRIES} tries); not changing it. Try `githost-runner trust` again when fewer sessions are running",
         file.display()
     ))
+}
+
+/// Where `trust` keeps the file as it was before its last change.
+pub fn backup_of(file: &Path) -> PathBuf {
+    file.with_file_name(".claude.json.githostd-backup")
+}
+
+/// For `leave`, once the trust is taken back: delete githostd's copy of `file`, which the person never
+/// asked for and which grows stale with each trust, but only while `file` still reads as JSON, since
+/// otherwise it may be what puts it right. Whether there was a copy to delete.
+pub fn drop_backup(file: &Path) -> Result<bool, String> {
+    let backup = backup_of(file);
+    if !backup.exists() {
+        return Ok(false);
+    }
+    let reads = std::fs::read(file)
+        .ok()
+        .is_some_and(|b| serde_json::from_slice::<Value>(&b).is_ok());
+    if !reads {
+        return Err(format!(
+            "{} doesn't read as JSON, so its copy from before githost-runner's last change is kept in {}",
+            file.display(),
+            backup.display()
+        ));
+    }
+    std::fs::remove_file(&backup).map_err(|e| format!("{}: {e}", backup.display()))?;
+    Ok(true)
 }
 
 /// `trust` for the runner's agents' root, told to the person on stdout.
@@ -224,6 +261,25 @@ mod tests {
         std::fs::write(&f, "not json").unwrap();
         assert!(trust(&f, &d.join("other")).is_err());
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "not json");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_copy_goes_only_while_the_file_reads() {
+        let d = std::env::temp_dir().join(format!("githostd-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join(".claude.json");
+        let copy = backup_of(&f);
+        std::fs::write(&f, r#"{"numStartups": 3}"#).unwrap();
+        assert!(!drop_backup(&f).unwrap(), "no copy: nothing to do");
+        trust(&f, &d.join("agents")).unwrap();
+        assert!(copy.exists());
+        std::fs::write(&f, "not json").unwrap();
+        assert!(drop_backup(&f).is_err());
+        assert!(copy.exists(), "kept, since the file doesn't read");
+        std::fs::write(&f, r#"{"numStartups": 3}"#).unwrap();
+        assert!(drop_backup(&f).unwrap());
+        assert!(!copy.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 

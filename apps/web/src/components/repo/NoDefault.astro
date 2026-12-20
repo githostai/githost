@@ -31,9 +31,9 @@ const admin = viewerCan(repo, "administration:write");
   {admin && <p class="small muted">To make one of them the default, <a href={`${repoSettingsPath(name)}#about-branch`}>change it in Settings</a>; or push {missing}.</p>}
 </section>
 <style>
-  .no-default-h { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-md); }
+  .no-default-h { display: flex; align-items: center; gap: var(--space-inline); margin: 0; font-size: var(--text-md); }
   .no-default-h > :global(svg) { color: var(--fg-muted); flex: none; }
   .no-default-p { margin: 0; }
-  .no-default-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .no-default-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .no-default-list a { text-decoration: none; }
 </style>
