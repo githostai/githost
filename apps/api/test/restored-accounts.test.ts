@@ -28,6 +28,20 @@ function put(
 }
 
 describe("PUT /api/admin/accounts/:name", () => {
+  it("refuses to say when an account was made for anyone but an instance restore", async () => {
+    const w = fakeWorld();
+    for (const body of [
+      { name: "octocat", kind: "user", createdAt: 1_700_000_000_000 },
+      { name: "acme/bot", kind: "agent", owner: "acme", createdAt: 1 },
+    ]) {
+      const r = await put(w, {
+        auth: "Bearer " + w.accounts.admin.token,
+        body,
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(403);
+    }
+  });
+
   it("makes a person as a restore asks: no token, a site administrator's flag, their bio", async () => {
     const w = fakeWorld();
     const r = await put(w, {
@@ -140,6 +154,7 @@ describe("PUT /api/admin/accounts/:name", () => {
       grant: "pending",
       token: false,
       stopped: null,
+      createdAt: null,
     });
     expect(await claimAt(made, "auth")).toEqual({
       iss: "api",

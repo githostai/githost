@@ -1523,8 +1523,8 @@ export async function exportRestoreCheck({
     problems.push(
       ...(await waitingBack(o, all, lines(join(all, "accounts.jsonl")))),
     );
-    const strip = (a: AccountLine) =>
-      JSON.stringify({ ...a, id: undefined, createdAt: undefined });
+    // When each was made comes back too (#197): only the id is the new instance's own.
+    const strip = (a: AccountLine) => JSON.stringify({ ...a, id: undefined });
     const theirs = new Map<string, AccountLine>(
       lines(join(work, "accounts-other.jsonl")).map((a) => [a.login, a]),
     );

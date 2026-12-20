@@ -34,11 +34,12 @@ match the host (CSRF protection); bearer/basic requests are not subject to this.
 Puts back a person or an agent from a [backup](../selfhost/backup.md), by the name
 `GET /api/admin/accounts/:name` exported it under: a person's login, or an agent's `owner/name` as one
 segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool, "restore"?: {"creator",
-"grant"}, "placeholder"?: bool}` → `201 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made
+"grant"}, "placeholder"?: bool, "createdAt"?: ms}` → `201 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made
 under its owner, a person or an organization here (`422` otherwise), with its creator by login and its
 grant to come, which `PUT /api/admin/accounts/:name/grant` sets once its repositories are back. Its token
 is shown once unless `"token": false`, and the instance's own restore never gets one. `409` when the name is
-taken. Making agents for tests is `POST /acceptance/agents`.
+taken. `createdAt` is when the account was made on the instance the backup came from, never ahead; only
+the instance's own restore may give it (`403` otherwise). Making agents for tests is `POST /acceptance/agents`.
 
 A person's `token` is always `null`: only the user makes a full token of theirs, so an
 administrator never holds one. The answer's `message` points to what lets them in, a one-time
@@ -102,10 +103,10 @@ in `Link`.
 A retired account keeps its membership and is listed with `"retired": true`: its login may be someone else's by
 now, so go by `id`. `login` is `null` for an account the directory has no name for, as while it's being deleted.
 
-- `POST /api/admin/orgs` `{"login", "fullName"?, "bio"?, "baseRole"?: "none"|"read"|"write"|"admin"}` →
+- `POST /api/admin/orgs` `{"login", "fullName"?, "bio"?, "baseRole"?: "none"|"read"|"write"|"admin", "createdAt"?: ms}` →
   `201 {"login", "id", "type", "baseRole"}`. The organization has no owner until its members are restored;
   `POST /api/v3/admin/organizations` makes one that's yours. `baseRole` is `read` unless given. `409` for
-  a login taken.
+  a login taken. `createdAt`, as above, is the instance's own restore's alone.
 - `POST /api/admin/orgs/:org/teams` `{"name", "slug"}` → `201 {"slug", "name"}`. `409` for a slug taken.
 - `PUT /api/admin/orgs/:org/teams/:slug/members/:login` `{"role"?}` → `{"slug", "login", "role"}`. With no
   `role`, adds a member or leaves the role they have. `422` for someone who isn't the organization's.

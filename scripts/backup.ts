@@ -194,6 +194,8 @@ interface Account {
    */
   limits?: unknown;
   issueTypes?: unknown;
+  /** When it was made, in ms. Absent: a backup from before it was put back, which can't say. */
+  createdAt?: number;
   plan?: { plan: string } | null;
   /** An organization's: those to join it that nobody had answered (#197). Absent: a backup from before. */
   invitations?: Invitation[];
@@ -1877,6 +1879,7 @@ export async function restoreAccounts(
               fullName: a.name,
               bio: a.bio,
               baseRole: a.baseRole,
+              createdAt: a.createdAt ?? null,
             })
           : // A person by login, an agent by its `owner/name`, as the backup has them.
             await create(
@@ -1888,6 +1891,8 @@ export async function restoreAccounts(
                 fullName: a.name,
                 bio: a.bio,
                 token: false,
+                // When it was made, as the source had it (#197): its page and lists show it.
+                createdAt: a.createdAt ?? null,
                 ...(a.type === "Bot" ? { restore: tree(a) } : {}),
               },
             );

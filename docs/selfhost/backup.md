@@ -181,6 +181,7 @@ Nobody has a working credential after a restore, and some of what agents need is
 
 Account by account:
 
+- **Every account keeps the day it was made,** people, organizations and agents alike, on its page and in lists. Only the instance's own restore may set that date.
 - **Users sign in again** through their provider. Their linked identities came back, so the same Google or GitHub account lands on the same login.
 - **Plans come back as they were set**, with their source and time. A plan restored onto an instance that doesn't configure it fails that step and is listed, and the account stays on the default. Billing (Stripe) isn't restored: the account's Stripe customer and subscriptions are tied to its old id, so a paying account's billing has to be connected again on the new instance. Until then, its plan stays as restored, and Stripe's later changes (a cancellation, a failed payment) don't reach it, so an administrator reconciles those accounts' plans against Stripe's dashboard.
 - **Limits come back as an administrator set them,** and take effect at once: how many repositories, agents, organizations, tokens and runners the account may have, how many requests its agents share, how many jobs and sessions run at once, and the most its cloud machines may cost a month. The backup holds the limits, not who set each one and why: each cap's record says the restore put it back, for the administrator who started it. If the new instance is meant to be smaller, look at them before you open it.
@@ -269,7 +270,6 @@ After a restore only people with an invitation can join, whatever the backup's p
 
 ### Missing
 
-- **When accounts were made.** Every account shows the day of the restore.
 - **One repository, or one account, on its own.** A restore is of a whole backup. To bring back one repository, recover it with point-in-time recovery (below) within 30 days; past that there's no way yet but a whole restore onto a second instance.
 - **A page for a restore.** It's started and followed through the API only. When it ends, whoever started it gets a message.
 - **A restore a person stops.** Only its time limit (24 hours) or five stops of its Container end one early.

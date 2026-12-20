@@ -1377,6 +1377,8 @@ interface Maker extends Lineage {
    * doesn't refuse it. Either can have been set below what the owner had. Absent: a new agent.
    */
   readonly restored?: true | undefined;
+  /** A restore's: when it was made, as the backup has it (never ahead). Absent: now. */
+  readonly createdAt?: number | undefined;
 }
 
 /** An owned agent made, with its first token when one was asked for. */
@@ -1688,7 +1690,7 @@ async function makeOwned(
       name: body.name,
       displayName: body.displayName ?? body.name,
       creatorId,
-      createdAt: now,
+      createdAt: lineage.createdAt ?? now,
       placeholder: false,
     });
   }
@@ -1737,6 +1739,7 @@ async function makeOwned(
         budget: body.budget,
         budgetId,
         ...(lineage.stop === undefined ? {} : { stop: lineage.stop }),
+        createdAt: lineage.createdAt,
       },
     );
   } catch (error) {
@@ -1774,6 +1777,7 @@ async function makeOwned(
       name: body.name,
       makerId: creatorId,
     },
+    lineage.createdAt ?? now,
   );
   // For its creator, who the token is recorded as made by (it ends if they leave its org).
   const token = firstToken
@@ -1849,7 +1853,7 @@ function parseStandingLost(body: unknown): Agents.MemberLeftBody {
 /** POST /agents/restore's body: main's restore fields (scripts/backup.ts), 422 when malformed. */
 function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, displayName, creator, grant, token, stopped } = body;
+  const { name, displayName, creator, grant, token, stopped, createdAt } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -1866,7 +1870,14 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (grant !== null && grant !== "pending" && grant !== "empty")
     throw invalid('grant: null, "pending" or "empty"');
   if (typeof token !== "boolean") throw invalid("token: true or false");
+  if (
+    createdAt !== undefined &&
+    createdAt !== null &&
+    (!isId(createdAt) || createdAt > Date.now())
+  )
+    throw invalid("createdAt: null or a time in ms, not ahead");
   return {
+    createdAt: createdAt ?? null,
     name,
     displayName,
     creator: creator === "" ? null : creator,
@@ -2037,6 +2048,7 @@ async function restoreOwned(
       tokenId: null,
       tokenEnd: null,
       restored: true,
+      ...(body.createdAt === null ? {} : { createdAt: body.createdAt }),
       ...(body.stopped === null
         ? {}
         : {
@@ -2207,7 +2219,8 @@ async function makePlaceholder(
         name: body.name,
         displayName: body.name,
         creatorId: org.accountId,
-        createdAt: now,
+        // The identity's time, as its own Account shows it.
+        createdAt: body.createdAt ?? now,
         placeholder: true,
       });
   }
