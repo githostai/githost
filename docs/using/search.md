@@ -72,8 +72,8 @@ them, put them in quotes.
 
 Issues and pull requests are searchable as soon as they're written. To know whether a push is
 searchable yet, compare `GET /api/v3/search/index/<owner>/<repo>`'s `indexed` with the commit you
-pushed. `incomplete_results: true` means an index is still being built or the search ran out of
-time: ask again in a moment.
+pushed. `incomplete_results: true` means an index is still being built, or the search stopped before it had read
+everything: follow the next page if there is one, or ask again in a moment.
 
 An index that's damaged builds itself again when a search or a push finds it. If results look wrong
 anyway, an administrator of the repository can ask for a fresh one with

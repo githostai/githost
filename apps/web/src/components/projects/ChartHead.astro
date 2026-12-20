@@ -49,7 +49,7 @@ const href = `${here}?chart=${String(chart.number)}`;
 )}
 
 {deleting && (
-  <Confirm id="delete" title={`Delete ${chart.name}?`} action={here} value="delete" confirm="Delete this chart" cancel={href}>
+  <Confirm id="delete" title={`Delete ${chart.name}?`} action={here} value="delete" confirm={`Delete ${chart.name}`} cancel={href}>
     The chart goes for everyone. The items it counts stay as they are.
     <input slot="fields" type="hidden" name="chart" value={String(chart.number)} />
   </Confirm>

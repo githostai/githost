@@ -51,6 +51,10 @@ function intParam(url: URL, name: string, fallback: number): number {
   return Number.isSafeInteger(n) ? n : contract(name + " must be an integer");
 }
 
+/** Whether the caller read in the directory that the repository it asks about is deleted. */
+const deletedParam = (url: URL): boolean =>
+  url.searchParams.get("deleted") === "true";
+
 /** A required integer query parameter, or 400. */
 function requiredIntParam(url: URL, name: string): number {
   const v = url.searchParams.get(name);
@@ -80,6 +84,7 @@ export type { Json };
 export {
   contract,
   idSegment,
+  deletedParam,
   intParam,
   isIds,
   isInt,

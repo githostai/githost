@@ -747,6 +747,25 @@ describe("an account's runners", () => {
     const list = await call("org", stranger, "GET", "/runners", null);
     expect(list.status).toBe(200);
     expect(idsOf(list.body)).toEqual([id]);
+    // Where its key was found is for those who can end it: an owner, not any member.
+    await runInDurableObject(stubOf("org"), (_instance, state) =>
+      RunnerSql.setKeyFound(
+        state.storage.sql,
+        { accountId: ACCOUNTS.org, id },
+        { at: 1, where: "in a push to acme/atlas", kept: true },
+      ),
+    );
+    const one = async (as: string): Promise<unknown> =>
+      field(
+        (await call("org", as, "GET", "/runners/" + id, null)).body,
+        "keyFound",
+      );
+    expect(await one(stranger)).toBeNull();
+    expect(await one(await seal("person"))).toEqual({
+      at: 1,
+      where: "in a push to acme/atlas",
+      kept: true,
+    });
     expect((await call("org", stranger, "POST", "/joins", null)).status).toBe(
       403,
     );
