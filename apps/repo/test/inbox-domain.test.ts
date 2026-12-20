@@ -2563,6 +2563,76 @@ describe("threads: settling, counts and reads", () => {
     ).toEqual([3000]);
   });
 
+  it("skips to a page by number at a row a thread passed over, and lists what a cursor would", async () => {
+    const name = await fresh("stranger");
+    const got = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        // Three to each time, so a page ends among threads of one time.
+        for (let i = 1; i <= 400; i++) {
+          sql.exec(
+            "INSERT INTO threads (key, subject, reason, updated_at) VALUES (?, ?, 'mention', ?)",
+            "0|Issue|" + String(i),
+            JSON.stringify({ type: "Issue", title: String(i), url: "/" }),
+            Math.floor(i / 3),
+          );
+          sql.exec(
+            "INSERT INTO slots (key, subject, reason, seen_facets, now_facets, at, updated_at) VALUES (?, '{}', 'mention', '{}', '{}', 1, 1)",
+            "0|Issue|" + String(i),
+          );
+        }
+        const cursors: { readonly rowsRead: number }[] = [];
+        const metered = new Proxy(sql, {
+          get: (target, p): unknown =>
+            p === "exec"
+              ? (...args: Parameters<SqlStorage["exec"]>) => {
+                  const cursor = target.exec(...args);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, p),
+        });
+        const page = (skip: number, limit: number) => {
+          cursors.length = 0;
+          const answer = ThreadsSql.list(
+            metered,
+            {
+              all: true,
+              participating: false,
+              since: null,
+              before: null,
+              repoId: null,
+              cursor: null,
+              limit,
+              skip,
+            },
+            null,
+            null,
+          );
+          return {
+            titles: answer.threads.map((t) => t.subject.title),
+            next: answer.next,
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          };
+        };
+        return {
+          all: page(0, 400).titles,
+          first: page(0, 10),
+          far: page(300, 10),
+          end: page(395, 10),
+          past: page(400, 10),
+        };
+      },
+    );
+    expect(got.all).toHaveLength(400);
+    expect(got.first.titles).toEqual(got.all.slice(0, 10));
+    expect(got.far.titles).toEqual(got.all.slice(300, 310));
+    expect(got.end.titles).toEqual(got.all.slice(395));
+    expect(got.past).toMatchObject({ titles: [], next: null });
+    expect(got.far.read - got.first.read).toBeLessThanOrEqual(310);
+  });
+
   it("pages past a thread it can't show: a short page still says where the next begins", async () => {
     const name = await fresh("stranger");
     await deliver(name, delivery(1, { event: "a", at: 1000 }));
