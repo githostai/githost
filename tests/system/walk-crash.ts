@@ -346,6 +346,22 @@ try {
 } catch (e) {
   failed = true;
   console.error(e);
+  try {
+    const id = container();
+    console.error(
+      execFileSync("docker", ["exec", id, "ps", "-eo", "pid,etime,args"], {
+        encoding: "utf8",
+      }),
+    );
+    console.error(
+      execFileSync("docker", ["logs", "--tail", "80", id], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+    );
+  } catch (d) {
+    console.error("no container to look at:", d);
+  }
   console.error(said.slice(-40).join("\n"));
 } finally {
   serve.kill("SIGTERM");
