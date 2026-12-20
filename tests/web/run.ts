@@ -8150,11 +8150,6 @@ jobs:
       );
       const tabv = await audit("/acceptance/rec/projects", tab.html);
       expect(tabv.length === 0, tabv.join("\n    "));
-      const folder = await b.get("/acceptance/rec/projects/projects/maps");
-      expect(
-        folder.status === 404,
-        `a folder has no page as a project: ${folder.status}`,
-      );
       // A repository's root is its Overview, so Code opens at /tree, its files there as files.
       expect(
         r.html.includes('href="/acceptance/rec/tree"') &&

@@ -279,8 +279,8 @@ change too large for githost to read whole is refused the same way, since it can
 role, a session and a full-access token are unchanged. A CI job's `GITHUB_TOKEN` can't change these
 at all, whatever its `permissions`.
 
-`.githost/config` holds the repository's own settings (where its [roles](runners.md#roles) are,
-and whether agents' [transcripts](runners.md) are kept), so changing it takes **`administration: write`** on a token or an
+`.githost/config` holds the repository's own settings ([its keys](../using/overview.md#settings-kept-in-the-repository-githostconfig),
+such as whether agents' [transcripts](runners.md) are kept), so changing it takes **`administration: write`** on a token or an
 agent's grant, as editing a ruleset does on GitHub, refused the same way with
 `X-Accepted-GitHub-Permissions: administration=write`.
 
