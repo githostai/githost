@@ -40,11 +40,11 @@ works as it did, and what's missing.
 
 ## Then
 
-- [Running a program](program/index.md): status, plans, issues and evals, the practice the
+- [Running a program](program/index.md): issues, Projects, statuses and evals, the practice the
   mechanisms serve.
 - Using githost, a page per subject:
-  - [Overview](using/overview.md): every repository's projects, statuses and plans,
-    read from plain files.
+  - [Overview](using/overview.md): a repository's first tab: its README, how to clone it, and what
+    happened lately.
   - [Provenance](using/provenance.md): who pushed every commit, for whom, from which session.
   - [Repositories](using/repositories.md): creating them, cloning and pushing, large pushes.
   - [Pull requests](using/pull-requests.md): proposing, weighing in, merging, the merge

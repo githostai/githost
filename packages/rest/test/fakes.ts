@@ -1205,6 +1205,21 @@ export const READY: Inbox.ReadyAnswer = {
       more: true,
     },
     {
+      kind: "invitation",
+      repoId: SECRET,
+      asks: [
+        readyAsk(
+          "invitation",
+          SECRET,
+          "RepositoryInvitation",
+          "/invitations",
+          "Join the secret",
+          5,
+        ),
+      ],
+      more: false,
+    },
+    {
       kind: "mention",
       repoId: UNASKED,
       asks: [readyAsk("mention", UNASKED, "Issue", "/issues/9", "Unasked", 6)],

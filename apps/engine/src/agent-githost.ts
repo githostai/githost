@@ -182,14 +182,18 @@ function onlyToAnthropic(githost: AgentGithost, spend: AgentSpend): AgentSpend {
 async function spendOf(
   githost: AgentGithost,
   of: AgentOf,
-  call?: string,
+  call?: {
+    readonly call: string;
+    readonly model: string | null;
+    readonly effort: string | null;
+  },
 ): Promise<AgentSpend> {
   const response = await callAs(
     githost,
     of,
     "POST",
     "/api/runner/claude",
-    call === undefined ? undefined : { call },
+    call,
   );
   if (!response.ok) {
     await response.body?.cancel();

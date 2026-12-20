@@ -252,8 +252,9 @@ function selectRepoWikiSynced(sql: SqlStorage): number | null {
 
 /**
  * In a wiki, what it follows of its parent's row (wiki/wiki-ops.ts sync), when `sync.version` is
- * newer than the last it applied; or, when the wiki `asked`, when that's still the one it had applied
- * as it asked. Whether it changed.
+ * newer than the last it applied; or, when the wiki `asked`, also when that's still the one it had
+ * applied as it asked, whatever the version. Two asks can be out at once, so the older answer landing
+ * first doesn't keep out the newer. Whether it changed.
  */
 function syncRepoWiki(
   sql: SqlStorage,
@@ -278,7 +279,7 @@ function syncRepoWiki(
           "WHERE wiki_of IS NOT NULL AND " +
           (asked === undefined
             ? "(wiki_synced IS NULL OR wiki_synced < ?)"
-            : "wiki_synced IS ?") +
+            : "(wiki_synced IS ? OR wiki_synced < ?)") +
           " RETURNING repo_id",
         sync.name,
         sync.ownerId,
@@ -289,9 +290,27 @@ function syncRepoWiki(
         sync.hasWiki ? "true" : "false",
         sync.version,
         now,
-        asked === undefined ? sync.version : asked.since,
+        ...(asked === undefined ? [] : [asked.since]),
+        sync.version,
       )
       .toArray().length > 0
+  );
+}
+
+/**
+ * In a wiki, that its row already says what its parent's did at `version`, asked for when `since` was
+ * the last applied: noted as syncRepoWiki would, so an older answer still on its way isn't applied over it.
+ */
+function noteRepoWikiSynced(
+  sql: SqlStorage,
+  version: number,
+  since: number | null,
+): void {
+  sql.exec(
+    "UPDATE repo SET wiki_synced = ? WHERE wiki_of IS NOT NULL AND (wiki_synced IS ? OR wiki_synced < ?)",
+    version,
+    since,
+    version,
   );
 }
 
@@ -651,6 +670,7 @@ export {
   updateRepoOwner as updateOwner,
   setRepoState as setState,
   setRepoWikiId as setWikiId,
+  noteRepoWikiSynced as noteWikiSynced,
   selectRepoWikiSynced as selectWikiSynced,
   syncRepoWiki as syncWiki,
   insertRepoDeletion as insertDeletion,

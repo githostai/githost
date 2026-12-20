@@ -1,5 +1,4 @@
-// githost's MCP server for agents (apps/mcp/src/, program repository
-// projects/platform/notebooks/mcp.md). What an agent relies on:
+// githost's MCP server for agents (apps/mcp/src/). What an agent relies on:
 // - the official MCP client (@modelcontextprotocol/client) works against it, as a 2026-07-28
 //   client and as a 2025 client with the handshake, with nothing but its githost token;
 // - every `page` a tool returns opens on the web (Claude Code draws no views: the link is what a person gets);

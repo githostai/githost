@@ -7,8 +7,9 @@
 // still reads it, and whether it's archived since, is the repository's now, so one merged read asks
 // (ReadsClient.readable): a repository the caller no longer reads drops out, and in an archived one
 // only what archiving leaves open still asks (an invitation, a key). An owner whose repositories
-// couldn't be read just now keeps its asks: a missed ask is worse than one shown a moment too long,
-// and the Inbox only ever held what the caller could read.
+// couldn't be read just now keeps its asks, but says nothing of them beyond their kind and when, as a
+// thread does (repo's threads-named.ts): the caller may have lost the repository since. An invitation
+// to a repository always says what it is: it's how someone who can't read it yet is told of it.
 //
 // Calls: the Inbox's GET /ready, then the merged reads' readable for the page's repositories (≤ 20,
 // within MAX_READABLE), none when no ask names one (2).
@@ -29,6 +30,9 @@ import { signedIn } from "./names.ts";
 
 /** Each function's subrequests at most. */
 export const BOUNDS = { listReady: 2 };
+
+/** Where an ask with no page to open is read, as a thread's is. */
+const INBOX_PAGE = "/notifications";
 
 /** The most asks one read gives (the Inbox's MAX_READY). */
 export const READY_MAX = 20;
@@ -91,6 +95,12 @@ function askShape(
     ready_since: iso(a.at),
   };
 }
+
+/** An ask whose repository couldn't be checked: its kind, its reason and when, and no words of it. */
+const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({
+  ...a,
+  subject: { type: a.subject.type, title: "", url: origin + INBOX_PAGE },
+});
 
 export type ReadyItem = ReturnType<typeof askShape>;
 
@@ -163,14 +173,17 @@ export async function listReady(
         },
       ];
     const r = found.get(g.repoId);
-    // Not read now: gone, or no longer the caller's to read. Unless its owner couldn't be asked.
+    // Not read now: gone, or no longer the caller's to read. An invitation to it says so all the same.
     if (r === undefined) {
-      if (!unread.has(g.repoId)) return [];
+      const invited = g.kind === "invitation";
+      if (!invited && !unread.has(g.repoId)) return [];
       return [
         {
           kind: g.kind,
           repository: null,
-          asks: g.asks.map((a) => askShape(deps.origin, a, null)),
+          asks: g.asks.map((a) =>
+            askShape(deps.origin, invited ? a : hidden(deps.origin, a), null),
+          ),
           more: g.more,
         },
       ];

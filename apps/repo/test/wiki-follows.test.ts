@@ -14,6 +14,7 @@ import { portsFromEnv } from "../src/repo/ports.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { wikiPort } from "../src/wiki/wiki-port.ts";
+import type * as Wiki from "../src/wiki/wiki.ts";
 import { addRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -43,6 +44,8 @@ const roleKey = (repoId: number, accountId: number): string =>
 /** Whether the repository tells its wiki, and whether the wiki can ask it. */
 let tells = false;
 let answers = true;
+/** What the repository said, kept back until a test lets it through; undefined: nothing is. */
+let hold: ((s: Wiki.Sync | null) => Promise<void>) | undefined;
 
 /** Whose storage stopped counting, in order; and the packs each repository has. */
 const gone: number[] = [];
@@ -54,6 +57,7 @@ beforeEach(() => {
   roles.clear();
   tells = false;
   answers = true;
+  hold = undefined;
 });
 
 const domain = (repoId: number): DurableObjectStub<RepoDomain> =>
@@ -134,10 +138,12 @@ async function wire(repoId: number): Promise<void> {
             : Promise.reject(new Error("not told, by this test")),
         purge: (wikiId, parentId) => wikis.purge(wikiId, parentId),
         share: (parentId, s) => wikis.share(parentId, s),
-        state: (parentId) =>
-          answers
-            ? wikis.state(parentId)
-            : Promise.reject(new Error("no answer, by this test")),
+        state: async (parentId) => {
+          if (!answers) throw new Error("no answer, by this test");
+          const s = await wikis.state(parentId);
+          await hold?.(s);
+          return s;
+        },
       },
     };
     instance.context = undefined;
@@ -334,6 +340,45 @@ describe("a wiki follows its repository", () => {
     await sql(p.repoId, (s) => s.exec("UPDATE repo SET version = 1").toArray());
     expect(CLOSED).toContain(await status(null, p.wikiId));
   });
+
+  for (const first of ["older", "newer"] as const)
+    it(`asked twice at once, the ${first} answer first: the newer one holds`, async () => {
+      const p = await withWiki("private");
+      const heard: string[] = [];
+      const through = new Set<string>();
+      hold = async (s) => {
+        const said = s?.visibility ?? "gone";
+        heard.push(said);
+        while (!through.has(said)) await scheduler.wait(5);
+      };
+      const asked = async (n: number) => {
+        while (heard.length < n) await scheduler.wait(5);
+      };
+      // Each request hears the repository as it was when it asked: public, then private again.
+      expect(await edit(p, { visibility: "public" })).toBe(200);
+      const older = status(null, p.wikiId);
+      await asked(1);
+      expect(await edit(p, { visibility: "private" })).toBe(200);
+      const newer = status(null, p.wikiId);
+      await asked(2);
+      expect(heard).toEqual(["public", "private"]);
+      const order =
+        first === "older"
+          ? ([
+              ["public", older],
+              ["private", newer],
+            ] as const)
+          : ([
+              ["private", newer],
+              ["public", older],
+            ] as const);
+      for (const [said, answer] of order) {
+        through.add(said);
+        await answer;
+      }
+      expect((await stored(p)).visibility).toBe("private");
+      expect(CLOSED).toContain(await newer);
+    });
 
   it("a removed collaborator loses a private wiki, and can't write to it", async () => {
     const p = await withWiki("private");

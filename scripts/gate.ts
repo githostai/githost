@@ -30,7 +30,12 @@
 // prebuilt binaries and every running suite's TMPDIR, gigabytes between them) on its way out, and
 // keeps only the logs, which are what a stopped or failed gate is read from. One that's SIGKILLed
 // can't, so each gate starts by removing run directories over a day old. Node built-ins only.
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import {
+  type ChildProcess,
+  execFileSync,
+  spawn,
+  spawnSync,
+} from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   copyFileSync,
@@ -274,6 +279,19 @@ const SUITES: Suite[] = [
       "--test",
       "tests/system/rows-hold.test.ts",
       "tests/system/rows.test.ts",
+    ],
+    prebuilt: true,
+  },
+  // Every other system test (pnpm test:system less the two above), each file on a serve of its own, so one at a time.
+  {
+    name: "system",
+    cmd: [
+      node,
+      "--test",
+      "--test-concurrency=1",
+      ...filesOf("tests/system/*.test.ts").filter(
+        (f) => !/\/rows(-hold)?\.test\.ts$/.test(f),
+      ),
     ],
     prebuilt: true,
   },
@@ -528,6 +546,29 @@ if (args.includes("--plan")) {
       `error: not TypeScript, or TypeScript with its checks turned off (see scripts/sources.ts):\n  ${sources.slice(0, 50).join("\n  ")}`,
     );
     process.exit(1);
+  }
+  // The format of the files the change touches (pnpm fmt fixes them): under a second, so a landing by a plain push has it too.
+  const touched = (changedFiles(root, gateBase) ?? []).filter(
+    (f) => /\.tsx?$/.test(f) && existsSync(join(root, f)),
+  );
+  if (touched.length > 0) {
+    const fmt = spawnSync(
+      "pnpm",
+      [
+        "exec",
+        "oxfmt",
+        "--check",
+        "--no-error-on-unmatched-pattern",
+        ...touched,
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    if (fmt.status !== 0) {
+      console.error(
+        `error: format (run pnpm fmt):\n${fmt.stdout}${fmt.stderr}`,
+      );
+      process.exit(1);
+    }
   }
   if (preflightOnly) {
     console.log("gate: preflight clean");
