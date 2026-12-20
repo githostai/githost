@@ -241,20 +241,16 @@ void describe("access taken away holds on the next request", () => {
       strictEqual(field(answer, "errors"), undefined, JSON.stringify(answer));
       return field(answer, "data");
     };
-    // The agent's own Project, with the issue on it.
-    const viewer = await graphql(scout, "{ viewer { id } }", {});
-    // createProjectV2 takes an owner's node id, a person's or an organization's, and not a bot's.
-    const owner = btoa(
-      atob(String(field(viewer, "viewer", "id"))).replace(/^BOT_/, "U_"),
-    );
+    // Its person's Project, with the issue on it: an agent's own account owns none, and it works in theirs.
+    const viewer = await graphql(ada, "{ viewer { id } }", {});
     const made = await graphql(
-      scout,
+      ada,
       "mutation($o: ID!, $t: String!) { createProjectV2(input: { ownerId: $o, title: $t }) { projectV2 { id number } } }",
-      { o: owner, t: "Stops" },
+      { o: field(viewer, "viewer", "id"), t: "Stops" },
     );
     const project = field(made, "createProjectV2", "projectV2");
     await graphql(
-      scout,
+      ada,
       "mutation($p: ID!, $c: ID!) { addProjectV2ItemById(input: { projectId: $p, contentId: $c }) { item { id } } }",
       { p: field(project, "id"), c: field(issue, "node_id") },
     );
@@ -265,7 +261,7 @@ void describe("access taken away holds on the next request", () => {
       ["GET", "/api/v3/notifications"],
       [
         "GET",
-        `/api/v3/users/${encodeURIComponent(AGENT)}/projectsV2/${String(field(project, "number"))}/items`,
+        `/api/v3/users/${OWNER}/projectsV2/${String(field(project, "number"))}/items`,
       ],
       [
         "POST",
