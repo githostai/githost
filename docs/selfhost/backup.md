@@ -308,7 +308,17 @@ In order, from the least to the most drastic:
 
 githost's tests prove that an export is consistent and whole, and that a restore brings back everything it holds, on the same instance and on a second one (`tests/backup/`, and the export tests). githost.ai's own backup has been restored whole onto a second instance too. Every repository passed `git fsck` with its refs where they were, and every agent had the grant it had before.
 
-**Rehearse a restore on a second instance**, not on yours. In the same Cloudflare account it can read your instance's backups from the bucket as they are: give your instance's name as `host`. It holds everything your instance does, so keep joining closed, close it again as soon as the restore ends, and take the instance down when you've looked. That run didn't have these in it, so look at them in yours: people signing in through their provider, invitations, teams, and plans.
+**Rehearse a restore on a second instance**, not on yours. In the same Cloudflare account it can read your instance's backups from the bucket as they are: give your instance's name as `host`. It holds everything your instance does, so keep joining closed, close it again as soon as the restore ends, and take the instance down when you've looked.
+
+To check that everything came back, back up the second instance too, then compare the two folders:
+
+```sh
+pnpm backup compare ./backup-restored ./backup-of-the-second-instance
+```
+
+It compares every account and agent's grant, every ref, who has access to each repository, and how many rows each table, Project and account's statuses have, and runs `git fsck` on each repository. It says what differs and exits non-zero if anything does. To get the backup you restored onto your machine, use `pnpm backup download`.
+
+githost.ai's own restore didn't have these in it, so look at them in yours: people signing in through their provider, invitations, teams, and plans.
 
 These can't be run locally either, so rehearse them on an instance you can lose:
 

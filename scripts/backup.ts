@@ -10,6 +10,7 @@
 //                                   <dir>/accounts.jsonl)
 //   accounts <file>                 the instance's accounts only (an administrator's token)
 //   verify  <dir>                   check an export's files against its contents.json
+//   compare <backup> <copy>         a backup against one of the instance it was restored onto
 //   upload <dir> <host> [sha] | download <host> <dir> [backups/<stamp>-<sha12>]
 //                                   a copy of a backup into a bucket, or out of one to keep elsewhere
 //
@@ -1595,7 +1596,7 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
  * The acceptance interface's own accounts (lower case): its fixtures, which a new instance makes for
  * itself. A restore leaves them out, with the repositories they own, and counts them.
  */
-const INTERFACE_OWN: ReadonlySet<string> = new Set([
+export const INTERFACE_OWN: ReadonlySet<string> = new Set([
   "acceptance",
   "acceptance-agents",
 ]);
@@ -2705,9 +2706,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const p = await verifyExport(resolve(a));
       log(p.length > 0 ? p.join("\n") : "whole");
       if (p.length > 0) process.exit(1);
+    } else if (cmd === "compare" && a !== undefined && b !== undefined) {
+      // Here and not above: backup-compare.ts reads this module.
+      const { compareBackups } = await import("./backup-compare.ts");
+      const r = await compareBackups(resolve(a), resolve(b), log);
+      for (const line of r.differs) log(line);
+      if (r.extra.length > 0) log(`only in the copy: ${r.extra.join(", ")}`);
+      log(
+        `compared ${String(r.accounts)} accounts, ${String(r.repositories)} repositories with ${String(r.refs)} refs, ${String(r.projects)} Projects and ${String(r.statuses)} statuses: ${r.differs.length === 0 ? "everything is there" : `${String(r.differs.length)} differ`}`,
+      );
+      if (r.differs.length > 0) process.exit(1);
     } else
       die(
-        "usage: backup export <owner/name> <dir> | backup <dir> | accounts <file> | verify <dir> | upload <dir> <host> [sha] | download <host> <dir> [backups/<stamp>-<sha12>] | pitr <repo|account> <name> --at <time> | --bookmark <b>",
+        "usage: backup export <owner/name> <dir> | backup <dir> | accounts <file> | verify <dir> | compare <backup dir> <copy dir> | upload <dir> <host> [sha] | download <host> <dir> [backups/<stamp>-<sha12>] | pitr <repo|account> <name> --at <time> | --bookmark <b>",
       );
   } catch (e) {
     die((e as Error).message);
