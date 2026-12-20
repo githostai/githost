@@ -6301,6 +6301,7 @@ describe("its items follow their issues", () => {
       number: 2,
       name: "By status",
       ...field,
+      measure: "sum",
     });
 
     for (const [want, no] of [
