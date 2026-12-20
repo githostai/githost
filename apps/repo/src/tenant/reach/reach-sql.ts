@@ -11,7 +11,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0022 from "../../../migrations/reach/0022-tables.sql";
 import accessSet0001 from "../../../migrations/access-set/0001-access-set.sql";
 import accessSet0002 from "../../../migrations/access-set/0002-mark-clock.sql";
-import migration0023 from "../../../migrations/reach/0023-makers-by-repository.sql";
+import migration0025 from "../../../migrations/reach/0025-makers-by-repository.sql";
 import migration0024 from "../../../migrations/reach/0024-invitations-live.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -20,17 +20,18 @@ import type * as Reach from "./reach.ts";
 
 const reachMigrations: readonly Migration[] = [
   { aspect: "reach", version: 22, name: "tables", sql: migration0022 },
-  {
-    aspect: "reach",
-    version: 23,
-    name: "makers-by-repository",
-    sql: migration0023,
-  },
+  // 23 is grant-in-turn (deploy 41's), which comes to main in the same push as this.
   {
     aspect: "reach",
     version: 24,
     name: "invitations-live",
     sql: migration0024,
+  },
+  {
+    aspect: "reach",
+    version: 25,
+    name: "makers-by-repository",
+    sql: migration0025,
   },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
