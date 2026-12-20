@@ -247,7 +247,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
     <p class="muted">Reopen it to review and merge it.</p>
   </section>
 ) : (
-  <section class:list={["merge-box", "mb-open", `mb-${hd.tone}`, { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
+  <section class:list={["merge-box", "mb-open", `mb-${hd.tone}`, { frameless: !framed }]} aria-labelledby="merge-h" id="merge" data-awaits>
     <MergeNote note={note} />
     <div class="mb-head">
       <div class="mb-head-text">

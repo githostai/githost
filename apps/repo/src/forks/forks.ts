@@ -5,11 +5,12 @@
 import type * as Acts from "../acts/acts.ts";
 import type { Principal } from "@githost/lib/claims";
 import type * as Repo from "../repo/repo.ts";
+import {
+  HEAD_GONE_STEP,
+  MAX_LENT_PACKS,
+  MAX_REFS_PAGE,
+} from "./forks-routes.ts";
 
-/** Most refs a snapshot or a copy step carries; `forks/copy-refs` pages the rest. */
-const MAX_REFS_PAGE = 1000;
-/** Most packs a snapshot lends (the ledger's call bound). A repack keeps a live list far smaller. */
-const MAX_LENT_PACKS = 1000;
 /** Most forks one list page answers. */
 const MAX_FORKS_PAGE = 100;
 
@@ -240,4 +241,10 @@ export type {
   ForkSynchronizedAnswer as SynchronizedAnswer,
   ForkVal as Val,
 };
-export { MAX_FORKS_PAGE, MAX_LENT_PACKS, MAX_READERS, MAX_REFS_PAGE };
+export {
+  HEAD_GONE_STEP,
+  MAX_FORKS_PAGE,
+  MAX_LENT_PACKS,
+  MAX_READERS,
+  MAX_REFS_PAGE,
+};

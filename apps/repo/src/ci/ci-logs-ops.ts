@@ -652,7 +652,7 @@ function builtRunLogs(
       [logsZipKey(repoId, runId, attempt)],
       now,
     );
-  completeAttempt(context, runId, attempt);
+  countItems(completeAttempt(context, runId, attempt).jobs.length);
   context.storage.transactionSync(() => {
     if (
       CiLogsSql.settleBuilt(
