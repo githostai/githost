@@ -6,7 +6,9 @@ import { instanceNames, removeInstance } from "./remove.ts";
 void test("an instance's names are its prefix's, one of each, and never another prefix's", () => {
   const n = instanceNames("walk");
   assert.ok(n.Worker.includes("walk-web") && n.Worker.includes("walk-engine"));
-  assert.equal(n.Worker.length, 8);
+  // The eight a deploy makes, and a trial's sign-in provider.
+  assert.equal(n.Worker.length, 9);
+  assert.ok(n.Worker.includes("walk-signin"));
   assert.ok(n.bucket.includes("walk-packs"));
   assert.ok(n.queue.includes("walk-dead"));
   assert.deepEqual(n["API token"], ["walk-packs-s3"]);
@@ -72,7 +74,7 @@ void test("listing deletes nothing", async () => {
   assert.ok(out.some((l) => l.includes("Worker: walk-api, walk-web")));
 });
 
-void test("removing deletes this release's names and leaves a longer prefix's alone", async () => {
+void test("removing deletes the instance's names, and lists and leaves every other under its prefix", async () => {
   const a = account({
     Worker: ["walk-web", "walk-api", "walk-test-web", "walk-signin", "gh-web"],
     queue: ["walk-events", "walk-test-dead"],
@@ -88,6 +90,7 @@ void test("removing deletes this release's names and leaves a longer prefix's al
   assert.deepEqual(r.others.sort(), [
     "Worker walk-test-web",
     "bucket walk-test-packs",
+    "queue walk-events",
     "queue walk-test-dead",
   ]);
   const deleted = a.calls
@@ -97,8 +100,8 @@ void test("removing deletes this release's names and leaves a longer prefix's al
   assert.ok(!deleted.includes("gh-web"));
   assert.ok(!deleted.includes("gh-packs-s3"));
   assert.ok(deleted.includes("walk-packs") && deleted.includes("walk-signin"));
-  // An older release's names go too: no longer prefix owns them.
-  assert.ok(deleted.includes("walk-events"));
+  // Under its prefix, and no name a deploy makes.
+  assert.ok(!deleted.includes("walk-events"));
   assert.ok(!deleted.includes("walk-test-dead"));
 });
 

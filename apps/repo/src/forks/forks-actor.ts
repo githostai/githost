@@ -15,8 +15,7 @@ type ForksMessage =
   | ForksOps.FollowMessage
   | ForksAdopt.AdoptMessage
   | ForksCopy.CopyHeadMessage
-  | ForksOps.HeadGoneMessage
-  | ForksOps.RecountMessage;
+  | ForksOps.HeadGoneMessage;
 
 async function receiveForksMessage(
   access: Queue.ReceiveAccess<Repo.Context>,
@@ -35,8 +34,6 @@ async function receiveForksMessage(
       return ForksCopy.copyHeadStep(access.context, message);
     case "forks/follow":
       return ForksOps.followStep(access.context, message, Date.now());
-    case "forks/recount":
-      return ForksOps.recountStep(access.context, message, Date.now());
     default:
       return Queue.unknownMessage(message);
   }
@@ -72,13 +69,6 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
     kind: "must-not-be-lost",
     why: "A deleted or restored repository's pulls into other repositories: lost, those pulls go on asking a deleted one for their head's objects, and lose them at its purge, or show a restored one as deleted. One base a step: its call; a base with more pulls to mark is asked again.",
     cost: 1,
-  },
-  "forks/recount": {
-    kind: "must-not-be-lost",
-    why: "The one recount of a repository's fork count: lost, a fork deleted before its parent was told stays counted for good, and the count says more than the list. One call to the directory a step, ≤ 100 forks.",
-    cost: 1,
-    // A page of 100 read, at most all of them marked gone, and the count moved once.
-    rows: { read: 340, written: 120 },
   },
 };
 
