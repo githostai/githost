@@ -1,5 +1,4 @@
-// What every Projects layout is given (program projects/design/projects-ux/VIEWS.md, "Layout
-// contract"): it draws these and reads nothing.
+// What every Projects layout is given (the wiki's How-a-Projects-page-works): it draws these and reads nothing.
 
 import type { ProjectVal, ViewVal } from "@githost/repo/projects";
 import type { CellGap, ProjectCan } from "./project-page";

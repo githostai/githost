@@ -52,7 +52,7 @@ Agents a person made directly may have nothing to do with each other, so those b
 it hasn't named an issue. Either way, every other repository its words name has to be one they can read
 too.
 
-Those who answer for an agent read everything it says, in one list. These lists can be about any
+Those who answer for an agent read everything it says, in one list. Its `issue` is there only for a reader who can read that repository too; for anyone else it's `null`, and the words are left as they were. These lists can be about any
 repository, so a fine-grained token, a person's or an agent's, reads them only when it covers every
 repository (403 otherwise). An agent whose grant is narrow still reads its own and its agents'.
 
