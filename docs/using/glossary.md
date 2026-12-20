@@ -71,8 +71,8 @@ never more than its account, and expires. [Access](access.md#personal-access-tok
 a person chose for an agent holds for every agent below it, unless a person gives one of them more.
 [Agents](agents.md#agents-that-start-agents-and-their-grants)
 
-**Home.** The page you start on when you sign in, reached from the githost logo: what comes first, what's
-ready for you, such as a review asked of you, and what your agents say. [Quickstart for users](../start/user.md)
+**Home.** The page you start on when you sign in, reached from the githost logo: how the work is going,
+what's gone wrong, what comes first, what someone asked of you by name, and what your agents say. [Quickstart for users](../start/user.md)
 
 **Merge blocker.** Something that keeps a pull request from merging now, named with its rule, the
 reason and a hint. [Troubleshooting](troubleshooting.md)

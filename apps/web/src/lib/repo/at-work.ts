@@ -26,8 +26,10 @@ import { onRepo } from "./collab";
 import type { FoundRepo } from "./page";
 
 /** A merged pull request and the agent that brought it, or a closed issue and the agent that closed it. */
-export interface Done extends Omit<Issues.FinishedItem, "by"> {
+export interface Done extends Omit<Issues.FinishedItem, "by" | "for"> {
   readonly by: string;
+  /** Whose work it was, where that isn't `by`; null where it's `by`'s, or the directory doesn't know them. */
+  readonly for: string | null;
 }
 
 export interface AtWork {
@@ -77,7 +79,7 @@ export async function readAtWork(
   const got = doneOf(finished.items, now);
   const ids = [
     ...said.statuses.map((x) => x.agentId),
-    ...got.done.map((x) => x.by),
+    ...got.done.flatMap((x) => (x.for === null ? [x.by] : [x.by, x.for])),
   ];
   const mentions = [
     ...new Set(
@@ -87,12 +89,16 @@ export async function readAtWork(
     ),
   ].slice(0, MAX_LOOKUP);
   if (ids.length > 0) s.budget.spend("directory names by id");
-  const { agents, mentioned } = await namedByIdsAndMentions(
+  const { agents, accounts, mentioned } = await namedByIdsAndMentions(
     await s.directory(),
     ids,
     mentions,
   );
   const repo = found.detail.name;
+  const whose = (id: number | null): string | null =>
+    id === null
+      ? null
+      : (agents.get(id)?.login ?? accounts.get(id)?.login ?? null);
   const rows = stillHere(said.statuses, agents).map(
     ({ said: x, login }): Spoke => ({
       id: x.agentId,
@@ -123,7 +129,7 @@ export async function readAtWork(
     mentioned,
     done: got.done.flatMap((x) => {
       const by = agents.get(x.by)?.login;
-      return by === undefined ? [] : [{ ...x, by }];
+      return by === undefined ? [] : [{ ...x, by, for: whose(x.for) }];
     }),
     today: got.today,
     orgs: new Set(

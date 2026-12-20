@@ -10,6 +10,7 @@
 // Interleaving: each write's can() awaits (the Tenant); its transaction re-reads every row it
 // depends on.
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import { reachOf } from "../objects/objects-own.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import { isRefName } from "../refs/refs.ts";
@@ -128,6 +129,8 @@ async function listDeployments(
     limit: q.limit,
     skip: q.skip,
   });
+  // Each passed over to reach a numbered page, and each shown.
+  countItems(q.skip + items.length);
   const last = items.at(-1);
   return {
     items,
@@ -251,11 +254,13 @@ async function deleteDeployment(
       DeploymentsSql.selectDeployment(context.sql, deploymentId) ?? notFound();
     if (
       isActive(d.state) &&
-      DeploymentsSql.countIn(context.sql, d.environment) > 1
+      DeploymentsSql.severalIn(context.sql, d.environment)
     )
       invalid(
         "We cannot delete an active deployment unless it is the only deployment in a given environment.",
       );
+    // Its statuses go with it, at most MAX_STATUSES.
+    countItems(DeploymentsSql.statusCount(context.sql, deploymentId));
     DeploymentsSql.deleteDeployment(context.sql, deploymentId);
   });
 }
@@ -277,6 +282,7 @@ async function listStatuses(
     q.limit,
     q.skip,
   );
+  countItems(q.skip + items.length);
   const last = items.at(-1);
   return {
     items,
@@ -389,7 +395,13 @@ async function listEnvironments(
   q: Deployments.Span,
 ): Promise<Deployments.EnvironmentList> {
   await can(access, "deployments:read");
-  return DeploymentsSql.listEnvironments(access.context.sql, q.limit, q.skip);
+  const list = DeploymentsSql.listEnvironments(
+    access.context.sql,
+    q.limit,
+    q.skip,
+  );
+  countItems(q.skip + list.items.length);
+  return list;
 }
 
 /** `GET /environments/:name`. */
