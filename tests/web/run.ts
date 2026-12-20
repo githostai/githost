@@ -14016,6 +14016,69 @@ jobs:
       ).id;
       const base = `/orgs/pt-tools/projects/${n}`;
 
+      // The issue's Status, set from its sidebar: the menu fetched in place, its page without
+      // JavaScript, and the write, which comes back to the issue saying what it did.
+      {
+        const projectId = (await api<{ id: number }>("GET", rest)).id;
+        const field = `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/status`;
+        const menu = await b.get(`${field}/menu`);
+        expect(
+          menu.status === 200 &&
+            shows(menu.html, "Todo") &&
+            shows(menu.html, "No Status") &&
+            !/<html|<header/.test(menu.html),
+          `${field}/menu: ${menu.status} ${menu.html.slice(0, 200)}`,
+        );
+        inBudget(`${field}/menu`, menu);
+        const sheet = await b.get(field);
+        expect(
+          sheet.status === 200 && shows(sheet.html, "Status in Tools"),
+          `${field}: ${sheet.status}`,
+        );
+        inBudget(field, sheet);
+        const todo = must(
+          /name="option" value="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*Todo/.exec(
+            sheet.html,
+          )?.[1],
+          "Todo's option",
+        );
+        const set = await b.post(field, {
+          option: todo,
+          back: `/pt-tools/work/issues/${issue.number}`,
+        });
+        expect(
+          set.status === 303 &&
+            (set.location ?? "").startsWith(
+              `/pt-tools/work/issues/${issue.number}?`,
+            ) &&
+            (set.location ?? "").endsWith("#side-projects"),
+          `${field} POST: ${set.status} ${set.location ?? ""}`,
+        );
+        inBudget(field, set);
+        const now = await api<{ fields: { name: string; value: unknown }[] }>(
+          "GET",
+          `${rest}/items/${issueItem}?fields=${
+            must(
+              (
+                await api<{ id: number; name: string }[]>(
+                  "GET",
+                  `${rest}/fields`,
+                )
+              ).find((f) => f.name === "Status"),
+              "the Status field",
+            ).id
+          }`,
+        );
+        expect(
+          JSON.stringify(now).includes("Todo"),
+          `the Status wasn't set: ${JSON.stringify(now).slice(0, 300)}`,
+        );
+        const gone = await b.get(
+          `/pt-tools/work/issues/${issue.number}/projects/${projectId}/fields/nosuch`,
+        );
+        expect(gone.status === 404, `a field that isn't one: ${gone.status}`);
+      }
+
       // Settings.
       const here = `${base}/settings`;
       const page = await b.get(here);

@@ -190,3 +190,9 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
   {!can.ok && Astro.locals.me !== null && <p class="hint side-sec facts-sec">{can.why}</p>}
   {!top && <slot name="end" />}
 </Tag>
+<script>
+  // The Projects section's Status menus (components/collab/SideProjects.astro): that section comes
+  // later, as a server island, so its presses are listened for here, on the page that holds it.
+  import { fieldMenus } from "../../lib/side-field-menu";
+  fieldMenus(document);
+</script>

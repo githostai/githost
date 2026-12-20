@@ -97,7 +97,7 @@ export default async function walk(w: Walk): Promise<void> {
   await projects.getByText("Kiosk launch").waitFor();
   check("the sidebar lists its Project", true);
   await projects.locator("summary").click();
-  await projects.getByRole("radio", { name: "Spring upkeep" }).check();
+  await projects.getByRole("checkbox", { name: "Spring upkeep" }).check();
   await projects.getByRole("button", { name: "Add to project" }).click();
   await page.waitForURL(/#side-projects$/);
   await page
@@ -141,7 +141,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/harbor/host/pull/${String(pull)}`);
   const pullProjects = page.getByRole("region", { name: "Projects" });
   await pullProjects.locator("summary").click();
-  await pullProjects.getByRole("radio", { name: "Kiosk launch" }).check();
+  await pullProjects.getByRole("checkbox", { name: "Kiosk launch" }).check();
   await pullProjects.getByRole("button", { name: "Add to project" }).click();
   await page.waitForURL(/#side-projects$/);
   await page

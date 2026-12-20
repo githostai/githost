@@ -822,5 +822,11 @@
   ],
   "users/[user]/projects/index.astro": [
     "projects lists: an org's and a person's Projects, open and closed, sorted, searched, paged, New project; private ones to members only; each axe-clean and in budget"
+  ],
+  "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field].astro": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
+  ],
+  "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field]/menu.astro": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ]
 }
