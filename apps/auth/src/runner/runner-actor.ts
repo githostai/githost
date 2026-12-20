@@ -40,11 +40,15 @@ interface RunnerAddedByMessage {
   readonly at: number;
 }
 
-/** Tell the organizations this person owns, with ids past `after`, that they were revoked at `at`. */
+/**
+ * Tell the organizations this person owns, with ids past `after`, that they were revoked at `at`;
+ * `again`: the walk's second time round, which queues no third.
+ */
 interface RunnerAdderGoneMessage {
   readonly type: "runner/adder-gone";
   readonly at: number;
   readonly after: number;
+  readonly again: boolean;
 }
 
 type RunnerMessage =
@@ -77,7 +81,7 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
   },
   "runner/adder-gone": {
     kind: "must-not-be-lost",
-    why: "Queued in the transaction that revokes a person: the organizations they own hear it a page at a time, so the computers they added there end. Lost, those computers go on taking work on a machine that's theirs after they've lost their standing. A failed step queues its successor from the last organization told; telling one twice is harmless, since its runner/added-by finds nothing left.",
+    why: "Queued in the transaction that revokes a person: the organizations they own hear it a page at a time, so the computers they added there end. Lost, those computers go on taking work on a machine that's theirs after they've lost their standing. A failed step queues its successor from the last organization told. The walk goes round once more an hour later, for an organization the directory's copy of owners hadn't caught up with; telling one twice is harmless, since its runner/added-by finds nothing left.",
     cost: RunnerOps.ADDER_GONE_COST,
     // The account read; the next page queued.
     rows: { read: 4, written: 3 },

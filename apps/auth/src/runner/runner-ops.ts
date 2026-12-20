@@ -546,7 +546,12 @@ function endAddedBy(
   if (entity.type !== "Organization") return;
   const by = at + ADDED_CLOCKS_APART_MS;
   for (const runner of RunnerSql.listLive(context.sql, entity.accountId))
-    if (runner.createdBy === memberId && runner.createdAt <= by)
+    // A computer only: a container's createdBy is whoever first started its agent, and it's githost's.
+    if (
+      runner.kind === "local" &&
+      runner.createdBy === memberId &&
+      runner.createdAt <= by
+    )
       revokeRow(
         context,
         { accountId: entity.accountId, id: runner.id },
@@ -598,20 +603,32 @@ const ADDER_GONE_COST = 1 + ADDER_GONE_PAGE;
 const ADDER_GONE_RETRY_MS = 30_000;
 
 /**
+ * The walk goes round once more this much later: an organization whose Tenant hadn't yet told the
+ * directory its owners is missed the first time, and found once the copy has caught up. Telling one
+ * twice changes nothing.
+ */
+const ADDER_GONE_AGAIN_MS = 3_600_000;
+
+/**
  * A person's account was revoked at `at`: each organization they own (the directory's copy of its
- * owners) is told, a page at a time, so the computers they added there end (POST /runners/adder-gone).
- * Queued in the revoke's transaction. Restoring them brings none back: they add them again.
+ * owners) is told, a page at a time, so the computers they added there end (POST /runners/adder-gone),
+ * and the walk goes round once more ADDER_GONE_AGAIN_MS later (`again`). Queued in the revoke's
+ * transaction. Restoring them brings none back: they add them again.
  */
 function adderGoneLater(
   context: Account.Context,
   at: number,
-  after = 0,
+  { after, again }: { readonly after: number; readonly again: boolean } = {
+    after: 0,
+    again: false,
+  },
   scheduled?: number,
 ): void {
   const message: RunnerActor.AdderGoneMessage = {
     type: "runner/adder-gone",
     at,
     after,
+    again,
   };
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
@@ -627,7 +644,7 @@ function adderGoneLater(
  */
 async function adderGoneStep(
   context: Account.Context,
-  { at, after }: RunnerActor.AdderGoneMessage,
+  { at, after, again }: RunnerActor.AdderGoneMessage,
 ): Promise<void> {
   const personId = context.entity.accountId;
   let told = after;
@@ -658,11 +675,27 @@ async function adderGoneStep(
       told = orgId;
     }
     if (page.more)
-      context.storage.transactionSync(() => adderGoneLater(context, at, told));
+      context.storage.transactionSync(() =>
+        adderGoneLater(context, at, { after: told, again }),
+      );
+    else if (!again)
+      context.storage.transactionSync(() =>
+        adderGoneLater(
+          context,
+          at,
+          { after: 0, again: true },
+          Date.now() + ADDER_GONE_AGAIN_MS,
+        ),
+      );
   } catch (error) {
     console.error("runner/adder-gone: failed", personId, error);
     context.storage.transactionSync(() =>
-      adderGoneLater(context, at, told, Date.now() + ADDER_GONE_RETRY_MS),
+      adderGoneLater(
+        context,
+        at,
+        { after: told, again },
+        Date.now() + ADDER_GONE_RETRY_MS,
+      ),
     );
   }
 }

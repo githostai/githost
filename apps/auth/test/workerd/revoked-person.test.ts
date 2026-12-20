@@ -1513,6 +1513,24 @@ describe("a computer someone added to an organization", () => {
   const works = async (token: string): Promise<boolean> =>
     (await call(ACCOUNTS.org, token, "POST", "/runner/verify")).status === 200;
 
+  /** The messages of `type` queued at account `id`, with when each is due. */
+  const queued = (
+    id: number,
+    type: string,
+  ): Promise<{ payload: unknown; scheduled: number }[]> =>
+    runInDurableObject(stubAt(id), (_i, state) =>
+      state.storage.sql
+        .exec<{ payload: string; scheduled: number }>(
+          "SELECT payload, scheduled FROM actor_queue WHERE type = ?",
+          type,
+        )
+        .toArray()
+        .map((r) => {
+          const payload: unknown = JSON.parse(r.payload);
+          return { payload, scheduled: r.scheduled };
+        }),
+    );
+
   /** The organization's removed computers, as its other owner lists them. */
   const removed = async (): Promise<unknown[]> => {
     const list = await call(
@@ -1552,21 +1570,69 @@ describe("a computer someone added to an organization", () => {
       expect(await works(other.token)).toBe(true);
     });
 
-  it("ends, with the sessions on it, once an administrator revokes the person who added it", async () => {
+  it("ends, with the sessions on it, once an administrator revokes the person who added it, the directory catching up or not", async () => {
     const { theirs, other } = await twoComputers();
-    // The directory's copy of who owns it, as the organization's Tenant writes it.
+    // The directory's copy of who owns it, as the organization's Tenant writes it, isn't there yet.
+    await revokePerson([]);
+    await settle(ACCOUNTS.org);
+    expect(await works(theirs.token)).toBe(true);
+    // The walk goes round again an hour later, when the copy has caught up.
+    const again = await queued(ACCOUNTS.person, "runner/adder-gone");
+    expect(again).toHaveLength(1);
+    expect(again[0]?.payload).toMatchObject({ after: 0, again: true });
+    expect(again[0]?.scheduled ?? 0).toBeGreaterThan(Date.now() + 3_500_000);
     for (const owner of [ACCOUNTS.person, ACCOUNTS.stranger])
       await env.directory
         .prepare("INSERT INTO org_owners (account_id, org_id) VALUES (?, ?)")
         .bind(owner, ACCOUNTS.org)
         .run();
-    await revokePerson([]);
+    await runInDurableObject(stubAt(ACCOUNTS.person), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'runner/adder-gone'",
+      );
+    });
+    await settle(ACCOUNTS.person);
     await settle(ACCOUNTS.org);
     expect(await works(theirs.token)).toBe(false);
     expect(await sentToQueue(theirs.id)).toEqual(["POST /", "POST /revoke"]);
     expect(await works(other.token)).toBe(true);
     expect(await sentToQueue(other.id)).toEqual(["POST /"]);
     expect(await removed()).toEqual([{ id: theirs.id, revokedBy: "adder" }]);
+    // Its second time round queues no third.
+    expect(await queued(ACCOUNTS.person, "runner/adder-gone")).toEqual([]);
+  });
+
+  it("leaves githost's own container for an organization's agent the person first started", async () => {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    await keeps(ACCOUNTS.org);
+    const agent = await makeAgent("org", "org-builder");
+    const session = await startSession(agent);
+    const container = await runInDurableObject(
+      stubAt(ACCOUNTS.org),
+      (_i, state) =>
+        state.storage.sql
+          .exec<{ kind: string; createdBy: number; revokedAt: number | null }>(
+            "SELECT kind, createdBy, revokedAt FROM Runner WHERE id = ?",
+            session.runner,
+          )
+          .toArray(),
+    );
+    expect(container).toEqual([
+      { kind: "container", createdBy: ACCOUNTS.person, revokedAt: null },
+    ]);
+    await hear("demoted", Date.now());
+    await settle(ACCOUNTS.org);
+    const after = await runInDurableObject(stubAt(ACCOUNTS.org), (_i, state) =>
+      state.storage.sql
+        .exec<{ revokedAt: number | null }>(
+          "SELECT revokedAt FROM Runner WHERE id = ?",
+          session.runner,
+        )
+        .toArray(),
+    );
+    expect(after).toEqual([{ revokedAt: null }]);
+    expect(await removed()).toEqual([]);
   });
 
   it("is ended only on auth's word for the person it acts for", async () => {
