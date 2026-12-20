@@ -297,7 +297,7 @@ const takesOwn = (mark: AccessSetSql.WithdrawalRow): boolean =>
   mark.repoId === 0 && mark.excepts;
 
 /**
- * `reach/withdrawn`: one page of the oldest mark's subtree. A row below it given before the mark is
+ * `reach/withdrawn`: one page of the oldest mark's subtree, after what a person who left held themselves. A row below it given before the mark is
  * deleted (or lowered to its cap), audited as following from the withdrawal's act, and its holder's
  * home told; then the cursor moves past the page. A short page of collaborator rows moves on to the
  * "all of" rows, where the mark reaches them; a short page there clears the mark. The next step is
@@ -318,7 +318,22 @@ function step(context: Tenant.Context, now: number): StepDone {
         told.add(accountId);
         n++;
       };
-      if (mark.cursorRepo !== -1) {
+      // A person who left: their own rows and invitations first, gone a page at a time.
+      const person = takesOwn(mark) ? AccessSetSql.personAt(mark.path) : null;
+      if (person !== null && mark.cursorRepo === null) {
+        const own = AccessSetSql.accessOf(sql, person, mark.at, CASCADE_PAGE);
+        for (const row of own)
+          if (takeRow(context, mark, row, now)) took(row.accountId);
+        const invites = ReachSql.removeRepoInvitationsBy(
+          sql,
+          person,
+          mark.at,
+          CASCADE_PAGE,
+        );
+        for (const id of invites) ViewsOps.uninvited(context, person, id, now);
+        if (own.length < CASCADE_PAGE && invites.length < CASCADE_PAGE)
+          AccessSetSql.setCursor(sql, mark, mark.path, 0);
+      } else if (mark.cursorRepo !== -1) {
         const rows = AccessSetSql.accessBelow(
           sql,
           mark.path,
@@ -367,19 +382,28 @@ function step(context: Tenant.Context, now: number): StepDone {
 
 /**
  * In an act in force: everything an agent or a person was given here goes, with everything below it, as
- * `accountId` leaves the organization. A person's rows aren't an agent's, and stay: whom they gave a
- * repository to by hand. An agent of the organization's own answers to it, so its path isn't below the
- * person who made it, and it keeps its rows when they leave. It loses them when it's the one leaving. `path`: an agent's, found before the act (pathOf).
+ * `accountId` leaves the organization. An agent of the organization's own answers to it, so its path isn't
+ * below the person who made it, and it keeps its rows when they leave. It loses them when it's the one
+ * leaving. `path`: an agent's, found before the act (pathOf). `keep`: a person keeps the roles they were
+ * given by name, and their invitations to repositories; their agents still lose theirs.
  */
 function left(
   context: Tenant.Context,
   accountId: number,
   path: string | null,
   now: number,
+  keep: boolean,
 ): void {
   const { sql } = context;
   if (!isAgentId(accountId)) {
-    withdrawBelow(context, 0, AccessSetSql.ownerPath(accountId), null, now);
+    withdrawBelow(
+      context,
+      0,
+      AccessSetSql.ownerPath(accountId),
+      null,
+      now,
+      !keep,
+    );
     return;
   }
   AccessSetSql.deleteAgentAll(sql, accountId);
@@ -402,28 +426,45 @@ function left(
   }
 }
 
-/** Most agents a count of those below one goes to. */
-const BELOW_COUNTED = 100;
+/** Most agents, or repositories, a count of what leaves with an account goes to. */
+const LEAVING_COUNTED = 100;
+
+/** How many of a leaving person's repositories are named. */
+const LEAVING_NAMED = 2;
 
 /**
- * Who loses what they were given here with `accountId`, if it leaves (left): how many agents below it
- * hold anything here, whoever in its line made them. 0 for an agent whose makers nobody knows, which
- * leaves alone.
+ * What goes with `accountId`, if it leaves (left): how many agents below it hold anything here, whoever
+ * in its line made them, and the repositories a person was given by name. No agents for one whose makers
+ * nobody knows, which leaves alone.
  */
-async function holdersBelow(
+async function leaving(
   context: Tenant.Context,
   accountId: number,
-): Promise<Reach.HoldersBelow> {
+): Promise<Reach.Leaving> {
   const path = isAgentId(accountId)
     ? await pathOf(context, accountId)
     : AccessSetSql.ownerPath(accountId);
-  if (path === null) return { agents: 0, more: false };
-  const n = AccessSetSql.countHoldersBelow(
-    context.sql,
-    path,
-    BELOW_COUNTED + 1,
-  );
-  return { agents: Math.min(n, BELOW_COUNTED), more: n > BELOW_COUNTED };
+  const n =
+    path === null
+      ? 0
+      : AccessSetSql.countHoldersBelow(context.sql, path, LEAVING_COUNTED + 1);
+  const given = isAgentId(accountId)
+    ? { n: 0, names: [] }
+    : AccessSetSql.givenTo(
+        context.sql,
+        accountId,
+        LEAVING_COUNTED + 1,
+        LEAVING_NAMED,
+      );
+  return {
+    agents: Math.min(n, LEAVING_COUNTED),
+    more: n > LEAVING_COUNTED,
+    repositories: {
+      count: Math.min(given.n, LEAVING_COUNTED),
+      more: given.n > LEAVING_COUNTED,
+      names: given.names,
+    },
+  };
 }
 
 /**
@@ -920,20 +961,16 @@ function giveRow(
   ]);
   const held =
     differ && ReachSql.rankOf(role) >= ReachSql.rankOf("write") ? "read" : role;
+  const givenAt = as?.givenAt ?? AccessSetSql.timeAfterMarks(context.sql, now);
   ReachSql.putAccess(
     context.sql,
     repoId,
     accountId,
     { role: held, refs, paths },
+    givenAt,
     as === undefined ? AccessSetSql.treeRoot(path) : as.giverRoot,
   );
-  AccessSetSql.stampAccess(
-    context.sql,
-    repoId,
-    accountId,
-    path,
-    as?.givenAt ?? AccessSetSql.timeAfterMarks(context.sql, now),
-  );
+  AccessSetSql.stampAccess(context.sql, repoId, accountId, path, givenAt);
   ViewsOps.grantChanged(context, repoId, accountId, held, now);
   return held;
 }
@@ -1461,7 +1498,7 @@ export {
   fillPathOnUse,
   grantCap,
   grantRank,
-  holdersBelow,
+  leaving,
   left,
   makerOf,
   limitBelow,
