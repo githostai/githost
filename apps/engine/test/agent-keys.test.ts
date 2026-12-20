@@ -526,8 +526,8 @@ void describe("a CI job's keys", () => {
   });
 });
 
-describe("githost's own hosts", () => {
-  it("are every host the instance answers on, for held-back secrets and saved keys alike", () => {
+void describe("githost's own hosts", () => {
+  void it("are every host the instance answers on, for held-back secrets and saved keys alike", () => {
     const env = {
       RUNNER_GATEWAY: "https://githost.example",
       OWN_HOSTS: "api.githost.example, mcp.githost.example,www.githost.example",
