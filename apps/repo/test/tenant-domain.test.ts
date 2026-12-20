@@ -518,7 +518,7 @@ interface Model {
   readonly access: ReadonlyMap<string, Reach.Role>;
 }
 
-/** The rule as its statement reads (design/tenant.md, "The one rule"), written apart from its SQL. */
+/** The rule as its statement reads, written apart from its SQL. */
 function modelRank(
   m: Model,
   repoId: number,

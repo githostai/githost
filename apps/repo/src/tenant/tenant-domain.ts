@@ -1,5 +1,5 @@
-// The Tenant Domain's Durable Object (backend-domain): an owner's hub, `t<accountId>`. Program
-// design: design/tenant.md; its routes are tenant-routes.ts, and that table drives the edge.
+// The Tenant Domain's Durable Object (backend-domain): an owner's hub, `t<accountId>`. Its
+// routes are tenant-routes.ts, and that table drives the edge.
 //
 // The edge, in order: read the claims once (addressed to this object); match the route in
 // TENANT_ROUTES and check the claims against its `accepts`; a Tenant not constructed answers 404 to
@@ -934,7 +934,7 @@ class TenantDomain extends DurableObject<Env> {
   /**
    * An agent's seal names the grant version auth sealed; its home Tenant (its owner's) holds the
    * grant and its version. An older one, or none where the home holds a version past 0, is 401
-   * `grant-stale`, and the front fetches a fresh seal once (system-design.md, claims). An agent whose
+   * `grant-stale`, and the front fetches a fresh seal once. An agent whose
    * home holds no grant is 403 `no-grant` (fail closed). This is the +1 subrequest every principal
    * route counts, and no subrequest when the agent's home is this Tenant.
    */
