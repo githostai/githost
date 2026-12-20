@@ -370,6 +370,55 @@ describe("adding a computer with a code", () => {
     expect(await runners("org")).toEqual([]);
   });
 
+  it("lets only whoever added it start agents there, unless the page's yes named others", async () => {
+    await world();
+    const list = async (account: FixtureAccount, join: string) => {
+      const id = String(field((await collect(account, join)).body, "id"));
+      return (
+        await atObject(
+          account,
+          await page(),
+          "GET",
+          "/runners/" + id + "/allowed",
+        )
+      ).body;
+    };
+    const alone = await bothSaidYes("org");
+    expect(await list("org", alone.join)).toEqual({
+      createdBy: ACCOUNTS.person,
+      allowed: [],
+    });
+
+    const { join, code } = await make("org");
+    const answered = await answer("org", code);
+    const words = (field(answered.body, "words") as string[]).join(" ");
+    await said("org", join, true);
+    const yes = async (others: unknown) =>
+      await atObject("org", await page(), "POST", "/joins/" + join + "/add", {
+        words,
+        others,
+      });
+    for (const wrong of ["all", [0], ["mona"], Array(11).fill(1)])
+      expect((await yes(wrong)).status).toBe(422);
+    expect(field((await look("org", join)).body, "state")).toBe("ready");
+    // Twice the same, and whoever says yes, who may already.
+    const added = await yes([
+      ACCOUNTS.stranger,
+      ACCOUNTS.stranger,
+      ACCOUNTS.person,
+    ]);
+    expect(added.status).toBe(200);
+    expect(field(added.body, "others")).toBe(1);
+    // A second press says nothing more.
+    expect(field((await yes([])).body, "others")).toBe(1);
+    expect(await list("org", join)).toMatchObject({
+      createdBy: ACCOUNTS.person,
+      allowed: [{ allowedId: ACCOUNTS.stranger, addedBy: ACCOUNTS.person }],
+    });
+    // Collected again, as when the answer is lost: the list is as it was.
+    expect(field((await collect("org", join)).body, "state")).toBe("joined");
+  });
+
   it("is what the helper the other tests use does", async () => {
     await world();
     const { id, token } = await joinComputer("person", "person");

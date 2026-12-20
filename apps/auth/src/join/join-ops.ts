@@ -121,25 +121,48 @@ async function look(
   return view(access.context, row);
 }
 
+/** POST /joins/:id/add's body: the words the page showed, and who else may start agents there. */
+function parseAdd(body: Readonly<Record<string, unknown>>): {
+  readonly words: string;
+  readonly others: readonly number[];
+} {
+  const { words, others = [] } = body;
+  if (
+    !Array.isArray(others) ||
+    others.length > Join.MAX_OTHERS ||
+    !others.every((id) => typeof id === "number" && AccountOps.isId(id))
+  )
+    throw invalid(
+      "others: at most " + String(Join.MAX_OTHERS) + " account ids",
+    );
+  return { words: typeof words === "string" ? words : "", others };
+}
+
 /**
  * POST /joins/:id/add: the page's yes, to the computer whose three words it showed. The words come back with
- * it, so a yes is only ever to what was on the page.
+ * it, so a yes is only ever to what was on the page. Whoever says it registers the computer, so it's theirs to
+ * say who else may start agents on it (RunnerOps.changeAllowed): nobody, unless they name them here.
  */
 async function add(
   access: Account.ContextAccess,
   id: string,
-  words: string,
+  yes: { readonly words: string; readonly others: readonly number[] },
   now: number,
 ): Promise<Join.View> {
   const by = await RunnerOps.requireRole(access, "owner");
   const { context } = access;
   const { accountId } = RunnerOps.requireLiveOwner(context);
   RunnerOps.requireRoom(context);
-  if (find(context, id, now)?.words !== words) throw noJoin();
+  if (find(context, id, now)?.words !== yes.words) throw noJoin();
   const row = JoinSql.add(
     context.sql,
     { accountId, id },
-    { id: by, now, runnerId: RunnerOps.newRunnerId() },
+    {
+      id: by,
+      now,
+      runnerId: RunnerOps.newRunnerId(),
+      others: [...new Set(yes.others)].filter((other) => other !== by),
+    },
   );
   if (row !== undefined) return view(context, row);
   // Pressed twice: it's as it was said the first time.
@@ -330,6 +353,19 @@ async function collect(
         createdBy: addedBy,
         createdAt: now,
       });
+      for (const allowedId of Join.othersOf(row))
+        RunnerSql.changeAllowed(
+          context.sql,
+          { accountId, id: runnerId },
+          {
+            allowedId,
+            change: "added",
+            changedBy: addedBy,
+            // Said on the page, by a person signed in there: a code is never made or added on a token.
+            through: "session",
+            at: now,
+          },
+        );
       return;
     }
     if (
@@ -363,6 +399,7 @@ export {
   look,
   make,
   noJoin,
+  parseAdd,
   parseAnswer,
   refuse,
   said,
