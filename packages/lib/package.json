@@ -6,6 +6,8 @@
   "exports": {
     "./bytes": "./src/bytes.ts",
     "./chain-since": "./src/chain-since.ts",
+    "./body-changed": "./src/body-changed.ts",
+    "./checked-body": "./src/checked-body.ts",
     "./content-digest": "./src/content-digest.ts",
     "./since-last-release": "./src/since-last-release.ts",
     "./leaked": "./src/leaked.ts",
@@ -44,6 +46,7 @@
     "./key-names": "./src/key-names.ts",
     "./agent-image": "./src/agent-image.ts",
     "./agent-model": "./src/agent-model.ts",
+    "./remote-control": "./src/remote-control.ts",
     "./agent-size": "./src/agent-size.ts",
     "./codespace-machines": "./src/codespace-machines.ts",
     "./devcontainer": "./src/devcontainer.ts",

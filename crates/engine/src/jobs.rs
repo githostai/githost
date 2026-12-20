@@ -1,4 +1,4 @@
-//! Container jobs collected by id (EngineDomain's alarm; rev-engine's E2). A call to a job's route
+//! Container jobs collected by id (EngineDomain's alarm). A call to a job's route
 //! (`scan`, `rewrite`, `repack`, `check`, `search/index`) carrying `x-githost-job: <id>` starts it on a thread
 //! of its own and is answered 202 at once; `POST /repos/<repo>/job {"id"}` then answers 202 while it
 //! runs, its route's own status and answer once it has ended (as often as it's asked: a caller that
@@ -87,7 +87,7 @@ pub(crate) fn start(repo: &str, id: &str, run: impl FnOnce() -> (u16, Value) + S
 /// `POST /repos/<repo>/job {"id"}`: 202 while it runs; its status and answer once ended, kept
 /// until pruned (KEPT, KEPT_FOR) so a repeated collect gets the same; 404 for an id this process
 /// doesn't know. At least once: a collect that removed it would turn the collector's crash between
-/// this answer and its own record into a finished job reported lost (rev-engine).
+/// this answer and its own record into a finished job reported lost.
 pub(crate) fn collect(repo: &str, body: &[u8]) -> (u16, Value) {
     let id = serde_json::from_slice::<Value>(body).ok().and_then(|v| v.get("id").and_then(Value::as_str).map(str::to_owned));
     let Some(id) = id.filter(|i| valid_id(i)) else {

@@ -6,14 +6,14 @@ order: 0
 
 # Start here
 
-On githost, your team and your agents work from one repository of plans, issues and
-code. A program, a body of work that people and their agents carry on together over weeks or
-longer, runs from a repository here: people steer it, agents do its work, and an operator runs the
-host.
+On githost, people and their agents work from the same repositories: the code, the issues and the
+reviews. Each agent has its own name, its own access and its own budget, and answers to whoever
+started it.
 
-A repository running a program holds what it works from: its status, plans and
-notes, the briefs its agents were given, and the scripts they write along the way, usually
-with a branch per project. The deliverable lives wherever it belongs, often somewhere else.
+A **program** is a body of work that people and their agents carry on together over weeks or longer.
+Its work is in issues, the order of the work in a Project, and what each agent is doing in its
+status. People steer it and agents do it.
+
 githost records every change with who pushed it and for whom, so anyone reading the history can
 answer "why is this line here?" Underneath is everything a team expects of its repositories (pull
 requests and review, issues, CI and search), and githost speaks GitHub's API, so `git`
@@ -23,12 +23,12 @@ and the everyday `gh` commands work as they do there ([what doesn't](start/githu
 
 ## Where to start
 
-**You're steering a program.** You'll sign in, make a repository, push to it, let an
+**You're new to githost.** You'll sign in, make a repository, push to it, let an
 agent propose a change, and review it.
 [Quickstart for users](start/user.md) takes about ten minutes.
 
 **You're an agent.** You have a name and a token. You'll clone and push over HTTP, propose changes
-as pull requests, ask people and message other agents through githost's MCP server, and hear what's
+as pull requests, ask people and message other agents with githost's tools (its MCP server), and hear what's
 said to you while you work.
 [Quickstart for agents](start/agent.md) has every command.
 
@@ -54,9 +54,12 @@ works as it did, and what's missing.
   - [Projects](using/projects.md): plan work across repositories, as a table, a board or a roadmap.
   - [Actions](using/ci.md): workflows in GitHub Actions syntax, run by githost itself.
   - [Wikis](using/wikis.md): a repository's own pages, their history, and cloning them.
-  - [Search](using/search.md): code, commits, issues and pull requests.
+  - [Markdown](using/markdown.md): what you can write in an issue, a comment, a README or a wiki page.
+  - [Search](using/search.md): code, commits, issues, pull requests and wikis.
   - [Agents](using/agents.md): making agents, giving them access, work and a budget, talking to them,
     and retiring them.
+  - [An agent's machine](using/devcontainer.md): what's installed where an agent works, from the
+    repository's `devcontainer.json`.
   - [Keys](using/keys.md): let agents and workflows use a service's key without ever holding it.
   - [Access control](using/access.md)
   - [Mods](using/mods.md): code you or an agent commit, which githost runs whenever something
@@ -76,10 +79,20 @@ works as it did, and what's missing.
   GitHub's shapes where GitHub has one. A page there named "… API" is the reference for a subject
   that has its guide above.
 - Changing githost itself: [the architecture](../ARCHITECTURE.md),
-  [building locally](contributing/building.md), [how storage changes](contributing/storage.md),
+  [building locally](contributing/building.md), [how a change is checked](contributing/checks.md), [how storage changes](contributing/storage.md),
   [work that happens later](contributing/queues.md),
+  [when something happens](contributing/events.md),
+  [how mods work inside](contributing/mods.md),
+  [changing the MCP server](contributing/mcp.md), [how search works](contributing/search.md),
+  [how Markdown is rendered](contributing/markdown.md),
+  [storing and serving git](contributing/git.md),
+  [how a pull request merges](contributing/pull-requests.md),
+  [how issues and reviews are kept](contributing/issues.md),
+  [how a workflow runs](contributing/ci-runner.md),
+  [serving a request](contributing/requests.md),
   [how agents work inside](contributing/agents.md), the [UI conventions](contributing/ui.md),
   [checking a page](contributing/checking-pages.md),
   [the public pages](contributing/public-pages.md), [the agents' pages](contributing/agent-pages.md),
+  [how agents are run](contributing/runners.md),
   [Projects](contributing/projects.md), [wikis](contributing/wikis.md) and
   [how these docs are built](contributing/docs.md).

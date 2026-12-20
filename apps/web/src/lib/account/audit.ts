@@ -358,6 +358,10 @@ function sentenceOf(
     }
     case "bypass":
       return `${by} went past a branch rule on ${r.on}`;
+    case "run": {
+      const n = before?.["number"];
+      return `${by} deleted workflow run${typeof n === "number" ? ` #${String(n)}` : ""} from ${r.on}`;
+    }
     case "token":
       return `${by} ${made ? "made" : gone ? "revoked" : "changed"} a token for ${who}`;
     case "grant":

@@ -1,6 +1,6 @@
 -- The join aspect of the Account Domain (src/join/), at the account a computer will belong to: each code
--- its page made, and what came of it (the wiki's How-a-persons-computer-runs-agents, "Joining with a
--- code").
+-- its page made, and what came of it (docs/contributing/runners.md, "Joining a
+-- computer").
 --
 -- Only hashes are kept, of the code and of the secret the computer that answered made. What the computer
 -- says of itself is what it says: nothing here is checked. A row goes once its code has run out.

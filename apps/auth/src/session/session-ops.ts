@@ -1,5 +1,4 @@
-// The session aspect's ops (the wiki's What-a-runner-says-about-a-session and
-// How-agents-sleep-and-wake; ported from the gateway's Account session methods and
+// The session aspect's ops (docs/contributing/runners.md; ported from the gateway's Account session methods and
 // src/runners/sessions-routes.ts). At an agent's own object: its sessions on its owner's runners,
 // the record of what is; the runner's RunnerQueue (repo) holds what githost wants there, and is told
 // by its typed client only. At an owner's object: each agent's compact state as told (PUT
@@ -359,7 +358,7 @@ async function requireMayRun(
   if (principal === undefined || principal.id === context.entity.accountId)
     throw notFound();
   // A session started, steered or woken hands the agent's standing to a runner: never on a
-  // fine-grained token, which is narrower (rev-authority A1b).
+  // fine-grained token, which is narrower.
   AccountOps.requireFullCredential(access);
   if (AccountOps.isPersonOwner(access)) return principal;
   if (await AccountOps.isChainMember(access, chainOf(context)))
@@ -2380,7 +2379,7 @@ async function assignStart(
           : ": only its owner, an owner of its organization, or someone in its chain can"),
     );
   // An assignment never lifts a stop, even from someone who may: lifting one is a deliberate start,
-  // and an assignment is a side effect (rev-auth on githost#137).
+  // and an assignment is a side effect (githost#137).
   const mark = StopOps.markOf(context);
   if (mark !== undefined)
     throw refusedByAssign(
@@ -2552,8 +2551,8 @@ async function modStart(
 }
 
 /**
- * A mod starts no agent that its own chain picked (githost#168; the wiki's Mods page,
- * "Starting an agent"): an assignment or review request made by the agent itself, by an agent above it, or by one it
+ * A mod starts no agent that its own chain picked (githost#168; docs/contributing/mods.md,
+ * "Starting and waking agents"): an assignment or review request made by the agent itself, by an agent above it, or by one it
  * made (or one they made), so agents can't set each other off in a loop. Below it is the picker's own
  * chain's to say (GET /tree there, 1); a person or an account with no tree has none.
  */
@@ -3706,7 +3705,7 @@ async function requireMachineOpener(
     throw notFound();
   AccountOps.requireFullCredential(access);
   // No deputy (an agent), and no site administrator, who could otherwise read any person's agent's work
-  // and use their saved keys through it (rev-auth). One who needs in can stop the agent, or impersonate,
+  // and use their saved keys through it. One who needs in can stop the agent, or impersonate,
   // both on the record.
   if (
     !AccountOps.isPersonOwner(access) &&
@@ -3926,7 +3925,7 @@ function machineActOf(
  * to its container through its runner's queue (1). Who may: its person owner, or a person in its chain
  * (mayRun without its deputy and site-administrator branches), by their own hand. An agent whose sessions run on someone's Claude login (Remote Control) has that
  * login on its disk, and since githost#111 a shell there can read it, so its machine opens only for that
- * person (rev-auth on #394, rule 2). A shell holds the agent's own token, so its acts are the agent's: each
+ * person (#394). A shell holds the agent's own token, so its acts are the agent's: each
  * arrival, shell and file in or out goes on the agent's stream, by who did it (rule 4).
  */
 async function openMachine(
@@ -4067,7 +4066,8 @@ function machineSaid(
   machine: Session.Machine,
 ): Session.MachineListed | null {
   const { size, state, since, idleMinutes, repoId } = machine;
-  if (size === null) return null;
+  // A start in a container keeps all three at once.
+  if (size === null || state === null || since === null) return null;
   return {
     size,
     loginOf: SessionSql.selectRemoteControlBy(sql, accountId) ?? null,
@@ -4298,7 +4298,7 @@ async function stopCodespace(
   return await codespaceFor(access, opener);
 }
 
-/** How often an open shell asks again whether its visitor may still be in it (rev-auth on #394). */
+/** How often an open shell asks again whether its visitor may still be in it (#394). */
 const RECHECK_MS = 5 * 60_000;
 
 /**
@@ -5076,6 +5076,59 @@ async function tellMaker(
   await tellAbout(access, agent, to, title, kind, now, fold);
 }
 
+/**
+ * The person who answers for the agent: the first up its chain, else its owner. Work left on its
+ * computer is theirs to get back; an agent above it can't reach there.
+ */
+function personOf(context: Account.Context, agent: Account.BotDef): number {
+  const chain = AgentsSql.selectTree(context.sql, agent.accountId)?.chain;
+  return chain?.find((id) => !isAgentId(id)) ?? agent.ownerId;
+}
+
+/** The most repositories a line names; the rest are counted. */
+const LEFT_NAMED = 3;
+
+/**
+ * Work an ended session left that its runner couldn't push, said once as it ends; undefined when
+ * there's none. `skipped` alone isn't said: a clone that was never githost's to push is left where it
+ * is by design. Why each failed is on its session (`kept`), and never in the line.
+ */
+function leftLine(
+  agent: Account.BotDef,
+  kept: readonly Inbound.KeptWork[] | null,
+): string | undefined {
+  const failed = (kept ?? []).filter((k) => k.result === "failed");
+  if (failed.length === 0) return undefined;
+  const unpushed = failed.filter((k) => k.repo !== Inbound.WHOLE_FOLDER);
+  const folderLost = unpushed.length < failed.length;
+  // Nothing refused a push: what's only in the folder may be a clone githost was never asked to take.
+  if (unpushed.length === 0)
+    return (
+      agent.login +
+      "'s session ended and its folder couldn't be saved, so anything it hadn't pushed may be lost"
+    );
+  const names = unpushed.flatMap((k) => {
+    const name = k.repository ?? (k.repo === "." ? undefined : k.repo);
+    return name === undefined ? [] : [name];
+  });
+  const more = names.length - LEFT_NAMED;
+  const where =
+    names.length === 0
+      ? ""
+      : " in " +
+        names.slice(0, LEFT_NAMED).join(", ") +
+        (more > 0 ? " and " + String(more) + " more" : "");
+  return (
+    agent.login +
+    "'s session ended with work" +
+    where +
+    " that couldn't be pushed" +
+    (folderLost
+      ? ", and its folder couldn't be saved, so that work may be lost"
+      : ": it's only in the agent's folder where it ran")
+  );
+}
+
 /** What tellAbout says that asks nothing of a person: it reaches them as information. */
 const INFORMATION: ReadonlySet<string> = new Set(["resumed", "waiting"]);
 
@@ -5804,6 +5857,9 @@ async function sessionMoved(
     // What it ran on, even on a move that changed nothing else: told each time it changes.
     if (body.ran !== undefined && body.ran !== null)
       SessionSql.setRan(context.sql, ref, body.ran);
+    // Whether its link is live, likewise.
+    if (body.remoteControlLink !== undefined && body.remoteControlLink !== null)
+      SessionSql.setRemoteControlLink(context.sql, ref, body.remoteControlLink);
     // A new link, even on a move that changed nothing else: a moment for its timeline, without the
     // link, which only the login's person reads (withLink). A respawn's same link changes nothing.
     const linked =
@@ -5886,6 +5942,17 @@ async function sessionMoved(
     Ending.momentEnding({ ...moment, by: null })?.cause === "stop-unconfirmed"
   )
     await tellStopUnconfirmed(access, context.entity, moment, now);
+  const left =
+    moved?.state === "ended" ? leftLine(context.entity, body.kept) : undefined;
+  if (left !== undefined)
+    await tellAbout(
+      access,
+      context.entity,
+      personOf(context, context.entity),
+      left,
+      "unsaved",
+      now,
+    );
   const backAsleep = caught.notRenewed && body.state === "asleep";
   if (moved?.state !== "asleep" && !backAsleep && !caught.resaid) return;
   if (body.why !== null && !backAsleep) {

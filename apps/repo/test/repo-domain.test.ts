@@ -604,7 +604,7 @@ describe("Repo shell", () => {
     });
     expect(described.status).toBe(200);
     await described.text();
-    // Nor can they be deleted, by any admin (main's rule; rev-authority's A-338).
+    // Nor can they be deleted, by any admin.
     const deleted = await stub.fetch("https://repo/", {
       method: "DELETE",
       headers: await as(OWNER),
@@ -615,7 +615,7 @@ describe("Repo shell", () => {
     });
   });
 
-  it("sets the default branch only to a branch that exists (rev-authority's A-337)", async () => {
+  it("sets the default branch only to a branch that exists", async () => {
     const f = fakes(new Map([[OWNER, "admin"]]));
     const { stub } = await repo("private", f);
     await runInDurableObject(
@@ -1145,7 +1145,7 @@ describe("Repo shell", () => {
           const now = Date.now();
           sql.exec(
             "UPDATE repo_deletion SET purged_at = ?, purge_drained = 1",
-            now - days * DAY,
+            now - Math.round(days * DAY),
           );
           QueueSql.forgetAll();
           const context = instance.initContext();
@@ -1179,6 +1179,11 @@ describe("Repo shell", () => {
         "INSERT OR IGNORE INTO audit_out (seq, home) SELECT MAX(seq), 11 FROM audit_log",
       );
     });
+    // A tenth of how long it has waited, in whole milliseconds, though the wait isn't a multiple of ten.
+    const early = await look(864_005 / DAY);
+    expect(early.titles).toEqual([]);
+    expect(early.next).toBeGreaterThanOrEqual(86_400);
+    expect(early.next).toBeLessThan(90_000);
     expect(await look(0.5)).toMatchObject({ titles: [] });
     const day = await look(1);
     expect(day.titles).toEqual([
@@ -1266,7 +1271,7 @@ describe("Repo shell", () => {
         );
         QueueSql.enqueue(
           sql,
-          { type: "forks/head-gone", cursor: 0 },
+          { type: "forks/head-gone", cursor: 0, by: null, seq: 0 },
           { priority: Queue.PRIORITY_BACKGROUND, scheduled: 0 },
         );
         sql.exec(
