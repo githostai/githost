@@ -158,7 +158,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/trials"
           cargo test --locked -p githostd --test walls --no-run --message-format=json \
             | jq -r 'select(.executable != null and .target.name == "walls") | .executable' \
-            | while read -r at; do cp "$at" "$RUNNER_TEMP/trials/walls.exe"; done
+            | tr -d '\r' | while read -r at; do cp "$at" "$RUNNER_TEMP/trials/walls.exe"; done
           ls -l "$RUNNER_TEMP/trials/walls.exe"
       - uses: actions/upload-artifact@v7
         if: matrix.windows-trials
