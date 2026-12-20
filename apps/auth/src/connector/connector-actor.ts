@@ -1,6 +1,8 @@
 // The connector aspect's queued work, on the Account's actor queue: removing the connections that no
 // longer stand, with their tokens, a page at a time (connector-ops.ts prune). Each way a connection
-// ends queues it, and so does a new connection (connector-sql.ts ensurePrune).
+// ends queues it, and so does a new connection (connector-sql.ts ensurePrune). Nothing queues it at a
+// deploy: connections that ended before this pass existed, or by time on an account nobody has used
+// since, stay until that account's next connection is made or ended. Every route refuses them meanwhile.
 import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as ConnectorOps from "./connector-ops.ts";
