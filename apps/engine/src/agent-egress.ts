@@ -128,6 +128,13 @@ function claudeError(status: number, type: string, message: string): Response {
 /** The error type of a call refused because the agent's budget is spent: the runner's cause `budget`. */
 const BUDGET_EXCEEDED = "budget_exceeded_error";
 
+/**
+ * The error type of a call refused because there's no Claude secret the agent may use, and what its
+ * message begins with, whichever the runner finds: its cause `no-key` (githostd's harness.rs).
+ */
+const NO_KEY = "no_key_error";
+const NO_KEY_SAYS = "This agent has no Claude secret it can use. ";
+
 /** A call to Claude on the owner's key, once githost says this agent may. */
 async function claude(
   request: Request,
@@ -179,11 +186,16 @@ async function claude(
   }
   if (!spend.may) {
     if (!request.bodyUsed) await request.body?.cancel();
-    // A spent budget has a type of its own, so the runner reads the cause from the answer and not its
-    // words: it ends the turn (a 400), and the session waits for funds.
-    return spend.spent === true
-      ? claudeError(400, BUDGET_EXCEEDED, spend.message)
-      : claudeError(400, "invalid_request_error", spend.message);
+    // A spent budget and a missing secret each have a type of their own, so the runner knows the cause:
+    // it ends the turn (a 400), and the session sleeps until there are funds, or a secret.
+    switch (spend.why) {
+      case "budget":
+        return claudeError(400, BUDGET_EXCEEDED, spend.message);
+      case "no-key":
+        return claudeError(400, NO_KEY, NO_KEY_SAYS + spend.message);
+      default:
+        return claudeError(400, "invalid_request_error", spend.message);
+    }
   }
   const answer = await Door.passOn(
     place,
