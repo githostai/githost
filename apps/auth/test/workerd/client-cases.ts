@@ -130,6 +130,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  theTokensAFormerOwnerMadeEnd: {
+    f: CredentialF.theTokensAFormerOwnerMadeEnd,
+    call: (sent) =>
+      CALLS["POST /tokens/owner-demoted"](
+        CredentialF.theTokensAFormerOwnerMadeEnd,
+        sent,
+      ),
+  },
   aLeakedHashThatNamesNothingIsCounted: {
     f: CredentialF.aLeakedHashThatNamesNothingIsCounted,
     call: (sent) =>
@@ -611,6 +619,11 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
   memberLeft: {
     f: AgentsF.memberLeft,
     call: (sent) => CALLS["POST /agents/member-left"](AgentsF.memberLeft, sent),
+  },
+  ownerDemoted: {
+    f: AgentsF.ownerDemoted,
+    call: (sent) =>
+      CALLS["POST /agents/owner-demoted"](AgentsF.ownerDemoted, sent),
   },
   treeNear: {
     f: AgentsF.treeNear,

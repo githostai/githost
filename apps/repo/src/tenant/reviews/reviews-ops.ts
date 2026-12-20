@@ -283,6 +283,17 @@ function list(
   const granted = DirectoryOps.readerGrants(reader, now);
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
   const narrow = q.narrow ?? {};
+  // A title no live milestone has matches nothing: answered here, since the walk would read every entry.
+  if (
+    narrow.milestone !== undefined &&
+    !ReviewsSql.hasMilestone(context.sql, q.repoId, narrow.milestone)
+  )
+    return {
+      reviews: [],
+      cursor: null,
+      ...(narrow.count === true ? { total: totalOf(0) } : {}),
+      ...withheld,
+    };
   const match =
     q.q === null
       ? null

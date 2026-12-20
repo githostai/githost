@@ -442,6 +442,13 @@ it can only save its work.
 An owner can also start it again without adopting it, but while its creator is outside the org it still
 can do nothing there. Its creator rejoining doesn't lift the stop.
 
+### When an owner becomes a member
+
+An owner may make tokens for any of the org's agents; a member gets only the first token of an agent
+they make. So when an owner is made a member, the tokens they made for the org's agents end, typically
+within seconds, except on agents they started, or that those agents made, which keep theirs. No agent
+stops. Owning the org again doesn't bring the ended tokens back.
+
 ### Adopting an agent
 
 `POST /api/v3/users/:agent/adopt` (no body) makes the caller the agent's creator: its owner, or an

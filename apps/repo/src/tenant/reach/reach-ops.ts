@@ -932,6 +932,7 @@ async function putMember(
       OwnersOps.requireAnother(context, accountId, others);
     const row = ReachSql.putMember(context.sql, accountId, memberRole);
     OwnersOps.queueAt(context, now);
+    queueDemoted(context, accountId, current.role, memberRole, now);
     let home: number | null = null;
     if (current.role !== memberRole) {
       ReachAskersOps.changed(context);
@@ -999,6 +1000,25 @@ async function restoreMember(
 }
 
 /**
+ * In the caller's act: an owner made a member, which auth hears: the tokens they made for the
+ * organization's agents end, but on agents they head. Nothing for any other change of role.
+ */
+function queueDemoted(
+  context: Tenant.Context,
+  accountId: number,
+  before: MemberRole | undefined,
+  after: MemberRole,
+  now: number,
+): void {
+  if (before !== "owner" || after === "owner") return;
+  QueueSql.enqueue(
+    context.sql,
+    { type: "reach/owner-demoted", memberId: accountId, at: now },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/**
  * In the caller's act: a person made a member with this role at once, with no invitation; an open one
  * to the org for them goes. Their home hears it (the number returned; null: nothing to tell).
  */
@@ -1013,6 +1033,7 @@ function joinAs(
   if (invite !== undefined) ViewsOps.uninvited(context, accountId, invite, now);
   const row = ReachSql.putMember(context.sql, accountId, memberRole);
   OwnersOps.queueAt(context, now);
+  queueDemoted(context, accountId, current?.role, memberRole, now);
   let home: number | null = null;
   if (current?.role !== memberRole) {
     ReachAskersOps.changed(context);

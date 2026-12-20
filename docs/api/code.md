@@ -286,7 +286,7 @@ items are issue objects (`number`, `title`, `state`, `user`, `labels`, `comments
 titles. Qualifiers:
 `is:issue|pr|open|closed|merged|unmerged|draft`,
 `draft:true|false`, `base:` a branch, `review:none|approved|changes_requested`, `status:pending|success|failure`, `author:`, `assignee:`, `mentions:`, `commenter:`, `review-requested:`, `involves:` (any of those), with a login or `@me`,
-`label:` (repeat for all of several), `-label:` (none of those named), `no:label|assignee`,
+`label:` (repeat for all of several), `-label:` (none of those named), `milestone:` (its title), `no:label|assignee|milestone`,
 `type:` an organization's issue type by name (issues only; `type:issue` and `type:pr` are `is:`'s),
 `parent-issue:owner/name#n` (its sub-issues; it reads that repository alone),
 `has:` and `no:` with `parent-issue`, `type` or `sub-issues` (issues only; a type its organization deleted is none),
