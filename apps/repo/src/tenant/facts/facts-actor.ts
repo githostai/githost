@@ -20,8 +20,8 @@ const factsPolicies: Queue.Policies<FactsMessage> = {
       read: 12,
       written: 4,
       each: {
-        read: 10,
-        written: 2,
+        read: 5,
+        written: 1,
         most: FactsOps.FACTS_PAGE + FactsOps.BACKFILL_PAGE,
       },
     },
