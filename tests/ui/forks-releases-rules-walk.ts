@@ -293,7 +293,11 @@ try {
   });
   await once("ole syncs his fork", "ole", "/ole/harbor", async (p) => {
     await submit(p, p.getByRole("button", { name: "Sync fork" }));
-    const files = await p.locator("body").innerText();
+    const r = await fetch(
+      `${BASE}/api/v3/repos/ole/harbor/contents/cranes.csv`,
+      { headers: { authorization: `Bearer ${ole.token}` } },
+    );
+    check("after Sync fork, cranes.csv is in ole/harbor", r.ok, r.status);
     check(
       "after Sync fork, cranes.csv is in ole/harbor",
       files.includes("cranes.csv"),
