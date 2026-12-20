@@ -277,6 +277,24 @@ export default async function issue(t: GhCtx) {
         [["bug"], [gina.agent.login], "m1"],
         "metadata",
       );
+      const listed = async (title: string) =>
+        (
+          JSON.parse(
+            (
+              await gina.gh([
+                "issue",
+                "list",
+                "-R",
+                full,
+                "--milestone",
+                title,
+                "--json",
+                "number",
+              ])
+            ).stdout,
+          ) as { number: number }[]
+        ).map((i) => i.number);
+      eq(await listed("m1"), [Number(m[1])], "list --milestone");
     },
   );
   await check(

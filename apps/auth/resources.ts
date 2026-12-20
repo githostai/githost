@@ -1,6 +1,5 @@
-// The auth Worker's resources (config/resources.ts; program design/secrets.md, "Each Worker's
-// list"). It consumes what repo tells Account by queue (system-design.md): wakes, and the
-// RunnerQueue's session moves.
+// The auth Worker's resources (config/resources.ts). It consumes what repo tells Account by
+// queue: wakes, and the RunnerQueue's session moves.
 import {
   anonLimiter,
   credentialLimiter,
@@ -48,9 +47,9 @@ export const resources: ResourcesOf = (mode) => ({
   crons: [
     {
       schedule: "* * * * *",
-      subrequests: 16,
+      subrequests: 3,
       summary:
-        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1); and, until it has asked every Tenant once, the comparison of two role rules (src/role-compare/, 13: its place, the next accounts, 10 pages, its place again).",
+        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1).",
     },
   ],
   d1: [

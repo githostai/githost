@@ -12,7 +12,7 @@ import type {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { credentialHash } from "@githost/lib/claims-cache";
-import { parseCommit } from "../src/commits/commits-http.ts";
+import { ownsCommitsPath, parseCommit } from "../src/commits/commits-http.ts";
 import * as CommitsOps from "../src/commits/commits-ops.ts";
 import * as CommitsSave from "../src/commits/commits-save.ts";
 import * as CommitsStage from "../src/commits/commits-stage.ts";
@@ -1595,6 +1595,21 @@ describe("POST /commits", () => {
       /branch must be/,
     );
   });
+
+  it("takes the id a staged file is given, in the upload's path and in a commit's edit", () => {
+    const id = PacksSql.receiveId(Date.now() + 86_400_000);
+    expect(ownsCommitsPath("POST", "/commits/staged/" + id)).toBe(true);
+    expect(
+      parseCommit({ edits: [{ path: "a", staged: id }] }, () => "trunk")
+        .edits[0]?.staged,
+    ).toBe(id);
+    for (const other of [crypto.randomUUID(), id + "0", "x" + id.slice(1)]) {
+      expect(ownsCommitsPath("POST", "/commits/staged/" + other)).toBe(false);
+      expect(() =>
+        parseCommit({ edits: [{ path: "a", staged: other }] }, () => "trunk"),
+      ).toThrow(/an uploaded file's id/);
+    }
+  });
 });
 
 describe("POST /record/projects", () => {
@@ -1723,7 +1738,7 @@ describe("POST /commits/file: two people with one file open", () => {
 
   it("edits to different lines both land, merged under a grant that lists the other's pack", async () => {
     const out = await withCollab(async (base) => {
-      const { w, blob, now } = await opened(base, "# web\ntheirs\n");
+      const { w, blob, two, now } = await opened(base, "# web\ntheirs\n");
       w.merges.push({ merged: b64("mine\n# web\ntheirs\n") });
       const saved = await CommitsSave.saveFile(
         w.access,
@@ -1733,7 +1748,15 @@ describe("POST /commits/file: two people with one file open", () => {
       const puts = w.calls
         .filter((c) => c.startsWith("put "))
         .map((c) => c.slice(4));
-      return { saved, blob, now, puts, asked: w.merged, tip: tipOf(w.access) };
+      return {
+        saved,
+        blob,
+        now,
+        puts,
+        asked: w.merged,
+        theirs: two.commit,
+        tip: tipOf(w.access),
+      };
     });
     expect(out.saved).toMatchObject({ saved: true, merged: true });
     if (!out.saved.saved) throw new Error("not saved");
@@ -1746,10 +1769,27 @@ describe("POST /commits/file: two people with one file open", () => {
       base: out.blob,
       theirs: out.now,
       ours: b64("mine\n# web\n"),
-      // The base came from a browser: never read back unless this repository reaches it.
+      // The base came from a browser: never read back unless this repository reaches it, or it's
+      // the file's own text in its branch's history.
       readable: expect.anything() as unknown,
+      at: { commit: out.theirs, path: "README.md" },
     });
     expect(out.asked[0]?.keys).toContain(out.puts[1]);
+  });
+
+  it("a commit the caller names vouches for no history: it may be one they can't read", async () => {
+    const asked = await withCollab(async (base) => {
+      const { w, blob, two } = await opened(base, "# theirs\n");
+      w.merges.push({ merged: b64("# merged\n") });
+      await CommitsSave.saveFile(
+        w.access,
+        owner(),
+        save("# mine\n", blob, { branch: "new", from: two.commit }),
+      );
+      return w.merged;
+    });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.params).not.toHaveProperty("at");
   });
 
   it("edits to the same lines write nothing, and answer both edits", async () => {

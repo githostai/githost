@@ -3,8 +3,9 @@
  * Start an agent (program design picture start-agent.html): what it should do, where it runs, and the
  * most it may spend, in that order. Where: a computer of the owner's, one that's on first, or githost's
  * containers on its owner's Claude credential, or the one and then the other (lib/where.ts). What's
- * chosen is kept for the agent's next starts. With none kept, the form says where to set one, to whoever may, in a
- * tab of its own so what's typed here stays; one that isn't for this agent is named. The spend is always asked
+ * chosen is kept for the agent's next starts. With no credential kept, the form says where to set one, to whoever
+ * may, in a tab of its own so what's typed here stays; one that isn't for this agent is named. Where a repository
+ * of its has roles, it offers them (RoleField.astro). The spend is always asked
  * for, because an agent with no budget runs unlimited, and the button names it. After a refusal, everything
  * typed comes back. The POST is lib/account/start.ts startPost.
  *
@@ -12,10 +13,12 @@
  */
 import Button from "../Button.astro";
 import type * as Place from "@githost/auth/place";
+import RoleField from "./RoleField.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import WhereFields from "../agents/WhereFields.astro";
 import { markedIn, ON_GITHOST, noComputerWords, whereChoices, type ClaudeHere } from "../../lib/where";
-import type { NextRunsOn } from "../../lib/runs-on";
+import type { RolesHere } from "../../lib/roles";
+import { withRole, type NextRunsOn } from "../../lib/runs-on";
 import type { Runner } from "../../lib/sessions";
 import { amountWords, centsUp, claudeKeyPath, dollars, secretPath, type StartRefusal, type StartValues } from "../../lib/account/start";
 
@@ -36,12 +39,20 @@ interface Props {
   place: Place.View | null;
   /** The model and effort it starts on unless the form says otherwise. */
   runsOn: NextRunsOn;
+  /** The same with no role, which the line goes by as one is picked. */
+  runsOnNoRole: NextRunsOn;
+  /** The roles it can be started in; null where no repository here has any, and the form says nothing of them. */
+  roles: RolesHere | null;
+  /** The role its last start had; null for none. */
+  had: string | null;
+  /** It goes on in a role from a repository the viewer can't read: said without naming either. */
+  keepsUnread: boolean;
   values: StartValues | null;
   refused: StartRefusal | null;
   action: string;
   cancel: string;
 }
-const { short, owner, runners, claude, maySet, left, place, runsOn, values, refused, action, cancel } = Astro.props;
+const { short, owner, runners, claude, maySet, left, place, runsOn, runsOnNoRole, roles, had, keepsUnread, values, refused, action, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -63,6 +74,9 @@ const amountNow = Number.isFinite(dollars(amountShown)) ? dollars(amountShown) :
 const label = (n: number) => `Start, up to ${amountWords(n)}`;
 const computersPage = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
 const spendHint = choices.find((c) => c.value === chosen)?.spend ?? "It stops there with its work saved, and you can give it more.";
+// What was sent, else the role it had.
+const role = roles === null ? "" : (values?.role ?? had ?? "");
+const next = roles === null ? runsOn : withRole(runsOnNoRole, roles.roles.find((r) => r.role === role) ?? null);
 const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? refused.why : undefined);
 ---
 <form method="post" action={action} class="set-sheet sf" aria-labelledby="start-h" data-start-form>
@@ -75,15 +89,18 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <textarea id="start-message" name="message" rows="3" maxlength="10000" aria-describedby="start-message-hint">{values?.what ?? ""}</textarea>
       <span class="hint" id="start-message-hint">It starts on this.</span>
     </div>
-    <details class="sf-goal" open={values !== null && values.goal !== ""}>
+    <details class="sf-goal" open={roles !== null || (values !== null && values.goal !== "")}>
       <summary>It can also take its work from an issue</summary>
       <div class="field">
         <label for="start-goal">Issue <span class="muted">(optional)</span></label>
-        <input id="start-goal" name="goal" type="text" class="mono" value={values?.goal ?? ""} autocomplete="off" spellcheck="false" placeholder="owner/repo#12" aria-describedby={at("goal") !== undefined ? "start-goal-why start-goal-hint" : "start-goal-hint"} aria-invalid={at("goal") !== undefined ? "true" : undefined} />
+        <input id="start-goal" name="goal" type="text" class="mono" value={values?.goal ?? ""} autocomplete="off" spellcheck="false" placeholder={`${roles?.repo ?? "owner/repo"}#12`} aria-describedby={at("goal") !== undefined ? "start-goal-why start-goal-hint" : "start-goal-hint"} aria-invalid={at("goal") !== undefined ? "true" : undefined} />
         {at("goal") !== undefined && <span class="sf-why" id="start-goal-why">{at("goal")}</span>}
         <span class="hint" id="start-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like (<code>owner/repo#12: only the mobile half</code>), or what it’s for in words. An issue is better when there is one: its comments reach the agent. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>
       </div>
     </details>
+
+    <RoleField here={roles} role={role} had={had} why={at("role")} />
+    {keepsUnread && roles === null && <p class="sf-plain">It keeps the role it has, from a repository you can’t read.</p>}
 
     {asks ? (
       <div>
@@ -112,7 +129,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <p class="sf-plain">{owner.mine ? <>You have no computer connected yet. <a href={computersPage}>Connect one</a> to run {short}.</> : <>No computer of {owner.login}’s is readable here.</>}</p>
     )}
 
-    {canStart && <RunsOnFields id="start" next={runsOn} sent={values} />}
+    {canStart && <RunsOnFields id="start" next={next} base={runsOnNoRole} sent={values} />}
 
     {canStart && (
       <div class="field">

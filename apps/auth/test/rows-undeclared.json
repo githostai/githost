@@ -114,16 +114,7 @@
   "AccountDomain message credential/ending",
   "AccountDomain message credential/ending-notice",
   "AccountDomain message credential/retention",
-  "AccountDomain message goal/message",
   "AccountDomain message notice/page",
-  "AccountDomain message session/line",
-  "AccountDomain message session/rested",
-  "AccountDomain message session/stop",
-  "AccountDomain message session/waited",
-  "AccountDomain message transcript/leaked",
-  "AccountDomain message transcript/merge",
-  "AccountDomain message transcript/retention",
-  "AccountDomain message transcript/whole",
   "AccountDomain message usage/cause",
   "AccountDomain message usage/goal"
 ]

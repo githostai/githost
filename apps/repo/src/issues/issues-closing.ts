@@ -28,6 +28,7 @@ import * as Acts from "../acts/acts.ts";
 import type { CodeEngineCommit } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import { codeGrant } from "../code/code-ops.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -583,6 +584,7 @@ async function pullClosesStep(
         .map((ref) => ref.number),
     ),
   ];
+  countItems(numbers.length);
   const act = ActsSql.select(sql, message.act);
   context.storage.transactionSync(() => {
     for (const number of numbers)

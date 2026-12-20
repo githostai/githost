@@ -23,6 +23,8 @@ const importsPolicies: Queue.Policies<ImportsMessage> = {
     kind: "may-be-dropped",
     why: "An upload left open is aborted by R2's lifecycle rule for unfinished uploads too, and its row only names it: a lost expiry leaves a row nobody reads and an upload R2 removes.",
     cost: 1,
+    // One import's row, and the message.
+    rows: { read: 10, written: 8 },
   },
 };
 

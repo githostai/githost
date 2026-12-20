@@ -85,7 +85,7 @@ async function expireKept(
   ).json<Refs.KeptExpired>();
 }
 
-/** `GET /refs/branches?page=&per_page=&protected=`: a page of GitHub's branch list, with the total. */
+/** `GET /refs/branches?page=&per_page=&protected=`: a page of GitHub's branch list, and whether another follows. */
 async function listBranches(
   access: CollabAccess,
   repoId: number,

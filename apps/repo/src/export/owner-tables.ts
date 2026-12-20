@@ -76,6 +76,10 @@ const TENANT_TABLES: OwnerTables = {
     // What an administrator or an owner decided about an account.
     agent_made_repos:
       "which repositories an agent made, and so may reach beyond the ones its grant names",
+    agent_all:
+      "which agents work on all of the owner's repositories, and at what role: each has to be given again",
+    withdrawals:
+      "which repositories were taken from which agents, and when, until the rows of the agents below them are deleted: a backup taken meanwhile carries those rows",
     usage_caps:
       "the number of repositories a site administrator let the account own",
     place_limits:
@@ -95,7 +99,6 @@ const TENANT_TABLES: OwnerTables = {
     repos:
       "a copy of the directory's: made again as each repository is restored",
     repo_counts: "derived: how many repositories there are",
-    archived_backfill: "work in flight: a backfill's place",
     accounts: "a copy of the directory's: made again with the accounts",
     account_chain_since:
       "since when each account above an agent reads its messages: none of those messages is restored, and whoever the agent is made under again reads what's said from then",
@@ -122,6 +125,7 @@ const TENANT_TABLES: OwnerTables = {
     review_labels: "derived, with reviews",
     review_queue: "derived, with reviews",
     repo_labels: "derived, with reviews",
+    repo_milestones: "derived, with reviews",
     facts_out: "facts in flight to the directory",
     refused_replay:
       "which code this object last woke with, and a replay's place: the target's starts its own",

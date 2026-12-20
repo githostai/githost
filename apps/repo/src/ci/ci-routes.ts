@@ -37,6 +37,12 @@ const RUNS_PAGE_ROWS = {
   each: { read: 4, written: 0, most: MAX_SKIP + 100 },
 };
 
+/**
+ * The most check runs one commit has: what the largest push makes, 100 workflow files of 256 jobs,
+ * and the 1,000 that can be made by hand (ci-ops.ts).
+ */
+const COMMIT_CHECKS = 100 * 256 + 1000;
+
 /** Every job of the attempt is looked at (at most 256), and the mark is taken. */
 const LOGS_CLAIM_ROWS = {
   read: 10,
@@ -193,7 +199,7 @@ const CI_SERVICE_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 2,
     summary:
-      "A ready cache entry's bytes, streamed from R2 with its Content-Length: the Repo's check that the job may read it (1), then R2's get (1).",
+      "A ready cache entry's bytes, streamed from R2 with its Content-Length, or the part a `Range: bytes=<first>-<last>` asks for (206; 416 past its end): the Repo's check that the job may read it (1), then R2's get (1).",
   },
   {
     aspect: "ci",
@@ -220,7 +226,7 @@ const CI_SERVICE_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 3,
     summary:
-      "Complete an entry's upload with its [{partNumber, etag}]: R2's complete (1), then the Repo marks it ready (settling its size) or failed (1), deleting the object it refused (1).",
+      "Complete an entry's upload with its [{partNumber, etag, size, sha256}], the last two kept for restores to check by when every part has them: R2's complete (1), then the Repo marks it ready (settling its size) or failed (1), deleting the object it refused (1).",
   },
   {
     aspect: "ci",
@@ -242,6 +248,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The payer's Tenant says a place is free: this repository's jobs that wait for one ask again (ci/pump). 204.",
+    // The pump's mark, armed.
+    rows: { read: 10, written: 2 },
   },
   {
     aspect: "ci",
@@ -462,9 +470,14 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A commit's annotations (checks:read), those of its newest check run per name, only one file's with `path`: Ci.CommitAnnotations, at most 500, by path and line, each with its check run's name, kind, run and conclusion; `total` what those check runs store (every path) and `dropped` what they counted past their cap.",
-    // Each annotation (at most 500, or with `path` every one the commit has), and each of the commit's
-    // newest check runs, for the totals. They are one commit's, never its history's.
-    rows: { read: 10, written: 0, each: { read: 4, written: 0, most: 5500 } },
+    // Each annotation (at most 500, or with `path` every one the commit has, at most 1,000 a check
+    // run), and each of the commit's newest check runs, for the totals. They are one commit's, never
+    // its history's.
+    rows: {
+      read: 10,
+      written: 0,
+      each: { read: 4, written: 0, most: COMMIT_CHECKS * 1001 },
+    },
   },
   {
     aspect: "ci",
@@ -493,7 +506,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: jobWrite,
     subrequests: 1,
     summary:
-      "Post a commit status (checks:write; tokens have no separate statuses permission yet): {state, context?, description?, targetUrl?}. 201 with Ci.StatusVal; at most 1000 per commit and context.",
+      "Post a commit status (checks:write; tokens have no separate statuses permission yet): {state, context?, description?, targetUrl?}. 201 with Ci.StatusVal; at most 1000 per commit, every context together.",
   },
   {
     aspect: "ci",
@@ -503,7 +516,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Every status posted at a commit, newest first, paged by `cursor` (checks:read); GET /ci/commits/:oid/status answers the newest per context.",
-    rows: { read: 10, written: 0 },
+    // A status is its place in the index and its row.
+    rows: { read: 10, written: 0, each: { read: 2, written: 0, most: 100 } },
   },
   {
     aspect: "ci",
@@ -534,7 +548,11 @@ const CI_ROUTES: readonly Route[] = [
       "A commit's checks rolled up (checks:read, Ci.Rollup): counts by status and conclusion over its newest check run per name, and by state over its newest status per context, with a page of `limit` (at most 100) from `cursor`: check runs by name, then statuses by context. `next` is c:<name> or s:<context>; 400 for a cursor that isn't one.",
     // Each of the commit's newest check runs and statuses: all counted by how they stand, those shown
     // with their runs.
-    rows: { read: 10, written: 0, each: { read: 6, written: 0, most: 5000 } },
+    rows: {
+      read: 10,
+      written: 0,
+      each: { read: 6, written: 0, most: COMMIT_CHECKS + 1000 },
+    },
   },
   {
     aspect: "ci",
@@ -748,7 +766,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 0,
     summary:
-      "actions/cache's lookup for a running job: {keys (1..10), version (64 hex)}; the key exactly, then each as a prefix, newest first, in the job's own ref, its pull's base branch, then the default branch. Ci.CacheLookup {hit}.",
+      "actions/cache's lookup for a running job: {keys (1..10), version (64 hex)}; the key exactly, then each as a prefix, newest first, in the job's own ref, its pull's base branch, then the default branch. Ci.CacheLookup {hit}, with what each part of it hashes to.",
   },
   {
     aspect: "ci",
@@ -793,7 +811,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 0,
     summary:
-      "{uploadId, size}: the size R2 holds once completed. Ready, its bytes settled with the Tenant, at the size reserved; else failed, its hold released, and {remove: true} for RepoService to delete it. Ci.CacheDone.",
+      "{uploadId, size, parts?: [{size, sha256}]}: the size R2 holds once completed, and what its parts hash to, which must add up to it. Ready, its bytes settled with the Tenant, at the size reserved; else failed, its hold released, and {remove: true} for RepoService to delete it. Ci.CacheDone.",
   },
   {
     aspect: "ci",
