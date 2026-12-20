@@ -4255,7 +4255,7 @@ jobs:
       await git(dir, "push", "-q", push, "main");
       const home = await b.get(R);
       for (const said of [
-        ">data</a>",
+        ">data<",
         ">tides.ts</a>",
         "Start the tables",
         "No README yet.",
