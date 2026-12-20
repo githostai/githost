@@ -314,7 +314,8 @@ function reserve(
   const limits = limitsOf(sql);
   const before = metersOf(sql, now);
   // The instance's own cap holds whatever the plan says, plans off included.
-  if (body.repo === true) {
+  const making = body.repo === true && body.restored !== true;
+  if (making) {
     const count = before.repoCount + before.reservedRepos;
     const cap = repositoryCap(sql);
     if (count >= cap)
@@ -329,7 +330,7 @@ function reserve(
       });
   }
   if (!limits.unlimited) {
-    if (body.repo === true) {
+    if (making) {
       const count = before.repoCount + before.reservedRepos;
       if (count >= limits.repoCount)
         throw overLimit(

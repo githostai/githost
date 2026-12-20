@@ -203,7 +203,9 @@ async function check(name: string, fn: () => void | Promise<void>) {
 }
 /** Whether a page shows `text`, in its markup or as read: a name set as code inside a sentence still reads as the sentence. */
 function shows(html: string, text: string): boolean {
-  return html.includes(text) || html.replace(/<[^>]+>/g, "").includes(text);
+  // A straight apostrophe in an expression is written &#39;, so the text is read as it reads.
+  const read = html.replace(/<[^>]+>/g, "").replaceAll("&#39;", "'");
+  return html.includes(text) || read.includes(text);
 }
 function expect(c: boolean, msg: string): asserts c {
   if (!c) throw new Error(msg);
@@ -714,7 +716,7 @@ try {
   // that's more than 80 writes a minute, the secondary limit, and later checks were refused at
   // random. Lift ada's caps the sanctioned way (tests/api/unthrottle.ts); every other account
   // runs on the defaults, and tests/api/limits.ts exercises them.
-  await api("PATCH", "/api/v3/admin/users/ada/rate_limit", {
+  await api("PATCH", "/api/admin/users/ada/rate_limit", {
     auth: `Bearer ${ada.token}`,
     body: { rate_limit: UNTHROTTLED },
   }).catch((e: Error) =>
@@ -734,14 +736,14 @@ try {
   // lifted as ada is.
   await api(
     "PATCH",
-    `/api/v3/admin/users/${encodeURIComponent(AGENT_LOGIN("keeper"))}/rate_limit`,
+    `/api/admin/users/${encodeURIComponent(AGENT_LOGIN("keeper"))}/rate_limit`,
     { auth: `Bearer ${ada.token}`, body: { rate_limit: UNTHROTTLED } },
   );
   // builder says what it's on in the statuses checks and then comments 60 times in the subrequest
   // audit: together, past the secondary limit's 80 writes a minute on a quiet machine. Lifted too.
   await api(
     "PATCH",
-    `/api/v3/admin/users/${encodeURIComponent(AGENT_LOGIN("builder"))}/rate_limit`,
+    `/api/admin/users/${encodeURIComponent(AGENT_LOGIN("builder"))}/rate_limit`,
     { auth: `Bearer ${ada.token}`, body: { rate_limit: UNTHROTTLED } },
   );
   const { url } = await api<{ url: string }>("POST", "/acceptance/repos", {
@@ -1418,7 +1420,7 @@ jobs:
       "/-/ui",
       [
         "Component library",
-        "Yes, revoke access",
+        "Revoke builder-7's access",
         "migration-planner-for-legacy-billing-v2",
         "agents/…/billing-regions",
         "not planned",
@@ -4315,6 +4317,82 @@ jobs:
   );
 
   await check(
+    "a new repository's first commit is a README written in the browser; only a writer is offered it",
+    async () => {
+      const R = "/acceptance/first-file";
+      await api("POST", "/acceptance/repos", {
+        body: {
+          name: "first-file",
+          writers: ["builder"],
+          readers: ["critic"],
+        },
+      });
+      const add = `${R}/edit?ref=&new=1&filename=README.md`;
+      const start = (await b.get(R)).html;
+      expect(
+        start.includes(`href="${add.replaceAll("&", "&amp;")}"`),
+        "the empty page doesn't offer a README",
+      );
+      const rb = browser();
+      await rb.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      expect(
+        !(await rb.get(R)).html.includes("Add a README"),
+        "a reader is offered a README",
+      );
+      // The editor says the commit starts the branch, and offers no other.
+      const editor = await b.get(add);
+      expect(
+        editor.status === 200 &&
+          editor.html.includes("This is the first commit.") &&
+          !editor.html.includes('name="new_branch"'),
+        `the editor: ${editor.status}`,
+      );
+      const v = await audit(add, editor.html);
+      expect(v.length === 0, v.join("\n    "));
+      const made = await b.post(add, {
+        base: "",
+        eol: "lf",
+        content: "# First light\r\n",
+        summary: "",
+        description: "",
+        target: "direct",
+        name: "README.md",
+      });
+      expect(
+        made.status === 303 &&
+          made.location?.includes("done=Committed") === true &&
+          made.location.includes("ref=main"),
+        `create: ${made.status} ${made.location}`,
+      );
+      const after = (await b.get(R)).html;
+      expect(
+        after.includes('id="readme"') &&
+          after.includes("First light") &&
+          !after.includes("No commits yet"),
+        "the README doesn't lead once it's committed",
+      );
+      // The same link once there's a branch: an ordinary new file, whose name is now taken.
+      const again = await b.post(add, {
+        base: "",
+        eol: "lf",
+        content: "# Second light\r\n",
+        summary: "",
+        description: "",
+        target: "direct",
+        name: "README.md",
+      });
+      expect(
+        again.html.includes("already a file at README.md") &&
+          again.html.includes("Second light"),
+        `a second README: ${again.status}`,
+      );
+    },
+  );
+
+  await check(
     "the shell: header search, notifications, create and avatar menus; repo header with registered tabs only",
     async () => {
       const r = await b.get("/acceptance/atlas");
@@ -4733,6 +4811,59 @@ jobs:
           `${JSON.stringify(set)} reads: ${may}`,
         );
       }
+      // Whether it starts agents is changed from its page, and the limits on its branches and folders
+      // go back as they were. A save from an older page changes nothing.
+      const botPage = "/agents/ada/ada-bot";
+      const limited = await api<Granted>("GET", grantOf, asAda);
+      const startsForm = await b.get(`${botPage}?starts=1`);
+      const startsAudit = await audit(`${botPage}?starts=1`, startsForm.html);
+      const formVersion = String(limited.version);
+      expect(
+        startsForm.status === 200 &&
+          startsAudit.length === 0 &&
+          startsForm.html.includes(`name="version" value="${formVersion}"`) &&
+          !(await ub.get(`${botPage}?starts=1`)).html.includes('id="starts"'),
+        `${botPage}?starts=1: ${String(startsForm.status)} ${startsAudit.join("\n    ")}`,
+      );
+      const started = await b.post(botPage, {
+        action: "starts",
+        starts: "yes",
+        version: formVersion,
+      });
+      const widened = await api<Granted>("GET", grantOf, asAda);
+      expect(
+        (started.location ?? "").includes("done=") &&
+          widened.grant?.permissions["agents"] === "write" &&
+          widened.grant.permissions["contents"] === "write" &&
+          JSON.stringify(widened.grant.refs) ===
+            JSON.stringify(limited.grant?.refs) &&
+          JSON.stringify(widened.grant.paths) ===
+            JSON.stringify(limited.grant?.paths) &&
+          JSON.stringify(widened.grant.repositories) ===
+            JSON.stringify(limited.grant?.repositories),
+        `let it start agents: ${String(started.location)} ${JSON.stringify(widened)}`,
+      );
+      const older = await b.post(botPage, {
+        action: "starts",
+        starts: "no",
+        version: formVersion,
+      });
+      expect(
+        (older.location ?? "").includes("failed=") &&
+          (await api<Granted>("GET", grantOf, asAda)).version ===
+            widened.version,
+        `a save from an older page: ${String(older.location)}`,
+      );
+      // Someone it doesn't answer to changes nothing, whatever they send.
+      await ub.post(botPage, {
+        action: "starts",
+        starts: "no",
+        version: String(widened.version),
+      });
+      expect(
+        (await api<Granted>("GET", grantOf, asAda)).version === widened.version,
+        "una changed what ada-bot may do",
+      );
       // As it was: the checks after this one use ada-bot.
       await api("PUT", grantOf, {
         ...asAda,
@@ -4787,7 +4918,7 @@ jobs:
       const ask = await b.get("/una?confirm=cut-off");
       expect(
         /<form[^>]*action="\/una"/.test(ask.html) &&
-          ask.html.includes("Yes, sign una out"),
+          ask.html.includes("Sign una out everywhere"),
         "the sign-out confirmation doesn't post to /una",
       );
       const cutOff = await b.post("/una", { action: "cut-off" });
@@ -8772,6 +8903,22 @@ jobs:
   );
 
   await check(
+    "a box's preview is drawn as its comment will be, its people and references named, in a fixed number of calls",
+    async () => {
+      // Its worst case: a person named and an issue referred to, so each of its reads is made.
+      const r = await b.post("/acceptance/atlas/preview", {
+        text: `Seen by @ada too, see #${String(issueN)}. **Twice** now.`,
+      });
+      expect(r.status === 200, `got ${r.status}`);
+      expect(
+        r.html.includes("<strong>Twice</strong>"),
+        "the Markdown isn't drawn",
+      );
+      expect(!/<html|<header/.test(r.html), "the preview is a whole page");
+    },
+  );
+
+  await check(
     "a reader sees issues without triage or close controls, and is told why",
     async () => {
       const c = browser();
@@ -8989,10 +9136,14 @@ jobs:
       );
       expect(repo.archived, "not archived over the API");
       const page = await b.get("/ada/shelf");
+      // The banner says the day it was archived: just now.
+      const since =
+        /This repository was archived by the owner on\s+<time datetime="([^"]+)"[^>]*>[A-Z][a-z]+ \d{1,2}, \d{4}<\/time>\. It is now read-only\./.exec(
+          page.html,
+        )?.[1];
       expect(
-        page.html.includes(
-          "This repository has been archived by the owner. It is now read-only.",
-        ) &&
+        since !== undefined &&
+          Math.abs(Date.now() - Date.parse(since)) < 60_000 &&
           page.html.includes("Private archive") &&
           !page.html.includes("Add file"),
         "the archived repository's page doesn't say so, or offers a write",
@@ -9449,7 +9600,7 @@ jobs:
       )?.[1];
       expect(id !== undefined, "no Revoke for the token");
       const c = await b.get(`/settings/tokens?confirm=revoke&id=${id}`);
-      expect(c.html.includes("Yes, revoke it"), "no confirmation");
+      expect(c.html.includes("Revoke “e2e-reader”"), "no confirmation");
       const gone = await b.post("/settings/tokens", { action: "revoke", id });
       expect(
         gone.status === 303 && gone.location!.includes("done="),
@@ -10198,7 +10349,7 @@ jobs:
         );
       }
       const c = await b.get(`${page}?confirm=remove&login=ada%2Fada-bot`);
-      expect(c.html.includes("Yes, remove access"), "no confirmation");
+      expect(c.html.includes("Remove ada/ada-bot</button>"), "no confirmation");
       const rm = await b.post(page, { action: "remove", login: "ada/ada-bot" });
       expect(
         rm.status === 303 && rm.location!.includes("done="),
@@ -10220,7 +10371,7 @@ jobs:
   );
 
   await check(
-    "Where agents run says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
+    "Runners says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
     async () => {
       const page = "/settings/runners";
       const me = browser(adaClaimed.session);
@@ -10857,7 +11008,7 @@ jobs:
       const asking = await b.get(
         `${peoplePage}?confirm=remove-member&login=hale`,
       );
-      expect(asking.html.includes("Yes, remove them"), "no confirmation");
+      expect(asking.html.includes("Remove hale</button>"), "no confirmation");
       v = await audit(peoplePage, asking.html);
       expect(v.length === 0, v.join("\n    "));
       ok(
@@ -10908,7 +11059,7 @@ jobs:
       expect(
         (
           await b.get(`${tp}?confirm=remove-team-member&login=ada`)
-        ).html.includes("Yes, remove them"),
+        ).html.includes("Remove ada</button>"),
         "no team-member confirmation",
       );
       ok(
@@ -10920,7 +11071,7 @@ jobs:
       );
       expect(
         (await b.get(`${tp}?confirm=delete-team`)).html.includes(
-          "Yes, delete the team",
+          "Delete the reviewers team</button>",
         ),
         "no team deletion confirmation",
       );
@@ -11186,7 +11337,7 @@ jobs:
       expect(
         (
           await b.get(`${manage}?confirm=revoke&login=guild%2Fguild-triage`)
-        ).html.includes("Yes, revoke it"),
+        ).html.includes("Revoke guild/guild-triage</button>"),
         "no revoke confirmation",
       );
       const rv = await b.post(manage, {
@@ -11858,8 +12009,8 @@ jobs:
         const r = await b.get(path);
         expect(r.status === 200, `${path}: ${r.status}`);
         expect(
-          r.html.includes(">Where agents run<"),
-          `${path}: no Where agents run in the settings nav`,
+          r.html.includes(">Runners<"),
+          `${path}: no Runners in the settings nav`,
         );
         const v = await audit(path, r.html);
         expect(v.length === 0, `${path}: ${v.join("\n    ")}`);
@@ -14450,6 +14601,35 @@ jobs:
         "a saved chart's new filter doesn't read as a change",
       );
       landed = await chartPost({
+        action: "new",
+        name: "Over a month",
+        xField: "time",
+        range: "1m",
+        filter: "is:issue",
+      });
+      expect(
+        shows(landed.html, "Saved Over a month.") &&
+          shows(landed.html, "Items by state, over 1 month") &&
+          !shows(landed.html, "This chart has changes"),
+        "a chart over time didn't open as it was saved",
+      );
+      for (const [q, want] of [
+        ["xField=time&range=2w", "Items by state, over 2 weeks"],
+        [`xField=${statusId}`, "Items by Status"],
+      ] as const) {
+        const at = `${charts}?chart=2&${q}`;
+        const other = await b.get(at);
+        expect(
+          other.status === 200 &&
+            shows(other.html, want) &&
+            shows(other.html, "This chart has changes"),
+          `${at}: ${other.status}`,
+        );
+        inBudget(at, other);
+        v = await audit(at, other.html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      landed = await chartPost({
         action: "rename",
         chart: "1",
         name: "Where it stands",
@@ -15628,6 +15808,14 @@ jobs:
       await at("/agents/everyone", [], async () => {
         await b.get("/agents/everyone?everyone=1");
       });
+      // The agents one person made, the same way.
+      await at("/agents/made-by", [], async () => {
+        const made = await b.get("/agents/made-by?everyone=1&by=ada");
+        expect(
+          made.status === 200 && made.html.includes("/agents/ada/ada-bot"),
+          `the agents ada made: ${made.status}`,
+        );
+      });
       // The agents that aren't running, at a refused cursor; a new message, its form and its send.
       await at("/agents/stopped", [], async () => {
         await b.get("/agents/stopped?after=stale");
@@ -15742,6 +15930,8 @@ jobs:
       await asked(`/-/read/transcript?${sid}&from=0`, 404, [adaRuns]);
       // Add item's # picker at its most: a repository's issues by words (the repository, then them).
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
+      // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
+      await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
       // An agent's machine: its id by its login, then its Account, which answers (asleep, or not its

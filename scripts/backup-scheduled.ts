@@ -164,7 +164,7 @@ const t0 = Date.now();
 // No token: the egress adds the instance-export seal to each request (BackupEgress).
 const b = await backupAll(client(url, "", answerWithin, PER_SECOND), dir);
 log(
-  `exported ${b.done.length} repositories, ${b.projects?.length ?? 0} Projects, ${b.statuses?.statuses ?? 0} statuses and ${b.accounts ?? 0} accounts, ${b.failed.length} failed, ${b.gone.length} deleted during the run, ${b.storeDamaged.length} with packs damaged in githost's own store, in ${Math.round((Date.now() - t0) / 1000)} s`,
+  `exported ${b.done.length} repositories (${b.deleted.length} of them deleted and still able to be undeleted), ${b.projects?.length ?? 0} Projects, ${b.statuses?.statuses ?? 0} statuses and ${b.accounts ?? 0} accounts, ${b.failed.length} failed, ${b.gone.length} deleted during the run, ${b.storeDamaged.length} with packs damaged in githost's own store, in ${Math.round((Date.now() - t0) / 1000)} s`,
 );
 // Which, and why, are the report's: an error names its repository.
 log(`disk: ${gib(start.free - disk(dir).free)} exported`);

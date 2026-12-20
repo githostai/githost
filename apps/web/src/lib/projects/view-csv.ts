@@ -74,6 +74,11 @@ export function cellOf(r: GridRow, f: FieldVal): string {
       return v.date;
     case "option":
       return f.options.find((o) => o.id === v.optionId)?.name ?? "";
+    case "options":
+      return f.options
+        .filter((o) => v.optionIds.includes(o.id))
+        .map((o) => o.name)
+        .join(", ");
     case "iteration":
       return (
         f.iteration?.iterations.find((i) => i.id === v.iterationId)?.title ?? ""

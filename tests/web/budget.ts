@@ -58,6 +58,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/events.ts": 6, // the tail (3)
   "-/read/pick.ts": 5, // Add item's # picker by words: the repository and whether the viewer may read it (2), then its issues, plus the shell's 2
   "-/read/reach.ts": 7, // the repository and the agent (one batch), its Account, the names (one batch), the viewer's role, the goal's title, plus the shell's 2
+  "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
   "-/ui.astro": 2,
@@ -115,7 +116,8 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/projects/index.astro": 11,
   "[owner]/[repo]/issues/[n].astro": 14, // +2 a refused relationship, drawn with what was typed: the title search that found it (repo reads reviews) and its refused write; repo, …/issues/:n/page (issue, its timeline's window: head, Load more slice, tail), …/issues/:n/lists (menus), what agents said they're on about it (1), plus the shell's and page's fixed calls
   "[owner]/[repo]/issues/index.astro": 12,
-  "[owner]/[repo]/issues/new.astro": 9,
+  "[owner]/[repo]/issues/new.astro": 13, // the repository (2), the labels, milestones and who can be assigned (3), and for triage the types (1) and the linked Projects (2); a post names its people (1), opens it (1) and adds it to the Projects chosen (at most 5), then redirects, or, refused, draws the form again; plus the shell's fixed calls
+  "[owner]/[repo]/preview.astro": 8, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's fixed calls
   "[owner]/[repo]/activity.astro": 9, // 5; a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
   "[owner]/[repo]/activity/removals/index.astro": 6, // the shell's 2, the repository (2), and on a POST the ask (1) before the redirect
   "[owner]/[repo]/activity/removals/[id].astro": 7, // the shell's 2, the repository (2), then a GET's removal and its commit (2), or a POST's confirm (1)
@@ -168,6 +170,7 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name]/sessions/[id].astro": 19,
   "agents/index.astro": 21, // a message refused because its readers changed: the agent by login, its chain, their names (3) and its issue's repository (1), with no stops; at most, whatever the number of agents: your organizations (2), what each agent last said (its owners, up to four of their lists, the names: 6; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), what stopped by itself (6), the titles of what the page names (1), plus the shell's 2 (lib/account/spoke.ts): 18
   "agents/everyone.astro": 17, // a site administrator's every agent (main's /agents, as it was): your organizations (2), the agents and people (3), the latest events (1), each agent's newest words, the decisions and pull requests ready for you (3), who and which repositories they name (2), what the agents' words point to (1), the words of the newest answers (2), plus the shell's 2 (lib/account/at-work.ts)
+  "agents/made-by.astro": 6, // auth's word that the viewer administers, the person by login and the agents they made (the directory, 2), and the sealed claim (1), plus the shell's 2
   "agents/stopped.astro": 8, // your organizations (1), the viewer as owner (1), the tree (again from the top for a refused cursor, 2), the sessions' moments (1), which goals' repositories the viewer reads (1), plus the shell's 2; a restart is one call and a redirect (lib/account/stopped.ts)
   "agents/tree.astro": 9, // your organizations (2), whether the viewer has agents of their own (1, when nothing was asked), below one agent its name (1), the team with its newest statuses (1), which of their issues' repositories the viewer reads (1), and for an agent its person (1), plus the shell's 2 (lib/account/team.ts readMembers)
   "orgs/[org]/settings/runners/index.astro": 10, // the org, its runners, whether githost runs containers, plus the shell's (a code adds one write)

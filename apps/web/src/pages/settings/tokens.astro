@@ -393,7 +393,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
                     {!t.revokedAt && confirming !== t && <div class="set-row-side"><Button size="sm" href={withQ({ confirm: "revoke", id: t.id })} aria-label={`Revoke ${t.name}`}>Revoke…</Button></div>}
                   </div>
                   {confirming === t && (
-                    <Confirm id="revoke" title={`Revoke “${t.name}”?`} action={here} value="revoke" confirm="Yes, revoke it" cancel={here}>
+                    <Confirm id="revoke" title={`Revoke “${t.name}”?`} action={here} value="revoke" confirm={`Revoke “${t.name}”`} cancel={here}>
                       Anything using it is refused within a minute: git and the API alike. This can't be undone. To replace it, generate the new token first and switch to it, so nothing is cut off in between. {broad(t) ? <>If it leaked, revoking it doesn't undo what was done with it: check your agents, your runners and the people given access too. See <a href={LEAKED}>If a token leaks</a>.</> : <>If it leaked, revoking it doesn't undo what was done with it. See <a href={LEAKED}>If a token leaks</a>.</>}
                       <Fragment slot="fields">
                         <input type="hidden" name="id" value={t.id} />

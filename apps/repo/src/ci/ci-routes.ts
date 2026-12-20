@@ -199,7 +199,7 @@ const CI_SERVICE_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 2,
     summary:
-      "A ready cache entry's bytes, streamed from R2 with its Content-Length: the Repo's check that the job may read it (1), then R2's get (1).",
+      "A ready cache entry's bytes, streamed from R2 with its Content-Length, or the part a `Range: bytes=<first>-<last>` asks for (206; 416 past its end): the Repo's check that the job may read it (1), then R2's get (1).",
   },
   {
     aspect: "ci",
@@ -226,7 +226,7 @@ const CI_SERVICE_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 3,
     summary:
-      "Complete an entry's upload with its [{partNumber, etag}]: R2's complete (1), then the Repo marks it ready (settling its size) or failed (1), deleting the object it refused (1).",
+      "Complete an entry's upload with its [{partNumber, etag, size, sha256}], the last two kept for restores to check by when every part has them: R2's complete (1), then the Repo marks it ready (settling its size) or failed (1), deleting the object it refused (1).",
   },
   {
     aspect: "ci",
@@ -248,6 +248,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The payer's Tenant says a place is free: this repository's jobs that wait for one ask again (ci/pump). 204.",
+    // The pump's mark, armed.
+    rows: { read: 10, written: 2 },
   },
   {
     aspect: "ci",
@@ -364,14 +366,14 @@ const CI_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary:
-      "Ready and expired artifacts, newest first (actions:read): ?run=<id> one run's (404 for none), ?name=, ?per_page= (30, at most 100), ?page=. The repository's list, its total and ?name= cover its newest 10,000 artifacts, so a name only an older one has answers none. {total, artifacts: Ci.ArtifactVal[]}.",
+      "Ready and expired artifacts, newest first (actions:read): ?run=<id> one run's (404 for none), ?name=, ?per_page= (30, at most 100), ?page= within the newest 10,000, or ?cursor= (the artifact to go on below, a page's `next`), which walks at most 1,000 and may come back short. The total is of the repository's newest 10,000. {total, artifacts: Ci.ArtifactVal[], next}.",
     // At most 100 shown, 4 rows each: its id, itself, its run, and its place in the order. And each
     // artifact looked at for the total, 1 row (one run's, 2: found by index, then sorted): the newest
-    // MAX_SKIP, however many were kept.
+    // MAX_SKIP, however many were kept; and by cursor, the at most 1,000 walked below it.
     rows: {
       read: 10 + 100 * 4,
       written: 0,
-      each: { read: 2, written: 0, most: MAX_SKIP },
+      each: { read: 2, written: 0, most: MAX_SKIP + 1000 },
     },
   },
   {
@@ -764,7 +766,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 0,
     summary:
-      "actions/cache's lookup for a running job: {keys (1..10), version (64 hex)}; the key exactly, then each as a prefix, newest first, in the job's own ref, its pull's base branch, then the default branch. Ci.CacheLookup {hit}.",
+      "actions/cache's lookup for a running job: {keys (1..10), version (64 hex)}; the key exactly, then each as a prefix, newest first, in the job's own ref, its pull's base branch, then the default branch. Ci.CacheLookup {hit}, with what each part of it hashes to.",
   },
   {
     aspect: "ci",
@@ -809,7 +811,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 0,
     summary:
-      "{uploadId, size}: the size R2 holds once completed. Ready, its bytes settled with the Tenant, at the size reserved; else failed, its hold released, and {remove: true} for RepoService to delete it. Ci.CacheDone.",
+      "{uploadId, size, parts?: [{size, sha256}]}: the size R2 holds once completed, and what its parts hash to, which must add up to it. Ready, its bytes settled with the Tenant, at the size reserved; else failed, its hold released, and {remove: true} for RepoService to delete it. Ci.CacheDone.",
   },
   {
     aspect: "ci",

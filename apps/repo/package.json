@@ -94,6 +94,7 @@
     "./spend-client": "./src/spend/spend-client.ts",
     "./spend": "./src/spend/spend.ts",
     "./tenant": "./src/tenant/index.ts",
+    "./waiting-backup": "./src/tenant/reach/waiting-backup.ts",
     "./subscriptions": "./src/subscriptions/subscriptions.ts",
     "./subscriptions-client": "./src/subscriptions/subscriptions-client.ts",
     "./watches": "./src/watches/watches.ts",

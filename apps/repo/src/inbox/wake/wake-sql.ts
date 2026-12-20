@@ -34,8 +34,8 @@ function selectWake(sql: SqlStorage): WakeRow | undefined {
 
 /**
  * Whether a listen changes anything: an Inbox never listened to, a session that slept or was told
- * gone, or a wake said since the agent last listened. Otherwise a listen writes nothing (MECHANISMS.md
- * §6: connecting writes nothing; presence is the open socket).
+ * gone, or a wake said since the agent last listened. Otherwise a listen writes nothing (docs/contributing/agents.md,
+ * "Listening and taking write nothing": connecting writes nothing; presence is the open socket).
  */
 const listenChanges = (row: WakeRow | undefined): boolean =>
   row === undefined ||

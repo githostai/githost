@@ -13,6 +13,9 @@ lists, footnotes, alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `
 `<picture>` with `<source media="(prefers-color-scheme: dark)">` switches with the theme, and
 `<details>`, `<kbd>`, `<sub>` and table `align` work; scripts, styles and event handlers are removed.
 
+Wherever you write a comment, a review or a description, **Preview** shows it as it will read once
+it's posted, and **Write** goes back to your text.
+
 - **Images** from other sites come through githost's image proxy (`/-/img/…`), so readers'
   browsers never contact those sites. An image that is too large (over 5 MiB), isn't an image, or
   can't be fetched shows as *Image unavailable*.

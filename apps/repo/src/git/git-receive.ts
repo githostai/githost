@@ -189,6 +189,7 @@ function roleOnce(access: Repo.ContextAccess): Repo.ContextAccess {
 async function refCheck(
   access: Repo.ContextAccess,
   c: Command,
+  rules: readonly Protection.Summary[],
 ): Promise<
   { error: string; code?: RefusalCode | undefined } | { bypass: boolean }
 > {
@@ -197,6 +198,7 @@ async function refCheck(
       ref: c.ref,
       delete: c.new === ZERO_OID,
       create: c.old === ZERO_OID,
+      rules,
     });
     return { bypass: answer.bypass !== null };
   } catch (error) {
@@ -264,7 +266,7 @@ async function leakedSent(
 ): Promise<boolean> {
   return o.kind !== "received" || o.tokens.length === 0
     ? true
-    : await Leaked.send(access, o.tokens, "a push");
+    : await Leaked.send(access, o.tokens, "a push", o.error !== null);
 }
 
 /** A ref's status when push protection declines its push: GitHub's words, for a githost token. */
@@ -423,6 +425,8 @@ async function openReceive(
   // The default branch is what HEAD names and a clone checks out: deleting it would leave HEAD
   // naming nothing. Choose another default first (settings), then delete it.
   const current = "refs/heads/" + access.context.entity.defaultBranch;
+  // Once for every ref, not once for each (CanParams.rules).
+  const rules = ProtectionSql.list(access.context.sql).map(Protection.summary);
   for (const c of req.commands) {
     const checked = !isRefName(c.ref)
       ? { error: "funny refname" }
@@ -434,7 +438,7 @@ async function openReceive(
             ? { error: BAD_PROPOSAL }
             : c.ref.startsWith(FOR) && c.new === ZERO_OID
               ? { error: NOTHING_TO_DELETE }
-              : await refCheck(once, c);
+              : await refCheck(once, c, rules);
     seen.add(c.ref);
     if ("error" in checked) refused.push({ ref: c.ref, ...checked });
     else {

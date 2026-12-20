@@ -94,7 +94,7 @@ const crumbs = [
                       )}
                     </div>
                     {removing === c && (
-                      <Confirm id="remove" title={`Remove ${c.person.login}?`} action={here} value="remove" confirm="Yes, remove this role" cancel={here}>
+                      <Confirm id="remove" title={`Remove ${c.person.login}?`} action={here} value="remove" confirm={`Remove ${c.person.login}`} cancel={here}>
                         {c.person.login} loses the role given here at once. {org ? "What membership, or a public Project, gives stays." : "A public Project stays readable."}
                         <input slot="fields" type="hidden" name="login" value={c.person.login} />
                       </Confirm>

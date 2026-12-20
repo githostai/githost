@@ -98,8 +98,9 @@ function parseSet(body: unknown): Caps.Set {
 
 /**
  * Change caps: a site administrator, in a web session they signed in to themselves, so neither a
- * token (an agent's or their own) nor a service's claim changes one. Each change is kept with who
- * made it. An agent has none of its own: what it makes counts against its owner's (422). A change
+ * token (an agent's or their own) nor a service's claim changes one. Or the instance's restore
+ * putting back what a backup had (#197): its seal is the administrator's who started it, it names
+ * that run, and api makes it for a restore's own requests alone. Each change is kept with who made it. An agent has none of its own: what it makes counts against its owner's (422). A change
  * to the repository cap reaches the Tenant before this answers; 503 when it hasn't yet, with the
  * change kept and its delivery queued.
  */
@@ -111,7 +112,8 @@ async function setCaps(
   if (
     principal === undefined ||
     principal.kind !== "user" ||
-    principal.credential.kind !== "signed-in"
+    (principal.credential.kind !== "signed-in" &&
+      principal.credential.kind !== "instance-restore")
   )
     throw signInRequired(
       "A limit is raised by a site administrator signed in to githost themselves.",
@@ -135,6 +137,12 @@ async function setCaps(
   for (const name of Caps.CAP_NAMES) {
     const cap = set.caps[name];
     if (cap === undefined) continue;
+    // A restore started again sends what it sent before: kept once.
+    if (
+      principal.credential.kind === "instance-restore" &&
+      cap === (CapsSql.selectCap(sql, entity.accountId, name) ?? null)
+    )
+      continue;
     CapsSql.insertChange(sql, entity.accountId, {
       name,
       cap,
@@ -167,7 +175,7 @@ async function setCaps(
   return view(context);
 }
 
-/** May the caller read this account's caps? Itself, a site administrator, or auth's own service. */
+/** May the caller read this account's caps? Itself, a site administrator (or the backup acting for one), or auth's own service. */
 async function requireReader(access: Account.ContextAccess): Promise<void> {
   const { caller } = access;
   if (
@@ -178,7 +186,7 @@ async function requireReader(access: Account.ContextAccess): Promise<void> {
   )
     return;
   if (AccountOps.isSelf(access)) return;
-  if (await AccountOps.isSiteAdmin(access)) return;
+  if (await AccountOps.isSiteAdminReading(access)) return;
   throw new HttpError({
     status: 403,
     type: "forbidden",

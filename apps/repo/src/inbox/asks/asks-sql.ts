@@ -61,11 +61,12 @@ function forget(sql: SqlStorage, key: string): void {
   sql.exec("DELETE FROM asks WHERE key = ? RETURNING key", key).toArray();
 }
 
-/** Lines whose slots went. */
-function sweep(sql: SqlStorage): void {
+/** The same, for the lines whose slots just went. */
+function forgetAll(sql: SqlStorage, keys: readonly string[]): void {
   sql
     .exec(
-      "DELETE FROM asks WHERE key NOT IN (SELECT key FROM slots) RETURNING key",
+      "DELETE FROM asks WHERE key IN (SELECT value FROM json_each(?)) RETURNING key",
+      JSON.stringify(keys),
     )
     .toArray();
 }
@@ -106,7 +107,7 @@ export {
   hold,
   letIn,
   selectAsk as select,
-  sweep,
+  forgetAll,
   unask,
   writePending,
 };
