@@ -800,6 +800,10 @@ pub struct Runner {
     /// The condition a session's failing commands found (githostd's own sandbox check failing since it
     /// started): said until a wake or start finds the check passing again.
     walls_condition: Mutex<Option<String>>,
+    /// Whether the last sandbox check found Claude Code's sandbox not running, on a computer whose person
+    /// said agents may run without it (`Config::without_sandbox`): sessions start without it, and the
+    /// computer's page says so (UNSANDBOXED).
+    unsandboxed: AtomicBool,
     /// Sessions whose transcript githost refused for good (413: a piece over 4 MiB, which the
     /// runner never sends, or its part guard); not sent again.
     transcript_refused: Mutex<std::collections::HashSet<String>>,
@@ -1610,6 +1614,12 @@ fn home_as_tilde(said: &str, home: &Path) -> String {
     said.replace(&format!("{home}/"), "~/")
 }
 
+/// What a computer's page says while its agents run without Claude Code's sandbox, which can't run there,
+/// so whoever starts one knows (`check_sandbox`).
+const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't start on this \
+                           computer, so they can change any file the person who joined it can, and reach any \
+                           host. They said yes to that when it joined.";
+
 /// On a person's computer, Claude Code's tools that write files: off, so that every write goes
 /// through the shell, which the sandbox holds to the agent's folder.
 const WALLED_DENY: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
@@ -1701,6 +1711,7 @@ impl Runner {
             ran_read: Mutex::default(),
             walls_read: Mutex::default(),
             walls_condition: Mutex::default(),
+            unsandboxed: AtomicBool::new(false),
             transcript_refused: Mutex::default(),
             login: Mutex::new(login),
             person: person_home(),
@@ -2542,6 +2553,12 @@ impl Runner {
                 "denyInsteadOfPrompting": true
             });
         }
+        // Where the sandbox can't run and the person said agents may work without it (check_sandbox,
+        // just before): the same walls and permissions, with nothing holding the shell. `allow` has
+        // Bash, so no command waits on a prompt.
+        if self.cfg.container.is_none() && self.unsandboxed.load(Ordering::Relaxed) {
+            settings["sandbox"] = json!({ "enabled": false });
+        }
         if let Some(c) = &self.cfg.container {
             // The container is the sandbox, for every session, Remote Control's included: a
             // second wall inside it (Linux's refuses Unix sockets) cut its git off from githostd's
@@ -3307,8 +3324,8 @@ impl Runner {
         // On a person's computer the file tools don't write (WALLED_DENY), and an agent that
         // isn't told tries them and is refused again and again.
         if self.cfg.container.is_none() {
-            p += "\nOn this computer Claude Code's Write, Edit and NotebookEdit tools are turned off, \
-                  so the sandbox holds every write: write and edit files with your shell (a heredoc, \
+            p += "\nOn this computer Claude Code's Write, Edit and NotebookEdit tools are turned off: \
+                  write and edit files with your shell (a heredoc, \
                   sed, a script), inside your own folder. Reading and searching work as usual.";
         }
         // Nobody answers a prompt here, so a tool the session isn't allowed is refused at once
@@ -3442,11 +3459,36 @@ impl Runner {
 
     /// Can a session's commands be held to their walls here? On a person's computer, nothing runs
     /// without that. A container is its own wall.
+    /// Whether a session can start here: in a container, always; on a person's computer, with a Claude Code
+    /// the walls hold in, and in its sandbox, or without it where the sandbox can't run and the person said
+    /// yes to that at join. Asked before every start, so a sandbox that runs again is used again.
     fn check_sandbox(&self) -> Res<()> {
         if self.cfg.container.is_some() {
             return Ok(());
         }
-        crate::walls::agents_can_start(&self.cfg.claude, &self.base_env())
+        let env = self.base_env();
+        crate::walls::claude_ready(&self.cfg.claude, &env)?;
+        let without = match crate::walls::sandbox_runs(&env) {
+            Ok(()) => false,
+            // What it runs on isn't installed: installing it brings the sandbox back, so it's said.
+            Err(n @ crate::walls::NoSandbox::Missing(_)) => return Err(n.refusal()),
+            Err(_) if self.cfg.without_sandbox => true,
+            Err(n) => {
+                return Err(format!(
+                    "{}. To let agents run here without it, `githost-runner leave` and join again, which \
+                     says what that means and asks",
+                    n.refusal()
+                ));
+            }
+        };
+        if self.unsandboxed.swap(without, Ordering::Relaxed) != without {
+            let mut conditions = self.conditions.lock().unwrap();
+            conditions.retain(|c| c != UNSANDBOXED);
+            if without {
+                conditions.push(UNSANDBOXED.to_string());
+            }
+        }
+        Ok(())
     }
 
     // ---- jobs ----

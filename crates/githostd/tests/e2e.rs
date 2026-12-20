@@ -1335,14 +1335,24 @@ fn no_agent_starts_where_claude_codes_sandbox_cant() {
         ("refuses", "uid map"),
         ("missing", "install the packages `bubblewrap` and `socat`"),
     ] {
-        no_agent_starts(bwrap, says);
+        no_agent_starts(bwrap, says, false);
     }
+    // A yes to working without the sandbox doesn't cover what installing would put right.
+    no_agent_starts(
+        "missing",
+        "install the packages `bubblewrap` and `socat`",
+        true,
+    );
 }
 
 #[cfg(target_os = "linux")]
-fn no_agent_starts(bwrap: &str, says: &str) {
+fn no_agent_starts(bwrap: &str, says: &str, without_sandbox: bool) {
     let fake = Fake::start();
-    let r = start_runner(&fake, json!({}), json!({ "bwrap": bwrap }));
+    let r = start_runner(
+        &fake,
+        json!({ "without_sandbox": without_sandbox }),
+        json!({ "bwrap": bwrap }),
+    );
     fake.agent("ada", "unused-until-minted");
     fake.push_job(json!({
         "id": "j1", "kind": "start", "session": "s1", "message": "Hello.", "by": "owner",
@@ -1355,12 +1365,79 @@ fn no_agent_starts(bwrap: &str, says: &str) {
         why.contains("no agent starts") && why.contains(says),
         "{why}"
     );
+    // Where it's installed and can't start, the way to say yes to working without it.
+    assert_eq!(why.contains("join again"), bwrap == "refuses", "{why}");
     assert!(
         records(&r)
             .iter()
             .any(|x| x["warning"].as_str().is_some_and(|w| w.contains(says))),
         "said as githostd starts too"
     );
+}
+
+/// Where the sandbox is installed and can't start, and the person said yes at join to agents running
+/// without it, a session starts with Claude Code's sandbox off and the same walls, and the computer's page
+/// says so. Once the sandbox runs again, the next session is in it and the page stops saying so.
+#[cfg(target_os = "linux")]
+#[test]
+fn where_the_person_said_yes_agents_run_without_the_sandbox_until_it_runs_again() {
+    const SAYS: &str = "Agents here run without Claude Code's sandbox";
+    let fake = Fake::start();
+    let r = start_runner(
+        &fake,
+        json!({ "without_sandbox": true }),
+        json!({ "bwrap": "refuses" }),
+    );
+    // A report after the first `from` that says it, or doesn't.
+    let says = |from: usize, yes: bool| {
+        for _ in 0..300 {
+            let reports = fake.calls("/api/runner/report");
+            if reports.iter().skip(from).any(|c| {
+                c.2["conditions"].is_array() && c.2["conditions"].to_string().contains(SAYS) == yes
+            }) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!(
+            "no report {} it",
+            if yes { "said" } else { "stopped saying" }
+        );
+    };
+    let start = |login: &str, id: &str| {
+        fake.agent(login, "unused-until-minted");
+        fake.push_job(json!({
+            "id": id, "kind": "start", "session": format!("s-{id}"), "message": "Hello.", "by": "owner",
+            "agent": { "login": login, "name": login, "email": format!("1+{login}@noreply.githost.test") },
+            "repos": []
+        }));
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        let settings: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(r.home.join(format!("sessions/s-{id}/settings.json"))).unwrap(),
+        )
+        .unwrap();
+        settings
+    };
+    says(0, true);
+    let without = start("ada", "j1");
+    assert_eq!(without["sandbox"], json!({ "enabled": false }));
+    // The walls stay: the guard, and the same permissions, Bash allowed so nothing waits on a prompt.
+    assert!(without["hooks"]["PreToolUse"].is_array(), "{without}");
+    assert_eq!(without["permissions"]["denyInsteadOfPrompting"], true);
+    assert!(
+        without["permissions"]["allow"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Bash")),
+        "{without}"
+    );
+
+    std::fs::write(r.home.join("bin/bwrap"), "#!/bin/sh\nexit 0\n").unwrap();
+    let within = start("bea", "j2");
+    assert_eq!(within["sandbox"]["enabled"], true);
+    assert_eq!(within["sandbox"]["failIfUnavailable"], true);
+    says(fake.calls("/api/runner/report").len(), false);
 }
 
 /// Without githost's plugin nothing counts what a session spends or stops it, so an agent that has
