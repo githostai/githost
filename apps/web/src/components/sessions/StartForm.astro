@@ -45,12 +45,14 @@ interface Props {
   roles: RolesHere | null;
   /** The role its last start had; null for none. */
   had: string | null;
+  /** It goes on in a role from a repository the viewer can't read: said without naming either. */
+  keepsUnread: boolean;
   values: StartValues | null;
   refused: StartRefusal | null;
   action: string;
   cancel: string;
 }
-const { short, owner, runners, claude, maySet, left, place, runsOn, runsOnNoRole, roles, had, values, refused, action, cancel } = Astro.props;
+const { short, owner, runners, claude, maySet, left, place, runsOn, runsOnNoRole, roles, had, keepsUnread, values, refused, action, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -98,6 +100,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     </details>
 
     <RoleField here={roles} role={role} had={had} why={at("role")} />
+    {keepsUnread && roles === null && <p class="sf-plain">It keeps the role it has, from a repository you can’t read.</p>}
 
     {asks ? (
       <div>

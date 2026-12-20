@@ -761,6 +761,12 @@ void describe("server rendering", () => {
       assert.doesNotMatch(scout, /<select id="start-role"(?![^>]* disabled)/);
       // Its model line, where the form has one, says what it last ran on, and not that a role gave it.
       assert.doesNotMatch(scout, /from its role/);
+      // Whoever may start it is told it keeps one, with neither named.
+      if (path !== "")
+        assert.match(
+          scout,
+          /It keeps the role it has, from a repository you can’t read\./,
+        );
       assert.doesNotMatch(scout, /<span data-ro-role(?![^>]* hidden)/);
     }
     assert.match(start, /name="program"[^>]*value="acceptance\/atlas"/);
