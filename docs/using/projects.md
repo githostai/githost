@@ -50,7 +50,8 @@ The form has the title filled in, this Project already ticked and the column or 
 given the column's or group's value it was made from.
 
 Click a draft to edit its title and text beside the view. When it's ready to be worked on,
-**Convert to issue** opens it as an issue in the repository you choose.
+**Convert to issue** opens it as an issue in the repository you choose. Someone who can only read the Project sees a draft's
+text formatted, its lists, tables and links as written.
 
 Click an issue or pull request to work on it beside the view: read its description and its last ten
 comments, add a comment, edit its title and description, and set the Project's own fields, saved together.

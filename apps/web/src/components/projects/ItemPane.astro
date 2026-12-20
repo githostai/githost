@@ -23,6 +23,8 @@ import { keyName, keyOn } from "../../lib/projects/moves";
 import { issuePath, profilePath, pullPath } from "../../lib/format";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
+// A draft has no repository to render it, so it's rendered as the Project's README is, here.
+import { readmeHtml } from "../../lib/projects/readme";
 
 interface Props {
   item: Pane;
@@ -109,7 +111,7 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
       </form>
     </>
   ) : draft !== undefined ? (
-    <Body text={draft.body} empty="No description." />
+    <Body text={draft.body} html={readmeHtml(draft.body)} empty="No description." />
   ) : facts !== undefined ? (
     <>
       <p class="small"><span class:list={["pj-pane-state", facts.state]}>{facts.merged ? "Merged" : facts.state === "open" ? "Open" : "Closed"}</span>{facts.author !== null && <span class="muted"> · opened by {facts.author.login}</span>}</p>
