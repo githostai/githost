@@ -1218,7 +1218,7 @@ async function nextId(context: Account.Context): Promise<number> {
   const block = await takeIdBlock(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     context.entity.accountId,
   );
@@ -1741,7 +1741,7 @@ async function makeOwned(
   await putAgent(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     {
       id: held.accountId,
@@ -2184,7 +2184,7 @@ async function makePlaceholder(
   }
   const writer = {
     reads: reads(context.env.directory),
-    expected: DIRECTORY_MIGRATIONS.length,
+    expected: DIRECTORY_MIGRATIONS,
   };
   // Named in the directory's index, and retired there: a front resolves its name for history only.
   await putAgent(
@@ -2546,7 +2546,7 @@ async function markListed(
   await markAgent(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     agentId,
     {

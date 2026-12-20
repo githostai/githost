@@ -1,4 +1,4 @@
-// Each organization's owners (migration 0016): a copy of its Tenant's member rows, written by the
+// Each organization's owners (migrations/directory/, `org_owners`): a copy of its Tenant's member rows, written by the
 // Tenant as they change, and what it's for: whether any owner of an organization can still act. An
 // owner acts while they're a person whose account is neither revoked nor retired, which the
 // directory knows (accounts.revoked, marked before a revoke answers) and a Tenant doesn't.

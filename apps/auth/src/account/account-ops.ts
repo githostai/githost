@@ -936,7 +936,7 @@ async function putSiteAdmin(
   await setSiteAdmin(
     {
       reads: reads(context.env.directory),
-      expected: DIRECTORY_MIGRATIONS.length,
+      expected: DIRECTORY_MIGRATIONS,
     },
     accountId,
     body.siteAdmin,

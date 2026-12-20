@@ -150,9 +150,8 @@ interface Restored {
 }
 
 /**
- * Puts back a person or an agent as a backup carries them, for `PUT /api/admin/accounts/:name` and,
- * until scripts/backup.ts has moved, main's POST /api/principals. The caller is checked before the
- * body is read, so only a site administrator hears what's wrong with one; `whoOf` reads who from it.
+ * Puts back a person or an agent as a backup carries them, for `PUT /api/admin/accounts/:name`. The
+ * caller is checked before the body is read, so only a site administrator hears what's wrong with one; `whoOf` reads who from it.
  */
 async function restoreAccount(
   call: AdminCall,
@@ -301,12 +300,4 @@ async function putRestoredAccount(
 }
 
 export type { Restored };
-export {
-  MAX_LOGIN,
-  fail,
-  optText,
-  putRestoredAccount,
-  restoreAccount,
-  takenAs409,
-  text,
-};
+export { MAX_LOGIN, fail, optText, putRestoredAccount, takenAs409, text };

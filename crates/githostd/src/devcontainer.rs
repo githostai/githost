@@ -1,5 +1,6 @@
 //! A codespace's devcontainer.json, applied inside its container the way GitHub Codespaces does, on
-//! githost's image (projects/runner/notebooks/devcontainer.md).
+//! githost's image (the wiki's What-we-learned-about-Cloudflare-Containers, "Which image a
+//! container can start").
 //!
 //! The config arrives already read and normalized: auth reads the repository's file at a start and
 //! puts it on the job as `devcontainer` (cs-devcontainer's lib/devcontainer.ts), so nothing here

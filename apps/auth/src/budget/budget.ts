@@ -1,7 +1,7 @@
 // The budget aspect's wire types: what an agent may spend, what it spent and what it handed to other
-// agents, in micro-dollars, with the ledger that explains them (program projects/runner/notebooks
-// server.md, "Spend (V9)"). Notional USD at list prices: githost bills nobody for it. Money is integer
-// micro-dollars throughout (1 USD = 1_000_000), so sums never drift.
+// agents, in micro-dollars, with the ledger that explains them (the wiki's
+// How-budgets-and-spend-work). Notional USD at list prices: githost bills nobody for it. Money is
+// integer micro-dollars throughout (1 USD = 1_000_000), so sums never drift.
 //
 // A budget belongs to one agent and covers the agents under it, unless one is given its own share
 // (ledger.ts). It stops them once it's spent, never before.
@@ -428,10 +428,11 @@ function headroomOf(state: BudgetState): number | null {
  * counts neither as left nor as used. Not before it has used half of its own share: given an hour's
  * money, it would be low from its first turn.
  *
- * The 45 minutes and the half were run over six days of this program's own spending (program
- * projects/product/notebooks/budget.md, "Running low"): they warned all 12 times an agent with one
- * above it ran out, 23 minutes ahead at the least. An hour warned no better with half as many alerts
- * again; half an hour left one agent 8 minutes. The day is still a guess.
+ * The 45 minutes and the half were run over six days of this program's own spending (the wiki's
+ * What-weve-tried-with-agents-and-what-it-showed, "Warn when about 45 minutes of work is left"):
+ * they warned all 12 times an agent with one above it ran out, 23 minutes ahead at the least. An
+ * hour warned no better with half as many alerts again; half an hour left one agent 8 minutes. The
+ * day is still a guess.
  */
 function lowOf(
   state: BudgetState,

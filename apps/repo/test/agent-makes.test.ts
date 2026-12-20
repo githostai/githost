@@ -349,6 +349,21 @@ describe("an agent that makes a repository", () => {
     expect(owner.status).toBe(201);
   });
 
+  it("is refused in words that name no account it can't name by login", async () => {
+    // A creator this organization has never held a row for: known to it only by id.
+    const stranger = 4409;
+    const refused = await make(agent(ORG_AGENT, ORG, [stranger]), "/repos", {
+      owner: { id: ORG },
+      name: "by-a-stranger",
+      visibility: "private",
+    });
+    expect(refused).toMatchObject({ status: 403, type: "forbidden" });
+    expect(refused.message).toBe(
+      "This agent can do only what each account that started it can, and one of them can't create repositories under works: ask an owner of works to make it",
+    );
+    expect(String(refused.message)).not.toContain(String(stranger));
+  });
+
   it("is the admin of a private repository's fork", async () => {
     const parent = await make(scout, "/repos", {
       owner: { id: PERSON },
