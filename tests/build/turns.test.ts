@@ -1,4 +1,4 @@
-// scripts/turns.ts: the machine's queue of heavy runs, shared with the program's turn.ts.
+// scripts/turns.ts: the machine's queue of heavy runs.
 import { strict as assert } from "node:assert";
 import {
   mkdirSync,
@@ -10,13 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import {
-  agentOf,
-  HELD,
-  STALE,
-  takeTurn,
-  turnsDir,
-} from "../../scripts/turns.ts";
+import { HELD, STALE, takeTurn, turnsDir } from "../../scripts/turns.ts";
 
 /** A fresh cache with its turns folder and a limit of `n` at once. */
 function cache(n: number): { dir: string; env: NodeJS.ProcessEnv } {
@@ -91,55 +85,6 @@ void describe("turns", () => {
     utimesSync(dead, old, old);
     const next = await takeTurn({ who: "next", what: "test", say: quiet, env });
     next.release();
-  });
-
-  void it("name their agent as turn.ts does, so the two can tell whose a turn is", () => {
-    assert.equal(
-      agentOf("r-2026-12-17T22-37-46-760Z-design-chief-4123"),
-      "design-chief",
-    );
-    assert.equal(
-      agentOf("1-2026-12-17T22-37-46-760Z-gate-green.gate-unit-1.3-4123"),
-      "gate-green",
-    );
-  });
-
-  void it("inside a turn an older turn.ts gave this agent, run in it rather than wait on it", async () => {
-    const { dir, env } = cache(1);
-    mkdirSync(dir, { recursive: true });
-    // turn.ts's running turn for design-chief: an empty file, touched just now.
-    writeFileSync(
-      join(dir, "r-2026-12-17T22-00-00-000Z-design-chief-4123"),
-      "",
-    );
-    const share = {
-      VITEST_MAX_WORKERS: "2",
-      CARGO_BUILD_JOBS: "2",
-      RUST_TEST_THREADS: "2",
-    };
-    const inside = await takeTurn({
-      who: "design-chief",
-      what: "serve",
-      say: quiet,
-      env: { ...env, ...share },
-    });
-    assert.equal(inside.env[HELD], "1");
-    assert.deepEqual(readdirSync(dir), [
-      "r-2026-12-17T22-00-00-000Z-design-chief-4123",
-    ]);
-    // Another agent's, or without turn.ts's environment: it waits its turn.
-    let other = false;
-    void takeTurn({
-      who: "someone-else",
-      what: "serve",
-      say: quiet,
-      env: { ...env, ...share },
-    }).then((t) => {
-      other = true;
-      t.release();
-    });
-    await tick(3_000);
-    assert.equal(other, false);
   });
 
   void it("are shared by a group: a second serve of one suite runs beside its first", async () => {
