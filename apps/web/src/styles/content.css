@@ -336,6 +336,9 @@ pre.cmd {
 /* A changed file's head (Diff and collab's FileDiff): the path in mono, its directory muted and its
    name in ink; the status; +/− and GitHub's five blocks at the right. */
 .file > header .fd-path, .file > .fd > .fd-head .fd-path { margin: 0; font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--fw-normal); overflow-wrap: anywhere; }
+/* A fold's path stays beside its chevron: a path wider than the head would otherwise wrap onto a
+   line of its own and leave the chevron alone above it. The rest is the chevron's width and gap. */
+.file > .fd > .fd-head .fd-path { min-width: 0; max-width: calc(100% - 1.5em - var(--space-parts)); }
 .fd-dir { color: var(--fg-muted); }
 .fd-name { color: var(--fg-default); font-weight: var(--fw-semibold); }
 .fd-stat { display: inline-flex; align-items: baseline; gap: var(--space-pair); margin-left: auto; font-family: var(--font-mono); font-size: var(--text-xs); }
