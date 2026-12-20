@@ -27,7 +27,7 @@ const narrowed = what !== null || why !== null;
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={`Audit log`} current="audit-log">
   <PageHeader title="Audit log">
-    <Fragment slot="description">Who changed who may reach what in {o.login} and its repositories, newest first: roles, members, teams, branch rules and when one was skipped, repositories made. Only owners see it.</Fragment>
+    <Fragment slot="description">Who changed what in {o.login} and its repositories, newest first: people, teams and roles, agents and what they may do, tokens and keys, branch rules and when one was skipped. Only owners see it.</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {narrowed && <p class="al-d">Only {what !== null && <strong>{what}</strong>}{what !== null && why !== null && ", "}{why !== null && <strong>{why}</strong>}. <a href={Astro.url.pathname}>Show everything</a></p>}

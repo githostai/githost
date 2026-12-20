@@ -39,6 +39,7 @@ const RUNNER_CALLS: Door.Place["calls"] = [
 ];
 const RUNNER_HEADERS = [
   "accept",
+  "content-digest",
   "content-length",
   "content-type",
   "user-agent",

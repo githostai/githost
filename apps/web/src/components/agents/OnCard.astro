@@ -137,7 +137,7 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
     {canAct && live !== undefined && (
       <form method="post" action={sessionsPath(login)}>
         <input type="hidden" name="session" value={live.id} />
-        <Button size="sm" type="submit" name="action" value="wake">Start it again</Button>
+        <Button size="sm" type="submit" name="action" value="wake">Wake</Button>
       </form>
     )}
   </div>}

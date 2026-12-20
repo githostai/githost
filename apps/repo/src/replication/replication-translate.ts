@@ -409,4 +409,13 @@ function translate(
   return out;
 }
 
-export { NONE_ADDED, checks, created, facts, feedRef, review, translate };
+export {
+  NONE_ADDED,
+  checks,
+  created,
+  facts,
+  feedRef,
+  label,
+  review,
+  translate,
+};

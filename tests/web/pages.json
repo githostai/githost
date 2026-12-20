@@ -32,9 +32,7 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
-  ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "../components/docs/DocsHeader.astro": [
     "signed in, the docs' header is the app's own (bell and avatar)"
   ],
@@ -169,7 +167,8 @@
   ],
   "[owner]/[repo]/edit.astro": [
     "Create a file: from Add file, in a folder typed into its name; a name that's taken keeps the text",
-    "Edit a file: two people with it open both keep their text; the same lines reopen the editor on both edits"
+    "Edit a file: two people with it open both keep their text; the same lines reopen the editor on both edits",
+    "a repository with no README: the Overview shows its files, and offers a writer one; an empty repository's About is its description"
   ],
   "[owner]/[repo]/fork.astro": [
     "fork: the header offers Fork; its page makes one, and says why it can't"
@@ -185,6 +184,7 @@
     "a page not visible to you is 404",
     "a person goes from a branch their agent pushed to an open pull request: the prompt, compare's form, the new PR; readers get no form",
     "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
+    "a repository with no README: the Overview shows its files, and offers a writer one; an empty repository's About is its description",
     "a repository's front pages: the Overview leads with its README, Code opens at /tree, and the Projects tab says when none are linked",
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
     "an empty repository's pages show empty states, not errors, and are axe-clean",
@@ -217,6 +217,7 @@
   ],
   "[owner]/[repo]/issues/index.astro": [
     "Danger zone: an admin archives a repository (read-only, said on its pages) and unarchives it",
+    "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)",
     "an empty repository's pages show empty states, not errors, and are axe-clean",
     "open an issue through the UI, then comment, label, assign, react, close as not planned and reopen",
     "page /acceptance/atlas/issues renders real data and is axe-clean",
@@ -389,6 +390,9 @@
   ],
   "[owner]/[repo]/similar.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "[owner]/[repo]/subscription.ts": [
+    "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)"
   ],
   "[owner]/[repo]/sync.ts": [
     "forks: a fork says what it was forked from; its parent's forks page to a reader; a reader syncs nothing"
@@ -728,6 +732,7 @@
     "settings: create a token, see it once, use it, revoke it; profile and tokens axe-clean"
   ],
   "settings/watching.astro": [
+    "Watch a repository from its header: all activity, ignore and back, on every page; Settings › Watching lists it; signed out it leads to sign in (githost/githost#205)",
     "Watch: a toggle on a folder and a file whose glob comes from the page; Settings › Watching lists it with Unwatch"
   ],
   "signin.astro": [

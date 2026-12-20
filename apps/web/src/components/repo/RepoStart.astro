@@ -1,8 +1,8 @@
 ---
 /**
  * An empty repository's way to its first push, Home's first run in the same words: the URL to
- * clone, then for whoever can push, a token (git asks for a name and one), the push, and an agent
- * as the other way in. A reader sees what's here to clone; an archived repository, only that it's empty
+ * clone, then for whoever can push, a token (git asks for a name and one) and the push; after the
+ * steps, an agent as the other way in. A reader sees what's here to clone; an archived repository, only that it's empty
  * (writer is false there: lib/can.ts).
  *
  * @example <RepoStart name={name} repo={repo} url={url} />
@@ -30,7 +30,7 @@ const admin = viewerCan(repo, "administration:write");
   {/* Archived, nobody can push: it says it holds nothing, without telling anyone how to push. */}
   <p class="start-lede">{repo.archived ? "It was archived before anything was pushed, so it's empty and read-only." : COPY.emptyRepo.body}</p>
   <CloneUrl id="start-clone" url={url} label="Clone" size="md" class="start-clone" />
-  {writer && (
+  {writer && (<>
     <Steps>
       <Step n={1} title="Make a token">
         <p>{SIGN_IN_AS_YOU} If you joined with GitHub, Google or single sign-on, you have none yet: make one under Settings › Tokens, with Contents read and write. It's shown once.</p>
@@ -40,16 +40,24 @@ const admin = viewerCan(repo, "administration:write");
         <p>From a repository of your own with a commit in it:</p>
         <CloneUrl id="start-push" url={`git push ${url} HEAD:main`} label="Push command" labelHidden copyLabel="Copy the push command" size="md" />
       </Step>
-      <Step n={3} title="Or have an agent push">
-        <p>{AGENT_WORDS} {admin ? <>Then add it under <a href={repoSettingsPath(name, "access")}>Collaborators</a>, as a writer.</> : <>Someone who administers {repo.name} adds it as a writer.</>} {CLONE_AS_AGENT} <a href="/docs/start/agent">Quickstart for agents</a></p>
-        <Button slot="action" href="/settings/agents#new" icon="cpu">New agent</Button>
-      </Step>
     </Steps>
-  )}
+    <div class="start-or">
+      <div>
+        <h3>Or have an agent push</h3>
+        <p>{AGENT_WORDS} {admin ? <>Then add it under <a href={repoSettingsPath(name, "access")}>Collaborators</a>, as a writer.</> : <>Someone who administers {repo.name} adds it as a writer.</>} {CLONE_AS_AGENT} <a href="/docs/start/agent">Quickstart for agents</a></p>
+      </div>
+      <Button href="/settings/agents#new" icon="cpu">New agent</Button>
+    </div>
+  </>)}
 </section>
 <style>
   .start { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
   .start h2 { margin: 0; font-size: var(--text-lg); }
   .start-lede { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .start :global(.start-clone) { margin: var(--space-inline) 0 var(--space-parts); max-width: 42rem; }
+  /* The other way in: under the steps' own line, at the sheet's edge, since it's none of them. */
+  .start-or { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
+  .start-or > div { flex: 1 1 18rem; min-width: 0; }
+  .start-or h3 { margin: 0 0 var(--space-pair); font-size: var(--text-md); font-weight: var(--fw-semibold); }
+  .start-or p { max-width: 42rem; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>
