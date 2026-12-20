@@ -43,7 +43,7 @@ const ran = ended && s.endedAt !== null && state !== "failed" ? span(new Date(s.
     <p><a class="item-title" href={sessionPath(s.agent, s.id)}>{title}</a>{s.goal === null && s.message !== null && <span class="sr-only"> (no goal)</span>}</p>
     <p class="meta-line facts-line ink-links">
       {ended ? (
-        <span><span class:list={{ "session-failed": state === "failed" }}>{endedWords(s, renewedBy)}</span>{s.endedAt !== null && <> <Time at={s.endedAt} /></>}</span>
+        <span><span class:list={{ "session-failed": state === "failed" }}>{endedWords(s, renewedBy, viewer)}</span>{s.endedAt !== null && <> <Time at={s.endedAt} /></>}</span>
       ) : (
         <><StateLabel kind="session" state={state} size="sm" /><span>since <Time at={state === "exhausted" && budget !== null && budget.exhaustedAt !== null ? budget.exhaustedAt : s.since} /></span></>
       )}

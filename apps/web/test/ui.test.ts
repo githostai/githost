@@ -4503,10 +4503,10 @@ void describe("server rendering", () => {
       rackPage,
       /<form[^>]*>\s*<input type="hidden" name="id" value="r2"[^>]*>\s*<input type="hidden" name="name" value="rack"[^>]*>\s*<button class="btn btn-primary"[^>]* name="action" value="stop-sessions"[^>]*>Stop 2 sessions first<\/button>/,
     );
-    // Remove is still the red button, tied to its own form.
+    // Remove is still there, tied to its own form, in the red outline: one loud button.
     assert.match(
       rackPage,
-      /<button class="btn btn-danger"[^>]* form="remove-form"[^>]* value="remove"[^>]*>Remove rack<\/button>/,
+      /<button class="btn btn-outline-danger"[^>]* form="remove-form"[^>]* value="remove"[^>]*>Remove rack<\/button>/,
     );
     const rack = rackPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(rack, /have sessions on this computer\./);
