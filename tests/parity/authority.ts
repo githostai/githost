@@ -2497,7 +2497,7 @@ export const area: Area = {
       main: "apps/gateway/src/accounts/account.ts:4232",
       check:
         "A session start/renew is refused (422) for a revoked or retired agent.",
-      system: "apps/auth/src/session/session-ops.ts:2584",
+      system: "apps/auth/src/session/session-ops.ts:2594",
       anchor: "function requireRunnable(",
       status: "same",
       how: "",
@@ -2746,7 +2746,7 @@ export const area: Area = {
       kind: "authorization",
       main: "apps/gateway/src/accounts/account.ts:4580",
       check: "Reach answers 404 for a revoked or retired agent or a non-agent.",
-      system: "apps/auth/src/session/session-ops.ts:4405",
+      system: "apps/auth/src/session/session-ops.ts:4415",
       anchor: "const viewer = AccountOps.principalOf(access);",
       status: "same",
       how: "",
@@ -3872,7 +3872,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-invitations.ts:308",
       check:
         "GET /user/repository_invitations, /user/memberships/orgs[/:org]: only invitations the caller holds as invitee or as the invited agent's owner.",
-      system: "apps/repo/src/tenant/tenant-domain.ts:1203",
+      system: "apps/repo/src/tenant/tenant-domain.ts:1264",
       anchor: "return json(",
       status: "same",
       how: "",
@@ -4200,7 +4200,7 @@ export const area: Area = {
       main: "apps/gateway/src/accounts/account.ts:3534",
       check:
         "removeMember (DELETE /api/orgs/:org/members/:login, DELETE /api/v3/orgs/:org/members|memberships/:username) deletes the member's team memberships in the same transaction, so a removed member keeps no team-granted role.",
-      system: "apps/repo/src/tenant/reach/reach-sql.ts:486",
+      system: "apps/repo/src/tenant/reach/reach-sql.ts:456",
       anchor: "): MemberRow | undefined {",
       status: "same",
       how: "",
@@ -6819,7 +6819,7 @@ export const area: Area = {
       main: "apps/gateway/src/api/v3-overlaps.ts:32",
       check:
         "GET overlaps answers at most 50 rows (per_page clamped to API_ROWS) and says when more were cut.",
-      system: "apps/repo/src/overlaps/overlaps-ops.ts:917",
+      system: "apps/repo/src/overlaps/overlaps-ops.ts:891",
       anchor: "hits: hits.slice(0, Overlaps.API_ROWS),",
       status: "same",
       how: "",
