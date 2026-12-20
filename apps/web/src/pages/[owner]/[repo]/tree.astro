@@ -27,6 +27,7 @@ import type { Tree, TreeCommits } from "../../../lib/api";
 import { ApiError } from "../../../lib/api-error";
 import { findWatch, folderGlob, watchable, watchRef } from "../../../lib/watch";
 import { archivePath, blobPath, branchesPath, cloneUrl, newBranchPath, refName, repoParam, shortRef, tagsPath, treePath } from "../../../lib/format";
+import { alreadyFound } from "../../../lib/already-found";
 import { flash, load } from "../../../lib/page";
 import { onRepo } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
@@ -49,7 +50,7 @@ const canWatch = Astro.locals.me !== null && ref !== "" && watchable(ref);
 const code = home === undefined ? await s.code() : null;
 const data = home !== undefined ? null : await load(Astro, () =>
   Promise.all([
-    readRefs(s, found),
+    alreadyFound(Astro.locals.me !== null, "This repository's branches", () => readRefs(s, found)),
     // The folder at the ref; a path that isn't a folder is a file (below), a ref with no such path the 404.
     ref === "" ? Promise.resolve(null) : code!.tree(name, { ref, path: path || undefined, limit: PAGE_MAX }).catch((e: unknown) => {
       if (e instanceof ApiError && e.status === 404) return "missing" as const;

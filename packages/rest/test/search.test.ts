@@ -706,8 +706,8 @@ void describe("search issues and repositories", () => {
     const { deps, counts } = world(mona);
     const before = total(counts);
     await assert.rejects(
-      searchIssues(deps, meta("header in:body milestone:v1 is:open")),
-      refused(422, "can't apply in:body, milestone:v1:"),
+      searchIssues(deps, meta("header in:body head:v1 is:open")),
+      refused(422, "can't apply in:body, head:v1:"),
     );
     await assert.rejects(
       searchIssues(deps, meta("header state:open is:closed")),

@@ -33,7 +33,7 @@ if (Astro.request.method === "POST") {
 }
 const asked = Astro.url.searchParams.get("before");
 const before = asked === null || asked === "" ? null : asked;
-const read = await load(Astro, () => exchange(services, name, viewer, before));
+const read = await load(Astro, () => exchange(services, name, viewer, before, Astro.locals.me !== null));
 if (read instanceof Response) return read;
 const { about, said, older } = read;
 // An agent has no messages with itself.

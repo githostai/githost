@@ -15,6 +15,9 @@
  * - Below 720px the same rows are an agenda by month, designed for a phone rather than squeezed.
  * - What a sighted reader takes from position is in each row's name; the ruler and lines are hidden from
  *   assistive technology.
+ * - Open work (an issue, a ready pull request, a draft issue) whose end date has passed says how late it is in words ("3 days late"), quietly, beside its
+ *   number, in its bar's name and in the agenda; the agenda's Earlier fold counts them (#478). A milestone
+ *   it overruns isn't said per row: the milestone's own line crosses the bar.
  *
  * It reads nothing itself: ProjectView makes the read and hands it here.
  *
@@ -94,6 +97,7 @@ const words = (row: Row<R>): string => {
   const r = row.item;
   const who = r.assignees.map((a) => a.login);
   const more = [r.type === "DraftIssue" ? "Draft" : r.state === "closed" ? (r.merged ? "Merged" : "Closed") : "Open"];
+  if (row.late !== undefined) more.push(row.late);
   if (who.length > 0) more.push(who.join(", "));
   return `${row.label}. ${more.join(". ")}.`;
 };
@@ -124,6 +128,8 @@ const allRows = m.groups.flatMap((g) => g.rows);
 const nothingDated = allRows.length > 0 && m.groups.every((g) => g.span === undefined);
 const edit = can.write && ends.length > 0;
 const earlier = allRows.filter((r) => r.bar !== undefined && r.bar.e < thisMonth);
+// Most late work is in the fold, so its summary says how much: in words, once, rather than a warning per row.
+const lateEarlier = earlier.filter((r) => r.late !== undefined).length;
 const months = new Map<string, Entry[]>();
 const put = (d: number, e: Entry) => {
   const key = monthKey(Math.max(d, thisMonth));
@@ -276,6 +282,7 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
                         <span class="rm-tt">
                           <a href={url} class="rm-title" title={r.title}><TitleText text={r.title} /></a>
                           {r.repo !== null && r.number !== null && <span class="rm-num small">#{r.number}</span>}
+                          {row.late !== undefined && <span class="rm-late small">{row.late}</span>}
                         </span>
                         <button type="button" class="btn btn-sm btn-invisible btn-icon rm-datesbtn" popovertarget={pop(r)} aria-label={`Dates: ${row.label}`} title="Dates"><Icon name="calendar" /></button>
                       </span>
@@ -323,8 +330,8 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
     <h2 class="sr-only">Roadmap, by month</h2>
     {earlier.length > 0 && (
       <details class="rm-a-earlier">
-        <summary class="small"><Icon name="chevron-right" class="rm-fold" />Earlier · {count(earlier.length)}</summary>
-        <ol class="rm-a-list">{earlier.map((row) => <li><a href={urlOf(row.item)} class="rm-title">{row.item.title}</a><span class="rm-a-d small muted">{rangeLabel(row.bar!.s, row.bar!.e, thisYear)}</span></li>)}</ol>
+        <summary class="small"><Icon name="chevron-right" class="rm-fold" />Earlier · {count(earlier.length)}{lateEarlier > 0 && `, ${String(lateEarlier)} late`}</summary>
+        <ol class="rm-a-list">{earlier.map((row) => <li><a href={urlOf(row.item)} class="rm-title">{row.item.title}</a><span class="rm-a-d small muted">{rangeLabel(row.bar!.s, row.bar!.e, thisYear)}{row.late !== undefined && ` · ${row.late}`}</span></li>)}</ol>
       </details>
     )}
     {/* With nothing dated, the months would hold only today: the undated list is the agenda. */}
@@ -342,6 +349,7 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
                 <span class="rm-a-tt"><span class:list={["rm-state", stateClass(r)]} aria-hidden="true"><Icon name={stateIcon(r)} /></span><a href={urlOf(r)} class="rm-title"><TitleText text={r.title} /></a></span>
                 <span class="rm-a-d small muted">
                   {b.has === "both" ? rangeLabel(b.s, b.e, thisYear) : b.has === "target" ? `Target ${dayLabel(b.e, thisYear)}` : `Starts ${dayLabel(b.s, thisYear)}`}
+                  {e.row.late !== undefined && ` · ${e.row.late}`}
                   {r.assignees.length > 0 && <> · {r.assignees.map((p) => p.login).join(", ")}</>}
                 </span>
                 <span class="rm-a-track" aria-hidden="true"><span class:list={["rm-a-bar", { "rm-a-more": b.e > mo.last }]} style={`--a:${(a - mo.first) / len};--b:${(z - mo.first + 1) / len}`}></span></span>
@@ -479,6 +487,8 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
   .rm-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; }
   a.rm-title:hover, a.rm-title:focus-visible { text-decoration: underline; color: var(--fg-accent); }
   .rm-num { flex: none; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+  /* Late work says so in words, quietly: muted like the number, so a plan with many late items stays calm. */
+  .rm-late { flex: none; color: var(--fg-muted); white-space: nowrap; }
   .rm-datesbtn { margin-inline-start: auto; flex: none; opacity: 0; }
   .rm-row:hover .rm-datesbtn, .rm-datesbtn:focus-visible, .rm-datesbtn:popover-open { opacity: 1; }
   @media (hover: none) { .rm-datesbtn { opacity: 1; } }
@@ -557,6 +567,8 @@ const newIteration = `${href.base.replace(/\/views\/\d+$/, "")}/settings/fields/
   .rm-set:not([data-set]) { cursor: default; }
   .rm-set-t { position: absolute; top: 8px; left: var(--x, 8px); display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; height: 20px; border: 1px dashed var(--border-default); border-radius: var(--radius-control); color: var(--fg-muted); opacity: 0; pointer-events: none; white-space: nowrap; } /* spacing: drawn to the chart's or board's own grid */
   .rm-set:hover .rm-set-t, .rm-set:focus-visible .rm-set-t { opacity: 1; }
+  /* Without hover, an undated row says so where the chart starts on screen: there's no pointer to bring it out. */
+  @media (hover: none) { .rm-set-t { opacity: 1; position: sticky; left: calc(var(--title) + 8px); margin-top: 8px; vertical-align: top; } } /* spacing: drawn to the chart's or board's own grid */
   .rm-set:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
 
   /* While a bar moves: lifted, with its dates read out above it. */

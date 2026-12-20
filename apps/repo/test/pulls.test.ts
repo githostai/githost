@@ -131,7 +131,7 @@ describe("pulls: opening", () => {
   it("keeps the open issues the repository's header counts, and never a pull", async () => {
     const counts = await withCollab((access) => {
       const { sql } = access.context;
-      const now = (): number => IssuesSql.selectStateCounts(sql, false).open;
+      const now = (): number => IssuesSql.selectStateCounts(sql, "issues").open;
       const seen: number[] = [now()];
       IssuesOps.openIssue(
         access,
@@ -775,6 +775,57 @@ describe("pulls: reviews", () => {
     expect(out.waiting).toEqual({ kind: "author", accounts: [AGENT] });
     expect(out.answered).toEqual({ kind: "reviewers", accounts: [OWNER] });
     expect(out.back).toEqual({ kind: "author", accounts: [AGENT] });
+  });
+
+  it("reads a pull's conversation once for when a turn happens and once for whose move it is, however long it is", async () => {
+    /** Rows a reply's turn and the waiting-on after it read, beside `said` line comments by a reviewer. */
+    const replyBeside = (said: number) =>
+      withCollab((access) => {
+        const { sql } = access.context;
+        const n = open(access).number;
+        for (let i = 0; i < said; i++)
+          PullsOps.commentOnLine(
+            access,
+            owner,
+            n,
+            { path: "a.ts", line: 1, body: "Why?" },
+            T0 + 1 + i,
+          );
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counting = new Proxy(sql, {
+          get: (target, key): unknown =>
+            key === "exec"
+              ? (query: string, ...values: unknown[]) => {
+                  const cursor = target.exec(query, ...values);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, key, target),
+        });
+        const counted = {
+          ...access,
+          context: { ...access.context, sql: counting },
+        };
+        const at = PullsOps.turnAt(counted, n, T0 + 1);
+        IssuesOps.commentOn(
+          access,
+          agent,
+          { number: n, body: "Answered.", mentions: [] },
+          at,
+        );
+        PullsOps.refreshWaiting(counted, n);
+        return {
+          rows: cursors.reduce((sum, c) => sum + c.rowsRead, 0),
+          waiting: PullsSql.select(sql, 1001, n)?.waitingOn,
+        };
+      });
+    const few = await replyBeside(10);
+    const many = await replyBeside(210);
+    // The author answered the reviewer's round, so the turn is theirs again.
+    expect(few.waiting).toEqual({ kind: "reviewers", accounts: [OWNER] });
+    expect(many.waiting).toEqual(few.waiting);
+    // Two reads of the conversation, a row a comment each (it was six).
+    expect((many.rows - few.rows) / 200).toBeLessThan(2.5);
   });
 
   it("says how an author stands when they rewrite their own words, and leaves it when someone else does", async () => {
@@ -1614,6 +1665,47 @@ describe("pulls: threads and merging", () => {
     expect(out.fresh).toBe(true);
     expect(out.pull?.mergeable).toBe("conflicting");
     expect(out.pull?.waitingOn.kind).toBe("author");
+  });
+
+  it("writes the engine's facts once, with whose move they make it, and not again while they hold", async () => {
+    const out = await withCollab((access) => {
+      const n = open(access).number;
+      const { sql } = access.context;
+      const facts = {
+        head: B,
+        mergeable: "conflicting",
+        rebaseable: true,
+        commits: 1,
+        additions: 1,
+        deletions: 0,
+        changedFiles: 1,
+      } as const;
+      const at = (): number | undefined =>
+        sql
+          .exec<{ version: number }>(
+            "SELECT version FROM pulls WHERE number = ?",
+            n,
+          )
+          .toArray()[0]?.version;
+      const versions = [at()];
+      for (const f of [
+        facts,
+        facts,
+        // Only its rebase differs, which no list shows.
+        { ...facts, rebaseable: false },
+        { ...facts, mergeable: "clean", rebaseable: false } as const,
+      ]) {
+        PullsOps.recordFacts(access, n, f, T0);
+        versions.push(at());
+      }
+      return {
+        moved: versions.slice(1).map((v, i) => (v ?? 0) - (versions[i] ?? 0)),
+        pull: PullsSql.select(sql, 1001, n),
+      };
+    });
+    expect(out.moved).toEqual([1, 0, 1, 1]);
+    expect(out.pull?.mergeable).toBe("clean");
+    expect(out.pull?.waitingOn.kind).toBe("reviewers");
   });
 });
 
@@ -2646,7 +2738,7 @@ describe("pulls: linked pull requests on an issue page", () => {
 });
 
 describe("pulls: who's asked to look now, on reviews and line comments", () => {
-  it("asks a line comment's and a review's mentioned to look now as a comment does, and a pending review's at submit", async () => {
+  it("asks a writer's line comment's and review's mentioned to look now as a comment does, a pending review's at submit, and no one for a reader", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
       const n = open(access).number;
@@ -2728,13 +2820,13 @@ describe("pulls: who's asked to look now, on reviews and line comments", () => {
       { accountId: 21, act: "now" },
       { accountId: 22, act: "now" },
     ]);
-    expect(out.reader).toEqual(out.writer);
+    expect(out.reader).toBeUndefined();
     expect(out.review).toEqual([{ accountId: 21, act: "now" }]);
     expect(out.pending).toEqual([{ accountId: 22, act: "now" }]);
     expect(out.reread).toEqual(out.writer);
     expect(out.comments).toEqual([
       { "21": "now", "22": "now" },
-      { "21": "now", "22": "now" },
+      { "*": "send" },
       // The pending review's draft comment: its mentions are told with the review, at submit.
       undefined,
     ]);
@@ -2999,6 +3091,50 @@ describe("pulls: whose move it is, as the Tenant hears it", () => {
   });
 });
 
+describe("pulls: the sweep", () => {
+  it("purges a review comment only once its reactions are gone, a few at a time", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const { number } = open(access);
+      sql.exec(
+        "INSERT INTO review_comments (comment_id, number, author_id, author_relation, body, path, side, commit_oid, " +
+          "original_commit_oid, original_line, created_at, deleted_at) VALUES (900, ?, ?, 'owner', 'x', 'a', 'RIGHT', ?, ?, 1, ?, ?)",
+        number,
+        OWNER,
+        A,
+        A,
+        T0,
+        T0,
+      );
+      for (const kind of ["review-comment", "issue-comment"])
+        for (let i = 0; i < 5; i++)
+          sql.exec(
+            "INSERT INTO reactions (subject_kind, subject_id, account_id, content, at) VALUES (?, 900, ?, '+1', ?)",
+            kind,
+            100 + i,
+            T0,
+          );
+      const count = (query: string): number =>
+        sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM " + query).one().n;
+      const step = (): unknown[] => [
+        PullsSql.purgeReviewComments(sql, T0 + 1, 100, 2),
+        count("reactions WHERE subject_kind = 'review-comment'"),
+        count("review_comments"),
+      ];
+      return {
+        steps: [step(), step(), step()],
+        others: count("reactions WHERE subject_kind = 'issue-comment'"),
+      };
+    });
+    expect(out.steps).toEqual([
+      [true, 3, 1],
+      [true, 1, 1],
+      [false, 0, 0],
+    ]);
+    expect(out.others).toBe(5);
+  });
+});
+
 describe("pulls: a list by number, with each pull's status", () => {
   /** `sql`, its cursors kept, so the rows they read can be summed. */
   const counted = (
@@ -3064,6 +3200,77 @@ describe("pulls: a list by number, with each pull's status", () => {
     expect(out.after.rows).toBe(out.before.rows);
     // About what one pull costs, twice: the budget beside the read it holds.
     expect(out.after.rows).toBeLessThanOrEqual(MAX_STATUS_ROWS * 2);
+  });
+
+  it("reads the same rows for a page however many there are, one more for each skipped, and counts pulls alone", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const list = (query: Pulls.Query, skip = 0) => {
+        const meter = counted(sql);
+        const page = PullsSql.list(meter.sql, 1001, query, 2, skip);
+        return { page, rows: meter.rows() };
+      };
+      const add = (n: number, name: string): number[] =>
+        Array.from({ length: n }, (_, i) => open(access, name + String(i))).map(
+          (p) => p.number,
+        );
+      IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "An issue" }, mentions: [] },
+        T0,
+      );
+      const early = add(4, "early-");
+      const all: Pulls.Query = { state: "all" };
+      const few = list(all);
+      add(40, "late-");
+      const many = list(all);
+      const deep = list(all, 20);
+      const openFew = list({});
+      for (const number of early)
+        IssuesOps.editIssue(
+          access,
+          owner,
+          { number, patch: { state: "closed" }, mentions: [] },
+          T0 + 1,
+        );
+      return { few, many, deep, openFew, closed: list(all) };
+    });
+    expect(out.many.rows).toBe(out.few.rows);
+    expect(out.deep.rows).toBe(out.many.rows + 20);
+    expect(out.many.page.counts).toEqual({ open: 44, closed: 0 });
+    expect(out.closed.page.counts).toEqual({ open: 40, closed: 4 });
+    expect(out.openFew.page.items.map((p) => p.number)).toEqual(
+      out.many.page.items.map((p) => p.number),
+    );
+    expect(out.deep.page.items[0]?.number).toBe(
+      (out.many.page.items[0]?.number ?? 0) - 20,
+    );
+  });
+
+  it("reads the same rows for the open ones, however many are closed", async () => {
+    const [alone, among] = await withCollab((access) => {
+      const { sql } = access.context;
+      const rows = (): number => {
+        const meter = counted(sql);
+        PullsSql.list(meter.sql, 1001, {}, 30);
+        return meter.rows();
+      };
+      open(access, "stays open");
+      const seen = [rows()];
+      for (let i = 0; i < 40; i++) {
+        const { number } = open(access, "c" + String(i));
+        IssuesOps.editIssue(
+          access,
+          owner,
+          { number, patch: { state: "closed" }, mentions: [] },
+          T0 + 1,
+        );
+      }
+      seen.push(rows());
+      return seen;
+    });
+    expect(among).toBe(alone);
   });
 
   it("says what the reviews come to where the base's rule requires one", async () => {

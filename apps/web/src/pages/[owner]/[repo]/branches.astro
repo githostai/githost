@@ -30,7 +30,7 @@ import Who from "../../../components/Who.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { branchesPath, cloneUrl, commitPath, commitsPath, comparePath, plural, pullPath, repoActivityPath, refName, repoParam, treePath } from "../../../lib/format";
 import { viewerCan } from "../../../lib/can";
-import { flash, load } from "../../../lib/page";
+import { flash, loadFound } from "../../../lib/page";
 import { keptTip, restoreAction, RESTORE_WINDOW_DAYS, type Refusal } from "../../../lib/restore";
 import { readDeleted, repoRestore } from "../../../lib/repo/kept";
 import { createBranch, deleteBranch } from "../../../lib/repo/branch-writes";
@@ -48,7 +48,7 @@ const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
 const code = await Astro.locals.services.code();
-const list = await load(Astro, () => code.branches(name, { page: pageNo, q: filter !== "" ? filter : undefined }));
+const list = await loadFound(Astro, "This repository's branches", () => code.branches(name, { page: pageNo, q: filter !== "" ? filter : undefined }));
 if (list instanceof Response) return list;
 const canWrite = viewerCan(repo, "contents:write");
 const here = (extra: Record<string, string> = {}) => {
@@ -102,7 +102,7 @@ if (Astro.request.method === "POST") {
   }
 }
 // Who can write sees what was deleted: a deletion may be someone taking something back.
-const deleted = canWrite ? await load(Astro, () => readDeleted(Astro.locals.services, found.repoId, deletedBefore)) : { items: [], next: null };
+const deleted = canWrite ? await loadFound(Astro, "Its deleted branches", () => readDeleted(Astro.locals.services, found.repoId, deletedBefore)) : { items: [], next: null };
 if (deleted instanceof Response) return deleted;
 const kindOf = (a: ArchivedRef): Kind => (a.archived_by?.type === "Bot" ? "agent" : "user");
 const now = Date.now();

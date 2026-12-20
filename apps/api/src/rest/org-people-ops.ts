@@ -196,7 +196,8 @@ function afterOf(url: URL): number | null {
   const raw = url.searchParams.get("after");
   if (raw === null || raw === "") return null;
   const n = Number(raw);
-  return Number.isSafeInteger(n) && n > 0
+  // Below zero for an entry a restore put back (repo's audit-backup-ops.ts).
+  return Number.isSafeInteger(n)
     ? n
     : fail(400, "after is a _document_id from the page before");
 }
@@ -276,7 +277,8 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
         // GitHub's key: the team as `org/slug`.
         team: teamSlug === undefined ? null : o.org.login + "/" + teamSlug,
         created_at: entry.at,
-        // Where it was written: null for the org's own, else the object that sent it (`r7`, `a12`).
+        // Where it was written: null for the org's own, else the object that sent it (`r7`, `a12`), or
+        // `restored` for one a restore of the instance put back from its backup.
         origin,
         entry,
       };

@@ -672,10 +672,16 @@ async function listArtifacts(
   runId: string | undefined,
 ): Promise<Response> {
   const deps = await depsOf(call, READ_METER);
-  const url = new URL(call.request.url);
-  return json(
-    await Ci.listArtifacts(deps, owner, name, runId, url.searchParams),
+  const named = call.url.searchParams.get("name");
+  const page = await Ci.listArtifacts(
+    deps,
+    owner,
+    name,
+    runId,
+    named === null || named === "" ? undefined : named,
+    pageQueryOf(call.url),
   );
+  return linkedResponse(deps.origin, call.url, page.body, page.next);
 }
 
 /** @route GET /api/v3/repos/:owner/:repo/actions/artifacts/:artifact_id */

@@ -4,12 +4,14 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../migrations/watches-repo/0002-tables.sql";
+import migration0003 from "../../migrations/watches-repo/0003-fewer-indexes.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Watches from "./watches.ts";
 import { prefixOf as prefixOfGlob } from "./watches-glob.ts";
 
 const watchesMigrations: readonly Migration[] = [
   { aspect: "watches", version: 2, name: "tables", sql: migration0002 },
+  { aspect: "watches", version: 3, name: "fewer-indexes", sql: migration0003 },
 ];
 
 const VERSIONS_TABLE = "watches_versions";
@@ -196,10 +198,13 @@ function putWatch(sql: SqlStorage, w: Watches.Val): Watches.Val {
   );
 }
 
+/** A watch's globs go, from under the ref its row still names: call before the row changes. */
 function deleteGlobs(sql: SqlStorage, ref: Watches.Ref): void {
   sql
     .exec(
-      "DELETE FROM watch_globs WHERE account_id = ? AND watch_id = ? RETURNING glob",
+      "DELETE FROM watch_globs INDEXED BY watch_globs_ref_watch WHERE " +
+        "ref = (SELECT ref FROM watches WHERE account_id = ?1 AND watch_id = ?2) " +
+        "AND account_id = ?1 AND watch_id = ?2 RETURNING glob",
       ref.accountId,
       ref.watchId,
     )

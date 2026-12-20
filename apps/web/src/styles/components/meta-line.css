@@ -30,7 +30,8 @@
   text-decoration-color: var(--link-underline);
   text-underline-offset: 3px;
 }
-:is(.meta-line, .ink-links) a:not(:is(.markdown, .body-text, .who) a):is(:hover, :focus-visible) {
+:is(.meta-line, .ink-links)
+  a:not(:is(.markdown, .body-text, .who) a):is(:hover, :focus-visible) {
   color: var(--fg-accent);
   text-decoration-color: currentColor;
 }
@@ -51,6 +52,7 @@
 .facts-line > * {
   position: relative;
   min-width: 0;
+  overflow-wrap: anywhere; /* a long name or path breaks on a phone rather than overflowing */
 }
 .facts-line > * + *::before {
   content: "·" / "";

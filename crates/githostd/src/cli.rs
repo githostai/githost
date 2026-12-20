@@ -62,7 +62,7 @@ const COMMANDS: &[Command] = &[
         name: "join",
         takes: " <code>",
         says: "put this computer on githost",
-        more: "Get the code on githost, under Settings, Where agents run: choose Add a computer. It asks \
+        more: "Get the code on githost, under Settings, Runners: choose Add a computer. It asks \
                you here before anything changes, and the page asks you too.\n\n\
                \x20 --host <address>   a githost other than https://githost.ai\n\
                \x20 --no-trust         leave Claude Code's settings alone; then no agent starts until you run \

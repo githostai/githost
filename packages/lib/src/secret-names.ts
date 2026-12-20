@@ -1,5 +1,5 @@
-// The one name rule for secrets, at every level and in every store (MECHANISMS.md §9, "One rule set, at every
-// level"; program projects/keys/notebooks/codespace-secrets.md, "One name rule, in one place"). Actions and
+// The one name rule for secrets, at every level and in every store (the wiki's How-an-agent-uses-a-key-it-never-sees: one rule set, at every
+// level; program projects/keys/notebooks/codespace-secrets.md, "One name rule, in one place"). Actions and
 // Codespaces secrets, user, organization, repository and environment, the engine as a machine starts, and the
 // pages: each asks here and nowhere else.
 //

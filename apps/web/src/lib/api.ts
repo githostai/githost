@@ -54,6 +54,8 @@ export interface RepoDetail {
   permissions: RepoPermissions;
   /** Archived by its owner: read-only for everyone (GitHub's `archived`), so no write is offered. */
   archived: boolean;
+  /** When it was archived; null while it isn't, or where githost didn't keep it. */
+  archivedAt: number | null;
   /** The repository's wiki is on (its Wiki tab shows). */
   has_wiki?: boolean;
   /** The viewer may open its Agents page: what agents say here is shown to everyone, or they have a role here. */
@@ -184,7 +186,7 @@ export interface Commit {
   message: string;
   /** Who first pushed it, when, and the ref that carried it in (refs/heads/main) where known. */
   pushedBy: { agent: string; at: number; ref: string | null } | null;
-  /** Who pushed it, for whom, and the sessions behind it (docs/api/record.md "Provenance"), where the API joins it. */
+  /** Who pushed it, for whom, and the sessions behind it (docs/api/provenance.md "Provenance"), where the API joins it. */
   provenance?: CommitProvenance | undefined;
 }
 

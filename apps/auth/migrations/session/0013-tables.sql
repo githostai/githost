@@ -147,7 +147,7 @@ CREATE TABLE SessionState (
   -- left it (lib's agent-size.ts); null while it has never run in one, or its last start was on a
   -- computer.
   machineSize TEXT,
-  -- Its state as last told, written on a transition only (MECHANISMS.md §8): GitHub's words, when it
+  -- Its state as last told, written on a transition only (docs/contributing/runners.md): GitHub's words, when it
   -- changed (ms: an older word arriving late changes nothing), and the idle timeout githostd runs it with,
   -- in minutes (0: never shut for idleness; null: not said).
   machineState TEXT

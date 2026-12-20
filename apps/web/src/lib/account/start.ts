@@ -3,16 +3,25 @@
 // and the most it may spend. A start is two calls in turn: the budget, the start. A refusal comes back beside what
 // it's about, with everything typed kept.
 //
-// Bounds, in subrequests: claudeHere 1; startPost at most 6 (the budget 2; where it runs 2; the start 2).
+// Bounds, in subrequests: claudeHere 1; startPost at most 8 (the role 2; the budget 2; where it
+// runs 2; the start 2).
 
 import * as ClaudeClient from "@githost/auth/claude-client";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import { postedRunsOn } from "../runs-on";
+import {
+  goalRepo,
+  repoTyped,
+  roleWrong,
+  rolesUnread,
+  type RolesHere,
+} from "../roles";
 import { parseGoal, type Goal } from "../sessions";
 import { choiceOf, ON_GITHOST, overflowWords, type ClaudeHere } from "../where";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
+import { rolesIn } from "./roles";
 
 /** null where auth doesn't show it to the viewer, so the form offers computers only. */
 export async function claudeHere(
@@ -70,12 +79,16 @@ export interface StartValues {
   readonly effort: string;
   /** A model typed by name, which goes before the one selected. */
   readonly modelName: string;
+  /** "" for none. */
+  readonly role: string;
+  /** The repository the role is in. */
+  readonly program: string;
 }
 
 /** Why it didn't start, and beside which field the words go. */
 export interface StartRefusal {
   readonly why: string;
-  readonly at: "goal" | "amount" | "form";
+  readonly at: "goal" | "role" | "amount" | "form";
 }
 
 /** The agent, and what's left of its budget as the form showed it. */
@@ -97,6 +110,8 @@ export type StartOutcome =
       readonly started: false;
       readonly values: StartValues;
       readonly refused: StartRefusal;
+      /** The roles read for what was sent, for the form to offer again; undefined where none were. */
+      readonly roles: RolesHere | undefined;
       readonly status: number;
     };
 
@@ -122,6 +137,8 @@ export function startedWords(
     return r.overflowed === null
       ? `Started. ${agent} starts on githost in a minute or so.`
       : `Started on githost, ${overflowWords(r.overflowed)}. ${agent} starts in a minute or so.`;
+  if (r.overflowed !== null)
+    return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} keeps its goal and role but not what it was saying, and starts in a few seconds.`;
   if (r.waits === "offline")
     return `Its computer is offline. ${agent} starts if it connects within 15 minutes.`;
   if (r.waits === "full")
@@ -150,11 +167,15 @@ export async function startPost(
     model: field("model"),
     effort: field("effort"),
     modelName: field("model-name"),
+    role: field("role"),
+    program: field("program"),
   };
+  let roles: RolesHere | undefined;
   const refuse = (refused: StartRefusal, status = 422): StartOutcome => ({
     started: false,
     values,
     refused,
+    roles,
     status,
   });
   const amount = dollars(values.amount);
@@ -181,6 +202,25 @@ export async function startPost(
   const choice = choiceOf(where);
   if (choice === null)
     return refuse({ why: "Choose where it runs.", at: "form" });
+  // The role is read before anything is done, so one that isn't there is said here rather than by a
+  // start that failed; the start reads it again.
+  const program =
+    values.program === "" ? goalRepo(values.goal) : repoTyped(values.program);
+  if (values.role !== "") {
+    roles =
+      program === null
+        ? rolesUnread(
+            values.program,
+            "Say which repository the role is in, as owner/repo.",
+          )
+        : ((await rolesIn(s, program)) ??
+          rolesUnread(
+            program,
+            `There’s no repository ${program} you can read.`,
+          ));
+    const wrong = roleWrong(roles, values.role);
+    if (wrong !== null) return refuse({ why: wrong, at: "role" });
+  }
   const didnt = (e: HttpError): StartOutcome =>
     refuse({
       why: `${to.agent} didn’t start: ${e.message.replace(/\.$/, "")}.`,
@@ -213,6 +253,13 @@ export async function startPost(
       message: values.what === "" ? null : values.what,
       model: runsOn.model,
       effort: runsOn.effort,
+      // With no role on the form, it goes on in the one it had, if it had one.
+      role:
+        values.role !== "" && program !== null
+          ? { program, role: values.role }
+          : form.has("role")
+            ? null
+            : undefined,
     });
     return {
       started: true,

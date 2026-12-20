@@ -13,7 +13,7 @@ import Time from "../../../components/Time.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { archivePath, commitPath, newReleasePath, plural, releasePath, releasesPath, repoParam, tagsPath, treePath } from "../../../lib/format";
-import { load } from "../../../lib/page";
+import { loadFound } from "../../../lib/page";
 import { repoPage } from "../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
@@ -21,7 +21,7 @@ const pageNo = Math.max(1, Number.parseInt(Astro.url.searchParams.get("page") ??
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const code = await Astro.locals.services.code();
-const data = await load(Astro, () => code.tags(name, { page: pageNo }));
+const data = await loadFound(Astro, "This repository's tags", () => code.tags(name, { page: pageNo }));
 if (data instanceof Response) return data;
 const { tags, total, listed, perPage } = data;
 const writer = viewerCan(found.detail, "contents:write");

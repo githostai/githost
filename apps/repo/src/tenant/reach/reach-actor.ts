@@ -3,7 +3,10 @@
 // the credentials they made for the organization's agents end; and an invitation's
 // notice to the Inbox of whoever answers it (reach-invited-ops.ts).
 import { MAX_LOOKUP } from "@githost/directory/read";
-import type { MemberLeftMessage } from "@githost/lib/inbound";
+import type {
+  MemberLeftMessage,
+  OwnerDemotedMessage,
+} from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as AuditNames from "../audit-names.ts";
 import type * as Tenant from "../tenant.ts";
@@ -26,6 +29,13 @@ interface ReachMemberLeftMessage {
   readonly at: number;
 }
 
+/** An owner became a member at `at`: auth hears it on `githost-member-left`. Queued with the change. */
+interface ReachOwnerDemotedMessage {
+  readonly type: "reach/owner-demoted";
+  readonly memberId: number;
+  readonly at: number;
+}
+
 /** A role changed: the repositories holding an older answer are told, a page a message. */
 interface ReachForgetMessage {
   readonly type: "reach/forget";
@@ -40,6 +50,7 @@ type ReachMessage =
   | ReachLoginsMessage
   | AuditNames.Message
   | ReachMemberLeftMessage
+  | ReachOwnerDemotedMessage
   | ReachForgetMessage
   | AccessSetOps.WithdrawnMessage
   | AccessSetOps.MadeCopyMessage
@@ -79,6 +90,12 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     cost: 1,
     rows: { read: 20, written: 4 },
   },
+  "reach/owner-demoted": {
+    kind: "must-not-be-lost",
+    why: "Queued in the role change's transaction: the only way auth hears that the tokens this owner made for the organization's agents must end. A failed send throws, and the drain tries it again.",
+    cost: 1,
+    rows: { read: 20, written: 4 },
+  },
   "reach/forget": {
     kind: "must-not-be-lost",
     why: "Queued in the change's transaction, one page of repositories a message: until a repository is told, a removed member's reads of it go on for up to a minute. A failed call throws, and the drain tries it again.",
@@ -106,7 +123,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     why: "Queued as an agent another agent made first appears at its home, one page or one other owner's Tenant a message: lost, the agent lacks what its maker would have given it until someone gives it by hand. A failed call throws, and the drain tries it again.",
     cost: 1,
     // COPY_PAGE (25) rows a page, as POST /reach/agents/:accountId/like.
-    rows: { read: 800, written: 400 },
+    rows: { read: 850, written: 400 },
   },
   "reach/moved": {
     kind: "must-not-be-lost",
@@ -190,6 +207,17 @@ async function receiveReachMessage(
       const { context } = access;
       const sent: MemberLeftMessage = {
         kind: "member-left",
+        orgId: context.entity.tenantId,
+        memberId: message.memberId,
+        at: message.at,
+      };
+      await context.env.MemberLeftQueue.send(sent);
+      return;
+    }
+    case "reach/owner-demoted": {
+      const { context } = access;
+      const sent: OwnerDemotedMessage = {
+        kind: "owner-demoted",
         orgId: context.entity.tenantId,
         memberId: message.memberId,
         at: message.at,

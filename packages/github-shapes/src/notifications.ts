@@ -413,7 +413,7 @@ export type Tier = "ready_for_you" | "in_it" | "machinery";
  */
 export type SettleKind = "ask" | "comment" | "board" | "file";
 
-/** What a reason is: the one place each property is decided (MECHANISMS.md §6). */
+/** What a reason is: the one place each property is decided (docs/contributing/events.md). */
 export interface ReasonProps {
   /** GitHub's own reason (`true`), or one githost adds. */
   readonly github: boolean;

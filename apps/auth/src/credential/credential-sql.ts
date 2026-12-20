@@ -4,6 +4,7 @@
 
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0010 from "../../migrations/credential/0010-tables.sql";
+import migration0011 from "../../migrations/credential/0011-origin.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -12,11 +13,12 @@ import * as Credential from "./credential.ts";
 /** The credential aspect's migrations, spread into the Domain's list. Append only. */
 const credentialMigrations: readonly Migration[] = [
   { aspect: "credential", version: 10, name: "tables", sql: migration0010 },
+  { aspect: "credential", version: 11, name: "origin", sql: migration0011 },
 ];
 
 const TOKEN_COLUMNS =
   "accountId, tokenId, kind, name, hash, full, permissions, repositories, refs, paths, " +
-  "expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy, madeWith, ownHands, appId";
+  "expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy, madeWith, ownHands, appId, originBy, originAt";
 
 /** When a token ended: the earlier of its revocation and its expiry (TokenEnded's expression). */
 const ENDED =
@@ -85,7 +87,7 @@ function insertToken(
     .exec<Credential.Row>(
       "INSERT INTO Token (" +
         TOKEN_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         TOKEN_COLUMNS,
       params.accountId,
       params.tokenId,
@@ -109,6 +111,8 @@ function insertToken(
       params.appId === undefined && params.kind === "p"
         ? newTokenAppId()
         : (params.appId ?? null),
+      params.originBy ?? null,
+      params.originAt ?? null,
     )
     .one();
   return Credential.fromRow(row);
@@ -154,13 +158,12 @@ function countLiveTokens(
   accountId: number,
   now: number,
 ): number {
+  // TokenEnd holds the unrevoked ones, so the ended ones kept aren't read: one seek for those that
+  // never end, one for those yet to.
   return sql
     .exec<{ n: number }>(
-      "SELECT count(*) AS n FROM Token WHERE accountId = ? AND kind = 'p' AND (" +
-        ENDED +
-        " IS NULL OR " +
-        ENDED +
-        " > ?)",
+      "SELECT (SELECT count(*) FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt IS NULL) + " +
+        "(SELECT count(*) FROM Token INDEXED BY TokenEnd WHERE accountId = ?1 AND kind = 'p' AND revokedAt IS NULL AND expiresAt > ?2) AS n",
       accountId,
       now,
     )
@@ -216,26 +219,37 @@ function revokeToken(
   return row === undefined ? undefined : Credential.fromRow(row);
 }
 
-/** End every credential of the account: personal tokens revoked, sessions deleted. Returns the ids ended. */
-/** Revoke the live personal tokens `madeBy` made for the account; their ids (TokenMadeBy). */
+/**
+ * Revoke the live personal tokens `madeBy` made for the account by `until`, and those that came from
+ * one they made by then, whoever made these: at most `limit` of them (null: all). Their ids. Each half
+ * reads its own index (TokenMadeBy, TokenOriginBy) and stops at `limit`: the two in one condition would
+ * read every token the account ever had.
+ */
 function revokeTokensMadeBy(
   sql: SqlStorage,
   accountId: number,
   madeBy: number,
+  until: number,
   now: number,
+  limit: number | null,
 ): readonly string[] {
   return sql
     .exec<{ tokenId: string }>(
-      "UPDATE Token SET revokedAt = ? WHERE accountId = ? AND madeBy = ? AND kind = 'p' " +
-        "AND revokedAt IS NULL RETURNING tokenId",
+      "UPDATE Token SET revokedAt = ?1 WHERE accountId = ?2 AND tokenId IN (" +
+        "SELECT tokenId FROM (SELECT tokenId FROM Token INDEXED BY TokenMadeBy WHERE accountId = ?2 AND madeBy = ?3 AND createdAt <= ?4 AND kind = 'p' AND revokedAt IS NULL LIMIT ?5) " +
+        "UNION SELECT tokenId FROM (SELECT tokenId FROM Token INDEXED BY TokenOriginBy WHERE accountId = ?2 AND originBy = ?3 AND originAt <= ?4 AND kind = 'p' AND revokedAt IS NULL LIMIT ?5) " +
+        "LIMIT ?5) RETURNING tokenId",
       now,
       accountId,
       madeBy,
+      until,
+      limit ?? -1,
     )
     .toArray()
     .map((r) => r.tokenId);
 }
 
+/** End every credential of the account: personal tokens revoked, sessions deleted. Returns the ids ended. */
 function revokeAllTokens(
   sql: SqlStorage,
   accountId: number,
@@ -408,17 +422,25 @@ function deleteRetention(
     .toArray()[0];
 }
 
-/** When the oldest ended personal token of the account is due to go; null when none has ended. */
+/**
+ * When the oldest ended personal token of the account is due to go; null when none has ended or will.
+ * The first of TokenEnded, which holds this account's alone, so one row however many there are. The
+ * range passes over the tokens that never end: nulls come first.
+ */
 function selectNextEndedDue(sql: SqlStorage, accountId: number): number | null {
   const row = sql
-    .exec<{ ended: number | null }>(
-      "SELECT min(" +
+    .exec<{ ended: number }>(
+      "SELECT " +
         ENDED +
-        ") AS ended FROM Token WHERE accountId = ? AND kind = 'p'",
+        " AS ended FROM Token INDEXED BY TokenEnded WHERE accountId = ? AND kind = 'p' AND " +
+        ENDED +
+        " >= 0 ORDER BY " +
+        ENDED +
+        " LIMIT 1",
       accountId,
     )
-    .one();
-  return row.ended === null ? null : row.ended + ENDED_TOKEN_KEEP_MS;
+    .toArray()[0];
+  return row === undefined ? null : row.ended + ENDED_TOKEN_KEEP_MS;
 }
 
 const SESSION_TOKEN_COLUMNS = "accountId, hash, session, createdAt, expiresAt";

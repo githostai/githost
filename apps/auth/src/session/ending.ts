@@ -82,6 +82,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/cloud machines (have )?reached their limit/i, "machine-limit"],
   [/never started: no runner took it/i, "never-taken"],
   [/machine stopped in the middle of its turn/i, "machine-stopped"],
+  // The runner queue's CRASHED (cut-ops.ts), alone or in a third stop in a row; before machine-lost's.
+  [/Claude Code crashed in the middle of its turn/i, "harness-failed"],
   [
     /^lost: |stopped reporting|container (was ended|stopped)|stopped \d+ times in a row|ended on the runner|runner didn't answer|didn't finish stopping/i,
     "machine-lost",
@@ -165,6 +167,8 @@ function sentence(
       return "its owner's machine minutes are used up";
     case "machine-limit":
       return "its account's cloud machines reached their limit for the month";
+    case "no-place":
+      return "waiting for another of its owner's agents to finish: as many are running as may at once";
     case "never-taken":
       return "couldn't start: its computer was off";
     case "credential":
@@ -186,7 +190,9 @@ function sentence(
     case "provider-away":
       return "its model provider wasn't answering";
     case "harness-failed":
-      return "stopped unexpectedly";
+      return waking
+        ? "Claude Code crashed in the middle of its turn; starting it again"
+        : "Claude Code kept crashing in the middle of its turn";
     case "wake-refused":
       return its + " wouldn't wake it";
     case "start-failed":
@@ -261,6 +267,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
       "stopped: your cloud machines reached their limit for the month. It carries on when the limit is raised or the month turns",
     act: "billing",
   },
+  "no-place": { words: null, act: "look" },
   "never-taken": {
     words: "couldn't start: its computer was off",
     act: "start",
@@ -301,7 +308,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "stopped: its model provider wasn't answering",
     act: "start",
   },
-  "harness-failed": { words: "stopped unexpectedly", act: "start" },
+  "harness-failed": {
+    words: "stopped: Claude Code kept crashing in the middle of its turn",
+    act: "start",
+  },
   "wake-refused": { words: null, act: "start" },
   "start-failed": { words: null, act: "start" },
   ended: { words: null, act: "start" },
@@ -352,6 +362,8 @@ interface EndingFacts {
   readonly waitsUntil: number | null;
   /** Its budget is spent. */
   readonly exhausted: boolean;
+  /** It waits for a place among its owner's agents running at once (Session.View.queued). */
+  readonly queued?: boolean | undefined;
   /** Who ended it (or started the session that renewed it), by login; null when none. */
   readonly by: string | null;
   /** The cause its runner reported, when it did; null to read its text. */
@@ -362,7 +374,7 @@ interface EndingFacts {
 
 /**
  * Why a session isn't working, or null while it is (running, starting, or asleep with nothing
- * against it). Ended: by `endedWhy`. Asleep: on a spent budget, on its owner's Claude limit until
+ * against it). Ended: by `endedWhy`. Starting or being woken, with no place yet to run in: that. Asleep: on a spent budget, on its owner's Claude limit until
  * `waitsUntil`, or refused a wake (`wakeRefused`).
  */
 function endingOf(f: EndingFacts): Ending | null {
@@ -397,6 +409,8 @@ function endingOf(f: EndingFacts): Ending | null {
   }
   if (f.exhausted && f.state !== "running")
     return ending("budget", null, "", null, false);
+  if (f.queued === true && (f.state === "starting" || f.state === "asleep"))
+    return ending("no-place", null, "", null, true);
   if (f.state !== "asleep") return null;
   if (f.waitsUntil !== null)
     return ending("limit", null, "", f.waitsUntil, true);

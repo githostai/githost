@@ -6,6 +6,7 @@
 // - Each repository: every ref where it was, its git data whole (`git fsck` on the copy's own packs),
 //   who has access, and no table with fewer rows. More is expected: a restore writes events of its own.
 // - Each Project's tables and each owner's statuses, by rows.
+// - Each owner's audit log, entry by entry: when, who by name, what and why (auditKeys).
 //
 // Ids aren't compared, since each instance gives its own. The acceptance interface's accounts and
 // repositories are left out, as a restore leaves them out. What the copy has besides is named apart from
@@ -29,6 +30,7 @@ import {
   verifyExport,
 } from "./backup.ts";
 import { projectDir } from "./backup-projects.ts";
+import { auditDir } from "./backup-audit.ts";
 import { statusesDir } from "./backup-statuses.ts";
 
 const run = promisify(execFile);
@@ -45,6 +47,7 @@ interface Compared {
   readonly refs: number;
   readonly projects: number;
   readonly statuses: number;
+  readonly audit: number;
   /** What the copy lacks or has otherwise, each a line that says where. */
   readonly differs: readonly string[];
   /** The copy's accounts and repositories that the backup doesn't have. */
@@ -197,6 +200,44 @@ async function repository(
   ];
 }
 
+/**
+ * What differs in whether a repository was deleted, by its two exports' manifests: deleted in both, by the
+ * same person, with the time it had left less what passed between them, or there in both. One undeleted
+ * there since the restore differs, and says so.
+ */
+function deletion(here: string, there: string): string[] {
+  interface Told {
+    readonly exported_at: string;
+    readonly deleted?: {
+      readonly by: string | null;
+      readonly left_ms: number;
+    } | null;
+  }
+  // A wiki's folder says nothing of it: it's as its repository is.
+  const told = (repo: string): Told | undefined => {
+    const file = join(repo, "manifest.json");
+    return existsSync(file) ? (json(file) as Told) : undefined;
+  };
+  const [was, is] = [told(here), told(there)];
+  const [a, b] = [was?.deleted ?? null, is?.deleted ?? null];
+  if (a === null)
+    return b === null ? [] : ["it's deleted, and wasn't in the backup"];
+  if (b === null) return ["it isn't deleted, and was in the backup"];
+  const passed =
+    Date.parse(is?.exported_at ?? "") - Date.parse(was?.exported_at ?? "");
+  const used = a.left_ms - b.left_ms;
+  return [
+    ...(a.by === b.by
+      ? []
+      : [`deleted by ${b.by ?? "nobody"}, not ${a.by ?? "nobody"}`]),
+    ...(used >= 0 && used <= passed
+      ? []
+      : [
+          `it can be undeleted for ${String(b.left_ms)} ms more, and had ${String(a.left_ms)} ms left ${String(passed)} ms earlier`,
+        ]),
+  ];
+}
+
 /** Everything in `dir`'s backup against `copy`'s, both as `pnpm backup backup` writes them. */
 async function compareBackups(
   dir: string,
@@ -250,7 +291,10 @@ async function compareBackups(
     const found =
       there === undefined
         ? ["not there"]
-        : await repository(here, join(copy, ...there.split("/")), want);
+        : [
+            ...(await repository(here, join(copy, ...there.split("/")), want)),
+            ...deletion(here, join(copy, ...there.split("/"))),
+          ];
     differs.push(...found.map((f) => `${name}: ${f}`));
   }
   const held = new Set(repositories.map((n) => n.toLowerCase()));
@@ -282,16 +326,80 @@ async function compareBackups(
     if (m < n)
       differs.push(`${owner}: ${String(m)} statuses, not ${String(n)}`);
   }
+  const audit = compareAudit(dir, copy);
+  differs.push(...audit.differs);
   return {
     accounts: a.accounts.size,
     repositories: repositories.length,
     refs,
     projects: projects.length,
     statuses: [...said.values()].reduce((x, y) => x + y, 0),
+    audit: audit.entries,
     differs,
     extra,
   };
 }
 
+/**
+ * Each owner's audit entries in `d`, counted by what a reader sees of each: when, who did it by the
+ * name the backup gave them, what, and why. Ids aren't compared, since each instance gives its own; a
+ * restored log is in the copy beside the entries the restore wrote, which are more.
+ */
+function auditKeys(d: string): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  const file = join(auditDir(d), "contents.json");
+  if (!existsSync(file)) return out;
+  for (const table of Object.keys((json(file) as Contents).tables)) {
+    if (table.endsWith(".names") || interfaces(table)) continue;
+    const keys = new Map<string, number>();
+    for (const l of readFileSync(
+      join(auditDir(d), "tables", `${table}.jsonl`),
+      "utf8",
+    )
+      .split("\n")
+      .filter(Boolean)) {
+      const { entry, named } = JSON.parse(l) as {
+        entry: {
+          at: number;
+          what: string;
+          from: { why: string } | null;
+          by: { id: number } | null;
+        };
+        named: { account: Record<string, string> };
+      };
+      const by =
+        entry.by === null
+          ? "nobody"
+          : (named.account[String(entry.by.id)] ?? "someone unnamed");
+      const key = `${new Date(entry.at).toISOString()} ${entry.what} by ${by}${entry.from === null ? "" : `, ${entry.from.why}`}`;
+      keys.set(key, (keys.get(key) ?? 0) + 1);
+    }
+    out.set(table.toLowerCase(), keys);
+  }
+  return out;
+}
+
+/** Every audit entry the backup in `dir` holds against the copy's: how many, and each one it lacks. */
+function compareAudit(
+  dir: string,
+  copy: string,
+): { readonly entries: number; readonly differs: string[] } {
+  let entries = 0;
+  const differs: string[] = [];
+  const logged = auditKeys(copy);
+  for (const [owner, keys] of auditKeys(dir)) {
+    const there = logged.get(owner) ?? new Map<string, number>();
+    for (const [key, n] of keys) {
+      entries += n;
+      const m = there.get(key) ?? 0;
+      if (m < n)
+        differs.push(
+          `${owner}: audit log has ${String(m)} of ${String(n)} entries ${key}`,
+        );
+    }
+  }
+  return { entries, differs };
+}
+
 export type { Compared };
-export { compareBackups };
+export { compareAudit, compareBackups };

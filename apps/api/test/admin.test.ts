@@ -7,10 +7,12 @@ import {
   CHECKED,
   claimAt,
   fakeWorld,
+  SETTINGS,
   field,
   newToken,
   RECLAIM_STATE,
 } from "./fakes.ts";
+import { API_ROUTES } from "../src/routes.ts";
 import { call } from "./http.ts";
 
 const LINKS = "/api/admin/signin/links";
@@ -241,6 +243,7 @@ describe("an administrator's instance lists (GET /api/admin/repos, /export/accou
         full_name: "acceptance/pin",
         id: 501,
         createdAt: 1,
+        deletedAt: null,
       },
     ]);
     expect(w.sent.map((s) => [s.method, s.path])).toEqual([
@@ -273,6 +276,19 @@ describe("an administrator's instance lists (GET /api/admin/repos, /export/accou
       row("mona/gone", 2 ** 40 + 1026, "Bot"),
       row("mona/scout", 2 ** 40 + 1025, "Bot"),
       row("octo-org", 3, "Organization"),
+    ]);
+  });
+
+  it("lists one deleted that can still be undeleted, and since when", async () => {
+    const w = fakeWorld({
+      repos: [{ id: 777, owner_id: 1, name: "gone", deleted_at: 5 }],
+    });
+    const repos = await call(w, "GET", "/api/admin/repos", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(repos.body).toMatchObject([
+      { full_name: "acceptance/pin", deletedAt: null },
+      { full_name: "acceptance/gone", id: 777, deletedAt: 5 },
     ]);
   });
 
@@ -1712,7 +1728,33 @@ describe("an account as a backup carries it", () => {
           lastUsedAt: 2,
         },
       ],
+      // What an administrator set for her: no cap, and jobs at once.
+      limits: { caps: {}, jobs: 40, sessions: null, machineMicros: null },
+      issueTypes: null,
     });
+  });
+
+  it("reads an organization with the access every member has, as its Tenant answers it, and none as none", async () => {
+    for (const [base, baseRole] of [
+      ["write", "write"],
+      [null, "none"],
+    ] as const) {
+      const w = fakeWorld({
+        tenant: (s) =>
+          s.path === "/settings/backup"
+            ? { status: 200, body: { ...SETTINGS, base } }
+            : undefined,
+      });
+      const r = await call(w, "GET", "/api/admin/accounts/octo-org", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({
+        login: "octo-org",
+        type: "Organization",
+        baseRole,
+      });
+    }
   });
 
   it("reads an agent with its owner, creator and grant by repository name, a repository gone left out", async () => {
@@ -1812,18 +1854,48 @@ describe("an account as a backup carries it", () => {
       (await call(w, "GET", "/api/admin/accounts/mona", { auth })).status,
     ).toBe(403);
     expect(
-      (await call(w, "GET", "/api/v3/admin/accounts/mona/plan", { auth }))
-        .status,
+      (await call(w, "GET", "/api/admin/accounts/mona/plan", { auth })).status,
     ).toBe(404);
     expect(
       (
-        await call(w, "PATCH", "/api/v3/admin/users/mona/rate_limit", {
+        await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
           auth,
           body: { rate_limit: null },
         })
       ).status,
     ).toBe(403);
     expect(w.sent.map((x) => x.path)).not.toContain("/rate");
+  });
+
+  it("answers githost's own administrator routes under /api/admin, and only GitHub's under /api/v3/admin", async () => {
+    // GitHub Enterprise's own, which gh and octokit call by these names.
+    expect(
+      API_ROUTES.filter((r) => r.path.startsWith("/api/v3/admin/"))
+        .map((r) => r.method + " " + r.path)
+        .sort(),
+    ).toEqual([
+      "POST /api/v3/admin/organizations",
+      "POST /api/v3/admin/users",
+      "POST /api/v3/admin/users/:username/authorizations",
+    ]);
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.admin.token;
+    for (const path of [
+      "/accounts/mona/caps",
+      "/accounts/mona/plan",
+      "/accounts/mona/places",
+      "/accounts/mona/machines",
+      "/accounts/mona/refused",
+    ]) {
+      expect(
+        (await call(w, "GET", "/api/admin" + path, { auth })).status,
+        path,
+      ).not.toBe(404);
+      expect(
+        (await call(w, "GET", "/api/v3/admin" + path, { auth })).status,
+        "v3 " + path,
+      ).toBe(404);
+    }
   });
 
   it("is 404 for no such account", async () => {
@@ -1837,7 +1909,7 @@ describe("an account as a backup carries it", () => {
   it("reads and raises one account's caps, saying who changed each and why; 404 to anyone else", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
-    const got = await call(w, "GET", "/api/v3/admin/accounts/mona/caps", {
+    const got = await call(w, "GET", "/api/admin/accounts/mona/caps", {
       auth,
     });
     expect(got.status).toBe(200);
@@ -1849,7 +1921,7 @@ describe("an account as a backup carries it", () => {
       },
       changes: [],
     });
-    const set = await call(w, "PUT", "/api/v3/admin/accounts/mona/caps", {
+    const set = await call(w, "PUT", "/api/admin/accounts/mona/caps", {
       auth,
       body: { agents: 2_000, tokens: null, reason: "runs a program" },
     });
@@ -1875,7 +1947,7 @@ describe("an account as a backup carries it", () => {
     });
     // A cap misspelled is refused here, before auth is asked.
     const before = w.sent.length;
-    const typo = await call(w, "PUT", "/api/v3/admin/accounts/mona/caps", {
+    const typo = await call(w, "PUT", "/api/admin/accounts/mona/caps", {
       auth,
       body: { agent: 2_000 },
     });
@@ -1884,7 +1956,7 @@ describe("an account as a backup carries it", () => {
     const person = "Bearer " + w.accounts.person.token;
     expect(
       (
-        await call(w, "PUT", "/api/v3/admin/accounts/mona/caps", {
+        await call(w, "PUT", "/api/admin/accounts/mona/caps", {
           auth: person,
           body: { agents: 2_000 },
         })
@@ -1895,7 +1967,7 @@ describe("an account as a backup carries it", () => {
   it("reads and sets a plan; a restored one is an administrator's, keeping its reason and time", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
-    const got = await call(w, "GET", "/api/v3/admin/accounts/mona/plan", {
+    const got = await call(w, "GET", "/api/admin/accounts/mona/plan", {
       auth,
     });
     expect(got.body).toMatchObject({
@@ -1909,7 +1981,7 @@ describe("an account as a backup carries it", () => {
         changed_at: "1970-01-01T00:00:00.000Z",
       },
     });
-    const set = await call(w, "PUT", "/api/v3/admin/accounts/mona/plan", {
+    const set = await call(w, "PUT", "/api/admin/accounts/mona/plan", {
       auth,
       body: {
         plan: "team",
@@ -1929,7 +2001,7 @@ describe("an account as a backup carries it", () => {
 
   it("reads and sets how much runs at once for an account, jobs and sessions apart", async () => {
     const w = fakeWorld();
-    const PLACES = "/api/v3/admin/accounts/mona/places";
+    const PLACES = "/api/admin/accounts/mona/places";
     const auth = "Bearer " + w.accounts.admin.token;
     const asked = () => w.sent.filter((s) => s.path === "/places");
     const got = await call(w, "GET", PLACES, { auth });
@@ -1975,7 +2047,7 @@ describe("an account as a backup carries it", () => {
 
   it("reads and sets the most an account's cloud machines may cost a month", async () => {
     const w = fakeWorld();
-    const MACHINES = "/api/v3/admin/accounts/mona/machines";
+    const MACHINES = "/api/admin/accounts/mona/machines";
     const auth = "Bearer " + w.accounts.admin.token;
     const asked = () => w.sent.filter((s) => s.path === "/usage/machines");
     expect((await call(w, "GET", MACHINES, { auth })).body).toEqual({
@@ -2019,7 +2091,7 @@ describe("an account as a backup carries it", () => {
   it("sets rate caps, and refuses a malformed one before asking", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
-    const r = await call(w, "PATCH", "/api/v3/admin/users/mona/rate_limit", {
+    const r = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
       auth,
       body: { rate_limit: { core: 10 } },
     });
@@ -2033,17 +2105,12 @@ describe("an account as a backup carries it", () => {
       },
     });
     // Main's names (docs/api/rate-limits.md) reach auth; the backup's camelCase does too.
-    const lifted = await call(
-      w,
-      "PATCH",
-      "/api/v3/admin/users/mona/rate_limit",
-      {
-        auth,
-        body: {
-          rate_limit: { writes_per_minute: 1000, writes_per_hour: 5000 },
-        },
+    const lifted = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
+      auth,
+      body: {
+        rate_limit: { writes_per_minute: 1000, writes_per_hour: 5000 },
       },
-    );
+    });
     expect(lifted.status).toBe(200);
     expect(w.sent.at(-1)?.body).toEqual({
       caps: {
@@ -2056,7 +2123,7 @@ describe("an account as a backup carries it", () => {
     const restored = await call(
       w,
       "PATCH",
-      "/api/v3/admin/users/mona/rate_limit",
+      "/api/admin/users/mona/rate_limit",
       {
         auth,
         body: { rate_limit: { writesPerHour: 700 } },
@@ -2072,12 +2139,12 @@ describe("an account as a backup carries it", () => {
       },
     });
     // A misspelled cap is refused, never the default without a word.
-    const typo = await call(w, "PATCH", "/api/v3/admin/users/mona/rate_limit", {
+    const typo = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
       auth,
       body: { rate_limit: { writes_per_min: 1000 } },
     });
     expect(typo.status).toBe(422);
-    const bad = await call(w, "PATCH", "/api/v3/admin/users/mona/rate_limit", {
+    const bad = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
       auth,
       body: { rate_limit: { core: -1 } },
     });
@@ -2136,8 +2203,8 @@ describe("GET /api/instance", () => {
   });
 });
 
-describe("how much reached someone (GET /api/v3/admin/users/:login/notification-stats)", () => {
-  const STATS = "/api/v3/admin/users/mona/notification-stats";
+describe("how much reached someone (GET /api/admin/users/:login/notification-stats)", () => {
+  const STATS = "/api/admin/users/mona/notification-stats";
   const HOUR = Date.UTC(2026, 11, 13, 10);
   const inbox = (s: { path: string }) =>
     s.path.startsWith("/stats")
@@ -2211,7 +2278,7 @@ describe("how much reached someone (GET /api/v3/admin/users/:login/notification-
     const auth = "Bearer " + w.accounts.admin.token;
     expect(
       (
-        await call(w, "GET", "/api/v3/admin/users/nobody/notification-stats", {
+        await call(w, "GET", "/api/admin/users/nobody/notification-stats", {
           auth,
         })
       ).status,

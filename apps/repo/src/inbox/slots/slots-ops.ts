@@ -368,6 +368,9 @@ function addressedBy(
   if (!isAgentId(self) || d.actor === null) return before;
   if (!isReason(reason) || !addressed(reason) || reason === "assign")
     return before;
+  // Only sent (its writer can't write there, or a mod's word for everyone else): it waits for a turn,
+  // and starts none, its owner's included.
+  if (d.reach === "send") return before;
   const by = d.actor.accountId;
   const chain = ChainSql.select(context.sql);
   if (
@@ -1561,13 +1564,19 @@ const startsTurn = (r: SlotsSql.ReadyRow): boolean =>
  */
 const FRESH_MS = 60_000;
 
-/** How many are ready within the scope and in no session's hands. */
+/**
+ * How far a count of what's ready goes: one delivery's lines and the next one's. Past that a reader
+ * learns only that the next delivery is full, and counting further would read the whole backlog.
+ */
+const COUNTED = 2 * DELIVERY_LINES;
+
+/** How many are ready within the scope and in no session's hands, counted to COUNTED at most. */
 const countReady = (
   context: Ctx.Context,
   t: number,
   scope: Inbox.Scope | null,
 ): ReturnType<typeof SlotsSql.countReady> =>
-  SlotsSql.countReady(context.sql, t, Handed.names(context, t), scope);
+  SlotsSql.countReady(context.sql, t, Handed.names(context, t), scope, COUNTED);
 
 /** A waiting line the Tenants were asked about: what it held then, and the answers. */
 interface Cleared {
@@ -1719,7 +1728,7 @@ function hand(
     if (rows.length === 0) return null;
     const chain = ChainSql.select(sql);
     const count = countReady(context, t, scope);
-    const more = count.all - (all ? 0 : count.waits) - rows.length;
+    const more = Math.max(0, count.all - (all ? 0 : count.waits) - rows.length);
     const leaseUntil = t + LEASE_MS;
     const threads: Inbox.Thread[] = [];
     // The id names only what's said: an acknowledgment of it hears nothing else.
@@ -2112,6 +2121,7 @@ export {
   SETTLE_CEILING_MS,
   SETTLE_MS,
   ack,
+  addressedBy,
   deliverSlot as deliver,
   differing,
   quietSlot as quiet,

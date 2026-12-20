@@ -269,6 +269,11 @@ interface ServiceAccountCreateBody {
    * come back after it, scripts/backup.ts); otherwise the creator is its first owner.
    */
   readonly ownerless?: boolean | undefined;
+  /**
+   * When it was made, on the instance a backup came from, in ms: an instance restore's alone (its
+   * seal), never after now. Absent: now.
+   */
+  readonly createdAt?: number | undefined;
 }
 
 /** POST /accounts' answer. */

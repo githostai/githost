@@ -2,13 +2,17 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { createAccount } from "../src/accounts.ts";
-import { Conflict, Refused, reads, type Writer } from "../src/d1.ts";
+import { Conflict, Refused, query, reads, type Writer } from "../src/d1.ts";
 import {
   deletedRepos,
   deletedReposQuery,
+  instanceRepos,
   ownerRepos,
   isWikiNamed,
   repoByName,
+  reposByIdsQuery,
+  restorableRepoByName,
+  restorableReposByIdsQuery,
   tenantsOf,
 } from "../src/read.ts";
 import {
@@ -325,6 +329,35 @@ void describe("deleted repositories (the restore window)", () => {
       (await deletedRepos(w.reads, octo, undefined, 10)).items[0]?.deletedBy,
       null,
     );
+  });
+
+  void it("is in the instance's list for a backup, which finds it by name and id and knows it's deleted", async () => {
+    const { d1, w, octo } = await fresh();
+    const cat = await ready(w, octo, "cat");
+    const dog = await ready(w, octo, "dog");
+    await markDeleted(w, cat, 1000, octo);
+    const { items } = await instanceRepos(w.reads, 0, 10);
+    assert.deepEqual(
+      items.map((r) => [r.fullName, r.deletedAt]),
+      [
+        ["octo/cat", 1000],
+        ["octo/dog", null],
+      ],
+    );
+    const found = async (name: string) => {
+      const r = await restorableRepoByName(w.reads, "octo", name);
+      return r === undefined ? undefined : [r.repo.id, r.deleted];
+    };
+    assert.deepEqual(await found("CAT"), [cat, true]);
+    assert.deepEqual(await found("dog"), [dog, false]);
+    assert.equal(await found("bird"), undefined);
+    const ids = async (q: typeof reposByIdsQuery) =>
+      new Set((await query(w.reads, q([cat, dog]))).map((r) => r.id));
+    assert.deepEqual(await ids(restorableReposByIdsQuery), new Set([cat, dog]));
+    assert.deepEqual(await ids(reposByIdsQuery), new Set([dog]));
+    // Being deleted for good, it's nobody's to find.
+    d1.db.prepare("UPDATE repos SET state = 'deleting' WHERE id = ?").run(cat);
+    assert.equal(await found("cat"), undefined);
   });
 
   void it("takes a repository's wiki with it, and lists the repository alone", async () => {

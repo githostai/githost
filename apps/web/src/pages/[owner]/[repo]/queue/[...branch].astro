@@ -16,6 +16,7 @@ import type { IconName } from "../../../../components/icons";
 import Layout from "../../../../layouts/Layout.astro";
 import { kindOf, ms, ownersOf, type QueueEntry } from "../../../../lib/collab";
 import { commitPath, pullPath, queuePath, repoParam, short } from "../../../../lib/format";
+import { alreadyFound } from "../../../../lib/already-found";
 import { load } from "../../../../lib/page";
 import { onRepo, people as named, queueEntryOf, queueIds } from "../../../../lib/repo/collab";
 import { repoPage } from "../../../../lib/repo/page";
@@ -30,7 +31,8 @@ if (branch === "") return repo.defaultBranch === null ? Astro.rewrite("/404") : 
 const s = Astro.locals.services;
 const data = await load(Astro, async () => {
   const queue = await onRepo(s, "repo merge queue", (a) => MergeQueueClient.readQueue(a, found.repoId, branch));
-  const who = await named(s, queueIds(queue.entries));
+  // The queue is there: naming its people failing is an error to try again, never "Not found".
+  const who = await alreadyFound(Astro.locals.me !== null, "This merge queue", () => named(s, queueIds(queue.entries)));
   return { queue, who };
 });
 if (data instanceof Response) return data;
