@@ -1532,7 +1532,9 @@ async function rankedSearch(
   return {
     repos,
     cursor: more ? "r" + String(end) : null,
-    ...(narrow.count === true && offset === 0
+    // Counted on every page: the stores count in the same batch as they search, so a deep page
+    // says the same total as the first.
+    ...(narrow.count === true
       ? {
           total: {
             count: Math.min(counted, MAX_RESULTS),

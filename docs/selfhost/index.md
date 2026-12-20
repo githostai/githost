@@ -21,8 +21,7 @@ One command, `pnpm selfhost`, creates what an instance needs and deploys it.
   signed in to it in the auth profile `githost` (`pnpm exec cf auth create githost`);
 - an app registered with at least one sign-in provider ([Sign-in](signin.md)).
 
-No one outside githost has deployed an instance this way yet; [Deploying](deploy.md#what-isnt-there-yet)
-says what hasn't been tried.
+No one outside githost has deployed an instance this way yet.
 
 ## Run it on your own machine
 

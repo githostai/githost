@@ -96,7 +96,7 @@ if (Astro.request.method === "POST") {
   .no-choice-d { display: block; font-size: var(--text-meta); color: var(--fg-muted); }
   .no-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border-muted); }
   .no-owner { flex: 1 1 16rem; display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .no-owner > :global(svg) { flex: none; }
+  .no-owner > :global(svg) { flex: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .no-owner strong { font-weight: var(--fw-medium); color: var(--fg-default); }
   /* What comes after creating: the few steps that make it useful, so the form isn't a dead end. */
   .no-next h2 { margin: 0 0 var(--space-3); font-size: var(--text-md); }

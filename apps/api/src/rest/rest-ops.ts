@@ -418,6 +418,7 @@ async function depsFor(call: RestCall, caller: RestCaller): Promise<Deps> {
             ownerId: caller.principal.owner,
           },
     job: caller.job !== undefined,
+    searchPages: env.searchPages,
   };
 }
 

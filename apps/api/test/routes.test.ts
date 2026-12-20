@@ -4706,6 +4706,12 @@ const CASES: readonly Case[] = [
         undefined,
       ],
       [
+        "PUT",
+        "/api/v3/users/:agent/bio",
+        "/api/v3/users/mona/scout/bio",
+        { bio: "Keeps clones fast." },
+      ],
+      [
         "GET",
         "/api/v3/users/:agent/goal",
         "/api/v3/users/mona/scout/goal",

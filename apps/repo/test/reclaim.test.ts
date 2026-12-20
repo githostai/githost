@@ -2667,20 +2667,7 @@ describe("reclaim", () => {
       expect(rewriteOf(started[1]).pack).toBe(p0);
       // As swapRepack says of a merge that took p1 in.
       ReclaimOps.noteMerged(c.sql);
-      PacksSql.replaceLive(
-        c.sql,
-        [
-          {
-            key: p0,
-            bytes: 1000,
-            live: 900,
-            unreachable: 100,
-            hidden: 0,
-            duplicates: 0,
-          },
-        ],
-        Date.now(),
-      );
+      PacksSql.deletePack(c.sql, p1);
       await finish(c, started, rewritten(started));
       expect(started.map((r) => r.job.kind)).toEqual([
         "scan",

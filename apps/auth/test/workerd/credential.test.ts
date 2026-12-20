@@ -690,6 +690,24 @@ describe("a fine-grained token", () => {
     ).toBe(201);
   });
 
+  it("an agent in a session writes its bio, and changes no name", async () => {
+    await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
+    expect((await construct("agent")).status).toBe(201);
+    const patch = async (body: unknown): Promise<Response> =>
+      await stubOf("agent").fetch("https://auth/", {
+        method: "PATCH",
+        headers: {
+          Authorization:
+            "Bearer " + (await principalSeal("agent", "session", false, "s1")),
+        },
+        body: JSON.stringify(body),
+      });
+    const bio = await patch({ bio: "Keeps clones fast." });
+    expect(bio.status).toBe(200);
+    expect(await bio.json()).toMatchObject({ bio: "Keeps clones fast." });
+    expect((await patch({ name: "Someone" })).status).toBe(422);
+  });
+
   it("lists no tokens and changes no profile; a full one does", async () => {
     await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
     const profile = { bio: "Builds things" };
