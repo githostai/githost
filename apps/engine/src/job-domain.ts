@@ -416,10 +416,7 @@ export class JobDomain extends DurableObject<EngineEnv> {
         opens,
         { kind: "job", ...this.job() },
         AgentKeys.listedKeys(listed),
-        AgentKeys.answeredElsewhere([
-          this.env.RUNNER_GATEWAY,
-          this.env.CLAUDE_API,
-        ]),
+        AgentKeys.answeredElsewhere(this.env, this.env.CLAUDE_API),
       );
     } catch (e) {
       console.error(

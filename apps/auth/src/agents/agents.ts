@@ -17,6 +17,7 @@ import type * as Audit from "@githost/lib/audit";
 import type * as Budget from "../budget/budget.ts";
 import type * as Credential from "../credential/credential.ts";
 import type * as Session from "../session/session.ts";
+import type * as Stop from "../stop/stop.ts";
 
 /** GET /agents/:name's answer: the live agent `owner/name` names. */
 interface AgentsKey {
@@ -154,6 +155,20 @@ interface AgentsRebuildBody {
   readonly grant: "pending" | "empty" | null;
   /** Whether to make its first token (shown once); a restore makes none. */
   readonly token: boolean;
+  /**
+   * The stop that stood on it when the backup was made, put back as it was, in the transaction that
+   * makes it: so it's never unstopped here. Who stopped it by login (resolved here, or the restoring
+   * administrator's id behind that login when they're not), when, as what, and why. Null: none.
+   */
+  readonly stopped: AgentsRestoredStop | null;
+}
+
+/** A stop as a backup carries it (GET /api/admin/accounts/:name's `stopped`), the time in ms. */
+interface AgentsRestoredStop {
+  readonly by: string;
+  readonly at: number;
+  readonly rank: Stop.Rank;
+  readonly why: string;
 }
 
 /** What a restore made: the agent, its token when asked for, and what it could be sure of. */
@@ -309,6 +324,8 @@ type TreeStopped =
       readonly reason: "stopped";
       readonly at: number;
       readonly by: string;
+      /** What they stopped it as, which says who may start it again (a backup carries it). */
+      readonly rank: Stop.Rank;
       readonly why: string;
     }
   | { readonly reason: "creator_left"; readonly orgId: number };
@@ -715,6 +732,7 @@ export type {
   AgentsPlaceholderBody as PlaceholderBody,
   AgentsPlaceholderMade as PlaceholderMade,
   AgentsRebuildBody as RebuildBody,
+  AgentsRestoredStop as RestoredStop,
   AgentsRebuilt as Rebuilt,
   AgentsListed as Listed,
   AgentsPage as Page,

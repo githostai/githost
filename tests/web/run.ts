@@ -517,7 +517,7 @@ async function serve() {
 
 /** An acceptance agent's login, as it signs in: the acceptance interface's agents are its own. */
 const AGENT_LOGIN = (name: string): string => `acceptance-agents/${name}`;
-/** A principal made through POST /api/principals or /acceptance/agents. */
+/** A principal made through the system's own routes or /acceptance/agents. */
 interface Principal {
   name: string;
   token: string;
