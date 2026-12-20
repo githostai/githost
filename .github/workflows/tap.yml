@@ -52,12 +52,17 @@ jobs:
         run: |
           [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
           set +e
-          said="$(githost-runner join ZZZZ-ZZZZ-ZZZZ < /dev/null 2>&1)"
+          # In a terminal, as join needs, with nobody typing.
+          if [ "$RUNNER_OS" = macOS ]; then
+            said="$(script -q /dev/null githost-runner join ZZZZ-ZZZZ-ZZZZ < /dev/null 2>&1)"
+          else
+            said="$(script -qec 'githost-runner join ZZZZ-ZZZZ-ZZZZ' /dev/null < /dev/null 2>&1)"
+          fi
           code=$?
           set -e
           echo "$said"
           echo "ended $code"
-          [ "$code" -ne 0 ]
-          # It got as far as asking githost.ai.
-          ! echo "$said" | grep -q "can't join yet"
+          # It got as far as asking githost.ai, which said no.
+          ! echo "$said" | grep -q "can't join yet\|in a terminal yourself"
+          echo "$said" | grep -q "that code doesn't work"
           [ ! -e "$HOME/.githost-runner/runner-token" ]
