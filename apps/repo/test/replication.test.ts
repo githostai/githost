@@ -485,7 +485,7 @@ describe("replication: recording", () => {
       { type: "repo/created", createdAt: 1000 },
       { type: "repo/facts", updatedAt: 3000, pushedAt: 2000 },
     ]);
-    expect(plain?.map((e) => e.type)).toEqual(["repo/facts"]);
+    expect(plain.map((e) => e.type)).toEqual(["repo/facts"]);
   });
 
   it("tells a restored repository's labels, then each issue and pull with everyone it has had, a page at a time, and nobody else", async () => {
