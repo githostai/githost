@@ -21,7 +21,6 @@ import { rank } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Status from "../tenant/status/status.ts";
-import * as RecordOps from "../record/record-ops.ts";
 import { reposNamedIn } from "./said-names.ts";
 import * as SaidNamesOps from "./said-names-ops.ts";
 import * as Said from "./said.ts";
@@ -63,7 +62,6 @@ async function keep(
     const named = def.first === null ? def.issue : null;
     if (
       named !== null &&
-      "number" in named &&
       IssuesSql.selectRow(context.sql, named.number) !== undefined
     )
       IssuesSql.subscribe(
@@ -235,49 +233,26 @@ async function remove(
     });
   if (said.removed !== null) return;
   const removed = { by, at: now };
-  // One restored here has no original at its home.
-  if (ref.statusId < Said.RESTORED)
-    await context.ports.tenant.removeStatus(ref.homeId, ref.statusId, {
-      repoId: context.entity.repoId,
-      ...removed,
-    });
+  await context.ports.tenant.removeStatus(ref.homeId, ref.statusId, {
+    repoId: context.entity.repoId,
+    ...removed,
+    // A copy a restore brought back has a number of its own: its home finds what was said then.
+    ...(ref.statusId < Said.RESTORED
+      ? {}
+      : { said: { agentId: said.agentId, at: said.at } }),
+  });
   SaidSql.remove(context.sql, ref, said.agentId, removed);
 }
 
-/** `GET /statuses/issues`, once the caller may read them. An issue file may hold a number. */
-function issues(
+/** `GET /statuses/issues`, once the caller may read them. */
+const issues = (
   { context: { sql } }: Repo.ContextAccess,
   numbers: readonly number[],
-  paths: readonly string[],
-): Said.IssueNow[] {
-  const numbered = IssuesSql.selectFilePaths(sql, numbers);
-  const files = new Map(
-    RecordOps.titles(sql, [...paths, ...numbered.map((f) => f.path)]).map(
-      (f) => [f.path, f],
-    ),
-  );
-  const file = (path: string, issue: Said.Issue): Said.IssueNow[] => {
-    const f = files.get(path);
-    return f === undefined
-      ? []
-      : [
-          {
-            issue,
-            title: f.title,
-            isPull: false,
-            state: f.open ? "open" : "closed",
-          },
-        ];
-  };
-  return [
-    ...IssuesSql.selectTitles(sql, numbers).map(({ number, ...now }) => ({
-      issue: { number },
-      ...now,
-    })),
-    ...numbered.flatMap((f) => file(f.path, { number: f.number })),
-    ...paths.flatMap((path) => file(path, { path })),
-  ];
-}
+): Said.IssueNow[] =>
+  IssuesSql.selectTitles(sql, numbers).map(({ number, ...now }) => ({
+    issue: { number },
+    ...now,
+  }));
 
 export {
   get,

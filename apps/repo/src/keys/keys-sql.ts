@@ -1,45 +1,14 @@
-// The keys Domain's DO SQL (migrations/keys/0001-initial.sql).
+// The keys Domain's DO SQL (migrations/keys).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import * as KeyPlace from "@githost/lib/key-place";
-import migration0001 from "../../migrations/keys/0001-initial.sql";
+import migration0014 from "../../migrations/keys/0014-tables.sql";
 import { UNKNOWN_SHAPE, type Shape } from "@githost/lib/known-keys";
-import migration0002 from "../../migrations/keys/0002-shape.sql";
-import migration0003 from "../../migrations/keys/0003-audit.sql";
-import migration0004 from "../../migrations/keys/0004-jobs.sql";
-import migration0005 from "../../migrations/keys/0005-audit-send.sql";
-import migration0006 from "../../migrations/keys/0006-used.sql";
-import migration0007 from "../../migrations/keys/0007-asks.sql";
-import migration0008 from "../../migrations/keys/0008-sent-despite.sql";
-import migration0009 from "../../migrations/keys/0009-workflows.sql";
-import migration0010 from "../../migrations/keys/0010-sealed-as.sql";
-import migration0011 from "../../migrations/keys/0011-mirror.sql";
-import migration0012 from "../../migrations/keys/0012-agent-saver.sql";
-import migration0013 from "../../migrations/keys/0013-asks-told.sql";
-import migration0014 from "../../migrations/keys/0014-used-by-hour.sql";
 import type * as Keys from "./keys.ts";
 
 /** Append only. */
 const migrations: readonly Migration[] = [
-  { aspect: "keys", version: 1, name: "initial", sql: migration0001 },
-  { aspect: "keys", version: 2, name: "shape", sql: migration0002 },
-  { aspect: "keys", version: 3, name: "audit", sql: migration0003 },
-  { aspect: "keys", version: 4, name: "jobs", sql: migration0004 },
-  { aspect: "keys", version: 5, name: "audit-send", sql: migration0005 },
-  { aspect: "keys", version: 6, name: "used", sql: migration0006 },
-  { aspect: "keys", version: 7, name: "asks", sql: migration0007 },
-  {
-    aspect: "keys",
-    version: 8,
-    name: "sent-despite",
-    sql: migration0008,
-  },
-  { aspect: "keys", version: 9, name: "workflows", sql: migration0009 },
-  { aspect: "keys", version: 10, name: "sealed-as", sql: migration0010 },
-  { aspect: "keys", version: 11, name: "mirror", sql: migration0011 },
-  { aspect: "keys", version: 12, name: "agent-saver", sql: migration0012 },
-  { aspect: "keys", version: 13, name: "asks-told", sql: migration0013 },
-  { aspect: "keys", version: 14, name: "used-by-hour", sql: migration0014 },
+  { aspect: "keys", version: 14, name: "tables", sql: migration0014 },
 ];
 
 type KeyRow = {

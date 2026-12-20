@@ -105,7 +105,7 @@ impl Host for State {
         if self.sshds.lock().unwrap().len() >= MAX_SSHD {
             return Err("this connection has started as many SSH servers as it may".into());
         }
-        let user = crate::tunnel_sshd::user().ok_or("githostd's user has no name")?;
+        let user = crate::tunnel_sshd::user().ok_or("githost-runner's user has no name")?;
         // `gh codespace ssh --config` asks with no key only to learn the user; it starts no session.
         if key.trim().is_empty() {
             return Ok((0, user));

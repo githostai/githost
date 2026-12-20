@@ -8,113 +8,27 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import migration0001 from "../../migrations/issues/0001-issues.sql";
-import migration0002 from "../../migrations/issues/0002-sweep.sql";
-import migration0003 from "../../migrations/issues/0003-reactions-order.sql";
-import migration0004 from "../../migrations/issues/0004-timeline-order.sql";
-import migration0005 from "../../migrations/issues/0005-reach.sql";
-import migration0006 from "../../migrations/issues/0006-closing.sql";
-import migration0007 from "../../migrations/issues/0007-open-pulls.sql";
-import migration0008 from "../../migrations/issues/0008-cross-references.sql";
-import migration0009 from "../../migrations/issues/0009-commit-references.sql";
-import migration0010 from "../../migrations/issues/0010-decision-notes.sql";
-import migration0011 from "../../migrations/issues/0011-board.sql";
-import migration0012 from "../../migrations/issues/0012-assigned-by.sql";
-import migration0013 from "../../migrations/issues/0013-sub-issues.sql";
-import migration0014 from "../../migrations/issues/0014-subscriptions.sql";
-import migration0015 from "../../migrations/issues/0015-issue-types.sql";
-import migration0016 from "../../migrations/issues/0016-mention-heard.sql";
-import migration0017 from "../../migrations/issues/0017-imports.sql";
-import migration0018 from "../../migrations/issues/0018-mention-told.sql";
-import migration0019 from "../../migrations/issues/0019-import-walk.sql";
-import migration0020 from "../../migrations/issues/0020-import-tip.sql";
-import migration0021 from "../../migrations/issues/0021-mention-words.sql";
-import migration0022 from "../../migrations/issues/0022-xref-source.sql";
-import migration0023 from "../../migrations/issues/0023-state-counts.sql";
-import migration0024 from "../../migrations/issues/0024-reaction-counts.sql";
-import counts0001 from "../../migrations/issue-counts/0001-counts.sql";
-import via0001 from "../../migrations/issue-via/0001-via.sql";
-import dependencies0001 from "../../migrations/issue-dependencies/0001-dependencies.sql";
-import dependencies0002 from "../../migrations/issue-dependencies/0002-dependencies-order.sql";
-import links0001 from "../../migrations/issue-links/0001-elsewhere.sql";
-import links0002 from "../../migrations/issue-links/0002-dependencies.sql";
+import migration0024 from "../../migrations/issues/0024-tables.sql";
+import migration0025 from "../../migrations/issues/0025-no-paths.sql";
+import migration0026 from "../../migrations/issues/0026-no-imports.sql";
+import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
+import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesReach from "./issues-reach.ts";
 import * as IssuesRefs from "./issues-refs.ts";
 
 const issuesMigrations: readonly Migration[] = [
-  { aspect: "issues", version: 1, name: "issues", sql: migration0001 },
-  { aspect: "issues", version: 2, name: "sweep", sql: migration0002 },
-  {
-    aspect: "issues",
-    version: 3,
-    name: "reactions-order",
-    sql: migration0003,
-  },
-  {
-    aspect: "issues",
-    version: 4,
-    name: "timeline-order",
-    sql: migration0004,
-  },
-  { aspect: "issues", version: 5, name: "reach", sql: migration0005 },
-  { aspect: "issues", version: 6, name: "closing", sql: migration0006 },
-  { aspect: "issues", version: 7, name: "open-pulls", sql: migration0007 },
-  {
-    aspect: "issues",
-    version: 8,
-    name: "cross-references",
-    sql: migration0008,
-  },
-  {
-    aspect: "issues",
-    version: 9,
-    name: "commit-references",
-    sql: migration0009,
-  },
-  {
-    aspect: "issues",
-    version: 10,
-    name: "decision-notes",
-    sql: migration0010,
-  },
-  { aspect: "issues", version: 11, name: "board", sql: migration0011 },
-  { aspect: "issues", version: 12, name: "assigned-by", sql: migration0012 },
-  { aspect: "issues", version: 13, name: "sub-issues", sql: migration0013 },
-  { aspect: "issues", version: 14, name: "subscriptions", sql: migration0014 },
-  { aspect: "issues", version: 15, name: "issue-types", sql: migration0015 },
-  { aspect: "issues", version: 16, name: "mention-heard", sql: migration0016 },
-  { aspect: "issues", version: 17, name: "imports", sql: migration0017 },
-  { aspect: "issues", version: 18, name: "mention-told", sql: migration0018 },
-  { aspect: "issues", version: 19, name: "import-walk", sql: migration0019 },
-  { aspect: "issues", version: 20, name: "import-tip", sql: migration0020 },
-  { aspect: "issues", version: 21, name: "mention-words", sql: migration0021 },
-  { aspect: "issues", version: 22, name: "xref-source", sql: migration0022 },
-  { aspect: "issues", version: 23, name: "state-counts", sql: migration0023 },
-  {
-    aspect: "issues",
-    version: 24,
-    name: "reaction-counts",
-    sql: migration0024,
-  },
-  // Columns of the tables above: each an aspect of its own, after the tables it adds to.
-  { aspect: "issue-counts", version: 1, name: "counts", sql: counts0001 },
-  { aspect: "issue-via", version: 1, name: "via", sql: via0001 },
-  {
-    aspect: "issue-dependencies",
-    version: 1,
-    name: "dependencies",
-    sql: dependencies0001,
-  },
+  { aspect: "issues", version: 24, name: "tables", sql: migration0024 },
+  { aspect: "issues", version: 25, name: "no-paths", sql: migration0025 },
+  { aspect: "issues", version: 26, name: "no-imports", sql: migration0026 },
   {
     aspect: "issue-dependencies",
     version: 2,
-    name: "dependencies-order",
-    sql: dependencies0002,
+    name: "tables",
+    sql: issueDependencies0002,
   },
-  { aspect: "issue-links", version: 1, name: "elsewhere", sql: links0001 },
-  { aspect: "issue-links", version: 2, name: "dependencies", sql: links0002 },
+  { aspect: "issue-links", version: 2, name: "tables", sql: issueLinks0002 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -145,9 +59,6 @@ type IssueRow = {
   readonly mergedAt: number | null;
   readonly version: number;
   readonly comments: number;
-  /** Its column on the repository's board, where it was moved (migration 11); null for none. */
-  readonly boardState: string | null;
-  readonly boardRank: string | null;
   /** Its parent's number (migration 13); null for none. */
   readonly parent: number | null;
   /** Its parent in another repository, `[repoId, number]` as JSON (migrations/issue-links); null for none. */
@@ -162,8 +73,6 @@ type IssueRow = {
   readonly blockingTotal: number;
   /** Its type's id (migration 15); null for none. */
   readonly typeId: number | null;
-  /** Where it was imported from, as JSON (migration 17); null for an issue not imported. */
-  readonly imported: string | null;
 };
 
 const ISSUE_COLUMNS =
@@ -173,15 +82,13 @@ const ISSUE_COLUMNS =
   "i.created_at AS createdAt, i.updated_at AS updatedAt, i.closed_at AS closedAt, " +
   "i.closed_by_id AS closedById, i.closed_by_owner_id AS closedByOwnerId, " +
   "i.merged_at AS mergedAt, i.version, i.board_state AS boardState, i.board_rank AS boardRank, " +
-  // Kept on the row (migrations/issues/0024-counts.sql): a read counts nothing.
+  // Kept on the row: a read counts nothing.
   "i.comments, i.parent, i.sub_total AS subTotal, i.sub_closed AS subClosed, " +
   "i.blocked_by_open AS blockedByOpen, i.blocked_by_total AS blockedByTotal, " +
   "i.blocking_open AS blockingOpen, i.blocking_total AS blockingTotal, " +
   "i.type_id AS typeId, " +
   // A parent in another repository (migrations/issue-links): one seek on its key.
-  "(SELECT json_array(e.repo_id, e.parent) FROM issue_parents_elsewhere e WHERE e.number = i.number) AS parentElsewhere, " +
-  "(SELECT json_object('path', m.path, 'sha', c.sha, 'identity', c.source, 'credit', c.credit, 'mappedIn', c.mapped_in) " +
-  "FROM issue_import_credits c JOIN issue_imports m ON m.number = c.number WHERE c.part = 'issue/' || i.number) AS imported";
+  "(SELECT json_array(e.repo_id, e.parent) FROM issue_parents_elsewhere e WHERE e.number = i.number) AS parentElsewhere";
 
 type LabelRow = {
   readonly labelId: number;
@@ -232,15 +139,12 @@ type CommentRow = {
   readonly deletedAt: number | null;
   readonly version: number;
   readonly reach: string | null;
-  readonly imported: string | null;
 };
 
 const COMMENT_COLUMNS =
   "comment_id AS commentId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
   "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, body, created_at AS createdAt, updated_at AS updatedAt, " +
-  "deleted_at AS deletedAt, version, reach, " +
-  "(SELECT json_object('sha', c.sha, 'identity', c.source, 'credit', c.credit, 'mappedIn', c.mapped_in) " +
-  "FROM issue_import_credits c WHERE c.part = 'comment/' || comment_id) AS imported";
+  "deleted_at AS deletedAt, version, reach";
 
 const EVENT_COLUMNS =
   "event_id AS eventId, number, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
@@ -377,33 +281,6 @@ function fromCommentRow(
     updatedAt: row.updatedAt,
     version: String(row.version),
     ...reachField(row.reach),
-    ...importedField(row.imported),
-  };
-}
-
-const CREDITS = ["push", "mapped", "placeholder", "ghost"] as const;
-
-/** An imported issue's or comment's `importedFrom`, from the column's JSON: present only when imported. */
-function importedField(stored: string | null): {
-  readonly importedFrom?: Issues.ImportedFrom;
-} {
-  if (stored === null) return {};
-  const j: unknown = JSON.parse(stored);
-  if (typeof j !== "object" || j === null) return {};
-  const fields = new Map<string, unknown>(Object.entries(j));
-  const text = (k: string): string | null => {
-    const v = fields.get(k);
-    return typeof v === "string" ? v : null;
-  };
-  const path = text("path");
-  return {
-    importedFrom: {
-      ...(path === null ? {} : { path }),
-      sha: text("sha"),
-      identity: text("identity") ?? "",
-      credit: oneOf(CREDITS, text("credit") ?? "", "ghost"),
-      mappedIn: text("mappedIn"),
-    },
   };
 }
 
@@ -457,6 +334,7 @@ function selectSource(
       number,
       title: data.sourceTitle ?? null,
       isPull: data.sourceIsPull ?? null,
+      author: null,
       state: null,
       draft: null,
       mergedAt: null,
@@ -467,11 +345,12 @@ function selectSource(
     .exec<{
       title: string;
       isPull: number;
+      authorId: number;
       state: string;
       mergedAt: number | null;
       closedAt: number | null;
     }>(
-      "SELECT title, is_pull AS isPull, state, merged_at AS mergedAt, closed_at AS closedAt FROM issues WHERE number = ?",
+      "SELECT title, is_pull AS isPull, author_id AS authorId, state, merged_at AS mergedAt, closed_at AS closedAt FROM issues WHERE number = ?",
       number,
     )
     .toArray();
@@ -486,6 +365,7 @@ function selectSource(
     number,
     title: row?.title ?? null,
     isPull: row === undefined ? null : row.isPull !== 0,
+    author: row?.authorId ?? null,
     state: row === undefined ? null : oneOf(STATES, row.state, "open"),
     draft: null,
     mergedAt: row?.mergedAt ?? null,
@@ -553,83 +433,15 @@ function eventData(data: string): Issues.EventData {
 function allocateNumber(
   sql: SqlStorage,
   kind: Issues.NumberKind,
-  path: string | null,
   now: number,
 ): number {
   return sql
     .exec<{ number: number }>(
-      "INSERT INTO issue_numbers (kind, path, at) VALUES (?, ?, ?) RETURNING number",
+      "INSERT INTO issue_numbers (kind, at) VALUES (?, ?) RETURNING number",
       kind,
-      path,
       now,
     )
     .one().number;
-}
-
-/** The number an issue file holds, if any. */
-function selectFileNumber(sql: SqlStorage, path: string): number | undefined {
-  return sql
-    .exec<{ number: number }>(
-      "SELECT number FROM issue_numbers WHERE kind = 'file' AND path = ?",
-      path,
-    )
-    .toArray()[0]?.number;
-}
-
-/** The issue file that holds `number`, if one does. */
-function selectFilePath(sql: SqlStorage, number: number): string | undefined {
-  return (
-    sql
-      .exec<{ path: string | null }>(
-        "SELECT path FROM issue_numbers WHERE kind = 'file' AND number = ?",
-        number,
-      )
-      .toArray()[0]?.path ?? undefined
-  );
-}
-
-/** The issue files holding any of `numbers`, on whichever branch each is. One read. */
-function selectFilePaths(
-  sql: SqlStorage,
-  numbers: readonly number[],
-): { readonly number: number; readonly path: string }[] {
-  return sql
-    .exec<{ number: number; path: string }>(
-      "SELECT number, path FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?)) ORDER BY number",
-      JSON.stringify(numbers),
-    )
-    .toArray();
-}
-
-/** Which of `numbers` an issue file holds (issue_numbers' kind 'file' with a path). One read. */
-function selectFileNumbers(
-  sql: SqlStorage,
-  numbers: readonly number[],
-): Set<number> {
-  return new Set(
-    sql
-      .exec<{ number: number }>(
-        "SELECT number FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?))",
-        JSON.stringify(numbers),
-      )
-      .toArray()
-      .map((r) => r.number),
-  );
-}
-
-/** An issue file renamed (it keeps its number), or deleted (`to` null frees the path). */
-function moveFileNumber(
-  sql: SqlStorage,
-  from: string,
-  to: string | null,
-): void {
-  sql
-    .exec(
-      "UPDATE issue_numbers SET path = ? WHERE kind = 'file' AND path = ? RETURNING number",
-      to,
-      from,
-    )
-    .toArray();
 }
 
 // ---- issues ----
@@ -687,10 +499,6 @@ type IssueUpdate = IssueRowKey & {
   readonly closedAt?: Repo.Millis | null | undefined;
   readonly closedBy?: Repo.Actor | null | undefined;
   readonly mergedAt?: Repo.Millis | null | undefined;
-  /** Its column on the repository's board (null: none, where its state puts it); a close or reopen without one clears it. */
-  readonly boardState?: string | null | undefined;
-  /** Its order in that column. */
-  readonly boardRank?: string | null | undefined;
   /** Comments added (1) or taken away (-1, a delete) by the write this update ends: the row's count moves with it. */
   readonly commentsDelta?: 1 | -1 | undefined;
   readonly updatedAt: Repo.Millis;
@@ -733,19 +541,6 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
   if (update.authorRelation !== undefined) {
     columns.push("author_relation = ?");
     values.push(update.authorRelation);
-  }
-  if (update.boardState !== undefined) {
-    columns.push("board_state = ?");
-    values.push(update.boardState);
-  } else if (update.state !== undefined) {
-    // A close or reopen takes the card out of the column it was moved to: it stands where its state
-    // puts it (an UPDATE reads the row as it was, so `state` here is the old one).
-    columns.push("board_state = CASE WHEN state = ? THEN board_state END");
-    values.push(update.state);
-  }
-  if (update.boardRank !== undefined) {
-    columns.push("board_rank = ?");
-    values.push(update.boardRank);
   }
   if (update.state !== undefined) {
     columns.push("state = ?");
@@ -839,7 +634,7 @@ function selectHeadlines(
   );
 }
 
-/** Each of `numbers`' title and how it stands, in one read. An issue file's number has no row here. */
+/** Each of `numbers`' title and how it stands, in one read. */
 function selectTitles(
   sql: SqlStorage,
   numbers: readonly number[],
@@ -939,7 +734,6 @@ function fromIssueRow(
     type:
       row.typeId === null ? null : (selectHeldType(sql, row.typeId) ?? null),
     version: String(row.version),
-    ...importedField(row.imported),
   };
 }
 
@@ -1045,38 +839,55 @@ function setType(sql: SqlStorage, number: number, typeId: number | null): void {
 
 // ---- sub-issues ----
 
-/** `number`'s parent, sub-issues (at most MAX_SUB_ISSUES) and dependencies, as links show them. */
+/**
+ * `number`'s parent, sub-issues (at most MAX_SUB_ISSUES) and dependencies, as links show them; those
+ * in other repositories by their keys alone.
+ */
 function selectFamily(
   sql: SqlStorage,
   repoId: number,
   number: number,
 ): Issues.Family {
-  const rows = sql
+  const parents = sql
     .exec<{
       readonly number: number;
       readonly title: string;
       readonly state: string;
       readonly stateReason: string | null;
-      readonly isParent: number;
     }>(
-      "SELECT p.number, p.title, p.state, p.state_reason AS stateReason, 1 AS isParent " +
-        "FROM issues c JOIN issues p ON p.number = c.parent WHERE c.number = ? UNION ALL " +
-        "SELECT * FROM (SELECT number, title, state, state_reason AS stateReason, 0 AS isParent " +
-        "FROM issues WHERE parent = ? ORDER BY sub_position, number)",
-      number,
+      "SELECT p.number, p.title, p.state, p.state_reason AS stateReason " +
+        "FROM issues c JOIN issues p ON p.number = c.parent WHERE c.number = ?",
       number,
     )
     .toArray();
-  const head = (r: (typeof rows)[number]): Issues.Head => ({
+  const subs = sql
+    .exec<{
+      readonly repoId: number | null;
+      readonly number: number;
+      readonly title: string;
+      readonly state: string;
+      readonly stateReason: string | null;
+      readonly position: number;
+    }>(
+      "SELECT NULL AS repoId, number, title, state, state_reason AS stateReason, sub_position AS position " +
+        "FROM issues WHERE parent = ?1 UNION ALL " +
+        "SELECT repo_id, number, '', '', NULL, position FROM sub_issues_elsewhere WHERE parent = ?1",
+      number,
+    )
+    .toArray()
+    .sort(bySubPosition);
+  const head = (r: (typeof parents)[number]): Issues.Head => ({
     number: r.number,
     title: r.title,
     state: oneOf(STATES, r.state, "open"),
     stateReason: orNull(STATE_REASONS, r.stateReason),
   });
-  const parent = rows.find((r) => r.isParent === 1);
+  const [parent] = parents;
   return {
     parent: parent === undefined ? null : head(parent),
-    subIssues: rows.filter((r) => r.isParent === 0).map(head),
+    parentElsewhere: selectParentElsewhere(sql, number) ?? null,
+    subIssues: subs.filter((r) => r.repoId === null).map(head),
+    subIssueOrder: subs.map((r) => ({ repoId: r.repoId, number: r.number })),
     ...selectDependencies(sql, repoId, number),
   };
 }
@@ -1207,7 +1018,7 @@ function insertDependency(
   countLink(sql, blocked, blocking, 1);
 }
 
-// ---- dependencies with another repository's issues (migrations/issue-links/0002) ----
+// ---- dependencies with another repository's issues ----
 
 /** One end of a dependency across repositories, as this repository keeps it. */
 interface DependencyAway {
@@ -1502,10 +1313,11 @@ function selectDependencies(
         createdAt: r.createdAt,
         addedAt: r.addedAt,
       }));
-  const away = (s: "blocked_by" | "blocking"): Issues.Elsewhere[] =>
+  const away = (s: "blocked_by" | "blocking"): Issues.DependencyElsewhere[] =>
     selectDependenciesAway(sql, number, s).map((d) => ({
       repoId: d.repoId,
       number: d.other,
+      addedAt: d.addedAt,
     }));
   return {
     blockedBy: side("blocked", "blocking"),
@@ -1551,14 +1363,40 @@ function selectDependencyIssues(
  */
 function selectSubKeys(sql: SqlStorage, parent: number): Issues.SubIssueKey[] {
   return sql
-    .exec<{ readonly repoId: number | null; readonly number: number }>(
+    .exec<{
+      readonly repoId: number | null;
+      readonly number: number;
+      readonly position: number;
+    }>(
       "SELECT NULL AS repoId, number, sub_position AS position FROM issues WHERE parent = ?1 " +
-        "UNION ALL SELECT repo_id, number, position FROM sub_issues_elsewhere WHERE parent = ?1 " +
-        "ORDER BY position, repoId NULLS FIRST, number",
+        "UNION ALL SELECT repo_id, number, position FROM sub_issues_elsewhere WHERE parent = ?1",
       parent,
     )
     .toArray()
+    .sort(bySubPosition)
     .map((r) => ({ repoId: r.repoId, number: r.number }));
+}
+
+/**
+ * One list of sub-issues, here and elsewhere, in their order: by position, those here first, then by
+ * repository and number. In memory, not SQL's ORDER BY: no one index orders a UNION ALL of two tables,
+ * and a parent has at most Issues.MAX_SUB_ISSUES (MECHANISMS.md rule 4).
+ */
+function bySubPosition(
+  a: {
+    readonly repoId: number | null;
+    readonly number: number;
+    readonly position: number;
+  },
+  b: {
+    readonly repoId: number | null;
+    readonly number: number;
+    readonly position: number;
+  },
+): number {
+  if (a.position !== b.position) return a.position - b.position;
+  const repo = (a.repoId ?? -1) - (b.repoId ?? -1);
+  return repo !== 0 ? repo : a.number - b.number;
 }
 
 /** Whether two sub-issue keys name the same issue. */
@@ -2121,9 +1959,7 @@ function selectLinkFacts(
   return {
     issues: sql
       .exec<{ number: number; isPull: number }>(
-        "SELECT number, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?1)) " +
-          // An issue file's number links too: its page goes on to the file.
-          "UNION ALL SELECT number, 0 FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?1)) " +
+        "SELECT number, is_pull AS isPull FROM issues WHERE number IN (SELECT value FROM json_each(?)) " +
           "ORDER BY number",
         JSON.stringify(wanted),
       )
@@ -2807,7 +2643,7 @@ function selectKeptComment(
 
 /**
  * One page of an issue's live comments, oldest first, after comment `after`. Oldest by when each was
- * written, then by id: the two differ only for an imported comment (issues-import.ts), written at
+ * written, then by id: the two differ only for an imported comment, written at
  * its commit's time after the file's other comments had their ids. The page key is still a comment
  * id: the page starts after that comment's place, or, when it has been purged, after the newest
  * written up to it.
@@ -2856,7 +2692,7 @@ const REPO_COMMENTS =
 /**
  * One page of the repository's live comments, on every issue and pull request, oldest first, after
  * comment `after` and changed at or after `since` (GitHub's `GET /repos/:o/:r/issues/comments`): the
- * comment id's own order. Issue files' comments are the record's (RecordNumbers.repoComments).
+ * comment id's own order.
  */
 function selectRepoComments(
   sql: SqlStorage,
@@ -3894,7 +3730,7 @@ function setSweepDue(sql: SqlStorage, due: number | null): void {
     .toArray();
 }
 
-/** A version's `kept_until` that never comes: an imported body's (issues-import.ts), kept for good. */
+/** A version's `kept_until` that never comes: an imported body's, kept for good. */
 const KEPT_FOR_GOOD = Number.MAX_SAFE_INTEGER;
 
 /**
@@ -4059,8 +3895,7 @@ interface MentionHeard {
 
 /**
  * The agents a comment mentions, not yet heard, and the event `toldSeq` that tells them: its own
- * comment_created (events/record.ts), or for an issue file's comment, the push's record.file_changed
- * (record-ops.ts).
+ * comment_created (events/record.ts).
  */
 function insertMentioned(
   sql: SqlStorage,
@@ -4080,8 +3915,7 @@ function insertMentioned(
 
 /**
  * Keep when each agent heard the comments that mentioned it: the first time only. An event that
- * told the account of no mention keeps nothing; one push's file_changed may tell of several
- * comments. Returns how many were kept.
+ * told the account of no mention keeps nothing. Returns how many were kept.
  */
 function insertMentionsHeard(
   sql: SqlStorage,
@@ -4183,7 +4017,6 @@ function withMentionedPage<
 export type { LabelOrder, MentionHeard };
 export {
   KEPT_FOR_GOOD,
-  selectFilePaths,
   insertMentioned,
   selectEverSubscribed,
   selectSubscribedOf,
@@ -4213,10 +4046,6 @@ export {
   encodeCursor,
   noReactions,
   allocateNumber,
-  selectFileNumber,
-  selectFilePath,
-  selectFileNumbers,
-  moveFileNumber,
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,
@@ -4323,6 +4152,7 @@ export {
   selectMilestonePicker,
   countStates,
   countOpenPulls,
+  selectStateCounts,
   selectLinkFacts,
   selectTexts,
   sentenceFrom,

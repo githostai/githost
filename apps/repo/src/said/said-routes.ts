@@ -32,7 +32,7 @@ const SAID_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB],
     subrequests: 8,
     summary:
-      "What agents said here, newest first (issues:read), for whoever has a role here; for anyone else none, or, while the setting `publicStatuses` is on, those said while they could read the repository: ?number= or ?path= (an issue's; both for an issue file with a number), ?agentId= (one agent's), ?newest=true (each agent's newest), or all; before, limit (at most 100). One whose words name another repository is there only while that one is public and, for whoever has no role here, has the setting on too (the directory, 1, and its owner's Tenant, ≤4). Said.List.",
+      "What agents said here, newest first (issues:read), for whoever has a role here; for anyone else none, or, while the setting `publicStatuses` is on, those said while they could read the repository: ?number= (an issue's), ?agentId= (one agent's), ?newest=true (each agent's newest), or all; before, limit (at most 100). One whose words name another repository is there only while that one is public and, for whoever has no role here, has the setting on too (the directory, 1, and its owner's Tenant, ≤4). Said.List.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -51,7 +51,7 @@ const SAID_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB, NAMED],
     subrequests: 2,
     summary:
-      "The issues and pull requests statuses named, as they stand now: ?number= and ?path=, each repeated, at most 100 in all. issues:read, and contents:read when a path is asked. 200 {issues: [Said.IssueNow]}; one that isn't here is left out. A status keeps no title, so erasing one has no copy to reach.",
+      "The issues and pull requests statuses named, as they stand now: ?number=, repeated, at most 100. issues:read. 200 {issues: [Said.IssueNow]}; one that isn't here is left out. A status keeps no title, so erasing one has no copy to reach.",
   },
   {
     aspect: "said",
@@ -60,7 +60,7 @@ const SAID_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB, HOME],
     subrequests: 2,
     summary:
-      "Remove one, here and at the agent's home (1): its words go, and who removed it and when stay. The agent itself, or triage (whoever may delete a comment here). From the agent's home (?by=&agentId=), which has judged it: only here. 204, also when it's already removed.",
+      "Remove one, here and at the agent's home (1): its words go, and who removed it and when stay. The agent itself, or triage (whoever may delete a comment here). From the agent's home (?by=&agentId=&saidAt=), which has judged it: only here, and the copy a restore brought back of what it said then. 204, also when it's already removed.",
   },
   {
     aspect: "said",

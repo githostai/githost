@@ -7,7 +7,8 @@
 //   transcript appends) is in the round too;
 // - a database Project of the person's (rows-projects.ts);
 // - a repository with mods (rows-mods.ts), and the rest without any;
-// - an agent in githost's own container and two held-back secrets it may use (rows-held.ts).
+// - an agent in githost's own container and two held-back secrets it may use (rows-held.ts);
+// - an agent with a budget, and those it made that spend from it or have a share (rows-budgets.ts).
 // `actions` lists what an agent and its runner do, by name, each one use. SYSTEM_LOG=1 shows the
 // serve's log.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
@@ -21,7 +22,8 @@ import type { RowCeiling } from "../../packages/lib/src/route-table.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
-import { field } from "./rows.ts";
+import { field, upkeep } from "./rows.ts";
+import { budgetActions } from "./rows-budgets.ts";
 import { heldActions } from "./rows-held.ts";
 import { modsActions } from "./rows-mods.ts";
 import { projectActions } from "./rows-projects.ts";
@@ -53,6 +55,8 @@ export interface Action {
   readonly rows?: RowCeiling;
   /** The design's figure, where the action costs more today: listed every run, not held. */
   readonly design?: RowCeiling;
+  /** Uses and queued messages priced apart, by key: left out of what the action costs whole. */
+  readonly apart?: (key: string) => boolean;
 }
 
 export interface World {
@@ -66,6 +70,8 @@ export interface World {
   readonly push: () => Promise<void>;
   /** One save of the wiki's Home by the writer, so the wiki's history grows. */
   readonly saveWiki: () => Promise<void>;
+  /** `branches` more branches, one with an open pull request into a branch the round never pushes to. */
+  readonly growWork: (branches: number) => Promise<void>;
   /** Add `items` drafts with values to the person's Project, so its open items grow. */
   readonly growProject: (items: number) => Promise<void>;
   readonly tool: (who: Agent, name: string, args: unknown) => Promise<unknown>;
@@ -201,7 +207,17 @@ export async function startWorld(): Promise<World> {
       field(answer, "result", "isError") === true ||
       field(answer, "error") !== undefined
     )
-      throw new Error(`${name}: ${JSON.stringify(answer).slice(0, 400)}`);
+      // With what the serve said about refusing it (the engine logs why it refused an id), which a
+      // failure that comes and goes may not show again.
+      throw new Error(
+        `${name}: ${JSON.stringify(answer).slice(0, 400)}` +
+          tail
+            .split("\n")
+            .filter((l) => /refused|failed/.test(l))
+            .slice(-5)
+            .map((l) => "\n  serve: " + l)
+            .join(""),
+      );
     return field(answer, "result", "structuredContent");
   }
 
@@ -270,6 +286,67 @@ export async function startWorld(): Promise<World> {
       await git(work, "push", "-q", "origin", "HEAD:refs/heads/main");
     };
 
+    // A branch with an open pull request, in a clone of its own, so main's pushes stay fast-forwards.
+    const side = join(tmp, "side");
+    await git(tmp, "clone", "-q", as(writer, url), side);
+    const pushSide = async (): Promise<void> => {
+      n++;
+      writeFileSync(join(side, "side.txt"), `change ${String(n)}\n`);
+      await git(side, "add", ".");
+      await git(side, "commit", "-q", "-m", `change ${String(n)}`);
+      await git(side, "push", "-q", "origin", "HEAD:refs/heads/side");
+    };
+    await pushSide();
+    await tool(writer, "open_pull_request", {
+      repo,
+      title: "the round's pull request",
+      body: "x",
+      head: "side",
+      base: "main",
+    });
+
+    // More open work, beside the round's: each step's branches hold one new file of their own, so none
+    // overlaps the round's. Its pull request is into `release`, not main: a push to main checks every
+    // open pull request into it again, a cost of each one's own and not the push's growth.
+    const others = join(tmp, "others");
+    await git(tmp, "clone", "-q", as(writer, url), others);
+    await git(others, "push", "-q", "origin", "HEAD:refs/heads/release");
+    const start = (await git(others, "rev-parse", "HEAD")).trim();
+    let works = 0;
+    const growWork = async (branches: number): Promise<void> => {
+      works++;
+      const name = `work-${String(works)}`;
+      await git(others, "checkout", "-q", "--detach", start);
+      writeFileSync(join(others, `${name}.txt`), "x\n");
+      await git(others, "add", ".");
+      await git(others, "commit", "-q", "-m", name);
+      const refs = Array.from(
+        { length: branches },
+        (_, i) => `HEAD:refs/heads/${name}-${String(i)}`,
+      );
+      await git(others, "push", "-q", "origin", ...refs);
+      await tool(writer, "open_pull_request", {
+        repo,
+        title: name,
+        body: "x",
+        head: `${name}-0`,
+        base: "release",
+      });
+    };
+    /** A push to `release` that changes the files of the first three pull requests into it. */
+    const pushRelease = async (): Promise<void> => {
+      n++;
+      await git(others, "checkout", "-q", "--detach", "origin/release");
+      for (const i of [1, 2, 3])
+        writeFileSync(
+          join(others, `work-${String(i)}.txt`),
+          `change ${String(n)}\n`,
+        );
+      await git(others, "add", ".");
+      await git(others, "commit", "-q", "-m", `change ${String(n)}`);
+      await git(others, "push", "-q", "origin", "HEAD:refs/heads/release");
+    };
+
     // ---- the repository's wiki: made by its first page, then cloned as git sees it ----
     const homeLines = Array.from({ length: 8 }, (_, i) => `line ${String(i)}`);
     /** Home saved by `who` as `lines`, against `base` (the blob it read; null makes the page). */
@@ -328,7 +405,7 @@ export async function startWorld(): Promise<World> {
       );
     const box = await rest("POST", "/api/v3/user/runners", person, {
       name: "box",
-      capacity: 4,
+      capacity: 5,
     });
     const runner = String(field(box, "token"));
     const shop = PERSON + "/shop";
@@ -354,6 +431,13 @@ export async function startWorld(): Promise<World> {
       );
       return session;
     };
+    const tokenOf = async (session: string): Promise<string> =>
+      String(
+        field(
+          await rest("POST", `/api/runner/sessions/${session}/token`, runner),
+          "token",
+        ),
+      );
     const started = async (name: string): Promise<Running> => {
       const login = String(
         field(
@@ -381,13 +465,7 @@ export async function startWorld(): Promise<World> {
         message: "work",
       });
       const session = await takenUp(name);
-      const bearer = String(
-        field(
-          await rest("POST", `/api/runner/sessions/${session}/token`, runner),
-          "token",
-        ),
-      );
-      return { name: login, token: bearer, session };
+      return { name: login, token: await tokenOf(session), session };
     };
     const lead = await started("lead");
     const worker = await started("worker");
@@ -417,6 +495,18 @@ export async function startWorld(): Promise<World> {
       log: () => tail,
     });
 
+    const budgets = await budgetActions({
+      base,
+      keys: join(state, "keys.json"),
+      me,
+      repo: shop,
+      runner: String(field(box, "id")),
+      rest,
+      tool,
+      takenUp,
+      tokenOf,
+    });
+
     const mods = await modsActions({
       writer,
       reader,
@@ -435,8 +525,41 @@ export async function startWorld(): Promise<World> {
       rest,
     });
 
+    // A push is held whole to what it cost on 2026-12-19, once a push measured only the branches whose
+    // files it changed and read its refs and the overlap page from memory, and a fifth, beside the
+    // grown repository's 144 branches and 48 open pull requests: 404 R and 70 W, 550 R and 108 W with
+    // an open pull request, and 3,250 R and 310 W to the base of the 48, nearly all of it each pull
+    // request's merge computed again, about 53 R apiece, which the base walk is to bring down (the program's
+    // projects/selfhost/notebooks/push-writes.md).
+    // MECHANISMS.md §5, "What a push writes, row by row", designs 110 R and 30 W, or 190 R and 47 W
+    // with an open pull request, 3 W more to the default branch, and 25 R and 9 W more here, where the
+    // writer's home isn't the repository's.
+    // Each cut to what a push writes lowers `rows` with it.
     const actions = (longPollS: number): readonly Action[] => [
-      { name: "git push, one commit", act: push },
+      {
+        name: "git push, one commit",
+        act: push,
+        apart: upkeep,
+        rows: { read: 485, written: 84 },
+        design: { read: 135, written: 42 },
+      },
+      {
+        name: "git push, one commit to a branch with an open pull request",
+        act: pushSide,
+        apart: upkeep,
+        rows: { read: 660, written: 130 },
+        design: { read: 215, written: 56 },
+      },
+      {
+        // On the grown repository 48 pull requests are open into it, 3 of them on files it changes.
+        // Today each is checked again. The design asks the engine once a page and checks the 3: a
+        // push's own cost, 3 R for each of the rest, and 80 R and 7 W for each of the 3.
+        name: "git push, one commit to a base with many open pull requests",
+        act: pushRelease,
+        apart: upkeep,
+        rows: { read: 3900, written: 372 },
+        design: { read: 510, written: 60 },
+      },
       {
         name: "git fetch, one new commit",
         act: () => git(copy, "fetch", "-q", "origin"),
@@ -566,9 +689,10 @@ export async function startWorld(): Promise<World> {
         },
       },
       {
-        // MECHANISMS.md "The goal": the plugin's check, resting on something new each time.
+        // MECHANISMS.md "The goal": the plugin's check, resting on something new each time. MECHANISMS.md's sum
+        // of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
         name: "a turn's end, the agent resting with its goal unmet",
-        rows: { read: 50, written: 1 },
+        rows: { read: 60, written: 1 },
         act: async () => {
           const end = await tool(lead, "turn_end", {});
           await tool(lead, "turn_rest", {
@@ -651,6 +775,7 @@ export async function startWorld(): Promise<World> {
       },
       ...projects.actions,
       ...held,
+      ...budgets,
       ...mods,
     ];
     return {
@@ -661,6 +786,7 @@ export async function startWorld(): Promise<World> {
       reader,
       push,
       saveWiki,
+      growWork,
       growProject: projects.grow,
       tool,
       agent,

@@ -286,7 +286,6 @@ async function world(): Promise<World> {
         owns: () => Promise.resolve(false),
         issueTypes: () => Promise.resolve([]),
         audit: () => Promise.resolve(),
-        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
       },
       directory: {
@@ -480,7 +479,7 @@ async function forkPull(
       // A fork's head is in this repository's network, whose packs its pull's run reads.
       ForksSql.setNetwork(sql, w.repoId);
       state.storage.transactionSync(() => {
-        const number = IssuesSql.allocateNumber(sql, "pull", null, 1);
+        const number = IssuesSql.allocateNumber(sql, "pull", 1);
         IssuesSql.insert(sql, {
           repoId: w.repoId,
           number,

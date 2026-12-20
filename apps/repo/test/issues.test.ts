@@ -24,13 +24,14 @@ import {
   withCollab,
 } from "./fixtures/collab-world.ts";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
+import migration0025 from "../migrations/issues/0025-no-paths.sql";
 
 const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "read");
 const other = acting(OTHER, "read");
 
 describe("issues: opening", () => {
-  it("numbers issues and issue files from one sequence, and drops a reader's labels as GitHub does", async () => {
+  it("numbers issues and pull requests from one sequence, and drops a reader's labels as GitHub does", async () => {
     const out = await withCollab((access) => {
       const a = IssuesOps.openIssue(
         access,
@@ -41,12 +42,7 @@ describe("issues: opening", () => {
         },
         T0,
       );
-      const file = IssuesSql.allocateNumber(
-        access.context.sql,
-        "file",
-        "issues/x.md",
-        T0,
-      );
+      const file = IssuesSql.allocateNumber(access.context.sql, "pull", T0);
       const b = IssuesOps.openIssue(
         access,
         person,
@@ -69,6 +65,41 @@ describe("issues: opening", () => {
       "issues.assigned",
       "issues.opened",
     ]);
+  });
+
+  it("keeps every number and its sequence when issues/0025 makes the table again, with the issues on them", async () => {
+    const out = await withCollab((access) => {
+      const { sql, storage } = access.context;
+      const open = (title: string) =>
+        IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title }, mentions: [] },
+          T0,
+        ).number;
+      const a = open("A");
+      const pull = IssuesSql.allocateNumber(sql, "pull", T0);
+      const gone = open("C");
+      // A number given and then gone, as a purge leaves it: never given again.
+      sql.exec("DELETE FROM issues WHERE number = ?", gone);
+      sql.exec("DELETE FROM issue_numbers WHERE number = ?", gone);
+      storage.transactionSync(() => sql.exec(migration0025));
+      return {
+        numbers: sql
+          .exec("SELECT number, kind FROM issue_numbers ORDER BY number")
+          .toArray(),
+        next: open("D"),
+        dangling: sql.exec("PRAGMA foreign_key_check").toArray(),
+        a,
+        pull,
+      };
+    });
+    expect(out.numbers).toEqual([
+      { number: out.a, kind: "issue" },
+      { number: out.pull, kind: "pull" },
+    ]);
+    expect(out.next).toBe(out.pull + 2);
+    expect(out.dangling).toEqual([]);
   });
 
   it("refuses a blank or overlong title", async () => {
@@ -114,7 +145,7 @@ describe("issues: promoting a checklist item", () => {
           T0 + 1,
         );
       const made = promote(person, { item: " Ship it " });
-      const child = IssuesOps.mustIssue(access, made.number ?? 0);
+      const child = IssuesOps.mustIssue(access, made.number);
       const after = IssuesOps.mustIssue(access, n).body;
       const types = eventTypes(access);
       const refused = [
@@ -129,7 +160,7 @@ describe("issues: promoting a checklist item", () => {
         types,
         refused,
         unchanged: IssuesOps.mustIssue(access, n).body === after,
-        next: IssuesSql.allocateNumber(sql, "issue", null, T0 + 2),
+        next: IssuesSql.allocateNumber(sql, "issue", T0 + 2),
         timeline: IssuesSql.selectEvents(
           sql,
           access.context.entity.repoId,
@@ -148,8 +179,6 @@ describe("issues: promoting a checklist item", () => {
     // An author may promote their issue's item; a sub-issue takes triage, so this one isn't.
     expect(out.made).toEqual({
       number: 2,
-      path: null,
-      commit: null,
       parentRefused: "sub-issues need triage access",
     });
     expect(out.child).toMatchObject({

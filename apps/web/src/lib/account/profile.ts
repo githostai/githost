@@ -44,7 +44,7 @@ import {
   shownEvents,
 } from "../events/read";
 import { exactly, type Paged } from "../paging";
-import { peopleAndNames } from "../repo/collab";
+import { peopleStanding } from "../repo/collab";
 import { namedOf, readReviews, repoNames } from "../reviews/read";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
@@ -425,6 +425,8 @@ export interface ProfileSessions {
   readonly funded: readonly FundedRow[];
   /** The model and effort chosen for its next session; null where nobody chose. */
   readonly chosen: ModelChoice;
+  /** Whether its next start runs on the viewer's own Claude login: they turned its Remote Control on. */
+  readonly yourLogin: boolean;
   /** A session's id, to who renewed it, by login. */
   readonly renewedBy: ReadonlyMap<string, string>;
 }
@@ -605,10 +607,7 @@ export interface StreamStatus {
   readonly at: number;
   readonly text: string;
   /** The issue it's on, by its repository's name now; null for none, or one the viewer doesn't read. */
-  readonly issue:
-    | { readonly repo: string; readonly number: number }
-    | { readonly repo: string; readonly path: string }
-    | null;
+  readonly issue: { readonly repo: string; readonly number: number } | null;
 }
 
 /** Most repositories the box offers a new issue in. */
@@ -625,8 +624,10 @@ export interface StartedAgent {
   /** Stopped by someone, or its creator left the organization. */
   readonly stopped: boolean;
   readonly said: StreamStatus | null;
-  /** The viewer may not read its statuses, so `said` null says nothing. */
+  /** The viewer may not read its statuses, nor what it spends: `said` and `spent` null say nothing. */
   readonly saidWithheld: boolean;
+  /** Its budget ran out, said to every reader though the figures may be withheld. */
+  readonly exhausted: boolean;
 }
 
 export interface AgentStream {
@@ -939,6 +940,7 @@ export async function agentProfile(
               incident: null,
               below: null,
               ready: false,
+              withMe: false,
               creator: agent.id,
               repo: null,
               after: null,
@@ -1068,7 +1070,7 @@ export async function agentProfile(
     ...(goal === null ? [] : [goal.setBy]),
   ];
   const [{ who, personRevoked }, repo] = await Promise.all([
-    peopleAndNames(s, ids, [], ""),
+    peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
       ...narrowed.map((n) => n.repoId),
@@ -1122,9 +1124,7 @@ export async function agentProfile(
     const name = on === null ? undefined : repo(on.repoId);
     return on === null || name === undefined
       ? null
-      : "number" in on
-        ? { repo: name, number: on.number }
-        : { repo: name, path: on.path };
+      : { repo: name, number: on.number };
   };
   const saidWhere = (() => {
     const on = latestRead?.issue ?? null;
@@ -1144,15 +1144,15 @@ export async function agentProfile(
   // read's own to say.
   const linksRead = readStatusLinks(s, [
     // Its goal's issue first, which the goal's line names by its title.
-    ...(goal?.issue == null
+    ...(goal?.issue == null || !("number" in goal.issue)
       ? []
       : [
           {
             text: "",
-            issue:
-              "number" in goal.issue
-                ? { repo: goal.issue.repository, number: goal.issue.number }
-                : { repo: goal.issue.repository, path: goal.issue.path },
+            issue: {
+              repo: goal.issue.repository,
+              number: goal.issue.number,
+            },
           },
         ]),
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
@@ -1192,7 +1192,7 @@ export async function agentProfile(
   const isPublic = (n: string) => readable.get(n.toLowerCase()) === true;
   const writeToOf = (): WriteTo => {
     const on = latestRead === null ? null : statusOf(latestRead).issue;
-    if (on !== null && "number" in on)
+    if (on !== null)
       return {
         kind: "thread",
         repo: on.repo,
@@ -1349,6 +1349,7 @@ export async function agentProfile(
                 ? fundedOf(budget.funded, tree.creatorId, loginOf)
                 : [],
             chosen: list.chosen,
+            yourLogin: list.yourLogin,
             renewedBy: new Map(
               sessions.flatMap((d) =>
                 d.renewedBy === null
@@ -1386,6 +1387,11 @@ export async function agentProfile(
             stopped: m.stop !== null || m.creatorLeft,
             said: m.status === null ? null : statusOf(m.status),
             saidWithheld: m.statusWithheld,
+            exhausted:
+              m.budgetSpentAt !== null ||
+              (m.spend !== null &&
+                m.spend.budget !== null &&
+                m.spend.spent >= m.spend.budget),
           })),
     uses,
     links,
@@ -1664,9 +1670,6 @@ function sentenceNamed<
   if (goal === null || goal.issue !== null) return goal;
   const named = parseGoal(goal.sentence);
   if (named == null || !("repo" in named)) return goal;
-  const issue: AgentGoal.Issue =
-    "number" in named
-      ? { repository: named.repo, number: named.number }
-      : { repository: named.repo, path: named.path };
+  const issue = { repository: named.repo, number: named.number };
   return { ...goal, issue, sentence: named.text ?? "" };
 }

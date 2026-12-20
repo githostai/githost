@@ -94,7 +94,11 @@ const patchOf = (
   sets: readonly ValueSet[],
   position: ItemPatch["position"],
   expect: number | undefined,
-  assignees?: ItemPatch["assignees"],
+  {
+    assignees,
+    reopen,
+    holds,
+  }: Pick<ItemPatch, "assignees" | "reopen" | "holds"> = {},
 ): ItemPatch => ({
   values: sets,
   named: [],
@@ -103,6 +107,8 @@ const patchOf = (
   position,
   expect: expect ?? null,
   assignees,
+  reopen,
+  holds,
 });
 
 /** Who a write put on the item's issue and who it took off, from what the Project answered. */
@@ -218,6 +224,12 @@ async function move(
 ): Promise<Outcome> {
   const v = valueSets(form.values);
   if ("bad" in v) return refused(`The item wasn't moved: ${v.bad}.`);
+  // Undo goes ahead while the item holds what the move set, whatever else changed; else by its time.
+  const holding = valueSets(form.holds);
+  const held =
+    form.undo && form.holds.length > 0 && "sets" in holding
+      ? holding.sets
+      : undefined;
   const position =
     form.place === undefined
       ? null
@@ -227,7 +239,11 @@ async function move(
       a,
       projectId,
       form.item,
-      patchOf(v.sets, position, form.expect, form.assign),
+      patchOf(v.sets, position, held === undefined ? form.expect : undefined, {
+        assignees: form.assign,
+        reopen: form.reopen,
+        holds: held,
+      }),
     ),
   );
   const ids = [
@@ -240,8 +256,9 @@ async function move(
   return {
     kind: "moved",
     item: form.item,
-    said: movedSaid(form, w.changed) + closeSaid(w.changed),
-    undo: form.undo ? undefined : undoOf(w.changed),
+    said:
+      movedSaid(form, w.changed) + closeSaid(w.changed) + reopenSaid(w.changed),
+    undo: form.undo ? undefined : undoOf(w.changed, form.values),
   };
 }
 
@@ -253,14 +270,30 @@ function closeSaid(c: ChangedItem): string {
     case "refused":
       return " The issue is still open: you can't close issues in its repository.";
     case "failed":
-      return " The issue is still open: its repository didn't answer. Close it from its own page.";
+      return " The issue may still be open: its repository didn't answer. Check on its own page.";
+    case null:
+      return "";
+  }
+}
+
+/** What Undo did with the issue the move had closed, after where it put the item. */
+function reopenSaid(c: ChangedItem): string {
+  switch (c.reopened) {
+    case "reopened":
+      return " That reopened the issue.";
+    case "changed":
+      return " The issue is still closed: it has changed since. Reopen it from its own page.";
+    case "refused":
+      return " The issue is still closed: you can't reopen it.";
+    case "failed":
+      return " The issue may still be closed: its repository didn't answer. Check on its own page.";
     case null:
       return "";
   }
 }
 
 /** What Undo posts: the place and values the item had, and its time now as Undo's `expect`. */
-const undoOf = (c: ChangedItem): Outcome["undo"] => ({
+const undoOf = (c: ChangedItem, holds: readonly KeySet[]): Outcome["undo"] => ({
   after: c.before.after,
   expect: c.item.updatedAt,
   values: c.before.values.map((b) => ({
@@ -268,6 +301,11 @@ const undoOf = (c: ChangedItem): Outcome["undo"] => ({
     key: keyOfValue(b.value),
   })),
   assign: backOf(c),
+  reopen:
+    c.autoClose === "closed"
+      ? (contentFacts(c.item.content)?.closedAt ?? undefined)
+      : undefined,
+  holds,
 });
 
 /** Those a write took off, put back, and those it put on, taken off; undefined when it changed no one. */

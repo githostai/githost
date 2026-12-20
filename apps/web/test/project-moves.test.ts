@@ -71,6 +71,8 @@ void test("op=move reads its place and values; one that says nowhere is refused"
       place: { at: "top" },
       values: [],
       assign: undefined,
+      reopen: undefined,
+      holds: [],
       field: 2,
       undo: false,
       again: false,
@@ -97,6 +99,8 @@ void test("op=move reads its place and values; one that says nowhere is refused"
         { fieldId: 5, key: "t:x" },
       ],
       assign: undefined,
+      reopen: undefined,
+      holds: [],
       field: 2,
       undo: false,
       again: false,
@@ -281,6 +285,17 @@ void test("a drop in another person's lane says who to assign, and other lanes s
     ]).assign,
     { add: [7], remove: [8] },
   );
+  // And when the move it takes back closed the issue.
+  const back = writeFormOf(
+    form([
+      ["op", "move"],
+      ["item", "4"],
+      ["undo", "1"],
+      ["after", ""],
+      ["reopen", "1690"],
+    ]),
+  );
+  assert.ok("op" in back && back.op === "move" && back.reopen === 1690);
 });
 
 void test("an outcome survives its redirect's address, Undo and all", () => {
@@ -293,6 +308,8 @@ void test("an outcome survives its redirect's address, Undo and all", () => {
       expect: 1700,
       values: [{ fieldId: 2, key: "t:a=b&c" }],
       assign: { add: [7], remove: [8, 9] },
+      reopen: 1690,
+      holds: [{ fieldId: 2, key: "o:done" }],
     },
   };
   const q = new URLSearchParams({ done: outcomeParam(o) });

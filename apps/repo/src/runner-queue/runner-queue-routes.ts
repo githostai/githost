@@ -63,7 +63,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     ],
     subrequests: 1,
     summary:
-      "Enqueue a job (dispatch, session start, wake, fresh, stop, retire): auth's session or wake seal (mayRun was checked there), repo's dispatch, or the row's person owner. Sends 'ready' on the channel.",
+      "Enqueue a job (dispatch, session start, wake, fresh, stop, retire): auth's session or wake seal (mayRun was checked there), repo's dispatch, or the row's person owner. Sends 'ready' on the channel. An `open` (a codespace's) first asks the Tenant whether a machine may start (1): 403 over-limit.",
     rows: { read: 30, written: 10 },
   },
   {
@@ -131,7 +131,10 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Take the next job, leased, or null. No wait; lapsed leases are read here.",
-    rows: { read: 20, written: 8 },
+    // Most, measured (2026-12-19): a wake handed to a container just up. Its lease (4), its session
+    // running (2) and what its Account is told of that (the outbox, 2), the runner's ask, the boot
+    // settled and its machine Starting (1 each). None grows: one job a take.
+    rows: { read: 40, written: 12 },
   },
   {
     aspect: "jobs",
@@ -141,6 +144,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Finish a job with its result. 404 unless the job is this runner's.",
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "sessions",
@@ -169,6 +173,16 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     summary:
       "The runner's reconcile: what it holds. 413 past the report caps. A container's renews its place among its owner's agents running at once when it nears its end (the Tenant's places, 1), and a container's free disk dropping past a mark tells its agent and whoever made it (githost-session-moved, 1).",
     rows: { read: 40, written: 21 },
+  },
+  {
+    aspect: "limit",
+    method: "POST",
+    path: "/limit/lifted",
+    accepts: [service(["repo"], "places")],
+    subrequests: 0,
+    summary:
+      "The month's limit on its owner's cloud machines was raised, or the month turned: what waited on it is started. 204.",
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "sessions",

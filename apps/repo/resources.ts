@@ -114,6 +114,9 @@ export const resources: ResourcesOf = (mode) => {
       // Imports' direct parts (src/imports): "" is unset, and parts come through RepoService.
       R2_S3_ENDPOINT: "",
       R2_BUCKET: "",
+      // What an hour of each size of cloud machine costs, in dollars, as the operator sets it
+      // (src/tenant/machine-time); "": the default rates.
+      MACHINE_RATES: "",
       // How many readers build fetches (src/git/readers.ts); "" or "0": none, each repository's
       // EngineDomain builds its own.
       ENGINE_READERS: "",

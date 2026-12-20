@@ -121,7 +121,8 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" \
 
 On the web, it's **Remove…** beside the tip in the repository's Activity. A forced push or a deletion
 prints that page's address, until when the old commits are kept, and, if they held a secret, to
-change it first and then remove them for good, with a link here.
+change it first and then remove them for good, with a link here. It says nothing when the tip is still a
+branch's or a tag's, or a merged pull request's head, since those commits are still shown there.
 
 - **The tip leaves the list at once,** and nobody can restore it. With `?all=1` they all go a
   moment later.
@@ -243,7 +244,9 @@ repository's storage: remove it there.
 ## After 90 days
 
 A kept tip expires 90 days after it was replaced. githost then lets it go. After that, the
-next cleanup of the repository's storage can remove the objects only that tip reached.
+next cleanup of the repository's storage can remove the objects only that tip reached. The instance's
+storage still holds its old copy for a week, for its operator, and no clone or fetch reads it. When
+someone asked for a removal, it doesn't.
 
 The objects a kept tip reaches count toward the repository's storage while it's kept. They stay
 even if nothing else refers to them, which is the point.

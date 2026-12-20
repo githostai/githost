@@ -174,7 +174,6 @@ function fakes(
             );
           return { acked: b.events.at(-1)?.seq ?? 0, refused: [] };
         },
-        linkStatuses: async () => [],
         removeStatus: () => Promise.resolve(),
         audit: async (home, { origin, copies }) => {
           if (!tenant.audits) throw new Error("tenant unreachable");
@@ -450,7 +449,6 @@ describe("Repo shell", () => {
     expect(owner).toMatchObject({
       inside: true,
       record: false,
-      issueFiles: false,
     });
     expect(owner.usage?.warnings).toEqual([{ limit: "storage", level: 80 }]);
     // A reader by grant is inside; someone reading only because it's public isn't; neither sees usage.
@@ -1479,7 +1477,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
     stub: DurableObjectStub<RepoDomain>,
     agentId: number,
     ownerId: number,
-    issue: { number: number } | { path: string },
+    issue: { number: number },
     microUsd: number,
     purpose = "usage/goal",
     chain: readonly number[] = [],
@@ -1543,6 +1541,33 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       };
     });
 
+  /** GET /spend as api asks it for `who`. */
+  const readAs = async (
+    stub: DurableObjectStub<RepoDomain>,
+    query: string,
+    who: number,
+  ): Promise<{ status: number; body?: unknown }> => {
+    const seal = await testSeal({
+      iss: "api",
+      key: TEST_KEYS.apiPrivate,
+      sub: {
+        kind: "service",
+        purpose: "collab",
+        on: await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: user(who),
+        }),
+      },
+    });
+    const res = await stub.fetch("https://repo/spend" + query, {
+      headers: { Authorization: "Bearer " + seal },
+    });
+    return res.status === 200
+      ? { status: 200, body: await res.json() }
+      : { status: res.status };
+  };
+
   it("keeps what an agent has spent on an issue that's here, by the budget it came from, the larger each time", async () => {
     const f = fakes(new Map([[MINE, "admin"]]));
     const { stub } = await repo("private", f);
@@ -1587,9 +1612,6 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       status: 200,
       accepted: false,
     });
-    expect(
-      await tell(stub, MINE, OWNER, { path: "issues/none.md" }, 300),
-    ).toEqual({ status: 200, accepted: false });
     // Another owner's agent aiming its goal at an issue in a private repository it can't read.
     expect(
       await tell(stub, STRANGER, STRANGER_OWNER, { number: 1 }, 300),
@@ -1712,6 +1734,10 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       runInDurableObject(stub, (_i, state: DurableObjectState) =>
         state.storage.sql.exec("UPDATE cost_days SET day = day - ?", days),
       );
+    expect(await spent()).toEqual([
+      [STRANGER, 900, 900],
+      [MINE, 300, 300],
+    ]);
     // A day's spend is what the sum grew by: told 500 so far, 200 of it is new, on another day.
     await daysAgo(6);
     expect(await tellRule(MINE, { ...rule, microUsd: 500 })).toBe(204);
@@ -1845,7 +1871,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       actor_id: MINE,
       subject_kind: "budget",
       subject_id: String(BUDGET),
-      payload: JSON.stringify({ issue: 1, path: null, title: "t" }),
+      payload: JSON.stringify({ issue: 1, title: "t" }),
     };
     expect(await events()).toEqual([said]);
     // Told again, or of an older funding: nothing more.
@@ -1877,7 +1903,7 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
     const { stub } = await repo("private", f);
     await runInDurableObject(stub, (_i, state: DurableObjectState) => {
       state.storage.sql.exec(
-        "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', 5, 5, 40, 300, 9), (':issues/x.md', 5, 5, 40, 50, 7)",
+        "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', 5, 5, 40, 300, 9), ('#3', 5, 5, 40, 50, 7)",
       );
       state.storage.sql.exec(
         "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#1', 6, 5, 40, 900, 8)",
@@ -1886,39 +1912,11 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       state.storage.sql.exec(
         "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('mod/stale', 6, 5, 40, 5000, 8), ('#1', 7, 5, 40, 0, 8)",
       );
-      // Issue 2 is an issue file's: kept by its number, answered by its path.
-      state.storage.sql.exec(
-        "INSERT INTO issue_numbers (number, kind, path, at) VALUES (2, 'file', 'issues/held.md', 1)",
-      );
       state.storage.sql.exec(
         "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES ('#2', 6, 5, 40, 20, 6)",
       );
     });
-    const read = async (
-      query: string,
-      who: number,
-    ): Promise<{ status: number; body?: unknown }> => {
-      const seal = await testSeal({
-        iss: "api",
-        key: TEST_KEYS.apiPrivate,
-        sub: {
-          kind: "service",
-          purpose: "collab",
-          on: await testSeal({
-            iss: "auth",
-            key: TEST_KEYS.authPrivate,
-            sub: user(who),
-          }),
-        },
-      });
-      const res = await stub.fetch("https://repo/spend" + query, {
-        headers: { Authorization: "Bearer " + seal },
-      });
-      return res.status === 200
-        ? { status: 200, body: await res.json() }
-        : { status: res.status };
-    };
-    expect(await read("?limit=2", OWNER)).toEqual({
+    expect(await readAs(stub, "?limit=2", OWNER)).toEqual({
       status: 200,
       body: {
         rows: [
@@ -1944,23 +1942,22 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
         more: true,
       },
     });
-    expect((await read("", OWNER)).body).toMatchObject({
+    expect((await readAs(stub, "", OWNER)).body).toMatchObject({
       rows: [
         {},
         {},
-        { issue: { path: "issues/x.md" }, microUsd: 50 },
-        { issue: { path: "issues/held.md" }, microUsd: 20 },
+        { issue: { number: 3 }, microUsd: 50 },
+        { issue: { number: 2 }, microUsd: 20 },
       ],
       more: false,
     });
     // No issue numbered 7 here: nothing, rather than another issue's rows.
-    expect((await read("?number=7", OWNER)).body).toEqual({
+    expect((await readAs(stub, "?number=7", OWNER)).body).toEqual({
       rows: [],
       more: false,
     });
-    expect((await read("?number=1&path=x", OWNER)).status).toBe(400);
     // Someone who can't read this private repository learns nothing of it.
-    expect((await read("", 4242)).status).toBe(404);
+    expect((await readAs(stub, "", 4242)).status).toBe(404);
     // Only a front's page reads it: the rows are unfiltered, so never on the caller's own credential.
     const own = await testSeal({
       iss: "auth",

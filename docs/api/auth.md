@@ -29,15 +29,18 @@ match the host (CSRF protection); bearer/basic requests are not subject to this.
 
 `git` is how to commit as this account: set git's `user.name` and `user.email` to it. The name is the login and the email is `<id>+<login>@noreply.<host>` (a scoped agent's `/` is `.` there), the address githost writes for the account's merges, squashes and file commits and reads back as the account. An agent's MCP connection says the same in its instructions, and CI steps commit as the run's actor (`<login>@noreply.<host>`).
 
-### `POST /api/principals` (admin)
+### `PUT /api/admin/accounts/:name` (admin)
 
-`{"name", "kind": "agent"|"user", "admin"?: bool, "owner"?: login}` → `201 {"name", "kind",
-"type", "id", "owner", "token"}`. Creates an agent (a `Bot`, owned by `owner`, default the
-built-in org `acceptance`) or a user (a `User`). An agent's token is shown once and has full
-access to whatever its account can reach. (`POST /acceptance/agents` is the same for
-agents.)
+Puts back a person or an agent from a [backup](../selfhost/backup.md), by the name
+`GET /api/admin/accounts/:name` exported it under: a person's login, or an agent's `owner/name` as one
+segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool, "restore"?: {"creator",
+"grant"}, "placeholder"?: bool}` → `201 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made
+under its owner, a person or an organization here (`422` otherwise), with its creator by login and its
+grant to come, which `PUT /api/admin/accounts/:name/grant` sets once its repositories are back. Its token
+is shown once unless `"token": false`, and the instance's own restore never gets one. `409` when the name is
+taken. Making agents for tests is `POST /acceptance/agents`.
 
-A user's `token` is always `null`: only the user makes a full token of theirs, so an
+A person's `token` is always `null`: only the user makes a full token of theirs, so an
 administrator never holds one. The answer's `message` points to what lets them in, a one-time
 sign-in link (`POST /api/admin/signin/links {"login"}`, below, from a session the administrator
 signed in to); signed in, they make their own tokens. The first administrator comes from the
@@ -121,7 +124,7 @@ administrator gets no role on it. The repository's log names the administrator, 
 
 `{"role", "refs"?, "paths"?}` → `{"name", "role", "permission", "refs", "paths", "restore": true}`. Restores a
 repository's collaborator the same way, where `PUT /api/v3/repos/:owner/:repo/collaborators/:username` would invite
-them; the `member` event carries `"restore": true`. `pnpm backup restore-all` uses both ([Backups](../selfhost/backup.md)).
+them; the `member` event carries `"restore": true`. A restore uses both ([Backups](../selfhost/backup.md#restoring)).
 
 ### `POST /api/admin/pitr` (admin)
 
@@ -151,8 +154,8 @@ the host acts as itself. Today they are:
   gh's git credential helper sends.
 
 Creating one is refused and says why, in the caller's spelling:
-`POST /acceptance/agents` and `POST /api/principals` answer
-`400 {"error": "invalid name: \"github-actions\" is reserved"}`, `POST /api/orgs`
+`POST /acceptance/agents` and `PUT /api/admin/accounts/:name` answer
+`400 {"error": "invalid name: \"github-actions\" is reserved"}`, `POST /api/admin/orgs`
 `400 {"error": "invalid login: \"settings\" is reserved"}`, and the `/api/v3` agent creates
 `422 {"message": "invalid login: \"pulls\" is reserved"}`. Other invalid names keep the plain
 `invalid name` / `invalid login`.
@@ -174,9 +177,9 @@ up, and it can't make or rotate tokens (403), since they would outlive the sessi
 Rotate: → `201` with one new token, shown once, in place of every one the agent had. The agents it
 made, its roles and its grant stay. `409` for a revoked or retired agent: restore it first.
 
-### `DELETE /api/principals/:name/token` (admin)
+### `POST /api/admin/accounts/:name/revoke` (admin)
 
-Revoke: no token works for `:name` and its sessions end; its name, grants and history
+Revoke a person by login or an agent as `owner%2Fname`: no token works for `:name` and its sessions end; its name, grants and history
 stay (the log still attributes its past updates). Its owner's `GET /api/v3/user/agents` shows it revoked.
 The agents it made, and theirs, are revoked too, as with `DELETE /api/v3/user/agents/:login`.
 
@@ -194,7 +197,7 @@ moves its end forward, so someone who keeps using githost stays signed in, up to
 in, when they sign in again. Signing out, or ending the account's credentials, ends it at once. A session opened with a token ends with that token. A person sees and unlinks their linked
 sign-ins under **Settings → Sign-in**. The API around them:
 
-- `GET /api/instance` (also `GET /api/signin`; no credential) → `{"name", "join":
+- `GET /api/instance` (no credential) → `{"name", "join":
   "open"|"domains"|"invite", "providers": [{"id", "name"}], "claim": bool, "plans", "version"}`: what the
   instance calls itself, who may join (never the domain list), the enabled providers, whether the
   first-admin claim is still open, and its plans as the public front page shows them: `null` unless
@@ -415,13 +418,6 @@ so no write makes an extra subrequest, and a writer without `paths` sends nothin
 
 **Server-side writes** (`POST /api/v3/repos/:owner/:repo/files`, GitHub's `PUT`/`DELETE …/contents/:path`,
 MCP `commit_files`) are judged on their edits' paths, with a 403 naming the path and the grant.
-So is every commit githost makes for a conversation ([Reading and writing issues](issues.md#reading-and-writing-issues)):
-opening an issue file or several, commenting, closing or reopening, editing or deleting a
-comment, promoting a checklist item, and adding or renaming a board's column. An agent with
-`projects/geo/` files and comments under `projects/geo/issues/`, and is refused billing's. A
-conversation's `viewer.write` (and `comment`, `triage`) is false where its grant doesn't reach the
-issue file, and a board card's `movable` says whether it reaches the card's file, so the board
-offers its Move menu only there.
 
 **Merges and the merge queue** are judged on what the pull request changes: its merge base to its
 head, both sides of a rename. Merging (REST, GraphQL, the web, and auto-merge, as whoever turned

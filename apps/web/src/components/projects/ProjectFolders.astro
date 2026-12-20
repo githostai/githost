@@ -1,0 +1,68 @@
+---
+/**
+ * The Projects tab's folders: each folder that keeps a STATUS.md or a plan, its name and where it
+ * stands in a line, leading to its page; and, for someone who may write, New project folder. Drawn
+ * where there are folders, or someone could add the first.
+ *
+ * @example <ProjectFolders repo="geo/orbit" base="main" folders={folders} canWrite refused={undefined} />
+ */
+import type { Folders, RefusedFolder } from "../../lib/projects/project-folders";
+import { isByline, plain, projectsPath, recordPath } from "../../lib/record";
+import Icon from "../Icon.astro";
+import NewFolder from "./NewFolder.astro";
+
+interface Props {
+  /** The repository ("owner/name"). */
+  repo: string;
+  /** The default branch, short. */
+  base: string;
+  folders: Folders;
+  canWrite: boolean;
+  refused: RefusedFolder | undefined;
+}
+const { repo, base, folders, canWrite, refused } = Astro.props;
+const { listed, more } = folders;
+---
+{(listed.length > 0 || canWrite) && (
+  <section class="pf stack-sm" id="folders" aria-labelledby="folders-h">
+    <div class="pf-head">
+      <div>
+        <h2 id="folders-h">Folders</h2>
+        <p class="small muted">{listed.length > 0 ? "Folders in this repository that keep a status or a plan." : "A folder with a STATUS.md shows here, with where it stands."}</p>
+      </div>
+      {canWrite && <NewFolder action={projectsPath(repo)} repo={repo} folders={listed.map((p) => p.path)} base={base} refused={refused} />}
+    </div>
+    {listed.length > 0 && (
+      <ul class="box box-rows" aria-labelledby="folders-h">
+        {listed.map((p) => {
+          const line = p.statusLine === null || isByline(p.statusLine) ? "" : plain(p.statusLine);
+          return (
+            <li class="box-row pf-row">
+              <Icon name="file-directory-fill" class="muted" />
+              <div class="pf-main">
+                <a class="pf-name" href={recordPath(repo, p.path)}>{p.title ?? p.name}</a>
+                {p.path !== p.name && <span class="small muted pf-path">{p.path}</span>}
+                {line !== "" && <p class="small muted pf-line">{line}{p.statusBranch && <span class="pf-on"> · on <code>{p.statusBranch}</code></span>}</p>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    )}
+    {more && <p class="small muted pf-more">The first {listed.length} are listed.</p>}
+  </section>
+)}
+<style>
+  .pf { margin-top: var(--space-6); }
+  .pf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding-inline: var(--head-inset); }
+  .pf-head :is(h2, p) { margin: 0; }
+  .pf .box { list-style: none; margin-block-end: 0; padding: 0; }
+  .pf-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-3); align-items: start; }
+  /* Outranks the one-line row's centered lead (components.css): the icon hangs on the name's line. */
+  li.pf-row.box-row > :global(.octicon:first-child) { align-self: start; margin-block-start: calc((1lh - 16px) / 2); }
+  .pf-main { min-width: 0; overflow-wrap: anywhere; }
+  .pf-name { display: inline-block; min-block-size: 24px; font-weight: var(--fw-semibold); }
+  .pf-path { margin-inline-start: var(--space-2); }
+  .pf-line { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .pf-more { margin-block-end: 0; padding-inline: var(--head-inset); }
+</style>

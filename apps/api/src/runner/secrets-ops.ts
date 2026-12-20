@@ -86,7 +86,7 @@ function merged(
             : {
                 secret: name + ":" + s.name,
                 where: s.place,
-                shape: s.shape ?? Codespaces.UNKNOWN_SHAPE,
+                shape: s.shape,
               },
       });
     }

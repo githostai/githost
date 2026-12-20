@@ -4,9 +4,10 @@
 // these never do.
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
+import { namedByIds } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
 import * as TenantClient from "@githost/repo/tenant";
-import { INBOX_PURPOSE } from "./collab-kit.ts";
+import { INBOX_PURPOSE, loginOf } from "./collab-kit.ts";
 import {
   badArguments,
   int,
@@ -43,10 +44,9 @@ function notAnAgent(ctx: ToolContext): boolean {
 
 /** Where to read the goal: its issue's page, or "" for a goal in words. */
 function urlOf(ctx: ToolContext, issue: Goal.Issue | null): string {
-  if (issue === null) return "";
-  return "number" in issue
-    ? ctx.links + "/" + issue.repository + "/issues/" + String(issue.number)
-    : ctx.links + "/" + issue.repository + "/blob/HEAD/" + issue.path;
+  return issue === null
+    ? ""
+    : ctx.links + "/" + issue.repository + "/issues/" + String(issue.number);
 }
 
 /** An ISO 8601 time in ms; null for none, undefined for anything else. */
@@ -56,11 +56,35 @@ function timeOf(x: unknown): number | null | undefined {
   return Number.isFinite(at) ? at : undefined;
 }
 
+/** What each kind is, as turn_end gave it; null when it isn't that shape. auth checks the values. */
+function whatOf(x: unknown): Goal.RestBody["what"] | null {
+  const items: unknown = x ?? [];
+  if (!Array.isArray(items) || items.length > MAX_ON) return null;
+  const all = items.map((i: unknown) => {
+    if (typeof i !== "object" || i === null) return null;
+    const of = (key: string): unknown => Reflect.get(i, key) ?? null;
+    const [on, account, repoId, thing] = [
+      of("on"),
+      of("account"),
+      of("repo_id"),
+      of("thing"),
+    ];
+    return typeof on === "string" &&
+      (account === null || typeof account === "number") &&
+      (repoId === null || typeof repoId === "number") &&
+      (thing === null || typeof thing === "string")
+      ? { on, account, repoId, thing }
+      : null;
+  });
+  const what = all.filter((i) => i !== null);
+  return what.length === all.length ? what : null;
+}
+
 const turnEnd: Tool = {
   name: "turn_end",
   title: "Your goal, at a turn's end",
   description:
-    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message or watch (one that answers once), `person` when only people can move it, and `until` when it stops counting, where words to agents are all of it). With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted.",
+    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message or watch (one that answers once), `person` when only people can move it, `until` when it stops counting, and whose or what it is: `account` and `repo_id` by id, and `thing`), and `unanswered` when nothing is pending and your last word to someone (`to`, at `at`) had no answer in the time it counted. With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted.",
   inputSchema: object(
     {
       nudged: {
@@ -74,8 +98,8 @@ const turnEnd: Tool = {
   annotations: { title: "Your goal, at a turn's end", ...HIDDEN },
   purpose: SESSION_PURPOSE,
   otherPurposes: [STATUS_PURPOSE, INBOX_PURPOSE],
-  // The Account's goal, then the home's facts and the agent's own watches.
-  bound: 3,
+  // The Account's goal, then the home's facts and the agent's own watches, and a name.
+  bound: 4,
   write: true,
   async handler(a, ctx) {
     if (notAnAgent(ctx)) return badArguments("turn_end is for an agent");
@@ -120,6 +144,36 @@ const turnEnd: Tool = {
         INBOX_PURPOSE,
       ),
     ]);
+    const waiting = [
+      ...home.waiting,
+      ...(watch.waiting === null
+        ? []
+        : [
+            {
+              on: "watch",
+              person: false,
+              until: watch.waiting.until,
+              what: {
+                account: null,
+                repoId: watch.waiting.repoId,
+                thing: watch.waiting.thing,
+              },
+            },
+          ]),
+    ];
+    const { lapsed } = home;
+    const unanswered =
+      lapsed === null || waiting.length > 0
+        ? {}
+        : {
+            unanswered: {
+              to: loginOf(
+                await namedByIds(ctx.directory, [lapsed.account]),
+                lapsed.account,
+              ),
+              at: new Date(lapsed.at).toISOString(),
+            },
+          };
     return toolResult(false, {
       goal: {
         sentence: goal.sentence,
@@ -127,14 +181,15 @@ const turnEnd: Tool = {
         version: goal.version,
         state: goal.state,
       },
-      waiting: [
-        ...home.waiting.map(({ on, person, until }) => ({
-          on,
-          person,
-          ...(until === null ? {} : { until: new Date(until).toISOString() }),
-        })),
-        ...(watch.waiting ? [{ on: "watch", person: false }] : []),
-      ],
+      waiting: waiting.map(({ on, person, until, what }) => ({
+        on,
+        person,
+        ...(until === null ? {} : { until: new Date(until).toISOString() }),
+        ...(what.account === null ? {} : { account: what.account }),
+        ...(what.repoId === null ? {} : { repo_id: what.repoId }),
+        ...(what.thing === null ? {} : { thing: what.thing }),
+      })),
+      ...unanswered,
     });
   },
 };
@@ -143,7 +198,7 @@ const turnRest: Tool = {
   name: "turn_rest",
   title: "Resting, your goal not met",
   description:
-    "For githost's plugin: you rest with your goal not met (`as`: waiting, idle or stalled), on what (`on`, the kinds you wait on), whether only people can move it (`person_only`), when you set yourself to wake (`wake_at`, ISO 8601), and when githost should ask you to look at your goal again if nothing else has (`look_at`), for the goal at `version`.",
+    "For githost's plugin: you rest with your goal not met (`as`: waiting, idle or stalled), on what (`on`, the kinds you wait on, and `what`, whose or what each is, as `turn_end` said it), whether only people can move it (`person_only`), when you set yourself to wake (`wake_at`, ISO 8601), and when githost should ask you to look at your goal again if nothing else has (`look_at`), for the goal at `version`.",
   inputSchema: object(
     {
       version: { type: "integer", minimum: 1 },
@@ -152,6 +207,20 @@ const turnRest: Tool = {
         type: "array",
         maxItems: MAX_ON,
         items: { type: "string", maxLength: MAX_ON_NAME },
+      },
+      what: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            on: { type: "string" },
+            account: { type: "integer" },
+            repo_id: { type: "integer" },
+            thing: { type: "string" },
+          },
+          required: ["on"],
+        },
+        maxItems: MAX_ON,
       },
       person_only: { type: "boolean" },
       wake_at: { type: "string" },
@@ -182,6 +251,13 @@ const turnRest: Tool = {
       return badArguments(
         "on is at most " + String(MAX_ON) + " short lowercase names",
       );
+    const what = whatOf(a.what);
+    if (what === null)
+      return badArguments(
+        "what is at most " +
+          String(MAX_ON) +
+          " of {on, account?, repo_id?, thing?}",
+      );
     const wakeAt = timeOf(a.wake_at);
     const lookAt = timeOf(a.look_at);
     if (wakeAt === undefined || lookAt === undefined)
@@ -191,6 +267,7 @@ const turnRest: Tool = {
         version,
         as,
         on: list,
+        what,
         personOnly: a.person_only === true,
         wakeAt,
         lookAt,

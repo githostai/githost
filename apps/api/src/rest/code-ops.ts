@@ -4,6 +4,9 @@
 //
 // Subrequests: the caller (CALLER_CALLS), then rest's own (BOUNDS.getCommit 5, getProvenance 2,
 // searchCode and searchCommits 5: one a named repository).
+import { repoByName } from "@githost/directory/read";
+import * as SearchClient from "@githost/repo/search-client";
+import { signedIn } from "@githost/rest/names";
 import * as Code from "@githost/rest/code";
 import { linkHeader } from "@githost/github-shapes/paging";
 import * as Commits from "@githost/rest/commits";
@@ -11,7 +14,7 @@ import * as Search from "@githost/rest/search";
 import * as Tags from "@githost/rest/tags";
 import type { CodeBytes } from "@githost/repo/packs";
 import { HttpError } from "@githost/lib/http-error";
-import { READ_METER, depsOf, type RestCall } from "./rest-ops.ts";
+import { READ_METER, WRITE_METER, depsOf, type RestCall } from "./rest-ops.ts";
 import { json, pageQueryOf, pageResponse } from "./rest-http.ts";
 
 /** A positive integer query parameter, or null when absent; 422 otherwise. */
@@ -168,6 +171,25 @@ async function searchIndex(
 ): Promise<Response> {
   const deps = await depsOf(call, READ_METER);
   return json(await Search.searchIndex(deps, owner, name));
+}
+
+/** @route POST /api/v3/search/index/:owner/:repo */
+async function rebuildIndex(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const deps = await depsOf(call, WRITE_METER);
+  signedIn(deps);
+  const repoId = (await repoByName(deps.directory, owner, name))?.id;
+  if (repoId === undefined)
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "Not Found",
+    });
+  const held = await SearchClient.rebuild(deps.collab, repoId);
+  return json(Search.indexShape(owner, name, held), 202);
 }
 
 /** The meta searches' query params as given. */
@@ -517,6 +539,7 @@ async function getGitTag(
 }
 
 export {
+  rebuildIndex,
   searchIndex,
   listTags,
   getGitRefs,

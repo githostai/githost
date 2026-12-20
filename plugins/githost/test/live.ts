@@ -70,7 +70,11 @@ export async function session(base: string, token: string) {
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     },
     env: { get: async () => undefined },
-    ui: { log: (t) => void logs.push(t), status: () => undefined },
+    ui: {
+      log: (t) => void logs.push(t),
+      invalidate: () => undefined,
+      resolve: () => ({ Text: "Text" }),
+    },
     store: {
       get: async (key) => kept.get(key),
       set: async (key, value) => void kept.set(key, value),
@@ -148,7 +152,7 @@ export async function live(base: string, token: string): Promise<string> {
   const message = transcript[0] ?? "";
   assert.match(
     message,
-    /^The githost plugin sent a message: githost delivery [0-9a-f]{16}: 1 subject settled/,
+    /^The githost plugin sent a message: githost delivery (?:[0-9a-f]{12})+: 1 subject settled/,
   );
   assert.equal(message.split("\n").length, 2, "one line, its title flattened");
   assert.ok(
@@ -172,7 +176,7 @@ export async function live(base: string, token: string): Promise<string> {
   assert.deepEqual(again.structuredContent, { delivery: null }, "nothing left");
 
   // The message carries its delivery's id, which a restarted copy looks for.
-  const id = /githost delivery ([0-9a-f]{16})/.exec(message)?.[1] ?? "";
+  const id = /githost delivery ((?:[0-9a-f]{12})+)/.exec(message)?.[1] ?? "";
   assert.ok(transcript.some((t) => t.includes(mark(id))));
 
   await client.close();

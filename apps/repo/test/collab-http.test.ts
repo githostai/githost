@@ -31,7 +31,6 @@ import * as Rules from "./fixtures/rules.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
-import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as MergeQueueSql from "../src/merge-queue/merge-queue-sql.ts";
 import { MAX_REQUESTED } from "../src/pulls/pulls.ts";
@@ -182,10 +181,10 @@ function fakes(
           acked: b.events.at(-1)?.seq ?? 0,
           refused: [],
         }),
-        linkStatuses: async () => [],
         removeStatus: async (homeId, statusId, from) => {
           calls.push(
-            `removeStatus ${String(homeId)}/${String(statusId)} r${String(from.repoId)} by ${String(from.by)}`,
+            `removeStatus ${String(homeId)}/${String(statusId)} r${String(from.repoId)} by ${String(from.by)}` +
+              (from.said === undefined ? "" : ` at ${String(from.said.at)}`),
           );
         },
         audit: () => Promise.resolve(),
@@ -998,7 +997,7 @@ describe("pulls over HTTP", () => {
     ).toBe(201);
   });
 
-  it("lets a reader comment in a review, pending or sent, and give no verdict", async () => {
+  it("lets a reader approve and ask for changes, says those don't count, and refuses them a dismissal", async () => {
     const f = fakes(new Map([[MEMBER, "read"]]));
     const { stub, repoId } = await repo("private", f);
     const opened = await call(stub, OWNER, "POST", "/pulls", {
@@ -1015,10 +1014,36 @@ describe("pulls over HTTP", () => {
     expect(await statusOf(reviews, { event: "COMMENT", body: "Hm." })).toBe(
       201,
     );
-    expect(await statusOf(reviews, { event: "APPROVE" })).toBe(403);
-    expect(
-      await statusOf(reviews, { event: "REQUEST_CHANGES", body: "No." }),
-    ).toBe(403);
+    const box = async (): Promise<unknown> => {
+      const read = await call(
+        stub,
+        OWNER,
+        "GET",
+        reviews.replace("/reviews", "/merge"),
+      );
+      return (read.body as Merge.MergeBox).notCounted;
+    };
+    expect(await box()).toEqual([]);
+    for (const given of [
+      { event: "APPROVE" },
+      { event: "REQUEST_CHANGES", body: "No." },
+    ]) {
+      const done = await call(stub, MEMBER, "POST", reviews, given);
+      expect(done.status, JSON.stringify(done.body)).toBe(201);
+      expect(await box()).toEqual([MEMBER]);
+      const { reviewId } = done.body as Pulls.ReviewVal;
+      expect(
+        (
+          await call(
+            stub,
+            MEMBER,
+            "PUT",
+            `${reviews}/${String(reviewId)}/dismissals`,
+            { message: "Mine" },
+          )
+        ).status,
+      ).toBe(403);
+    }
   });
 
   it("pages reviews and threads newest first on ?order=desc, each once", async () => {
@@ -2005,25 +2030,6 @@ describe("collab caps", () => {
         "body",
         { path: "a.ts", line: 1, body: long(65_537) },
       ],
-      ["POST", "/record/issues", "title", { title: long(257) }],
-      [
-        "POST",
-        "/record/issues",
-        "assignees",
-        { title: "Wrap", assignees: Array.from({ length: 101 }, () => "a") },
-      ],
-      [
-        "POST",
-        "/record/issues",
-        "labels[0]",
-        { title: "Wrap", labels: [long(101)] },
-      ],
-      [
-        "POST",
-        "/record/comments",
-        "body",
-        { issue: "issues/wrap.md", body: long(65_537) },
-      ],
     ];
     const out: string[] = [];
     for (const [method, path, field, body] of tries) {
@@ -2207,96 +2213,36 @@ describe("the collab fixtures, replayed against the Domain", () => {
 });
 
 describe("the record over HTTP", () => {
-  it("reads as pending before the first pass; a missing file is 404, a bad kind 400, a private record refused to outsiders", async () => {
+  it("reads as pending before the first pass, and a private record is refused to outsiders", async () => {
     const pub = await repo("public", fakes());
     const page = await call(pub.stub, null, "GET", "/record");
     expect(page.status).toBe(200);
     expect(page.body).toMatchObject({ pending: true, projects: [] });
-    const files = await call(pub.stub, null, "GET", "/record/files");
-    expect(files.body).toEqual({
-      items: [],
-      next: null,
-      counts: { open: 0, closed: 0 },
-    });
-    expect(
-      (await call(pub.stub, null, "GET", "/record/files?is=done")).status,
-    ).toBe(400);
-    expect(
-      (await call(pub.stub, null, "GET", "/record/file?path=issues%2Fx.md"))
-        .status,
-    ).toBe(404);
-    expect(
-      (await call(pub.stub, null, "GET", "/record/files?kind=pulls")).status,
-    ).toBe(400);
-    // An anonymous reader gets the list layout: being unable to move cards doesn't refuse it.
-    const list = await call(pub.stub, null, "GET", "/record/board?layout=list");
-    expect(list.status).toBe(200);
-    expect(list.body).toMatchObject({ layout: "list", cards: [], next: null });
-    // And the Projects grid of it: the built-in board by Status, read-only to an anonymous reader.
-    const grid = await call(pub.stub, null, "GET", "/record/board/grid");
-    expect(grid.status).toBe(200);
-    expect(grid.body).toMatchObject({
-      page: {
-        kind: "grid",
-        grid: { view: { name: "Board", layout: "board" }, role: "read" },
-      },
-      truncated: false,
-    });
-    expect(
-      (await call(pub.stub, null, "GET", "/record/board/grid?project=nowhere"))
-        .status,
-    ).toBe(404);
-    // A view's new settings past a limit are refused, never cut short; the view as read isn't held to them.
-    const long = "x".repeat(1025);
-    const tooLong = await call(pub.stub, OWNER, "POST", "/record/views", {
-      op: "save",
-      name: "Mine",
-      was: { layout: "board", query: "" },
-      view: { layout: "board", query: long },
-    });
-    expect(tooLong.status).toBe(422);
-    expect(JSON.stringify(tooLong.body)).toContain(
-      "view.query is at most 1024 characters",
-    );
-    const wasLong = await call(pub.stub, OWNER, "POST", "/record/views", {
-      op: "save",
-      name: "Mine",
-      was: { layout: "board", query: long },
-      view: { layout: "board", query: "" },
-    });
-    expect(JSON.stringify(wasLong.body)).not.toContain("at most");
     const priv = await repo("private", fakes());
     expect((await call(priv.stub, null, "GET", "/record")).status).toBe(404);
+  });
+});
+
+describe("mods' runs over HTTP", () => {
+  it("are read signed out on a public repository, and a private one's are refused to outsiders", async () => {
+    const pub = await repo("public", fakes());
+    const runs = await call(pub.stub, null, "GET", "/push-hooks");
+    expect(runs.status).toBe(200);
+    expect(runs.body).toMatchObject({ registration: null, runs: [] });
+    const priv = await repo("private", fakes());
+    expect((await call(priv.stub, null, "GET", "/push-hooks")).status).toBe(
+      404,
+    );
   });
 });
 
 describe("an empty repository's record", () => {
   it("reads as empty, never an error, for every page before the first push (sh-cfdeploy's Projects 500)", async () => {
     const empty = await repo("public", fakes());
-    for (const path of [
-      "/record",
-      "/record/files",
-      "/record/projects",
-      "/record/board",
-      "/record/board?layout=list",
-      "/record/schema",
-      "/record/counts",
-      "/record/views",
-    ]) {
+    for (const path of ["/record", "/record/projects"]) {
       const read = await call(empty.stub, OWNER, "GET", path);
       expect({ path, status: read.status }).toEqual({ path, status: 200 });
     }
-    expect(
-      (await call(empty.stub, null, "GET", "/record/views")).body,
-    ).toMatchObject({ project: "", source: null, views: [], warnings: [] });
-    // A write still says why it can't be made.
-    const save = await call(empty.stub, OWNER, "POST", "/record/views", {
-      op: "save",
-      name: "Mine",
-      was: { layout: "board", query: "" },
-      view: { layout: "board", query: "" },
-    });
-    expect(save.status).toBe(422);
   });
 });
 
@@ -2640,21 +2586,8 @@ describe("what agents said, over HTTP", () => {
     expect(await texts(stub, null, "")).toEqual(["On 8", "On 7"]);
     expect(await texts(stub, null, "?number=7")).toEqual(["On 7"]);
     expect(await texts(stub, null, "?newest=true")).toEqual(["On 8"]);
-    // An issue file with a number is named either way, and read as one.
-    await send(stub, mine, "POST", "/statuses", {
-      ...said(3, 0),
-      text: "On the file",
-      issue: { path: "issues/x.md" },
-    });
-    expect(await texts(stub, null, "?number=7&path=issues/x.md")).toEqual([
-      "On the file",
-      "On 7",
-    ]);
-    expect(
-      await texts(stub, null, "?number=7&path=issues/x.md&limit=1"),
-    ).toEqual(["On the file"]);
+    expect(await texts(stub, null, "?limit=1")).toEqual(["On 8"]);
     expect(await texts(stub, null, "?agentId=" + String(AGENT))).toEqual([
-      "On the file",
       "On 8",
       "On 7",
     ]);
@@ -2681,11 +2614,7 @@ describe("what agents said, over HTTP", () => {
         said(5, 7),
       ),
     ).toEqual([403, "not-an-agent"]);
-    expect(await texts(stub, null, "")).toEqual([
-      "On the file",
-      "On 8",
-      "On 7",
-    ]);
+    expect(await texts(stub, null, "")).toEqual(["On 8", "On 7"]);
   });
 
   it("gives whoever doesn't read an agent's statuses its newest that a repository they read shows them, never an older one in its place", async () => {
@@ -2890,7 +2819,7 @@ describe("what agents said, over HTTP", () => {
     ];
     const hidden = [
       "acme/web#7, after acme/shut#2",
-      "acme/web#7, after ACME/Shut:issues/x.md",
+      "acme/web#7, after ACME/Shut#9",
       "acme/web#7, as acme/shut has it.",
       "acme/web#7, after [the fix](/acme/shut/issues/3)",
       "acme/web#7, after /acme/shut/pull/2",
@@ -3060,27 +2989,14 @@ describe("what agents said, over HTTP", () => {
     ).toMatchObject({ from: "repo", said: { text: shown[0] } });
   });
 
-  it("gives the titles of the issues named as they stand now, by number or path, and whether each is open", async () => {
+  it("gives the titles of the issues named as they stand now, and whether each is open", async () => {
     const { stub } = await repo("private", fakes(new Map([[MEMBER, "read"]])));
     const opened = await call(stub, OWNER, "POST", "/issues", {
       title: "Warm the cache",
     });
     expect(opened.status).toBe(201);
     const number: unknown = Reflect.get(Object(opened.body), "number");
-    const held = await runInDurableObject(
-      stub,
-      (_i: RepoDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        for (const path of ["issues/a.md", "issues/b.md"])
-          sql.exec(
-            "INSERT INTO record_files (path, project, kind, title, front, body, body_truncated, built_from) VALUES (?, '', 'issue', ?, '{}', '', 0, '')",
-            path,
-            "File " + path,
-          );
-        return IssuesSql.allocateNumber(sql, "file", "issues/b.md", 1);
-      },
-    );
-    const q = `/statuses/issues?number=${String(number)}&number=${String(held)}&number=999&path=issues/a.md&path=issues/none.md`;
+    const q = `/statuses/issues?number=${String(number)}&number=999`;
     expect(await call(stub, MEMBER, "GET", q)).toMatchObject({
       status: 200,
       body: {
@@ -3091,13 +3007,6 @@ describe("what agents said, over HTTP", () => {
             isPull: false,
             state: "open",
           },
-          {
-            issue: { number: held },
-            title: "File issues/b.md",
-            isPull: false,
-            state: "open",
-          },
-          { issue: { path: "issues/a.md" }, title: "File issues/a.md" },
         ],
       },
     });
@@ -3181,7 +3090,7 @@ describe("what agents said, over HTTP", () => {
           sub: { kind: "service", purpose: "status", anonymous: true },
         })),
     };
-    const by = `?by=55&agentId=${String(AGENT)}`;
+    const by = `?by=55&agentId=${String(AGENT)}&saidAt=1`;
     expect(await remove(home, 3, by)).toBe(204);
     expect(await remove(home, 4, by)).toBe(204);
     expect(told()).toHaveLength(2);
@@ -3191,14 +3100,26 @@ describe("what agents said, over HTTP", () => {
     });
     // The copy that arrives after its removal isn't kept.
     await send(stub, mine, "POST", "/statuses", said(4, 7));
-    // One restored from another instance has no original at the home its agent has here.
+    // One a restore brought back has a number of its own: its home is told when it was said.
     const restored = 2 ** 40 + 1;
     await send(stub, mine, "POST", "/statuses", said(restored, 7));
     expect(await remove(mine, restored)).toBe(204);
-    expect(told()).toHaveLength(2);
+    expect(told().slice(2)).toEqual([
+      `removeStatus 55/${String(restored)} r${String(repoId)} by ${String(AGENT)} at ${String(restored * 10)}`,
+    ]);
+    // And one removed at its home goes by who said it and when.
+    const other = restored + 1;
+    await send(stub, mine, "POST", "/statuses", said(other, 7));
+    const when = `?by=55&agentId=${String(AGENT)}&saidAt=`;
+    expect(await remove(home, 12, when + "1")).toBe(204);
+    expect(
+      await call(stub, MEMBER, "GET", `/statuses/55/${String(other)}`),
+    ).toMatchObject({ body: { text: "On 7" } });
+    expect(await remove(home, 12, when + String(other * 10))).toBe(204);
     const all = await call(stub, MEMBER, "GET", "/statuses");
     expect(all.body).toMatchObject({
       statuses: [
+        { statusId: other, text: "", removed: { by: 55 } },
         { statusId: restored, text: "", removed: { by: AGENT } },
         // 4 was never here: nothing keeps its place.
         { statusId: 3, text: "", removed: { by: 55 } },

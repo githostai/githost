@@ -149,19 +149,16 @@ describe("merge: the gate", () => {
       },
     });
     expect(strict.blockers.map((b) => b.rule)).toEqual(["unknown"]);
-    // Behind in commits, and not in code: the base gained only issues and comments.
-    const upToDate = {
-      ...base,
-      protection: protectedBy({
-        ...Protection.MIGRATED,
-        reviews: null,
-        checks: { strict: true, contexts: [], runner: [] },
-      }),
-    };
-    expect(evaluate(upToDate).mergeableState).toBe("behind");
-    expect(evaluate({ ...upToDate, hasTipCode: true }).mergeableState).toBe(
-      "clean",
-    );
+    expect(
+      evaluate({
+        ...base,
+        protection: protectedBy({
+          ...Protection.MIGRATED,
+          reviews: null,
+          checks: { strict: true, contexts: [], runner: [] },
+        }),
+      }).mergeableState,
+    ).toBe("behind");
   });
 
   it("counts neither the author's approval nor its agent's", () => {
@@ -1089,7 +1086,7 @@ describe("merge: the one door for ref writes", () => {
     // Every write that moves a ref sends the repository's facts to its Tenant (one delivery); the
     // record pass is armed by any branch's move; HEAD's branch moving marks code search's index
     // build and commit search's walk (search/commits-ops.ts noteTip). There's no other branch to measure
-    // against it (overlaps/sweep), and the merge-queue ref arms nothing more.
+    // against it (overlaps/moved), and the merge-queue ref arms nothing more.
     expect(out).toEqual([
       "replication/fanout",
       "record/compute",

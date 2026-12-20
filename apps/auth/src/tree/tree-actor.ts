@@ -21,11 +21,13 @@ const treePolicies: Queue.Policies<TreeMessage> = {
     kind: "must-not-be-lost",
     why: "A revoked account's agents must all be revoked, and its listing must say so: nothing else carries the cascade or the mark if this is lost. Queued because the cascade is too wide for a request and a failed call is tried again with backoff. TreeState keeps the work and the queued mark; the receiver never throws, and queues its own successor while anything is owed.",
     cost: TreeOps.STEP_COST,
+    rows: { read: 30, written: 9 },
   },
   "tree/notice": {
     kind: "must-not-be-lost",
     why: "The one line that says what a retirement left its creator, and what it couldn't (nothing else counts the items left unassigned), or that someone adopted their agent. Queued with the hand-back's last page, or with the adoption. The receiver never throws: a failure queues its own successor with backoff, and one refused for good is let go.",
     cost: 1,
+    rows: { read: 20, written: 4 },
   },
 };
 

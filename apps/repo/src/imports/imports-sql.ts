@@ -2,14 +2,10 @@
 // here until it completes or expires.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/imports/0001-imports.sql";
-import migration0002 from "../../migrations/imports/0002-completed.sql";
-import migration0003 from "../../migrations/imports/0003-declared.sql";
+import migration0003 from "../../migrations/imports/0003-tables.sql";
 
 const importsMigrations: readonly Migration[] = [
-  { aspect: "imports", version: 1, name: "imports", sql: migration0001 },
-  { aspect: "imports", version: 2, name: "completed", sql: migration0002 },
-  { aspect: "imports", version: 3, name: "declared", sql: migration0003 },
+  { aspect: "imports", version: 3, name: "tables", sql: migration0003 },
 ];
 
 interface OpenImport {

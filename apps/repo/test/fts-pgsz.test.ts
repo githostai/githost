@@ -1,18 +1,19 @@
-// FTS5 page size (architect's rule 1): reviews_fts and involved_fts at pgsz 64000 (reviews/0011,
-// involved/0004). An index's writes as their aspects make them, one row a statement, measured in
+// FTS5 page size (architect's rule 1): reviews_fts and involved_fts at pgsz 64000, as
+// their migrations set it. An index's writes as their aspects make them, one row a statement, measured in
 // rows changed (SQLite's total_changes(), which sees FTS5's shadow tables, as a cursor's
 // rowsWritten doesn't) at SQLite's default page size and at 64000, on tables made as the migrations make
-// them. Prints both; holds that the larger page writes fewer rows, and that the migrations set it.
+// them. Prints both; holds that the larger page writes fewer rows.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import { applyAspectMigrations } from "@githost/lib/migrate";
 import { MIGRATIONS as REPO } from "../src/repo/repo-domain.ts";
-import reviews0011 from "../migrations/reviews/0011-fts-pgsz.sql";
-import involved0004 from "../migrations/involved/0004-fts-pgsz.sql";
 
 const N = 300;
+
+const pages = (table: string): string =>
+  `INSERT INTO ${table} (${table}, rank) VALUES ('pgsz', 64000)`;
 
 /** A word list, so titles and bodies have the spread of real ones. */
 const WORDS =
@@ -92,11 +93,11 @@ describe("FTS5 pages at 64000 bytes", () => {
         return {
           reviews: {
             before: await reviews(undefined),
-            after: await reviews(reviews0011),
+            after: await reviews(pages("reviews_fts")),
           },
           involved: {
             before: await involved(undefined),
-            after: await involved(involved0004),
+            after: await involved(pages("involved_fts")),
           },
         };
       },

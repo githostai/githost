@@ -1,7 +1,7 @@
 // What a status names (program#396): the issues, pull requests and people in its words are linked as a
 // comment's are (its Markdown is lib/status-html.ts's). `owner/name#12` is that repository's issue or
-// pull request (an issue's page sends a pull request's on to it), `owner/name:issues/x.md` an issue file,
-// and `@login` or `@owner/agent` that account. `#12` alone is the repository the agent's goal is in.
+// pull request (an issue's page sends a pull request's on to it), and `@login` or `@owner/agent` that
+// account. `#12` alone is the repository the agent's goal is in.
 // A status keeps that only as the repository of the issue it's indexed by, which is the first one its
 // words name: so it's known when the first one named is itself a `#12` alone, and otherwise the `#12`
 // stays words, since a link to the wrong repository is worse than none.
@@ -9,18 +9,13 @@
 // What each one points to (its title, and whether it's open, closed or merged) is read for a whole
 // page at once (lib/status-links.ts). One the viewer can't see and one that doesn't exist are both
 // left as words, alike.
-import { issueSlug } from "@githost/lib/record-page";
-import { accountPath, issuePath, repoPath } from "./format.ts";
+import { accountPath, issuePath } from "./format.ts";
 
-/** An issue file's page, as lib/record.ts issueFilePath has it (which this can't import in a unit test). */
-const issueFilePath = (repo: string, path: string): string =>
-  `${repoPath(repo)}/issues/${issueSlug(path).split("/").map(encodeURIComponent).join("/")}`;
-
-/** An issue, a pull request or an issue file, by the repository's `owner/name`. */
-export type StatusRef = { readonly repo: string } & (
-  | { readonly number: number }
-  | { readonly path: string }
-);
+/** An issue or a pull request, by the repository's `owner/name`. */
+export interface StatusRef {
+  readonly repo: string;
+  readonly number: number;
+}
 
 /** A status: its words, and the issue it's indexed by, where the viewer reads its repository. */
 export interface SaidStatus {
@@ -54,7 +49,7 @@ export interface StatusLink {
   readonly href: string;
   /** The repository's `owner/name`. */
   readonly repo: string;
-  /** `#12`, or an issue file's name after a space. */
+  /** `#12`. */
   readonly short: string;
   /** Null where it wasn't looked up. */
   readonly now: RefNow | null;
@@ -64,25 +59,23 @@ export interface StatusLink {
 export type AgentHref = (login: string) => string | undefined;
 
 export const refKey = (r: StatusRef): string =>
-  `${r.repo.toLowerCase()}${"number" in r ? `#${String(r.number)}` : `:${r.path}`}`;
+  `${r.repo.toLowerCase()}#${String(r.number)}`;
 
-const refHref = (r: StatusRef): string =>
-  "number" in r ? issuePath(r.repo, r.number) : issueFilePath(r.repo, r.path);
+const refHref = (r: StatusRef): string => issuePath(r.repo, r.number);
 
 /**
- * A reference or a mention, not inside a word, a path, a URL or an HTML entity: `owner/name:x.md`
- * (an issue file), `owner/name#12`, `#12`, or `@login`, as the repository's status.ts namedIn reads
- * the first one.
+ * A reference or a mention, not inside a word, a path, a URL or an HTML entity: `owner/name#12`, `#12`,
+ * or `@login`, as the repository's status.ts namedIn reads the first one.
  */
 const REF =
-  /(?<![\w./#&@:-])(?:([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9._-]{1,100}?)(?::((?:[\w.-]+\/){0,20}[\w.-]{1,200}\.md)(?![\w/-])|#([1-9]\d{0,9})(?![\w#]))|#([1-9]\d{0,9})(?![\w#])|@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\/[A-Za-z0-9._-]{1,100})?)(?![\w/]))/g;
+  /(?<![\w./#&@:-])(?:([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9._-]{1,100}?)#([1-9]\d{0,9})(?![\w#])|#([1-9]\d{0,9})(?![\w#])|@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\/[A-Za-z0-9._-]{1,100})?)(?![\w/]))/g;
 
 /**
  * The repository a `#12` alone is in, null when it isn't known. The first one named is what the status
  * is indexed by: only when that's itself a `#12` alone is it `home`.
  */
 export const bareRepo = (text: string, home: string | null): string | null =>
-  [...text.matchAll(REF)].find((m) => m[5] === undefined)?.[4] === undefined
+  [...text.matchAll(REF)].find((m) => m[4] === undefined)?.[3] === undefined
     ? null
     : home;
 
@@ -97,11 +90,9 @@ function found(
   readonly login?: string;
 }[] {
   return [...text.matchAll(REF)].map((m) => {
-    const [whole, repo, path, number, bare, login] = m;
+    const [whole, repo, number, bare, login] = m;
     const at = m.index;
     if (login !== undefined) return { at, whole, ref: null, login };
-    if (repo !== undefined && path !== undefined)
-      return { at, whole, ref: { repo, path } };
     if (repo !== undefined && number !== undefined)
       return { at, whole, ref: { repo, number: Number(number) } };
     return {
@@ -115,12 +106,19 @@ function found(
   });
 }
 
-/** What a status points to: each one its words name, once, then the issue it's indexed by when they don't. */
-export function statusRefs({ text, issue }: SaidStatus): StatusRef[] {
+/**
+ * What a status points to: each one its words name, once, then the issue it's indexed by when they
+ * don't. With `inView`, the part of the words a folded status shows, only those named there.
+ */
+export function statusRefs(
+  { text, issue }: SaidStatus,
+  inView?: string,
+): StatusRef[] {
   const refs = new Map<string, StatusRef>();
-  for (const { ref } of found(text, bareRepo(text, issue?.repo ?? null)))
+  const bareIn = bareRepo(text, issue?.repo ?? null);
+  for (const { ref } of found(inView ?? text, bareIn))
     if (ref !== null && !refs.has(refKey(ref))) refs.set(refKey(ref), ref);
-  if (issue !== null && !refs.has(refKey(issue)))
+  if (inView === undefined && issue !== null && !refs.has(refKey(issue)))
     refs.set(refKey(issue), issue);
   return [...refs.values()];
 }
@@ -184,14 +182,19 @@ export function shortRef(text: string, within: string | undefined): string {
 /**
  * The rows beside or under a status's words: each issue and pull request it points to with its title and state.
  * One that wasn't looked up is a link in the words already, so it's listed only when they don't name it.
+ * `inView` is statusRefs' own.
  */
-export function statusLinks(said: SaidStatus, now: RefsNow): StatusLink[] {
+export function statusLinks(
+  said: SaidStatus,
+  now: RefsNow,
+  inView?: string,
+): StatusLink[] {
   const inWords = new Set(
     found(said.text, bareRepo(said.text, said.issue?.repo ?? null)).flatMap(
       ({ ref }) => (ref === null ? [] : [refKey(ref)]),
     ),
   );
-  return statusRefs(said).flatMap((ref): StatusLink[] => {
+  return statusRefs(said, inView).flatMap((ref): StatusLink[] => {
     const to = now.get(refKey(ref));
     if (to === null || (to === undefined && inWords.has(refKey(ref))))
       return [];
@@ -200,10 +203,7 @@ export function statusLinks(said: SaidStatus, now: RefsNow): StatusLink[] {
       {
         href: refHref(here),
         repo: here.repo,
-        short:
-          "number" in here
-            ? `#${String(here.number)}`
-            : ` ${here.path.slice(here.path.lastIndexOf("/") + 1)}`,
+        short: `#${String(here.number)}`,
         now: to ?? null,
       },
     ];

@@ -75,6 +75,8 @@ const CAUSE_TABLE = {
   "no-machine": failed,
   /** Its owner's machine minutes are used up. */
   "machine-minutes": failed,
+  /** Its account's cloud machines reached their monthly limit: raised, or the month turned, it goes on. */
+  "machine-limit": waits,
   /** No machine ever took its start. */
   "never-taken": failed,
   /** Its machine has no working credential for its model provider. */
@@ -87,6 +89,10 @@ const CAUSE_TABLE = {
   "memory-failed": failed,
   /** Its provider refused its last turn for good. */
   "turn-refused": waits,
+  /** There's no model by the name it was started with, or none it can use: it's started again on another. */
+  "no-model": waits,
+  /** There's no Claude secret it can use, removed or not chosen for it: a message or a start wakes it once there is. */
+  "no-key": waits,
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
   "provider-away": waits,
   /** The program that runs it stopped without being asked to; its session is kept, asleep. */

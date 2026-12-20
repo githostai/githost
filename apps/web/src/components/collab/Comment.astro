@@ -7,7 +7,7 @@
  *
  * @example <Comment id="issuecomment-4" user={c.user} at={c.created_at} body={c.body} html={c.body_html} reactions={c.reactions} target="comment:4" canReact />
  */
-import type { ImportedFrom, Mentioned, Reactions as R, User } from "../../lib/collab";
+import type { Mentioned, Reactions as R, User } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
 import IdentityMark from "../IdentityMark.astro";
 import { agentPath, moment, sessionPath } from "../../lib/format";
@@ -23,7 +23,7 @@ import Reactions from "./Reactions.astro";
 interface Props {
   id: string;
   user: User;
-  /** When it was written; null when githost doesn't know (an issue file's comment whose commit the index didn't find). */
+  /** When it was written; null when githost doesn't know (an imported comment whose commit it couldn't date). */
   at: string | null;
   /** "commented", "opened this", "approved these changes"… */
   verb?: string;
@@ -51,31 +51,17 @@ interface Props {
   /** The ⋯ menu's links (the page with `editing` or `deleting` set), for someone who may change it.
       An issue's opening body has Edit only: it goes with its issue, never on its own. */
   actions?: { edit: string; remove?: string | undefined } | undefined;
-  /** Edit in place: a form posting `markdown` with `action=edit-comment` and `entry` to `action`, and what
-      it was: an issue file's blob (`base`), or the text itself (lib/edit-conflict.ts). */
-  editing?: { action: string; entry: string; cancel: string; value?: string | undefined; base?: string | undefined } | undefined;
+  /** Edit in place: a form posting `markdown` with `action=edit-comment` and `entry` to `action`, and the
+      text as it was (lib/edit-conflict.ts). */
+  editing?: { action: string; entry: string; cancel: string; value?: string | undefined } | undefined;
   /** Confirm the deletion: `action=delete-comment` and `entry`, posted to `action`; `consequence` in words. */
-  deleting?: { action: string; entry: string; cancel: string; consequence: string; base?: string | undefined } | undefined;
+  deleting?: { action: string; entry: string; cancel: string; consequence: string } | undefined;
   /** The agents its author asked to look now: the verb grows, "commented and asked builder-7 to look now". A plain send has no mark. */
   reach?: ReachMark[] | undefined;
-  /** Where it was imported from, and the repository's commit page prefix (`/<owner>/<repo>/commit/`) to
-      link its commits: a line under the head says whose commit it was and why it's credited as it is. */
-  imported?: { from: ImportedFrom; commits: string } | undefined;
   /** The agents it mentions that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
   heard?: Mentioned[] | undefined;
-  /** What its commit's author line names, where that isn't who githost saw push it (`user`), and
-      whether githost saw a push at all. githost knows `user` pushed it, not that they wrote it, so
-      the head says "pushed this", whatever `verb` is, and a line under it names the claim. */
-  claimed?: { name: string; pushed: boolean } | undefined;
 }
-const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, note, edited = null, editedBy, actions, editing, deleting, reach = [], imported, heard = [], claimed } = Astro.props;
-// Why an imported part names whom it does, after "Imported from <identity>'s commit <sha>".
-const credited = imported === undefined ? null : ({
-  push: "which they pushed themselves.",
-  mapped: "credited by the owner's identity mapping at",
-  placeholder: "credited to an identity from before githost.",
-  ghost: "which githost can't tie to an account.",
-} as const)[imported.from.credit];
+const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, note, edited = null, editedBy, actions, editing, deleting, reach = [], heard = [] } = Astro.props;
 // "and asked builder-7 and scout to look now": what its author did (lib/reach.ts markWords).
 const asked = markWords(reach.filter((m) => m.act === "now").map((m) => m.agent));
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
@@ -83,11 +69,6 @@ const editedAt = edited !== null ? ms(edited) : NaN;
 // A review that is only its verdict (no body, nothing below it) is a row, not a card with an empty
 // body: it gets a row's padding and centers its line, whether or not it has a border.
 // Who has heard it, and who hasn't yet (program#393, journeys 2 and 8): an agent by its own name.
-// "Ada <ada@example.com>" reads "Ada": a numeric noreply address is nobody's name.
-const identityName = (identity: string) => {
-  const name = identity.replace(/\s*<[^>]*>\s*$/, "");
-  return name !== "" ? name : identity;
-};
 const shortName = (login: string) => login.slice(login.indexOf("/") + 1);
 const heardYet = heard.filter((m) => m.at !== null);
 const notYet = heard.filter((m) => m.at === null);
@@ -97,10 +78,10 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
   <span class="comment-avatar"><IdentityMark name={user.login} kind={kindOf(user)} size={32} /></span>
   <article class="comment" id={id} aria-labelledby={`${id}-h`}>
     <header class="comment-head">
-      <p class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{claimed?.pushed === true ? "pushed this" : verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<a class="comment-reached" href={agentPath(a)}>{a}</a></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}</span></p>
+      <p class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<a class="comment-reached" href={agentPath(a)}>{a}</a></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}</span></p>
       {/* A review's verb says its verdict ("requested changes at 62409087") and its card's edge
           carries the tone: a "changes requested" badge beside the verb said it again. */}
-      {isAuthor && claimed === undefined && <Label size="sm">Author</Label>}
+      {isAuthor && <Label size="sm">Author</Label>}
       {note !== undefined && <Label size="sm">{note}</Label>}
       {actions !== undefined && editing === undefined && (
         <Menu label={`Actions on ${user.login}'s comment`} icon="kebab-horizontal" align="end" summaryClass="btn btn-sm btn-invisible" class="comment-menu">
@@ -111,36 +92,18 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
         </Menu>
       )}
     </header>
-    {claimed !== undefined && imported === undefined && (
-      <p class="comment-imported comment-claimed">
-        {claimed.pushed
-          ? <>Its commit names <span class="comment-identity">{claimed.name}</span> as author.</>
-          : <>githost doesn't know who pushed this. Its commit names <span class="comment-identity">{claimed.name}</span> as author.</>}
-      </p>
-    )}
-    {/* Provenance only where it says something: an issue file its author pushed themselves is simply
-        theirs, so it says nothing; another credit names the identity by its name, never its address. */}
-    {imported !== undefined && imported.from.credit !== "push" && (
-      <p class="comment-imported">
-        Imported from <span class="comment-identity">{identityName(imported.from.identity)}</span>'s commit{" "}
-        {imported.from.sha === null ? "(unknown)" : <a href={imported.commits + imported.from.sha}><code>{imported.from.sha.slice(0, 7)}</code></a>},{" "}
-        {credited}
-        {imported.from.credit === "mapped" && imported.from.mapped_in !== null && <>{" "}<a href={imported.commits + imported.from.mapped_in}><code>{imported.from.mapped_in.slice(0, 7)}</code></a>.</>}
-      </p>
-    )}
     {deleting !== undefined && (
       <Confirm id={`${id}-delete`} title="Delete this comment?" action={deleting.action} value="delete-comment" confirm="Yes, delete the comment" cancel={deleting.cancel}>
         {deleting.consequence}
         <input slot="fields" type="hidden" name="entry" value={deleting.entry} />
-        {deleting.base !== undefined && <input slot="fields" type="hidden" name="base" value={deleting.base} />}
       </Confirm>
     )}
     {editing !== undefined ? (
       <form method="post" action={editing.action} class="comment-edit">
         <input type="hidden" name="entry" value={editing.entry} />
-        {editing.base !== undefined ? <input type="hidden" name="base" value={editing.base} /> : <input type="hidden" name="markdown_was" value={body ?? ""} />}
+        <input type="hidden" name="markdown_was" value={body ?? ""} />
         <label for={`${id}-text`} class="sr-only">Comment text</label>
-        <textarea id={`${id}-text`} name="markdown" data-keep={editing.base === undefined ? `edit:${id}` : undefined} rows="6" required data-focus-on-load>{body ?? ""}</textarea>
+        <textarea id={`${id}-text`} name="markdown" data-keep={`edit:${id}`} rows="6" required data-focus-on-load>{body ?? ""}</textarea>
         <div class="comment-edit-acts">
           <a class="btn" href={editing.cancel} data-keep-cancel>Cancel</a>
           <button class="btn btn-primary" type="submit" name="action" value={editing.value ?? "edit-comment"}>Update comment</button>
@@ -194,10 +157,6 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
   .comment-heard :global(svg) { color: var(--fg-success); flex-shrink: 0; }
   .comment-heard .heard-not { color: var(--fg-default); }
   .heard-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
-  .comment-imported { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .comment-imported a { color: inherit; }
-  .comment-imported a:hover { color: var(--fg-accent); }
-  .comment-identity { color: var(--fg-default); overflow-wrap: anywhere; }
   .comment-head :global(.comment-menu) { margin-block: calc(-1 * var(--space-1)); /* spacing: the 28px toggle sits on the head's 24px line without growing it */ }
   .comment-head :global(.comment-menu .menu-danger) { color: var(--fg-danger); }
   .comment-head :global(.comment-menu .menu-danger:hover) { background: var(--bg-danger-subtle); }

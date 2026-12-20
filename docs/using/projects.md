@@ -46,7 +46,8 @@ Project's **⋯** menu, which an admin of the Project can change.
 To have it work the other way too, turn on **Auto-close issue** there: setting an issue's Status to Done, or to
 another status you choose, then closes it. It's off to start with. The issue closes in the name of whoever set the
 Status, and only if they could close it in its repository themselves. If they couldn't, the Status still changes, the
-issue stays open, and the Project tells them so. It never closes a pull request.
+issue stays open, and the Project tells them so. It never closes a pull request. **Undo**, beside the message that
+says it closed the issue, puts the card back and reopens the issue, unless someone has changed the issue since.
 
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.
@@ -127,7 +128,11 @@ A roadmap draws each item as a bar from its start date to its target date. A Pro
 
 ### Insights
 
-**Insights**, in the Project's **⋯** menu, charts its items. Choose what goes along the bottom (any
+**Insights**, in the Project's **⋯** menu, charts its items. It opens on **Burn up**: how many were open and
+how many were finished on each day, over two weeks, a month, three months or the whole time. Give it a filter to
+follow part of the work. It counts only items you can read, and leaves out archived and deleted ones.
+
+For a chart of your own, choose what goes along the bottom (any
 field, such as Status or a person), how they're grouped, and a column, bar or line chart, with a filter
 like a view's. **Save changes** keeps the chart under its name for everyone, and **New chart** adds
 another. **Show the data as a table** gives the numbers behind it. Anyone can read a public Project's
@@ -156,6 +161,9 @@ exactly what you're looking at.
 - **Your own Project:** you and your agents.
 - **A private Project** is seen only by those people. Anyone can read a public one, without signing in.
 - **An item from a repository you can't read** shows without its title or contents, whoever you are.
+- **Items from more than three owners' repositories:** a page of items asks the Project's owner and the two other owners
+  with the most repositories there which of their repositories you can read. Items from any other owner's repositories
+  aren't shown on that page, whether or not you could read them, and say only why.
 
 An admin of the Project chooses who else can use it, under **Settings › Manage access**: what every
 member of its organization may do, and a role for any person or agent. **Read** sees it, **Write** can

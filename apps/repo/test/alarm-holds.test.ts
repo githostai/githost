@@ -24,6 +24,7 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import { moveRef } from "./fixtures/ref-moves.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -168,6 +169,28 @@ async function heldAlarm(repoId: number, held: Gate): Promise<number> {
   return ms;
 }
 
+/**
+ * Run the object's alarms until `until`, → how many ran here. Work that goes a step a message may
+ * span several, and one that's due may be taken by the runtime first: then there's none to run, and
+ * this waits for it.
+ */
+async function alarmsUntil(
+  repoId: number,
+  until: () => boolean,
+): Promise<number> {
+  let ran = 0;
+  while (!until())
+    if (await runDurableObjectAlarm(stub(repoId))) ran++;
+    else await scheduler.wait(5);
+  return ran;
+}
+
+/** How many roots reclaim's fold has brought into pack_roots so far (ReclaimOps.copyRoots). */
+const folded = (c: Repo.Context): number =>
+  c.sql
+    .exec<{ n: number }>("SELECT COUNT(*) AS n FROM pack_roots WHERE live = 1")
+    .one().n;
+
 const list = (keys: string[]): ListPage => ({
   objects: keys.map((key) => ({ key, uploaded: 0, size: 1 })),
   cursor: null,
@@ -309,31 +332,38 @@ describe("the Repo's maintenance holds the object only for its transactions", ()
         return Promise.resolve({ job_id: req.job_id, forgotten: [] });
       },
     });
-    await due(9607, (c, now) => ReclaimOps.markReclaim(c.sql, now));
-    const run = { done: false };
-    const alarm = runDurableObjectAlarm(stub(9607)).finally(() => {
-      run.done = true;
+    await due(9607, (c, now) => {
+      // As a deploy finds it: the roots are there, and the log never saw them.
+      c.sql.exec("DELETE FROM pack_roots_changed");
+      ReclaimOps.markReclaim(c.sql, now);
     });
-    // Requests served with the copy part done: copied in one statement, there are none.
+    // The first sync goes a bounded step a message, so it spans alarms: each run as it falls due.
+    const run = { done: false };
+    let alarms = 0;
+    const alarm = alarmsUntil(9607, () => streamed > 0)
+      .then((n) => {
+        alarms = n;
+      })
+      .finally(() => {
+        run.done = true;
+      });
+    // Requests served with the fold part done: folded in one statement, there are none.
     let during = 0;
     const waits: number[] = [];
     while (!run.done) {
       const t0 = Date.now();
-      const copied = await inRepo(
-        9607,
-        (c) => PacksSql.countJobRoots(c.sql).count,
-      );
+      const copied = await inRepo(9607, folded);
       waits.push(Date.now() - t0);
       if (copied > 0 && copied < ROOTS) during++;
       // Spaced, as requests from a network are: back to back in one process they'd leave the
       // event loop no turn for the copy's own timer.
       await scheduler.wait(1);
     }
-    expect(await alarm).toBe(true);
+    await alarm;
     expect(streamed).toBe(ROOTS * 41);
     waits.sort((a, b) => a - b);
     console.log(
-      `reclaim of ${String(ROOTS)} roots: ${String(waits.length)} requests, ${String(during)} during the copy; median ${String(waits[Math.floor(waits.length / 2)])} ms, longest ${String(waits.at(-1))} ms`,
+      `reclaim of ${String(ROOTS)} roots: ${String(alarms)} alarms; ${String(waits.length)} requests, ${String(during)} during the copy; median ${String(waits[Math.floor(waits.length / 2)])} ms, longest ${String(waits.at(-1))} ms`,
     );
     expect(during).toBeGreaterThan(5);
   });
@@ -347,7 +377,7 @@ describe("the Repo's maintenance holds the object only for its transactions", ()
   ): Promise<void> {
     for (;;) {
       const acted = await inRepo(repoId, (c) => {
-        const copied = PacksSql.countJobRoots(c.sql).count;
+        const copied = folded(c);
         expect(copied, "the copy finished first").toBeLessThan(roots);
         if (copied <= past) return false;
         act(c);
@@ -373,7 +403,7 @@ describe("the Repo's maintenance holds the object only for its transactions", ()
       },
     });
     await due(9608, (c, now) => ReclaimOps.markReclaim(c.sql, now));
-    const alarm = runDurableObjectAlarm(stub(9608));
+    const alarm = alarmsUntil(9608, () => jobs.length > 0);
     const pushed = "f".repeat(40);
     const pack = "r9608/1700000000001-pushed.pack";
     await midCopy(9608, ROOTS, (c) => {
@@ -391,10 +421,7 @@ describe("the Repo's maintenance holds the object only for its transactions", ()
           PacksSql.UNCOUNTED,
           2,
         );
-        c.sql.exec(
-          "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/pushed', ?, NULL)",
-          pushed,
-        );
+        moveRef(c.sql, "refs/heads/pushed", pushed);
       });
     });
     await alarm;
@@ -419,7 +446,7 @@ describe("the Repo's maintenance holds the object only for its transactions", ()
       },
     });
     await due(9610, (c, now) => ReclaimOps.markReclaim(c.sql, now));
-    const alarm = runDurableObjectAlarm(stub(9610));
+    const alarm = alarmsUntil(9610, () => jobs.length > 0);
     // Two thirds in: a second copy that cleared the table would leave the first to finish, and start
     // its job, before the second had put back what it cleared.
     await midCopy(9610, ROOTS, () => undefined, (ROOTS * 2) / 3);
@@ -442,7 +469,7 @@ describe("the Repo's maintenance holds the object only for its transactions", ()
       },
     });
     await due(9609, (c, now) => ReclaimOps.markReclaim(c.sql, now));
-    const alarm = runDurableObjectAlarm(stub(9609));
+    const alarm = alarmsUntil(9609, () => jobs.length > 0);
     await midCopy(9609, ROOTS, (c) => {
       CheckOps.request(c);
     });
@@ -451,7 +478,7 @@ describe("the Repo's maintenance holds the object only for its transactions", ()
     expect(jobs.map((j) => j.job.kind)).toEqual(["check"]);
     await inRepo(9609, (c) => {
       expect(PacksSql.selectWork(c.sql, "reclaim")).toBeDefined();
-      expect(PacksSql.countJobRoots(c.sql).count).toBe(ROOTS);
+      expect(folded(c)).toBe(ROOTS);
     });
   });
 });

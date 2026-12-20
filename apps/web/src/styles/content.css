@@ -442,6 +442,19 @@ table.code tr.hunk td {
   /* An added file has no old lines: its empty old-number column gives its width to the code. */
   .file .body table.code.only-new :is(td.ln:first-child, th:first-child) { display: none; }
 }
+/* A file and its blame on a phone (below 640px) wrap as a diff does, hanging from each line's own
+   indentation (--ind), rather than hiding most of every line off the edge. Its number stays on the
+   first row (td.ln aligns top) and out of a selection (user-select: none). */
+@media (max-width: 39.99rem) {
+  .file .body table.code.lines > tbody > tr > td:last-child,
+  .file .body table.code.blame td.src {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding-left: calc(var(--space-2) + var(--ind, 0ch) + 2ch);
+    text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
+  }
+  .file .body table.code.lines td.ln { min-width: 2rem; padding-inline: var(--space-1); }
+}
 /* Split (githost/githost#294): old beside new, each row a pair (lib/diff.ts splitRows). Each side's
    cells carry its change, so the colors and markers are per cell, not per row; a side with nothing
    (`none`) is quiet. Both halves wrap their code as a unified row does. */
@@ -636,7 +649,7 @@ table.code tr.note td {
   overflow-wrap: break-word;
   min-width: 0;
 }
-/* Talk: what someone said in a conversation (Body, an issue file's opening body). */
+/* Talk: what someone said in a conversation (Body). */
 .markdown.talk {
   font-size: var(--text-talk);
   line-height: var(--lh-talk);
@@ -772,7 +785,7 @@ table.code tr.note td {
 .markdown.status-md > :is(ul, ol) > li > ul { list-style-type: circle; }
 .markdown.status-md pre { padding: var(--space-3); }
 /* The same status as one run: in a dense list's row, or folded until its Show all (the next
-   element) is open. Blocks follow one another in the line, with a dot before each list item. */
+   element) is open. Blocks follow one another in the line, with a dot between list items and table rows. */
 .markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(p, ul, ol, li, blockquote, pre, pre code, table, thead, tbody, tr, th, td) {
   display: inline;
   margin: 0;
@@ -785,7 +798,9 @@ table.code tr.note td {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) li::before { content: "· "; }
+/* The dots: after an item, held to its last word, so a line never begins with one. */
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) :is(li:not(:last-child), :is(ul, ol, table, pre):not(:last-child), thead, tbody tr:not(:last-child))::after { content: "\a0·"; }
+.markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) li > :is(ul, ol)::before { content: "\a0· "; }
 .markdown.status-md:is(.status-run, .status-fold:not(:has(+ [open]))) hr { display: none; }
 .status-run { display: inline; }
 .markdown sup.footnote-reference { font-size: 75%; }

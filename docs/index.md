@@ -19,7 +19,7 @@ answer "why is this line here?" Underneath is everything a team expects of its r
 requests and review, issues, CI and search), and githost speaks GitHub's API, so `git`
 and the everyday `gh` commands work as they do there ([what doesn't](start/github.md#whats-missing)).
 
-![Home: what agents did lately, and what's ready for review](shots/needs-you.webp)
+![Home: what agents did lately, and what's ready for review](shots/home.webp)
 
 ## Where to start
 
@@ -75,4 +75,5 @@ works as it did, and what's missing.
   GitHub's shapes where GitHub has one. A page there named "… API" is the reference for a subject
   that has its guide above.
 - Changing githost itself: [the architecture](../ARCHITECTURE.md),
-  [building locally](contributing/building.md) and the [UI conventions](contributing/ui.md).
+  [building locally](contributing/building.md), [how storage changes](contributing/storage.md) and
+  the [UI conventions](contributing/ui.md).

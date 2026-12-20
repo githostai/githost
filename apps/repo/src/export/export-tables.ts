@@ -40,7 +40,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     subject_id: "repo", // ? only where subject_kind = 'repo' (else a number, ref, sha or local id)
   },
 
-  // Issues: one number sequence for issues, pulls and issue files, the issues and their labels,
+  // Issues: one number sequence for issues and pulls, the issues and their labels,
   // milestones, assignees, mentions, comments, reactions, timeline and prior versions.
   issue_numbers: {},
   issues: {
@@ -76,10 +76,6 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   reactions: { account_id: "account" },
   issue_events: { actor_id: "account", actor_owner_id: "account" },
   issues_versions: { actor: "account" },
-  // Issues imported from issue files: who imported each, and how each part was credited (by the
-  // commit it came from; `part` names a comment or event by its id here, which the restore keeps).
-  issue_imports: { by_id: "account" },
-  issue_import_credits: {},
 
   // Pulls: the pull part, revisions, requested reviewers, reviews, line comments and threads, drafts,
   // sessions and the review id sequences.
@@ -239,8 +235,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   auto_add_projects:
     "which of this instance's Projects add issues from here by themselves: the Projects aren't exported",
   auto_add_waiting: "offers to those Projects in flight (project-items/offer)",
-  folder_projects:
-    "which of this instance's Projects are a folder's board here: the Projects aren't exported, and a target's Project links its folder again",
   // Spend: what each agent spent on each issue here, told by auth (program #389). Read only through
   // the budget-read filter (rev-auth): a copy would hand it to whoever reads the export.
   costs:
@@ -327,6 +321,12 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   imports: "imports in flight",
   receives: "pushes in flight",
   pack_jobs: "pack jobs in flight",
+  pack_roots:
+    "reclaim's roots as of its last sync: derived from the roots, and a restored repository seeds its own",
+  pack_roots_base:
+    "the roots object in force: a restored repository stores its own",
+  pack_roots_changed:
+    "changes to roots reclaim hasn't folded in yet: derived, and a restored repository seeds its own",
   pack_job_roots:
     "the roots the last pack job was given, kept for the next: derived, and a restored repository's first job copies its own",
   pack_work: "the pack aspect's marks and cursors: restore arms its own",

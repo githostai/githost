@@ -2,9 +2,7 @@
 // Only this module writes them. Every cursor is read (`.one()` / `.toArray()`), so no RETURNING is
 // left unread to break the next transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/repo/0001-repo.sql";
-import migration0002 from "../../migrations/repo/0002-audit.sql";
-import migration0003 from "../../migrations/repo/0003-pushed-bytes.sql";
+import migration0003 from "../../migrations/repo/0003-tables.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
@@ -13,9 +11,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "./repo.ts";
 
 const repoMigrations: readonly Migration[] = [
-  { aspect: "repo", version: 1, name: "repo", sql: migration0001 },
-  { aspect: "repo", version: 2, name: "audit", sql: migration0002 },
-  { aspect: "repo", version: 3, name: "pushed-bytes", sql: migration0003 },
+  { aspect: "repo", version: 3, name: "tables", sql: migration0003 },
 ];
 
 /** The row as SQL holds it: settings as JSON, the version as a counter. */

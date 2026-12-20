@@ -1,4 +1,4 @@
-// The ci aspect's workflows, runs and a run's jobs (migrations/ci/0002-runs.sql). A job is a ci_checks
+// The ci aspect's workflows, runs and a run's jobs (migrations/ci). A job is a ci_checks
 // row of kind `job`, written through CiSql.insertCheck so the newest per name at its head counts as a
 // check does. Every read is bounded: by primary key, by one index range, or by RUN_WINDOW index entries.
 import * as ActsSql from "../acts/acts-sql.ts";
@@ -6,7 +6,6 @@ import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { capPerms, type JobPerms } from "@githost/lib/claims";
 import { pastCounting } from "@githost/lib/page-skip";
-import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Events from "../events/events.ts";
 import type * as Ci from "./ci.ts";
@@ -563,7 +562,7 @@ function selectRuns(
   };
 }
 
-/** Each filter key's dimension in ci_run_counts (migrations/ci/0008-run-counts.sql). */
+/** Each filter key's dimension in ci_run_counts (migrations/ci). */
 const COUNT_DIMS: Readonly<Record<string, string>> = {
   workflow_id: "workflow",
   head_oid: "head",
@@ -811,7 +810,7 @@ function updateJob(
   sql.exec(
     "UPDATE ci_check_latest SET rank = ? WHERE head_oid = ? AND name = ? AND check_id = ?",
     CiSql.checkRank(u.status, u.conclusion),
-    ProvenanceSql.codeOf(sql, before.headOid),
+    before.headOid,
     before.name,
     before.checkId,
   );

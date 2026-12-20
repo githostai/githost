@@ -17,8 +17,6 @@ export interface DirectoryProject {
   readonly closed: boolean;
   /** An organization's template (0013-project-templates.sql). */
   readonly template: boolean;
-  /** The folder it's the board of, `<repoId>:<path>`; undefined for none. */
-  readonly folder: string | undefined;
   readonly shortDescription: string | undefined;
   readonly readme: string | undefined;
   /** Its items not archived, and its fields (0011-project-facts.sql). */
@@ -38,7 +36,6 @@ interface ProjectRow {
   public: number;
   closed: number;
   template: number;
-  folder: string | null;
   short_description: string | null;
   readme: string | null;
   items: number;
@@ -48,7 +45,7 @@ interface ProjectRow {
 }
 
 const COLUMNS =
-  "p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.folder, p.short_description, p.readme, p.items, p.fields, p.created_at, p.updated_at";
+  "p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.short_description, p.readme, p.items, p.fields, p.created_at, p.updated_at";
 
 const project = (r: ProjectRow): DirectoryProject => ({
   id: r.id,
@@ -60,7 +57,6 @@ const project = (r: ProjectRow): DirectoryProject => ({
   public: r.public === 1,
   closed: r.closed === 1,
   template: r.template === 1,
-  folder: r.folder ?? undefined,
   shortDescription: r.short_description ?? undefined,
   readme: r.readme ?? undefined,
   items: r.items,
@@ -411,20 +407,14 @@ export const listCursor = (id: number): string =>
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 
-/**
- * The `after` a list's cursor names; "older" for a cursor from before the lists took an order (a
- * Project's number, bare or GraphQL's `P` and a number), which named a place in number order alone and
- * so is refused rather than read as some other page; "invalid" for anything else.
- */
-export function listAfter(cursor: string): number | "older" | "invalid" {
-  if (/^\d{1,15}$/.test(cursor)) return "older";
+/** The `after` a list's cursor names; "invalid" for anything that isn't one. */
+export function listAfter(cursor: string): number | "invalid" {
   let text: string;
   try {
     text = atob(cursor.replace(/-/g, "+").replace(/_/g, "/"));
   } catch {
     return "invalid";
   }
-  if (/^P\d{1,12}$/.test(text)) return "older";
   const id = Number(/^I(\d{1,15})$/.exec(text)?.[1]);
   return Number.isSafeInteger(id) && id > 0 ? id : "invalid";
 }

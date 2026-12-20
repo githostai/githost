@@ -50,6 +50,11 @@ interface StandingAnswer {
   readonly standing: ProjectStanding;
   readonly readable: readonly number[];
   /**
+   * Of the repositories asked about, those whose owners weren't asked (projects-domain.ts portsOf:
+   * MAX_OWNERS_ASKED): their items are hidden, and say only why.
+   */
+  readonly unasked: readonly number[];
+  /**
    * The highest Project role an agent's grant and token let a collaborator's role give it, by their
    * organization_projects ("none" without it); null for anyone else, and for an agent neither bounds.
    */
@@ -58,6 +63,12 @@ interface StandingAnswer {
 
 /** The most repositories one standing call asks about. */
 const MAX_STANDING_REPOS = 1000;
+/**
+ * The most owners whose Tenants a standing call asks which of their repositories the caller reads:
+ * the Project's owner, and the two others with the most repositories among the items asked about. A
+ * Tenant answers only for its own, so an item from a fourth owner's repository is hidden.
+ */
+const MAX_OWNERS_ASKED = 3;
 
 /** An account as a Project shows it: a creator, an assignee. */
 interface ProjectPerson {
@@ -284,7 +295,11 @@ type StoredContent =
 type ItemContent =
   | StoredContent
   /** An issue or pull request in a repository the caller doesn't read: GitHub's REDACTED item, as it's answered (never stored). */
-  | { readonly type: "Redacted" };
+  | {
+      readonly type: "Redacted";
+      /** Hidden because its repository's owner wasn't asked (MAX_OWNERS_ASKED), not because the caller can't read it. */
+      readonly unasked?: true;
+    };
 
 /** An item's value for one custom field. */
 type ItemValue =
@@ -363,6 +378,17 @@ interface ItemPatch {
    * assigned to, changed there as the caller, so its Repo decides whether they may.
    */
   readonly assignees?: AssigneesChange | undefined;
+  /**
+   * githost's web alone (Undo of a write that closed the issue, "Auto-close issue"): reopen it as the
+   * caller, if it's still as that close left it. The value is the close's own time, its `closedAt`.
+   */
+  readonly reopen?: number | undefined;
+  /**
+   * githost's web alone (Undo): the values the item must still hold, the ones the write it takes back
+   * set, in place of `expect`; another is a 409. A change to its issue, or to another field, doesn't
+   * stop it.
+   */
+  readonly holds?: readonly ValueSet[] | undefined;
 }
 
 /** People put on an issue and taken off it, by account id. */
@@ -849,8 +875,6 @@ interface ProjectVal {
   readonly creator: ProjectPerson;
   /** What an organization's members may do here (GitHub's base role); a person's Project has none. */
   readonly baseRole: ProjectRole | "none";
-  /** The repository folder it's the board of, `<repoId>:<path>`; null for none. */
-  readonly folder: string | null;
   /** An organization's template, offered to start new Projects from (markProjectV2AsTemplate). */
   readonly template: boolean;
   readonly createdAt: number;
@@ -1503,9 +1527,22 @@ type FramedItem = Framed & { readonly item: ItemVal };
  * Status may not close it in its repository; or couldn't tell, as the repository didn't answer.
  */
 type AutoClose = "closed" | "refused" | "failed";
+/**
+ * What became of reopening the issue (ItemPatch.reopen). `changed`: it's closed, and it has changed
+ * since that close; `refused`: the caller may not reopen it; `failed`: its Repo didn't answer.
+ */
+type Reopened = "reopened" | "changed" | "refused" | "failed";
+/** An issue's state as its Repo just set it, for the item's copy of it. */
+type IssueState = Pick<
+  ContentFacts,
+  "state" | "stateReason" | "updatedAt" | "closedAt"
+>;
 /** The Repo's answer to an item's Status (PUT /project-items/:n/:projectId). */
 interface StatusTold {
   readonly autoClose: AutoClose | null;
+  readonly reopened: Reopened | null;
+  /** The issue's state now, when this closed or reopened it. */
+  readonly issue: IssueState | null;
 }
 /**
  * A write's answer: the item now, what it changed as it was (ItemBefore), and what auto-close did,
@@ -1514,6 +1551,8 @@ interface StatusTold {
 type ChangedItem = FramedItem & {
   readonly before: ItemBefore;
   readonly autoClose: AutoClose | null;
+  /** What reopening did; null when the write didn't ask, or the issue was open already. */
+  readonly reopened: Reopened | null;
 };
 type FramedItems = Framed & { readonly page: Page<ItemVal> };
 /**
@@ -1584,6 +1623,8 @@ interface ProjectAccess {
 export type {
   AutoClose,
   StatusTold,
+  IssueState,
+  Reopened,
   AutoAddPatch,
   AutoAddSave,
   AutoAddVal,
@@ -1763,6 +1804,7 @@ export {
   REPO_RANK,
   MAX_COLLABORATORS,
   MAX_STANDING_REPOS,
+  MAX_OWNERS_ASKED,
   MAX_TEXT_REPOS,
   withinTextRepos,
   contentFacts,

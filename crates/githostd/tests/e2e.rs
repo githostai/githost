@@ -62,7 +62,7 @@ fn start_runner_in(
     extra: serde_json::Value,
     knobs: serde_json::Value,
 ) -> Runner {
-    let exe = Path::new(env!("CARGO_BIN_EXE_githostd"));
+    let exe = Path::new(env!("CARGO_BIN_EXE_githost-runner"));
     start_program(exe, home, fake, extra, knobs)
 }
 
@@ -143,7 +143,7 @@ fn start_program(
 
 /// `githostd trust`, as register and join run it.
 fn trust(home: &Path) {
-    let t = Command::new(env!("CARGO_BIN_EXE_githostd"))
+    let t = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
         .args(["trust", "--home"])
         .arg(home)
         .env("CLAUDE_CONFIG_DIR", home.join("claude"))
@@ -571,10 +571,10 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     // Every request it made as the runner said which githostd made it, so githost can tell a copy
     // that's out of date. `--version` says the same.
     // Built for a test, it's no release.
-    let me = format!("githostd/{}-dev", env!("CARGO_PKG_VERSION"));
+    let me = format!("githost-runner/{}-dev", env!("CARGO_PKG_VERSION"));
     let said = fake.state.0.lock().unwrap().user_agents.clone();
     assert_eq!(said, [me.clone()].into(), "{said:?}");
-    let v = Command::new(env!("CARGO_BIN_EXE_githostd"))
+    let v = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
         .arg("--version")
         .output()
         .unwrap();
@@ -593,7 +593,7 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
     let version = |v: &str| {
         let at = brew.join("Cellar/githostd").join(v).join("bin/githostd");
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_githostd"), &at).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_githost-runner"), &at).unwrap();
         at
     };
     let link = brew.join("githostd");
@@ -1620,7 +1620,7 @@ fn joins_with_a_runner_token_from_the_web_read_from_stdin() {
     let fake = Fake::start();
     let h = home();
     let join = |token: &str| {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_githostd"))
+        let mut c = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
             .args(["join", "--host", &fake.url, "--home"])
             .arg(&h)
             .stdin(Stdio::piped())
@@ -1646,7 +1646,7 @@ fn joins_with_a_runner_token_from_the_web_read_from_stdin() {
     // The real one: checked, then saved readable only by this user, with githost's capacity.
     let o = join(&fake.runner_token);
     assert!(o.status.success(), "{o:?}");
-    assert!(String::from_utf8_lossy(&o.stdout).contains("githostd run"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("githost-runner run"));
     assert_eq!(
         std::fs::read_to_string(h.join("runner-token")).unwrap(),
         fake.runner_token
@@ -1783,6 +1783,67 @@ fn a_turn_the_gateway_refused_at_the_budget_says_so_as_it_sleeps() {
     assert!(!why.contains("API Error"), "the harness's words: {said}");
 }
 
+/// githost's gateway finds no Claude secret for the agent: it sleeps at once, whatever its idle
+/// timeout, and says so, since only its person can put that right.
+#[test]
+fn an_agent_with_no_claude_secret_sleeps_and_says_so() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "stayAlive": true, "answer": { "isApiErrorMessage": true, "apiErrorStatus": 400,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "API Error: 400 This agent has no Claude secret it can use. words of the gateway" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1",
+        "idle_timeout_minutes": 60 }),
+    );
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "no-key", "{said}");
+    assert_eq!(
+        said["why"],
+        "its last turn failed: There's no secret for its model that it can use."
+    );
+}
+
+/// An agent started on a model nobody has: whoever started it hears which name there's no model for,
+/// in githostd's words and not the harness's.
+#[test]
+fn a_model_nobody_has_is_named_as_the_agent_sleeps() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "answer": { "isApiErrorMessage": true, "apiErrorStatus": 404,
+            "message": { "model": "<synthetic>", "content": [{ "type": "text",
+                "text": "words of the harness" }] } } })
+        .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test",
+        "model": "claude-opus-55", "effort": "medium" });
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "no-model", "{said}");
+    let sentence = "There's no model named claude-opus-55 that it can use.";
+    assert_eq!(said["message"], sentence, "{said}");
+    assert_eq!(said["why"], format!("its last turn failed: {sentence}"));
+}
+
 #[test]
 fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     let fake = Fake::start();
@@ -1814,7 +1875,7 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
         serde_json::from_slice(&std::fs::read(r.home.join("state.json")).unwrap()).unwrap();
     let nonce = state["sessions"]["s-fern-1"]["nonce"].as_str().unwrap();
     let addr = std::fs::read_to_string(r.home.join("helper-addr")).unwrap();
-    let mut helper = Command::new(env!("CARGO_BIN_EXE_githostd"))
+    let mut helper = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
         .args([
             "credential",
             "get",
@@ -2543,7 +2604,7 @@ impl Contained {
         std::fs::create_dir_all(&bin).unwrap();
         std::os::unix::fs::symlink(claude, bin.join("claude")).unwrap();
         let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
-        let child = Command::new(env!("CARGO_BIN_EXE_githostd"))
+        let child = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
             .args(["container", "--home"])
             .arg(person.join(".githostd"))
             .env("HOME", person)

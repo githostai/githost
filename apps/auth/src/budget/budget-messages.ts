@@ -77,7 +77,7 @@ function parseChildId(text: string): number {
   return id;
 }
 
-/** The longest name an entry carries: a goal's, a repository's full name and an issue file's path. */
+/** The longest name an entry carries: a goal's, in words or a repository's full name and an issue's number. */
 const MAX_NAME = 1024;
 
 /** One ledger entry. */
