@@ -1,5 +1,5 @@
 // A repository's newest ref updates (repo's GET /log?before=&limit=, newest first) as the pages
-// draw them (lib/api.ts LogEntry, the gateway's GET .../log): RepoSide's "Recent activity" and the
+// draw them (lib/api.ts LogEntry): RepoSide's "Recent activity" and the
 // "Compare & pull request" prompt (lib/propose.ts recentPushes), and the ref log page a page at a
 // time (readLogPage). Repo names who made each update by account id, so a page names them in its
 // one directory batch (logIds, then people()).
@@ -69,7 +69,7 @@ export function logIds(log: readonly Repo.RefUpdate[]): number[] {
   );
 }
 
-/** Why it moved, in the gateway's words: a queue's merge into its base reads as a merge. */
+/** Why it moved, in the pages' words: a queue's merge into its base reads as a merge. */
 const reasonOf = (r: Repo.RefUpdate["reason"]): LogEntry["reason"] =>
   r === "queue" ? "merge" : r;
 

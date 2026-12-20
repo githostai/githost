@@ -294,6 +294,42 @@ function recordNamedPage(
     outbox.put(Notify.inboxDest(id), { type: "inbox/delivery", at, delivery });
 }
 
+/**
+ * Whose move pull request `number` is, for `accounts` asked to review it: the review is ready for them
+ * while it isn't its author's (inbox slots/asks.ts). Quiet: the pull request's own events say what
+ * happened, and this only moves what's ready. Its version is this log's newest, the event that moved it
+ * or one before. A team's members aren't told: their asks stand until the request does.
+ */
+function recordTurn(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  number: number,
+  accounts: readonly number[],
+  onAuthor: boolean,
+  outbox: Notify.Outbox,
+  at: number,
+): void {
+  const { sql, entity } = context;
+  const row = IssuesSql.selectRow(sql, number);
+  if (row === undefined) return;
+  const v = EventsSql.lastSeq(sql);
+  const { now, was } = NotifyState.flag("turn", onAuthor, !onAuthor);
+  const delivery: Inbox.Delivery = {
+    ...subjectBase(
+      entity,
+      row,
+      "r" + String(entity.repoId) + ".t" + String(v) + "." + String(number),
+      null,
+      at,
+    ),
+    reason: null,
+    involved: null,
+    quiet: true,
+    state: { v, now, was },
+  };
+  for (const id of accounts)
+    outbox.put(Notify.inboxDest(id), { type: "inbox/delivery", at, delivery });
+}
+
 /** The reference's facet as its text stands: what notify-state.ts wrote at first, or "" when it names `number` no more. */
 function namedNow(
   sql: Repo.Context["sql"],
@@ -941,6 +977,7 @@ export {
   recordNamedPage,
   recordParticipantPage,
   recordTeamPage,
+  recordTurn,
   recordWatcherPage,
   rewriteTeamPage,
 };

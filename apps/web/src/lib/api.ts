@@ -41,7 +41,7 @@ export interface Grant {
   refs: readonly string[] | null;
   paths: readonly string[] | null;
 }
-/** GitHub's repository permissions for the viewer (platform; optional until it ships). */
+/** GitHub's repository permissions for the viewer. */
 export interface RepoPermissions {
   admin: boolean;
   maintain: boolean;
@@ -50,8 +50,8 @@ export interface RepoPermissions {
   pull: boolean;
 }
 export interface RepoDetail {
-  /** What the viewer may do (platform adds it; until then lib/can.ts falls back to role). */
-  permissions?: RepoPermissions;
+  /** What the viewer may do (lib/can.ts reads it). */
+  permissions: RepoPermissions;
   /** Archived by its owner: read-only for everyone (GitHub's `archived`), so no write is offered. */
   archived: boolean;
   /** The repository's wiki is on (its Wiki tab shows). */
@@ -101,8 +101,6 @@ export interface Ref {
   oid: string;
   peeled: string | null;
   protected: boolean;
-  /** Whether the viewer may push to this ref directly (platform; optional until it ships). */
-  viewerCanPush?: boolean;
   /** On a branch: the pull request (open, closed or merged) whose head is this branch's tip. */
   pull?: number;
 }

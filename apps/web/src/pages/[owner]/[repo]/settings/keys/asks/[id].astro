@@ -1,5 +1,5 @@
 ---
-// Answering an agent's ask for a key it lacks (keys-store's asks): what it asked for and why, in its words,
+// Answering an agent's ask for a key it lacks (apps/repo/src/keys): what it asked for and why, in its words,
 // then where the key may go, said by the person. The ask's place is only the agent's suggestion: where the
 // name is a service githost knows and the agent asked for another host, the known host is filled in and the
 // page says so first, naming both, since that's where a key could go to the wrong place; where the name isn't
@@ -42,7 +42,7 @@ const agent = ask.agent ?? "This agent";
 const saved = listed.keys.find((k) => k.name === ask.name);
 // The known service's hosts, where the agent asked for others: filled in instead of the asked ones.
 const elsewhere = ask.usual !== null && !ask.usualHosts;
-// An ask that names no requests starts with neither choice made: the person picks (keys-lead, design-head).
+// An ask that names no requests starts with neither choice made: the person picks.
 const startAt: KeyTyped = { ...typedOf(ask.place), any: ask.place.calls === null ? null : false, name: ask.name, hosts: (elsewhere && ask.usual !== null ? ask.usual.hosts : ask.place.hosts).join("\n") };
 const now = Date.now();
 

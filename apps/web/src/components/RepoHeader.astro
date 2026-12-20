@@ -22,7 +22,7 @@ import Label from "./Label.astro";
 import UnderlineNav from "./UnderlineNav.astro";
 import WatchMenu from "./WatchMenu.astro";
 export interface Props {
-  /** The repository's full name (`name` today, `owner/name` with namespaces). */
+  /** The repository's full name (`owner/name`). */
   name: string;
   /** The selected tab; null on a page under none of them (the repository's search). */
   tab: RepoTabKey | null;
@@ -39,8 +39,7 @@ const slash = name.indexOf("/");
 const owner = detail?.owner ?? (slash > 0 ? name.slice(0, slash) : null);
 const short = slash > 0 ? name.slice(slash + 1) : name;
 const visibility = detail?.visibility ?? "private";
-const role = detail?.role ?? null;
-const tabs = repoTabs({ name, role, permissions: detail?.permissions, openPulls, openIssues: detail?.open_issues, hasWiki: detail?.has_wiki, agentsPage: detail?.agents_page });
+const tabs = repoTabs({ name, permissions: detail?.permissions, openPulls, openIssues: detail?.open_issues, hasWiki: detail?.has_wiki, agentsPage: detail?.agents_page });
 const Title = primary ? "h1" : "p";
 // Plans: one line, and only once the owner is over what its plan includes (100%): the header is
 // on every page of the repository, so it speaks only when something is about to stop. At 80% the

@@ -1,6 +1,6 @@
-// A repository's wiki, as its pages read it (program#395; how it works: githost/githost's wiki, How a wiki works).
-// The wiki of `owner/x` is the repository `owner/x.wiki` (plat-wiki), and its pages are GitHub's
-// (product-head, #395): a page is a Markdown file on the default branch, addressed by its name, the
+// A repository's wiki, as its pages read it (program#395; how it works: docs/contributing/wikis.md).
+// The wiki of `owner/x` is the repository `owner/x.wiki`, and its pages are GitHub's:
+// a page is a Markdown file on the default branch, addressed by its name, the
 // file's name without `.md` (`/owner/x/wiki/Product-Status`), unique across the folders that may
 // hold the files. Its title is that name with hyphens read as spaces. `Home` is the front page;
 // `_Sidebar.md` and `_Footer.md` are the wiki's own. Pure functions over what the pages already
@@ -361,7 +361,7 @@ export interface NavGroup {
 }
 
 /**
- * `_Sidebar.md` read as navigation (design: w1): a heading is a group, a list item that's a link
+ * `_Sidebar.md` read as navigation: a heading is a group, a list item that's a link
  * is an entry (`[[Page]]`, `[[Page|words]]` or `[words](Page-Name)`), and a nested list is the
  * pages under it, a section that opens: the sidebar is how a wiki is organized, as on GitHub.
  * Lines that are neither are left out. Undefined when it has no entries at all, so the page lists
