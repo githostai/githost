@@ -1145,11 +1145,11 @@ describe("notify's pages: what one costs, beside a small audience and a large on
   }
 
   /** The first notify/participant-page a comment queues, on a thread of `commenters`, run; or its words' page after an edit. */
-  function participantPage(
+  async function participantPage(
     commenters: number,
     words: boolean,
   ): Promise<{ read: number; written: number }> {
-    return withCollab(async (access) => {
+    return await withCollab(async (access) => {
       const { sql } = access.context;
       const n = IssuesOps.openIssue(
         access,
@@ -1194,11 +1194,11 @@ describe("notify's pages: what one costs, beside a small audience and a large on
   }
 
   /** A notify/team-page of a team's full page of members, on an issue `subscribers` already follow. */
-  function teamPage(
+  async function teamPage(
     subscribers: number,
     words: boolean,
   ): Promise<{ read: number; written: number }> {
-    return withCollab(async (access) => {
+    return await withCollab(async (access) => {
       const { sql } = access.context;
       const n = IssuesOps.openIssue(
         access,
