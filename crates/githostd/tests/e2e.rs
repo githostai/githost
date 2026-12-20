@@ -217,6 +217,18 @@ fn records(r: &Runner) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// The first record that `is` the one, waited for: githostd tells githost first and records it after.
+fn recorded(r: &Runner, is: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(v) = records(r).into_iter().find(&is) {
+            return v;
+        }
+        assert!(Instant::now() < until, "no such record: {:?}", records(r));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     let fake = Fake::start();
@@ -386,10 +398,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     assert_eq!(row["flags"]["permissionMode"], "acceptEdits");
 
     // Asleep: what it left running was stopped, with a record.
-    let swept = records(&r)
-        .into_iter()
-        .find(|v| v["state"] == "asleep")
-        .unwrap();
+    let swept = recorded(&r, |v| v["state"] == "asleep");
     let pids: Vec<i32> = swept["swept"]
         .as_array()
         .unwrap()
@@ -1045,14 +1054,7 @@ fn a_finished_session_sleeps_once_idle_but_not_during_a_long_tool_call() {
         row["pid"].is_null(),
         "the finished process is still there: {row}"
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !records(&r)
-        .iter()
-        .any(|x| x["session"] == "s-dora-1" && x["state"] == "asleep")
-    {
-        assert!(std::time::Instant::now() < deadline, "no asleep record");
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
+    recorded(&r, |v| v["session"] == "s-dora-1" && v["state"] == "asleep");
 }
 
 #[test]
@@ -1333,14 +1335,24 @@ fn no_agent_starts_where_claude_codes_sandbox_cant() {
         ("refuses", "uid map"),
         ("missing", "install the packages `bubblewrap` and `socat`"),
     ] {
-        no_agent_starts(bwrap, says);
+        no_agent_starts(bwrap, says, false);
     }
+    // A yes to working without the sandbox doesn't cover what installing would put right.
+    no_agent_starts(
+        "missing",
+        "install the packages `bubblewrap` and `socat`",
+        true,
+    );
 }
 
 #[cfg(target_os = "linux")]
-fn no_agent_starts(bwrap: &str, says: &str) {
+fn no_agent_starts(bwrap: &str, says: &str, without_sandbox: bool) {
     let fake = Fake::start();
-    let r = start_runner(&fake, json!({}), json!({ "bwrap": bwrap }));
+    let r = start_runner(
+        &fake,
+        json!({ "without_sandbox": without_sandbox }),
+        json!({ "bwrap": bwrap }),
+    );
     fake.agent("ada", "unused-until-minted");
     fake.push_job(json!({
         "id": "j1", "kind": "start", "session": "s1", "message": "Hello.", "by": "owner",
@@ -1353,12 +1365,79 @@ fn no_agent_starts(bwrap: &str, says: &str) {
         why.contains("no agent starts") && why.contains(says),
         "{why}"
     );
+    // Where it's installed and can't start, the way to say yes to working without it.
+    assert_eq!(why.contains("join again"), bwrap == "refuses", "{why}");
     assert!(
         records(&r)
             .iter()
             .any(|x| x["warning"].as_str().is_some_and(|w| w.contains(says))),
         "said as githostd starts too"
     );
+}
+
+/// Where the sandbox is installed and can't start, and the person said yes at join to agents running
+/// without it, a session starts with Claude Code's sandbox off and the same walls, and the computer's page
+/// says so. Once the sandbox runs again, the next session is in it and the page stops saying so.
+#[cfg(target_os = "linux")]
+#[test]
+fn where_the_person_said_yes_agents_run_without_the_sandbox_until_it_runs_again() {
+    const SAYS: &str = "Agents here run without Claude Code's sandbox";
+    let fake = Fake::start();
+    let r = start_runner(
+        &fake,
+        json!({ "without_sandbox": true }),
+        json!({ "bwrap": "refuses" }),
+    );
+    // A report after the first `from` that says it, or doesn't.
+    let says = |from: usize, yes: bool| {
+        for _ in 0..300 {
+            let reports = fake.calls("/api/runner/report");
+            if reports.iter().skip(from).any(|c| {
+                c.2["conditions"].is_array() && c.2["conditions"].to_string().contains(SAYS) == yes
+            }) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!(
+            "no report {} it",
+            if yes { "said" } else { "stopped saying" }
+        );
+    };
+    let start = |login: &str, id: &str| {
+        fake.agent(login, "unused-until-minted");
+        fake.push_job(json!({
+            "id": id, "kind": "start", "session": format!("s-{id}"), "message": "Hello.", "by": "owner",
+            "agent": { "login": login, "name": login, "email": format!("1+{login}@noreply.githost.test") },
+            "repos": []
+        }));
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        let settings: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(r.home.join(format!("sessions/s-{id}/settings.json"))).unwrap(),
+        )
+        .unwrap();
+        settings
+    };
+    says(0, true);
+    let without = start("ada", "j1");
+    assert_eq!(without["sandbox"], json!({ "enabled": false }));
+    // The walls stay: the guard, and the same permissions, Bash allowed so nothing waits on a prompt.
+    assert!(without["hooks"]["PreToolUse"].is_array(), "{without}");
+    assert_eq!(without["permissions"]["denyInsteadOfPrompting"], true);
+    assert!(
+        without["permissions"]["allow"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Bash")),
+        "{without}"
+    );
+
+    std::fs::write(r.home.join("bin/bwrap"), "#!/bin/sh\nexit 0\n").unwrap();
+    let within = start("bea", "j2");
+    assert_eq!(within["sandbox"]["enabled"], true);
+    assert_eq!(within["sandbox"]["failIfUnavailable"], true);
+    says(fake.calls("/api/runner/report").len(), false);
 }
 
 /// Without githost's plugin nothing counts what a session spends or stops it, so an agent that has
@@ -3079,6 +3158,64 @@ fn a_session_under_remote_control_says_so_at_each_launch_and_needs_the_plugin() 
         "{}",
         roster(&r)
     );
+}
+
+/// Whether a session's Remote Control link is live is a fact of its own in the report: sent as it
+/// changes, with since when and why, and not again while it stays so.
+#[test]
+fn a_remote_control_link_that_ends_is_reported_as_it_ends_and_as_its_back() {
+    let fake = Fake::start();
+    fake.agent("rhea", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "link_look_secs": 1 }),
+        json!({}),
+    );
+    std::fs::create_dir_all(r.home.join("agents/rhea")).unwrap();
+    std::fs::write(
+        r.home.join("agents/rhea/.fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "l1", "kind": "start", "agent": { "login": "rhea", "budget": false, "remote_control": true }, "session": "s-rhea-1" }));
+    let url = ack_of(&fake, "l1", 60)["remote_control_url"].clone();
+    let link = |live: bool| {
+        let c = fake.wait_call(60, move |c| {
+            c.1 == "/api/runner/report" && c.2["sessions"][0]["remote_control_link"]["live"] == live
+        });
+        c.2["sessions"][0].clone()
+    };
+    let up = link(true);
+    assert!(up["remote_control_link"].get("cause").is_none(), "{up}");
+    let since = |s: &serde_json::Value| s["remote_control_link"]["since"].as_i64().unwrap();
+
+    let knobs = r.home.join("claude/fake/knobs.json");
+    std::fs::write(
+        &knobs,
+        json!({ "linkEnds": "Remote Control stopped: the app is signed out of Claude" })
+            .to_string(),
+    )
+    .unwrap();
+    let down = link(false);
+    assert_eq!(down["remote_control_link"]["cause"], "signed-out", "{down}");
+    assert_eq!(down["state"], "running", "{down}");
+    assert_eq!(down["remote_control_url"], url, "the link it had: {down}");
+    assert!(since(&down) >= since(&up));
+
+    // Still down: looked at again, and nothing more to say.
+    fake.state.0.lock().unwrap().calls.clear();
+    std::thread::sleep(Duration::from_secs(5));
+    let more = fake.state.0.lock().unwrap().calls.clone();
+    assert!(
+        more.iter()
+            .filter(|c| c.1 == "/api/runner/report")
+            .all(|c| since(&c.2["sessions"][0]) == since(&down)),
+        "{more:?}"
+    );
+
+    std::fs::write(&knobs, "{}").unwrap();
+    let back = link(true);
+    assert!(since(&back) > since(&down), "{back}");
 }
 
 /// A person's own Claude Code beside githostd's, each with its daemon. Before a session under Remote
