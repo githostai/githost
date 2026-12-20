@@ -2,6 +2,7 @@
 // the ids of the instance it was taken on, and beside each page the names those ids have there now, so
 // another instance can tell which of its own accounts, repositories, teams and Projects they are.
 // The names the log kept as they were then (audit_names) come in pages of their own.
+import type * as AuditMoved from "@githost/lib/audit-moved";
 import type * as Audit from "@githost/lib/audit";
 
 /** One entry: its number in the log it was taken from, and the entry whole. */
@@ -62,6 +63,11 @@ interface RestorePage {
 interface Restored {
   readonly restored: number;
   readonly left: number;
+  /**
+   * The names the page gave, by kind, that nobody here has (#475): the operator's restore counts them
+   * once however many pages give them.
+   */
+  readonly unfound: Readonly<Record<AuditMoved.Kind, readonly string[]>>;
 }
 
 /** The most a page carries: of entries, and of names. */

@@ -373,6 +373,16 @@ async function restore(
   page: AuditBackup.RestorePage,
 ): Promise<AuditBackup.Restored> {
   const resolve = await here(context, page.named);
+  const missing = (kind: Kind): string[] =>
+    Object.entries(page.named[kind]).flatMap(([id, name]) =>
+      resolve(kind, Number(id)) === undefined ? [name] : [],
+    );
+  const unfound: AuditBackup.Restored["unfound"] = {
+    account: missing("account"),
+    repository: missing("repository"),
+    team: missing("team"),
+    project: missing("project"),
+  };
   const to: AuditMoved.To = (kind, id) => {
     const moved = resolve(kind, id) ?? AuditMoved.absent(id);
     if (moved === undefined) throw new TooLarge();
@@ -424,7 +434,7 @@ async function restore(
       }
       if (AuditBackupSql.insertName(sql, { ...n, id })) restored++;
     }
-    return { restored, left };
+    return { restored, left, unfound };
   });
 }
 

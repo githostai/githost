@@ -12593,7 +12593,7 @@ jobs:
           plain(giving.html).includes(
             "It comes out of your own budget, which has $21.00 left.",
           ) &&
-          !giving.html.includes("Take it away…"),
+          !giving.html.includes("Remove its budget…"),
         `${helper}&fund=1, as the agent that made it: ${giving.status} ${v.join("\n    ")}`,
       );
       const gave = await maker.post(helper, { action: "fund", amount: "1" });
@@ -12608,7 +12608,7 @@ jobs:
           ),
         "what an agent gave didn't come out of its own budget",
       );
-      // Take it away: the question says what it spends from then. A budget that changed since moves
+      // Remove its budget: the question says what it spends from then. A budget that changed since moves
       // nothing; confirmed, it's gone, and the tab says so with who did it.
       const question = await b.get(`${tab}&confirm=unbudget`);
       v = await audit(`${tab}&confirm=unbudget`, question.html);
@@ -14118,8 +14118,9 @@ jobs:
       inBudget(`${home}/views/1`, empty);
       const unmatched = await b.get(`${home}/views/1?filter=nothing-like-it`);
       expect(
-        shows(unmatched.html, "No items match this filter"),
-        "a filter that matches nothing doesn't say so",
+        shows(unmatched.html, "No items match this filter") &&
+          shows(unmatched.html, "Add item"),
+        "a filter that matches nothing doesn't say so, or its owner can't add to it",
       );
       v = await audit(`${home}/views/1`, empty.html);
       expect(v.length === 0, v.join("\n    "));

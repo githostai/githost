@@ -100,7 +100,7 @@ them all.
   Each row says where its transcripts from there go, and whether that's the computer's answer or one for this agent
   alone. Change… opens three choices in place: follow the computer, keep them on githost, or keep them only on the
   computer. What's sent and who reads it is said once, on the computer's page, which each row links.
-- **Taking its budget away** asks first, and says what it spends from then: the one budget above it that it would be, with what's left there, or that
+- **Taking its budget away** ("Remove its budget…") asks first, and says what it spends from then: the one budget above it that it would be, with what's left there, or that
   nothing limits it. auth says which (`GET /budget/above`), only to who may set its budget, and only where it's said. The
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken
   away, and by whom. The question's other figures are this agent's own.
@@ -131,7 +131,8 @@ them all.
   organization's owners or deputies, an administrator). It asks first, and says it's for good and that what it did
   stays. It also says what auth's hand-back does: its open issues and pull requests go to whoever made it (or to the
   person at the head of its chain, where its maker can't take one), and so do the agents it made, and repositories it
-  owns go to its owner. Then the page says Retired, as it does for one retired through the API.
+  owns go to its owner. Right after, only the Done note shows, with where its unspent budget went; from then on, one
+  quiet line under the header says who retired it and when, and that what it did stays.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.
