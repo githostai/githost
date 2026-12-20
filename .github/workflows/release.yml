@@ -160,11 +160,24 @@ jobs:
             | jq -r 'select(.executable != null and .target.name == "walls") | .executable' \
             | tr -d '\r' | while read -r at; do cp "$at" "$RUNNER_TEMP/trials/walls.exe"; done
           ls -l "$RUNNER_TEMP/trials/walls.exe"
+          # A next version to upgrade to while the installed one runs (WALLS_NEXT): Windows can't run
+          # a new program in a running one's place, so the switch to it is the trial's to show. Built
+          # last, from this checkout stamped another version, and nothing else uses the checkout after.
+          next=0.1.1-next
+          # No end anchors: a Windows checkout may end its lines with \r.
+          sed -i "0,/^version = \"$VERSION\"/s//version = \"$next\"/" crates/githostd/Cargo.toml
+          sed -i "/^name = \"githostd\"/{n;s/^version = \"$VERSION\"/version = \"$next\"/}" Cargo.lock
+          GITHOSTD_RELEASE="$next" cargo build --release --locked -p githostd
+          cp "target/release/$PROGRAM.exe" "$RUNNER_TEMP/trials/next.exe"
+          said="$("$RUNNER_TEMP/trials/next.exe" --version | tr -d '\r')"
+          [ "$said" = "$PROGRAM $next" ] || { echo "::error::the next version says $said"; exit 1; }
       - uses: actions/upload-artifact@v7
         if: matrix.windows-trials
         with:
           name: trials-Windows
-          path: ${{ runner.temp }}/trials/walls.exe
+          path: |
+            ${{ runner.temp }}/trials/walls.exe
+            ${{ runner.temp }}/trials/next.exe
           retention-days: 1
 
       # What `try` needs and can't build, having no Rust: the tests of the program, and a githost to serve.
@@ -240,7 +253,9 @@ jobs:
           & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) $v
           $bin = Join-Path $env:USERPROFILE '.local\bin'
           Add-Content $env:GITHUB_PATH $bin
-      - name: A real Claude Code under it, with no sandbox
+      - name: A real Claude Code under it, with no sandbox, and an upgrade while it runs
+        env:
+          WALLS_NEXT: ${{ runner.temp }}/trials/next.exe
         run: |
           Set-Location crates/githostd
           & "$env:RUNNER_TEMP/trials/walls.exe" --ignored --nocapture --test-threads=1
