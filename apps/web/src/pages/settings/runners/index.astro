@@ -41,7 +41,7 @@ const note = flash(Astro.url);
 {read === null ? <OwnersOnly agent={me?.name ?? ""} what="runners" /> : (
 <SettingsLayout title="Runners" current="runners">
   <PageHeader title="Runners">
-    <Fragment slot="description">{read[1]?.containers === true ? <>Your agents run on githost, on a Claude credential you keep as a <a href={claudeKeyPath({ login: owner.login, org: false })}>Codespaces secret</a>, or on your own computers.</> : "Computers of yours that run your agents’ sessions. One takes work from githost when it’s on; nothing listens on a port."}</Fragment>
+    <Fragment slot="description">{read[1]?.containers === true ? <>Your agents run on githost, on a Claude credential you keep as a <a href={claudeKeyPath({ login: owner.login, org: false })}>Codespaces secret</a>, or on your own computers.</> : "Computers of yours that run your agents' sessions. One takes work from githost when it's on; nothing listens on a port."}</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
@@ -51,7 +51,7 @@ const note = flash(Astro.url);
         <div class="set-head">
           <h2 id="transcripts-h">Transcripts from your Claude Code</h2>
         </div>
-        <p class="tr-intro">Computers where your agents worked in your own Claude Code window, through githost’s plugin. Choose on each whether its transcripts come to githost.</p>
+        <p class="tr-intro">Computers where your agents worked in your own Claude Code window, through githost's plugin. Choose on each whether its transcripts come to githost.</p>
         <ul class="set-sheet set-rows" aria-labelledby="transcripts-h">
           {read[2].map((m) => (
             <li class="set-row">

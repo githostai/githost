@@ -32,9 +32,9 @@ const creates = Astro.locals.me?.kind === "user";
             <IdentityMark name={i.org} kind="Organization" size={32} />
             <span class="item-main">
               <a class="oi-name" href={orgPath(i.org)}>{i.org}</a>
-              <span class="oi-meta oi-said">{i.inviter ? <><a href={accountPath(i.inviter, "User")}>{i.inviter}</a> invited you</> : "You’re invited"} as {i.owner ? "an owner" : "a member"}, <Time at={i.createdAt} /></span>
+              <span class="oi-meta oi-said">{i.inviter ? <><a href={accountPath(i.inviter, "User")}>{i.inviter}</a> invited you</> : "You're invited"} as {i.owner ? "an owner" : "a member"}, <Time at={i.createdAt} /></span>
             </span>
-            <Button size="sm" href={`${orgPeoplePath(i.org).replace(/\/people$/, "/invitation")}`}>Answer<span class="sr-only"> {i.org}’s invitation</span></Button>
+            <Button size="sm" href={`${orgPeoplePath(i.org).replace(/\/people$/, "/invitation")}`}>Answer<span class="sr-only"> {i.org}'s invitation</span></Button>
           </li>
         ))}
       </ul>

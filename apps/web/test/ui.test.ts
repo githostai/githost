@@ -507,7 +507,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       text(section("spend-h")),
-      /\$12\.50 left in your agents’ budgets/,
+      /\$12\.50 left in your agents' budgets/,
     );
     // Decisions aren't a githost mechanism: none here.
     assert.doesNotMatch(html, /the secret plan|Approve the CI run/);
@@ -516,7 +516,7 @@ void describe("server rendering", () => {
     // What the agents say is in their own words, never a list of their acts.
     assert.doesNotMatch(section("agents-h"), /(?:Lately|Since): |opened #4/);
     assert.doesNotMatch(html, /Ask to rebase|\d+ pushes?\b|merges cleanly/);
-    assert.doesNotMatch(html, /Couldn’t read/);
+    assert.doesNotMatch(html, /Couldn't read/);
   });
 
   void test("Home: a read of the viewer's own agents that fails says so in its place, never that they're silent or absent", async () => {
@@ -535,7 +535,10 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       });
       const html = await res.text();
-      assert.match(html, /acceptance’s agents couldn’t be read just now\./);
+      assert.match(
+        html,
+        /acceptance(?:'|&#39;)s agents couldn(?:'|&#39;)t be read just now\./,
+      );
       assert.doesNotMatch(html, /None of your agents is stuck/);
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
@@ -546,7 +549,7 @@ void describe("server rendering", () => {
       const agents = await home();
       assert.match(
         agents,
-        /Couldn’t read (some of )?your agents just now\. <a href="\/"[^>]*>Reload</,
+        /Couldn't read (some of )?your agents just now\. <a href="\/"[^>]*>Reload</,
       );
       assert.doesNotMatch(
         agents,
@@ -555,7 +558,7 @@ void describe("server rendering", () => {
     } finally {
       await failRead("t101", "GET", "/statuses/latest", null);
     }
-    assert.doesNotMatch(await home(), /Couldn’t read/);
+    assert.doesNotMatch(await home(), /Couldn't read/);
   });
 
   void test("an agent's page says it couldn't read what the agent is on, never that it has nothing to say (githost#135)", async () => {
@@ -572,13 +575,13 @@ void describe("server rendering", () => {
       const page = await get("/agents/ada/builder-1");
       assert.match(
         page,
-        /Couldn’t read what builder-1 is on just now\. <a href="\/agents\/ada\/builder-1"[^>]*>Reload<\/a>/,
+        /Couldn't read what builder-1 is on just now\. <a href="\/agents\/ada\/builder-1"[^>]*>Reload<\/a>/,
       );
       assert.doesNotMatch(page, /hasn't said what it's on/);
       const repos = await get("/agents/ada/builder-1?tab=repositories");
       assert.match(
         repos,
-        /Couldn’t read builder-1(?:'|&#39;)s repositories just now/,
+        /Couldn't read builder-1(?:'|&#39;)s repositories just now/,
       );
       assert.doesNotMatch(repos, /No repositories you can see/);
     } finally {
@@ -588,7 +591,7 @@ void describe("server rendering", () => {
     // Put back, the On card is there again.
     assert.doesNotMatch(
       await get("/agents/ada/builder-1"),
-      /Couldn’t read what builder-1 is on/,
+      /Couldn't read what builder-1 is on/,
     );
   });
 
@@ -814,7 +817,7 @@ void describe("server rendering", () => {
       if (path !== "") {
         assert.match(
           scout,
-          /It keeps the role it has, from a repository you can’t read\./,
+          /It keeps the role it has, from a repository you can't read\./,
         );
         assert.match(scout, /data-ro-said[^>]*>Sonnet 5\.5, high effort</);
       }
@@ -855,13 +858,17 @@ void describe("server rendering", () => {
       return { status: r.status, text: await r.text() };
     };
     for (const [role, program, why] of [
-      ["broken", "acceptance/atlas", /roles\/broken\.md isn’t UTF-8 text\./],
+      [
+        "broken",
+        "acceptance/atlas",
+        /roles\/broken\.md isn(?:'|&#39;)t UTF-8 text\./,
+      ],
       [
         "gone",
         "acceptance/atlas",
-        /There’s no gone\.md in acceptance\/atlas’s/,
+        /There's no gone\.md in acceptance\/atlas's/,
       ],
-      ["worker", "hopper/diary", /There’s no repository hopper\/diary you can/],
+      ["worker", "hopper/diary", /There's no repository hopper\/diary you can/],
     ] as const) {
       const no = await startIn({ role, program });
       assert.equal(no.status, 422);
@@ -1146,7 +1153,7 @@ void describe("server rendering", () => {
     // How many agents stop with her, and whose: both are the acceptance organization's.
     assert.match(
       asked,
-      /2 agents are revoked with them, and their sessions stop[\s\S]*?Among them are 2 of acceptance’s agents, so what acceptance uses them for stops too\./,
+      /2 agents are revoked with them, and their sessions stop[\s\S]*?Among them are 2 of acceptance(?:'|&#39;)s agents, so what acceptance uses them for stops too\./,
     );
     assert.match(asked, /Revoke grace and 2 agents</);
     assert.match(asked, /A person's account can't be restored/);
@@ -2860,7 +2867,7 @@ void describe("server rendering", () => {
     assert.equal(res.headers.get("x-githost-not-saved"), "updating");
     const page = await res.text();
     assert.match(page, /githost is updating/);
-    assert.match(page, /wasn’t saved/);
+    assert.match(page, /wasn't saved/);
     assert.match(page, /href="\/acceptance\/atlas\/issues\/new"/);
     assert.doesNotMatch(page, /nothing you need to do/);
   });
@@ -4346,13 +4353,13 @@ void describe("server rendering", () => {
       .replace(/\s+/g, " ");
     assert.match(
       joining,
-      /A computer that says it’s Sam’s MacBook Unverified wants to run your agents/,
+      /A computer that says it(?:'|&#39;)s Sam(?:'|&#39;)s MacBook Unverified wants to run your agents/,
     );
     assert.match(joining, /Lisbon, PT, 192\.0\.2\.1/);
     assert.match(joining, /apple river stone/);
     assert.match(
       joining,
-      /Your agents will run on it while it’s on, with the Claude Code signed in there\./,
+      /Your agents will run on it while it's on, with the Claude Code signed in there\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -4371,7 +4378,7 @@ void describe("server rendering", () => {
     });
     assert.equal(added.status, 200);
     const addedHtml = await added.text();
-    assert.match(addedHtml, /Sam’s MacBook<\/strong> is added/);
+    assert.match(addedHtml, /Sam(?:'|&#39;)s MacBook<\/strong> is added/);
     assert.match(addedHtml, /href="\/agents"[^>]*>Start an agent on it</);
     const refused = await post(joinPath, { action: "refuse" });
     assert.match(await refused.text(), /Not added\. The code is used up/);
@@ -4391,7 +4398,7 @@ void describe("server rendering", () => {
     assert.match(one, /Who can start agents on it/);
     assert.match(
       one,
-      /Whoever you add reads, in their agents’ conversations, whatever those agents read here/,
+      /Whoever you add reads, in their agents' conversations, whatever those agents read here/,
     );
     assert.match(one, /aria-label="Remove ada\/builder-1"/);
     assert.match(one, /value="allow"/);
@@ -4439,7 +4446,7 @@ void describe("server rendering", () => {
     // It last reported an hour ago, so nothing can be saved from here.
     assert.match(
       leaving,
-      /This computer is offline, so githost can’t save its/,
+      /This computer is offline, so githost can't save its/,
     );
     assert.doesNotMatch(leaving, /sessions? first/);
     assert.match(
@@ -4480,13 +4487,13 @@ void describe("server rendering", () => {
     assert.equal(back.hash, "#remove");
     assert.equal(
       back.searchParams.get("done"),
-      "The 2 sessions on rack are stopping, pushing their work. Remove rack once they’ve ended.",
+      "The 2 sessions on rack are stopping, pushing their work. Remove rack once they've ended.",
     );
     // What the org's page reads to know its viewer owns it, then the queue's one call: none per session.
     assert.equal(stopping.headers.get("x-githost-web-subrequests"), "6");
     assert.match(
       leaving,
-      /couldn’t be pushed when a session ended: ada\/builder-1 in acceptance\/atlas\./,
+      /couldn't be pushed when a session ended: ada\/builder-1 in acceptance\/atlas\./,
     );
     const removed = await post("/settings/runners/r1", {
       action: "remove",
@@ -4541,7 +4548,7 @@ void describe("server rendering", () => {
     // Settings › Agents.
     assert.match(
       mine,
-      /Your organizations’ agents[\s\S]*href="\/orgs\/acceptance\/settings\/agents"[^>]*>acceptance’s agents</,
+      /Your organizations' agents[\s\S]*href="\/orgs\/acceptance\/settings\/agents"[^>]*>acceptance's agents</,
     );
     // An org's agents, for its owner: the same panel, on the org's Account, in its settings.
     assert.match(
@@ -4978,18 +4985,18 @@ void describe("server rendering", () => {
     assert.match(privileges, /href="\/orgs\/acceptance\/settings\/audit-log"/);
     // Agents get nothing from it, and the page leads to where an agent's access is changed.
     const agentsNote =
-      /An agent has only what it’s given itself, and never more than the person it acts for\.\s*<a href="\/docs\/using\/access#change-what-an-agent-can-reach"/;
+      /An agent has only what it's given itself, and never more than the person it acts for\.\s*<a href="\/docs\/using\/access#change-what-an-agent-can-reach"/;
     assert.match(privileges, /Agents get nothing from it, even as members/);
     assert.match(privileges, agentsNote);
     // The audit log: everyone and every team by name, and only what moved, in words.
     const log = await get("/orgs/acceptance/settings/audit-log");
     for (const said of [
-      "ada took team core’s Write on acceptance/atlas away",
+      "ada took team core's Write on acceptance/atlas away",
       "hopper got Read on acceptance/atlas by accepting an invitation",
       "hopper accepted an invitation to acceptance/atlas",
       "feature/*",
     ])
-      assert.ok(log.includes(said), said);
+      assert.ok(log.replaceAll("&#39;", "'").includes(said), said);
     assert.doesNotMatch(log, /refs\/heads\/feature|account \d+/);
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
@@ -5014,7 +5021,7 @@ void describe("server rendering", () => {
       get(`${P}?${new URLSearchParams({ confirm: "remove-member", login })}`);
     assert.match(
       await removing("grace"),
-      /They lose every role they have here, and so does the agent they made\. Agents of acceptance’s that they made stop until an owner adopts them\.[\s\S]*name="keep"[^>]*> Keep the 3 repositories they were given directly: acceptance\/atlas, acceptance\/site and 1 more/,
+      /They lose every role they have here, and so does the agent they made\. Agents of acceptance(?:'|&#39;)s that they made stop until an owner adopts them\.[\s\S]*name="keep"[^>]*> Keep the 3 repositories they were given directly: acceptance\/atlas, acceptance\/site and 1 more/,
     );
     assert.match(
       await removing("acceptance/scout"),
@@ -5072,7 +5079,7 @@ void describe("server rendering", () => {
     assert.match(core, /Core/);
     assert.match(core, /Add to team/);
     assert.match(core, /gets no access from it/);
-    assert.match(core, /agents on it don’t/);
+    assert.match(core, /agents on it don't/);
     assert.match(core, agentsNote);
     // Its repositories, each with the team's role there.
     assert.match(core, /acceptance\/atlas<\/a>/);
@@ -6457,7 +6464,7 @@ void describe("server rendering", () => {
       page,
       /Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a>/,
     );
-    assert.match(page, /aria-label="Remove acceptance\/lookout’s access"/);
+    assert.match(page, /aria-label="Remove acceptance\/lookout's access"/);
     // The visible words lead the name (WCAG 2.5.3); whose is said to screen readers after them.
     assert.match(
       page,

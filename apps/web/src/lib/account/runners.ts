@@ -414,8 +414,8 @@ export async function runnersPost(
           stopped === 0
             ? `Nothing on ${name} was left to stop.`
             : stopped === 1
-              ? `The session on ${name} is stopping, pushing its work. Remove ${name} once it’s ended.`
-              : `The ${String(stopped)} sessions on ${name} are stopping, pushing their work. Remove ${name} once they’ve ended.`,
+              ? `The session on ${name} is stopping, pushing its work. Remove ${name} once it's ended.`
+              : `The ${String(stopped)} sessions on ${name} are stopping, pushing their work. Remove ${name} once they've ended.`,
       });
       return { redirect: `${list}/${encodeURIComponent(id)}?${q}#remove` };
     }

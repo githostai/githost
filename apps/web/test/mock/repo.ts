@@ -2464,7 +2464,7 @@ export class RepoDomain {
         folder: "roles",
         commit: oid(0xa1),
         roles: [
-          ["broken", null, "roles/broken.md isn’t UTF-8 text"],
+          ["broken", null, "roles/broken.md isn't UTF-8 text"],
           ["reviewer", "claude-haiku-5-5", null],
           ["worker", null, null],
         ].map(([role, model, wrong]) => ({

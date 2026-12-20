@@ -104,7 +104,7 @@ export default function MachineShell({
   return (
     <section
       className={`mc-term${full ? " full" : ""}`}
-      aria-label={`Shell in ${short}’s codespace`}
+      aria-label={`Shell in ${short}'s codespace`}
       aria-describedby="mc-term-as"
     >
       <div className="mc-term-h">
@@ -296,7 +296,7 @@ function Shell({
     <div className="mc-shellbox" hidden={!shown}>
       {state === "opening" && (
         <p className="mc-term-state" role="status">
-          Opening a shell in {short}’s codespace…
+          Opening a shell in {short}'s codespace…
         </p>
       )}
       {state === "closed" && (

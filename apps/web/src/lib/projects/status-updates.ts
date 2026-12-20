@@ -124,7 +124,7 @@ export async function statusWrite(
       e.status === 403
         ? "Only someone who may change this Project posts a status update, and only its writer or an admin changes one."
         : e.status === 404
-          ? "Nothing changed: that status update isn’t here now."
+          ? "Nothing changed: that status update isn't here now."
           : `Nothing changed: ${e.message.replace(/\.$/, "")}.`,
     );
   }

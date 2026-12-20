@@ -37,7 +37,7 @@ export const firstProblem = (problems: KeyProblems): KeyField | undefined =>
 
 /** Beside the key, when something else kept it from being saved. */
 export const PASTE_AGAIN =
-  "Paste the key again. githost doesn’t keep one it didn’t save.";
+  "Paste the key again. githost doesn't keep one it didn't save.";
 /** When a change to a saved key needs the key: other addresses or headers, fewer included (it's sealed
  * to them), or more requests from someone who didn't save it. */
 export const PASTE_FOR_CHANGE = "Paste the key again. This change needs it.";
@@ -189,7 +189,7 @@ export function readWhere(
   if (hosts.length === 0)
     problems.hosts = "Say where it may go, such as api.example.com.";
   else if (bad !== undefined)
-    problems.hosts = `“${bad}” isn’t a whole public address, such as api.example.com. Leave out any port, path or wildcard.`;
+    problems.hosts = `“${bad}” isn't a whole public address, such as api.example.com. Leave out any port, path or wildcard.`;
   const headers: readonly KeyPlace.Header[] =
     typed.how === "held" && held !== undefined
       ? held.headers
@@ -226,7 +226,7 @@ export function readWhere(
     problems: {
       [field]:
         field === "header"
-          ? `A key can’t go in a header called “${typed.header}”.`
+          ? `A key can't go in a header called “${typed.header}”.`
           : sentence(place),
     },
   };
@@ -247,7 +247,7 @@ export function readKey(form: FormData): { key: string } | { problem: string } {
     ? { key }
     : {
         problem:
-          "A key goes on one line, with no spaces. One that’s a file or several lines can’t go to an address.",
+          "A key goes on one line, with no spaces. One that's a file or several lines can't go to an address.",
       };
 }
 
@@ -255,13 +255,13 @@ export function nameProblem(name: string): string | undefined {
   if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name))
     return name.length > 128
       ? "A name has at most 128 characters."
-      : "Use letters, digits and underscores, and don’t start with a digit.";
+      : "Use letters, digits and underscores, and don't start with a digit.";
   if (/^github_/i.test(name)) return "Names that start with GITHUB_ are taken.";
   // The one list repo refuses too (a key's name is a variable in an agent's container).
   const refused = refusedName(name);
   return refused === null
     ? undefined
-    : `${refused.charAt(0).toUpperCase()}${refused.slice(1).replace(/'/g, "’")}.`;
+    : `${refused.charAt(0).toUpperCase()}${refused.slice(1)}.`;
 }
 
 /** The end of a day someone chose (YYYY-MM-DD, UTC as the pages say dates); null for none chosen. */
@@ -303,7 +303,7 @@ export function refusal(
     case "key-needed":
       return { key: PASTE_FOR_CHANGE };
     case "name-taken":
-      return { name: `There’s already a key called ${at.key}.` };
+      return { name: `There's already a key called ${at.key}.` };
     case "keys-full":
       return {
         form: `${at.repo} has 100 keys, which is the most it can have. Remove one first.`,
@@ -315,21 +315,21 @@ export function refusal(
     case "claude-key":
       return {
         hosts:
-          "A key for Claude is a Codespaces secret, ANTHROPIC_API_KEY, rather than one of a repository’s keys.",
+          "A key for Claude is a Codespaces secret, ANTHROPIC_API_KEY, rather than one of a repository's keys.",
       };
     case "own-address":
-      return { hosts: "githost doesn’t send keys to itself." };
+      return { hosts: "githost doesn't send keys to itself." };
     case "agent-stopped":
       return { agent: `${agent} is stopped. Start it again first.` };
     case "agent-no-access":
       return {
-        agent: `${agent} can’t open ${at.repo}.`,
+        agent: `${agent} can't open ${at.repo}.`,
       };
     case "no-agent":
       return { agent: e.message + "." };
     case "sign-in-needed":
       return {
-        form: "This token can’t give or change a key: it wasn’t made by you while signed in. Sign in yourself, or use a token you made while signed in.",
+        form: "This token can't give or change a key: it wasn't made by you while signed in. Sign in yourself, or use a token you made while signed in.",
       };
     case "repo-moved":
       return {
@@ -337,7 +337,7 @@ export function refusal(
       };
     case "unavailable":
       return {
-        form: "This githost isn’t set up to keep keys yet. Whoever runs it can do that.",
+        form: "This githost isn't set up to keep keys yet. Whoever runs it can do that.",
       };
     default:
       return { form: e.message + "." };

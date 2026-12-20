@@ -26,7 +26,7 @@ const backHref = within === undefined || `/${within}` === asked ? undefined : `/
 ---
 <ErrorState status={403} title="Not yours to see" icon="lock">
   <p>{agent
-    ? `Your access doesn’t reach this page${within !== undefined ? ` in ${within}` : ""}. Whoever started you can give you more.`
-    : `Your access doesn’t reach this page${within !== undefined ? ` in ${within}` : ""}. Someone who manages ${within ?? "it"} can give you more.`}</p>
+    ? `Your access doesn't reach this page${within !== undefined ? ` in ${within}` : ""}. Whoever started you can give you more.`
+    : `Your access doesn't reach this page${within !== undefined ? ` in ${within}` : ""}. Someone who manages ${within ?? "it"} can give you more.`}</p>
   <Fragment slot="actions">{backHref !== undefined && <Button variant="primary" href={backHref}>Back to {within}</Button>}<Button variant={backHref === undefined ? "primary" : "default"} href={dashboardPath()}>Go home</Button></Fragment>
 </ErrorState>

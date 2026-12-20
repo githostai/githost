@@ -42,6 +42,10 @@ const REFUSED_TEXT: readonly (readonly [RegExp, string])[] = [
     /@ts-(?:ignore|expect-error|nocheck)\b/,
     "a compiler directive: fix the type error",
   ],
+  [
+    /[A-Za-z0-9)}>]’/,
+    "a curly apostrophe: write ' (curly quotation marks around somebody's words are fine)",
+  ],
 ];
 
 /**
