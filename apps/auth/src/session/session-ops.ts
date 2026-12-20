@@ -3931,13 +3931,17 @@ function noteMachine(
     recordMachine(context, said, Date.now());
 }
 
-/** Its machine was asked up: Starting, unless it's up already. Its runner says when it answers. */
+/**
+ * Its machine was asked up: Starting, unless it's up already, or asked for before and still waiting for a
+ * place. Its runner says when it answers.
+ */
 function machineStarting(context: Account.Context, at: number): void {
   const { state, idleMinutes } = SessionSql.selectMachine(
     context.sql,
     context.entity.accountId,
   );
-  if (state !== "Available") noteMachine(context, "Starting", at, idleMinutes);
+  if (state !== "Available" && state !== "Queued")
+    noteMachine(context, "Starting", at, idleMinutes);
 }
 
 /**
@@ -4508,7 +4512,16 @@ function viewFor(
   access: Account.ContextAccess,
   session: Session.Val,
 ): Session.View {
-  const view = Session.viewOf(session);
+  const { sql, entity } = access.context;
+  // Its place in githost's container: one started since on a computer waits for none.
+  const queued =
+    session.place === "codespace" &&
+    (session.state === "starting" || session.state === "asleep") &&
+    SessionSql.selectMachine(sql, entity.accountId).state === "Queued";
+  const view: Session.View = {
+    ...Session.viewOf(session),
+    ...(queued ? { queued } : {}),
+  };
   return readsBrief(access, session.goalSetBy, session.goalSetAt)
     ? view
     : { ...view, message: null };
