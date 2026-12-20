@@ -1836,7 +1836,7 @@ export async function ciChecks(t: Helpers) {
       [c.id],
       "by name",
     );
-    // Last, so what's above is checked whatever it answers: ours, sort=state (docs/contributing/ui.md:799;
+    // Last, so what's above is checked whatever it answers: ours, sort=state (docs/contributing/ui.md "Long lists";
     // gap #10).
     eq(
       byState.map(rank),

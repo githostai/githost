@@ -268,11 +268,19 @@ export async function restoreProject(
           body: { columns, rows },
         });
     }
-    const { repositories } = await c.json<{ repositories: number[] }>(
-      "POST",
-      `${api}/commit`,
-      { again: true },
-    );
+    // Each answer is a bounded step of the commit: asked until it's done.
+    let repositories: number[] = [];
+    for (;;) {
+      const step = await c.json<{ done: boolean; repositories: number[] }>(
+        "POST",
+        `${api}/commit`,
+        { again: true },
+      );
+      if (step.done) {
+        repositories = step.repositories;
+        break;
+      }
+    }
     for (const r of repositories)
       await c
         .req("POST", `${api}/repositories/${String(r)}`, {

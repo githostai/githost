@@ -1,5 +1,5 @@
-// Saying that a budget is running low, while there's time to add some, and that it's spent (the wiki's
-// How-budgets-and-spend-work, "Who hears what was spent"). It's the budget's agent that says it, for
+// Saying that a budget is running low, while there's time to add some, and that it's spent
+// (docs/contributing/agents.md, "Who hears, and who sees"). It's the budget's agent that says it, for
 // itself and everyone who spends from it.
 //
 // One message (budget/low) walks up from the agent, an account a step, to the nearest that can add
