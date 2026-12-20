@@ -95,7 +95,12 @@ fn serve(mut req: tiny_http::Request, dir: &Path, net: Net) {
         None => (0, len),
     };
     std::thread::sleep(net.rtt);
-    let mut headers = Vec::new();
+    // Each connection closed once answered. tiny_http serves a connection on a pool thread until
+    // the client closes it, and its pool can queue a new connection behind a busy thread (two
+    // arriving together both see one idle). ureq keeps connections open for reuse, so a queued get
+    // waited seconds, long enough to fail on the tests' 5 s stall or to leave gets of a wide
+    // fill one after another (4 of 16 in flight, no engine change).
+    let mut headers = vec![tiny_http::Header::from_bytes("connection", "close").unwrap()];
     if range.is_some() {
         headers.push(tiny_http::Header::from_bytes("content-range", format!("bytes {start}-{}/{len}", end.saturating_sub(1))).unwrap());
     }
