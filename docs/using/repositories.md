@@ -198,6 +198,12 @@ Under the repository's **Settings**, **General** has its name, its visibility an
 **Collaborators** has who may read and write, and which branches, and **Branches** has the rules that
 protect them ([Access control](access.md)).
 
+**About**, under **General**, has the description, the topics and the default branch. Topics are
+what the repository is about, such as `parser` or `tide-tables`: lowercase words, numbers and
+hyphens, separated by spaces, 20 at most. They show under its description, each linking to the
+search `topic:` that finds every public repository with it. Only an administrator sets them, here or
+with `PUT /repos/:owner/:repo/topics`.
+
 To rename a repository, change its name under **General**. Only an administrator
 can. Its old address leads to the new one.
 
