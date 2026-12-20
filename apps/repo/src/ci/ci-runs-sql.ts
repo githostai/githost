@@ -593,64 +593,81 @@ function runTotal(sql: SqlStorage, f: RunFilter): number | null {
   return row?.n ?? 0;
 }
 
-/** How many jobs run `runId` has at `attempt`: at most MAX_JOBS (256), one index range. */
-function countJobs(sql: SqlStorage, runId: number, attempt: number): number {
-  return sql
-    .exec<{ n: number }>(
-      "SELECT count(*) AS n FROM ci_checks WHERE run_id = ? AND attempt = ? AND kind = 'job'",
-      runId,
-      attempt,
-    )
-    .one().n;
-}
+/** How a job's conclusion counts as a failure in its run. */
+const FAILED: ReadonlySet<string | null> = new Set([
+  "failure",
+  "timed_out",
+  "startup_failure",
+]);
 
-const FAILED = "conclusion IN ('failure', 'timed_out', 'startup_failure')";
+/** The failed jobs a page names. */
+const MAX_FAILING = 20;
 
-/** How run `runId`'s jobs at `attempt` stand, every one of them: one index range (≤256 rows). */
-function countJobStates(
+/**
+ * A page of run `runId`'s jobs at `attempt`, after job `after` and past `skip` more, with how every job
+ * of the attempt stands. The attempt is read once (at most MAX_JOBS, 256, one index range), which says
+ * where the page starts as well, so the jobs before it are never read whole; then the page's own.
+ */
+function selectJobsPage(
   sql: SqlStorage,
+  repoId: number,
   runId: number,
   attempt: number,
-): Ci.JobsPage["states"] {
-  return sql
+  page: {
+    readonly after: number;
+    readonly skip: number;
+    readonly limit: number;
+  },
+): Omit<Ci.JobsPage, "next"> {
+  const all = sql
     .exec<{
-      failed: number;
-      canceled: number;
-      running: number;
-      waiting: number;
+      checkId: number;
+      name: string;
+      status: string;
+      conclusion: string | null;
     }>(
-      "SELECT count(CASE WHEN " +
-        FAILED +
-        " THEN 1 END) AS failed, " +
-        "count(CASE WHEN conclusion = 'cancelled' THEN 1 END) AS canceled, " +
-        "count(CASE WHEN status = 'in_progress' THEN 1 END) AS running, " +
-        "count(CASE WHEN status NOT IN ('in_progress', 'completed') THEN 1 END) AS waiting " +
-        "FROM ci_checks WHERE run_id = ? AND attempt = ? AND kind = 'job'",
-      runId,
-      attempt,
-    )
-    .one();
-}
-
-/** Run `runId`'s failed jobs at `attempt`, in the order they were made, at most 20. */
-function selectFailing(
-  sql: SqlStorage,
-  runId: number,
-  attempt: number,
-): Ci.JobsPage["failing"] {
-  return sql
-    .exec<{ checkId: number; name: string }>(
-      "SELECT check_id AS checkId, name FROM ci_checks " +
-        "WHERE run_id = ? AND attempt = ? AND kind = 'job' AND " +
-        FAILED +
-        " ORDER BY check_id LIMIT 20",
+      "SELECT check_id AS checkId, name, status, conclusion FROM ci_checks " +
+        "WHERE run_id = ? AND attempt = ? AND kind = 'job' ORDER BY check_id",
       runId,
       attempt,
     )
     .toArray();
+  const failed = all.filter((j) => FAILED.has(j.conclusion));
+  const shown = all
+    .filter((j) => j.checkId > page.after)
+    .slice(page.skip, page.skip + page.limit);
+  const first = shown[0];
+  return {
+    items:
+      first === undefined
+        ? []
+        : selectJobs(
+            sql,
+            repoId,
+            runId,
+            attempt,
+            first.checkId - 1,
+            shown.length,
+          ),
+    total: all.length,
+    states: {
+      failed: failed.length,
+      canceled: all.filter((j) => j.conclusion === "cancelled").length,
+      running: all.filter((j) => j.status === "in_progress").length,
+      waiting: all.filter(
+        (j) => j.status !== "in_progress" && j.status !== "completed",
+      ).length,
+    },
+    failing: failed
+      .slice(0, MAX_FAILING)
+      .map(({ checkId, name }) => ({ checkId, name })),
+  };
 }
 
-/** A run's jobs at `attempt`, in the order they were made, after job `after`, at most `limit`. */
+/**
+ * A run's jobs at `attempt`, in the order they were made, after job `after`, at most `limit`. Its run
+ * and workflow are the outer rows, so they're read once and not for each job.
+ */
 function selectJobs(
   sql: SqlStorage,
   repoId: number,
@@ -658,21 +675,20 @@ function selectJobs(
   attempt: number,
   after: number,
   limit: number,
-  skip = 0,
 ): Ci.CheckVal[] {
   const retention = CiSql.retentionMs(sql);
   return sql
     .exec<CiSql.CheckRow>(
       "SELECT " +
         CiSql.CHECK_COLUMNS +
-        " FROM ci_checks c" +
-        CiSql.CHECK_RUN_JOIN +
-        " WHERE c.run_id = ? AND c.attempt = ? AND c.check_id > ? ORDER BY c.check_id LIMIT ? OFFSET ?",
+        " FROM ci_runs r LEFT JOIN ci_workflows w ON w.workflow_id = r.workflow_id" +
+        " CROSS JOIN ci_checks c" +
+        CiSql.CHECK_PLAN_JOIN +
+        " WHERE r.run_id = ? AND c.run_id = r.run_id AND c.attempt = ? AND c.check_id > ? ORDER BY c.check_id LIMIT ?",
       runId,
       attempt,
       after,
       limit,
-      skip,
     )
     .toArray()
     .map((r) => CiSql.fromCheckRow(repoId, r, retention));
@@ -1092,9 +1108,7 @@ export {
   selectRuns,
   runTotal,
   selectJobs,
-  countJobs,
-  countJobStates,
-  selectFailing,
+  selectJobsPage,
   selectJob,
   jobLive,
   selectUnfinishedOf,

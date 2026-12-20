@@ -20,6 +20,12 @@ const write = [principal, COLLAB];
 /** The writes a job's token may make too, within its `permissions`: never secrets, variables or settings. */
 const jobWrite = [principal, job, COLLAB];
 
+/**
+ * A page of a run's jobs: the attempt's jobs read once for its counts (at most 256, MAX_JOBS), then at
+ * most 100 shown, each with its plan, its summary and whether its run is held.
+ */
+const JOBS_PAGE_ROWS = { read: 256 + 100 * 5 + 10, written: 0 };
+
 /** What a run attempt's logs download says it does, latest attempt or a given one. */
 const RUN_LOGS_SUMMARY =
   "A run attempt's logs as one ZIP (actions:read), built on the first download: the Repo's claim (1; 404 until every job of the attempt finished, or for a run or attempt the caller can't read), then, for the download that takes the mark, EngineDomain's /logs/zip, which the Container builds reading each job's log through its egress (1), and the Repo's built or release (1); then a 302 to a presigned R2 GET valid 60 s where R2's S3 credentials are set, else the ZIP streamed from one R2 get (1). 202 with Retry-After while another download builds it; 410 once its logs expired.";
@@ -555,7 +561,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A run's jobs at its latest attempt, in the order they were made (actions:read): Ci.CheckVal of kind job, paged by `cursor` (at most 100), with `total` (at most 256).",
-    rows: { read: 10, written: 0 },
+    rows: JOBS_PAGE_ROWS,
   },
   {
     aspect: "ci",
@@ -565,7 +571,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A run's jobs at one attempt, as GET /ci/runs/:id/jobs (actions:read).",
-    rows: { read: 10, written: 0 },
+    rows: JOBS_PAGE_ROWS,
   },
   {
     aspect: "ci",
