@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { HttpError } from "@githost/lib/http-error";
+import { BOUNDS, listReady } from "../src/ready.ts";
+import { ORIGIN, mona, within, world } from "./fakes.ts";
+
+const status =
+  (code: number, type: string) =>
+  (e: unknown): boolean =>
+    e instanceof HttpError && e.status === code && e.type === type;
+
+void describe("listReady", () => {
+  void it("answers the Inbox's asks in its order, as the caller reads their repositories now", async () => {
+    const { deps, counts, inboxCalls } = world(mona);
+    const ready = await listReady(deps, {});
+    assert.deepEqual(
+      inboxCalls.map((c) => c.path),
+      ["/ready?limit=20&times=1"],
+    );
+    assert.deepEqual(
+      ready.groups.map((g) => [
+        g.kind,
+        g.repository?.full_name ?? null,
+        g.asks.map((a) => a.subject.title),
+        g.more,
+      ]),
+      [
+        // The account's own notice: no repository.
+        ["failed", null, ["helper stopped"], false],
+        ["review", "mona/kiosk", ["Fix it"], true],
+        // A review in a repository she no longer reads is gone. In archived mona/old the invitation
+        // still asks, the mention doesn't.
+        ["invitation", "mona/old", ["Join"], false],
+        // Its owner couldn't be read just now: kept, unnamed.
+        ["mention", null, ["Unasked"], false],
+      ],
+    );
+    assert.equal(ready.more, true);
+    const review = ready.groups[1]?.asks[0];
+    assert.deepEqual(review, {
+      kind: "review",
+      reason: "review_requested",
+      subject: {
+        title: "Fix it",
+        type: "PullRequest",
+        url: ORIGIN + "/api/v3/repos/mona/kiosk/pulls/4",
+        html_url: ORIGIN + "/mona/kiosk/pull/4",
+      },
+      ready_since: "2026-01-02T00:00:00Z",
+    });
+    assert.equal(ready.groups[2]?.repository?.archived, true);
+    within(counts, BOUNDS.listReady, 2);
+  });
+
+  void it("passes kinds, limit and since to the Inbox, and refuses ones it doesn't have before any call", async () => {
+    const { deps, inboxCalls } = world(mona);
+    await listReady(deps, { kinds: ["review", "mention"], limit: 7, since: 5 });
+    assert.deepEqual(
+      inboxCalls.map((c) => c.path),
+      ["/ready?limit=7&since=5&times=1&kinds=review%2Cmention"],
+    );
+    const fresh = world(mona);
+    await assert.rejects(
+      listReady(fresh.deps, { kinds: ["incident"] }),
+      status(422, "validation"),
+    );
+    await assert.rejects(
+      listReady(fresh.deps, { limit: 21 }),
+      status(422, "validation"),
+    );
+    assert.equal(fresh.inboxCalls.length, 0);
+  });
+
+  void it("is 401 for an anonymous caller, before any call", async () => {
+    const { deps, inboxCalls } = world();
+    await assert.rejects(listReady(deps, {}), status(401, "unauthenticated"));
+    assert.equal(inboxCalls.length, 0);
+  });
+});

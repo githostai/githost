@@ -1,0 +1,197 @@
+// `GET /user/ready` (githost's own): what's ready for the caller, a person or an agent, from their own
+// Inbox's GET /ready. It's the one read of it: Home lists it, and an agent's wake reads the same asks,
+// so a page and a wake can't disagree. What went wrong comes first (the account's own notices, a build
+// that failed), then what asks the caller by name, the longest waiting first within each.
+//
+// The Inbox knows each ask's repository by id, as it was when the ask arrived. Whether the caller
+// still reads it, and whether it's archived since, is the repository's now, so one merged read asks
+// (ReadsClient.readable): a repository the caller no longer reads drops out, and in an archived one
+// only what archiving leaves open still asks (an invitation, a key). An owner whose repositories
+// couldn't be read just now keeps its asks: a missed ask is worse than one shown a moment too long,
+// and the Inbox only ever held what the caller could read.
+//
+// Calls: the Inbox's GET /ready, then the merged reads' readable for the page's repositories (≤ 20,
+// within MAX_READABLE), none when no ask names one (2).
+
+import { subjectLinks } from "@githost/github-shapes/notifications";
+import { iso } from "@githost/github-shapes/time";
+import {
+  isAskKind,
+  ready as inboxReady,
+  type AskKind,
+  type ReadyAnswer,
+  type ReadyAsk,
+} from "@githost/repo/inbox";
+import { readable, type ReadableAnswer } from "@githost/repo/reads";
+import { invalid } from "./body.ts";
+import type { Deps } from "./deps.ts";
+import { signedIn } from "./names.ts";
+
+/** Each function's subrequests at most. */
+export const BOUNDS = { listReady: 2 };
+
+/** The most asks one read gives (the Inbox's MAX_READY). */
+export const READY_MAX = 20;
+
+/** `?limit=&kinds=&since=`, `since` in ms (api parses ISO 8601). */
+export interface ReadyQuery {
+  /** At most this many asks, 1 to READY_MAX; READY_MAX when absent. */
+  readonly limit?: number | undefined;
+  /** Only these kinds; every kind when absent. */
+  readonly kinds?: readonly string[] | undefined;
+  /** Only what became ready after it. */
+  readonly since?: number | undefined;
+}
+
+/** Kinds as the Inbox has them; 422 for one it doesn't, rather than an empty list. */
+function kindsOf(asked: readonly string[] | undefined): AskKind[] | undefined {
+  if (asked === undefined) return undefined;
+  return asked.map((k) => {
+    if (!isAskKind(k)) throw invalid("kinds names one that isn't a kind: " + k);
+    return k;
+  });
+}
+
+/** What a repository's ask may still be: an invitation or a key outlasts archiving, nothing else. */
+const asksWhenArchived = (ask: ReadyAsk): boolean =>
+  ask.kind === "invitation" || ask.kind === "key";
+
+/** A repository as an ask names it. */
+interface ReadyRepo {
+  readonly id: number;
+  readonly full_name: string;
+  readonly html_url: string;
+  readonly visibility: string;
+  readonly archived: boolean;
+}
+
+function askShape(
+  origin: string,
+  a: ReadyAsk,
+  fullName: string | null,
+): {
+  readonly kind: AskKind;
+  readonly reason: string;
+  readonly subject: {
+    readonly title: string;
+    readonly type: string;
+    readonly url: string | null;
+    readonly html_url: string;
+  };
+  readonly ready_since: string | null;
+} {
+  return {
+    kind: a.kind,
+    reason: a.reason,
+    subject: {
+      title: a.subject.title,
+      type: a.subject.type,
+      ...subjectLinks(origin, fullName, a.subject.type, a.subject.url),
+    },
+    ready_since: iso(a.at),
+  };
+}
+
+export type ReadyItem = ReturnType<typeof askShape>;
+
+/** A kind in one repository (or none: the account's own), the longest waiting first. */
+export interface ReadyGroupShape {
+  readonly kind: AskKind;
+  readonly repository: ReadyRepo | null;
+  readonly asks: readonly ReadyItem[];
+  /** More of this kind wait in this repository than the group shows. */
+  readonly more: boolean;
+}
+
+export interface ReadyShape {
+  readonly groups: readonly ReadyGroupShape[];
+  /** Groups past these weren't read. Never a count. */
+  readonly more: boolean;
+}
+
+/** The repositories the caller reads now, by id; and which couldn't be asked. */
+interface Readable {
+  readonly found: ReadonlyMap<number, ReadableAnswer["found"][number]["repo"]>;
+  readonly unread: ReadonlySet<number>;
+}
+
+/** Which of `ids` the caller reads now: one merged read, or none for none. */
+async function readableAmong(
+  deps: Pick<Deps, "reads">,
+  ids: readonly number[],
+): Promise<Readable> {
+  if (ids.length === 0) return { found: new Map(), unread: new Set() };
+  const answer = await readable(deps.reads, { names: [], ids });
+  return {
+    found: new Map(answer.found.map((f) => [f.repo.repoId, f.repo])),
+    unread: new Set(answer.unread.ids),
+  };
+}
+
+/**
+ * `GET /user/ready`: what's ready for the caller, by the Inbox's order. 401 for an anonymous caller,
+ * before any call. Calls: Inbox ready, merged reads' readable (2).
+ */
+export async function listReady(
+  deps: Deps,
+  q: ReadyQuery,
+): Promise<ReadyShape> {
+  const { accountId } = signedIn(deps);
+  const kinds = kindsOf(q.kinds);
+  const limit = q.limit ?? READY_MAX;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > READY_MAX)
+    throw invalid("limit must be 1 to " + String(READY_MAX));
+  const answer: ReadyAnswer = await inboxReady(
+    deps.inbox,
+    { accountId },
+    { limit, since: q.since, times: true, kinds },
+  );
+  const ids = [
+    ...new Set(
+      answer.groups.flatMap((g) => (g.repoId === null ? [] : [g.repoId])),
+    ),
+  ];
+  const { found, unread } = await readableAmong(deps, ids);
+  const groups = answer.groups.flatMap((g): ReadyGroupShape[] => {
+    if (g.repoId === null)
+      return [
+        {
+          kind: g.kind,
+          repository: null,
+          asks: g.asks.map((a) => askShape(deps.origin, a, null)),
+          more: g.more,
+        },
+      ];
+    const r = found.get(g.repoId);
+    // Not read now: gone, or no longer the caller's to read. Unless its owner couldn't be asked.
+    if (r === undefined) {
+      if (!unread.has(g.repoId)) return [];
+      return [
+        {
+          kind: g.kind,
+          repository: null,
+          asks: g.asks.map((a) => askShape(deps.origin, a, null)),
+          more: g.more,
+        },
+      ];
+    }
+    const asks = r.archived ? g.asks.filter(asksWhenArchived) : g.asks;
+    if (asks.length === 0) return [];
+    const fullName = r.ownerLogin + "/" + r.name;
+    return [
+      {
+        kind: g.kind,
+        repository: {
+          id: r.repoId,
+          full_name: fullName,
+          html_url: deps.origin + "/" + fullName,
+          visibility: r.visibility,
+          archived: r.archived,
+        },
+        asks: asks.map((a) => askShape(deps.origin, a, fullName)),
+        more: g.more && !r.archived,
+      },
+    ];
+  });
+  return { groups, more: answer.more };
+}
