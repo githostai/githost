@@ -361,6 +361,8 @@ interface DependencyTell {
   readonly side: DependencySide;
   readonly other: IssueElsewhere;
   readonly open: boolean | null;
+  /** For a drop: who dropped it at the other end, this end's actor too. */
+  readonly actor: Repo.Actor | null;
 }
 
 /** GET /issues/:n/dependencies/:side: a page of those here, and on the first, every one elsewhere. */
