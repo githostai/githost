@@ -74,6 +74,12 @@
   flex-wrap: wrap;
   gap: var(--space-inline);
 }
+/* With a first act, the form holds only the fields, so it adds no box (and no gap) of its own; the
+   first act's form is its button in the row. */
+.confirm-form-apart,
+.confirm-acts > form {
+  display: contents;
+}
 .confirm.confirm-neutral .confirm-head {
   background: var(--bg-subtle);
   border-bottom-color: var(--border-default);

@@ -6023,6 +6023,8 @@ async function sessionMoved(
       nativeId: body.nativeId,
       workdir: body.workdir,
       kept: body.kept,
+      // Its runner's person stopped everything on it (githost#245): who, as an agent's own stop says.
+      by: body.state === "stopping" ? body.by : undefined,
       said: {
         seq: body.seq,
         until,
