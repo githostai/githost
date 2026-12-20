@@ -47,7 +47,7 @@ const RANGES: readonly [BurnupRange, string][] = [
   ["max", "Max"],
   ["custom", "Custom"],
 ];
-const rangeName = RANGES.find(([r]) => r === read.range)?.[1] ?? "";
+const rangeName = RANGES.find(([r]) => r === chart.range)?.[1] ?? "";
 const today = dateValue(Date.now());
 const status = fields.find((f) => f.name === "Status" && f.dataType === "SINGLE_SELECT");
 const empty = points.every((p) => p.open + p.completed + p.notPlanned + p.closed === 0);
@@ -55,7 +55,7 @@ const empty = points.every((p) => p.open + p.completed + p.notPlanned + p.closed
 const starts = (empty ? momentOn(page.from, "12:00:00.000") : undefined) ?? read.from;
 // Cut short (MAX_STATE_ROWS), it's named by its first point, whatever range was asked for.
 const cutTo = read.cut === null ? undefined : points[0]?.at;
-const span = cutTo !== undefined ? (read.range === "custom" ? `${dayOf(cutTo)} to ${dayOf(read.to)}` : `since ${dayOf(cutTo)}`) : read.range === "max" ? "since the first was added" : read.range === "custom" ? `${dayOf(starts)} to ${dayOf(read.to)}` : `over ${rangeName}`;
+const span = cutTo !== undefined ? (chart.range === "custom" ? `${dayOf(cutTo)} to ${dayOf(read.to)}` : `since ${dayOf(cutTo)}`) : chart.range === "max" ? "since the first was added" : chart.range === "custom" ? `${dayOf(starts)} to ${dayOf(read.to)}` : `over ${rangeName}`;
 const subtitle = `${sumName === undefined ? "Items" : `Sum of ${sumName}`} by state, ${span}, a point ${read.step === "week" ? "a week" : "a day"}${filter === "" ? "" : ` · ${filter}`}`;
 // Where the kept history starts inside the range: before it, a reopen and close isn't seen.
 const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
@@ -93,7 +93,7 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
           <div class="pjb-set">
             <label for="pjb-range" class="pjb-label">Range</label>
             <select id="pjb-range" name="range">
-              {RANGES.map(([r, name]) => <option value={r} selected={r === read.range}>{name}</option>)}
+              {RANGES.map(([r, name]) => <option value={r} selected={r === chart.range}>{name}</option>)}
             </select>
           </div>
           {/* Shown while Custom is chosen, by CSS alone; either day may be left empty. */}
@@ -132,7 +132,7 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
         <div class="pjb-sheet">
           {points.length === 0 ? (
             <Blankslate icon="pulse" title="These days are too far back" bare>This Project has had more changes since then than one chart reads. It can be drawn from {dayOf(read.from)} on.</Blankslate>
-          ) : empty && read.range === "custom" && filter === "" && read.unread === 0 ? (
+          ) : empty && chart.range === "custom" && filter === "" && read.unread === 0 ? (
             <Blankslate icon="pulse" title="Nothing to chart" bare>This Project had no items yet on these days.</Blankslate>
           ) : empty && read.total > 0 && sumName !== undefined ? (
             <Blankslate icon="pulse" title="Nothing to chart" bare>None of these items has a number in {sumName}.</Blankslate>
@@ -143,7 +143,7 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
           ) : (
             <BurnupChart points={points} labelledby="bu-title" since={beganInRange ? (read.historyFrom ?? undefined) : undefined} />
           )}
-          {cutTo !== undefined && <p class="small muted pjb-note">This range has more changes than one chart reads, so it starts on {momentDay(cutTo)}.</p>}
+          {cutTo !== undefined && <p class="small muted pjb-note">This range has more changes than one chart reads, so it starts on {momentDay(cutTo)}. Earlier days can't be drawn: a chart works back to them from today, one change at a time.</p>}
           {beganInRange && read.historyFrom !== null && <p class="small muted pjb-note">Before {dayOf(read.historyFrom)}, this is worked out from when each item was added and last closed, so an item closed and reopened before then looks open all along, and one removed since isn't there at all.</p>}
           {sumName !== undefined && !empty && <p class="small muted pjb-note">Each item counts for its {sumName} as it is now, on every day.</p>}
           {read.unread > 0 && <p class="small muted pjb-note">{read.unread === 1 ? "1 item isn't" : `${numberText(read.unread)} items aren't`} counted: {read.unread === 1 ? "it's" : "they're"} in repositories you can't read.</p>}
@@ -204,6 +204,8 @@ const beganInRange = read.historyFrom !== null && read.historyFrom > read.from;
   .pjb-set select { width: 100%; }
   .pjb-day { display: none; gap: var(--space-pair); flex: 1 1 9rem; }
   .pjb-config:has(option[value="custom"]:checked) .pjb-day { display: grid; }
+  /* A date field is a pixel taller than a select by itself: all of them the same, so they line up. */
+  .pjb-config :is(input, select) { height: var(--control-md); }
   .pjb-label { font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .pjb-note { margin: 0; }
   .pjb-sheet { padding: var(--gap-rows); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-parts); }

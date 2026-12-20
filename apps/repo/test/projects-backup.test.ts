@@ -293,11 +293,21 @@ async function makeFull(title: string): Promise<Made> {
   });
   await ok(P, owner, "POST", "/charts", {
     name: "By size",
+    kind: "field",
     layout: "bar",
     xField: size.field.fieldId,
     groupField: null,
     sumField: null,
     filter: "",
+  });
+  await ok(P, owner, "POST", "/charts", {
+    name: "Since the start",
+    kind: "time",
+    range: "custom",
+    from: 1_790_000_000_000,
+    to: null,
+    sumField: null,
+    filter: "is:issue",
   });
   await ok(P, owner, "POST", "/drafts", { title: "Later", body: "a draft's" });
   return { project, here, gone, issue };
@@ -765,6 +775,49 @@ describe("a Project's backup", () => {
         state.storage.sql.exec("PRAGMA table_info(items)").toArray(),
       ).toEqual([]);
     });
+  });
+
+  it("comes back from a backup made before a chart could be over time, its charts as they were", async () => {
+    const { project } = await makeFull("Before Time");
+    const copy = await copyOf(project.id);
+    const token = await sealOf(OWNER);
+    await ok(projectOf(project.id), token, "DELETE", "/");
+    const charts = copy.tables["charts"];
+    if (charts === undefined) throw new Error("no charts in the copy");
+    const after = ["time_range", "time_from", "time_to"];
+    const kept = charts.columns.filter((c) => !after.includes(c));
+    const old: Copy = {
+      manifest: {
+        ...copy.manifest,
+        migrations: copy.manifest.migrations.filter((m) => m !== "projects/25"),
+        tables: copy.manifest.tables.map((t) =>
+          t.name === "charts" ? { ...t, columns: kept, rows: 1 } : t,
+        ),
+      },
+      tables: {
+        ...copy.tables,
+        charts: {
+          columns: kept,
+          rows: charts.rows
+            .slice(0, 1)
+            .map((r) =>
+              r.filter((_, i) => kept.includes(charts.columns[i] ?? "")),
+            ),
+          next: null,
+        },
+      },
+    };
+    expect(old.manifest.migrations).not.toEqual(copy.manifest.migrations);
+    const { id } = await bringBack(old, []);
+    const { charts: read } = await ok<Projects.Insights>(
+      projectOf(id),
+      token,
+      "GET",
+      "/insights",
+    );
+    expect(read).toMatchObject([
+      { number: 1, name: "By size", kind: "field", layout: "bar" },
+    ]);
   });
 
   it("is listed with every other, by id", async () => {
