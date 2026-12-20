@@ -79,7 +79,7 @@ pub struct Kept {
     /// The githost URL it was pushed to, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// `kept` (pushed), `nothing` (all pushed, worktree clean), `skipped` (not pushed: see `note`),
+    /// `kept` (pushed), `nothing` (all pushed, worktree clean), `skipped` (not read, or not githost's: see `notes`),
     /// or `failed`.
     pub result: &'static str,
     #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
@@ -401,15 +401,24 @@ fn keep_inner(
     k.url = Some(url.clone());
     k.result = "failed";
 
+    // Why githost won't take a push here, once it has said so.
+    let mut refused: Option<String> = None;
     let advertised = match advertise(http, &url, ctx) {
         Ok(a) => a,
-        // Not this agent's to write (read only in its grant, or not at all): its work stays on
-        // disk, and a person can save it by hand. githost's refusal is the authority.
+        // Not this agent's to write (read only in its grant, or not at all). What the clone last
+        // fetched stands for what githost has: a clone only read from has nothing to keep, and work
+        // made in one goes into a bundle, for a person to save. githost's refusal is the authority.
         Err((Some(403 | 404), why)) => {
-            k.result = "skipped";
-            return Err(format!(
-                "githost won't take a push to {url} from this agent ({why}): its work there is left on disk, for a person to save"
-            ));
+            let why = format!("githost won't take a push to {url} from this agent ({why})");
+            let fetched = fetched(&repo);
+            if fetched.is_empty() {
+                k.result = "skipped";
+                return Err(format!(
+                    "{why}: its work there is left on disk, for a person to save"
+                ));
+            }
+            refused = Some(why);
+            fetched
         }
         Err((_, why)) => return Err(format!("githost refused reading {url}'s refs: {why}")),
     };
@@ -529,8 +538,10 @@ fn keep_inner(
         unpushed[0].1
     } else if !dirty && unpushed.is_empty() {
         k.result = "nothing";
-        k.notes
-            .push("everything was pushed and the worktree was clean".into());
+        k.notes.push(match refused {
+            Some(_) => "nothing was changed since it was last fetched".into(),
+            None => "everything was pushed and the worktree was clean".into(),
+        });
         return Ok(());
     } else {
         for o in snap_objs {
@@ -609,7 +620,11 @@ fn keep_inner(
     let (p, _) = pack(&objects)?;
     // Refused (too big for githost, a write fault, githost away): the same commits go into a
     // bundle in the folder, which is saved with it, so they're in one file someone can fetch from.
-    if let Err(why) = push(http, &url, ctx, &refname, target, &p) {
+    let pushed = match refused {
+        Some(why) => Err(why),
+        None => push(http, &url, ctx, &refname, target, &p),
+    };
+    if let Err(why) = pushed {
         let name = file_name(&format!(
             "{}-{}",
             branch.rsplit('/').next().unwrap_or(&branch),
@@ -639,6 +654,22 @@ fn keep_inner(
     k.ref_name = Some(branch);
     k.sha = Some(target.to_string());
     Ok(())
+}
+
+/// The branches the clone last fetched, whichever remote they came from.
+fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
+    let Ok(refs) = repo.references() else {
+        return Vec::new();
+    };
+    let Ok(iter) = refs.remote_branches() else {
+        return Vec::new();
+    };
+    iter.flatten()
+        .filter_map(|mut r| {
+            let name = r.name().as_bstr().to_string();
+            r.peel_to_id().ok().map(|id| (name, id.detach()))
+        })
+        .collect()
 }
 
 fn hash(kind: Kind, data: &[u8]) -> Res<ObjectId> {

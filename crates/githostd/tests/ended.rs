@@ -453,13 +453,12 @@ fn the_runners_own_folder_in_the_clone_is_not_work() {
 /// refuses its push, so its work there is skipped, kept on disk, and the note says why in githost's
 /// words, for a person to save it by hand.
 #[test]
-fn a_repository_the_agent_may_only_read_is_skipped_with_githosts_reason() {
+fn work_in_a_repository_the_agent_may_only_read_is_bundled_with_githosts_reason() {
     let fake = Fake::start();
     fake.agent("alice", "t1");
     let url = fake.repo("r-read");
     let wd = tmp("wd");
     let repo = clone(&fake, &url, &wd, "alice", "t1");
-    std::fs::write(repo.join("notes.md"), "work\n").unwrap();
     fake.state
         .0
         .lock()
@@ -470,19 +469,37 @@ fn a_repository_the_agent_may_only_read_is_skipped_with_githosts_reason() {
         .http_status_as_error(false)
         .build()
         .into();
-    let k = ended::keep(
-        &wd,
-        &repo,
-        &ctx(&fake, "t1", "ended/alice/20261213T000000Z"),
-        &http,
-    );
-    assert_eq!(k.result, "skipped", "{k:?}");
+    let branch = "ended/alice/20261213T000000Z";
+    // Only read from: nothing to keep, and nothing to tell anyone.
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http);
+    assert_eq!(k.result, "nothing", "{k:?}");
+    assert!(k.bundle.is_none(), "{k:?}");
+
+    std::fs::write(repo.join("README.md"), "committed\n").unwrap();
+    git(&repo, &["commit", "-qam", "committed"]);
+    std::fs::write(repo.join("notes.md"), "work\n").unwrap();
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http);
+    assert_eq!(k.result, "failed", "{k:?}");
     let note = k.notes.join(" ");
     assert!(note.contains(&url), "names the repository: {note}");
     assert!(
         note.contains("403") && note.contains("Only read access"),
         "githost's reason: {note}"
     );
+    let file = wd.join(k.bundle.as_deref().unwrap());
+    let f = file.to_str().unwrap();
+    git(
+        &repo,
+        &["fetch", "-q", f, &format!("refs/heads/{branch}:kept")],
+    );
+    assert_eq!(git(&repo, &["show", "kept:notes.md"]), "work");
+    assert_eq!(git(&repo, &["show", "kept~1:README.md"]), "committed");
+
+    // A clone that has fetched no branch can't say what's new in it: left as it is, and said.
+    git(&repo, &["update-ref", "-d", "refs/remotes/origin/HEAD"]);
+    git(&repo, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http);
+    assert_eq!(k.result, "skipped", "{k:?}");
     let _ = std::fs::remove_dir_all(&wd);
 }
 

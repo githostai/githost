@@ -334,7 +334,12 @@ async function main(): Promise<void> {
   const repo = await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
     name: `work-${R}`,
   });
-  // The person's agent, made as the owner makes one, with a grant that reaches one repository
+  // One the agent may only read: work it makes there can't be pushed.
+  const readOnly = await ok<Repo>("POST", "/api/v3/user/repos", person.token, {
+    name: `read-${R}`,
+    auto_init: true,
+  });
+  // The person's agent, made as the owner makes one, with a grant that reaches these repositories
   // and one branch: its ended work goes outside that, under the ended/ rule.
   const made = await ok<{ login: string }>(
     "POST",
@@ -345,7 +350,7 @@ async function main(): Promise<void> {
       display_name: "Pilot",
       grant: {
         permissions: { contents: "write", issues: "write", metadata: "read" },
-        repositories: [repo.full_name],
+        repositories: [repo.full_name, readOnly.full_name],
         refs: ["refs/heads/topic"],
       },
     },
@@ -357,6 +362,12 @@ async function main(): Promise<void> {
     {
       permission: "push",
     },
+  );
+  await ok(
+    "PUT",
+    `/api/v3/repos/${readOnly.full_name}/collaborators/${encodeURIComponent(made.login)}`,
+    person.token,
+    { permission: "pull" },
   );
   // A token of the agent's own for this test's checks (the session never sees it).
   const minted = await ok<{ token: string }>(
@@ -434,6 +445,8 @@ async function main(): Promise<void> {
         `[ -d ${dir} ] || git clone -q ${url} ${dir}`,
         `cd ${dir} && if ! git rev-parse -q --verify refs/heads/topic >/dev/null; then git checkout -qb topic && echo pushed > new.txt && git add new.txt && git commit -qm topic && git push -q origin topic; fi`,
         `echo not committed > ${dir}/scratch.txt`,
+        `[ -d only-read ] || git clone -q ${BASE}/${readOnly.full_name}.git only-read`,
+        `echo not pushable > only-read/held.txt`,
       ],
       leave: ["sleep", "600"],
       probeMcp: true,
@@ -825,6 +838,35 @@ async function main(): Promise<void> {
         outside = true;
       }
       must(outside, "a push outside the agent's grant wasn't refused");
+    },
+  );
+
+  await check(
+    "stop: the person is told of work that couldn't be pushed, once, and it's in a bundle in the folder",
+    async () => {
+      const said = `${agent.login}'s session ended with work in ${readOnly.full_name} that couldn't be pushed: it's only in the agent's folder where it ran`;
+      const told = async (): Promise<number> => {
+        const list = await ok<{ subject: { title: string } }[]>(
+          "GET",
+          "/api/v3/notifications",
+          person.token,
+        );
+        const titles = list.map((n) => n.subject.title);
+        must(
+          !titles.some((t) => t.includes("couldn't be pushed") && t !== said),
+          `told something else: ${JSON.stringify(titles)}`,
+        );
+        return titles.filter((t) => t === said).length;
+      };
+      await until("the notice", 60, async () =>
+        (await told()) > 0 ? true : undefined,
+      );
+      must((await told()) === 1, "told more than once");
+      const bundles = readdirSync(join(folder, ".githost-kept"));
+      must(
+        bundles.length === 1 && (bundles[0] ?? "").endsWith(".bundle"),
+        `the folder's bundles: ${JSON.stringify(bundles)}`,
+      );
     },
   );
 
