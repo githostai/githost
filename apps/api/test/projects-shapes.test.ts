@@ -140,6 +140,10 @@ describe("Projects' REST shapes", () => {
           labels: [],
           milestone: null,
           parent: null,
+          parentTitle: null,
+          draft: false,
+          linkedPulls: [],
+          reviewers: [],
           subIssues: { total: 0, completed: 0 },
           createdAt: T0,
           updatedAt: T0,
@@ -151,6 +155,7 @@ describe("Projects' REST shapes", () => {
       archivedAt: null,
       createdAt: T0,
       updatedAt: T0,
+      movedAt: null,
       values: [
         { fieldId: 3, kind: "option", optionId: "f75ad846" },
         { fieldId: 13, kind: "date", date: "2027-01-05" },

@@ -102,22 +102,22 @@ const counted = total === 1 ? "1 archived item" : `${total.toLocaleString("en-US
 </Layout>
 <style>
   .pja { max-width: 60rem; }
-  .pja-search { display: flex; gap: var(--space-2); align-items: center; margin: 0; }
+  .pja-search { display: flex; gap: var(--space-inline); align-items: center; margin: 0; }
   .pja-field { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
   .pja-field > :global(svg) { position: absolute; left: var(--space-2); color: var(--fg-muted); pointer-events: none; }
-  .pja-field > .input { width: 100%; padding-left: calc(var(--space-2) * 2 + 16px); }
+  .pja-field > .input { width: 100%; padding-left: calc(var(--space-inline) * 2 + 16px); } /* spacing: room for the icon set over it */
   .pja-sheet { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
-  .pja-head, .pja-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+  .pja-head, .pja-row { display: flex; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--space-parts); }
   .pja-head { min-height: 44px; border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); border-radius: var(--radius-container) var(--radius-container) 0 0; }
   .pja-count { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
   .pja-rows { list-style: none; margin: 0; padding: 0; }
   .pja-row + .pja-row { border-top: 1px solid var(--border-muted); }
-  .pja-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .pja-main { flex: 1; min-width: 0; display: grid; gap: var(--space-line); }
   .pja-main p { margin: 0; overflow-wrap: anywhere; }
   .pja-title { font-weight: var(--fw-medium); }
   .pja-title a { color: var(--fg-default); text-decoration: none; }
   .pja-title a:hover { text-decoration: underline; }
-  .pja-one { display: flex; align-items: center; gap: var(--space-1); }
+  .pja-one { display: flex; align-items: center; gap: var(--space-pair); }
   .pja-one form { margin: 0; }
   .pja-del { color: var(--fg-muted); }
   .pja-del:hover { color: var(--fg-danger); }

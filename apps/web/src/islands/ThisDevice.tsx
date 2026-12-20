@@ -2,7 +2,7 @@
 // one button that turns them on (the browser's permission prompt must come from a click). It
 // registers /sw.js, subscribes with the instance's key and posts the subscription to the page
 // as an ordinary form, so the list below is the server's. On iOS and iPadOS, Safari pushes only
-// to a web app on the Home Screen: there, and only there, one line says how (design-director).
+// to a web app on the Home Screen: there, and only there, one line says how.
 
 import { useEffect, useRef, useState } from "react";
 import { deviceName } from "../lib/device";

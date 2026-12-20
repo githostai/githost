@@ -2,7 +2,7 @@
 /**
  * A long list of checkboxes in a form (a new issue's assignees or labels), folded under one line
  * that says what's chosen, so sixty names don't push the form's button 2,700px down a phone
- * (walker, program#393). Opened, the list scrolls in its own box, and with JavaScript a field
+ * (program#393). Opened, the list scrolls in its own box, and with JavaScript a field
  * narrows it as you type (each row's `data-name`); without, it's the whole list. A short list
  * (`fold` false) is a plain fieldset, already in view.
  *
@@ -48,8 +48,8 @@ const { legend, chosen, find, fold } = Astro.props;
   .choice-fold > summary { cursor: pointer; font-weight: var(--fw-medium); width: fit-content; }
   .choice-fold-h { color: var(--fg-default); }
   .choice-fold > summary .muted { font-weight: var(--fw-normal); }
-  .choice-fold[open] > summary { margin-bottom: var(--space-2); }
+  .choice-fold[open] > summary { margin-bottom: var(--space-inline); }
   .choice-fold fieldset { border: 0; padding: 0; margin: 0; }
-  .choice-fold-list { max-height: 18rem; overflow-y: auto; display: grid; gap: var(--space-1); padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-control, 6px); }
+  .choice-fold-list { max-height: 18rem; overflow-y: auto; display: grid; gap: var(--space-pair); padding: var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control, 6px); }
   .choice-fold-list :global(.choice[hidden]) { display: none; }
 </style>

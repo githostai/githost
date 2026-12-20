@@ -40,6 +40,7 @@ The page makes the code and the computer sends it, with a secret it just made. B
 - **The risk left is someone talked into running `join` with a stranger's code,** which would let the stranger's agents run on their machine. So the terminal names the account and host, the default is no, and `join` refuses without a terminal or under Claude Code. Don't add a flag that says yes: whoever wrote the command would write the flag too.
 - **githost picks the words at random.** If they came from a key, someone could try keys until the words matched.
 - **The credential is made when it's collected,** so its text is never stored. Collecting again after a lost answer replaces it.
+- **Whoever says yes on the page may name who else starts agents there.** Nobody, unless they do. The names wait with the code and go on the computer's list as it collects its credential, since it has no row before that. One wrong name adds nothing.
 - **Every refused code gets the same answer,** and what a computer says about itself is shown as what it _says_.
 
 ## Jobs come down a socket
@@ -50,6 +51,8 @@ A computer holds one WebSocket to its queue, and jobs are pushed down it. Pollin
 - **Any answer to a job is final.** githostd says nothing about a job it was stopped in the middle of, and the next one to run finishes it. Answering "not ok" to a retirement cut short would leave the agent's unpushed work only in its saved folder, which githost deletes after 30 days.
 
 **Noticing a computer has gone costs no heartbeat rows.** Cloudflare answers githostd's pings without waking the object and keeps the time of the last one. An alarm closes a socket that has gone quiet, looking more often while something is running. The account hears of a drop only once it has outlasted a grace period, so a laptop that comes and goes writes nothing there. The times are in `link/link-ops.ts` and `link/link-actor.ts`.
+
+**An idle connected computer writes almost nothing.** The queue's object sleeps between its reports, so each report finds the object's memory empty and is compared with what's stored. Its queue and its credential each write when they last heard from it at most once an hour, because the open socket already says it's there. `node tests/runner/githostd.ts --serve --rows` prints the rows for joining, connecting, a drop, an idle spell and a start, measured with a real githostd.
 
 On the computer's side, only an answered ping proves a connection: writes into a dead one succeed for minutes. Each step of connecting has a time limit, or one hung handshake would end reconnection for good.
 
@@ -106,7 +109,7 @@ A stop, a retirement and a renewal push what the agent hadn't pushed (`ended.rs`
 
 ## What a runner reports
 
-githostd reports when something changes, with a keepalive every few minutes. Most agents are idle most of the time, so the queue writes only what changed, and keeps the rest in memory: when it last heard, disk space, folders. `tests/runner/githostd-edge.ts` holds the rows each step costs.
+githostd reports when something changes, with a keepalive every few minutes. Most agents are idle most of the time, so the queue writes only what changed enough to mislead someone later. When it last heard, disk space and folders are otherwise kept in memory. `tests/runner/githostd-edge.ts` holds the rows each step costs.
 
 - **Causes are githost's, never a vendor's.** Each is a row in `packages/lib/src/causes.ts`. Claude Code's signals become causes in one place, `turn_end` in `harness.rs`.
 - **The harness's own words never reach people.** They're part of the transcript, which few may read, while many may read why a session is asleep. githostd sends a fixed sentence for each cause, and `packages/lib/src/failed-turn.ts` drops anything else, since a runner is a program on somebody's computer.

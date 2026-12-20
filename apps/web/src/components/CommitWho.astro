@@ -14,7 +14,7 @@ import Time from "./Time.astro";
 import Who from "./Who.astro";
 interface Props {
   commit: Commit;
-  /** Show when it was committed: the commit's own date, never the push's (design-head, 2026-12-15). */
+  /** Show when it was committed: the commit's own date, never the push's. */
   when?: boolean;
   /** Show the session link (the commits list and the Code tab do; it's the "why"). */
   session?: boolean;
@@ -35,7 +35,7 @@ const author = c.author.name;
 const by = pusher && pusher !== author ? pusher : null;
 // When the change became part of this history is its committer date, which follows history's
 // order (an author date doesn't, after a rebase); when it was pushed is provenance, said on the
-// commit's page and in the pusher's title here (design-head, 2026-12-15).
+// commit's page and in the pusher's title here.
 const at = c.committer.at;
 const pushedAt = c.pushedBy?.at ?? null;
 const pushedTitle = pushedAt !== null ? `Pushed ${moment(pushedAt)}: recorded by the host` : "Pushed: recorded by the host";
@@ -46,8 +46,8 @@ const linked = Astro.locals.me !== null;
   <span class="cw-who" title={by || !pusher ? `${c.author.email}: the author the commit names` : pushedTitle}>
     <Who name={author} kind={pusher === author ? kind : undefined} link={pusher === author} forWhom={pusher === author ? owner : undefined} size={size} />
   </span>
-  {/* The date beside the author it belongs to, before who pushed it: after the push it read as the
-     push's (design-head, 2026-12-15). */}
+  {/* The date beside the author it belongs to, before who pushed it: after the push it would read as
+     the push's. */}
   {when && <span class="cw-when"><Time at={at} verb="Committed" /></span>}
   {by && (
     <span class="cw-by" title={pushedTitle}>
@@ -62,7 +62,7 @@ const linked = Astro.locals.me !== null;
      line has its separator left of the box, where it's clipped (clip-path, not overflow: an inline
      box with overflow loses its text's baseline in Safari). So no line starts or ends with one. Its
      words share one baseline, the mark's letter too. */
-  .cw { --cw-gap: calc(var(--space-2) * 2 + 0.35em); display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--cw-gap); min-width: 0; font-size: var(--text-meta); color: var(--fg-muted); clip-path: inset(-3px); }
+  .cw { --cw-gap: calc(var(--space-2) * 2 + 0.35em); display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--cw-gap); min-width: 0; font-size: var(--text-meta); color: var(--fg-muted); clip-path: inset(-3px); } /* spacing: the separator's own measure, shared with its dot */
   .cw > * { position: relative; }
   .cw > *::before { content: "·"; position: absolute; right: 100%; width: var(--cw-gap); text-align: center; color: var(--fg-subtle); }
   /* The author is the shared Who: its mark, name and whom an agent acts for. */

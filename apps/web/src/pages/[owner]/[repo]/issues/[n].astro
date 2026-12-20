@@ -269,10 +269,7 @@ const open = issue.state === "open";
 </Layout>
 
 <style>
-  .issue-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; color: var(--fg-muted); }
+  .issue-facts { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-inline); margin: 0; color: var(--fg-muted); }
   .issue-facts > span:first-child { color: var(--fg-default); }
   @media (min-width: 64rem) { .issue-facts { display: none; } }
-  /* Convert to sub-issue. Where there's a fine pointer it follows its checklist line, shown on hover or
-     focus; on touch it's always there, on a row of its own under the line, its words where the
-     line's wrapped text starts. */
 </style>

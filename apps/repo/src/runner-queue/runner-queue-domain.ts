@@ -731,7 +731,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     // Asked first: a silent socket found here is closed, and the row then says when it left.
     const online = LinkOps.online(context);
     return {
-      runner: context.entity,
+      runner: LinkOps.withPing(context, context.entity),
       sessions: SessionsSql.selectLive(sql).map(SessionsSql.view),
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),

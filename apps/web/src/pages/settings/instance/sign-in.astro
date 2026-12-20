@@ -284,7 +284,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
     min-width: 0;
   }
   .join-mode {
-    padding: var(--space-4) var(--card-pad);
+    padding: var(--pad-sheet);
   }
   .join-mode + .join-mode {
     border-top: 1px solid var(--border-muted);
@@ -292,13 +292,13 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
   .join-choice {
     display: flex;
     align-items: baseline;
-    gap: var(--space-3);
+    gap: var(--space-parts);
     cursor: pointer;
   }
   .join-choice > span {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-line);
   }
   .join-label {
     font-size: var(--text-sm);
@@ -309,17 +309,17 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
     color: var(--fg-muted);
   }
   .join-detail {
-    margin: var(--space-3) 0 0 calc(13px + var(--space-3));
+    margin: var(--space-parts) 0 0 calc(13px + var(--space-parts)); /* spacing: in line with the words after the mark above */
   }
   /* A mode's details show only while it's chosen (without :has(), they always show). */
   @supports selector(:has(*)) {
     .join-mode:not(:has(input[name="join"]:checked)) .join-detail { display: none; }
   }
-  .link-once { display: block; margin-bottom: var(--space-2); }
+  .link-once { display: block; margin-bottom: var(--space-inline); }
   .set-body > .join-hint { margin: 0; }
   @media (max-width: 33.99rem) {
     .join-mode {
-      padding: var(--space-3) var(--space-4);
+      padding: var(--pad-row);
     }
   }
 </style>

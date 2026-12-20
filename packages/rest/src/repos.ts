@@ -80,6 +80,15 @@ export async function getRepo(
   return await withNetwork(deps, d, view);
 }
 
+/** What its ETag stands for: the repository's row, and the counts shown with it, which change without it. */
+const versionOf = (view: RepoView): string =>
+  [
+    view.repo.version,
+    view.forksCount ?? 0,
+    (view.openIssues ?? 0) + view.openPulls,
+    view.subscribersCount ?? 0,
+  ].join(".");
+
 /** The repository as GitHub shapes it, from its directory row and the Repo's answer. */
 export function found(deps: Deps, d: DirectoryRepo, view: RepoView): RepoFound {
   return {
@@ -93,11 +102,12 @@ export function found(deps: Deps, d: DirectoryRepo, view: RepoView): RepoFound {
         cloneUrl: cloneUrl(deps.origin, d.owner, d.name),
         protectedRefs: view.protectedRefs,
         forksCount: view.forksCount,
+        subscribersCount: view.subscribersCount,
         // GitHub's open_issues_count counts open pull requests too.
         openIssues: (view.openIssues ?? 0) + view.openPulls,
       },
     ),
-    version: view.repo.version,
+    version: versionOf(view),
   };
 }
 

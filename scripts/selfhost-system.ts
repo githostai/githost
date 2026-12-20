@@ -259,7 +259,7 @@ if (flags.remove) {
   }
   if (removal.others.length > 0)
     say(
-      `  left in place, another instance's (its prefix starts with ${prefix}-):\n    ${removal.others.join("\n    ")}`,
+      `  left in place, no names a deploy with prefix ${prefix} makes:\n    ${removal.others.join("\n    ")}`,
     );
   if (removal.unread.length > 0)
     say(
@@ -1035,8 +1035,8 @@ step("Build every Worker for the instance");
 // Each version carries the commit it's from (its tag, and COMMIT_VAR, which a secret's change keeps),
 // so what serves afterwards can be checked against it. Taken before the build, which bakes in the var.
 const commit = headCommit();
-// The wasm git and repo load is staged output that `cf build` bundles as it finds it: left from an
-// earlier checkout, its answers don't fit this one's TypeScript, and every push is refused.
+// The wasm git and repo load is staged output that `cf build` bundles as it finds it: left from
+// another commit, its answers don't fit this one's TypeScript, and every push is refused.
 const unlock = await lock();
 try {
   await buildWasm();
