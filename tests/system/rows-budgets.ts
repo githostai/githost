@@ -182,7 +182,9 @@ export async function budgetActions({
   return [
     {
       name: "budget: a call to Claude, from its own budget",
-      rows: { read: 22, written: 3 },
+      // At its costliest run: the first call of a day, session, goal or model inserts its ledger
+      // entry, 23 R 5 W. A later call adds to that entry, about 21 R 2 W.
+      rows: { read: 24, written: 6 },
       act: () => called(keeper.id, keeper.id),
     },
     {

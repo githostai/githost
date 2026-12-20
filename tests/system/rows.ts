@@ -743,22 +743,38 @@ const ATTRIBUTES = [
   "queued",
 ] as const;
 
+/** The most spans readRows reads at once, well under the trace query's 10,000. */
+const PAGE = 5_000;
+
 const SQL = `
 SELECT start_ms AS start, trace_id AS trace, ${ATTRIBUTES.map((a) => `json_extract(attributes, '$."rows.${a}"') AS "${a}"`).join(", ")}
-FROM spans WHERE name = 'rows' AND start_ms >= ? ORDER BY start_ms`;
+FROM spans WHERE name = 'rows' AND start_ms >= ? ORDER BY start_ms LIMIT ${String(PAGE)}`;
 
 /**
- * The most rows the serve's trace query answers (Miniflare's collector MAX_QUERY_ROWS): it stops there
- * and says nothing, so an answer that long may be cut short.
- */
-const TRACE_ROWS = 10_000;
-
-/**
- * Every `rows` span on the counting serve at `base` from `since` (trace ms) on, in order. Throws when
- * the trace answers TRACE_ROWS of them: the rest were cut off, and a use missing from a cut answer
- * would pass unmeasured.
+ * Every `rows` span on the counting serve at `base` from `since` (trace ms) on, in order, read PAGE at
+ * a time: the trace query answers at most 10,000 (Miniflare's collector MAX_QUERY_ROWS) and says
+ * nothing when it stops there, so one answer for a whole suite would leave uses out unmeasured.
  */
 export async function readRows(base: string, since = 0): Promise<Use[]> {
+  const uses: Use[] = [];
+  for (let from = since; ;) {
+    const page = await readPage(base, from);
+    if (page.length < PAGE) return [...uses, ...page];
+    // A full page may end partway through its last millisecond: keep what's before it, and read that
+    // millisecond again from the start of the next page.
+    const last = page[page.length - 1]?.start ?? from;
+    const before = page.filter((u) => u.start < last);
+    if (before.length === 0)
+      throw new Error(
+        `the serve's trace has ${String(PAGE)} or more rows spans in the one millisecond ${String(last)}: they can't be read in pages`,
+      );
+    uses.push(...before);
+    from = last;
+  }
+}
+
+/** One page of readRows: at most PAGE spans from `since` (trace ms) on, in order of start. */
+async function readPage(base: string, since: number): Promise<Use[]> {
   const res = await fetch(base + COUNT_QUERY, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -771,10 +787,6 @@ export async function readRows(base: string, since = 0): Promise<Use[]> {
   if (!Array.isArray(columns) || !Array.isArray(rows))
     throw new Error(
       `the serve's trace answered ${String(res.status)}: ${JSON.stringify(body).slice(0, 300)} (is it a counting serve, GITHOST_COUNT_SUBREQUESTS=1?)`,
-    );
-  if (rows.length >= TRACE_ROWS)
-    throw new Error(
-      `the serve's trace answered ${String(rows.length)} rows spans from ${String(since)} on, as many as it gives: later ones were cut off. Read a narrower window (readRows's since).`,
     );
   const at = (name: string): number => columns.indexOf(name);
   const uses: Use[] = [];

@@ -1,5 +1,5 @@
 // The Account Domain's composing aspect: the account, one object per account, addressed by the id
-// the directory issued (program projects/platform/notebooks/design/account.md). Users,
+// the directory issued (ARCHITECTURE.md, "Who owns which data"). Users,
 // organizations and agents are one Domain with a kind. An organization's membership, teams, base
 // role and invitations are its Tenant's, never this Domain's.
 //
@@ -16,6 +16,7 @@ import type { Env } from "../cloudflare.ts";
 import type * as RateLimitMemory from "../ratelimit/ratelimit-memory.ts";
 import type { Caller } from "../route-guard.ts";
 import type * as Session from "../session/session.ts";
+import type * as Stop from "../stop/stop.ts";
 
 /** An account's address: the id the directory issued. Its object is `"a" + accountId`. */
 interface AccountRef {
@@ -135,6 +136,8 @@ type AccountCreateBody =
       readonly budgetId?: number | undefined;
       /** A placeholder's (its owner's POST /agents/placeholders): no grant, no budget, retired at once. */
       readonly placeholder?: AccountPlaceholder | undefined;
+      /** A restore's: the stop that stood on it, made with it, before its first grant reaches its home. */
+      readonly stop?: Stop.Mark | undefined;
     };
 
 /** How a placeholder is made: the identity's own time, shown, and who really made it, recorded. */

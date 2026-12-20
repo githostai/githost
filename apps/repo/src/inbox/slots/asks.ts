@@ -16,6 +16,7 @@
 // Messages are a conversation of their own, never a line here.
 import { wakes } from "@githost/github-shapes/notifications";
 import { APPROVAL } from "../inbox-json.ts";
+import { isAskKind } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
 import type { Held } from "./slots-sql.ts";
 
@@ -34,9 +35,6 @@ const ASK_KINDS: readonly Inbox.AskKind[] = [
   "mention",
   "ask",
 ];
-
-const isAskKind = (v: unknown): v is Inbox.AskKind =>
-  v === "failed" || ASK_KINDS.some((k) => k === v);
 
 /** Where a kind comes: something gone wrong, then everything asked by name. */
 const askTier = (kind: Inbox.AskKind): number =>
