@@ -53,6 +53,7 @@ import { within } from "../src/tenant/reach/within.ts";
 import * as ReviewsOps from "../src/tenant/reviews/reviews-ops.ts";
 import * as ReviewsSql from "../src/tenant/reviews/reviews-sql.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
+import type * as Tenant from "../src/tenant/tenant.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
 import {
@@ -11767,6 +11768,112 @@ describe("the feed and reviews, as a reader sees them", () => {
     );
     expect(capped?.keys.length).toBe(1);
     expect(capped?.capped).toBe(true);
+  });
+
+  it("pages one repository's issues or pull requests reading the same rows however deep the page, however many match and however busy its neighbors, and counts them at about a row each", async () => {
+    const t = tenantName("org");
+    /** Run `fn` on the Tenant, with the rows its statements read and wrote. */
+    const measured = <T>(fn: (context: Tenant.Context) => T) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t),
+        (tenant: TenantDomain) => {
+          const context = tenant.initContext();
+          if (context === undefined) throw new Error("no Tenant");
+          const exec = context.sql.exec.bind(context.sql);
+          const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+          Object.defineProperty(context.sql, "exec", {
+            configurable: true,
+            value: (query: string, ...bindings: unknown[]) => {
+              const cursor = exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            },
+          });
+          try {
+            const value = fn(context);
+            return {
+              value,
+              read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+              written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+            };
+          } finally {
+            Reflect.deleteProperty(context.sql, "exec");
+          }
+        },
+      );
+    const page = (
+      kind: Reviews.Entry["kind"] | null,
+      cursor: string | null = null,
+      count = false,
+    ) =>
+      measured((context) =>
+        ReviewsOps.list(
+          context,
+          { kind: "all" },
+          {
+            filter: "all",
+            state: "all",
+            repoId: REPOS.orgRepo,
+            kind,
+            q: null,
+            cursor,
+            limit: 10,
+            narrow: { count },
+          },
+          Date.now(),
+        ),
+      );
+    /** Every page: the numbers in order, and the dearest page's rows. */
+    const walk = async (kind: Reviews.Entry["kind"] | null) => {
+      const numbers: number[] = [];
+      let most = 0;
+      let cursor: string | null = null;
+      do {
+        const p: Awaited<ReturnType<typeof page>> = await page(kind, cursor);
+        numbers.push(...p.value.reviews.map((r) => r.number));
+        most = Math.max(most, p.read);
+        cursor = p.value.cursor;
+      } while (cursor !== null);
+      return { numbers, most };
+    };
+    const entries = (from: number): Ingest.StreamEvent[] =>
+      Array.from({ length: 100 }, (_, i) =>
+        review(from + i, from + i, {
+          kind: i % 2 === 0 ? "pull" : "issue",
+          // Four to an update time, so pages are cut within ties too.
+          updatedAt: T0 + from + Math.floor(i / 4),
+        }),
+      );
+    await deliver(t, orgStream, entries(2));
+    const few = { pulls: await walk("pull"), both: await walk(null) };
+    const fewCounted = await page("pull", null, true);
+    await deliver(t, orgStream, entries(102));
+    await deliver(t, orgStream, entries(202));
+    // Another repository of the same owner, with 2,000 pull requests updated since.
+    await measured(({ sql }) =>
+      sql
+        .exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000) " +
+            "SELECT ?, x, 'pull', 'open', 'Busy', 1, '[]', ? + x FROM c",
+          REPOS.orgRepo + 999_000,
+          T0 + 10_000,
+        )
+        .toArray(),
+    );
+    const many = { pulls: await walk("pull"), both: await walk(null) };
+    const manyCounted = await page("pull", null, true);
+    expect(few.pulls.numbers.length).toBe(50);
+    expect(many.pulls.numbers.length).toBe(150);
+    // Each once, the newest update first and the higher number where they tie, both kinds in one order.
+    for (const { numbers } of [many.pulls, many.both])
+      expect(numbers).toEqual([...new Set(numbers)].sort((a, b) => b - a));
+    expect(many.both.numbers.length).toBe(300);
+    expect(many.pulls.most).toBe(few.pulls.most);
+    expect(many.both.most).toBeLessThanOrEqual(few.both.most + 2);
+    expect(fewCounted.value.total?.count).toBe(50);
+    expect(manyCounted.value.total?.count).toBe(150);
+    expect(manyCounted.read - fewCounted.read).toBeLessThanOrEqual(110);
   });
 
   it("searches bodies and comments too, as each update carries them, up to 16,000 characters", async () => {
