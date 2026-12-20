@@ -1121,7 +1121,43 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "The organization's members (`?role=all|admin|member`), Link-paged: rest orgMembers (≤4).",
+      "The organization's members (`?role=all|admin|member`), Link-paged; to anyone who isn't one, signed out too, its public members: rest orgMembers (≤4).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/public_members",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The organization's public members (`?role=all|admin|member`), to anyone, Link-paged: rest orgPublicMembers (≤3: the org, the Tenant's GET /reach/public-members, the page's names).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/public_members/:username",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204 when their membership is public, 404 when it isn't, to anyone: rest orgPublicMember (≤2: the org and the login in one directory query, the Tenant's GET /reach/public-members/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/public_members/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204: the caller makes their own membership public; anyone else 403, an agent too: org-v3 setPublicMember (≤2: one directory batch, the Tenant's PUT /reach/public-members/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/public_members/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204: the caller makes their own membership private again, as PUT's rule: org-v3 setPublicMember (≤2).",
   },
   {
     aspect: "rest",
@@ -1144,10 +1180,10 @@ const REST_ROUTES: readonly Route[] = [
     aspect: "rest",
     method: "GET",
     path: "/api/v3/orgs/:org/members/:username",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "204 when they're the organization's member; members ask (anyone else 404, as for no such member), anonymous 401: rest orgMember (≤2: the org and the login in one directory query, the Tenant's membersWhich).",
+      "204 when they're the organization's member, asked by a member; asked by anyone else, signed out too, 204 when that membership is public; 404 otherwise: rest orgMember (≤3: the org and the login in one directory query, the Tenant's membersWhich for someone signed in, and its GET /reach/public-members/:id for one outside).",
   },
   {
     aspect: "rest",
