@@ -6,7 +6,6 @@
  */
 import { MAX_COPIED_ITEMS } from "@githost/repo/projects";
 import Layout from "../../layouts/Layout.astro";
-import { numberText } from "../../lib/projects/insights-chart";
 import type { TooLarge } from "../../lib/projects/project-insights";
 import Blankslate from "../Blankslate.astro";
 import PageHeader from "../PageHeader.astro";
@@ -15,7 +14,7 @@ interface Props {
   page: TooLarge;
 }
 const { base } = Astro.props.page;
-const most = numberText(MAX_COPIED_ITEMS);
+const most = MAX_COPIED_ITEMS.toLocaleString("en-US");
 ---
 <Layout title="Insights" crumbs={[{ label: "Project", href: base }, { label: "Insights" }]}>
   <div class="stack">

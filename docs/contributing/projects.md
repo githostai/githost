@@ -112,6 +112,10 @@ Each change of state is a row that also keeps the state it left. So a read start
 the changes back to the start of the range, without reading any item's whole history. It reads at most `MAX_STATE_ROWS`
 changes; past that, the chart starts at the oldest one it read and says so.
 
+A custom range is two days in the reader's zone (`customSpan` in `project-insights.ts`). It and Max read every change,
+since they start no earlier than the first item's oldest one: a Project restored with its history has changes from
+before its items' own add. Past `MAX_COPIED_ITEMS` open items nothing is charted, and the page says why.
+
 ## Saves that are refused or lost
 
 - **A refused save** draws the page again with what was typed. A draft's form carries a digest of the text it was drawn
