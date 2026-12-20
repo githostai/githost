@@ -51,6 +51,8 @@ interface ListingIncidents {
     readonly agents: number;
     /** The login of the account it's about; null for a machine, or an account this Tenant lacks. */
     readonly login: string | null;
+    /** One of the agents it stopped, by its name in this Tenant (the part after the owner's). */
+    readonly agent: string | null;
   })[];
   /** All of them, those past MAX_INCIDENTS included, and the agents they stopped. */
   readonly total: { readonly incidents: number; readonly agents: number };

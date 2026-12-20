@@ -1594,6 +1594,8 @@ export interface TurnEnd {
     | undefined;
   /** What of its own is pending on githost: a review, a check, a merge, a mention, a watch. */
   waiting: readonly Pending[];
+  /** Nothing is pending, and its last word to someone ran out of time unanswered. */
+  unanswered?: { to: string; at: number } | undefined;
 }
 
 export interface Pending {
@@ -1601,8 +1603,10 @@ export interface Pending {
   on: string;
   /** Only a person can move it. */
   person: boolean;
-  /** When it stops counting, ms since the epoch, where words to agents are all of it. */
+  /** When it stops counting, ms since the epoch; undefined where no time does, as for a review. */
   until?: number | undefined;
+  /** Whose or what it is, as githost said it, for the rest to say back. */
+  what?: Obj | undefined;
 }
 
 /** `turn_end`'s answer, or undefined when it isn't that shape. */
@@ -1615,7 +1619,10 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
     on: (isObj(w) ? str(w, "on") : undefined) ?? "other",
     person: isObj(w) && w.person === true,
     until: isObj(w) ? timeOf(w, "until") : undefined,
+    what: isObj(w) ? whatOf(w) : undefined,
   }));
+  const to = isObj(x.unanswered) ? str(x.unanswered, "to") : undefined;
+  const at = isObj(x.unanswered) ? timeOf(x.unanswered, "at") : undefined;
   if (x.goal === null) return { goal: undefined, waiting };
   if (!isObj(x.goal)) return undefined;
   const sentence = str(x.goal, "sentence");
@@ -1632,7 +1639,18 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
       saysDone: x.goal.state !== "working" && x.goal.state !== "idle",
     },
     waiting,
+    unanswered: to === undefined || at === undefined ? undefined : { to, at },
   };
+}
+
+/** Whose or what a pending thing is, as `turn_rest` takes it; undefined where githost didn't say. */
+function whatOf(w: Obj): Obj | undefined {
+  const of = Object.fromEntries(
+    ["account", "repo_id", "thing"].flatMap((k) =>
+      w[k] === undefined ? [] : [[k, w[k]]],
+    ),
+  );
+  return Object.keys(of).length === 0 ? undefined : { on: w.on, ...of };
 }
 
 /** Nudges in a row that started no tool use, past which the agent isn't nudged again. */
@@ -1764,16 +1782,24 @@ export function continueOrRest(e: Ending): Verdict {
  * The nudge, the goal quoted so it reads as the words of whoever set it. "Keep going" comes last: before
  * the ways of waiting, an agent with nothing to do yet read it as an order to find some.
  */
-export function renderNudge(goal: NonNullable<TurnEnd["goal"]>): string {
+export function renderNudge(
+  goal: NonNullable<TurnEnd["goal"]>,
+  unanswered?: string,
+): string {
   const at = goal.url === "" ? "" : `\n(${flat(goal.url, 200)})`;
   return [
     "githost: you stopped with your goal not yet called done, and githost sees nothing pending on it. Your goal:",
     `${quoteWords(goal.sentence)}${at}`,
+    ...(unanswered === undefined ? [] : [unanswered]),
     "If it's met, say so with `goal_done` and what shows it.",
     "If you're waiting on someone, ask them on the issue or by message; for a build, an issue or a pull request, `watch` it. If it's something githost can't see, say what with `status`, then stop. You won't be asked again about the same wait.",
     "Otherwise, keep going.",
   ].join("\n");
 }
+
+/** Its last word to someone had no answer in the time it counted. It may have been no question at all. */
+const renderUnanswered = (to: string, at: number, now: number): string =>
+  `Your last word to ${flat(to, 80)} was ${ago(at, now)}, and they haven't answered. If you needed an answer, go on with your best guess, or with other work.`;
 
 /** What a waiting agent waits on, for githost: each kind once, and whether people alone can move it. */
 function waitingOn(
@@ -1781,12 +1807,14 @@ function waitingOn(
   { background, wakeAt }: Machine,
 ): {
   on: string[];
+  what?: Obj[];
   person_only: boolean;
   wake_at?: string;
   look_at?: string;
 } {
   const says = goal?.saysDone === true;
-  // Words to agents are all it waits on: past the last one's time nothing else would move it.
+  const what = waiting.flatMap((w) => (w.what === undefined ? [] : [w.what]));
+  // All it waits on has a time: past the last one's, nothing else would move it.
   const times = waiting.flatMap((w) =>
     w.until === undefined ? [] : [w.until],
   );
@@ -1805,6 +1833,7 @@ function waitingOn(
       ...(background ? ["background"] : []),
       ...(wakeAt === undefined ? [] : ["wake"]),
     ],
+    ...(what.length === 0 ? {} : { what }),
     person_only:
       !says &&
       !background &&
@@ -1948,7 +1977,12 @@ export class GoalCheck {
     this.nudged = true;
     this.prompted = true;
     this.usedTool = false;
-    if ((await submit(renderNudge(end.goal))) !== undefined) {
+    const { to, at } = end.unanswered ?? {};
+    const words =
+      to === undefined || at === undefined
+        ? undefined
+        : renderUnanswered(to, at, Date.now());
+    if ((await submit(renderNudge(end.goal, words))) !== undefined) {
       this.nudged = false;
       this.prompted = false;
     }

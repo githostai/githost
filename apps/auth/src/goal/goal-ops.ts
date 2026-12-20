@@ -147,7 +147,7 @@ function parseTurnBody(body: unknown): Goal.TurnBody {
 
 /** POST /goal/rest's body. */
 function parseRestBody(body: unknown): Goal.RestBody {
-  const { as, on, personOnly, wakeAt, lookAt, version } = isRecord(body)
+  const { as, on, what, personOnly, wakeAt, lookAt, version } = isRecord(body)
     ? body
     : {};
   const of = parseVersion(version);
@@ -172,11 +172,33 @@ function parseRestBody(body: unknown): Goal.RestBody {
   return {
     as,
     on: kinds,
+    what: parseWhat(what),
     personOnly: personOnly === true,
     wakeAt: parseTime(wakeAt, "wakeAt: when to wake it, in ms"),
     lookAt: parseTime(lookAt, "lookAt: when to ask it to look again, in ms"),
     version: of,
   };
+}
+
+function parseWhat(what: unknown): Session.RestOn[] {
+  const items: unknown = what ?? [];
+  const id = (x: unknown): x is number | null =>
+    x === null || (typeof x === "number" && Number.isSafeInteger(x) && x > 0);
+  if (!Array.isArray(items) || items.length > Session.MAX_REST_ON)
+    throw invalid("what: at most " + String(Session.MAX_REST_ON));
+  return items.map((w: unknown) => {
+    const { on, account, repoId, thing } = isRecord(w) ? w : {};
+    if (
+      typeof on !== "string" ||
+      !/^[a-z_-]{1,32}$/.test(on) ||
+      !id(account) ||
+      !id(repoId) ||
+      (thing !== null &&
+        (typeof thing !== "string" || !/^[a-z]{1,16}\/\w{1,64}$/.test(thing)))
+    )
+      throw invalid("what: {on, account, repoId, thing}");
+    return { on, account, repoId, thing };
+  });
 }
 
 function parseTime(at: unknown, says: string): number | null {
@@ -242,8 +264,9 @@ function mayCall(
  * brief, which is for its chain, and no issue, claim or last call, which may be about a repository
  * it doesn't read. Everyone else, 404.
  */
-async function read(access: Account.ContextAccess): Promise<Goal.View> {
-  if (await SessionOps.isReader(access)) return viewFor(access);
+async function read(access: Account.ContextAccess): Promise<Goal.Read> {
+  if (await SessionOps.isReader(access))
+    return { ...viewFor(access), rest: restFor(access.context) };
   if (!(await isColleague(access)))
     throw new HttpError({
       status: 404,
@@ -264,7 +287,18 @@ async function read(access: Account.ContextAccess): Promise<Goal.View> {
           },
     lastCall: null,
     mayCall: false,
+    rest: null,
   };
+}
+
+/** Why its live session rests, for whoever may read its sessions: null once its goal is settled. */
+function restFor(context: Account.Context): Session.Rest | null {
+  const { sql, entity } = context;
+  const goal = GoalSql.select(sql, entity.accountId);
+  const live = SessionSql.selectLive(sql, entity.accountId);
+  return goal === undefined || live === undefined || !Goal.isHeld(goal.state)
+    ? null
+    : GoalSql.selectRest(sql, live);
 }
 
 /**
@@ -667,20 +701,25 @@ function rest(
     )
       return;
     const live = SessionSql.selectLive(sql, agent.accountId);
-    const { as, on, personOnly, wakeAt } = body;
-    // Idle already, it has had its nudge for this spell of work: there's nothing to look again for.
+    const { as, on, what, personOnly, wakeAt } = body;
+    const ownWork = as === "waiting" && on.some(isOwnWork);
+    // Idle already, it has had its nudge for this spell of work, so there's nothing to look again for
+    // until work of its own moves.
     const lookAt =
-      as === "waiting" && goal.state === "working" ? body.lookAt : null;
+      as === "waiting" && (goal.state === "working" || ownWork)
+        ? body.lookAt
+        : null;
     if (live !== undefined)
       SessionOps.keepRest(context, live, {
         as,
         on,
+        what,
         personOnly,
         wakeAt,
         lookAt,
         at: now,
       });
-    if (as === "waiting" && goal.state === "idle" && on.some(isOwnWork)) {
+    if (ownWork && goal.state === "idle") {
       GoalSql.setState(sql, agent.accountId, "working", now);
       GoalToldOps.changed(context, now);
       return;

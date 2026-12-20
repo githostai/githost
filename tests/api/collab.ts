@@ -1123,6 +1123,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         body: { event: "APPROVE" },
       });
       eq(self.status, 422, "author approves own");
+      // A reader's approval is kept, and doesn't count (docs/api/pulls.md).
       eq(
         (
           await call("POST", api(`/pulls/${n}/reviews`), {
@@ -1130,7 +1131,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
             body: { event: "APPROVE" },
           })
         ).status,
-        403,
+        200,
         "reader approves",
       );
       // A reader may comment on a line (a single comment makes its own review). Their COMMENT review
@@ -1264,7 +1265,10 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       // (Rita's COMMENTED review isn't here: a reader's COMMENT review is refused, #8; its own check
       // below holds that gap.)
       eq(
-        rs.map((r) => r.state).filter((x) => x !== "COMMENTED"),
+        rs
+          .filter((r) => r.user.login !== rita.name)
+          .map((r) => r.state)
+          .filter((x) => x !== "COMMENTED"),
         ["DISMISSED", "DISMISSED"],
         "stale approval dismissed",
       );

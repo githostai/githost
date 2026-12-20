@@ -4959,7 +4959,7 @@ jobs:
   );
 
   await check(
-    "a reader sees no Settings tab and no merge or verdict controls",
+    "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
     async () => {
       const rb = browser();
       const si = await rb.post("/signin", {
@@ -4989,9 +4989,11 @@ jobs:
           !pr.html.includes('value="merge"') && !/>Merge into /.test(pr.html),
           `${path}: a reader is offered merge`,
         );
+        // A reader may approve or ask for changes; the form says it won't count toward merging.
         expect(
-          !/value="(APPROVE|REQUEST_CHANGES|approve|reject)"/.test(pr.html),
-          `${path}: a reader is offered a verdict`,
+          !/value="(APPROVE|REQUEST_CHANGES|approve|reject)"/.test(pr.html) ||
+            /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(pr.html),
+          `${path}: a reader's verdict doesn't say it won't count`,
         );
       }
     },
@@ -5781,7 +5783,7 @@ jobs:
   );
 
   await check(
-    "a reader agent can sign in, read and comment, but isn't offered a verdict",
+    "a reader agent can sign in, read and comment, and is told its verdict won't count",
     async () => {
       const c = browser();
       await c.post("/signin", {
@@ -5791,13 +5793,8 @@ jobs:
       const r = await c.get(`/acceptance/atlas/pull/${r2.number}`);
       expect(r.status === 200, `status ${r.status}`);
       expect(
-        !r.html.includes('value="APPROVE"') &&
-          !r.html.includes('value="REQUEST_CHANGES"'),
-        "verdict offered to a reader",
-      );
-      expect(
-        r.html.includes("Only people with write access"),
-        "no reason shown for the withheld verdict",
+        /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(r.html),
+        "a reader's verdict doesn't say it won't count",
       );
       const p = await c.post(`/acceptance/atlas/pull/${r2.number}`, {
         action: "comment",
