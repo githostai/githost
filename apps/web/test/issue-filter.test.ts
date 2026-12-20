@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { OWNS, qualifier, requalify } from "../src/lib/search/issue-filter.ts";
 
-test("a value with a space is quoted, one without is bare", () => {
+void test("a value with a space is quoted, one without is bare", () => {
   assert.equal(qualifier("label", "bug"), "label:bug");
   assert.equal(
     qualifier("milestone", "First light"),
@@ -12,7 +12,7 @@ test("a value with a space is quoted, one without is bare", () => {
   );
 });
 
-test("the tabs swap is:open for is:closed and keep the words and other qualifiers", () => {
+void test("the tabs swap is:open for is:closed and keep the words and other qualifiers", () => {
   assert.equal(
     requalify("tides is:open label:bug", {
       owns: OWNS.state,
@@ -26,7 +26,7 @@ test("the tabs swap is:open for is:closed and keep the words and other qualifier
   );
 });
 
-test("a menu drops its quoted value and its no: form, and leaves -label: alone", () => {
+void test("a menu drops its quoted value and its no: form, and leaves -label: alone", () => {
   assert.equal(
     requalify('label:"good first" no:label -label:wontfix x', {
       owns: OWNS.label,
