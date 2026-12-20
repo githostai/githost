@@ -576,7 +576,7 @@ if (packsName !== undefined) {
       ])
     ).rules ?? [];
   // Imports, restores, artifacts, caches and the engine upload in parts. Each upload's owner aborts
-  // it once it fails or is abandoned (docs/selfhost/deploy.md); this rule is the backstop for an
+  // it once it fails or is abandoned (docs/contributing/storage.md); this rule is the backstop for an
   // abort R2 refused. Put one back if it's gone.
   if (
     !rules.some(
