@@ -16,6 +16,23 @@
  *
  * Slot `fields` goes inside the form, above the buttons: GitHub's "type the name to confirm"
  * input for what can't be undone (the page checks the typed value; `required` is only a hint).
+ *
+ * Slot `facts`, for a confirmation that changes several kinds of thing: `<li>`s under the body, one
+ * kind each, led by a `<strong>` that says what happens to it ("Deleted:"), so the person can scan
+ * for what they'd lose. Leave out a line with nothing in it.
+ *
+ * Slot `first`, for an act that keeps the work and makes the confirmed one safer (stopping a computer's
+ * sessions, their work pushed, before removing it): its own `<form>` with one `btn-primary` button,
+ * shown first in the buttons' row as the one to press. The confirming button stays the act that can't be
+ * undone, drawn in the red outline beside it (one loud button), and what the first act does should bring
+ * the person back here, where it still is. Once there's nothing for it to do, leave the slot empty: the
+ * confirming button is filled red again.
+ *
+ * @example
+ * <Confirm title="Remove cedar?" action={here} value="remove" confirm="Remove cedar" cancel={here}>
+ *   <form slot="first" method="post" action={here}><button class="btn btn-primary" name="action" value="stop-sessions">Stop 2 sessions first</button></form>
+ *   Removing it ends them now.
+ * </Confirm>
  */
 import Icon from "./Icon.astro";
 interface Props {
@@ -38,20 +55,37 @@ interface Props {
 }
 const { title, action, name = "action", value, confirm, cancel, neutral = false, id, focus = true, level = 3 } = Astro.props;
 const H = `h${level}` as "h2" | "h3" | "h4";
+const first = Astro.slots.has("first");
+/** With a first act, the buttons' row is outside the form (forms don't nest): the red button names it. */
+const formId = `${id ?? "confirm"}-form`;
 ---
-<div class:list={["confirm", { "confirm-neutral": neutral }]} id={id} role="group" aria-labelledby={`${id ?? "confirm"}-t`} tabindex="-1" {...(focus ? { "data-focus-on-load": "" } : {})}>
+<div class:list={["confirm", { "confirm-neutral": neutral }]} data-awaits id={id} role="group" aria-labelledby={`${id ?? "confirm"}-t`} tabindex="-1" {...(focus ? { "data-focus-on-load": "" } : {})}>
   <div class="confirm-head">
     <Icon name={neutral ? "info" : "alert"} />
     <H id={`${id ?? "confirm"}-t`} class="confirm-title">{title}</H>
   </div>
   <div class="confirm-body">
     <p class="confirm-text"><slot /></p>
-    <form method="post" action={action} class="confirm-form">
-      {Astro.slots.has("fields") && <slot name="fields" />}
-      <div class="confirm-acts">
-        <button class:list={["btn", !neutral && "btn-danger"]} type="submit" name={name} value={value}>{confirm}</button>
-        <a class="btn" href={cancel}>Cancel</a>
-      </div>
-    </form>
+    {Astro.slots.has("facts") && <ul class="confirm-facts"><slot name="facts" /></ul>}
+    {first ? (
+      <>
+        <form method="post" action={action} class="confirm-form confirm-form-apart" id={formId}>
+          {Astro.slots.has("fields") && <slot name="fields" />}
+        </form>
+        <div class="confirm-acts">
+          <slot name="first" />
+          <button class:list={["btn", !neutral && "btn-outline-danger"]} type="submit" form={formId} name={name} value={value}>{confirm}</button>
+          <a class="btn" href={cancel}>Cancel</a>
+        </div>
+      </>
+    ) : (
+      <form method="post" action={action} class="confirm-form">
+        {Astro.slots.has("fields") && <slot name="fields" />}
+        <div class="confirm-acts">
+          <button class:list={["btn", !neutral && "btn-danger"]} type="submit" name={name} value={value}>{confirm}</button>
+          <a class="btn" href={cancel}>Cancel</a>
+        </div>
+      </form>
+    )}
   </div>
 </div>

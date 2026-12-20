@@ -4,6 +4,7 @@
 // check's author rule; a runner's session token and the hour a retired agent's keeps; the list's
 // pages; the owner told where it runs; usage let go with pruned sessions; the queue consumers; and
 // each route's calls counted against its row in routes.ts.
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectNamespace,
   Message,
@@ -341,7 +342,10 @@ function inAccount<R>(
     async (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       return await run(context);
     },
@@ -1744,6 +1748,36 @@ describe("starting", () => {
 });
 
 describe("stopping", () => {
+  it("takes its runner's stopping, with who asked, when that person stopped everything on its computer (githost#245)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "stopping", { by: ACCOUNTS.person }));
+    expect(await newest()).toMatchObject({
+      id,
+      state: "stopping",
+      endedBy: ACCOUNTS.person,
+    });
+    // Its end, its work pushed: stopped by that person, as a stop on its own page says.
+    await move(moveOf(id, 3, "ended", { why: "stopped" }));
+    expect(await newest()).toMatchObject({
+      id,
+      state: "ended",
+      endedBy: ACCOUNTS.person,
+    });
+  });
+
+  it("takes a running move's `by` as nothing: only a stopping move says who asked", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running", { by: ACCOUNTS.person }));
+    expect(await newest()).toMatchObject({
+      id,
+      state: "running",
+      endedBy: null,
+    });
+  });
+
   it("ends the session alone, the agent unsuspended: it queues the runner's stop; a runner with nothing to stop ends it", async () => {
     await world();
     const id = await started();
@@ -3899,7 +3933,7 @@ describe("a wake its runner refused", () => {
     expect(await newest()).toMatchObject({ wakeRefused: null });
   });
 
-  it("isn't the session going to sleep: the Inbox isn't told, so its wakes keep their backoff", async () => {
+  it("tells the Inbox the session sleeps, which keeps the backoff of wakes it said (#464)", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "asleep"));
@@ -3914,7 +3948,7 @@ describe("a wake its runner refused", () => {
     const told = (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter(
       (s) => s.path === "/asleep",
     );
-    expect(told).toHaveLength(1);
+    expect(told).toHaveLength(2);
 
     // Whoever made it hears, once for as long as it's refused, and again only after it has run.
     const heard = async (): Promise<unknown[]> =>
@@ -3943,6 +3977,21 @@ describe("a wake its runner refused", () => {
     await move(moveOf(id, 8, "running"));
     await move(moveOf(id, 9, "asleep", refused));
     expect(await heard()).toHaveLength(2);
+  });
+
+  it("tells the Inbox of one whose session never began, so a message can wake it (#464)", async () => {
+    await world();
+    const id = await started();
+    await move(
+      moveOf(id, 1, "asleep", {
+        why: "failed: it hasn't answered since it was last started",
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "asleep" });
+    const told = (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter(
+      (s) => s.path === "/asleep",
+    );
+    expect(told).toMatchObject([{ body: { sessionId: id } }]);
   });
 });
 
@@ -4945,6 +4994,33 @@ describe("the wake check", () => {
     await wakeCheck({ authors: [person], from });
     expect(await woken({ authors: [person] })).toMatchObject({
       wokenFrom: null,
+    });
+    // An assignment, with a message and a review request beside it, of four: all kept, and the next
+    // wake, of one, keeps no others.
+    const assigned = {
+      by: person,
+      repoId: 7,
+      number: 13,
+      what: "assignment",
+    } as const;
+    const also = [
+      { by: stranger, what: "message", id: "0123456789abcdef" },
+      { by: person, repoId: 7, number: 14, what: "review_request" },
+    ] as const;
+    expect(
+      await woken({
+        authors: [person, stranger],
+        from: assigned,
+        also,
+        count: 4,
+      }),
+    ).toMatchObject({
+      wokenFrom: assigned,
+      wokenAlso: { count: 4, also },
+    });
+    expect(await woken({ authors: [person], from })).toMatchObject({
+      wokenFrom: from,
+      wokenAlso: null,
     });
   });
 

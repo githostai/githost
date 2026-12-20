@@ -83,7 +83,7 @@ export default function SealedValue({
       {ready && <input type="hidden" name="sealing" value="1" />}
       {failed && (
         <p className="secret-why" role="alert">
-          This browser couldn’t seal the value. Reload the page and try again.
+          This browser couldn't seal the value. Reload the page and try again.
         </p>
       )}
     </>

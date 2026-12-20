@@ -181,6 +181,11 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Projects.FieldPatch (a writer's): renamed, options replaced, or the iterations it showed (the active one, 50 upcoming, the last 3 completed) replaced, older ones kept; values naming one gone are cleared. 409 when expectUpdatedAt is given and the field has changed since. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+    // A rename measured 14 read and 3 written. Options are the field's row rewritten whole (≤ 50), and the
+    // values naming one gone are cleared later, a step at a time (stale_options). Iterations are the
+    // costliest: the window read (≤ 54), each given id looked up and inserted, the window's deleted,
+    // at most MAX_ITERATIONS_SAVED (100) given.
+    rows: { read: 200, written: 160 },
   },
   {
     aspect: "projects",
@@ -698,7 +703,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "Projects.FramedViewItems: GitHub's view items, the view's filter applied, in its order, a page (first, after, texts as GET /items's), with the view and every view (≤ MAX_VIEWS); view 0 is the first view. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 a page in the Project's order ends before the first item whose owner wasn't asked, and a filtered or sorted one asks three more owners (3), answering no rows, `unasked` and a cursor that goes on while some are left.",
-    rows: { read: 100, written: 0 },
+    // And a filter's iteration offsets past the kept window: at most 212 rows (projects-sql.ts fieldsTitled).
+    rows: { read: 100 + 212, written: 0 },
   },
   {
     aspect: "projects",

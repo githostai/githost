@@ -37,7 +37,6 @@ import {
 } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { reads } from "@githost/directory/d1";
 import { accountsByIds, isAgentId, repoByName } from "@githost/directory/read";
 import { meetEffort, meetModels } from "@githost/lib/grant";
 import * as Goal from "../goal/goal.ts";
@@ -265,6 +264,12 @@ const isId = (value: unknown): value is number =>
 const isTime = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
 
+/** What else a wake names beside its first, as the session keeps it; null when only one thing woke it. */
+const alsoOf = (body: Session.WakeCheckBody): Session.WokenAlso | null =>
+  body.count === undefined || body.count < 2
+    ? null
+    : { count: body.count, also: body.also ?? [] };
+
 /** POST /session/wake-check's body. */
 function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
@@ -273,11 +278,24 @@ function parseWakeCheckBody(body: unknown): Session.WakeCheckBody {
     throw invalid("authors: a list of ids");
   if (authors.length > 100) throw invalid("authors: at most 100");
   if (body.from !== undefined && !Inbound.isWakeFrom(body.from))
-    throw invalid("from: {by, repoId, number, what, id}");
+    throw invalid("from: {by, what, …} as a wake names it");
+  if (body.also !== undefined && !Inbound.isWakeAlso(body.also))
+    throw invalid(
+      `also: at most ${String(Inbound.WAKE_ALSO)} of what a wake names`,
+    );
+  if (body.count !== undefined && !isId(body.count))
+    throw invalid("count: a number of lines");
   if (body.asked !== undefined && !Inbound.isWakeAsked(body.asked))
     throw invalid("asked: {by, at}");
   if (!isTime(body.at)) throw invalid("at: a time");
-  return { authors, from: body.from, asked: body.asked, at: body.at };
+  return {
+    authors,
+    from: body.from,
+    also: body.also,
+    count: body.count,
+    asked: body.asked,
+    at: body.at,
+  };
 }
 
 /** POST /session/heard's body. */
@@ -1002,7 +1020,7 @@ async function keptDays(
 ): Promise<number | null> {
   const { context } = access;
   const [owner = "", name = ""] = goalRepo.split("/");
-  const repo = await repoByName(reads(context.env.directory), owner, name);
+  const repo = await repoByName(context.directory, owner, name);
   if (repo === undefined || repo.ownerId !== refreshAgent(context).ownerId)
     return null;
   const token = await signService({
@@ -1120,7 +1138,7 @@ async function guideRepo(
   role: SessionRoleAsk,
 ): Promise<{ readonly repoId: number; readonly access: StartsAccess }> {
   const [owner = "", name = ""] = role.program.split("/");
-  const repo = await repoByName(reads(context.env.directory), owner, name);
+  const repo = await repoByName(context.directory, owner, name);
   if (repo === undefined) throw guideUnseen(role);
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
@@ -2188,7 +2206,7 @@ async function withDevcontainer(
     return job;
   }
   const [owner = "", name = ""] = goal.repo.split("/");
-  const repo = await repoByName(reads(context.env.directory), owner, name);
+  const repo = await repoByName(context.directory, owner, name);
   // What its codespace is of, as GitHub's is of one repository: the one this start is for.
   noteMachineRepo(context, repo?.id ?? null);
   if (repo === undefined) return job;
@@ -3942,9 +3960,7 @@ async function requireLoginPerson(
   if (loginOf === undefined || loginOf === personId) return;
   // Said with their name, as the page says it (1, only on this refusal).
   const login = (
-    await accountsByIds(reads(context.env.directory), [loginOf]).catch(
-      () => undefined,
-    )
+    await accountsByIds(context.directory, [loginOf]).catch(() => undefined)
   )?.get(loginOf)?.login;
   throw new HttpError({
     status: 403,
@@ -6026,6 +6042,8 @@ async function sessionMoved(
       nativeId: body.nativeId,
       workdir: body.workdir,
       kept: body.kept,
+      // Its runner's person stopped everything on it (githost#245): who, as an agent's own stop says.
+      by: body.state === "stopping" ? body.by : undefined,
       said: {
         seq: body.seq,
         until,
@@ -6201,12 +6219,13 @@ async function sessionMoved(
       );
     else if (session.wakeRefused === null)
       await tellWakeRefused(access, context.entity, body.why, now);
-    return;
   }
   // Each time a wait begins: at most once a reset, since it must have run since the last.
-  if (until !== null && session.waitsUntil === null && !backAsleep)
+  else if (until !== null && session.waitsUntil === null && !backAsleep)
     await tellWaiting(access, context.entity, until, now);
-  // Asleep: whatever take its plugin held is dead. Its Inbox ends it and judges a wake now.
+  // Asleep, whyever: whatever take its plugin held is dead. Its Inbox ends it and judges what waits,
+  // keeping the backoff of wakes already said, so a refused wake isn't asked again at once. One whose
+  // session never began has an Inbox nobody listened to, and only this makes it judge messages at all.
   try {
     const token = await signService({
       keys: context.env.SERVICE_KEYS,
@@ -6349,7 +6368,14 @@ async function wakeCheck(
     body.authors.find((a) => a !== agent.accountId) ?? body.authors[0] ?? null;
   const from = body.from?.by === by ? body.from : undefined;
   context.storage.transactionSync(() => {
-    SessionSql.markWoken(context.sql, live, by, now, from ?? null);
+    SessionSql.markWoken(
+      context.sql,
+      live,
+      by,
+      now,
+      from ?? null,
+      alsoOf(body),
+    );
   });
   return {
     wake: true,
@@ -6391,9 +6417,9 @@ async function wakeCanceled(
   const budget = await BudgetSpendOps.standing(context, access.rid);
   if (budget.spentAt !== null) return { wake: false, why: "budget" };
   const starter = canceled.startedBy;
-  const login = (
-    await accountsByIds(reads(context.env.directory), [starter])
-  ).get(starter)?.login;
+  const login = (await accountsByIds(context.directory, [starter])).get(
+    starter,
+  )?.login;
   if (login === undefined) return none;
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [
@@ -6430,6 +6456,7 @@ async function wakeCanceled(
         asked.by,
         now,
         body.from?.by === asked.by ? body.from : null,
+        alsoOf(body),
       );
     });
     return { wake: false, why: "started" };
@@ -6461,9 +6488,9 @@ async function startElsewhere(
 ): Promise<Session.WakeCheck | undefined> {
   const { context } = access;
   const starter = live.startedBy;
-  const login = (
-    await accountsByIds(reads(context.env.directory), [starter])
-  ).get(starter)?.login;
+  const login = (await accountsByIds(context.directory, [starter])).get(
+    starter,
+  )?.login;
   if (login === undefined) return undefined;
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [
@@ -6501,6 +6528,7 @@ async function startElsewhere(
           asked.by,
           now,
           body.from?.by === asked.by ? body.from : null,
+          alsoOf(body),
         );
       });
     return { wake: false, why: "started" };

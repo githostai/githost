@@ -163,6 +163,8 @@ interface AgentsRebuildBody {
   readonly stopped: AgentsRestoredStop | null;
   /** When it was made, as the backup has it (never ahead); null: now. */
   readonly createdAt: number | null;
+  /** Its ids on the instances the backup came from, oldest first (githost#197); absent or [] for none. */
+  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** A stop as a backup carries it (GET /api/admin/accounts/:name's `stopped`), the time in ms. */

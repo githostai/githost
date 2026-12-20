@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0012 from "../../../migrations/directory/0012-tables.sql";
 import migration0013 from "../../../migrations/directory/0013-one-owner.sql";
 import migration0014 from "../../../migrations/directory/0014-no-archived-fill.sql";
+import topics0001 from "../../../migrations/directory-topics/0001-topics.sql";
 import sinceMigration0001 from "../../../migrations/directory-since/0001-initial.sql";
 import * as ChainSince from "@githost/lib/chain-since";
 import type { Migration } from "@githost/lib/migrate";
@@ -20,6 +21,8 @@ const directoryMigrations: readonly Migration[] = [
     name: "no-archived-fill",
     sql: migration0014,
   },
+  // Its own aspect, starting at 1, so it waits on no other change to the directory aspect's numbers.
+  { aspect: "directory-topics", version: 1, name: "topics", sql: topics0001 },
   {
     aspect: "directory-since",
     version: 1,
@@ -41,6 +44,8 @@ type RepoRow = {
 type RepoFacts = {
   readonly repoId: number;
   readonly description: string | null;
+  /** Its topics as a JSON array; null: unchanged, as archived. */
+  readonly topics: string | null;
   readonly defaultBranch: string | null;
   readonly parentId: number | null;
   readonly updatedAt: number;
@@ -57,7 +62,10 @@ type RepoFacts = {
 
 /** A repository as a list reads it: the row and its facts. */
 type RepoFull = RepoRow &
-  Omit<RepoFacts, "repoId" | "archived" | "publicStatuses">;
+  Omit<RepoFacts, "repoId" | "topics" | "archived" | "publicStatuses"> & {
+    /** A JSON array of names. */
+    readonly topics: string;
+  };
 
 type AccountRow = {
   readonly accountId: number;
@@ -71,7 +79,7 @@ const REPO_COLUMNS =
   "r.repo_id AS repoId, r.name AS name, r.owner_id AS ownerId, r.visibility AS visibility, " +
   "r.created_at AS createdAt, r.description AS description, r.default_branch AS defaultBranch, " +
   "r.parent_id AS parentId, r.updated_at AS updatedAt, r.pushed_at AS pushedAt, " +
-  "r.last_push_ref AS lastPushRef, r.last_push_id AS lastPushId, r.refs AS refs, r.open_pulls AS openPulls";
+  "r.last_push_ref AS lastPushRef, r.last_push_id AS lastPushId, r.refs AS refs, r.open_pulls AS openPulls, r.topics AS topics";
 /** REPO_COLUMNS and what only the read by name shows. */
 const NAMED_COLUMNS =
   REPO_COLUMNS + ", r.archived AS archived, r.checks AS checks";
@@ -100,16 +108,25 @@ function putRepo(sql: SqlStorage, r: RepoRow): RepoRow {
     .one();
 }
 
+/** A row's topics: the names its JSON holds. */
+function topicsOf(stored: string): readonly string[] {
+  const parsed: unknown = JSON.parse(stored);
+  return Array.isArray(parsed)
+    ? parsed.filter((t): t is string => typeof t === "string")
+    : [];
+}
+
 /** Repo's facts for a repository listed here; undefined when it isn't. */
 function setFacts(sql: SqlStorage, f: RepoFacts): RepoRow | undefined {
   return sql
     .exec<RepoRow>(
-      "UPDATE repos SET description = ?, default_branch = ?, parent_id = ?, updated_at = ?, " +
+      "UPDATE repos SET description = ?, topics = COALESCE(?, topics), default_branch = ?, parent_id = ?, updated_at = ?, " +
         "pushed_at = ?, last_push_ref = ?, last_push_id = ?, refs = ?, open_pulls = ?, archived = COALESCE(?, archived), " +
         "public_statuses = COALESCE(?, public_statuses) " +
         "WHERE repo_id = ? RETURNING " +
         REPO_RETURNING,
       f.description,
+      f.topics,
       f.defaultBranch,
       f.parentId,
       f.updatedAt,
@@ -677,4 +694,5 @@ export {
   setSaid,
   selectAgentsOf,
   selectRepoCounts,
+  topicsOf,
 };

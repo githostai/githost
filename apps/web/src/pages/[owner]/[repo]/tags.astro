@@ -37,24 +37,25 @@ const at = (p: number) => (p === 1 ? tagsPath(name) : `${tagsPath(name)}?page=${
     </Blankslate>
   ) : (
     <>
-      <DataTable caption="Tags, newest commit first" captionHidden tallLinks>
-        <thead><tr><th scope="col">Tag</th><th scope="col">Commit</th><th scope="col">Date</th><th scope="col">Release</th><th scope="col"><span class="sr-only">Downloads</span></th></tr></thead>
-        <tbody>
-          {tags.map((t) => (
-            <tr>
-              <th scope="row"><a class="ref" href={treePath(name, `refs/tags/${t.name}`)} title={t.name}><span class="ref-t">{t.name}</span></a></th>
-              <td data-label="Commit" class="small"><Oid oid={t.oid} href={commitPath(name, t.oid)} /></td>
-              <td data-label="Date" class="nowrap small"><Time at={t.committedAt} /> <span class="muted">by {t.author.name}</span></td>
-              <td data-label="Release" class="small">{t.release ? <a href={releasePath(name, t.name)}>{t.release.name || t.name}{t.release.prerelease && " (pre-release)"}</a> : <span class="muted">no release</span>}</td>
-              <td data-label="Download" class="nowrap small">
-                <a href={archivePath(name, `refs/tags/${t.name}`, "zip")}>zip<span class="sr-only"> of {t.name}</span></a> ·{" "}
-                <a href={archivePath(name, `refs/tags/${t.name}`, "tar.gz")}>tar.gz<span class="sr-only"> of {t.name}</span></a>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </DataTable>
-      <Pagination label="Tag pages" newest={pageNo > 2 ? at(1) : undefined} newer={pageNo > 1 ? at(pageNo - 1) : undefined} older={pageNo < pages ? at(pageNo + 1) : undefined} />
+      <Pagination label="Tag pages" newest={pageNo > 2 ? at(1) : undefined} newer={pageNo > 1 ? at(pageNo - 1) : undefined} older={pageNo < pages ? at(pageNo + 1) : undefined}>
+        <DataTable caption="Tags, newest commit first" captionHidden tallLinks>
+          <thead><tr><th scope="col">Tag</th><th scope="col">Commit</th><th scope="col">Date</th><th scope="col">Release</th><th scope="col"><span class="sr-only">Downloads</span></th></tr></thead>
+          <tbody>
+            {tags.map((t) => (
+              <tr>
+                <th scope="row"><a class="ref" href={treePath(name, `refs/tags/${t.name}`)} title={t.name}><span class="ref-t">{t.name}</span></a></th>
+                <td data-label="Commit" class="small"><Oid oid={t.oid} href={commitPath(name, t.oid)} /></td>
+                <td data-label="Date" class="nowrap small"><Time at={t.committedAt} /> <span class="muted">by {t.author.name}</span></td>
+                <td data-label="Release" class="small">{t.release ? <a href={releasePath(name, t.name)}>{t.release.name || t.name}{t.release.prerelease && " (pre-release)"}</a> : <span class="muted">no release</span>}</td>
+                <td data-label="Download" class="nowrap small">
+                  <a href={archivePath(name, `refs/tags/${t.name}`, "zip")}>zip<span class="sr-only"> of {t.name}</span></a> ·{" "}
+                  <a href={archivePath(name, `refs/tags/${t.name}`, "tar.gz")}>tar.gz<span class="sr-only"> of {t.name}</span></a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
+      </Pagination>
     </>
   )}
 </Layout>

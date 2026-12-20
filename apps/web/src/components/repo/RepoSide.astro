@@ -10,6 +10,7 @@
 import Label from "../Label.astro";
 import StateLabel from "../StateLabel.astro";
 import CloneUrl from "../CloneUrl.astro";
+import Topics from "./Topics.astro";
 import Ref from "../Ref.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
@@ -68,10 +69,12 @@ const asks = Astro.locals.me !== null && (!anyoneClones || viewerCan(repo, "cont
 const ACCESS_SHOWN = 8;
 ---
 <slot />
-{(pushedTo || described || describe) && <section class="panel panel-pad stack" aria-labelledby="about-h">
+{(pushedTo || described || describe || repo.topics.length > 0) && <section class="panel panel-pad stack" aria-labelledby="about-h">
   <h2 id="about-h">About</h2>
   {described && <p class="about-desc">{description}</p>}
   {describe && <p class="about-desc"><a href={`${repoSettingsPath(name)}#about-description`}>Add a description</a></p>}
+  <Topics topics={repo.topics} />
+  {repo.topics.length === 0 && described && viewerCan(repo, "administration:write") && <p class="small"><a href={`${repoSettingsPath(name)}#about-topics`}>Add topics</a></p>}
   {url !== undefined && (
     <div class="about-clone">
       <CloneUrl id="about-clone" url={url} label="Clone" />

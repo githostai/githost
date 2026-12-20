@@ -30,3 +30,60 @@ export function numbersOf(raw: readonly string[]): readonly number[] {
   }
   return out;
 }
+
+/** Numbers as a sentence names them: "#6", "#6 and #8", "#6, #7 and #8". */
+export function numbersSaid(ns: readonly number[]): string {
+  const refs = ns.map((n) => `#${String(n)}`);
+  return refs.length <= 1
+    ? (refs[0] ?? "")
+    : `${refs.slice(0, -1).join(", ")} and ${refs.at(-1) ?? ""}`;
+}
+
+/**
+ * What one Add to a project did, exactly: how many it added to the Project (named in curly quotes,
+ * which the list links), and by number those already in it and those it couldn't find.
+ */
+export function addedSaid(
+  added: number,
+  already: readonly number[],
+  unreadable: readonly number[],
+  title: string,
+  pulls: boolean,
+): string {
+  const noun = (n: number) =>
+    pulls
+      ? n === 1
+        ? "pull request"
+        : "pull requests"
+      : n === 1
+        ? "issue"
+        : "issues";
+  const rest = [
+    already.length > 0
+      ? `${numbersSaid(already)} ${already.length === 1 ? "was" : "were"} already in it`
+      : "",
+    unreadable.length > 0 ? `${numbersSaid(unreadable)} couldn't be found` : "",
+  ].filter((x) => x !== "");
+  const to = `“${title}”`;
+  return added > 0
+    ? `Added ${String(added)} ${noun(added)} to ${to}${rest.length > 0 ? `; ${rest.join("; ")}` : ""}.`
+    : `Nothing was added to ${to}: ${rest.join("; ")}.`;
+}
+
+/** A Project's address as the list's note may link it, or undefined for anything else. */
+export function projectLinkOf(raw: string | null): string | undefined {
+  return raw !== null &&
+    /^\/(orgs|users)\/[^/?#\s]{1,100}\/projects\/[1-9]\d{0,9}$/.test(raw)
+    ? raw
+    : undefined;
+}
+
+/** A note split around its first quoted name (“…”), for the name to be linked; undefined without one. */
+export function quotedIn(
+  text: string,
+): { before: string; name: string; after: string } | undefined {
+  const m = /^([^“]*)“([^”]+)”([\s\S]*)$/.exec(text);
+  return m === null
+    ? undefined
+    : { before: m[1] ?? "", name: m[2] ?? "", after: m[3] ?? "" };
+}

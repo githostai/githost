@@ -8,6 +8,7 @@ import { write, type Query, type Writer } from "./d1.ts";
 import {
   AGENT_IDS,
   BLOCK_SIZE,
+  blockOf,
   MAX_ID_BLOCKS,
   MAX_LOOKUP,
   TooMany,
@@ -27,6 +28,11 @@ export interface AccountDef {
    * counts and inserts in one statement, so creates at once can't pass it together.
    */
   readonly maxByCreator?: number | undefined;
+  /**
+   * Its ids on the instances it was restored from, oldest first (migrations/directory/0022): an
+   * instance restore's alone. A commit's noreply address may name it by one of them.
+   */
+  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** A capped claim found its creator at the cap (AccountDef.maxByCreator): nothing was written. */
@@ -59,6 +65,10 @@ const statement = <T>(q: Query<T>): Query<T> => q;
 
 // ---- queries ----
 
+/** Former ids as the column keeps them: a JSON array, or null for none. */
+const formerIdsText = (ids: readonly number[] | undefined): string | null =>
+  ids === undefined || ids.length === 0 ? null : JSON.stringify(ids);
+
 /** A create or rename at a login that an old one redirects from takes the login: the redirect ends. */
 function endRedirectQuery(
   loginLc: string,
@@ -80,8 +90,8 @@ function insertAccountQuery(
   const cap = underCap(a);
   return {
     sql:
-      "INSERT INTO accounts (login, login_lc, type, created_at, creator_id, join_key) " +
-      "SELECT ?, ?, ?, ?, ?, ? WHERE " +
+      "INSERT INTO accounts (login, login_lc, type, created_at, creator_id, join_key, former_ids) " +
+      "SELECT ?, ?, ?, ?, ?, ?, ? WHERE " +
       cap.sql +
       " RETURNING id",
     params: [
@@ -91,6 +101,7 @@ function insertAccountQuery(
       at,
       a.creatorId ?? null,
       a.joinKey ?? null,
+      formerIdsText(a.formerIds),
       ...cap.params,
     ],
   };
@@ -300,6 +311,49 @@ export async function takeIdBlock(
   return { block: row.b, first, last: first + BLOCK_SIZE - 1 };
 }
 
+/** The highest ids a backup holds, a person's or an organization's and an owned agent's: 0 for none. */
+export interface IdsAbove {
+  readonly account: number;
+  readonly agent: number;
+}
+
+/** A login no account can have (a space), for the row that raises the next id and is gone with it. */
+const MARK_LOGIN = " ids above";
+
+/**
+ * After an instance restore, every new id is above the backup's (githost#197): a person's or an
+ * organization's past `above.account`, an owned agent's in a block past `above.agent`'s. A commit's
+ * noreply address names its author by id, and an account restored keeps its old ids as former ones,
+ * so none of those may ever be someone new's own. AUTOINCREMENT never gives an id at or below the
+ * highest it has seen, so a row put at that id and taken out again in the same batch raises it: an id
+ * already given stays as it is (a real row's ignores the insert, and the delete finds only the mark),
+ * and one below the highest leaves it there. Asked again, or for less, it changes nothing. One
+ * subrequest.
+ */
+export async function raiseIds(w: Writer, above: IdsAbove): Promise<void> {
+  const block = above.agent >= AGENT_IDS ? blockOf(above.agent) : 0;
+  await write(w, [
+    statement({
+      sql:
+        "INSERT OR IGNORE INTO accounts (id, login, login_lc, type, created_at) " +
+        "VALUES (?1, ?2, ?2, 'User', 0)",
+      params: [above.account, MARK_LOGIN],
+    }),
+    statement({
+      sql: "DELETE FROM accounts WHERE login_lc = ?",
+      params: [MARK_LOGIN],
+    }),
+    statement({
+      sql: "INSERT OR IGNORE INTO id_blocks (b, owner_id) VALUES (?, 0)",
+      params: [block],
+    }),
+    statement({
+      sql: "DELETE FROM id_blocks WHERE b = ? AND owner_id = 0",
+      params: [block],
+    }),
+  ]);
+}
+
 /** An owned agent's name, as its owner's object holds it. */
 export interface AgentName {
   readonly id: number;
@@ -309,6 +363,8 @@ export interface AgentName {
   readonly makerId?: number | undefined;
   /** A placeholder for an identity from before githost (auth's POST /agents/placeholders): for good. */
   readonly placeholder?: boolean | undefined;
+  /** Its ids on the instances it was restored from, oldest first: an instance restore's (githost#197). */
+  readonly formerIds?: readonly number[] | undefined;
 }
 
 /**
@@ -326,10 +382,11 @@ export async function putAgent(
   const [[row]] = await write(w, [
     statement<{ id: number; owner_id: number; name: string }[]>({
       sql:
-        "INSERT INTO agents (id, owner_id, name, name_lc, created_at, maker_id, placeholder) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+        "INSERT INTO agents (id, owner_id, name, name_lc, created_at, maker_id, placeholder, former_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, name = excluded.name, " +
         "name_lc = excluded.name_lc, maker_id = COALESCE(excluded.maker_id, maker_id), " +
-        "placeholder = MAX(placeholder, excluded.placeholder) " +
+        "placeholder = MAX(placeholder, excluded.placeholder), " +
+        "former_ids = COALESCE(excluded.former_ids, former_ids) " +
         "RETURNING id, owner_id, name",
       params: [
         a.id,
@@ -339,6 +396,7 @@ export async function putAgent(
         at,
         a.makerId ?? null,
         a.placeholder === true ? 1 : 0,
+        formerIdsText(a.formerIds),
       ],
     }),
   ]);

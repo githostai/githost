@@ -20,7 +20,7 @@ if (Astro.request.method === "POST") {
   if (answer !== "githost" && answer !== "machine") return Astro.redirect(here, 303);
   const m = await answerMachine(services, id, answer);
   if (m === null) return Astro.rewrite("/404");
-  const done = answer === "githost" ? `Transcripts from ${m.name} go to githost, including the earlier ones kept on it.` : `Nothing more from ${m.name} is sent. What was sent already stays until it’s deleted.`;
+  const done = answer === "githost" ? `Transcripts from ${m.name} go to githost, including the earlier ones kept on it.` : `Nothing more from ${m.name} is sent. What was sent already stays until it's deleted.`;
   return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
 }
 
@@ -81,7 +81,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       <Button type="submit" name="answer" value="githost" aria-pressed={m.answer === "githost" ? "true" : undefined}>Keep them on githost</Button>
       <Button type="submit" name="answer" value="machine" aria-pressed={m.answer === "machine" ? "true" : undefined}>Only on {m.name}</Button>
     </form>
-    <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time.</p>
+    <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time, and choose differently for one agent on its own page, under Its transcripts.</p>
   </div>
 </SettingsLayout>
 <style>

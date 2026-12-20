@@ -9,6 +9,7 @@ import { actOf, byOf } from "./fixtures/acts.ts";
 import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -169,7 +170,7 @@ async function inWorld<T>(
     async (instance: unknown, _state: DurableObjectState) => {
       if (!(instance instanceof RepoDomain))
         throw new Error("not a RepoDomain");
-      const base = instance.initContext();
+      const base = instance.initContext(reads(env.directory));
       if (base === undefined) throw new Error("no repository");
       const roles = new Map<number, Reach.RoleAnswer["role"]>([
         [WRITER, "write"],

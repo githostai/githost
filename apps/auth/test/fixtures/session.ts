@@ -63,6 +63,7 @@ const start = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    wokenAlso: null,
     overflowed: null,
     kept: null,
     guide: null,
@@ -161,6 +162,7 @@ const sessionById = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    wokenAlso: null,
     overflowed: null,
     kept: null,
     guide: null,
@@ -634,6 +636,7 @@ const budgetView = {
   answer: {
     state: budgetState,
     pace: { perHour: 0, lastDay: 0 },
+    slots: [],
     lowAt: null,
     ledger: [
       {

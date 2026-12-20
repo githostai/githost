@@ -40,7 +40,6 @@ import {
   accountByLogin,
   agentsByLogins,
   namedByIds,
-  reads,
 } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
 import { simpleUser } from "@githost/github-shapes/users";
@@ -157,7 +156,7 @@ async function postImpersonationToken(
   )
     throw invalid("scopes must be a list of strings");
   const caller = await signedIn(call);
-  const person = await accountByLogin(reads(call.env.directory), username);
+  const person = await accountByLogin(call.directory, username);
   if (person === undefined) throw notFound();
   if (person.type !== "User")
     throw invalid("only a person has a full-access token");
@@ -289,7 +288,7 @@ async function postAgent(
     ownerId = principal.owner;
   }
   if (org !== undefined) {
-    const o = await accountByLogin(reads(call.env.directory), org);
+    const o = await accountByLogin(call.directory, org);
     if (o?.type !== "Organization") throw notFound();
     ownerId = o.id;
   }
@@ -300,7 +299,7 @@ async function postAgent(
       { name, displayName, ...given },
     ),
   );
-  const named = await namedByIds(reads(call.env.directory), made.chain);
+  const named = await namedByIds(call.directory, made.chain);
   const chain = made.chain.flatMap((id) => {
     const agent = named.agents.get(id);
     const login = agent?.login ?? named.accounts.get(id)?.login;
@@ -354,7 +353,7 @@ async function postPlaceholder(call: RestCall, org: string): Promise<Response> {
   if (createdAt !== null && !Number.isFinite(createdAt))
     throw invalid("created_at: an ISO 8601 time");
   const caller = await signedIn(call);
-  const o = await accountByLogin(reads(call.env.directory), org);
+  const o = await accountByLogin(call.directory, org);
   if (o?.type !== "Organization") throw notFound();
   const made = await makePlaceholder(
     { AccountDomain: call.env.AccountDomain, token: caller.seal },
@@ -386,7 +385,7 @@ async function postAgentState(
   act: "revoke" | "restore" | "token",
 ): Promise<Response> {
   const caller = await signedIn(call);
-  const o = await accountByLogin(reads(call.env.directory), owner);
+  const o = await accountByLogin(call.directory, owner);
   if (o === undefined) throw notFound();
   const access = { AccountDomain: call.env.AccountDomain, token: caller.seal };
   const key = await resolveAgent(access, { accountId: o.id }, name);
@@ -440,7 +439,7 @@ async function agentNamed(
   owner: string,
   name: string,
 ): Promise<Agents.Key> {
-  const o = await accountByLogin(reads(call.env.directory), owner);
+  const o = await accountByLogin(call.directory, owner);
   if (o === undefined) throw notFound();
   return await resolveAgent(
     { AccountDomain: call.env.AccountDomain, token: seal },
@@ -538,7 +537,7 @@ async function postRetire(
   // Retired too: auth's retire answers a repeat as the first, changing nothing (docs/api/accounts.md).
   const login = owner + "/" + name;
   const agent = (
-    await agentsByLogins(reads(call.env.directory), [login], "retired-too")
+    await agentsByLogins(call.directory, [login], "retired-too")
   ).get(login.toLowerCase());
   if (agent === undefined) throw notFound();
   const access = { AccountDomain: call.env.AccountDomain, token: caller.seal };
@@ -590,7 +589,7 @@ async function postReassign(
       type: "forbidden",
       message: "Only a person or an agent hands on agents it made",
     });
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const access = { AccountDomain: call.env.AccountDomain, token: caller.seal };
   const keyOf = async (o: string, n: string) => {
     const account = await accountByLogin(directory, o);
@@ -620,7 +619,7 @@ async function postAdopt(
   name: string,
 ): Promise<Response> {
   const caller = await signedIn(call);
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const o = await accountByLogin(directory, owner);
   if (o === undefined) throw notFound();
   const access = { AccountDomain: call.env.AccountDomain, token: caller.seal };

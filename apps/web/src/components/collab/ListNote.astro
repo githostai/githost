@@ -1,0 +1,21 @@
+---
+/**
+ * What a repository's issue or pull request list says after something done from it (`done` or
+ * `failed` in its address, lib/page.ts flash): Add to project…'s outcome links the Project it names
+ * (`project`, a Project's own address, lib/projects/picked.ts).
+ *
+ * @example <ListNote />
+ */
+import Flash from "../Flash.astro";
+import { flash } from "../../lib/page";
+import { projectLinkOf, quotedIn } from "../../lib/projects/picked";
+
+const note = flash(Astro.url);
+const href = projectLinkOf(Astro.url.searchParams.get("project"));
+const parts = note === null || href === undefined ? undefined : quotedIn(note.text);
+---
+{note !== null && (
+  <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>
+    {parts === undefined ? note.text : <>{parts.before}“<a href={href}>{parts.name}</a>”{parts.after}</>}
+  </Flash>
+)}

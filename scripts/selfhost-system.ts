@@ -712,13 +712,19 @@ const roleDir = (role: Role) =>
 
 step("D1 databases");
 const d1Ids: Record<string, string> = {};
-const d1s: { role: Role; name: string; migrations: string }[] = [];
+const d1s: {
+  role: Role;
+  name: string;
+  migrations: string;
+  replicated: boolean;
+}[] = [];
 for (const w of WORKERS)
   for (const d of prod[w.role].d1)
     d1s.push({
       role: w.role,
       name: rn(d.name),
       migrations: resolve(roleDir(w.role), d.migrationsDir),
+      replicated: d.replicated === true,
     });
 // A first deploy has no database yet.
 const anyD1 = d1s[0]?.name ?? fail("no Worker declares a database");
@@ -744,6 +750,26 @@ for (const d of d1s) {
   } else {
     const r = await create(`D1 ${d.name}`, ["d1", "create", "--name", d.name]);
     d1Ids[d.name] = jsonOf<{ uuid: string }>(r, "cf d1 create").uuid;
+  }
+}
+// Read replicas answer readers from near them. They cost nothing beyond the rows read, and turning them off takes
+// up to a day, so a setting of false is applied on every deploy too, not only the one that changes it.
+for (const d of d1s.filter((x) => x.replicated)) {
+  const want = cfg.readReplicas === false ? "disabled" : "auto";
+  const has = (
+    await mustJson<{ read_replication?: { mode?: string } }>([
+      "d1",
+      "get",
+      d1Ids[d.name]!,
+    ])
+  ).read_replication?.mode;
+  if (has === want)
+    say(`  ${d.name}: read replicas ${want === "auto" ? "on" : "off"}`);
+  else {
+    await must(["d1", "edit", d1Ids[d.name]!, "--read-replication-mode", want]);
+    say(
+      `  ${d.name}: read replicas turned ${want === "auto" ? "on" : "off (their replicas can take hours to go)"}`,
+    );
   }
 }
 

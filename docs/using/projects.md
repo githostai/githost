@@ -49,8 +49,19 @@ The form has the title filled in, this Project already ticked and the column or 
 **Open issue** opens it there, as you, and brings you back to the Project with the issue added and
 given the column's or group's value it was made from.
 
+In a filtered view, whatever you add takes the values the filter names, so it shows where you added it:
+under `status:Todo iteration:@current` a new item starts in Todo and the current iteration. Only a
+qualifier naming one value of one of the Project's own fields fills it. A negation (`-status:Done`), a
+list (`status:Todo,Done`), a range or a comparison says what an item may be, not what it is, and fills
+nothing. A field the column or group already gives keeps the column's value.
+
 Click a draft to edit its title and text beside the view. When it's ready to be worked on,
-**Convert to issue** opens it as an issue in the repository you choose.
+**Convert to issue** opens it as an issue in the repository you choose. Someone who can only read the Project sees a draft's
+text formatted, its lists, tables and links as written.
+
+Click an issue or pull request to work on it beside the view: read its description and its last ten
+comments, add a comment, edit its title and description, and set the Project's own fields, saved together.
+Its repository decides who may comment and edit, as on its own page. **Open issue** goes to that page.
 
 An issue stays where it was. The Project shows its title, people, labels and state as they are now, and
 closing it sets its Status to Done. To set another status then, or none, choose **Workflows** in the
@@ -61,6 +72,12 @@ another status you choose, then closes it. It's off to start with. The issue clo
 Status, and only if they could close it in its repository themselves. If they couldn't, the Status still changes, the
 issue stays open, and the Project tells them so. It never closes a pull request. **Undo**, beside the message that
 says it closed the issue, puts the card back and reopens the issue, unless someone has changed the issue since.
+
+The same page has GitHub's other workflows, each off until an admin turns it on. **Code review approved** and
+**Code changes requested** move a pull request's card when a review approves it or asks for changes.
+**Pull request linked to issue** moves an issue's card when a pull request names it. Each moves the card
+to the status you choose. **Auto-add sub-issues to project** adds an issue's new sub-issues to the Project, as
+the person who turned it on. Sub-issues it had before then aren't added.
 
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.
@@ -197,13 +214,26 @@ Insights, without signing in.
 
 The filter box takes words from a title, and fields by name:
 
-| Write                               | To see                           |
-| ----------------------------------- | -------------------------------- |
-| `is:open assignee:@me`              | Your open work                   |
-| `status:"In Progress" priority:Now` | What's being worked on first     |
-| `label:bug -label:wontfix`          | Bugs, except those you won't fix |
-| `no:assignee`                       | What nobody has taken            |
-| `repo:acme/notes is:pr`             | One repository's pull requests   |
+| Write                               | To see                                                   |
+| ----------------------------------- | -------------------------------------------------------- |
+| `is:open assignee:@me`              | Your open work                                           |
+| `status:"In Progress" priority:Now` | What's being worked on first                             |
+| `label:bug -label:wontfix`          | Bugs, except those you won't fix                         |
+| `no:assignee`                       | What nobody has taken                                    |
+| `repo:acme/notes is:pr`             | One repository's pull requests                           |
+| `reason:"not planned"`              | Issues closed as not planned                             |
+| `sprint:@current..@current+2`       | This sprint and the next two                             |
+| `sprint:<@current`                  | Sprints that are over                                    |
+| `label:*bug*` or `title:API*`       | Any label with "bug" in it, titles that start with "API" |
+| `sub-issues-progress:<50`           | Issues less than half done                               |
+| `linked-pull-requests:#12`          | The issues pull request 12 links                         |
+| `linked-pull-requests:0`            | Issues no pull request links yet                         |
+
+`reason:` takes `completed`, `"not planned"`, `duplicate` or `reopened`. An iteration can be
+`@current`, `@next` or `@previous`, moved by up to 50 with `+` or `-` (`@previous-1`), or its title.
+Compare iterations with `<`, `>`, `<=` and `>=`, or give a range with `..`. A `*` stands for any
+letters in a name or text, and as one end of a range of numbers or dates it means no limit
+(`estimate:*..5`).
 
 **Nothing you change here affects anyone else until you save it.** The view says **Unsaved changes**.
 **Save** keeps them for everyone, **Discard** drops them, and **Save changes to new view…** in
@@ -255,7 +285,8 @@ An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 | `project_save_view`          | Makes a view, or changes one                                                 |
 | `project_status_updates`     | Reads where the Project stands, newest first                                 |
 | `project_save_status_update` | Says where it stands, or changes what it said                                |
-| `project_add_field`          | Adds a field                                                                 |
+| `project_add_field`          | Adds a field: text, number, date, a select, or iterations                    |
+| `project_change_field`       | Renames a field, sets a select's options, adds iterations, or deletes it     |
 | `project_archived`           | Lists what's archived                                                        |
 
 Read the Project first. `project_view` gives each item's `item`, which is what `project_set_item`

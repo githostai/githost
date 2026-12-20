@@ -29,7 +29,6 @@ import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
   primary,
-  reads,
   repoByNameQuery,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -122,8 +121,7 @@ const NOT_ENDED =
 async function postPitr(call: AdminCall): Promise<Response> {
   const { caller, req } = await siteAdmin(call);
   const ask = await readAsk(call.request);
-  const { env } = call;
-  const directory = reads(env.directory);
+  const { env, directory } = call;
   const pair = ownerAndName(ask.name);
   const [repos, accounts, agents] = await primary(directory, [
     repoByNameQuery(

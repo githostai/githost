@@ -55,21 +55,22 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
       {owner && total.n > 0 && <div class="sec-acts"><Button size="sm" href="#new-team" icon="plus">New team</Button></div>}
     </div>
   ) : <h2 class="sr-only">Teams</h2>}
-  {!teams.length ? (
-    <Blankslate icon="people" title="No teams yet">Teams group members so a repository can be granted to all of them at once.{owner && " Make the first below."}</Blankslate>
-  ) : (
-    <Box flush>
-      <ul class="box-rows">
-        {teams.map((t) => (
-          <li class="box-row">
-            <span class="box-row-main"><a href={teamPath(o.login, t.slug)} class="ot-name">{t.name}</a>{t.description && <span class="box-row-meta"> {t.description}</span>}</span>
-            <span class="box-row-side ot-counts">{t.members !== null && plural(t.members, "member")}{t.repos !== null && <>, {plural(t.repos, "repository", "repositories")}</>}</span>
-          </li>
-        ))}
-      </ul>
-    </Box>
-  )}
-  <Pagination label="Team pages" previous={links.previous} following={links.next} />
+  <Pagination label="Team pages" previous={links.previous} following={links.next}>
+    {!teams.length ? (
+      <Blankslate icon="people" title="No teams yet">Teams group members so a repository can be granted to all of them at once.{owner && " Make the first below."}</Blankslate>
+    ) : (
+      <Box flush>
+        <ul class="box-rows">
+          {teams.map((t) => (
+            <li class="box-row">
+              <span class="box-row-main"><a href={teamPath(o.login, t.slug)} class="ot-name">{t.name}</a>{t.description && <span class="box-row-meta"> {t.description}</span>}</span>
+              <span class="box-row-side ot-counts">{t.members !== null && plural(t.members, "member")}{t.repos !== null && <>, {plural(t.repos, "repository", "repositories")}</>}</span>
+            </li>
+          ))}
+        </ul>
+      </Box>
+    )}
+  </Pagination>
   </div>
   {owner && (
     <section id="new-team" class="set-sec" aria-labelledby="new-team-h">

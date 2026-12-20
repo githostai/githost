@@ -110,7 +110,7 @@ const said = why ?? (here !== null && role !== "" ? (roleWrong(here, role) ?? un
       if (r?.ok === true && body !== null && "roles" in body) {
         // A goal somewhere without roles changes nothing.
         if (byHand || body.roles.length > 0) show(body);
-      } else if (byHand) say(body !== null && "message" in body ? body.message : `${repo} couldn’t be read just now.`);
+      } else if (byHand) say(body !== null && "message" in body ? body.message : `${repo} couldn't be read just now.`);
     };
     select.addEventListener("change", picked);
     program.addEventListener("change", () => {

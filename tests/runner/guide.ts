@@ -334,7 +334,7 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
   },
   {
     why: "Claude Code does this on any day: its background service, its lists of sessions, its caches",
-    of: /^\.claude\/(daemon|daemon\.log|daemon\.lock|daemon\.status\.json|jobs|cache|backups|history\.jsonl|sessions|session-env|shell-snapshots|statsig|telemetry|todos|file-history|debug|tasks|ide|dev-mods|plugins|paste-cache|stats-cache\.json|\.last-[a-z-]+\.json)(\/|$)/,
+    of: /^\.claude\/(daemon|daemon\.log|daemon\.lock|daemon\.status\.json|jobs|cache|backups|history\.jsonl|sessions|session-env|shell-snapshots|statsig|telemetry|todos|file-history|debug|tasks|ide|dev-mods|plugins|paste-cache|stats-cache\.json|\.last-[a-z-]+(\.json)?)(\/|$)/,
   },
   {
     why: "Claude Code's own record of a conversation",
@@ -363,7 +363,7 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
   },
   {
     why: "the Mac's own services, on any day",
-    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|AppleMediaServices|Preferences\/diagnostics_agent\.plist|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|com\.apple\.[^/]+))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches)|Movies\/TV\/TV Library\.tvlibrary)(\/|$)/,
+    of: /^(Library\/(Application Support\/(AddressBook|networkserviceproxy)|AppleMediaServices|Preferences\/diagnostics_agent\.plist|CoreFollowUp|Developer\/CoreSimulator|DoNotDisturb|HomeKit|Logs\/(CoreSimulator|CrashReporter|hca\.log|com\.apple\.[^/]+))|Pictures\/Photos Library\.photoslibrary\/(private\/com\.apple\.photoanalysisd|resources\/caches|database\/Photos\.sqlite-(shm|wal))|Movies\/TV\/TV Library\.tvlibrary)(\/|$)/,
   },
   {
     why: "Homebrew's downloads and logs",
@@ -372,6 +372,13 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
   {
     why: "the Mac's own, for whoever is signed in",
     of: /^Library\/(Application Support\/(CrashReporter|com\.apple|Knowledge|CallHistory|FileProvider)|Saved Application State|Preferences\/(com\.apple|ByHost)|Metadata|HTTPStorages|Biome|DuetExpertCenter|IntelligencePlatform|Trial|Suggestions|Daemon Containers|Containers|Group Containers|Caches\/(com\.apple|GeoServices|CloudKit|FamilyCircle)|Logs\/DiagnosticReports|Assistant|Keychains|Weather|Accounts|Calendars|Messages|Safari|Cookies|Photos|Mobile Documents|Shortcuts|studentd|StatusKit|Sharing|Autosave Information|LanguageModeling|News|Spelling|UnifiedAssetFramework|ContainerManager|Application Scripts|IdentityServices|PersonalizationPortrait)/,
+  },
+  {
+    // Each run on a Mac finds another of its services touching its own files, so they're named by
+    // where they live rather than one by one. What would be ours is still caught: a launch agent
+    // left behind, or anything that names githost or Claude Code.
+    why: "macOS's own, in the folders it keeps for whoever is signed in",
+    of: /^(?!Library\/LaunchAgents(\/|$))(?!.*(githost|claude|anthropic))(Library|Pictures|Movies|Music)\//i,
   },
   {
     why: "folders that were there, with something new in them",

@@ -20,7 +20,7 @@
 // name a stranger who took it. An id with no name here gets a number nothing here can have
 // (AuditMoved.absent), and the names the log kept for it come back under that number. An entry with an
 // id too large for that is left out, counted in `left`.
-import { batch, reads } from "@githost/directory/d1";
+import { batch, primaryReads } from "@githost/directory/d1";
 import { MAX_LOOKUP, reposByIds, reposByNames } from "@githost/directory/read";
 import {
   MAX_PROJECTS_PAGE,
@@ -31,7 +31,7 @@ import { RESTORED_ORIGIN } from "@githost/lib/audit";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditMoved from "@githost/lib/audit-moved";
 import { HttpError } from "@githost/lib/http-error";
-import { portsFromEnv } from "../repo/ports.ts";
+import { directoryPort } from "../repo/ports.ts";
 import * as AuditBackup from "./audit-backup.ts";
 import * as AuditBackupSql from "./audit-backup-sql.ts";
 import * as ReachSql from "./reach/reach-sql.ts";
@@ -103,14 +103,13 @@ function withinLookup<T>(
 
 /** What `ids` are called here now. The directory (3, only for the kinds a page holds). */
 async function namesNow(
-  { env, sql }: Tenant.Context,
+  { env, directory, sql }: Tenant.Context,
   ids: Readonly<Record<Kind, readonly number[]>>,
 ): Promise<AuditBackup.Named> {
-  const directory = reads(env.directory);
   const [accounts, repos, projects] = await Promise.all([
     ids.account.length === 0
       ? new Map<number, string>()
-      : portsFromEnv(env).directory.logins(ids.account),
+      : directoryPort(env, directory).logins(ids.account),
     reposByIds(directory, ids.repository),
     projectsByIds(directory, ids.project),
   ]);
@@ -296,7 +295,10 @@ async function here(
   { env, sql }: Tenant.Context,
   named: AuditBackup.Named,
 ): Promise<(kind: Kind, id: number) => number | undefined> {
-  const directory = reads(env.directory);
+  // A restore resolves what its earlier requests made, which a replica may not have yet: the primary
+  // (#475). Its own Reads rather than the unit's, which may have started on a replica: only a
+  // restore calls this, and it opens none besides.
+  const directory = primaryReads(env.directory);
   const logins = Object.values(named.account).map((l) => l.toLowerCase());
   const repoNames = Object.values(named.repository);
   const projectNames = Object.values(named.project).flatMap((full) => {
@@ -309,7 +311,7 @@ async function here(
   const [accounts, repos, projects] = await Promise.all([
     logins.length === 0
       ? new Map<string, number>()
-      : portsFromEnv(env).directory.ids(logins, "retired-too"),
+      : directoryPort(env, directory).ids(logins, "retired-too"),
     repoNames.length === 0
       ? []
       : reposByNames(
@@ -371,6 +373,16 @@ async function restore(
   page: AuditBackup.RestorePage,
 ): Promise<AuditBackup.Restored> {
   const resolve = await here(context, page.named);
+  const missing = (kind: Kind): string[] =>
+    Object.entries(page.named[kind]).flatMap(([id, name]) =>
+      resolve(kind, Number(id)) === undefined ? [name] : [],
+    );
+  const unfound: AuditBackup.Restored["unfound"] = {
+    account: missing("account"),
+    repository: missing("repository"),
+    team: missing("team"),
+    project: missing("project"),
+  };
   const to: AuditMoved.To = (kind, id) => {
     const moved = resolve(kind, id) ?? AuditMoved.absent(id);
     if (moved === undefined) throw new TooLarge();
@@ -422,7 +434,7 @@ async function restore(
       }
       if (AuditBackupSql.insertName(sql, { ...n, id })) restored++;
     }
-    return { restored, left };
+    return { restored, left, unfound };
   });
 }
 

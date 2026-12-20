@@ -73,3 +73,30 @@ export function fieldMenus(root: Document): void {
     }
   });
 }
+
+/**
+ * Projects' Save, held to the most changes it makes at once (the form's `data-projects-save`, as
+ * lib/projects/repo-projects.ts's savedProjects refuses past it): past that, a sentence in the box
+ * says so and Save waits, rather than the page refusing after the press.
+ */
+export function projectsSaveLimit(root: Document): void {
+  root.addEventListener("change", (e) => {
+    const form =
+      e.target instanceof Element
+        ? e.target.closest<HTMLFormElement>("form[data-projects-save]")
+        : null;
+    if (form === null) return;
+    const most = Number(form.dataset.projectsSave);
+    const changed = [
+      ...form.querySelectorAll<HTMLInputElement>("input[type=checkbox]"),
+    ].filter((box) => box.checked !== box.defaultChecked).length;
+    const over = changed > most;
+    const said = form.querySelector<HTMLElement>("[data-projects-most]");
+    if (said !== null)
+      said.textContent = over
+        ? `You can change up to ${String(most)} projects at a time. You've changed ${String(changed)}: undo ${String(changed - most)}, or save these in two goes.`
+        : "";
+    const save = form.querySelector<HTMLButtonElement>("button[type=submit]");
+    if (save !== null) save.disabled = over;
+  });
+}

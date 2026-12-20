@@ -243,11 +243,11 @@ needs `administration: write`). Nothing in the repository changes. 202 with what
 ### `GET /api/v3/search/repositories?q=<query>&sort=updated&order=desc&page=1&per_page=30`
 
 As [GitHub's `/search/repositories`](https://docs.github.com/rest/search/search#search-repositories):
-`{total_count, incomplete_results, items: [{name, full_name, private, visibility, owner, html_url, url, description, default_branch, created_at, updated_at, pushed_at, fork, score}]}`.
+`{total_count, incomplete_results, items: [{name, full_name, private, visibility, owner, html_url, url, description, topics, default_branch, created_at, updated_at, pushed_at, fork, score}]}`.
 Words match repository names and descriptions, as whole words or prefixes. Qualifiers: `in:name`, `in:description`, `org:acceptance`/`user:acceptance`,
-and `pushed:` with GitHub's date syntax (`>2026-01-01`, `>=`, `<`,
+`topic:` (one of its topics), and `pushed:` with GitHub's date syntax (`>2026-01-01`, `>=`, `<`,
 `<=`, `2026-01-01..2026-02-01`, `2026-01-01`). Qualifiers alone are a valid query
-(`q=org:acceptance`). `sort=updated` orders by last push; otherwise best match. Any other qualifier is ignored.
+(`q=org:acceptance`, `q=topic:parser`). `sort=updated` orders by last push; otherwise best match. Any other qualifier is ignored.
 Best match, and `sort=updated` newest first, page to GitHub's 1,000 results by `page=` as
 usual. `sort=stars`, `forks` or `help-wanted-issues`, and `order=asc`, give only the first 100
 (422 past that): they'd need an index of their own to go further. A repository is

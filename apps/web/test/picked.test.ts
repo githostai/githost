@@ -2,7 +2,13 @@
 // only this repository's issues or pull requests, and each number once.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { backOf, numbersOf } from "../src/lib/projects/picked.ts";
+import {
+  addedSaid,
+  backOf,
+  numbersOf,
+  projectLinkOf,
+  quotedIn,
+} from "../src/lib/projects/picked.ts";
 
 void test("back: this repository's issues or pull requests, with their filters, without an old word", () => {
   assert.equal(
@@ -43,4 +49,45 @@ void test("numbers: each once, in order, only whole ones, at most 50", () => {
     numbersOf(Array.from({ length: 80 }, (_, i) => String(i + 1))).length,
     50,
   );
+});
+
+void test("what was added says exactly: how many, and by number those already in it or not found", () => {
+  assert.equal(
+    addedSaid(2, [], [], "Harbor triage", false),
+    "Added 2 issues to “Harbor triage”.",
+  );
+  assert.equal(
+    addedSaid(1, [6], [], "Harbor triage", false),
+    "Added 1 issue to “Harbor triage”; #6 was already in it.",
+  );
+  assert.equal(
+    addedSaid(1, [6, 7], [9], "Harbor triage", true),
+    "Added 1 pull request to “Harbor triage”; #6 and #7 were already in it; #9 couldn't be found.",
+  );
+  assert.equal(
+    addedSaid(0, [3, 4, 5], [], "Harbor triage", false),
+    "Nothing was added to “Harbor triage”: #3, #4 and #5 were already in it.",
+  );
+});
+
+void test("the note links only a Project's own address, around its quoted name", () => {
+  assert.equal(projectLinkOf("/orgs/rhea/projects/5"), "/orgs/rhea/projects/5");
+  for (const raw of [
+    null,
+    "",
+    "https://x.example/orgs/a/projects/1",
+    "//x/orgs/a/projects/1",
+    "/orgs/a/projects/1?x",
+    "/orgs/a/b/projects/1",
+  ])
+    assert.equal(projectLinkOf(raw), undefined, String(raw));
+  assert.deepEqual(
+    quotedIn("Added 2 issues to “Harbor triage”; #6 was already in it."),
+    {
+      before: "Added 2 issues to ",
+      name: "Harbor triage",
+      after: "; #6 was already in it.",
+    },
+  );
+  assert.equal(quotedIn("Nothing quoted."), undefined);
 });

@@ -19,6 +19,8 @@ import Time from "../Time.astro";
 import AgentName from "../AgentName.astro";
 import Who from "../Who.astro";
 import Confirm from "../Confirm.astro";
+import { imagesIn } from "../../lib/comment-images";
+import { repoParam } from "../../lib/format";
 import Menu from "../Menu.astro";
 import Body from "./Body.astro";
 import Reactions from "./Reactions.astro";
@@ -58,12 +60,22 @@ interface Props {
   editing?: { action: string; entry: string; cancel: string; value?: string | undefined } | undefined;
   /** Confirm the deletion: `action=delete-comment` and `entry`, posted to `action`; `consequence` in words. */
   deleting?: { action: string; entry: string; cancel: string; consequence: string } | undefined;
+  /** The images it shows from this repository that the viewer may delete (their own, or all of them
+      for triage: the repository's answer, lib/repo/deletable-images.ts), the page, and the image
+      `?delete-image=` names, if any. The ⋯ menu lists them, and deleting asks first, posting
+      `action=delete-image` and `image`. */
+  images?: { here: string; deleting: string | null; deletable: ReadonlySet<string> } | undefined;
   /** The agents its author asked to look now: the verb grows, "commented and asked builder-7 to look now". A plain send has no mark. */
   reach?: ReachMark[] | undefined;
   /** The agents it mentions that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
   heard?: Mentioned[] | undefined;
 }
-const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, note, edited = null, editedBy, actions, editing, deleting, reach = [], heard = [] } = Astro.props;
+const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, note, edited = null, editedBy, actions, editing, deleting, images, reach = [], heard = [] } = Astro.props;
+// The images it shows from this repository, for its menu (lib/comment-images.ts).
+const shown = images === undefined || Astro.params.repo === undefined ? [] : imagesIn(body, repoParam(Astro.params)).filter((i) => images.deletable.has(i.id));
+const deletingImage = images === undefined ? undefined : shown.find((i) => i.id === images.deleting);
+// An image named by its sentence, cut to a menu's width, or by its place among them when it has none.
+const imageName = (alt: string, i: number) => (alt === "" ? `image ${String(i + 1)} of ${String(shown.length)}` : alt.length > 60 ? `${alt.slice(0, 57)}…` : alt);
 // "and asked builder-7 and scout to look now": what its author did (lib/reach.ts markWords).
 const asked = markWords(reach.filter((m) => m.act === "now").map((m) => m.agent));
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
@@ -84,11 +96,12 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
           carries the tone: a "changes requested" badge beside the verb said it again. */}
       {isAuthor && <Label size="sm">Author</Label>}
       {note !== undefined && <Label size="sm">{note}</Label>}
-      {actions !== undefined && editing === undefined && (
+      {(actions !== undefined || shown.length > 0) && editing === undefined && (
         <Menu label={`Actions on ${user.login}'s comment`} icon="kebab-horizontal" align="end" summaryClass="btn btn-sm btn-invisible" class="comment-menu">
           <ul class="menu-list">
-            <li><a href={actions.edit}>Edit</a></li>
-            {actions.remove !== undefined && <li><a class="menu-danger" href={actions.remove}>Delete</a></li>}
+            {actions !== undefined && <li><a href={actions.edit}>Edit</a></li>}
+            {actions?.remove !== undefined && <li><a class="menu-danger" href={actions.remove}>Delete</a></li>}
+            {images !== undefined && shown.map((img, i) => <li><a class="menu-danger" href={`${images.here}?delete-image=${encodeURIComponent(img.id)}#${id}-image`}>{shown.length === 1 ? "Delete image" : `Delete image: ${imageName(img.alt, i)}`}</a></li>)}
           </ul>
         </Menu>
       )}
@@ -99,8 +112,14 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
         <input slot="fields" type="hidden" name="entry" value={deleting.entry} />
       </Confirm>
     )}
+    {images !== undefined && deletingImage !== undefined && (
+      <Confirm id={`${id}-image`} title={deletingImage.alt === "" ? "Delete this image?" : `Delete the image “${imageName(deletingImage.alt, 0)}”?`} action={images.here} value="delete-image" confirm="Delete image" cancel={`${images.here}#${id}`}>
+        It's gone for good, here and anywhere else it's shown. The comment keeps its words, and the image's place reads as missing.
+        <input slot="fields" type="hidden" name="image" value={deletingImage.id} />
+      </Confirm>
+    )}
     {editing !== undefined ? (
-      <form method="post" action={editing.action} class="comment-edit">
+      <form method="post" action={editing.action} class="comment-edit" data-awaits>
         <input type="hidden" name="entry" value={editing.entry} />
         <input type="hidden" name="markdown_was" value={body ?? ""} />
         <label for={`${id}-text`} class="sr-only">Comment text</label>
@@ -145,15 +164,17 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
   .comment-verb { color: var(--fg-muted); }
   .comment-verb a { color: inherit; text-decoration: none; }
   /* The agent it reached is a name in the verb: ink, a link on hover. */
-  .comment-verb a.comment-reached { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .comment-verb a.comment-reached:hover { color: var(--fg-accent); text-decoration: underline; }
+  /* global: AgentName draws the link, outside this component's scope */
+  .comment-verb :global(a.comment-reached) { color: var(--fg-default); font-weight: var(--fw-medium); }
+  .comment-verb :global(a.comment-reached:hover) { color: var(--fg-accent); text-decoration: underline; }
   .comment-edited { color: var(--fg-muted); }
   /* Who has heard it: each agent's name in ink (a fact about this comment), the time muted; one not
      heard yet keeps a dot, the line the reader looks for. Wraps as a run of short facts. */
   .comment-heard { list-style: none; margin: 0; padding: var(--space-inline) 0 0; border-top: 1px solid var(--border-muted); display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); font-size: var(--text-meta); color: var(--fg-muted); }
   .comment-heard li { display: inline-flex; align-items: center; gap: var(--space-pair); min-height: 24px; }
   .comment-heard a { color: inherit; }
-  .comment-heard a.heard-who { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; }
+  /* global: AgentName draws the link, outside this component's scope */
+  .comment-heard :global(a.heard-who) { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; }
   .comment-heard a:hover { color: var(--fg-accent); text-decoration: underline; }
   .comment-heard :global(svg) { color: var(--fg-success); flex-shrink: 0; }
   .comment-heard .heard-not { color: var(--fg-default); }

@@ -136,6 +136,12 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       name: "Target date",
       type: "date",
     },
+    project_change_field: {
+      owner: "mona",
+      number: 1,
+      field: "Status",
+      options: ["Todo", "Done"],
+    },
     project_save_view: {
       owner: "mona",
       number: 1,
@@ -471,6 +477,7 @@ const WHO: Account.WhoAmI = {
     wokenBy: null,
     wokenAt: null,
     wokenFrom: null,
+    wokenAlso: null,
     overflowed: null,
     kept: null,
     guide: null,
@@ -537,6 +544,7 @@ const SCOUT_SESSION: Session.View = {
   wokenBy: null,
   wokenAt: null,
   wokenFrom: null,
+  wokenAlso: null,
   overflowed: null,
   kept: null,
   guide: null,
@@ -761,6 +769,7 @@ function accountAnswer(s: Sent): Answer {
       body: {
         state: FIVE_DOLLARS,
         pace: { perHour: 0, lastDay: 0 },
+        slots: [],
         lowAt: null,
         ledger: [
           {
@@ -1445,6 +1454,7 @@ const KIOSK: Reads.ReadableAnswer["found"][number]["repo"] = {
   visibility: "public",
   createdAt: 0,
   description: null,
+  topics: [],
   defaultBranch: "main",
   parentId: null,
   updatedAt: 0,
@@ -7539,6 +7549,11 @@ function projectAnswer(s: Sent): Answer {
       status: s.method === "POST" ? 201 : 200,
       body: { ...framed, view: P_VIEW } satisfies Projects.FramedView,
     };
+  if (s.path.startsWith("/fields/"))
+    return {
+      status: 200,
+      body: { ...framed, field: P_FIELDS[1] ?? P_FIELDS[0] },
+    };
   if (s.path === "/fields") {
     const [field] = P_FIELDS;
     if (field === undefined) throw new Error("no fields to answer");
@@ -7786,7 +7801,7 @@ describe("the Projects tools", () => {
     for (const wrong of [
       { name: "Area", type: "single_select" },
       { name: "Due", type: "date", options: ["Soon"] },
-      { name: "Sprint", type: "iteration" },
+      { name: "Sprint", type: "iteration", options: ["One"] },
     ])
       expect(at((await add(wrong)).body, "result", "isError")).toBe(true);
     expect(posted().length).toBe(1);
@@ -7804,6 +7819,151 @@ describe("the Projects tools", () => {
     ).toBe(true);
     await add({ name: "Areas", type: "multi_select", options: ["Web"] });
     expect(at(posted()[2]?.body, "dataType")).toBe("MULTI_SELECT");
+  });
+
+  it("project_add_field makes an iteration field from its start and length", async () => {
+    const w = world();
+    const add = (more: object) =>
+      callTool(w, w.accounts.person.token, "project_add_field", {
+        owner: "mona",
+        number: 1,
+        name: "Sprint",
+        ...more,
+      });
+    const made = await add({
+      type: "iteration",
+      start_date: "2027-01-04",
+      duration_days: 7,
+    });
+    expect(at(made.body, "result", "isError")).toBeUndefined();
+    const posted = () =>
+      w.sent.filter((c) => c.to === "project" && c.path === "/fields");
+    expect(at(posted()[0]?.body, "iteration")).toEqual({
+      startDate: "2027-01-04",
+      duration: 7,
+      iterations: [],
+    });
+    await add({ type: "iteration" });
+    expect(at(posted()[1]?.body, "iteration", "duration")).toBe(14);
+    for (const wrong of [
+      { type: "iteration", start_date: "next week" },
+      { type: "iteration", duration_days: 99 },
+      { type: "date", start_date: "2027-01-04" },
+    ])
+      expect(at((await add(wrong)).body, "result", "isError")).toBe(true);
+    expect(posted().length).toBe(2);
+  });
+
+  it("project_change_field renames, replaces options by name, adds iterations and deletes, in a read and a write", async () => {
+    const sprint: Projects.FieldVal = {
+      ...P_FIELD(4, "Sprint", "ITERATION"),
+      updatedAt: 7,
+      iteration: {
+        startDay: 1,
+        duration: 14,
+        iterations: [
+          {
+            id: "i1",
+            title: "Iteration 1",
+            startDate: "2027-01-04",
+            duration: 14,
+          },
+          {
+            id: "i2",
+            title: "Iteration 2",
+            startDate: "2027-01-18",
+            duration: 14,
+          },
+        ],
+      },
+    };
+    const fields = [...P_FIELDS, sprint];
+    const w = fakeWorld({
+      project: (s) =>
+        s.method === "GET" && s.path === "/fields"
+          ? { status: 200, body: { project: P_PROJECT, fields } }
+          : projectAnswer(s),
+      tenant: tenantAnswer,
+    });
+    const change = (more: object) =>
+      callTool(w, w.accounts.person.token, "project_change_field", {
+        owner: "mona",
+        number: 1,
+        ...more,
+      });
+    const writes = () =>
+      w.sent.filter((c) => c.to === "project" && c.method !== "GET");
+
+    const options = await change({
+      field: "status",
+      options: ["Todo", "doing", "DONE"],
+    });
+    expect(at(options.body, "result", "isError")).toBeUndefined();
+    expect(writes()[0]?.path).toBe("/fields/2");
+    expect(writes()[0]?.body).toEqual({
+      name: null,
+      options: [
+        { id: "o1", name: "Todo", color: "GRAY", description: "" },
+        { id: null, name: "doing", color: "GRAY", description: "" },
+        { id: "o2", name: "DONE", color: "GREEN", description: "" },
+      ],
+      iteration: null,
+      expectUpdatedAt: 1,
+    });
+    // One read of the fields and one write: the bound of 3 with the directory.
+    expect(w.sent.filter((c) => c.to === "project").length).toBe(2);
+
+    await change({ field: "Sprint", add_iterations: 2, new_name: "Cycle" });
+    expect(writes()[1]?.body).toEqual({
+      name: "Cycle",
+      options: null,
+      iteration: {
+        startDate: "2027-01-04",
+        duration: 14,
+        iterations: [
+          {
+            id: "i1",
+            title: "Iteration 1",
+            startDate: "2027-01-04",
+            duration: 14,
+          },
+          {
+            id: "i2",
+            title: "Iteration 2",
+            startDate: "2027-01-18",
+            duration: 14,
+          },
+          {
+            id: null,
+            title: "Iteration 3",
+            startDate: "2027-02-01",
+            duration: 14,
+          },
+          {
+            id: null,
+            title: "Iteration 4",
+            startDate: "2027-02-15",
+            duration: 14,
+          },
+        ],
+      },
+      expectUpdatedAt: 7,
+    });
+
+    const gone = await change({ field: "Points", delete: true });
+    expect(at(gone.body, "result", "isError")).toBeUndefined();
+    expect(writes()[2]?.method).toBe("DELETE");
+    expect(writes()[2]?.path).toBe("/fields/3");
+
+    for (const wrong of [
+      { field: "Points" },
+      { field: "Points", delete: true, new_name: "P" },
+      { field: "Points", add_iterations: 1 },
+      { field: "Points", options: [] },
+      { field: "Effort", new_name: "Size" },
+    ])
+      expect(at((await change(wrong)).body, "result", "isError")).toBe(true);
+    expect(writes().length).toBe(3);
   });
 
   it("project_save_view saves a view whole by field names, and moves it", async () => {

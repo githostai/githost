@@ -144,7 +144,7 @@ const FIELD: Readonly<Record<string, string>> = {
 /** A goal's states in words (auth's goal.ts); one not listed reads as its own word. */
 const GOAL_STATE: Readonly<Record<string, string>> = {
   working: "working on it",
-  says_done: "says it’s done",
+  says_done: "says it's done",
   idle: "resting",
   done: "done",
   cleared: "cleared",
@@ -338,10 +338,10 @@ function sentenceOf(
       if (made)
         return `${by} gave ${who} ${role(after) ?? "a role"} on ${r.on}`;
       if (gone)
-        return `${by} took ${who}’s ${role(before) ?? "role"} on ${r.on} away`;
+        return `${by} took ${who}'s ${role(before) ?? "role"} on ${r.on} away`;
       return role(before) !== role(after)
-        ? `${by} changed ${who}’s role on ${r.on} from ${role(before) ?? "none"} to ${role(after) ?? "none"}`
-        : `${by} changed what ${who}’s ${role(after) ?? "role"} on ${r.on} reaches`;
+        ? `${by} changed ${who}'s role on ${r.on} from ${role(before) ?? "none"} to ${role(after) ?? "none"}`
+        : `${by} changed what ${who}'s ${role(after) ?? "role"} on ${r.on} reaches`;
     case "member":
       if (made && accepted)
         return `${who} joined ${r.on} as ${lower(after, "member")} by accepting an invitation`;
@@ -353,8 +353,8 @@ function sentenceOf(
       if (made)
         return `${by} invited ${who} to ${r.on} as ${lower(after, "member")}`;
       if (gone && accepted) return `${who} accepted an invitation to ${r.on}`;
-      if (gone) return `${who}’s invitation to ${r.on} ended`;
-      return `${by} changed ${who}’s invitation to ${r.on}`;
+      if (gone) return `${who}'s invitation to ${r.on} ended`;
+      return `${by} changed ${who}'s invitation to ${r.on}`;
     case "base-role":
       return made
         ? `${by} set what everyone in ${r.on} gets to ${role(after) ?? "none"}`
@@ -382,11 +382,11 @@ function sentenceOf(
       return made
         ? `${by} set what ${r.on} may do`
         : gone
-          ? `${by} took ${r.on}’s grant away`
+          ? `${by} took ${r.on}'s grant away`
           : `${by} changed what ${r.on} may do`;
     case "stop":
       return gone
-        ? `${by} lifted ${r.on}’s suspension`
+        ? `${by} lifted ${r.on}'s suspension`
         : `${by} suspended ${r.on}`;
     case "creator": {
       const to = after?.["creator"];
@@ -398,7 +398,7 @@ function sentenceOf(
     case "goal":
       return made
         ? `${by} gave ${r.on} a goal`
-        : `${by} changed ${r.on}’s goal`;
+        : `${by} changed ${r.on}'s goal`;
     case "agent": {
       const end = ENDINGS.find(
         (e) => !made && !gone && before[e.field] !== after[e.field],
@@ -418,7 +418,7 @@ function sentenceOf(
         ? `${by} added ${who} to ${r.on}`
         : gone
           ? `${by} removed ${who} from ${r.on}`
-          : `${by} changed ${who}’s place in ${r.on}`;
+          : `${by} changed ${who}'s place in ${r.on}`;
     default: {
       const thing = `${r.whatWords}${r.who !== null ? ` for ${r.who}` : ""} on ${r.on}`;
       return made

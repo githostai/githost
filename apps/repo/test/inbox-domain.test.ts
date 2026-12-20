@@ -237,12 +237,12 @@ const ports: Ctx.Ports = {
     },
   },
   heir: {
-    async of(accountId) {
+    async of(_r, accountId) {
       fake.calls.push("heir");
       const id = fake.heirs.get(accountId);
       return id === undefined ? null : { id, login: LOGINS.person };
     },
-    async sender(accountId) {
+    async sender(_r, accountId) {
       fake.calls.push("sender");
       return fake.senders.get(accountId) ?? null;
     },
@@ -272,9 +272,9 @@ const ports: Ctx.Ports = {
     },
   },
   held: {
-    async answersFor(agent, recipient) {
+    async answersFor(r, agent, recipient) {
       fake.calls.push("answersFor");
-      return answersFor(reads(env.directory), agent, recipient);
+      return answersFor(r, agent, recipient);
     },
     async take(agent) {
       fake.calls.push("held");
@@ -289,7 +289,7 @@ const ports: Ctx.Ports = {
     },
   },
   tenant: {
-    async ofRepos(repoIds) {
+    async ofRepos(_r, repoIds) {
       fake.calls.push("ofRepos");
       return new Map(
         repoIds.flatMap((id): [number, number][] => {
@@ -2707,7 +2707,7 @@ describe("threads: settling, counts and reads", () => {
       });
       const one = async (): Promise<void> => {
         await runInDurableObject(stubOf(name), async (d: InboxDomain) => {
-          const context = d.context;
+          const context = d.view(reads(env.directory));
           if (context === undefined) throw new Error("the Inbox isn't open");
           await RetentionOps.prune(
             { context },
@@ -2789,6 +2789,92 @@ describe("threads: settling, counts and reads", () => {
         state.storage.sql.exec("SELECT event FROM seen").toArray(),
     );
     expect(kept).toEqual([]);
+  });
+
+  it("reads as many rows for a page of unread threads however many read ones are newer, and goes on to them", async () => {
+    const costOf = async (read: number) => {
+      const name = await fresh("stranger");
+      return runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        // Ten unread threads, and `read` read ones newer than all of them.
+        for (let i = 1; i <= 10 + read; i++) {
+          sql.exec(
+            "INSERT INTO threads (key, subject, reason, unread, updated_at) VALUES (?, ?, 'mention', ?, ?)",
+            "0|Issue|" + String(i),
+            JSON.stringify({ type: "Issue", title: String(i), url: "/" }),
+            i <= 10 ? 1 : 0,
+            i,
+          );
+          sql.exec(
+            "INSERT INTO slots (key, subject, reason, seen_facets, now_facets, at, updated_at) VALUES (?, '{}', 'mention', '{}', '{}', 1, 1)",
+            "0|Issue|" + String(i),
+          );
+        }
+        const cursors: { readonly rowsRead: number }[] = [];
+        const metered = new Proxy(sql, {
+          get: (target, p): unknown =>
+            p === "exec"
+              ? (...args: Parameters<SqlStorage["exec"]>) => {
+                  const cursor = target.exec(...args);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, p),
+        });
+        const page = (cursor: string | null) => {
+          cursors.length = 0;
+          const after =
+            cursor === null
+              ? null
+              : {
+                  updatedAt: Number(cursor.split(".")[0]),
+                  threadId: Number(cursor.split(".")[1]),
+                };
+          const answer = ThreadsSql.list(
+            metered,
+            {
+              all: false,
+              participating: false,
+              since: null,
+              before: null,
+              repoId: null,
+              cursor,
+              limit: 10,
+            },
+            after,
+            null,
+          );
+          return {
+            titles: answer.threads.map((t) => t.subject.title),
+            next: answer.next,
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          };
+        };
+        const first = page(null);
+        // Followed to its end, the list reaches every unread thread.
+        const found: string[] = [...first.titles];
+        let next = first.next;
+        let pages = 1;
+        while (next !== null && pages < 1_000) {
+          const p = page(next);
+          found.push(...p.titles);
+          next = p.next;
+          pages++;
+        }
+        return { read: first.read, found: found.length };
+      });
+    };
+    // Both past what any page walks (WALKED_LEAST, 200).
+    const few = await costOf(300);
+    const many = await costOf(2_000);
+    expect(few.found).toBe(10);
+    expect(many.found).toBe(10);
+    expect(many.read).toBe(few.read);
+    // Within what the route declares for a page of ten.
+    const rows = INBOX_ROUTES.find((r) => r.path === "/threads")?.rows;
+    if (rows?.each === undefined)
+      throw new Error("the list declares nothing each");
+    expect(few.read).toBeLessThanOrEqual(rows.read + 10 * rows.each.read);
   });
 
   it("skips to a page by number at a row a thread passed over, and lists what a cursor would", async () => {
@@ -4184,7 +4270,7 @@ describe("push: devices, the allowlist, quiet hours", () => {
     const left = await runInDurableObject(
       stubOf(name),
       async (d: InboxDomain) => {
-        const context = d.context;
+        const context = d.view(reads(env.directory));
         if (context === undefined) throw new Error("the Inbox isn't open");
         const { sql } = context;
         for (const key of ["a", "b", "c"])
@@ -4858,6 +4944,21 @@ describe("the agents' channel and the wake", () => {
       sessionId: "s-1",
       at: 0,
     });
+    await settle(name, 35_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(1);
+  });
+
+  it("wakes one whose session never began for a message sent after it slept (#464)", async () => {
+    const name = await fresh("agent");
+    // Started, it never answered, and its runner put it to sleep with nothing waiting.
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: 0,
+    });
+    await settle(name, 2 * 60_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(0);
+    // Its person sends it a message.
+    await deliver(name, delivery(1, { event: "m1" }));
     await settle(name, 35_000);
     expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(1);
   });
@@ -6172,6 +6273,80 @@ describe("who's asking", () => {
     expect(fake.wakes.some((m) => "from" in m)).toBe(false);
   });
 
+  it("names each thing that woke an agent, an assignment, a review request or a message, newest first, and counts what it can't name", async () => {
+    const name = await gone();
+    // Oldest first: a bare mention, a review request, an assignment, then its owner's message, which set
+    // it off.
+    await deliver(name, delivery(1, { event: "bare", actor: member }));
+    await deliver(
+      name,
+      delivery(2, {
+        event: "rr",
+        actor: member,
+        reason: "review_requested",
+        subject: {
+          type: "PullRequest",
+          number: 2,
+          title: "Pull 2",
+          url: "/repos/" + String(REPOS.personRepo) + "/pulls/2",
+        },
+      }),
+    );
+    await deliver(
+      name,
+      delivery(4, { event: "as", actor: member, reason: "assign" }),
+    );
+    const owner: Inbox.ActorRef = {
+      accountId: A.person,
+      kind: "User",
+      ownerId: null,
+    };
+    await deliver(
+      name,
+      delivery(5, {
+        event: "message:0123456789abcdef",
+        actor: owner,
+        repo: null,
+        subject: {
+          type: "Message",
+          id: "0123456789abcdef",
+          title: "Take the parser.",
+          url: "/x",
+        },
+        reason: "message",
+        state: {
+          v: 1,
+          now: { message: "Take the parser." },
+          was: { message: "" },
+        },
+      }),
+    );
+    await settle(name);
+    const [w] = fake.wakes.filter((m) => m.kind === "wake");
+    expect(w).toEqual(
+      expect.objectContaining({
+        authors: [A.person, A.member],
+        from: { by: A.person, what: "message", id: "0123456789abcdef" },
+        also: [
+          {
+            by: A.member,
+            repoId: REPOS.personRepo,
+            number: 4,
+            what: "assignment",
+          },
+          {
+            by: A.member,
+            repoId: REPOS.personRepo,
+            number: 2,
+            what: "review_request",
+          },
+        ],
+        count: 4,
+      }),
+    );
+    expect(fake.wakes.every(isWakeQueueMessage)).toBe(true);
+  });
+
   it("says in a wake what its owner or someone in its chain last addressed to it, and nothing else", async () => {
     const asked = (): unknown => {
       const w = fake.wakes.findLast((m) => m.kind === "wake");
@@ -6249,7 +6424,7 @@ describe("who's asking", () => {
     // Nor is it kept as what was asked, to ride along when a writer's word on it wakes it.
     const askedBy = (reach: "now" | "send"): Promise<unknown> =>
       runInDurableObject(stubOf(sent), (d: InboxDomain) => {
-        const context = d.initContext();
+        const context = d.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no context");
         return SlotsOps.addressedBy(
           context,
@@ -8147,5 +8322,230 @@ describe("what's ready (GET /ready)", () => {
       expect(plan.join(" ")).toContain("INDEX slots_ask");
       expect(plan.join(" ")).not.toContain("TEMP B-TREE");
     }
+  });
+});
+
+describe("what each of the Inbox's uses costs", () => {
+  type Rows = Awaited<ReturnType<typeof rowsOf>>;
+  /** A stranger's Inbox holding `n` threads, half unread, each with its slot; its name and an unread thread's id. */
+  const filled = async (
+    n: number,
+  ): Promise<{ readonly name: string; readonly threadId: number }> => {
+    const name = await fresh("stranger");
+    const threadId = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql.exec(
+          "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+            "INSERT INTO threads (key, subject, reason, unread, updated_at) " +
+            "SELECT '0|Issue|f' || n, json_object('type', 'Issue', 'title', 'f' || n, 'url', '/'), 'mention', n % 2, n FROM i",
+          n,
+        );
+        sql.exec(
+          "INSERT INTO slots (key, subject, reason, seen_facets, now_facets, at, updated_at) " +
+            "SELECT key, '{}', 'mention', '{}', '{}', updated_at, updated_at FROM threads WHERE key LIKE '0|Issue|f%'",
+        );
+        return sql
+          .exec<{ id: number }>(
+            "SELECT thread_id AS id FROM threads WHERE unread = 1 ORDER BY thread_id DESC LIMIT 1",
+          )
+          .one().id;
+      },
+    );
+    return { name, threadId };
+  };
+
+  /** Each use, on an Inbox: what it asks. Run once to set up what it needs, then measured. */
+  type Use = {
+    readonly key: string;
+    readonly before?: (name: string, threadId: number) => Promise<unknown>;
+    readonly run: (name: string, threadId: number) => Promise<unknown>;
+  };
+  const device = (name: string, id: string) =>
+    ok(name, "PUT", "/devices/" + id, as("stranger"), {
+      subscription: subscription("https://push.example.test/" + id),
+      name: "Phone",
+      quiet: null,
+      renews: null,
+    });
+  // The message GET /messages/:messageId reads, sent in its `before`.
+  let messageId = "";
+  const USES: readonly Use[] = [
+    { key: "GET /", run: (n) => ok(n, "GET", "/", as("stranger")) },
+    {
+      key: "DELETE /",
+      run: (n) => ok(n, "DELETE", "/", auth("delete")),
+    },
+    {
+      key: "POST /",
+      before: (n) => ok(n, "DELETE", "/", auth("delete")),
+      run: (n) =>
+        ok(n, "POST", "/", auth("construct"), { accountId: A.stranger }),
+    },
+    {
+      key: "POST /held",
+      run: (n) => ok(n, "POST", "/held", repoSvc("forward")),
+    },
+    {
+      key: "GET /messages/:messageId",
+      before: async (n) => {
+        const sent = await ok(n, "POST", "/messages", as("person"), {
+          text: "A word.",
+          repoId: null,
+        });
+        messageId =
+          isObject(sent) && typeof sent.messageId === "string"
+            ? sent.messageId
+            : "";
+      },
+      run: (n) => ok(n, "GET", "/messages/" + messageId, as("person")),
+    },
+    { key: "GET /stats", run: (n) => ok(n, "GET", "/stats", as("stranger")) },
+    {
+      key: "GET /subscriptions",
+      run: (n) => ok(n, "GET", "/subscriptions", as("stranger")),
+    },
+    {
+      key: "GET /involved",
+      run: (n) => ok(n, "GET", "/involved?q=report", as("stranger")),
+    },
+    {
+      key: "GET /mutes/:kind/:key",
+      before: (n) =>
+        ok(
+          n,
+          "PUT",
+          "/mutes/repo/" + String(REPOS.personRepo),
+          as("stranger"),
+          { label: "muted", until: null },
+        ),
+      run: (n) =>
+        ok(n, "GET", "/mutes/repo/" + String(REPOS.personRepo), as("stranger")),
+    },
+    {
+      key: "POST /threads/:threadId/read",
+      run: (n, id) =>
+        ok(n, "POST", "/threads/" + String(id) + "/read", as("stranger")),
+    },
+    {
+      key: "POST /threads/:threadId/done",
+      run: (n, id) =>
+        ok(n, "POST", "/threads/" + String(id) + "/done", as("stranger")),
+    },
+    {
+      key: "POST /viewing",
+      run: (n, id) =>
+        ok(n, "POST", "/viewing", as("stranger"), {
+          threadId: id,
+          until: now() + 60_000,
+        }),
+    },
+    {
+      key: "POST /threads/read",
+      run: (n) =>
+        ok(n, "POST", "/threads/read", as("stranger"), {
+          lastReadAt: 1_000_000,
+          repoId: null,
+        }),
+    },
+    { key: "PUT /devices/:deviceId", run: (n) => device(n, "d1") },
+    {
+      key: "PATCH /devices/:deviceId",
+      before: (n) => device(n, "d1"),
+      run: (n) =>
+        ok(n, "PATCH", "/devices/d1", as("stranger"), { name: "Tablet" }),
+    },
+    {
+      key: "POST /devices/:deviceId/test",
+      before: (n) => device(n, "d1"),
+      run: (n) => ok(n, "POST", "/devices/d1/test", as("stranger")),
+    },
+    {
+      key: "DELETE /devices/:deviceId",
+      before: (n) => device(n, "d1"),
+      run: (n) => ok(n, "DELETE", "/devices/d1", as("stranger")),
+    },
+    {
+      key: "POST /let-in",
+      run: (n) => ok(n, "POST", "/let-in", auth("let-in")),
+    },
+    {
+      key: "POST /forwarded/deliveries",
+      run: (n) =>
+        ok(n, "POST", "/forwarded/deliveries", repoSvc("forward"), {
+          deliveries: [delivery(9_001, { event: "fw1" })],
+        }),
+    },
+  ];
+
+  it("delivers at the same cost however many events it saw over a week ago, and forgets them a few at a time", async () => {
+    const cost = async (old: number) => {
+      const name = await fresh("stranger");
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        state.storage.sql.exec(
+          "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+            "INSERT INTO seen (event, at) SELECT 'old' || n, 1 FROM i",
+          old,
+        );
+      });
+      const rows = await rowsOf(stubOf(name), () =>
+        deliver(name, delivery(7, { event: "new-one" })),
+      );
+      const left = await runInDurableObject(
+        stubOf(name),
+        (_: InboxDomain, state) =>
+          state.storage.sql
+            .exec<{ n: number }>(
+              "SELECT COUNT(*) AS n FROM seen WHERE event LIKE 'old%'",
+            )
+            .one().n,
+      );
+      return { rows, left };
+    };
+    const few = await cost(100);
+    const many = await cost(2_000);
+    expect(many.rows).toEqual(few.rows);
+    expect(few.left).toBe(98);
+    // An old event delivered again counts as new: it was seen more than a week ago.
+    const name = await fresh("stranger");
+    await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO seen (event, at) VALUES ('again', 1), ('a', 1), ('b', 1)",
+      );
+    });
+    await deliver(name, delivery(8, { event: "again" }));
+    await settle(name);
+    expect((await threadsOf(name, "stranger")).threads.length).toBe(1);
+  });
+
+  it("costs each use as much on a full Inbox as on a nearly empty one, within what it declares", async () => {
+    fake.pushOutcome = { kind: "sent" };
+    const measured: Record<string, { few: Rows; many: Rows }> = {};
+    for (const use of USES) {
+      const cost = async (n: number): Promise<Rows> => {
+        const { name, threadId } = await filled(n);
+        await use.before?.(name, threadId);
+        return rowsOf(stubOf(name), () => use.run(name, threadId));
+      };
+      measured[use.key] = { few: await cost(100), many: await cost(2_000) };
+    }
+    console.log("inbox uses", JSON.stringify(measured));
+    const grew = Object.entries(measured).filter(
+      ([, m]) => m.many.read !== m.few.read || m.many.written !== m.few.written,
+    );
+    expect(grew.map(([k]) => k)).toEqual([]);
+    const over = Object.entries(measured).filter(([key, m]) => {
+      const rows = INBOX_ROUTES.find(
+        (r) => r.method + " " + r.path === key,
+      )?.rows;
+      // Each use here carries one item at most (a delivery forwarded).
+      return (
+        rows === undefined ||
+        m.many.read > rows.read + (rows.each?.read ?? 0) ||
+        m.many.written > rows.written + (rows.each?.written ?? 0)
+      );
+    });
+    expect(over.map(([k]) => k)).toEqual([]);
   });
 });
