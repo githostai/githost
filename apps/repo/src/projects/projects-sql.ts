@@ -14,6 +14,8 @@ import migration0025 from "../../migrations/projects/0025-multi-select.sql";
 import migration0026 from "../../migrations/projects/0026-state-log.sql";
 import migration0027 from "../../migrations/projects/0027-more-workflows.sql";
 import migration0028 from "../../migrations/projects/0028-team-collaborators.sql";
+import migration0029 from "../../migrations/projects/0029-chart-measures.sql";
+import migration0030 from "../../migrations/projects/0030-counts-shown.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -47,6 +49,18 @@ const projectsMigrations: readonly Migration[] = [
     version: 28,
     name: "team-collaborators",
     sql: migration0028,
+  },
+  {
+    aspect: "projects",
+    version: 29,
+    name: "chart-measures",
+    sql: migration0029,
+  },
+  {
+    aspect: "projects",
+    version: 30,
+    name: "counts-shown",
+    sql: migration0030,
   },
 ];
 
@@ -3027,6 +3041,7 @@ type ChartRow = {
   time_from: number | null;
   time_to: number | null;
   sum_field: number | null;
+  measure: Projects.ChartMeasure;
   filter: string | null;
 };
 
@@ -3045,6 +3060,7 @@ function chartOf(r: ChartRow): Projects.ChartVal {
       layout: r.layout,
       xField: r.x_field,
       groupField: r.group_field,
+      measure: r.measure,
     };
   return {
     ...both,
@@ -3067,12 +3083,24 @@ const chartValues = (c: Projects.ChartSave): (string | number | null)[] =>
         null,
         null,
         c.sumField,
+        c.measure,
         c.filter,
       ]
-    : [c.name, null, null, null, c.range, c.from, c.to, c.sumField, c.filter];
+    : [
+        c.name,
+        null,
+        null,
+        null,
+        c.range,
+        c.from,
+        c.to,
+        c.sumField,
+        "sum",
+        c.filter,
+      ];
 
 const CHART_COLUMNS =
-  "name, layout, x_field, group_field, time_range, time_from, time_to, sum_field, filter";
+  "name, layout, x_field, group_field, time_range, time_from, time_to, sum_field, measure, filter";
 
 function selectCharts(sql: SqlStorage): Projects.ChartVal[] {
   return sql
@@ -3093,7 +3121,7 @@ function insertChart(
       "INSERT INTO charts (number, " +
         CHART_COLUMNS +
         ", created_at, updated_at) " +
-        "VALUES ((SELECT coalesce(max(number), 0) + 1 FROM charts), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
+        "VALUES ((SELECT coalesce(max(number), 0) + 1 FROM charts), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING number",
       ...chartValues(c),
       at,
       at,
@@ -3110,7 +3138,7 @@ function updateChart(
   sql.exec(
     "UPDATE charts SET (" +
       CHART_COLUMNS +
-      ", updated_at) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) WHERE number = ?",
+      ", updated_at) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) WHERE number = ?",
     ...chartValues(c),
     at,
     number,
