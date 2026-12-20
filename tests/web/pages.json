@@ -32,9 +32,7 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
-  ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "../components/docs/DocsHeader.astro": [
     "signed in, the docs' header is the app's own (bell and avatar)"
   ],
@@ -229,9 +227,6 @@
     "page /acceptance/atlas/issues/new renders real data and is axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
-  "[owner]/[repo]/log/[...rest].ts": [
-    "kept tips: a branch's history offers Restore…, a taken new-branch name is refused beside its field, a deleted branch comes back from Branches; axe-clean"
-  ],
   "[owner]/[repo]/people.astro": [
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
@@ -309,9 +304,6 @@
   "[owner]/[repo]/raw.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "[owner]/[repo]/record/[...path].astro": [
-    "a record repository (.githost/config) has a Record home: where it stands, its projects, latest changes; a plain repository's /record is its code home"
-  ],
   "[owner]/[repo]/releases/download/[...path].ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -332,12 +324,6 @@
     "page /acceptance/atlas/releases/tag/v1.0.0 renders real data and is axe-clean",
     "page /acceptance/atlas/releases/tag/v2.0.0 renders real data and is axe-clean",
     "releases: every release's html_url opens its page; notes are sanitized; downloads work"
-  ],
-  "[owner]/[repo]/reviews/[id].astro": [
-    "old review URLs redirect to the pull request pages; old form posts still land"
-  ],
-  "[owner]/[repo]/reviews/index.astro": [
-    "old review URLs redirect to the pull request pages; old form posts still land"
   ],
   "[owner]/[repo]/rules/[...id].astro": [
     "repository settings: a branch rule's page lists its required checks with their sources, and links from Branches"
@@ -673,17 +659,11 @@
     "page /pulls renders real data and is axe-clean",
     "page /pulls?state=closed renders real data and is axe-clean"
   ],
-  "r/[...path].ts": [
-    "URLs: /r/<name>/… redirects to /acceptance/<name>/… keeping path and query"
-  ],
   "repos.astro": [
     "feeds say \"created\" for a new ref, never a zero oid",
     "page /repos renders real data and is axe-clean",
     "signed out, a private repository reads as missing and other pages redirect to sign-in",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
-  ],
-  "reviews.astro": [
-    "old review URLs redirect to the pull request pages; old form posts still land"
   ],
   "search/index.astro": [
     "search: Code results with highlighted matches once the default branch is indexed, axe-clean",

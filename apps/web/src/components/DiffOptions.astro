@@ -37,7 +37,8 @@ const signedIn = Astro.locals.me !== null;
 </p>
 )}
 <style>
-  .diff-opts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); margin: 0; }
+  /* No margin of its own, so it keeps the gap its stack gives it; its end is where the sheet's content ends. */
+  .diff-opts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-3); padding-inline: var(--head-inset); }
   .diff-opts-say { margin: 0; }
   .diff-opts [hidden] { display: none; }
   .diff-opts-l { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); cursor: pointer; }

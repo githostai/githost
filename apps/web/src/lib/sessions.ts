@@ -7,7 +7,6 @@ import { issuePath } from "./format";
 import { usd, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
 import type { StartCause } from "./started";
-import { issueFilePath } from "./record";
 
 export { usd, usdDown, usdExact, usdRow };
 export { ledgerChange, type LedgerEntry, type LedgerState } from "./ledger.ts";
@@ -299,13 +298,9 @@ export interface Runner {
   }[];
 }
 
-/** Where a goal's issue or file is; null for one in words alone, which has no page. */
+/** Where a goal's issue is; null for one in words alone, which has no page. */
 export const goalHref = (g: Goal): string | null =>
-  !("repo" in g)
-    ? null
-    : "number" in g
-      ? issuePath(g.repo, g.number)
-      : issueFilePath(g.repo, g.path);
+  "repo" in g ? issuePath(g.repo, g.number) : null;
 
 /** What an agent spent on each goal, in dollars, as its Sessions tab lists it. */
 export interface GoalSpend {

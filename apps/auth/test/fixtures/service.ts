@@ -22,6 +22,7 @@ const info = {
     join: "invite",
     providers,
     claimOpen: false,
+    machines: true,
     plans: [
       {
         id: "free",

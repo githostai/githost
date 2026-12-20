@@ -10,6 +10,7 @@ import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import * as Acceptance from "./acceptance/acceptance.ts";
 import * as AcceptanceOps from "./acceptance/acceptance-ops.ts";
 import * as AdminAccounts from "./admin/admin-accounts.ts";
+import * as AdminRestoredAccounts from "./admin/admin-restored-accounts.ts";
 import * as LegacyAccounts from "./rest/legacy-accounts-ops.ts";
 import * as AdminGrants from "./admin/admin-grants.ts";
 import * as AdminBackup from "./admin/admin-backup.ts";
@@ -21,6 +22,7 @@ import * as AdminAccountBackup from "./admin/admin-account-backup.ts";
 import * as AdminOwners from "./admin/admin-owners.ts";
 import * as AdminOrgs from "./admin/admin-orgs.ts";
 import * as AdminLists from "./admin/admin-lists.ts";
+import * as AdminMachines from "./admin/admin-machines.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
@@ -285,9 +287,22 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
         : notAllowed();
   if (s[0] === "projects") return await routeAdminProjects(call, s.slice(1));
   // One account as a backup carries it (an agent's `owner/name` as one segment, `owner%2Fname`).
+  // One account as a backup carries it, and put back from one (an agent's `owner/name` as one
+  // segment, `owner%2Fname`).
   if (s.length === 2 && s[0] === "accounts" && s[1] !== undefined)
     return get
       ? await AdminAccountBackup.getAdminAccount(call, s[1])
+      : routing.request.method === "PUT"
+        ? await AdminRestoredAccounts.putRestoredAccount(call, s[1])
+        : notAllowed();
+  if (
+    s.length === 3 &&
+    s[0] === "accounts" &&
+    s[1] !== undefined &&
+    s[2] === "revoke"
+  )
+    return routing.request.method === "POST"
+      ? await AdminAccounts.postAccountRevoke(call, s[1])
       : notAllowed();
   if (s.length === 2 && s[0] === "export" && s[1] === "accounts")
     return get ? await AdminLists.getAccountsExport(call) : notAllowed();
@@ -561,6 +576,20 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       ? await AdminPlaces.getAdminPlaces(adminCall(routing), c)
       : m === "PUT"
         ? await AdminPlaces.putAdminPlaces(adminCall(routing), c)
+        : notAllowed();
+  }
+  if (
+    s.length === 4 &&
+    a === "admin" &&
+    b === "accounts" &&
+    c !== undefined &&
+    s[3] === "machines"
+  ) {
+    const m = routing.request.method;
+    return m === "GET"
+      ? await AdminMachines.getAdminMachines(adminCall(routing), c)
+      : m === "PUT"
+        ? await AdminMachines.putAdminMachines(adminCall(routing), c)
         : notAllowed();
   }
   if (
@@ -2529,7 +2558,7 @@ async function routePrincipals(routing: ApiRouting): Promise<Response> {
   const [name, token] = s;
   if (s.length === 2 && name !== undefined && token === "token")
     return routing.request.method === "DELETE"
-      ? await AdminAccounts.deletePrincipalToken(adminCall(routing), name)
+      ? await AdminAccounts.postAccountRevoke(adminCall(routing), name)
       : notAllowed();
   return notFound();
 }
@@ -2559,6 +2588,15 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "GET" || routing.request.method === "HEAD"
       ? await InstanceOps.getInstance(routing.env, routing.request)
       : notAllowed();
+  // When its newest good backup was made, for a watch outside it.
+  if (v3 === "instance") {
+    const [backup, end] = nextPathSegment(rest);
+    if (backup === "backup" && isPathEnd(end))
+      return routing.request.method === "GET" ||
+        routing.request.method === "HEAD"
+        ? await InstanceOps.getNewestBackup(routing.env, routing.request)
+        : notAllowed();
+  }
   // Who the caller is, with its commit identity, in main's shape (rest/me.ts): what an agent
   // reads before anything else.
   if (v3 === "me" && isPathEnd(rest))

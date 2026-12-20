@@ -3,7 +3,6 @@
 // and PUT's body as parseRuleWrite reads it.
 import { describe, expect, it } from "vitest";
 import { HttpError } from "@githost/lib/http-error";
-import migration0004 from "../migrations/protection/0004-block-creations.sql";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as Protection from "../src/protection/protection.ts";
 import type * as ProtectionActor from "../src/protection/protection-actor.ts";
@@ -184,64 +183,6 @@ describe("a protection rule's writes", () => {
       });
       expect(e.status).toBe(404);
       expect(eventTypes(access)).toEqual([]);
-    }));
-
-  it("gives the rules saved before block_creations what they did: refusing a new branch where they ask for pull requests", () =>
-    withCollab((access) => {
-      const { sql } = access.context;
-      // As stored then: the rule without the field.
-      const store = (pattern: string, rule: object | null): void => {
-        Rules.put(sql, pattern, rule as Protection.Rule | null, null, T0);
-      };
-      store("asks/*", write);
-      store("checks/*", { ...write, reviews: null });
-      store("oldest/*", null);
-      // Without the key, the migrated rule's reviews: a pull request.
-      const { reviews: _, ...keyless } = write;
-      store("keyless/*", keyless);
-      store("set/*", { ...write, blockCreations: false });
-      store("broken/*", write);
-      const BROKEN = "refs/heads/broken/*";
-      const trigger = () =>
-        sql
-          .exec<{ sql: string }>(
-            "SELECT sql FROM sqlite_master WHERE name = 'audit_protection_au'",
-          )
-          .one().sql;
-      const audit = trigger();
-      sql.exec("DROP TRIGGER audit_protection_au");
-      sql.exec(
-        "UPDATE protection SET rule = '{oops' WHERE pattern = ?",
-        BROKEN,
-      );
-      sql.exec(audit);
-      const entries = () =>
-        sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM audit_log").one().n;
-      const before = entries();
-      // A migration runs with no act in force, when a change to a rule is refused.
-      sql.exec("DELETE FROM audit_act");
-      expect(() =>
-        sql.exec(
-          "UPDATE protection SET rule = NULL WHERE pattern = 'refs/heads/asks/*'",
-        ),
-      ).toThrow();
-      sql.exec(migration0004);
-      expect(entries()).toBe(before);
-      expect(trigger()).toBe(audit);
-      // One that can't be read is left as it is, and stops nothing.
-      expect(
-        sql
-          .exec<{ rule: string }>(
-            "SELECT rule FROM protection WHERE pattern = ?",
-            BROKEN,
-          )
-          .one().rule,
-      ).toBe("{oops");
-      const blocks = (pattern: string) =>
-        ProtectionSql.select(sql, pattern)?.rule.blockCreations;
-      expect(
-        ["asks/*", "checks/*", "oldest/*", "keyless/*", "set/*"].map(blocks),
-      ).toEqual([true, false, true, true, false]);
     }));
 
   it("leaves block_creations off for a new rule, and as it is when a write doesn't name it", () =>

@@ -1511,6 +1511,7 @@ const started = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
+  budgetSpentAt: null,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
@@ -2380,11 +2381,11 @@ function atlasLog() {
     update(s + 6, "refs/heads/topic/000", zero, oid(0xa4), ADA, "push", t - H),
     update(
       s + 5,
-      "refs/reviews/3",
+      "refs/pull/3/head",
       oid(0xa2),
       oid(0xa1),
       BUILDER,
-      "review",
+      "pull_request",
       t - 2 * H,
     ),
     update(
@@ -4186,6 +4187,7 @@ const teamRow = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
+  budgetSpentAt: null,
   goalWithheld: false,
   mayCall: false,
   run: { state: "none", since: null, session: null },
@@ -6014,6 +6016,7 @@ export class RunnerQueueDomain {
         },
       ],
       openJobs: 0,
+      limitedAt: null,
       jobsPrunedBefore: null,
     });
   }

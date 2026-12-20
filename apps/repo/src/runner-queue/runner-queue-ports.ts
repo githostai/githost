@@ -167,16 +167,19 @@ function portsFromEnv(env: Env): Ctx.Ports {
         )
       ).owners;
     },
-    async admitMinutes(tenantId) {
+    async admitMinutes(tenantId, runnerId) {
       try {
         await TenantClient.admitMinutes(
           await tenantAccess(env, tenantId, "admit", null),
           { tenantId },
+          runnerId,
         );
         return null;
       } catch (error) {
         if (error instanceof HttpError && error.type === "over-limit")
-          return error.message;
+          return { why: error.message, waits: false };
+        if (error instanceof HttpError && error.type === "machine-limit")
+          return { why: error.message, waits: true };
         // No answer: what's used is still charged, so the container isn't held up for it.
         console.error("runner-queue admit minutes", tenantId, error);
         return null;
@@ -192,6 +195,7 @@ function portsFromEnv(env: Env): Ctx.Ports {
             holder,
             holds: ask.holds ? [holder] : [],
             wants: ask.wants ? [holder] : [],
+            machine: ask.machine,
           },
         );
       } catch (error) {

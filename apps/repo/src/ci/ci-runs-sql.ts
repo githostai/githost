@@ -1,4 +1,4 @@
-// The ci aspect's workflows, runs and a run's jobs (migrations/ci/0002-runs.sql). A job is a ci_checks
+// The ci aspect's workflows, runs and a run's jobs (migrations/ci). A job is a ci_checks
 // row of kind `job`, written through CiSql.insertCheck so the newest per name at its head counts as a
 // check does. Every read is bounded: by primary key, by one index range, or by RUN_WINDOW index entries.
 import * as ActsSql from "../acts/acts-sql.ts";
@@ -562,7 +562,7 @@ function selectRuns(
   };
 }
 
-/** Each filter key's dimension in ci_run_counts (migrations/ci/0008-run-counts.sql). */
+/** Each filter key's dimension in ci_run_counts (migrations/ci). */
 const COUNT_DIMS: Readonly<Record<string, string>> = {
   workflow_id: "workflow",
   head_oid: "head",
