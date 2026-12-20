@@ -48,7 +48,7 @@ const WHEN: Record<WorkflowKind, string> = {
   sub_issues_added: "When an issue in it gets a sub-issue",
 };
 /** What "Auto-add sub-issues" does, as it sets no Status. */
-const SUBS = "Adds an issue's new sub-issues to this Project, as you. Sub-issues it already has aren't added until they're added to it again.";
+const SUBS = "Adds an issue's new sub-issues to this Project, as you. Sub-issues it had before this was turned on aren't added.";
 const optionName = (id: string | null) => options.find((o) => o.id === id)?.name;
 ---
 <Layout title={`Workflows · ${project.title}`} crumbs={[{ label: owner, href: ownerHref }, { label: project.title, href: base }, { label: "Workflows" }]}>
