@@ -214,7 +214,7 @@ const filling = totals?.stops.filling ?? [];
                 <div class="item-main">
                   <p class="hm-card-head"><a class="item-title" href={c.href}>{c.title}</a>{c.state !== undefined && <span class="hm-card-state">{c.state}</span>}</p>
                   {(c.state !== undefined || who || move !== undefined) && (
-                  <p class:list={["meta-line", "hm-segs", !who && move === undefined && "hm-narrow"]}>
+                  <p class:list={["meta-line", "facts-line", !who && move === undefined && "hm-narrow"]}>
                     {c.state !== undefined && <span class="hm-card-state-line">{c.state}</span>}
                     {!who ? null
                       : on.length > ON_SHORT ? <span><span class="hm-on-full">{names(ON_SHOWN)}</span><span class="hm-on-short">{names(1)}</span></span>
@@ -243,7 +243,7 @@ const filling = totals?.stops.filling ?? [];
                 <div class="item-main">
                   <a class="item-title" href={it.href}>{it.title}</a>
                   {it.quote !== null && <blockquote class="hm-quote">{it.quote.author !== null && <><a href={accountPath(it.quote.author, it.quote.author.includes("/") ? "agent" : "user")}>{agentShown(it.quote.author, ownerOfLogin(it.quote.author))}</a>: </>}{statusWords(it.quote.quote)}</blockquote>}
-                  <p class="meta-line hm-segs"><span>{it.words}</span>{it.repo !== null && <span><a href={repoPath(it.repo)}>{it.repo}</a></span>}</p>
+                  <p class="meta-line facts-line"><span>{it.words}</span>{it.repo !== null && <span><a href={repoPath(it.repo)}>{it.repo}</a></span>}</p>
                 </div>
                 <a class="btn btn-sm item-act" href={it.href}>{it.act}<span class="sr-only"> {it.title}</span></a>
               </li>
@@ -307,11 +307,8 @@ const filling = totals?.stops.filling ?? [];
   .hm-empty { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* An empty state stands where a sheet would: its head and its words are inset as a sheet's (section-head.css), so heads line up down the column. */
   .hm-sec:has(> .hm-empty) > :is(.sec-head, .hm-empty) { padding-inline: var(--head-inset); }
-  /* Each separator belongs to the piece after it and sits in the gap before it, clipped where that piece
-     starts a line, so no line starts or ends with one (CommitWho.astro). */
-  .hm-segs { --seg-gap: calc(var(--space-inline) * 2 + 0.35em); display: flex; flex-wrap: wrap; gap: 0 var(--seg-gap); clip-path: inset(-3px); } /* spacing: the separator's own width, which stands in this gap */
-  .hm-segs > * { position: relative; min-width: 0; overflow-wrap: anywhere; }
-  .hm-segs > *::before { content: "·"; position: absolute; right: 100%; width: var(--seg-gap); text-align: center; color: var(--fg-subtle); }
+  /* A line of facts (meta-line.css) whose long names break rather than overflow on a phone. */
+  .facts-line > * { overflow-wrap: anywhere; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
   .hm-in { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hm-card.item-row { grid-template-columns: 1.25rem minmax(0, 1fr); }

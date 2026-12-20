@@ -55,7 +55,7 @@ const rows = agents.flatMap((a) => {
         ) : (
           <>
             <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>
-            <p class="meta-line hl-segs ink-links"><span><Time at={r.said.at} /></span>{r.said.issue !== null && !names(r.said.text, r.said.issue) && <span>on <a href={issueHref(r.said.issue)}>#{r.said.issue.number} in {r.said.issue.repo}</a></span>}</p>
+            <p class="meta-line facts-line ink-links"><span><Time at={r.said.at} /></span>{r.said.issue !== null && !names(r.said.text, r.said.issue) && <span>on <a href={issueHref(r.said.issue)}>#{r.said.issue.number} in {r.said.issue.repo}</a></span>}</p>
           </>
         )}
       </div>
@@ -78,8 +78,5 @@ const rows = agents.flatMap((a) => {
   .hl-stopped { color: var(--fg-attention); }
   .hl-stopped.hl-chosen, .hl-none { color: var(--fg-muted); }
   .hl-agent .meta-line { margin-top: var(--space-pair); }
-  /* Each separator sits before the piece it belongs to and is clipped where that starts a line (CommitWho.astro). */
-  .hl-segs { --seg-gap: calc(var(--space-inline) * 2 + 0.35em); display: flex; flex-wrap: wrap; gap: 0 var(--seg-gap); clip-path: inset(-3px); } /* spacing: the separator's own width, which stands in this gap */
-  .hl-segs > * { position: relative; min-width: 0; overflow-wrap: anywhere; }
-  .hl-segs > * + *::before { content: "·"; position: absolute; right: 100%; width: var(--seg-gap); text-align: center; color: var(--fg-subtle); }
+  .facts-line > * { overflow-wrap: anywhere; }
 </style>
