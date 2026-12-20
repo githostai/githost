@@ -60,6 +60,8 @@ export interface Token {
   lastUsedAt: number | null;
   revokedAt: number | null;
   createdAt: number | null;
+  /** The login of who made it, where that's someone other than whose it is; null: nobody named. */
+  madeBy: string | null;
 }
 /** What a fine-grained token may do at `access`, by the form's labels: "Contents, Pull requests". */
 export const permitted = (

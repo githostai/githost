@@ -4362,10 +4362,12 @@ void describe("server rendering", () => {
       /Expires<\/dt>[\s\S]{0,300}?<time[^>]*>in\u00a06\u00a0days<\/time>/,
     );
     assert.match(mine, /generate its replacement first/);
+    // An agent's say who made each, since whoever did may hold it still; her own don't.
     assert.match(
       await (await get("/settings/tokens?for=ada/builder-1")).text(),
-      /deploy/,
+      /deploy[\s\S]*?Made by<\/dt><dd[^>]*>ada<\/dd>/,
     );
+    assert.doesNotMatch(mine, /Made by/);
     // The org's agent: ada owns the org, so auth lets her manage its tokens.
     assert.match(
       await (await get("/settings/tokens?for=acceptance/scout")).text(),

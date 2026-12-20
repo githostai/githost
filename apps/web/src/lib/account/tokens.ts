@@ -16,6 +16,7 @@ import type * as Credential from "@githost/auth/credential";
 import {
   MAX_LOOKUP,
   accountsByIdsQuery,
+  agentsByIdsQuery,
   agentsByLogins,
   batch,
   isAgentId,
@@ -102,21 +103,28 @@ export async function tokensOf(
   const chunks: number[][] = [];
   for (let i = 0; i < ids.length; i += MAX_LOOKUP)
     chunks.push(ids.slice(i, i + MAX_LOOKUP));
-  // The organizations whose agents they manage, in the same batch.
-  const orgIds = [
-    ...new Set(
-      list.tokens.flatMap((t) => (t.agentsOrg === null ? [] : [t.agentsOrg])),
-    ),
+  // The organizations whose agents they manage, and who made each for another, in the same batch.
+  const accountIds = [
+    ...new Set([
+      ...list.tokens.flatMap((t) =>
+        t.agentsOrg === null ? [] : [t.agentsOrg],
+      ),
+      ...list.tokens.flatMap((t) =>
+        t.madeBy === null || t.madeBy === owner.accountId ? [] : [t.madeBy],
+      ),
+    ]),
   ].slice(0, MAX_LOOKUP);
   const repos = new Map<number, string>();
-  const orgs = new Map<number, string>();
-  if (chunks.length > 0 || orgIds.length > 0) {
-    s.budget.spend("directory repos and orgs by id");
-    const [named, ...rows] = await batch(await s.directory(), [
-      accountsByIdsQuery(orgIds),
+  const logins = new Map<number, string>();
+  if (chunks.length > 0 || accountIds.length > 0) {
+    s.budget.spend("directory repos and accounts by id");
+    const [people, agents, ...rows] = await batch(await s.directory(), [
+      accountsByIdsQuery(accountIds.filter((id) => !isAgentId(id))),
+      agentsByIdsQuery(accountIds.filter(isAgentId)),
       ...chunks.map(reposByIdsQuery),
     ] as const);
-    for (const a of named) orgs.set(a.id, a.login);
+    for (const a of people) logins.set(a.id, a.login);
+    for (const a of agents) logins.set(a.id, `${a.owner}/${a.name}`);
     for (const r of rows.flat()) repos.set(r.id, `${r.owner}/${r.name}`);
   }
   // A repository the directory was asked for and doesn't name is deleted (only its owner's deleted
@@ -124,7 +132,7 @@ export async function tokensOf(
   const named = (id: number): string | null | undefined =>
     asked.has(id) ? (repos.get(id) ?? null) : undefined;
   return {
-    tokens: list.tokens.map((t) => row(t, named, orgs)),
+    tokens: list.tokens.map((t) => row(t, named, logins)),
     cut: list.more,
   };
 }
@@ -132,7 +140,7 @@ export async function tokensOf(
 function row(
   t: Credential.View,
   named: (id: number) => string | null | undefined,
-  orgs: ReadonlyMap<number, string>,
+  logins: ReadonlyMap<number, string>,
 ): Token {
   const ids = t.repositories === "all" ? [] : t.repositories;
   return {
@@ -154,11 +162,15 @@ function row(
     agentsOrg:
       t.agentsOrg === null
         ? null
-        : (orgs.get(t.agentsOrg) ?? "a deleted organization"),
+        : (logins.get(t.agentsOrg) ?? "a deleted organization"),
     expiresAt: t.expiresAt,
     lastUsedAt: t.lastUsedAt,
     revokedAt: t.revokedAt,
     createdAt: t.createdAt,
+    madeBy:
+      t.madeBy === null || t.madeBy === t.accountId
+        ? null
+        : (logins.get(t.madeBy) ?? null),
   };
 }
 
