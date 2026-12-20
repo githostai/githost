@@ -192,7 +192,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
               <p class="ah-outran">
                 {outran.over === "since"
                   ? kind === "push" ? <>{spent} since its last push, {at}</>
-                  : kind === "start" ? <>{spent} since it started, {at}, with no push yet</>
+                  : kind === "start" ? <>No push yet. It started {at}</>
                   : <>{spent} since {at}, with no push in that time</>
                   : kind === "push" ? <>{spent} in the last day. Its last push was {at}</>
                   : kind === "start" ? <>{spent} in the last day, and no push since it started {at}</>

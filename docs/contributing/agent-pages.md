@@ -106,7 +106,8 @@ them all.
   (`spend-since.ts`). That's at least $25 spent since its work last showed, three or more hours ago. Its work last
   showed at its newest push, or at its start if it has never pushed. If the activity the page read holds no push,
   it's as far back as that read goes ("since 7 hours ago, with no push in that time"). Past a day, it's the last
-  day's spend.
+  day's spend. For one that has never pushed, everything above is since it started, so the line says only "No push
+  yet. It started 20 hours ago."
   - The figures come from reads the page makes already: its activity, and auth's `slots` on `GET /budget`, the
     five-minute spend that makes its pace. So it's exact to five minutes.
   - It's said only from its own budget, and never for an agent with any agent below it, retired ones included: their
