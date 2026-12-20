@@ -344,6 +344,17 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
     }
   }
+  // Retire… (githost#507): for good. Its open work goes back to its owner, the agents it made to its creator.
+  if (action === "retire") {
+    const why = field("why");
+    try {
+      await agentAct(s, name, { kind: "retire", reason: why === "" ? null : why.slice(0, 500) });
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is retired. It does nothing from now on, and nobody can start it again. What it did stays.` })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "retire", failed: `It wasn't retired: ${e.message}.` })}#retire`, 303);
+    }
+  }
   if (startRefused === null && goalActed === null && bioTyped === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     await agentAct(s, name, { kind: "revoke" });
@@ -393,7 +404,7 @@ const retired = a?.retired ?? null;
 const imported = a?.imported === true;
 // What the viewer may do to it is auth's to say (its page read's `may`, each act's own check); the
 // page weighs what the agent is doing.
-const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, grant: false };
+const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop: false, fund: false, give: false, revoke: false, restore: false, retire: false, grant: false };
 // Its header (lib/account/agent-header.ts), the same on its sessions' pages.
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
@@ -657,6 +668,21 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
         </Fragment>
         Until it's started again, it does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. A session it has ends, its work saved first. The agents it started keep working.
+      </Confirm>
+    </div>
+  )}
+  {retired === null && head !== null && head.mayRetire && confirm === "retire" && (
+    <div class="profile-flash">
+      <Confirm id="retire" level={2} title={`Retire ${short}?`} action={here} value="retire" confirm={`Retire ${short}`} cancel={here}>
+        <Fragment slot="fields">
+          <div class="field">
+            <label for="retire-why">Why? <span class="hint">(optional)</span></label>
+            <textarea id="retire-why" name="why" rows="2" maxlength="500" aria-describedby="retire-why-hint"></textarea>
+            <span class="hint" id="retire-why-hint">Kept with it, and told to whoever it hands its work to.</span>
+          </div>
+        </Fragment>
+        <p>It does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. A session it has ends, its work saved first.</p>
+        <p>Its open issues and pull requests go to {head.creator ?? head.person ?? "whoever made it"}, who made it{madeCount !== null && madeCount > 0 && `, and so do the ${agentsWord(madeCount)} it made`}{head.person !== null && head.creator !== null && head.person !== head.creator && `. Where ${head.creator} can't take one, ${head.person} does`}. Repositories it owns go to {head.org ?? head.person ?? "its owner"}. Any of its budget it hasn't spent goes back to the agent that gave it, where an agent did.</p>
       </Confirm>
     </div>
   )}

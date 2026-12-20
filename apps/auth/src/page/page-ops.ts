@@ -49,24 +49,48 @@ async function mayOf(
   access: Account.ContextAccess,
   now: number,
 ): Promise<Page.May> {
-  const [goal, bio, start, wake, stop, fund, give, revoke, restore, grant] =
-    await Promise.all([
-      allows(() => SessionOps.requireMayRun(access, "set the goal of", now)),
-      allows(() => SessionOps.requireMayDescribe(access, now)),
-      allows(async () => {
-        const by = await StopOps.standingOf(access, "start", now);
-        if (by.rank === "agent")
-          await AgentsOps.requireStartsAgents(access, by, now);
-      }),
-      allows(() => SessionOps.requireMayRun(access, "wake", now)),
-      allows(() => StopOps.standingOf(access, "stop", now)),
-      allows(() => BudgetOps.requireFunder(access)),
-      allows(() => BudgetOps.requireAgentFunder(access, now)),
-      allows(() => TreeOps.requireRevoker(access)),
-      allows(() => TreeOps.requireRestorer(access)),
-      allows(() => AgentsOps.requireGrantChooser(access)),
-    ]);
-  return { goal, bio, start, wake, stop, fund, give, revoke, restore, grant };
+  const [
+    goal,
+    bio,
+    start,
+    wake,
+    stop,
+    fund,
+    give,
+    revoke,
+    restore,
+    retire,
+    grant,
+  ] = await Promise.all([
+    allows(() => SessionOps.requireMayRun(access, "set the goal of", now)),
+    allows(() => SessionOps.requireMayDescribe(access, now)),
+    allows(async () => {
+      const by = await StopOps.standingOf(access, "start", now);
+      if (by.rank === "agent")
+        await AgentsOps.requireStartsAgents(access, by, now);
+    }),
+    allows(() => SessionOps.requireMayRun(access, "wake", now)),
+    allows(() => StopOps.standingOf(access, "stop", now)),
+    allows(() => BudgetOps.requireFunder(access)),
+    allows(() => BudgetOps.requireAgentFunder(access, now)),
+    allows(() => TreeOps.requireRevoker(access)),
+    allows(() => TreeOps.requireRestorer(access)),
+    allows(() => TreeOps.requireRetirer(access, now)),
+    allows(() => AgentsOps.requireGrantChooser(access)),
+  ]);
+  return {
+    goal,
+    bio,
+    start,
+    wake,
+    stop,
+    fund,
+    give,
+    revoke,
+    restore,
+    retire,
+    grant,
+  };
 }
 
 /** ?sessions=&ledger=&tokens=1: a page of each when not said. The ops refuse a number past theirs. */
