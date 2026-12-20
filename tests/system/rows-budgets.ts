@@ -189,7 +189,9 @@ export async function budgetActions({
     },
     {
       name: "budget: a call to Claude, from the budget above",
-      rows: { read: 31, written: 4 },
+      // At its costliest run: the call that queues what its home is told (budget/told), at most one
+      // every five minutes, 32 R 7 W. Any other, 4 W.
+      rows: { read: 35, written: 8 },
       act: () => called(below.id, keeper.id),
     },
     {

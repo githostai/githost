@@ -1057,6 +1057,71 @@ describe("the engine's count, for an agent in githost's container", () => {
     ).toEqual({ [stream]: 3 });
   });
 
+  it("counts a numbered report charged to a budget above in the rows it writes anyway", async () => {
+    const MID = 1_099_511_700_004;
+    await world();
+    await funded(1e6);
+    await child(MID, ACCOUNTS.agent);
+    await inAgent(MID, (context) => {
+      SessionSql.insert(
+        context.sql,
+        {
+          accountId: MID,
+          id: "s1",
+          runner: "r1",
+          runnerOwnerId: ACCOUNTS.person,
+          startedBy: ACCOUNTS.person,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          metered: true,
+          place: "computer",
+        },
+        Date.now(),
+      );
+    });
+    const stream = "0b0e7c1a-1111-4222-8333-444455556666";
+    /** What one call's report writes at the agent: `queued`, with its home's telling due already. */
+    const written = async (
+      name: string,
+      queued: boolean,
+      numbered: object,
+    ): Promise<number> => {
+      const cursors: ReturnType<Account.Context["sql"]["exec"]>[] = [];
+      await inAgent(MID, ({ sql }) => {
+        LedgerSql.setToldDue(sql, MID, queued ? 1 : null);
+        sql.exec("DELETE FROM actor_queue");
+        const exec = Object.getPrototypeOf(sql).exec.bind(sql);
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
+      });
+      const answer = await call(
+        MID,
+        await container(MID),
+        "POST",
+        "/usage/claude",
+        { ...used(name, 1), budgetId: ACCOUNTS.agent, ...numbered },
+      );
+      expect(answer.status).toBe(200);
+      return cursors.reduce((n, c) => n + c.rowsWritten, 0);
+    };
+    // The number adds nothing. The telling, when it isn't queued yet, adds 3: when it's due, and its message.
+    await written("b0", true, {});
+    expect([
+      await written("b1", true, {}),
+      await written("b2", true, { stream, seq: 1 }),
+      await written("b3", false, {}),
+      await written("b4", false, { stream, seq: 2 }),
+    ]).toEqual([1, 1, 4, 4]);
+  });
+
   it("keeps what a call cost until the budget that let it go can be told", async () => {
     const MID = 1_099_511_700_003;
     await world();
