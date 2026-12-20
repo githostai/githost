@@ -221,8 +221,28 @@ describe("an agent's token", () => {
     expect(await statusOf(await rotate("t-full", "agent", "full", null))).toBe(
       201,
     );
+    // It was used once, long ago.
+    await runInDurableObject(stubOf("agent"), (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE Token SET lastUsedAt = 1000 WHERE tokenId = 't-fine-grained'",
+      );
+    });
     const renewed = await rotate("t-fine-grained", "person", "session", later);
     expect(renewed.status).toBe(201);
+    // One token, renewed: the value it replaced isn't listed beside it.
+    const listed = await stubOf("agent").fetch("https://auth/tokens", {
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+      },
+    });
+    const names = (await listed.json<Credential.TokenList>()).tokens.map(
+      (t) => t.tokenId,
+    );
+    expect(names).not.toContain("t-fine-grained");
+    expect(names).not.toContain("t-full");
+    // It keeps the token's last use: earlier than the new value's making until that's used.
+    const kept = (await renewed.clone().json<Credential.TokenRotated>()).view;
+    expect(kept.lastUsedAt).toBe(1000);
     expect(await renewed.json<Credential.TokenRotated>()).toMatchObject({
       view: { expiresAt: later.expires.at },
     });

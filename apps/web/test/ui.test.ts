@@ -4840,7 +4840,7 @@ void describe("server rendering", () => {
     // An agent's say who made each, since whoever did may hold it still; her own don't.
     assert.match(
       await (await get("/settings/tokens?for=ada/builder-1")).text(),
-      /deploy[\s\S]*?Made by<\/dt><dd[^>]*>ada<\/dd>/,
+      /deploy[\s\S]*?Made by<\/dt><dd[^>]*>you<\/dd>/,
     );
     assert.doesNotMatch(mine, /Made by/);
     // The org's agent: ada owns the org, so auth lets her manage its tokens.
@@ -4952,7 +4952,7 @@ void describe("server rendering", () => {
       /id="change-perm-contents"[\s\S]*?<option value="read" selected/,
     );
     assert.doesNotMatch(changeForm, />In 7 days</);
-    assert.match(changeForm, /renew it<\/a>, which gives it a new value/);
+    assert.match(changeForm, />Renew<\/a> gives the token a new value/);
     // Only what changed is sent: permissions here, not its repositories, which the page can't name whole.
     const sent = await post("/settings/tokens", {
       action: "change",

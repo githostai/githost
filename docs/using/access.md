@@ -167,7 +167,7 @@ what to what, and takes hold within 60 seconds. An agent's token takes only a na
 what an agent may do is its grant and its roles.
 
 A later end comes only by **Renew…**: the token gets a new value, shown once, with the new end, and
-the old value stops working at once. Its name, reach and history stay. A token can't renew itself
+the old value stops working at once. It stays one token in the list, with its name, reach and history. A token can't renew itself
 to a new end, and a full-access token is never renewed: make a new one.
 
 A clone or fetch already under way when its token is revoked, or its access taken away, can

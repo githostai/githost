@@ -62,6 +62,8 @@ export default async function walk(w: Walk): Promise<void> {
   await page.selectOption("#renew-expires", "90");
   await page.getByRole("button", { name: "Renew “notes”" }).click();
   await says("renewed, shown once", "Token “notes” renewed.");
+  await says("one row, its last use kept", "New value not used yet");
+  check("no second row for the old value", !(await main()).includes("Revoked"));
   await four("token-renewed");
   const old = await fetch(base + "/api/v3/repos/harbor/host", {
     headers: { Authorization: "Bearer " + secret },

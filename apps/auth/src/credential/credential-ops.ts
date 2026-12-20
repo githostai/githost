@@ -1637,6 +1637,11 @@ interface CredentialMint
   readonly ownHands: boolean;
   /** A rotation's: the old token's app id, kept, null too. Undefined: a new one (a session's none). */
   readonly appId?: number | null | undefined;
+  /**
+   * A rotation's: the old token's last use, kept, so the token's own reads on. A use of the new value
+   * moves it past the row's createdAt; before then, the new value hasn't been used. Undefined: never used.
+   */
+  readonly lastUsedAt?: number | null | undefined;
   /** The act this token is part of (a rotation's, which ends the old one too). Undefined: its own. */
   readonly act?: string | undefined;
 }
@@ -1746,6 +1751,9 @@ function store(
         originBy: params.origin?.by ?? null,
         originAt: params.origin?.at ?? null,
         ...(params.appId === undefined ? {} : { appId: params.appId }),
+        ...(params.lastUsedAt === undefined
+          ? {}
+          : { lastUsedAt: params.lastUsedAt }),
       }),
   );
   if (params.kind === "p") scheduleAfterChange(context);
@@ -2279,6 +2287,7 @@ async function rotateToken(
       name: old.name,
       ownHands: old.ownHands,
       appId: old.appId,
+      lastUsedAt: old.lastUsedAt,
       full: old.full,
       permissions: old.permissions,
       repositories: old.repositories,

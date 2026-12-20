@@ -197,7 +197,8 @@ interface TokenPage {
  * yet to), which holds at most the cap; the ended ones by TokenEnded, from `now` back, a page only. Both
  * read at the one `now`, in one synchronous call, so a token is in one half or the other, never both.
  * Those that ended together (all of an account's at once) are newest first among themselves, which
- * sorts no more than the tokens cap.
+ * sorts no more than the tokens cap. A value a renewal replaced isn't listed: the token goes on as
+ * its newer row, which keeps its app id, and so the acts recorded under it (TokenApp, a row each).
  */
 function listTokens(
   sql: SqlStorage,
@@ -222,9 +223,10 @@ function listTokens(
     .exec<Credential.Row>(
       "SELECT " +
         TOKEN_COLUMNS +
-        " FROM Token INDEXED BY TokenEnded WHERE kind = 'p' AND accountId = ? AND " +
+        " FROM Token AS t INDEXED BY TokenEnded WHERE kind = 'p' AND accountId = ? AND " +
         ENDED +
-        " <= ? ORDER BY " +
+        " <= ? AND NOT (appId IS NOT NULL AND EXISTS (SELECT 1 FROM Token AS n INDEXED BY TokenApp " +
+        "WHERE n.appId = t.appId AND n.kind = 'p' AND n.createdAt > t.createdAt)) ORDER BY " +
         ENDED +
         " DESC, createdAt DESC, tokenId DESC LIMIT ?",
       accountId,

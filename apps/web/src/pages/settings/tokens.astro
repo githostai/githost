@@ -23,7 +23,7 @@ import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { myOrgs } from "../../lib/account/orgs";
 import { AGENTS_PICKED, changeToken, createBackupToken, createFullToken, createToken, renewToken, revokeToken, revokeTokenAgents, tokenAgents, tokenOwner, tokenRepositories, tokensOf } from "../../lib/account/tokens";
-import { agentPath, settingsPath } from "../../lib/format";
+import { agentPath, settingsPath, whoDid } from "../../lib/format";
 import { flash } from "../../lib/page";
 import { TOKEN_PERMISSIONS, expiresSoon, permitted, reach, type Access, type TokenPermission } from "../../lib/tokens";
 
@@ -244,7 +244,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
 
     {created && (
       <Flash variant="success" title={created.renewed ? `Token “${created.name}” renewed.` : `Token “${created.name}” created.`} focus>
-        <span class="token-once">Copy it now: it's shown only this once.{created.renewed && " The value it had stopped working just now, so put this one wherever that one was kept."} {created.backup ? <>Give it to your backup job as <code>GITHOST_TOKEN</code> for <code>pnpm backup backup</code>.</> : <>Use it as the password for git over HTTPS, or as <code>Authorization: Bearer</code> for the API.</>}{created.full && " It has full access: whoever holds it can do everything you can, so keep it like your password."}{created.backup && " It reads this githost's whole export, every account, repository and Project, private ones included, so keep it as carefully as the backups themselves."}</span>
+        <span class="token-once">Copy it now: it's shown only this once.{created.renewed && " The old value stopped working just now, so put this one wherever the old one was kept."} {created.backup ? <>Give it to your backup job as <code>GITHOST_TOKEN</code> for <code>pnpm backup backup</code>.</> : <>Use it as the password for git over HTTPS, or as <code>Authorization: Bearer</code> for the API.</>}{created.full && " It has full access: whoever holds it can do everything you can, so keep it like your password."}{created.backup && " It reads this githost's whole export, every account, repository and Project, private ones included, so keep it as carefully as the backups themselves."}</span>
         <CloneUrl id="new-token" url={created.secret} label="New token" labelHidden copyLabel="Copy token" class="token-secret" />
       </Flash>
     )}
@@ -417,7 +417,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
         <form method="post" action={here} class="set-sheet">
           <div class="set-body">
             {changeError && <Flash variant="danger" title="Couldn't save." focus>{changeError}</Flash>}
-            <p class="token-made-note">It keeps its value, so whatever uses it needn't change. {changingReach ? "What you change takes effect within a minute." : "Its name and when it ends change here."}</p>
+            <p class="token-made-note">{changing.name} keeps its value, so nothing that uses it needs updating. {changingReach ? "What you change takes effect within a minute." : "Its name and when it ends change here."}</p>
             <div class="token-two">
               <div class="field">
                 <label for="change-name">Name</label>
@@ -431,7 +431,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                 </select>
               </div>
             </div>
-            <p class="hint" id="change-expires-hint">{changing.expiresAt !== null && <>It ends on <Time at={changing.expiresAt} format="long" />. </>}Here it can only end sooner. {changing.fullAccess ? "For a later end, make a new one." : <>For a later end, <a href={withQ({ confirm: "renew", id: changing.id })}>renew it</a>, which gives it a new value.</>}</p>
+            <p class="hint" id="change-expires-hint">{changing.expiresAt !== null ? <>Ends <Time at={changing.expiresAt} format="long" />. Here you can only make that sooner.</> : "Never ends. Here you can give it an end."} {changing.fullAccess ? "For a later end, make a new token." : <>For a later end, <a href={withQ({ confirm: "renew", id: changing.id })}>Renew</a> gives the token a new value.</>}</p>
             {changingReach && (
               <fieldset class="token-set">
                 <legend>Repository access</legend>
@@ -471,7 +471,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
             {TOKEN_PERMISSIONS.map((p) => changing.permissions[p.key as TokenPermission] && <input type="hidden" name={`was-perm-${p.key}`} value={changing.permissions[p.key as TokenPermission]} />)}
           </>}
           <div class="set-foot">
-            <p class="set-foot-note">{changingReach && `It can't do more than ${whose === "your account" ? "you" : whose} can.`}</p>
+            <p class="set-foot-note">{changingReach && `A token can't do more than ${whose === "your account" ? "you" : whose} can.`}</p>
             <Button href={here}>Cancel</Button>
             <Button type="submit" variant="primary" name="action" value="change">Save changes</Button>
           </div>
@@ -503,9 +503,10 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                           {t.revokedAt ? <div><dt>Revoked</dt><dd><Time at={t.revokedAt} format="words" /></dd></div>
                             : t.expiresAt === null ? <div><dt>Expires</dt><dd>Never</dd></div>
                             : <div><dt>{expired ? "Expired" : "Expires"}</dt><dd><Time at={t.expiresAt} format="long" />{expiresSoon(t.expiresAt, now) && <> <Label size="sm" variant="attention"><Time at={t.expiresAt} format="words" /></Label></>}</dd></div>}
-                          {t.madeBy !== null && <div><dt>Made by</dt><dd>{t.madeBy}</dd></div>}
+                          {t.madeBy !== null && <div><dt>Made by</dt><dd>{whoDid(t.madeBy, Astro.locals.me?.name ?? null)}</dd></div>}
                           <div><dt>Last used</dt><dd>{t.lastUsedAt ? <Time at={t.lastUsedAt} format="words" /> : "Never"}</dd></div>
                         </dl>
+                        {!dead && t.lastUsedAt !== null && t.createdAt !== null && t.lastUsedAt < t.createdAt && <p class="set-row-d">New value not used yet</p>}
                         {t.instanceExport ? <p class="token-can">Can read this githost's whole export, for a backup, and nothing else</p> : t.fullAccess ? <p class="token-can">{agent !== null ? `Can do everything ${agent} may` : "Can do everything you can, with your organizations and agents too"}</p> : (
                           <details class="token-can">
                             <summary>{reach(t)}</summary>
@@ -531,7 +532,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                   </div>
                   {renewing === t && (
                     <Confirm id="renew" neutral title={`Renew “${t.name}”?`} action={here} value="renew" confirm={`Renew “${t.name}”`} cancel={here}>
-                      It gets a new value, shown once, with a new end. The value it has now stops working at once, so put the new one wherever this one is kept. Its name, what it can do and what it did stay.
+                      {t.name} gets a new value, shown once, and a new end. Its current value stops working at once, so put the new one wherever {t.name} is used. Its name and permissions stay, and what it did.
                       <Fragment slot="fields">
                         <input type="hidden" name="id" value={t.id} />
                         <div class="field token-renew">
