@@ -50,7 +50,7 @@ for (const app of ["auth", "repo", "engine", "mcp"]) {
 // As a system suite's: an object's first invocation wakes it and one that migrates is paid once.
 const awake = uses.filter((u) => !u.first && !u.migrated);
 const lines = suggestCeilings(awake).filter(
-  (l) => all || undeclared.has(l.slice(0, l.indexOf(":"))),
+  (l) => all || undeclared.has(l.slice(0, l.indexOf(": rows:"))),
 );
 console.log(lines.join("\n"));
 console.log(
