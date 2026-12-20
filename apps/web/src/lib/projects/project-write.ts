@@ -1094,7 +1094,7 @@ async function checkOwners(s: Services, projectId: number): Promise<Outcome> {
     item: undefined,
     said:
       left === 0
-        ? "Checked the other owners: their items you can read are shown."
+        ? "Checked the other owners."
         : `Checked three more owners. ${String(left)} more to check: check again to see their items.`,
     undo: undefined,
   };
