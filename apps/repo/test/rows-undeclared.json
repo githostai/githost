@@ -101,7 +101,6 @@
   "ProjectDomain PATCH /workflows/:workflowNumber(\\d+)",
   "ProjectDomain PATCH /workflows/auto-add/:autoAddNumber(\\d+)",
   "ProjectDomain POST /",
-  "ProjectDomain POST /archive",
   "ProjectDomain POST /charts",
   "ProjectDomain POST /copy",
   "ProjectDomain POST /items",

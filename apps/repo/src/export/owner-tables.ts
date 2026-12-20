@@ -213,6 +213,10 @@ const PROJECT_TABLES: OwnerTables = {
     item_values: "each item's value of each field",
     item_states:
       "each item's history as its burn-up counts it: when it was added, and each time it opened or closed",
+    state_log:
+      "its burn-up's running total of every item's changes, so each day of any range reads exactly",
+    removed_tree:
+      "what its archived and deleted items' changes added to that total, which the burn-up takes away",
     item_ids: "the last item id given out, so none is given out twice",
     views: "its views: layout, filter, sorting and grouping",
     collaborators: "who may read or change it besides its owner",

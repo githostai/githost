@@ -1023,6 +1023,12 @@ type Burnup = Framed & {
   readonly historyFrom: number | null;
   /** Past MAX_STATE_ROWS changes, where what was read begins (the chart starts there); else null. */
   readonly cut: number | null;
+  /**
+   * When the Project began counting each day (migration 0026, #483): from then, a chart of every item,
+   * counted rather than summed, by someone who reads them all, is exact without reading the changes.
+   * Null: nothing counted yet.
+   */
+  readonly countedFrom: number | null;
   /** How many items the filter keeps now. */
   readonly total: number;
   /** Items in repositories the caller doesn't read: in no count, and said beside the chart. */
