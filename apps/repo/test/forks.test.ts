@@ -1,5 +1,6 @@
-// Forks, end to end in the Workers runtime (program projects/platform/notebooks/forks.md): RepoService's
-// POST /forks (the claim, the reservation, the parent's snapshot on the caller's seal, the network
+// Forks, end to end in the Workers runtime (githost's wiki,
+// How-a-forks-pull-request-keeps-its-commits): RepoService's POST /forks (the claim, the
+// reservation, the parent's snapshot on the caller's seal, the network
 // ledger's borrow, the fork's construction), the fork's refs copy past the first page, the
 // parent's list, and the ledger's release rules a purge relies on.
 import * as Acts from "../src/acts/acts.ts";

@@ -1,6 +1,6 @@
 //! A commit githost makes on a caller's behalf, as git objects: file edits on a parent commit
 //! become the new blobs, the trees on their paths and the commit, in one undeltified pack v2
-//! (`commit.rs`; program projects/platform/notebooks/conversations.md, "W as a product").
+//! (`commit.rs`).
 //!
 //! No I/O: the Repo DO gives the entries of the directories on the edited paths (its tree mirror,
 //! or the engine's answer) and gets back the objects and the mirror's changes. Nothing is read

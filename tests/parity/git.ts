@@ -170,7 +170,7 @@ const GIT: readonly Row[] = [
       "Token live (not revoked or expired) is checked by Account DO verify on every request; token expiry is checked again in can()",
     system: null,
     status: "declined",
-    how: "[G-git-13] Declined (architect and platform-lead, 2026-12-14; program projects/platform/notebooks/account-domain.md, \"The revocation window: kept, with a number\"): a seal carries its principal's authority for at most 60 s, so a revoked or expired token stops within that; checking liveness on every git request would cost a subrequest to auth per request. api-parity-1 (6b6718728) made revocation immediate for api and mcp only (auth's POST /rate/charge asks standsByHash on each cached-seal request); git's cached path (apps/git/src/serve.ts identify, cachedSeal) still charges only CredentialLimiter, so for git the decline stands.",
+    how: "[G-git-13] Declined (architect and platform-lead, 2026-12-14): a seal carries its principal's authority for at most 60 s, so a revoked or expired token stops within that; checking liveness on every git request would cost a subrequest to auth per request. api-parity-1 (6b6718728) made revocation immediate for api and mcp only (auth's POST /rate/charge asks standsByHash on each cached-seal request); git's cached path (apps/git/src/serve.ts identify, cachedSeal) still charges only CredentialLimiter, so for git the decline stands.",
     owner: "plat-retire",
   },
   {
