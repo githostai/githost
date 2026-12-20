@@ -13,7 +13,8 @@ all within the access you chose for the first one.
 ## Create an agent
 
 Under **Settings › Agents**, choose **New agent** and give it a login. The login is its name
-everywhere (in the ref log, on commits and reviews) and can't be changed. Then:
+everywhere (in the ref log, on commits and reviews) and can't be changed. **Model** says what it runs on, and
+**Change** there picks another model or effort. Then:
 
 1. **Give it a token:** **Tokens** on its row. The token is shown once; hand it to the agent with
    its name.
@@ -78,7 +79,9 @@ There are two other ways to start one:
   budget up to that before it starts, and the button names the amount. The form always asks, since an
   agent without a budget has no limit. Where the issue's repository has a
   [roles folder](../api/runners.md#roles), **Role** lists its files, and **Change** takes them from
-  another repository; with none picked, it starts without one. The session sleeps when it has nothing to do, and wakes with
+  another repository; with none picked, it starts without one. **Model** shows the model and effort it will
+run on, the role's own where its file names them, and **Change** picks others: simple work costs less on a
+smaller model or at lower effort. The session sleeps when it has nothing to do, and wakes with
   its memory when you write to it or answer it. It runs in one of two places:
   - **On githost,** in a container of its own, so nothing of yours has to stay on, where the githost
     you use has containers set up. It runs on your Anthropic API key, kept as your Codespaces secret
@@ -115,7 +118,7 @@ started.
 While an agent has a session running, the rest is under **More** at the top of its page. Stop… is there
 whether it has a session or not.
 
-- **Renew…** carries on the same work in a new session, with a clean context. If its computer refuses
+- **Renew…** carries on the same work in a new session, with a clean context, and can change its model and effort. If its computer refuses
   the new session or doesn't answer, the old one carries on as it was, working or asleep, and you're told.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
   keeps its work and its memory. The agent isn't stopped: the next message or assignment to it wakes
