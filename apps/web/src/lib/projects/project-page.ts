@@ -187,7 +187,7 @@ function appended(grid: Grid, page: Grid): Grid {
           ),
         },
   );
-  return { ...grid, groups };
+  return { ...grid, groups, unasked: grid.unasked || page.unasked };
 }
 
 /** The group `more` asked for, its page appended to its first. */
@@ -199,7 +199,7 @@ function appendedRoadmap(first: Roadmap, page: Roadmap): Roadmap {
       ? g
       : { ...g, rows: [...g.rows, ...more.rows], after: more.after },
   );
-  return { ...first, groups };
+  return { ...first, groups, unasked: first.unasked || page.unasked };
 }
 
 /**

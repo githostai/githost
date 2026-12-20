@@ -361,6 +361,54 @@ describe("a Project", () => {
           )
         ).page.rows.map((i) => [i.itemId, i.content]),
       );
+    // Filtered, the item that wasn't checked is in no row, so the answer itself says it may be partial,
+    // whether or not the item would match.
+    const filtered = async (filter: string) => {
+      const g = await ok(
+        call<Projects.Grid>(
+          P,
+          owner,
+          "GET",
+          "/views/1/grid?filter=" + encodeURIComponent(filter),
+        ),
+      );
+      return {
+        unasked: g.unasked,
+        items: g.groups.flatMap((x) =>
+          x.cells.flatMap((c) => c.rows.map((i) => i.itemId)),
+        ),
+      };
+    };
+    const searched = async (query: string) => {
+      const a = await ok(
+        call<Projects.FramedArchive>(
+          P,
+          owner,
+          "GET",
+          "/archive?query=" + encodeURIComponent(query),
+        ),
+      );
+      return { unasked: a.unasked, items: a.page.rows.map((i) => i.itemId) };
+    };
+    const archive = async (archived: boolean) =>
+      ok(
+        call(P, owner, "POST", "/archive", {
+          items: [...shown.keys()],
+          archived,
+        }),
+      );
+    expect(await filtered("p4803")).toEqual({ unasked: true, items: [] });
+    expect(await filtered("nothing-like-it")).toEqual({
+      unasked: true,
+      items: [],
+    });
+    // A search of the archive says so the same.
+    await archive(true);
+    expect(await searched("p4803")).toEqual({ unasked: true, items: [] });
+    expect(await searched("nothing-like-it")).toEqual({
+      unasked: true,
+      items: [],
+    });
     // Checking the other owners asks the next ones, three at most, and the next page shows what they
     // said, remembered for this caller's credential alone. Someone who can't read the Project asks no one.
     expect(
@@ -372,9 +420,18 @@ describe("a Project", () => {
         call<Projects.OwnersChecked>(P, owner, "POST", "/owners/check", {}),
       ),
     ).toEqual({ left: 0 });
+    expect(await searched("p4803")).toEqual({
+      unasked: false,
+      items: [stranger],
+    });
+    await archive(false);
     expect((await rows(owner)).get(stranger)).toMatchObject({
       type: "Issue",
       facts: { title: "From p4803" },
+    });
+    expect(await filtered("p4803")).toEqual({
+      unasked: false,
+      items: [stranger],
     });
     // Someone who reads the Project and not the organization's repository sees it redacted, as before.
     await ok(
