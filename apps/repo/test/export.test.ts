@@ -2040,7 +2040,7 @@ describe("restore", () => {
   });
 
   it.each([15, 16])(
-    "restores an export made at record/%i, with the history and comment ids it kept, without them",
+    "restores an export made at record/%i, with a row in each record table it kept, without them",
     async (at) => {
       const src = await repository("private");
       const made = await body<Manifest>(await call(src.name, "POST", ""), 201);
@@ -2090,8 +2090,41 @@ describe("restore", () => {
           ],
         ],
       };
-      pages.set("record_history", history);
-      pages.set("record_comment_ids", commentIds);
+      const kept = new Map<
+        string,
+        { page: Page; ids: Record<string, "account"> }
+      >([
+        ["record_history", { page: history, ids: {} }],
+        ["record_comment_ids", { page: commentIds, ids: {} }],
+        [
+          "record_renames",
+          {
+            page: {
+              columns: ["old_path", "new_path", "sha", "at"],
+              rows: [["issues/one.md", "issues/two.md", A, 1]],
+            },
+            ids: {},
+          },
+        ],
+        [
+          "record_assigned",
+          {
+            page: {
+              columns: ["path", "assignee", "assigned_by", "act"],
+              rows: [["issues/one.md", "scout", OWNER_ID, 0]],
+            },
+            ids: { assigned_by: "account" },
+          },
+        ],
+        [
+          "record_workers",
+          {
+            page: { columns: ["account_id", "seen_at"], rows: [[OWNER_ID, 1]] },
+            ids: { account_id: "account" },
+          },
+        ],
+      ]);
+      for (const [name, { page }] of kept) pages.set(name, page);
       const m: Manifest = {
         ...made,
         migrations: made.migrations.filter((k) => {
@@ -2103,18 +2136,12 @@ describe("restore", () => {
         }),
         tables: [
           ...made.tables,
-          {
-            name: "record_history",
-            columns: history.columns,
-            rows: 1,
-            ids: {},
-          },
-          {
-            name: "record_comment_ids",
-            columns: commentIds.columns,
-            rows: 1,
-            ids: {},
-          },
+          ...[...kept].map(([name, { page, ids }]) => ({
+            name,
+            columns: page.columns,
+            rows: page.rows.length,
+            ids,
+          })),
         ],
       };
       const dst = await repository("private");
