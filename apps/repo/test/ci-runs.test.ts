@@ -34,6 +34,7 @@ import {
 } from "./fixtures/ci-world.ts";
 import { type FakeWorkflow, workflow } from "./fixtures/planner-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 import type * as Codespaces from "../src/codespaces/codespaces.ts";
 
@@ -1029,5 +1030,27 @@ describe("concurrency", () => {
     });
     expect(await conclusions(own)).toEqual({ deploy: "cancelled" });
     expect(own.started).toEqual([]);
+  });
+});
+
+describe("the pump", () => {
+  it("reads the jobs in flight, and none of those that are over, however many there have been", async () => {
+    const w = await running({ jobs: { build: {} } });
+    const looks = () =>
+      rowsOf(w.stub, () =>
+        withAccess(w, async ({ context }) => {
+          context.sql.exec("UPDATE ci_pump SET due = NULL");
+          await CiPumpOps.pump(context, Date.now());
+        }),
+      );
+    const before = await looks();
+    await withAccess(w, ({ context }) => {
+      context.sql.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) " +
+          "INSERT INTO ci_job_plans (job_id, run_id, file_id, matrix, strategy, phase) " +
+          "SELECT 1000000 + i, 1000000, 'old', '{}', '{}', 'over' FROM n",
+      );
+    });
+    expect(await looks()).toEqual(before);
   });
 });
