@@ -11,6 +11,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { MAX_SKIP } from "@githost/lib/page-skip";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -340,8 +341,14 @@ const CI_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 1,
     summary:
-      "Ready and expired artifacts, newest first (actions:read): ?run=<id> one run's (404 for none), ?name=, ?per_page= (30, at most 100), ?page=. {total, artifacts: Ci.ArtifactVal[]}.",
-    rows: { read: 10, written: 0 },
+      "Ready and expired artifacts, newest first (actions:read): ?run=<id> one run's (404 for none), ?name=, ?per_page= (30, at most 100), ?page=. The repository's list, its total and ?name= cover its newest 10,000 artifacts, so a name only an older one has answers none. {total, artifacts: Ci.ArtifactVal[]}.",
+    // At most 100 shown, each with its run, and each artifact looked at for the total: the newest
+    // MAX_SKIP however many were kept, so a busy repository's list reads 10,000 and no more.
+    rows: {
+      read: 10 + 100 * 3,
+      written: 0,
+      each: { read: 2, written: 0, most: MAX_SKIP },
+    },
   },
   {
     aspect: "ci",
