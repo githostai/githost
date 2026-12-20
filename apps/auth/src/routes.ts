@@ -1202,6 +1202,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/limited",
+    accepts: [runner],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{endsAt}: the agent's container stops then, because its account used the month's machine time (the engine's word, by api's POST /api/runner/limited). The agent hears it in its Inbox (1), in the turn it's in, once for each `endsAt`; asleep, it's told nothing. 204; 404 for any but its owner's runner.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/mod",
     accepts: [service(["auth"], "mod-start")],
     // Whether the organization's people may (1), the lander's grant (≤ 1), the goal's repository's

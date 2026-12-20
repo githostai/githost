@@ -10,8 +10,9 @@ import {
 } from "@githost/lib/claims";
 import {
   BACKUP_PURPOSE,
-  parseDeploy,
   type InstanceStatus,
+  NEWEST_BACKUP_PURPOSE,
+  type NewestBackup,
 } from "@githost/lib/backup-run";
 import { codeVersionOf } from "@githost/lib/code-version";
 import {
@@ -279,8 +280,11 @@ const START_MAX_BYTES = 1024;
 const PLAN = { iss: ["repo"], purpose: "ci.plan" } as const;
 /** api's claim for a site administrator's backup calls (lib's backup-run.ts): api asked auth first. */
 const BACKUP_ADMIN = { iss: ["api"], purpose: BACKUP_PURPOSE } as const;
-/** The most a deploy's record may be: a version and a sentence. */
-const DEPLOY_MAX_BYTES = 4096;
+/** api's claim for when the newest good backup was made, which anyone may ask of api. */
+const BACKUP_NEWEST = {
+  iss: ["api"],
+  purpose: NEWEST_BACKUP_PURPOSE,
+} as const;
 
 /**
  * An agent's or a CI job's Container's HTTPS calls to one host its saved keys go to (key-egress.ts): a
@@ -420,7 +424,8 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
   /**
    * A site administrator's backup calls, on api's S(api, backup): `GET /backup`, the latest run and its
    * report (BackupDomain.status); `POST /backup/run`, start one (`?force=1` passes over the schedule,
-   * never over a run that's going). One call to BackupDomain.
+   * never over a run that's going). And `GET /backup/newest`, for anyone, on S(api, backup.newest): when
+   * the newest run that read back whole ended. One call to BackupDomain.
    */
   private async backup(
     req: Request,
@@ -429,7 +434,8 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
   ): Promise<Response> {
     const get = route === undefined && req.method === "GET";
     const run = route === "run" && req.method === "POST";
-    if (!get && !run) {
+    const newest = route === "newest" && req.method === "GET";
+    if (!get && !run && !newest) {
       await req.body?.cancel();
       throw new HttpError({ status: 404, message: "Not found" });
     }
@@ -439,9 +445,13 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
     );
     requireService(
       await getAuthClaims(req, { keys, self: "engine" }),
-      BACKUP_ADMIN,
+      newest ? BACKUP_NEWEST : BACKUP_ADMIN,
     );
     const domain = this.env.BackupDomain.getByName(BACKUP_OBJECT);
+    if (newest) {
+      const { backup } = await domain.instance();
+      return Response.json({ at: backup?.at ?? null } satisfies NewestBackup);
+    }
     const answer = get
       ? await domain.status()
       : await domain.run(url.searchParams.get("force") === "1");
@@ -520,16 +530,13 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
 
   /**
    * The instance's line for a site administrator, on api's S(api, backup) (program#393): `GET /instance`,
-   * this engine's version beside BackupDomain's newest verified run, whether one runs, and the last
-   * deploy; `POST /instance/deploy`, the deploying tool's record of a deploy. One call to BackupDomain.
+   * this engine's version beside BackupDomain's newest verified run and whether one runs. One call to BackupDomain.
    */
   private async instance(
     req: Request,
     route: string | undefined,
   ): Promise<Response> {
-    const get = route === undefined && req.method === "GET";
-    const deploy = route === "deploy" && req.method === "POST";
-    if (!get && !deploy) {
+    if (route !== undefined || req.method !== "GET") {
       await req.body?.cancel();
       throw new HttpError({ status: 404, message: "Not found" });
     }
@@ -542,30 +549,6 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
       BACKUP_ADMIN,
     );
     const domain = this.env.BackupDomain.getByName(BACKUP_OBJECT);
-    if (deploy) {
-      const text = await req.text();
-      if (text.length > DEPLOY_MAX_BYTES)
-        throw new HttpError({
-          status: 413,
-          type: "contract",
-          message: `a deploy's record is at most ${String(DEPLOY_MAX_BYTES)} bytes`,
-        });
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = undefined;
-      }
-      const body = parseDeploy(parsed);
-      if (body === undefined)
-        throw new HttpError({
-          status: 400,
-          type: "contract",
-          message:
-            'a deploy is {version, outcome: "held" | "failed", why}: why null when it held, a sentence when it failed',
-        });
-      return Response.json(await domain.deployed(body), { status: 201 });
-    }
     const held = await domain.instance();
     const version = this.env.VERSION;
     const uploaded =
@@ -575,7 +558,6 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
       deployed_at: Number.isFinite(uploaded) ? uploaded : null,
       backup: held.backup,
       backup_running: held.running,
-      deploy: held.deploy,
     } satisfies InstanceStatus);
   }
 }

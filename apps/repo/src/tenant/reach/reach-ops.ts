@@ -38,6 +38,7 @@ import * as MadeRepos from "./made-repos.ts";
 import * as OwnersOps from "./owners-ops.ts";
 import * as OwnersSql from "./owners-sql.ts";
 import * as ReachSql from "./reach-sql.ts";
+import * as ReachToldOps from "./reach-told-ops.ts";
 import {
   MAX_BULK_GRANTS,
   MAX_CHAIN,
@@ -1597,12 +1598,19 @@ function writeAccess(
       const invite = ReachSql.removeRepoInvitationOf(sql, repoId, accountId);
       if (invite !== undefined)
         ViewsOps.uninvited(context, accountId, invite, now);
+      const from = ReachSql.selectAccess(sql, repoId, accountId)?.role ?? null;
       ReachSql.putAccess(
         sql,
         repoId,
         accountId,
         grant,
         root !== undefined ? root : giverRoot(access),
+      );
+      ReachToldOps.queue(
+        access,
+        repoId,
+        { accountId, from, to: grant.role },
+        now,
       );
       ReachAskersOps.changed(context);
       ViewsOps.standingChanged(context, accountId, now);
@@ -1733,8 +1741,11 @@ function removeAccess(
       invite === undefined
         ? null
         : ViewsOps.uninvited(context, accountId, invite, now);
+    const from =
+      ReachSql.selectAccess(context.sql, repoId, accountId)?.role ?? null;
     const held =
       ReachSql.removeAccess(context.sql, repoId, accountId) !== undefined;
+    ReachToldOps.queue(access, repoId, { accountId, from, to: null }, now);
     // An agent another agent made reaches what its maker does: taken off, it's kept out until it's
     // given a role here again.
     const shut =
@@ -2106,7 +2117,9 @@ const groupAfter = (a: ReachSql.GroupKey, b: ReachSql.GroupKey): boolean =>
  * cursor for the rest; with it, that group alone, `limit` a page after `after`. Either way one window
  * of ROLE_WINDOW people in that order is read, so a group may come back short with `next` to follow,
  * and a role is each one's as it acts here (withLimits). People come first, so a repository's owners
- * are on the first page however many agents it has. Who may ask, and what they see: peopleReader.
+ * are on the first page however many agents it has. A group's `total` is counted in the window from
+ * the start, on its later pages too, so it's null past ROLE_WINDOW people rather than a read that
+ * grows with them. Who may ask, and what they see: peopleReader.
  * Calls: at most one, as people().
  */
 async function peopleByRole(
@@ -2116,14 +2129,23 @@ async function peopleByRole(
   const context = access.context;
   const r = peopleReader(access, q.repoId, "all");
   const after = groupKeyOf(q.after);
-  const found = ReachSql.peopleInOrder(
-    r.sql,
-    q.repoId,
-    r.scope,
-    r.members,
-    after,
-    ROLE_WINDOW + 1,
-  );
+  const read = (from: ReachSql.GroupKey | null) =>
+    ReachSql.peopleInOrder(
+      r.sql,
+      q.repoId,
+      r.scope,
+      r.members,
+      from,
+      ROLE_WINDOW + 1,
+    );
+  // From the start, so a group's later pages can count it too; from the cursor where one window
+  // doesn't hold everyone. At most two reads of ROLE_WINDOW, however many there are.
+  let from: ReachSql.GroupKey | null = null;
+  let found = read(null);
+  if (after !== null && found.length > ROLE_WINDOW) {
+    from = after;
+    found = read(after);
+  }
   const cut = found.length > ROLE_WINDOW;
   const window = found.slice(0, ROLE_WINDOW);
   const keys = new Map<number, ReachSql.GroupKey>(
@@ -2138,7 +2160,7 @@ async function peopleByRole(
     };
     if (
       !keys.has(o.accountId) &&
-      (after === null || groupAfter(k, after)) &&
+      (from === null || groupAfter(k, from)) &&
       (!cut || end === undefined || !groupAfter(k, end))
     )
       keys.set(o.accountId, k);
@@ -2150,20 +2172,26 @@ async function peopleByRole(
   const acting = await actingAsHere(context, r, rows);
   const keyOf = new Map(ordered.map((k) => [k.accountId, k]));
   const windowEnd = cut && end !== undefined ? groupCursorOf(end) : null;
+  const whole = from === null && !cut;
+  const past = (p: Person): boolean => {
+    const k = keyOf.get(p.accountId);
+    return after === null || (k !== undefined && groupAfter(k, after));
+  };
   const roles = q.role === undefined ? GROUP_ROLES : [q.role];
   const shown = q.role === undefined ? GROUP_FIRST : q.limit;
   const groups = roles.flatMap((role) => {
     const all = acting.filter((p) => p.role === role);
-    const page = all.slice(0, shown);
+    const rest = all.filter(past);
+    const page = rest.slice(0, shown);
     const last = page.at(-1);
     const lastKey = last === undefined ? undefined : keyOf.get(last.accountId);
     const next =
-      all.length > shown && lastKey !== undefined
+      rest.length > shown && lastKey !== undefined
         ? groupCursorOf(lastKey)
         : windowEnd;
     return page.length === 0 && next === null
       ? []
-      : [{ role, people: page, next }];
+      : [{ role, people: page, next, total: whole ? all.length : null }];
   });
   return { groups, shutOut, trimmed: r.trimmed };
 }
@@ -2948,6 +2976,15 @@ async function accept(
       return { accountId: m.accountId, role: m.role, state: "active" };
     }
     if (row.repoId !== null && row.role !== "owner" && row.role !== "member") {
+      const from =
+        ReachSql.selectAccess(context.sql, row.repoId, row.inviteeId)?.role ??
+        null;
+      ReachToldOps.queue(
+        access,
+        row.repoId,
+        { accountId: row.inviteeId, from, to: row.role },
+        now,
+      );
       ReachSql.putAccess(
         context.sql,
         row.repoId,

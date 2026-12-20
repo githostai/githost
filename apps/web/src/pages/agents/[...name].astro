@@ -595,7 +595,7 @@ const haltRunner = live === undefined ? null : (() => {
           <SaidToYou asks={asks} labelledby="asks-h" />
         </section>
       )}
-      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && (e.moment === "started" || e.moment === "resumed"))) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} />}
+      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && (e.moment === "started" || e.moment === "resumed"))) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>
@@ -647,8 +647,9 @@ const haltRunner = live === undefined ? null : (() => {
               <li class="item-row started-row">
                 <a class="started-who" href={agentPath(c.login)}><IdentityMark name={c.login} kind="Bot" size={24} />{c.name}</a>
                 <div class="started-said">
-                  {c.said !== null ? <WithLinks said={c.said} links={a.links}><div class="started-text"><StatusText text={c.said.text} home={c.said.issue?.repo} links={a.links} /></div></WithLinks> : <p class="started-text"><span class="muted">{c.saidWithheld ? "You can't read its statuses." : "Hasn't said what it's on yet."}</span></p>}
-                  <p class="started-meta">{(() => { const w = stateWords(c.state, { exhausted: c.budget !== null && c.spent !== null && c.spent >= c.budget, stopped: c.stopped, hadWork: c.said !== null }); return <StateLabel kind="session" state={w.state} label={w.label} size="sm" />; })()}{c.said !== null && <> · <Time at={c.said.at} /></>}</p>
+                  {c.said !== null ? <WithLinks said={c.said} links={a.links}><div class="started-text"><StatusText text={c.said.text} home={c.said.issue?.repo} links={a.links} /></div></WithLinks> : <p class="started-text"><span class="muted">{c.saidWithheld ? "You can't read its statuses or what it spends." : "Hasn't said what it's on yet."}</span></p>}
+                  {/* With its statuses withheld, a rest can't be told from never having started: say neither. */}
+                  {!(c.saidWithheld && c.state === "none" && !c.stopped) && <p class="started-meta">{(() => { const w = stateWords(c.state, { exhausted: c.exhausted, stopped: c.stopped, hadWork: c.said !== null }); return <StateLabel kind="session" state={w.state} label={w.label} size="sm" />; })()}{c.said !== null && <> · <Time at={c.said.at} /></>}</p>}
                 </div>
                 {c.spent !== null && <span class="started-spend">{usd(c.spent)}{c.budget !== null && <span class="muted"> of {usd(c.budget)}</span>}</span>}
               </li>

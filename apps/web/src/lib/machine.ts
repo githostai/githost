@@ -14,9 +14,11 @@
 // - `tar?path`: a folder as .tar.gz, recorded as taken out.
 // - `lately?within`: what changed within that many seconds, newest first.
 // - PUT `file?path`: the body written there; `If-None-Match: *` answers 412 when it exists. Recorded as put in.
+// Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
+// reached, or will be this month as it's going: the machine stops ten minutes after.
 //
 // Refusals come as JSON `{message, type}`: 403 `machine-login-person-only` (it runs on someone's Claude
-// login), 409 `not-running` (asleep: no machine to open yet), 404 (no such agent, or not yours to open).
+// login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 404 (no such agent, or not yours to open).
 //
 // Bounds, in subrequests: 2 (the directory's login, then the agent's Account), plus the middleware's.
 import * as SessionClient from "@githost/auth/session-client";

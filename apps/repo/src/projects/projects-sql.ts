@@ -22,6 +22,7 @@ import migration0016 from "../../migrations/projects/0016-archived-order.sql";
 import migration0017 from "../../migrations/projects/0017-open-values.sql";
 import migration0018 from "../../migrations/projects/0018-item-states.sql";
 import migration0019 from "../../migrations/projects/0019-auto-close.sql";
+import migration0020 from "../../migrations/projects/0020-no-folder.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -80,6 +81,7 @@ const projectsMigrations: readonly Migration[] = [
   },
   { aspect: "projects", version: 18, name: "item-states", sql: migration0018 },
   { aspect: "projects", version: 19, name: "auto-close", sql: migration0019 },
+  { aspect: "projects", version: 20, name: "no-folder", sql: migration0020 },
 ];
 
 // ---- the Project ----
@@ -97,7 +99,6 @@ type ProjectRow = {
   closed_at: number | null;
   creator: string;
   base_role: Projects.ProjectRole | "none";
-  folder: string | null;
   template: number;
   created_at: number;
   updated_at: number;
@@ -120,7 +121,6 @@ const projectOf = (r: ProjectRow): Projects.ProjectVal => ({
   closedAt: r.closed_at,
   creator: person(r.creator),
   baseRole: r.base_role,
-  folder: r.folder,
   template: r.template === 1,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -163,13 +163,12 @@ function updateProject(
   at: number,
 ): void {
   sql.exec(
-    "UPDATE project SET title = ?, short_description = ?, readme = ?, public = ?, closed_at = ?, folder = ?, template = ?, updated_at = ?",
+    "UPDATE project SET title = ?, short_description = ?, readme = ?, public = ?, closed_at = ?, template = ?, updated_at = ?",
     p.title,
     p.shortDescription,
     p.readme,
     p.public ? 1 : 0,
     p.closedAt,
-    p.folder,
     p.template ? 1 : 0,
     at,
   );

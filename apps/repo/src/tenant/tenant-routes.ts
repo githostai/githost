@@ -19,15 +19,17 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_DELIVER_EVENTS } from "./ingest/ingest.ts";
 import { TOLD_AT_ONCE } from "./reach/reach-askers.ts";
-import { MAX_RECEIVE_ITEMS } from "./views/views.ts";
 
 /** Copies one `POST /audit/copies` carries (AuditSql.MAX_COPIES, whose file needs a Worker's loader). */
 const AUDIT_COPIES = 100;
 /** `GET /reach/agent-keys/:accountId/uses`: how many repositories one page asks, at most. */
 const KEY_REPOS = 8;
 
+/** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
+const MAX_DELIVER_EVENTS = 100;
+/** Most items one receive carries. */
+const MAX_RECEIVE_ITEMS = 100;
 const TENANT_ROUTES: readonly Route[] = [
   // tenant
   {
@@ -57,17 +59,6 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Delete (a step of Account's deletion saga): deleteAll, which also ends the alarm. Idempotent.",
-  },
-  {
-    aspect: "tenant",
-    method: "GET",
-    path: "/version",
-    // Anyone the binding reaches: no seal to mint or open, and it tells only a commit prefix, which
-    // web's /healthz/version tells the world anyway.
-    accepts: [anonymous],
-    subrequests: 0,
-    summary:
-      "Which upload of the repo Worker this object runs: {tag, id} from its version metadata, null where there is none. Answered constructed or not, before anything is read; code older than this route answers 404, which the deploy reads as not yet.",
   },
   // ingest
   {
@@ -764,7 +755,31 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "admit")],
     subrequests: 0,
     summary:
-      "May an agent's container start: 403 over-limit past the period's minutes, which it shares with CI. One running is never stopped.",
+      "May an agent's container start, {runnerId}: 403 machine-limit once the month's limit on what cloud machines cost is reached, and the runner is told when it's raised or the month turns; 403 over-limit past the period's minutes, which it shares with CI. Reads two rows for each machine running, and only where a limit is set.",
+  },
+  {
+    aspect: "usage",
+    method: "GET",
+    path: "/usage/machines",
+    accepts: [
+      service(["auth"], "usage"),
+      service(["api"], "places"),
+      principal,
+    ],
+    subrequests: 0,
+    summary:
+      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, usedMicros, running, rates}, what runs now included. For the owner (an org's owners). Reads two rows for each machine running, which the places bound (20 unless the operator raised it).",
+    rows: { read: 50, written: 0 },
+  },
+  {
+    aspect: "usage",
+    method: "PUT",
+    path: "/usage/machines",
+    accepts: [service(["api"], "places")],
+    subrequests: 0,
+    summary:
+      "The most the payer's cloud machines may cost a month, {limitMicros}, micro-dollars; null for no limit. At the limit nothing new starts on one. The state, as GET.",
+    rows: { read: 50, written: 1 },
   },
   {
     aspect: "usage",
@@ -874,7 +889,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "places")],
     subrequests: 0,
     summary:
-      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants}: renews, gives back and takes places in one call. {granted, places, taken, until}. What isn't granted waits its turn, and is told when a place is free.",
+      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free.",
   },
   {
     aspect: "places",
@@ -1064,6 +1079,17 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "views",
     method: "GET",
+    path: "/views/public",
+    // Web only, for anyone: ids its home last knew were public, which web asks each as nobody.
+    accepts: [service(["web"], "public-work")],
+    subrequests: 0,
+    summary:
+      "The public repositories an agent homed here last acted in, newest first, at most 4 (?accountId=): {repoIds}, from the last 90 days, among this Tenant's own and those elsewhere it was added to. For its page signed out.",
+    rows: { read: 1100, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
     path: "/views/activity",
     accepts: [principal],
     subrequests: 0,
@@ -1242,4 +1268,4 @@ const TENANT_ROUTES: readonly Route[] = [
   },
 ];
 
-export { KEY_REPOS, TENANT_ROUTES };
+export { KEY_REPOS, MAX_DELIVER_EVENTS, MAX_RECEIVE_ITEMS, TENANT_ROUTES };

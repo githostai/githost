@@ -48,16 +48,6 @@ const REPO_ROUTES: readonly Route[] = [
   // repo
   {
     aspect: "repo",
-    method: "GET",
-    path: "/version",
-    // As the Tenant's: no seal, and only a commit prefix told.
-    accepts: [anonymous],
-    subrequests: 0,
-    summary:
-      "Which upload of the repo Worker this object runs: {tag, id} from its version metadata, null where there is none. Answered whatever the repository's state, before anything is read; code older than this route answers 404, which the deploy reads as not yet.",
-  },
-  {
-    aspect: "repo",
     method: "POST",
     path: "/",
     accepts: [service(["repo"], "construct")],
@@ -74,6 +64,17 @@ const REPO_ROUTES: readonly Route[] = [
     summary:
       "The owner's Tenant, when a role there changes: the answers held from it go, so a removal or a lowered role holds on the next read. 204.",
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "repo",
+    method: "POST",
+    path: "/roles/changed",
+    accepts: [service(["repo"], "roles")],
+    subrequests: 0,
+    summary:
+      "The owner's Tenant, when a collaborator was added, changed or removed here ({accountId, from, to, by, at}): the event `members.added`, `.edited` or `.removed`, which the repository's webhooks and hooks hear and no feed shows. Once for each change, so a retry says nothing more. 204.",
+    // The newest 100 events, for one told before, then the event's own write and its queued sends.
+    rows: { read: 150, written: 8 },
   },
   {
     aspect: "repo",

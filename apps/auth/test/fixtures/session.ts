@@ -468,6 +468,19 @@ const ends = {
   ],
 } satisfies Fixture<null, Session.Ends>;
 
+const limited = {
+  name: "its owner's runner says when the month's limit stops its container",
+  method: "POST",
+  route: "/session/limited",
+  path: "/session/limited",
+  account: "agent",
+  caller: { kind: "runner", runner: "r1", owner: "person" },
+  body: { endsAt: 600_000 },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<{ readonly endsAt: number }, null>;
+
 const usage = {
   name: "an agent reports a turn's usage",
   method: "POST",
@@ -1044,6 +1057,7 @@ const SESSION_FIXTURES = {
   retell,
   sessionToken,
   ends,
+  limited,
   usage,
   claudeUsed,
   usageGoals,

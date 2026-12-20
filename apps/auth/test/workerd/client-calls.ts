@@ -800,6 +800,10 @@ const CALLS = {
   },
   "GET /session/ends": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getEnds(account(f, sent), refOf(f)),
+  "POST /session/limited": (
+    f: Fixture<{ readonly endsAt: number }, unknown>,
+    sent: Sent[],
+  ) => SessionClient.machineLimited(account(f, sent), refOf(f), f.body),
   "GET /session/start-of": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getStartOf(account(f, sent), refOf(f)),
   "POST /session/moved": (

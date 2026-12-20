@@ -1,6 +1,7 @@
 ---
-// Your plan and this month's usage. Exists only on hosts with plans (the sign-in info's); elsewhere
-// this page is a 404. For an agent, its owner's plan. Where the host has billing too, a person's
+// Your plan, this month's usage, and what your agents' cloud machines took of their monthly limit. Exists
+// on hosts with plans (the sign-in info's) or with machines of their own; on one with neither it's a
+// 404. Without plans it's called Usage, since nothing here is paid for. For an agent, its owner's plan. Where the host has billing too, a person's
 // own page adds its Billing box: upgrade through Stripe Checkout, or manage the subscription in
 // Stripe's portal. On auth's plan client with the viewer's seal (lib/account/billing.ts).
 import Button from "../../components/Button.astro";
@@ -8,9 +9,10 @@ import PageHeader from "../../components/PageHeader.astro";
 import PlanUsage from "../../components/PlanUsage.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import BillingBox from "../../components/BillingBox.astro";
+import MachineTime from "../../components/MachineTime.astro";
 import Flash from "../../components/Flash.astro";
 import { HttpError } from "@githost/lib/http-error";
-import { billingOf, billingRedirect, planOf, switches } from "../../lib/account/billing";
+import { billingOf, billingRedirect, machineTimeOf, planOf, switches } from "../../lib/account/billing";
 import { checkoutNote, isBillingAction } from "../../lib/billing";
 import { settingsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
@@ -19,9 +21,10 @@ const { services, me } = Astro.locals;
 const viewer = services.viewerId;
 if (me === null || viewer === null) return Astro.rewrite("/404");
 const on = await switches(services);
-if (!on.plans) return Astro.rewrite("/404");
-const here = settingsPath("billing");
 const agent = me.kind === "agent";
+const machinesOn = on.machines && !agent;
+if (!on.plans && !machinesOn) return Astro.rewrite("/404");
+const here = settingsPath("billing");
 const billingOn = on.billing && !agent;
 if (Astro.request.method === "POST" && billingOn) {
   const form = await Astro.request.formData();
@@ -35,19 +38,25 @@ if (Astro.request.method === "POST" && billingOn) {
     }
   }
 }
-const [plan, billing] = await Promise.all([planOf(services, viewer, agent ? null : me.name), billingOn ? billingOf(services, viewer) : Promise.resolve(null)]);
-if (plan === null) return Astro.rewrite("/404");
+const [plan, billing, machines] = await Promise.all([
+  on.plans ? planOf(services, viewer, agent ? null : me.name) : Promise.resolve(null),
+  billingOn ? billingOf(services, viewer) : Promise.resolve(null),
+  machinesOn ? machineTimeOf(services, viewer) : Promise.resolve(null),
+]);
+if (plan === null && machines === null) return Astro.rewrite("/404");
 const note = flash(Astro.url) ?? checkoutNote(Astro.url);
+const title = on.plans ? "Billing" : "Usage";
 ---
-<SettingsLayout title="Billing" current="billing">
+<SettingsLayout title={title} current="billing">
   <PageHeader
-    title="Billing"
-    description={agent ? `What ${plan.account}'s plan includes, which your work counts against, and what's used this month.` : "What your plan includes and what's used this month."}
+    title={title}
+    description={plan === null ? "What your agents and codespaces used this month." : agent ? `What ${plan.account}'s plan includes, which your work counts against, and what's used this month.` : "What your plan includes and what's used this month."}
   />
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
-    <PlanUsage plan={plan} />
+    {plan && <PlanUsage plan={plan} />}
     {billing && <BillingBox billing={billing} action={here} />}
+    {machines && <MachineTime time={machines} />}
     {/* Journey 7, "know what it cost": the plan above is githost's; what agents cost is spent elsewhere, and a
         reader who came here asking should be told where, in a line, rather than find nothing. */}
     <section class="set-sec" aria-labelledby="spend-h">
@@ -55,7 +64,7 @@ const note = flash(Astro.url) ?? checkoutNote(Astro.url);
       <div class="set-sheet">
         <div class="set-row">
           <div class="set-row-main">
-            <p class="set-row-d">This plan doesn’t pay for agents’ sessions: each agent spends from its own budget, on the Claude key or computer it runs on. What an agent has spent is on its page, and what went on an issue is on the issue and on its repository’s project.</p>
+            <p class="set-row-d">{plan && "This plan doesn’t pay for agents’ Claude usage. "}Each agent spends from its own budget, on the Claude key or computer it runs on. What an agent has spent is on its page, and what went on an issue is on the issue and on its repository’s project.</p>
           </div>
           <div class="set-row-side">
             <Button href="/agents" icon="cpu">Agents</Button>
