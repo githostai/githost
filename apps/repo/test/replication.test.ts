@@ -485,7 +485,7 @@ describe("replication: recording", () => {
       { type: "repo/created", createdAt: 1000 },
       { type: "repo/facts", updatedAt: 3000, pushedAt: 2000 },
     ]);
-    expect(plain?.map((e) => e.type)).toEqual(["repo/facts"]);
+    expect(plain.map((e) => e.type)).toEqual(["repo/facts"]);
   });
 
   it("sends the facts from the ref-write door for every writer, the merge queue's too, and pushed_at only for a push", async () => {
