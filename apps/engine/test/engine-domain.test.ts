@@ -24,7 +24,6 @@ import { builtWorker } from "./built-worker.ts";
 import { rootsMixed } from "./roots-mixed.ts";
 import {
   engineInbound,
-  engineProxyKey,
   type EngineSecrets,
   mintEgress,
 } from "../src/egress-auth.ts";
@@ -296,7 +295,6 @@ before(async () => {
       env: {
         ...process.env,
         GITHOST_ENGINE_SECRET: await engineInbound(secrets),
-        GITHOST_PROXY_KEY: await engineProxyKey(secrets),
       },
       stdio: "ignore",
     },

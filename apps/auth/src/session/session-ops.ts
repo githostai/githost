@@ -23,6 +23,7 @@
 import * as Ending from "./ending.ts";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
+  CLAUDE_CODE_SMALL_MODEL,
   DEFAULT_RUNS_ON,
   EFFORT_SAID,
   MODEL_SAID,
@@ -438,7 +439,27 @@ function jobAgentOf(
       LedgerSql.booksOf(context).limited || chain.some((id) => isAgentId(id)),
     ...(remoteControl ? { remote_control: true as const } : {}),
     ...runsOnOf(runs),
+    ...smallModelOf(context, runs),
   };
+}
+
+/**
+ * Where its harness's own small calls go: its own model, when the limit its session is held to
+ * leaves out the one Claude Code uses for them, so githost's door doesn't refuse them (1 row).
+ */
+function smallModelOf(
+  context: Account.Context,
+  runs: Session.Val | undefined,
+): Pick<Session.JobAgent, "small_model"> {
+  if (typeof runs?.model !== "string") return {};
+  const limit = SessionSql.selectLiveLimit(
+    context.sql,
+    context.entity.accountId,
+  );
+  const models = limit?.models ?? null;
+  return models === null || models.includes(CLAUDE_CODE_SMALL_MODEL)
+    ? {}
+    : { small_model: runs.model };
 }
 
 /**
@@ -1599,6 +1620,7 @@ async function startAs(
         overflowed,
         cause,
         place: container === null ? "computer" : "codespace",
+        limit: was.limit,
         // On a person's own sign-in, its calls don't pass githost's door.
         metered:
           container !== null &&
@@ -1804,7 +1826,11 @@ async function tellPrepare(
           ...job,
           spec: {
             ...job.spec,
-            agent: { ...job.spec.agent, ...runsOnOf(ready) },
+            agent: {
+              ...job.spec.agent,
+              ...runsOnOf(ready),
+              ...smallModelOf(context, ready),
+            },
           },
         },
       );
@@ -6712,4 +6738,5 @@ export {
   wakeCheck,
   covered,
   wakeSession,
+  smallModelOf,
 };

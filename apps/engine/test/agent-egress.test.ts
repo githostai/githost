@@ -343,6 +343,7 @@ void describe("ContainerEgress", () => {
       model: "claude-opus-5-5",
       max_tokens: 8000,
       thinking: { type: "enabled", budget_tokens: 4000 },
+      output_config: { effort: "high" },
       messages: [],
     });
     await call("POST", "/claude/v1/messages", { ...SENT, body });
@@ -350,7 +351,10 @@ void describe("ContainerEgress", () => {
       await new Promise((ok) => setTimeout(ok, 20));
     assert.equal(claude.at(-1)?.body, body);
     const ask: unknown = JSON.parse(asked[0]?.body ?? "null");
-    assert.deepEqual(Object.keys(ask ?? {}), ["call"]);
+    // The model and effort it asks for, which githost holds to what its session may use, on every call.
+    assert.deepEqual(Object.keys(ask ?? {}), ["call", "model", "effort"]);
+    assert.equal(Reflect.get(Object(ask), "model"), "claude-opus-5-5");
+    assert.equal(Reflect.get(Object(ask), "effort"), "high");
     const told: unknown = JSON.parse(asked[1]?.body ?? "null");
     assert.equal(asked[1]?.path, "/api/runner/claude/used");
     assert.equal(
@@ -549,6 +553,25 @@ void describe("ContainerEgress", () => {
       body: JSON.stringify({
         type: "error",
         error: { type: "budget_exceeded_error", message: "Spent" },
+      }),
+    });
+    // So is a model or effort its session may not use: the turn ends, and nothing is tried again.
+    spend = {
+      status: 200,
+      body: JSON.stringify({
+        may: false,
+        why: "model",
+        message: "This session may not call Claude on this",
+      }),
+    };
+    assert.deepEqual(await call("POST", "/claude/v1/messages", SENT), {
+      status: 400,
+      body: JSON.stringify({
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "This session may not call Claude on this",
+        },
       }),
     });
     for (const status of [401, 500]) {

@@ -170,7 +170,7 @@ const GIT: readonly Row[] = [
       "Token live (not revoked or expired) is checked by Account DO verify on every request; token expiry is checked again in can()",
     system: null,
     status: "declined",
-    how: "[G-git-13] Declined (architect and platform-lead, 2026-12-14; program projects/platform/notebooks/account-domain.md, \"The revocation window: kept, with a number\"): a seal carries its principal's authority for at most 60 s, so a revoked or expired token stops within that; checking liveness on every git request would cost a subrequest to auth per request. api-parity-1 (6b6718728) made revocation immediate for api and mcp only (auth's POST /rate/charge asks standsByHash on each cached-seal request); git's cached path (apps/git/src/serve.ts identify, cachedSeal) still charges only CredentialLimiter, so for git the decline stands.",
+    how: "[G-git-13] Declined (architect and platform-lead, 2026-12-14): a seal carries its principal's authority for at most 60 s, so a revoked or expired token stops within that; checking liveness on every git request would cost a subrequest to auth per request. api-parity-1 (6b6718728) made revocation immediate for api and mcp only (auth's POST /rate/charge asks standsByHash on each cached-seal request); git's cached path (apps/git/src/serve.ts identify, cachedSeal) still charges only CredentialLimiter, so for git the decline stands.",
     owner: "plat-retire",
   },
   {
@@ -227,8 +227,8 @@ const GIT: readonly Row[] = [
     main: "apps/gateway/src/index.ts:261",
     check:
       "contents:read (info/refs upload-pack, upload-pack, ls-refs) and contents:write (info/refs receive-pack, receive-pack) checked before anything is served.",
-    system: "apps/repo/src/git/git-routes.ts:131",
-    anchor: 'await allows(access, "contents:read");',
+    system: "apps/repo/src/git/git-routes.ts:161",
+    anchor: 'await allowsAs(access, "contents:read");',
     status: "same",
     how: "[G-git-18] ",
     owner: "plat-actors",
@@ -2727,7 +2727,7 @@ const CI: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/runners/runner-api.ts:51",
     check: "runner calls need a `ghn_` runner credential, else 401.",
-    system: "apps/api/src/runner/runner-protocol.ts:416",
+    system: "apps/api/src/runner/runner-protocol.ts:426",
     anchor: "const v = await RunnerClient.verifyRunner(",
     status: "same",
     how: "[G-ci-60] The runner protocol asks auth's verifyRunner, which takes only a runner's credential of this version and account; 401 otherwise.",
@@ -2975,7 +2975,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runner-api.ts:84",
     check:
       "a job result's strings are capped (native_id 200, workdir 1000, error 2000, why 500, kept repo/ref 300, sha 64, notes 3×300, swept command 500); kept and swept are cut to 50.",
-    system: "apps/repo/src/runner-queue/runner-queue-parse.ts:372",
+    system: "apps/repo/src/runner-queue/runner-queue-parse.ts:376",
     anchor: 'error: cutStr(body, "error", MAX_ERROR),',
     status: "same",
     how: "[G-ci-81] main's per-field numbers: native_id 200, workdir 1000, repo/ref 300, sha 64, reclaimed path 1000, kept/swept 50; error 2000, why 500, notes 3×300 and command 500 are cut as main kept them. Ours refuses an identifier past its cap (400) where main dropped it: stricter, never storing more.",
@@ -3022,7 +3022,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runner-api.ts:272",
     check:
       "a session token goes only to the runner the session is on, for a Bot whose session hasn't ended; a revoked agent gets one only for its stopping session, in the last hour.",
-    system: "apps/auth/src/session/session-ops.ts:4574",
+    system: "apps/auth/src/session/session-ops.ts:4600",
     anchor:
       "* GET /session/token?session=: a token for the session, for the runner that holds it (its runner",
     status: "same",
@@ -3163,7 +3163,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/accounts/account.ts:4114",
     check:
       "starting, stopping or renewing a session (which enqueues runner jobs) needs mayRun: person, chain while entitled, site admin.",
-    system: "apps/auth/src/session/session-ops.ts:343",
+    system: "apps/auth/src/session/session-ops.ts:347",
     anchor:
       "* mayRun: the principal acting when it is this agent's person owner, an account in its chain, an",
     status: "different",

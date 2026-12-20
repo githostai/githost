@@ -57,6 +57,7 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     // Whether the view was the visible packs alone, with hidden ones left out (`lazy`).
     let narrowed = std::cell::Cell::new(false);
     let run = |whole: bool| -> Res<Out> {
+        NO_BASE.set(false);
         let o: Value = serde_json::from_slice(body)?;
         let repo = o.get("repo").and_then(Value::as_str).unwrap_or("");
         if !valid_repo(repo) {
@@ -260,6 +261,9 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
         }
         r => r,
     };
+    // Over every pack it reads, a merge base still not known is a failure, tried again by the next
+    // read: "no common ancestor" would be a wrong answer, and kept (code-cache.ts).
+    let out = out.and_then(|o| if NO_BASE.replace(false) { Err("a commit the merge base's walk needs couldn't be read".into()) } else { Ok(o) });
     match out {
         Ok(o) => o,
         Err(e) => {
@@ -273,6 +277,9 @@ thread_local! {
     /// Set when a read on this thread took a failed object read for an answer (a commit walk's
     /// error as "no merge base"), so `handle` runs a narrowed read again over every pack.
     static MISSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Set when that read was a merge base's walk: `handle` fails the read if the last run set it.
+    /// Other misses may be meant (make.rs looks from a view that leaves packs out).
+    static NO_BASE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// `r`'s value, or None for an error, noted as a miss (MISSED) where an error can't be passed on.
@@ -1144,12 +1151,21 @@ pub(crate) fn merge_base(g: &gix::Repository, base: ObjectId, head: ObjectId) ->
 pub(crate) fn merge_base_capped(g: &gix::Repository, base: ObjectId, head: ObjectId, time: std::time::Duration, max_commits: usize) -> Result<Option<ObjectId>, Value> {
     let caps = Caps::new(g, time, max_commits);
     let mut graph = gix::revwalk::Graph::new(&caps, None);
+    let before = MISSED.replace(false);
     let found = gix::revision::plumbing::merge_base(base, &[head], &mut graph);
     let advice = "Its base and head are too far apart to diff: merge or rebase the head onto a newer base.";
     match caps.timeout(&format!("finding the merge base of {base} and {head}"), advice) {
         Some(v) => Err(v),
         // An error under the caps is an object the walk couldn't read, never "no common ancestor".
-        None => Ok(or_missed(&format!("the merge base of {base} and {head}"), found).flatten().map(|b| *b.first())),
+        None => {
+            let found = or_missed(&format!("the merge base of {base} and {head}"), found).flatten().map(|b| *b.first());
+            let missed = MISSED.get();
+            MISSED.set(before || missed);
+            if missed {
+                NO_BASE.set(true);
+            }
+            Ok(found)
+        }
     }
 }
 
