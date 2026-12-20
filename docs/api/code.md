@@ -113,11 +113,11 @@ objects or 1 GiB of them that nothing has come to point at; past that, making an
 a ref reaches some or they expire.
 
 **Sizes.** A blob's or a tree's request is at most 6 MiB, about 4 MiB of content in Base64; 413 past
-it. GitHub takes blobs of 100 MB here; push larger files with git.
+it. Push larger files with git.
 
 ### `GET /api/v3/repos/{owner}/{repo}/commits?sha=<ref>&path=<path>&per_page=30&page=1`
 
-GitHub commit objects, newest first, filtered by `path` as in history by path above.
+GitHub commit objects, newest first, filtered by `path` to the commits that changed it.
 `per_page` is at most 100. Follow the `Link: rel="next"` header: it carries a cursor, so each
 page costs the same. A bare `page=N` works while it lies within one request's walk, and is
 422 beyond that.
@@ -147,19 +147,21 @@ ancestor.
 ### `GET /api/v3/repos/{owner}/{repo}/tarball/{ref}` and `…/zipball/{ref}`
 
 The archive itself (200, streamed: no redirect as on github.com, so clients needn't follow
-one), as the archive endpoint above. `ref` defaults to the default branch.
+one). `ref` defaults to the default branch.
 
 ### `GET /api/v3/repos/{owner}/{repo}/readme` and `…/readme/{dir}?ref=<ref>`
 
 The README as a contents file (as `contents/{path}`). With `Accept: application/vnd.github.html`,
-the rendering above inside `<div id="readme" class="markdown-body">`, of the first 512 KiB:
+the README rendered as HTML inside `<div id="readme" class="markdown-body">`, of the first 512 KiB:
 a longer README ends with a line saying so, and `x-githost-truncated: 512 KiB`;
 with
 `application/vnd.github.raw`, the bytes. 404 when there is none.
 
 ### `GET /api/v3/repos/{owner}/{repo}/blame/{path}?ref=&ranges=` (our addition)
 
-The blame above. GitHub offers blame only through GraphQL.
+Who last changed each line: the whole file, or the lines `ranges` asks for (`40-60`, 1-based), with
+each line's commit and that commit's [provenance](provenance.md#where-it-shows). GitHub offers blame
+only through GraphQL.
 
 ## Code search (`/api/v3`, GitHub's shapes)
 
@@ -253,16 +255,14 @@ usual. A query with no words and no `topic:` (`q=user:acceptance`) pages by `pag
 first 100, and past them by the `Link` header's next page, a 15-digit number naming where the
 last page stopped, kept for ten minutes, as issue search does: gh and other clients that follow
 `Link` page it to 1,000. `sort=stars`, `forks` or `help-wanted-issues`, and `order=asc`, give only the first 100
-(422 past that): they'd need an index of their own to go further. A repository is
+(422 past that). A repository is
 searchable by name as soon as it's created, before anything is pushed; a new description is
 found a few seconds after it's saved. `pushed_at` moves in steps of an hour: a repository pushed
 to every minute shows the first push of each hour (the cost of not writing the shared list on
 every push). A site administrator searches every public repository on the instance: each search
 looks at the 5,000 most recently pushed (or, with words, the 5,000 newest matches, or with `user:`
 5,000 of the owner's) and counts at most 1,000, and says `incomplete_results: true` when either
-left something out; narrow the query to see past them. Repositories from before this release show their description, default branch and
-`pushed_at` from their next event (a push, an edit, an issue); after an upgrade, descriptions are
-filled in within minutes.
+left something out; narrow the query to see past them.
 
 ### `GET /api/v3/search/commits?q=<query>&sort=author-date|committer-date&order=desc`
 
@@ -308,8 +308,8 @@ qualifier that matches few can give a short or even empty page with `incomplete_
 among the first 1,000 entries read and says `incomplete_results: true` when there were more. Words in
 one repository, and words or `type:` across repositories, read on until they fill the page. `sort=comments`, or `created` without a `repo:`, orders the 100 most recently updated
 matches, so `incomplete_results` is `true` when more matched, and two `repo:` repositories keep to
-the first 100 too: going further would need an index per sort. Without
-`is:issue` or `is:pr` it answers both (GitHub now asks for one; we don't).
+the first 100 too. Without
+`is:issue` or `is:pr` it answers both.
 
 In a private repository, a token or an agent's grant finds issues only with its `issues`
 permission, and pull requests only with `pull_requests`, as their own pages ask. That covers
