@@ -984,13 +984,12 @@ describe("replication: the feed", () => {
       RecordEvent.event(
         access.context,
         {
-          type: "record.file_changed",
+          type: "merge_queue.removed",
           actor: { accountId: OWNER, ownerId: null },
-          subject: { kind: "file", id: "issues/ship.md" },
+          subject: { kind: "pull", id: "12" },
           payload: {
-            path: "issues/ship.md",
-            title: "Ship?",
-            number: null,
+            number: 12,
+            reason: "stopped",
             tell: [{ accountId: AGENT, reason: "comment", reach: "send" }],
             own: { [String(AGENT)]: { why: "It reads acme/secret#12." } },
           },
@@ -1003,8 +1002,8 @@ describe("replication: the feed", () => {
       );
     });
     expect(out).toMatchObject({
-      kind: "record.file_changed",
-      payload: { path: "issues/ship.md", title: "Ship?", number: null },
+      kind: "merge_queue.removed",
+      payload: { number: 12, reason: "stopped" },
     });
     expect(JSON.stringify(out)).not.toMatch(/tell|own|secret/);
   });

@@ -43,6 +43,8 @@ concurrency:
 
 env:
   PROGRAM: githost-runner
+  # Where GitHub's Ubuntu keeps Homebrew, off PATH until its shellenv is read.
+  LINUXBREW: /home/linuxbrew/.linuxbrew/bin/brew # paths-ok
   VERSION: ${{ inputs.version }}
 
 jobs:
@@ -187,7 +189,7 @@ jobs:
       - name: Install it with Homebrew, from a tap on this machine
         run: |
           mkdir -p "$RUNNER_TEMP/trials" && tar -C "$RUNNER_TEMP/trials" -xzf "$RUNNER_TEMP/in/trials.tar.gz"
-          [ "$RUNNER_OS" = macOS ] || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
           (cd dist && exec nohup python3 -m http.server 8099 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1) &
           sleep 2
           tap="$(brew --repository)/Library/Taps/githostai/homebrew-tap"
@@ -213,7 +215,7 @@ jobs:
       - name: The sandbox, as walls.yml allows it
         if: "!cancelled() && runner.os == 'Linux'"
         run: |
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          eval "$($LINUXBREW shellenv)"
           # What the formula brought, not the system's.
           command -v bwrap socat
           echo "As Ubuntu comes, a person would see:"
@@ -232,13 +234,13 @@ jobs:
       - name: A real Claude Code under it, kept to its own files
         if: "!cancelled()"
         run: |
-          [ "$RUNNER_OS" = macOS ] || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
           cd crates/githostd && "$RUNNER_TEMP/trials/walls" --ignored --nocapture
       - name: In the background, as launchd and systemd run it
         if: "!cancelled()"
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
-            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+            eval "$($LINUXBREW shellenv)"
             # GitHub's machine has nobody signed in, whose sign-in would start this.
             sudo loginctl enable-linger "$USER"; sleep 2
             export XDG_RUNTIME_DIR="/run/user/$(id -u)"

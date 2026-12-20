@@ -1384,7 +1384,8 @@ describe("restore", () => {
       open: [{ number: 1, base_ref: "refs/heads/main" }],
       globs: [{ ref: "main", glob: "src/**", watch_id: "w1" }],
       edited: [{ actor_id: OTHER_ID, restore: 1 }],
-      staging: [],
+      // Its state alone, so the commit asked again answers as it did.
+      staging: [{ name: "_r_state" }],
     });
     // Exported again, the ghost a login it didn't have became (said's home) is no one in people:
     // every row the snapshot counts is one a page serves (sh-sysdog's drill).
@@ -1396,8 +1397,13 @@ describe("restore", () => {
     expect(served.rows.length).toBe(people?.rows);
     expect(served.rows.map((r) => r[0])).not.toContain(0);
     expect((await call(dst.name, "DELETE", "/" + again.id)).status).toBe(204);
-    // The restore is done; a second commit, or one into a repository now not empty, is refused.
-    expect((await restore(dst.name, "POST", `/${id}/commit`)).status).toBe(404);
+    // The restore is done: its commit asked again answers so and does nothing; another restore into a
+    // repository now not empty is refused.
+    expect(
+      await body<{ done: boolean }>(
+        await restore(dst.name, "POST", `/${id}/commit`),
+      ),
+    ).toMatchObject({ done: true });
     expect((await restore(dst.name, "POST", "", { manifest: m })).status).toBe(
       409,
     );
@@ -1878,9 +1884,25 @@ describe("restore", () => {
         if (staged === undefined) throw new Error("nothing staged");
         const list = [...MIGRATIONS, next];
         expect(RestoreSql.versionRefusal(m, list)).toBeUndefined();
-        AuditSql.act(storage, { actor: Audit.NOBODY, now: 1 }, () =>
-          RestoreSql.commit(storage, staged.manifest, "repos/1", list),
-        );
+        // The commit's steps that build and bring forward, as restore-ops.ts commit takes them.
+        AuditSql.act(storage, { actor: Audit.NOBODY, now: 1 }, () => {
+          RestoreSql.begin(storage, id, staged.manifest, list, {
+            made: false,
+            reservation: null,
+            bytes: 0,
+            until: Date.now() + 60_000,
+          });
+          while (
+            RestoreSql.moveRows(s, id, staged.manifest, "repos/1", {
+              rows: 1_000,
+              bytes: 1 << 20,
+            }).left
+          );
+          const kept = RestoreSql.progress(s, id)?.kept;
+          if (kept === null || kept === undefined)
+            throw new Error("the commit keeps nothing");
+          RestoreSql.forward(storage, id, list, kept);
+        });
         return {
           pulls: s.exec("SELECT number, base_oid, later FROM pulls").toArray(),
           index: s
@@ -2414,6 +2436,7 @@ describe("restore: no upload left open", () => {
     const r = await begun();
     const abandoned = await begin(r, 1);
     await sql(r.repoId, (s) => s.exec("UPDATE _r_state SET until = 0"));
+    RestoreSql.forgetAllHeld();
     await runInDurableObject(domain(r.repoId), async (instance: RepoDomain) => {
       const context = instance.initContext();
       if (context === undefined) throw new Error("not constructed");
@@ -2450,4 +2473,242 @@ describe("restore: no upload left open", () => {
     expect((await restore(r.name, "DELETE", "/" + r.id)).status).toBe(204);
     for (const u of open) expect(await isOpen(u)).toBe(false);
   });
+});
+
+describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction of githost/githost's rows outgrew what a Durable Object writes at once)", () => {
+  const oid = (i: number): string => i.toString(16).padStart(40, "0");
+
+  /** Restore every page of `src`'s export `m` into a new repository, up to its commit. */
+  const stage = async (
+    src: { name: string },
+    m: Manifest,
+  ): Promise<{ name: string; repoId: number; id: string }> => {
+    const dst = await repository("private", OTHER_ID);
+    await payer(dst.repoId);
+    const { id } = await body<{ id: string }>(
+      await restore(dst.name, "POST", "", { manifest: m }),
+      201,
+    );
+    for (const { name } of m.tables)
+      for (let after: number | null = 0; after !== null;) {
+        const p: { columns: string[]; rows: unknown[][]; next: number | null } =
+          await body(
+            await call(
+              src.name,
+              "GET",
+              `/${m.id}/tables/${name}?after=${String(after)}`,
+            ),
+          );
+        if (p.rows.length > 0)
+          await body(
+            await restore(dst.name, "POST", `/${id}/tables/${name}`, {
+              columns: p.columns,
+              rows: p.rows,
+            }),
+          );
+        after = p.next;
+      }
+    return { ...dst, id };
+  };
+
+  /** A private repository with `n` pushed commits' rows, exported, and staged into another. */
+  const pushes = async (
+    n: number,
+  ): Promise<{ name: string; repoId: number; id: string }> => {
+    const src = await repository("private");
+    await sql(src.repoId, (s) => {
+      for (let i = 1; i <= n; i++)
+        s.exec(
+          "INSERT INTO commit_pushes (oid, seq, at, act) VALUES (?, ?, ?, 0)",
+          oid(i),
+          i,
+          i,
+        );
+    });
+    return stage(
+      src,
+      await body<Manifest>(await call(src.name, "POST", ""), 201),
+    );
+  };
+
+  /** Any route of the repository but the restore's: what a reader or a push meets. */
+  const read = async (repoId: number): Promise<Response> =>
+    domain(repoId).fetch("https://repo/issues?state=all");
+
+  const commitOnce = async (
+    name: string,
+    id: string,
+  ): Promise<{ done: boolean; rows: number }> =>
+    body(await restore(name, "POST", `/${id}/commit`));
+
+  it("commits a call's worth at a time, answering nothing else meanwhile, and whole once it's done", async () => {
+    const ROWS = 5_000;
+    const dst = await pushes(ROWS);
+    const first = await commitOnce(dst.name, dst.id);
+    expect(first.done).toBe(false);
+    expect(first.rows).toBeGreaterThan(0);
+    expect(first.rows).toBeLessThanOrEqual(2_000);
+    const meanwhile = await read(dst.repoId);
+    expect(meanwhile.status).toBe(503);
+    expect(await meanwhile.json()).toMatchObject({ type: "restoring" });
+    // Nothing more comes into a restore whose commit has begun.
+    expect(
+      (
+        await restore(dst.name, "POST", `/${dst.id}/tables/commit_pushes`, {
+          columns: ["oid", "seq", "at", "act"],
+          rows: [[oid(ROWS + 1), 0, 0, 0]],
+        })
+      ).status,
+    ).toBe(409);
+    let calls = 1;
+    let last = first;
+    while (!last.done) {
+      const next = await commitOnce(dst.name, dst.id);
+      expect(next.rows - last.rows).toBeLessThanOrEqual(2_000);
+      last = next;
+      calls++;
+    }
+    expect(calls).toBeGreaterThanOrEqual(3);
+    expect(
+      await sql(dst.repoId, (s) => ({
+        pushes: s
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM commit_pushes")
+          .one().n,
+        staged: s
+          .exec(
+            "SELECT name FROM sqlite_master WHERE name LIKE '\\_r\\_%' ESCAPE '\\'",
+          )
+          .toArray(),
+      })),
+    ).toEqual({ pushes: ROWS, staged: [{ name: "_r_state" }] });
+    expect((await read(dst.repoId)).status).not.toBe(503);
+    // Asked again, as a client whose answer was lost: done, and nothing more.
+    expect(await commitOnce(dst.name, dst.id)).toEqual(last);
+  });
+
+  it("undoes a commit dropped partway a step at a time, by its alarm, leaving the repository as empty as it was", async () => {
+    const dst = await pushes(5_000);
+    expect((await commitOnce(dst.name, dst.id)).done).toBe(false);
+    expect((await restore(dst.name, "DELETE", "/" + dst.id)).status).toBe(204);
+    // Still the restore's while it's undone: its commit is refused, and so is everything else.
+    expect((await restore(dst.name, "POST", `/${dst.id}/commit`)).status).toBe(
+      409,
+    );
+    expect((await read(dst.repoId)).status).toBe(503);
+    let alarms = 0;
+    for (;;) {
+      const held = await runInDurableObject(
+        domain(dst.repoId),
+        async (instance: RepoDomain) => {
+          await instance.alarm();
+          const context = instance.initContext();
+          if (context === undefined) throw new Error("not constructed");
+          return RestoreSql.committing(context.sql);
+        },
+      );
+      alarms++;
+      if (held === undefined) break;
+      expect(alarms).toBeLessThan(20);
+    }
+    expect(
+      await sql(dst.repoId, (s) => ({
+        pushes: s
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM commit_pushes")
+          .one().n,
+        staged: s
+          .exec(
+            "SELECT name FROM sqlite_master WHERE name LIKE '\\_r\\_%' ESCAPE '\\'",
+          )
+          .toArray(),
+        name: s.exec<{ name: string }>("SELECT name FROM repo").one().name,
+      })),
+    ).toEqual({ pushes: 0, staged: [], name: dst.name });
+    expect((await read(dst.repoId)).status).not.toBe(503);
+    // And it takes a restore again.
+    const src = await repository("private");
+    const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
+    await body(await restore(dst.name, "POST", "", { manifest: m }), 201);
+  });
+
+  it("takes a staging older code left for nothing staged, and drops it when its restore is ended", async () => {
+    const r = await repository("private", OTHER_ID);
+    const id = crypto.randomUUID();
+    await sql(r.repoId, (s) => {
+      s.exec(
+        "CREATE TABLE _r_state (restore_id TEXT PRIMARY KEY, manifest TEXT NOT NULL, until INTEGER NOT NULL)",
+      );
+      s.exec("INSERT INTO _r_state VALUES (?, '{}', 0)", id);
+    });
+    RestoreSql.forgetAllHeld();
+    expect((await read(r.repoId)).status).not.toBe(503);
+    expect((await restore(r.name, "POST", `/${id}/commit`)).status).toBe(404);
+    expect((await restore(r.name, "DELETE", "/" + id)).status).toBe(204);
+    expect(
+      await sql(r.repoId, (s) =>
+        s
+          .exec("SELECT name FROM sqlite_master WHERE name = '_r_state'")
+          .toArray(),
+      ),
+    ).toEqual([]);
+  });
+
+  it(
+    "keeps each call bounded at githost/githost's size and mix: 187,000 rows, 59 MB (RESTORE_SCALE=1; a twentieth otherwise)",
+    { timeout: 1_800_000 },
+    async () => {
+      const scale = env.RESTORE_SCALE === "1" ? 1 : 1 / 20;
+      // githost/githost's largest tables in its Dec 19 backup, by rows and bytes a row.
+      const EVENTS = Math.round(90_836 * scale);
+      const LOG = Math.round(36_013 * scale);
+      const PUSHES = Math.round(35_592 * scale);
+      const payload = JSON.stringify({ text: "x".repeat(330) });
+      const src = await repository("private");
+      for (let from = 1; from <= EVENTS; from += 10_000)
+        await sql(src.repoId, (s) => {
+          for (let i = from; i < Math.min(from + 10_000, EVENTS + 1); i++)
+            s.exec(
+              "INSERT INTO repo_events (type, actor_id, subject_kind, subject_id, payload, at) VALUES ('issue_comment.created', 1, 'issue', ?, ?, ?)",
+              String(i % 900),
+              payload,
+              i,
+            );
+        });
+      await sql(src.repoId, (s) => {
+        for (let i = 1; i <= LOG; i++)
+          s.exec(
+            "INSERT INTO ref_log (ref, old, new, act, at, session) VALUES (?, ?, ?, 0, ?, ?)",
+            "refs/heads/b" + String(i % 300),
+            oid(i),
+            oid(i + 1),
+            i,
+            "s".repeat(120),
+          );
+        for (let i = 1; i <= PUSHES; i++)
+          s.exec(
+            "INSERT INTO commit_pushes (oid, seq, at, act, session) VALUES (?, ?, ?, 0, ?)",
+            oid(i),
+            i,
+            i,
+            "s".repeat(80),
+          );
+      });
+      const m = await body<Manifest>(await call(src.name, "POST", ""), 201);
+      const dst = await stage(src, m);
+      const times: number[] = [];
+      let last = { done: false, rows: 0 };
+      while (!last.done) {
+        const t0 = Date.now();
+        const next = await commitOnce(dst.name, dst.id);
+        times.push(Date.now() - t0);
+        expect(next.rows - last.rows).toBeLessThanOrEqual(2_000);
+        last = next;
+      }
+      const sorted = [...times].sort((a, b) => a - b);
+      console.log(
+        `restore commit at ${String(scale)} of githost/githost: ${String(last.rows)} rows in ${String(times.length)} calls; ` +
+          `ms a call: median ${String(sorted[Math.floor(sorted.length / 2)])}, max ${String(sorted.at(-1))}, all ${String(times.reduce((a, b) => a + b, 0))}`,
+      );
+      expect(last.rows).toBeGreaterThanOrEqual(EVENTS + LOG + PUSHES);
+    },
+  );
 });

@@ -2462,10 +2462,9 @@ describe("its items follow their issues", () => {
         "/items/" + String(done.item.itemId),
         {
           values: done.before.values,
-          // As the web's Undo: what the move set must still hold, whatever else changed.
-          holds: [
-            { fieldId: status?.fieldId, value: { optionId: option("Done") } },
-          ],
+          // As the web's Undo sends it, an option by its id (`raw`): what the move set must still
+          // hold, whatever else changed.
+          holds: [{ fieldId: status?.fieldId, value: { raw: option("Done") } }],
           reopen: Projects.contentFacts(done.item.content)?.closedAt,
         },
       );
@@ -2514,7 +2513,7 @@ describe("its items follow their issues", () => {
     );
     expect(Projects.contentFacts(after.content)?.state).toBe("open");
 
-    // Changed since it closed, by anyone: the item goes back, and the issue stays closed.
+    // Edited since it closed, as by someone renaming it: Undo still reopens it.
     const again = await set(owner, u.itemId, "Done");
     expect(again.autoClose).toBe("closed");
     await new Promise((r) => setTimeout(r, 5));
@@ -2525,9 +2524,27 @@ describe("its items follow their issues", () => {
     );
     // Its repository tells the Project of the rename before Undo is pressed, as it would.
     await runDurableObjectAlarm(R);
-    expect((await ok(undo(again))).reopened).toBe("changed");
-    expect((await read(u.number)).state).toBe("closed");
+    expect((await ok(undo(again))).reopened).toBe("reopened");
+    expect((await read(u.number)).state).toBe("open");
     expect(await statusNow(u.itemId)).toBe(option("Todo"));
+    // Closed again since, or said not planned: the card goes back, and the issue stays closed.
+    for (const patches of [
+      [{ state: "open" }, { state: "closed" }],
+      [{ state: "closed", stateReason: "not_planned" }],
+    ]) {
+      const x = await issue();
+      await set(owner, x.itemId, "Todo");
+      const closed = await set(owner, x.itemId, "Done");
+      expect(closed.autoClose).toBe("closed");
+      for (const patch of patches) {
+        await new Promise((r) => setTimeout(r, 5));
+        await ok(call(R, owner, "PATCH", "/issues/" + String(x.number), patch));
+      }
+      await runDurableObjectAlarm(R);
+      expect((await ok(undo(closed))).reopened).toBe("changed");
+      expect((await read(x.number)).state).toBe("closed");
+      expect(await statusNow(x.itemId)).toBe(option("Todo"));
+    }
     // Moved again meanwhile, Undo is refused, and the later move stands.
     const later = await set(owner, u.itemId, "Done");
     await set(owner, u.itemId, "In Progress");

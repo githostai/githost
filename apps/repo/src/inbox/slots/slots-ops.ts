@@ -166,6 +166,7 @@ const FACET_KIND: Readonly<Record<string, SettleKind>> = {
   milestone: "file",
   state: "file",
   draft: "file",
+  base: "file",
   head: "file",
 };
 
@@ -966,6 +967,8 @@ function changeFor(
       };
     case "draft":
       return { kind: "draft", on: to === "1" };
+    case "base":
+      return { kind: "base", to };
     case "approved":
       return { kind: "reviewed", verdict: "approved" };
     case "changes":
@@ -1080,6 +1083,8 @@ function say(c: Inbox.Change): string {
       return c.to === "open" ? "reopened" : c.to;
     case "draft":
       return c.on ? "back to draft" : "ready for review";
+    case "base":
+      return "now merges into " + c.to;
     case "reviewed":
       return VERDICT[c.verdict];
     case "merge_off":

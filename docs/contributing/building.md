@@ -31,7 +31,7 @@ To force a full native build, turn the cache off, or delete the cache directory.
 
 ## Test serves share the machine
 
-A test suite that starts a serve (the api, web, gh, battery, signin, billing, serve and upgrade suites) first takes one of `GITHOST_SERVE_SLOTS` slots (default 12) kept beside the binary cache. It holds the slot until it exits, so at most twelve suites serve at once across every checkout that shares the cache. A suite that has to wait logs `serve slots: waiting for one of 12 …` once a minute. Set `GITHOST_SERVE_SLOTS=0` to run without the cap, or a larger number on a machine with room for more. `pnpm serve:system` never waits for a slot.
+When several checkouts share a machine and set a shared binary cache (`GITHOST_BIN_CACHE`), their heavy runs take turns: a gate's suites and build, and each serve. At most four run at once, the rest wait in the order they asked, and each gets its share of the cores. The queue is a `turns` folder beside the cache's directory, and a number in a `turns-at-once` file beside that changes the four. Tests run by Vitest have a queue of their own, so they don't wait behind a serve. A serve someone keeps open (`pnpm serve:system`, `pnpm acceptance:serve`) holds its turn only until it's ready, and whatever runs inside a turn takes none of its own. With no shared cache set, as on your own machine or a CI runner, nothing waits. `GITHOST_TURNS_DIR=off` turns turns off anywhere, as for a deploy, and `GITHOST_TURNS_DIR=<dir>` keeps the queue in another folder (`scripts/turns.ts`).
 
 ## What a serve logs
 

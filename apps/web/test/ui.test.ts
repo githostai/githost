@@ -663,6 +663,11 @@ void describe("server rendering", () => {
     );
     // Its goal is changed under it, session or not, brief and all (GoalForms).
     assert.match(page, /id="goal"[\s\S]*?Change goal…[\s\S]*?value="goal-set"/);
+    // …and only there: the header doesn't offer it a second time.
+    assert.doesNotMatch(
+      page,
+      /<a [^>]*href="[^"]*goal=1[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*Change goal/,
+    );
     // Who else reads a message: everyone above it, by name, the viewer left out.
     // Each name its own span, so a hyphen never breaks it: read as text.
     assert.match(
@@ -3711,15 +3716,15 @@ void describe("server rendering", () => {
       /endpoint&quot;:\[0,&quot;\/acceptance\/atlas\/similar&quot;\]/,
     );
     const like = await fetch(
-      `${base}/acceptance/atlas/similar?similar=${encodeURIComponent("Quote aware fields")}`,
+      `${base}/acceptance/atlas/similar?similar=${encodeURIComponent("Empty parse input")}`,
       { headers: { cookie: `githost_session=${SESSION}` } },
     );
     assert.equal(like.status, 200);
     assert.deepEqual(await like.json(), {
       similar: [
         {
-          number: 102,
-          title: "Quote-aware fields",
+          number: 5,
+          title: "Empty input crashes parse()",
           pull: false,
         },
       ],
@@ -4067,6 +4072,7 @@ void describe("server rendering", () => {
     assert.equal(sized.headers.get("x-githost-web-subrequests"), "4");
     // Who may start agents on it: whoever registered it adds and takes off, by name and by id.
     assert.match(one, /Who can start agents on it/);
+    assert.match(one, /Whoever you add reads, in their agents’ conversations, whatever those agents read here/);
     assert.match(one, /aria-label="Remove ada\/builder-1"/);
     assert.match(one, /value="allow"/);
     const asked = await get(

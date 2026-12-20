@@ -10,6 +10,7 @@
     "./search": "./src/search.ts",
     "./secrets": "./src/secrets.ts",
     "./page": "./src/page.ts",
+    "./listing": "./src/listing.ts",
     "./users": "./src/users.ts",
     "./orgs": "./src/orgs.ts",
     "./repos": "./src/repos.ts",

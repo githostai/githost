@@ -216,6 +216,10 @@ function subjectChange(
       return facet("draft", "1", "0");
     case "pulls.converted_to_draft":
       return facet("draft", "0", "1");
+    case "pulls.base_changed":
+      return typeof p.from === "string" && typeof p.to === "string"
+        ? facet("base", p.from, p.to)
+        : null;
     case "pulls.synchronized":
       return typeof p.before === "string" && typeof p.after === "string"
         ? facet("head", p.before, p.after)

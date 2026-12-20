@@ -1514,6 +1514,15 @@ function eventShape(
     ...(d.event === "blocking_added" || d.event === "blocking_removed"
       ? { blocked_issue: other(d.issue, d.repoId) }
       : {}),
+    // Ours: the branches, and the pull request that merged the deleted one.
+    ...(d.event === "base_ref_changed" ||
+    d.event === "automatic_base_change_succeeded"
+      ? { from: d.from, to: d.to }
+      : {}),
+    ...(d.event === "automatic_base_change_succeeded"
+      ? { pull_request: { number: d.pull, url: `${api}/pulls/${d.pull}` } }
+      : {}),
+    ...(d.event === "base_ref_deleted" ? { from: d.ref } : {}),
     ...(d.event === "locked" ? { lock_reason: d.lockReason } : {}),
     ...(d.event === "closed"
       ? {

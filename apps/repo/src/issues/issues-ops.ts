@@ -38,6 +38,7 @@ import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesTypes from "./issues-types.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import * as IssuesXref from "./issues-xref.ts";
 import * as IssuesReach from "./issues-reach.ts";
@@ -629,7 +630,7 @@ interface IssueOpen {
   readonly teamMentions?: Notify.TeamMentions | undefined;
 }
 
-/** What any new issue needs, in a file or here: issues turned on, a title, and text within bounds. */
+/** What any new issue needs: issues turned on, a title, and text within bounds. */
 function checkOpen(
   context: Repo.Context,
   create: Issues.Create,
@@ -815,8 +816,8 @@ function promoteItem(
 /**
  * Reopening a pull request, by any route (PATCH /issues/:n or /pulls/:n): never a merged one, nor
  * one whose commits a removal let go of (packs/removal-ops.ts: it keeps none of them, so open it
- * would show what isn't there), and not past MAX_TRACKING open pulls on its head branch (a push
- * moves each, all in that push).
+ * would show what isn't there), nor one whose base branch is gone, and not past MAX_TRACKING open
+ * pulls on its head branch (a push moves each, all in that push).
  */
 function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
   const { sql } = access.context;
@@ -827,6 +828,11 @@ function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
   if (PullsSql.isLetGo(sql, row.number))
     invalid(
       "this pull request's commits were removed for good: it cannot be reopened",
+    );
+  if (RefsSql.select(sql, "refs/heads/" + pull.baseRef) === undefined)
+    invalid(
+      pull.baseRef +
+        " was deleted: push it again before reopening this pull request",
     );
   // A proposal heads no branch, so no push moves it with others.
   if (pull.topic !== null) return;

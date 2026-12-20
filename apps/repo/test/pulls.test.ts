@@ -157,6 +157,7 @@ describe("pulls: opening", () => {
   it("counts open pulls as they open, close, reopen and merge, and never an issue", async () => {
     const counts = await withCollab((access) => {
       const { sql } = access.context;
+      sql.exec("INSERT INTO refs (name, oid) VALUES ('refs/heads/main', ?)", A);
       const seen: number[] = [IssuesSql.countOpenPulls(sql)];
       IssuesOps.openIssue(
         access,
@@ -2090,6 +2091,10 @@ describe("pulls: what a closed, merged or draft pull keeps", () => {
 
   it("reopens through the issue route only under MAX_TRACKING open pulls on its head branch", async () => {
     const out = await withCollab((access) => {
+      access.context.sql.exec(
+        "INSERT INTO refs (name, oid) VALUES ('refs/heads/main', ?)",
+        A,
+      );
       const n = open(access).number;
       PullsOps.editPull(
         access,

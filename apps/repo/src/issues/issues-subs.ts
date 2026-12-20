@@ -389,7 +389,7 @@ function leaveParentElsewhere(
   tellDropped(access, acting, parent, "parent", number, now);
 }
 
-/** The issue row of `number` at an end of a link across repositories: an issue, or 404 (a file too). */
+/** The issue row of `number` at an end of a link across repositories: an issue, or 404. */
 function endRow(
   access: Repo.ContextAccess,
   number: number,

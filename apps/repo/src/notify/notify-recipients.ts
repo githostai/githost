@@ -60,6 +60,8 @@ const AUTHOR_REASON: Partial<Readonly<Record<Events.Type, Inbox.Reason>>> = {
   "pulls.merged": "state_change",
   "pulls.ready_for_review": "state_change",
   "pulls.converted_to_draft": "state_change",
+  // What it changes, and where it lands, is another thing now, and its approvals went.
+  "pulls.base_changed": "state_change",
   "pulls.synchronized": "author",
   "issues.edited": "author",
   "pulls.edited": "author",

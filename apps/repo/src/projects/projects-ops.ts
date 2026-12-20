@@ -2277,12 +2277,10 @@ function itemHolds(
   holds: readonly Projects.ValueSet[],
   readable: Readable,
 ): void {
+  // By key, as a form sends it: an option or an iteration comes as its id, `{raw}`.
   const held = (h: Projects.ValueSet): boolean => {
     const v = had.values.find((x) => x.fieldId === h.fieldId);
-    return (
-      JSON.stringify(v === undefined ? null : valueSetOf(v)) ===
-      JSON.stringify(h.value)
-    );
+    return heldKey(v === undefined ? null : valueSetOf(v)) === heldKey(h.value);
   };
   if (holds.every(held)) return;
   const item = seen(readable, had);
@@ -2312,6 +2310,17 @@ function itemAfter(
 }
 
 /** A stored value as the ValueSet that puts it back. */
+/** A value as one string, whichever way it was written; null for none. */
+function heldKey(v: Projects.ValueSet["value"]): string | null {
+  if (v === null) return null;
+  if ("raw" in v) return String(v.raw);
+  if ("optionId" in v) return v.optionId;
+  if ("iterationId" in v) return v.iterationId;
+  if ("text" in v) return v.text;
+  if ("date" in v) return v.date;
+  return String(v.number);
+}
+
 function valueSetOf(v: Projects.ItemValue): Projects.ValueSet["value"] {
   switch (v.kind) {
     case "text":
