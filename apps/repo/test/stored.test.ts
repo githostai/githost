@@ -91,6 +91,7 @@ async function repo(failures = 0): Promise<{
       }),
       removeStatus: () => Promise.resolve(),
       audit: () => Promise.resolve(),
+      isPublic: async () => true,
       unlist: async () => {},
     },
     engine: noEngine,

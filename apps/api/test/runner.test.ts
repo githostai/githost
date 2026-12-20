@@ -247,6 +247,30 @@ describe("the runner protocol's calls", () => {
     });
   });
 
+  it("passes on what the computer runs, dropping a field that isn't a version", async () => {
+    const w = fakeWorld({
+      account: account(),
+      runnerQueue: (s) =>
+        s.path === "/report"
+          ? { status: 200, body: { stop: [], unknown: [] } }
+          : undefined,
+    });
+    const r = await call(w, "POST", "/api/runner/report", {
+      auth: AUTH,
+      body: {
+        sessions: [],
+        folders: [],
+        versions: { running: "0.1.0", installed: "0.2.0", claude: "<b>" },
+      },
+    });
+    expect(r.status).toBe(200);
+    expect(w.sent.find((s) => s.path === "/report")?.body).toEqual(
+      expect.objectContaining({
+        versions: { running: "0.1.0", installed: "0.2.0" },
+      }),
+    );
+  });
+
   it("names the repository a kept branch went to, from the URL its runner pushed to", async () => {
     const w = fakeWorld({
       account: account(),

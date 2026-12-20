@@ -106,11 +106,11 @@ function selectClash(
     .toArray();
 }
 
-/** How many givings key `number` has, read from the table's key. */
+/** How many givings key `number` has, as the key keeps it (migrations/keys 0015): one row. */
 function countUsers(sql: SqlStorage, number: number): number {
   return sql
     .exec<{ readonly n: number }>(
-      "SELECT count(*) AS n FROM keys_users WHERE number = ?",
+      "SELECT users AS n FROM keys_saved WHERE number = ?",
       number,
     )
     .one().n;

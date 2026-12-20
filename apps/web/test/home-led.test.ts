@@ -99,7 +99,7 @@ void test("one that stopped says why, and whether someone chose it; one at work 
   );
   assert.deepEqual(
     one({ stop: { at: 3, by: "ines", why: "on hold" } })?.stopped,
-    { why: "stopped by ines: on hold", chosen: true, since: 3 },
+    { why: "by ines: on hold", chosen: true, since: 3 },
   );
   assert.deepEqual(one({ budgetSpentAt: 4 })?.stopped, {
     why: "its budget is spent",

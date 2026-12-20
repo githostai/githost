@@ -770,6 +770,33 @@ async function walk(
 
   r = await types("start", says("githost-runner start"));
   check("start", r.code === 0, r.said);
+  // Run again, as the guide says to after an upgrade it doesn't switch to by itself: the service running is
+  // replaced by one started again from the path, and not left as it was.
+  const servicePid = (): number => {
+    const said = mac
+      ? spawnSync("launchctl", [
+          "print",
+          `gui/${process.getuid?.() ?? 0}/ai.githost.runner`,
+        ]).stdout.toString()
+      : spawnSync("systemctl", [
+          "--user",
+          "show",
+          "-p",
+          "MainPID",
+          "--value",
+          "githost-runner.service",
+        ]).stdout.toString();
+    const pid = mac ? /\bpid = (\d+)/.exec(said)?.[1] : said.trim();
+    return Number(pid ?? 0);
+  };
+  const first = servicePid();
+  r = await types("start, again", "githost-runner start");
+  const again = servicePid();
+  check(
+    "start again replaces the running service",
+    r.code === 0 && first > 0 && again > 0 && again !== first,
+    `${first} then ${again}: ${r.said}`,
+  );
   const sessions = async (): Promise<{ id: string; state: string }[]> =>
     (
       await ask<{ sessions: { id: string; state: string }[] }>(

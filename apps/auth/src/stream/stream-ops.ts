@@ -8,6 +8,10 @@
 // Interleaving: delivery awaits the Tenant. Another request may record meanwhile, or deliver the
 // same events; the cursor only moves forward (ackThrough), and the Tenant answers a batch that
 // doesn't follow on with where to resend from, so overlap costs a call and nothing else.
+//
+// An event the home can't apply holds up what's behind it, and a grant that takes access away mustn't
+// wait for that. So every delivery has the newest grant: in its place, or besides (`ahead`) where a
+// backlog keeps it out. The home applies only what it takes away until its turn comes.
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -70,7 +74,13 @@ async function tryDelivery(
   });
   if (before.acked >= before.lastSeq) return done("done");
   const events = StreamSql.selectPending(sql, before.acked);
-  const carriesGrant = events.some((e) => e.type === "account/grant");
+  const last = events.at(-1)?.seq ?? before.acked;
+  const ahead =
+    before.grantSeq !== null && before.grantSeq > last
+      ? StreamSql.selectEvent(sql, before.grantSeq)
+      : undefined;
+  const carriesGrant =
+    ahead !== undefined || events.some((e) => e.type === "account/grant");
   let answer: TenantClient.Ingest.DeliverAnswer;
   try {
     const token = await signService({
@@ -83,9 +93,24 @@ async function tryDelivery(
     answer = await TenantClient.deliver(
       { TenantDomain: env.TenantDomain, token },
       { tenantId: homeOf(entity) },
-      { stream: { kind: "account", id: entity.accountId }, events },
+      {
+        stream: {
+          kind: "account",
+          id: entity.accountId,
+          epoch: before.epoch,
+        },
+        events,
+        ...(ahead?.type === "account/grant" ? { ahead } : {}),
+      },
     );
   } catch (error) {
+    // The home is on a later run of the stream: this object's storage went back to before it began.
+    // Or it took a newer grant, sent before this run began, after it was asked which one it held.
+    if (
+      error instanceof HttpError &&
+      (error.type === "stream-superseded" || error.type === "grant-held")
+    )
+      askStartOver(context, before.epoch, 0, Date.now());
     // Its status, type and message in the line itself (errorText): a log that keeps an Error beside
     // a string keeps only its stack, which says where but never what (githost/lead's stalled stream).
     const what =
@@ -107,6 +132,23 @@ async function tryDelivery(
           : undefined,
     };
   }
+  // Started over while this was on its way: its answer is about a run that's gone.
+  const now = StreamSql.selectCursor(sql);
+  if (now.epoch !== before.epoch) return done("more");
+  // The home has applied more than was ever sent: this object's storage has gone back.
+  if ("acked" in answer && answer.acked > now.lastSeq) {
+    console.error(
+      "stream: account " +
+        String(entity.accountId) +
+        " is at seq " +
+        String(now.lastSeq) +
+        " and its home at " +
+        String(answer.acked) +
+        ": it starts over",
+    );
+    askStartOver(context, before.epoch, 0, Date.now());
+    return { result: "failed", carriesGrant, retryAfterMs: undefined };
+  }
   if ("resendFrom" in answer) {
     const oldest = StreamSql.selectOldestSeq(sql);
     if (answer.resendFrom - 1 > StreamSql.selectCursor(sql).acked) {
@@ -125,6 +167,21 @@ async function tryDelivery(
   if (answer.refused.length > 0)
     console.error("stream: the Tenant refused events", answer.refused);
   const acked = StreamSql.ackThrough(sql, answer.acked);
+  // It took nothing: its home is stuck at this one (it can't read it, or can't apply it). Tried again
+  // later, as a failure is, and said, since only a deploy or a person moves it.
+  if (acked <= before.acked && acked < StreamSql.selectCursor(sql).lastSeq) {
+    console.error(
+      "stream: account " +
+        String(entity.accountId) +
+        " is stuck at seq " +
+        String(acked + 1) +
+        " (" +
+        (events[0]?.type ?? "no event") +
+        ") at tenant t" +
+        String(homeOf(entity)),
+    );
+    return { result: "failed", carriesGrant, retryAfterMs: undefined };
+  }
   return done(acked < StreamSql.selectCursor(sql).lastSeq ? "more" : "done");
 }
 
@@ -145,6 +202,30 @@ function scheduleDelivery(
     sql,
     { type: "stream/deliver", attempt },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: dueAt },
+  );
+}
+
+/**
+ * Queue the stream's starting over (start-over-ops.ts), unless its epoch is past `after` by then.
+ * `attempt` counts the tries before it.
+ */
+function askStartOver(
+  context: Account.Context,
+  after: number,
+  attempt: number,
+  now: number,
+): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "stream/start-over", after, attempt },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled:
+        attempt === 0
+          ? now
+          : now +
+            Math.min(RETRY_BASE_MS * 2 ** (attempt - 1), GRANT_RETRY_CAP_MS),
+    },
   );
 }
 
@@ -201,6 +282,7 @@ async function deliverQueued(
 export {
   GRANT_RETRY_CAP_MS,
   RETRY_CAP_MS,
+  askStartOver,
   deliver,
   deliverNow,
   deliverQueued,

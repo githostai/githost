@@ -8,7 +8,14 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { MAX_LENT_PACKS, MAX_REFS_PAGE } from "./forks.ts";
+import { MAX_TRACKING } from "../pulls/pulls-routes.ts";
+
+/** Most refs a snapshot or a copy step carries; `forks/copy-refs` pages the rest. */
+const MAX_REFS_PAGE = 1000;
+/** Most packs a snapshot lends (the ledger's call bound). A repack keeps a live list far smaller. */
+const MAX_LENT_PACKS = 1000;
+/** Pulls a base marks in one call: one transaction each, no subrequest. */
+const HEAD_GONE_STEP = 100;
 
 /** A front creating for its caller, on the caller's seal (RepoService passes it on to the parent). */
 const CREATE = service(["api", "mcp", "web"], "create");
@@ -41,6 +48,13 @@ const FORKS_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "In the parent, for a fork's copy step (?fork=<id>&after=<ref>&visibility=<the fork's>): ≤ 1000 refs after `after` (heads and tags kept), the last name looked at (null: no more), and the live packs. 404 for a repository it never forked; 403 when the fork is more widely read than this repository now (made private mid-copy).",
+    // The snapshot's page past `after`: the same reads (refsAfter, then the live packs), a row for
+    // each ref and pack it lists, as measured for /forks/snapshot (2,024 read at both caps).
+    rows: {
+      read: 30,
+      written: 0,
+      each: { read: 1, written: 0, most: MAX_REFS_PAGE + MAX_LENT_PACKS },
+    },
   },
   {
     aspect: "forks",
@@ -50,6 +64,12 @@ const FORKS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "In a pull's head repository (or a fork's parent), for the other's read ({base, networkId, visibility, reader, track?, ref?} → {keys, tip?, packs?}): its live pack keys, for one grant over both. 403 when it isn't in that network; 422 when the borrower's visibility is wider than its own (a loan never shows objects to more readers). Checked on every loan, never cached, and only while `reader` (merge-upstream's caller, or a pull's author) reads it here: can() for them, the Tenant's role 1 and an agent's home grant 1; 403 `unreadable` otherwise. `track`: a branch the base opens a pull from; its pushes then tell the base (forks/sync-outgoing). `ref`: a branch whose tip it answers, with its packs whole (merge-upstream).",
+    // Its live packs, a row each, ≤ MAX_LENT_PACKS (409 past it); a tracked branch is one row written.
+    rows: {
+      read: 20,
+      written: 4,
+      each: { read: 1, written: 0, most: MAX_LENT_PACKS },
+    },
   },
   {
     aspect: "forks",
@@ -59,6 +79,8 @@ const FORKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "In a pull's head repository, for a base following its push ({readers: [{accountId, ownerId}] ≤ 64, branch?} → {readers, tip?}): those who read it here now, and `branch`'s tip here now (null: gone), so the base never follows a push its branch has since moved past. Everyone for a public repository; the owner and the owner's agents; else the Tenant's roles 1. A pull follows its head only while its author reads it (hardening M1).",
+    // The readers' roles are the Tenant's (one call), and a branch's tip one row: nothing grows here.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "forks",
@@ -78,16 +100,16 @@ const FORKS_ROUTES: readonly Route[] = [
     path: "/forks/merge-upstream",
     accepts: [principal, COLLAB],
     subrequests: 11,
-    // It reads the fork's pack list a few times over (before and after it lists any, the merge
-    // planner's look, the grant's), about 7 rows a listed pack for a fast-forward and 11 for a merge
-    // commit's pack: held at 200 listed (repacks keep it fewer). Each pack the parent lends that the
+    // It reads the fork's pack list as a push does: once cold and once after its own listing writes
+    // packs (the kept list, packs-sql.ts selectPacks), about 2 rows a listed pack for a fast-forward
+    // and 3 for a merge commit's pack, which repacks keep few. Each pack the parent lends that the
     // fork doesn't list yet is listed and held, ≤ MAX_LENT_PACKS. Measured (forks-upstream-rows.test.ts):
-    // 115 read / 51 written a fast-forward with 2 listed and 1 new, 1,503 / 55 with 200 listed, 9,097 /
-    // 5,041 with 2 listed and 999 new; a merge commit 140 / 54 with 2 listed, 2,320 / 54 with 200.
+    // 101 read / 51 written a fast-forward with 2 listed and 1 new, 499 / 55 with 200 listed, 6,089 /
+    // 5,041 with 2 listed and 999 new; a merge commit 116 / 54 with 2 listed, 712 / 54 with 200.
     rows: {
-      read: 2600,
+      read: 800,
       written: 70,
-      each: { read: 10, written: 6, most: MAX_LENT_PACKS },
+      each: { read: 7, written: 6, most: MAX_LENT_PACKS },
     },
     summary:
       "In a fork ({branch} → {mergeType, branch, parentId}), GitHub's merge-upstream: bring the branch up to its parent's. can(contents:write on the branch) ≤2, the parent's loan of its keys and tip 1 (only while the caller reads the parent), the ledger's borrow of packs not listed yet 1, a path-limited writer's dry run of the change's paths ≤1 (and for a branch it creates, where that leaves the default branch 1), the payer's reserve 1, the engine's merge 1, the push hooks' ≤3. A branch that requires linear history takes no merge commit (409). \"none\" when it has them, \"fast-forward\" when it moved or was created there (the fork had no such branch), \"merge\" when it had diverged and a merge commit joins them; 409 on conflicts (nothing changes) or a branch that moved meanwhile, 422 not a fork or no such branch upstream.",
@@ -100,6 +122,13 @@ const FORKS_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "In a base, from a head repository whose branch moved ({head, ref, before, after, forced, act} → {open}): its open pulls from that branch follow it in one queued forks/follow, each while its author still reads the head (hardening M1), as a push here would move them (the outdate and the compute queued). `open` 0 tells the head to forget this base.",
+    // The open pulls from the branch (≤ MAX_TRACKING), a pull and its issue read each, then one
+    // queued forks/follow: 10 read and 6 written with one in repo's suite.
+    rows: {
+      read: 10,
+      written: 10,
+      each: { read: 2, written: 0, most: MAX_TRACKING },
+    },
   },
   {
     aspect: "forks",
@@ -109,6 +138,13 @@ const FORKS_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "In a base, from a head repository that was deleted, or restored ({head, live, seq, packs, by} → {marked, more}; `by`, who did it, is named on each pull's head_ref_deleted or head_ref_restored; `seq` is its own event that did it, and one older than the last heard changes nothing). Its pulls are marked head-gone (pulls.head_deleted) or cleared (pulls.head_restored), ≤ 100 a call; `more` asks the head to call again. Once a deleted one's last pull is marked, forks/adopt borrows `packs` in the ledger, stores, a pull a step, only what each head reaches beyond this repository and within a copy's limits, then releases them: none is listed here. A restored one's pulls ask for a copy of what isn't stored.",
+    // Each pull marked (or cleared) writes its mark, its event and its act: about 49 read and 14
+    // written for one pull past the floor in repo's suite, taken as each pull's, ≤ HEAD_GONE_STEP a call.
+    rows: {
+      read: 40,
+      written: 10,
+      each: { read: 50, written: 15, most: HEAD_GONE_STEP },
+    },
   },
   {
     aspect: "forks",
@@ -134,4 +170,11 @@ const FORKS_SERVICE_ROUTES: readonly Route[] = [
   },
 ];
 
-export { FORK, FORKS_ROUTES, FORKS_SERVICE_ROUTES };
+export {
+  FORK,
+  FORKS_ROUTES,
+  FORKS_SERVICE_ROUTES,
+  HEAD_GONE_STEP,
+  MAX_LENT_PACKS,
+  MAX_REFS_PAGE,
+};

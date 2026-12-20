@@ -110,6 +110,66 @@ const isNoGrant = (grant: Reach.AgentGrant): boolean =>
   grant.repos.length === 0 &&
   Object.keys(grant.scopes).length === 0;
 
+/** The patterns both lists allow for sure: those named in both, or none where one excludes. */
+function patternsInBoth(
+  a: readonly string[] | null,
+  b: readonly string[] | null,
+): readonly string[] | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  const same = a.length === b.length && a.every((p, i) => p === b[i]);
+  if (same) return a;
+  // Dropping an exclusion would allow more.
+  if ([...a, ...b].some((p) => p.startsWith("!"))) return [];
+  return a.filter((p) => b.includes(p));
+}
+
+/**
+ * What both grants allow, and never more than either, null being no limit (an organization's agent's
+ * isn't: ReachOps.narrowTo); "unreadable", which allows nothing, where they
+ * share no repository. Where `b`, the newer, itself allows nothing, it stays that (isNoGrant: the agent
+ * ended); two that only don't meet aren't read as its end. Pattern lists that overlap without naming the same
+ * pattern come out narrower than they are.
+ */
+function narrowerOf(
+  a: Reach.AgentGrant | null,
+  b: Reach.AgentGrant | null,
+): Reach.AgentGrant | null | "unreadable" {
+  if (a === null) return b;
+  if (b !== null && isNoGrant(b)) return b;
+  if (b === null) return isNoGrant(a) ? "unreadable" : a;
+  const scopes: Record<string, "read" | "write"> = {};
+  for (const [name, level] of Object.entries(a.scopes)) {
+    const other = b.scopes[name];
+    if (other !== undefined) scopes[name] = other === "read" ? "read" : level;
+  }
+  const { repos } = b;
+  const shared =
+    a.repos === "all"
+      ? repos
+      : repos === "all"
+        ? a.repos
+        : a.repos.filter((id) => repos.includes(id));
+  if (shared !== "all" && shared.length === 0) return "unreadable";
+  return {
+    scopes,
+    repos: shared,
+    refs: patternsInBoth(a.refs, b.refs),
+    paths: patternsInBoth(a.paths, b.paths),
+    expiresAt:
+      a.expiresAt === null
+        ? b.expiresAt
+        : b.expiresAt === null
+          ? a.expiresAt
+          : Math.min(a.expiresAt, b.expiresAt),
+    makesRepos: a.makesRepos && b.makesRepos,
+  };
+}
+
+/** The last grant in turn (ReachSql.selectInTurn), read as a stored one is; null for no grant. */
+const lastInTurn = (text: string): Reach.AgentGrant | null | undefined =>
+  text === "null" ? null : storedGrant(text);
+
 /** A stored row's `limits` column: its JSON, or NULL for unrestricted. */
 function storedGrant(
   limits: string | null,
@@ -154,4 +214,13 @@ function noGrant(): never {
   });
 }
 
-export { grantOf, isCutOff, isNoGrant, noGrant, stopOf, storedGrant };
+export {
+  grantOf,
+  isCutOff,
+  isNoGrant,
+  lastInTurn,
+  narrowerOf,
+  noGrant,
+  stopOf,
+  storedGrant,
+};

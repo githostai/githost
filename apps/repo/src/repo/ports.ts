@@ -183,6 +183,15 @@ function tenantPort(env: Env): Tenant.Port {
         if (!(error instanceof HttpError && error.status === 404)) throw error;
       }
     },
+    async isPublic(tenantId, repoId) {
+      const ref = { tenantId };
+      const shown = await TenantClient.shownRepos(
+        await tenantAccess(env, ref, "shown"),
+        ref,
+        [repoId],
+      );
+      return shown.public.includes(repoId);
+    },
     async unlist(tenantId, repoId, cause) {
       const ref = { tenantId };
       await TenantClient.unlist(

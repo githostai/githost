@@ -328,16 +328,13 @@ function insertPacks(
 /** Whether a listed pack, not hidden, may share objects with one counted as `overlap` says. */
 function unseenBeside(sql: SqlStorage, overlap: Overlap): boolean {
   const seen = new Set(overlap.kind === "counted" ? overlap.against : []);
-  // A hidden pack is never streamed beside this one, so sharing objects with it is no overlap.
-  const others = sql
-    .exec<{ key: string; merged: string | null }>(
-      "SELECT key, merged FROM packs WHERE hidden = 0",
-    )
-    .toArray();
-  return others.some(
+  // A hidden pack is never streamed beside this one, so sharing objects with it is no overlap. The
+  // kept list (selectPacks): a row a pack once after a write, not on every insert.
+  return selectPacks(sql).some(
     (p) =>
+      !p.hidden &&
       !seen.has(p.key) &&
-      (p.merged === null || !split(p.merged).every((k) => seen.has(k))),
+      (p.merged === null || !p.merged.every((k) => seen.has(k))),
   );
 }
 
@@ -397,21 +394,23 @@ function markUnknown(
 
 /** Whether the list has a hidden pack. */
 function hasHidden(sql: SqlStorage): boolean {
-  return (
-    sql.exec("SELECT 1 FROM packs WHERE hidden = 1 LIMIT 1").toArray().length >
-    0
+  return selectPacks(sql).some((p) => p.hidden);
+}
+
+/** The packs with a stray tip, from the kept list (selectPacks), each with its tips. */
+function strayPacks(
+  sql: SqlStorage,
+): { readonly key: string; readonly stray: readonly string[] }[] {
+  return selectPacks(sql).flatMap((p) =>
+    p.stray === undefined ? [] : [{ key: p.key, stray: p.stray }],
   );
 }
 
 /** Refs moved to `oids`: those tips are stray no more, in any pack that held one. */
 function reachStray(sql: SqlStorage, oids: readonly string[]): void {
   const reached = new Set(oids);
-  for (const { key, stray } of sql
-    .exec<{ key: string; stray: string }>(
-      "SELECT key, stray FROM packs WHERE stray IS NOT NULL",
-    )
-    .toArray()) {
-    const tips = split(stray);
+  for (const { key, stray } of strayPacks(sql)) {
+    const tips = stray;
     const left = tips.filter((t) => !reached.has(t));
     if (left.length < tips.length)
       writePacks(
@@ -430,12 +429,8 @@ function reachStray(sql: SqlStorage, oids: readonly string[]): void {
  */
 function nameStray(sql: SqlStorage, oids: readonly string[], by: string): void {
   const named = new Set(oids);
-  for (const { key, stray } of sql
-    .exec<{ key: string; stray: string }>(
-      "SELECT key, stray FROM packs WHERE stray IS NOT NULL",
-    )
-    .toArray()) {
-    const tips = split(stray);
+  for (const { key, stray } of strayPacks(sql)) {
+    const tips = stray;
     if (tips.some((t) => named.has(t)))
       writePacks(
         sql,
@@ -1499,13 +1494,15 @@ function replaceLive(
 
 /** Whether a frozen pack (over `frozen` bytes) that may overlap older ones was never scanned. */
 function selectUnsettled(sql: SqlStorage, frozen: number): boolean {
-  return (
-    sql
-      .exec(
-        "SELECT 1 FROM packs p WHERE p.bytes > ? AND p.duplicates > 0 AND NOT EXISTS (SELECT 1 FROM pack_live l WHERE l.key = p.key) LIMIT 1",
-        frozen,
-      )
-      .toArray().length > 0
+  // The packs over `frozen` bytes that may overlap, from the kept list, then each one's scan by its
+  // key. Few when `frozen` is half REPACK_MAX_BYTES; with 0 (jobs-ops) every pack with duplicates is
+  // looked up, about what the join read before.
+  return selectPacks(sql).some(
+    (p) =>
+      p.bytes > frozen &&
+      p.duplicates > 0 &&
+      sql.exec("SELECT 1 FROM pack_live WHERE key = ? LIMIT 1", p.key).toArray()
+        .length === 0,
   );
 }
 

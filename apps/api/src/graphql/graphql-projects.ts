@@ -37,7 +37,7 @@ import {
 } from "@githost/github-shapes/ids";
 import { repoHtmlUrl } from "@githost/github-shapes/repos";
 import { iso } from "@githost/github-shapes/time";
-import { accountNodeId } from "@githost/github-shapes/users";
+import { accountNodeId, graphqlDatabaseId } from "@githost/github-shapes/users";
 import type { Principal } from "@githost/lib/claims";
 import { readmeHtml } from "@githost/lib/project-markdown";
 import * as Projects from "@githost/repo/projects";
@@ -359,8 +359,9 @@ class PersonNode {
   id(): string {
     return accountNodeId(this.p.type, this.p.id);
   }
-  databaseId(): number {
-    return this.p.id;
+  /** Null for an agent's id past GraphQL's `Int` (github-shapes graphqlDatabaseId). */
+  databaseId(): number | null {
+    return graphqlDatabaseId(this.p.id);
   }
   login(): string {
     return this.p.login;
