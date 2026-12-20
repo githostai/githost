@@ -5148,10 +5148,11 @@ void describe("server rendering", () => {
       /An agent has only what it's given itself, and never more than the person it acts for\.\s*<a href="\/docs\/using\/access#change-what-an-agent-can-reach"/;
     assert.match(privileges, /Agents get nothing from it, even as members/);
     assert.match(privileges, agentsNote);
-    // The audit log: everyone and every team by name, and only what moved, in words.
+    // The audit log: everyone and every team by name, and only what moved, in words. ada reads it,
+    // so what she did is what "You" did.
     const log = await get("/orgs/acceptance/settings/audit-log");
     for (const said of [
-      "ada took team core's Write on acceptance/atlas away",
+      "You took team core's Write on acceptance/atlas away",
       "hopper got Read on acceptance/atlas by accepting an invitation",
       "hopper accepted an invitation to acceptance/atlas",
       "feature/*",
