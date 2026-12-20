@@ -1033,7 +1033,7 @@ function chartDrawnOf(b: Json): Projects.ChartDrawn {
       filter,
     };
   if (b["kind"] !== "time") return contract("kind must be field or time");
-  const range = rangeOf(b["range"]);
+  const asked = rangeOf(b["range"]);
   const moment = (k: "from" | "to"): number | null => {
     const v = b[k];
     if (v === null || v === undefined) return null;
@@ -1041,10 +1041,16 @@ function chartDrawnOf(b: Json): Projects.ChartDrawn {
       ? v
       : contract(k + " is a moment in milliseconds");
   };
+  const span = spanOf(asked, moment("from"), moment("to"));
+  // A custom range with neither day is everything: kept one way, as Max.
+  const range =
+    asked === "custom" && span.from === null && span.to === null
+      ? "max"
+      : asked;
   return {
     kind: "time",
     range,
-    ...spanOf(range, moment("from"), moment("to")),
+    ...span,
     sumField,
     filter,
   };

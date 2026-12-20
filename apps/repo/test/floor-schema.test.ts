@@ -389,11 +389,11 @@ describe("a Project's charts, made again so one may be over time (projects/24)",
           ["time_from, time_to", "1, 5"],
           ["time_range, time_from, time_to", "'custom', 6, 5"],
           ["time_range", "'1y'"],
+          ["time_range", "'custom'"],
         ] as const)
           expect(put(parts, values), `${parts}: ${values}`).toThrow(/CHECK/);
         for (const [parts, values] of [
           ["time_range", "'2w'"],
-          ["time_range", "'custom'"],
           ["time_range, time_to", "'custom', 5"],
           ["time_range, time_from, time_to, sum_field", "'custom', 5, 5, 1"],
         ] as const)

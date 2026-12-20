@@ -1,6 +1,6 @@
 -- A chart may have Time along its X axis (GitHub's historical charts) in a field's place: it has no
 -- layout and no grouping, since it's always the items by state, and keeps the range it covers, with a
--- custom one's two moments (either one null for everything on that side). What's summed and the filter
+-- custom one's two moments (either one null for everything on that side, but not both: that's 'max'). What's summed and the filter
 -- mean the same for both: a number field of each item as it is now, and which items count. The charts
 -- already there stay as they are. Nothing references this table, and it has no trigger or index.
 CREATE TABLE charts_before AS
@@ -25,7 +25,7 @@ CREATE TABLE charts (
       AND time_range IS NULL AND time_from IS NULL AND time_to IS NULL)
     OR
     (x_field IS NULL AND layout IS NULL AND group_field IS NULL AND time_range IS NOT NULL
-      AND (time_range = 'custom' OR (time_from IS NULL AND time_to IS NULL))
+      AND (time_range = 'custom') = (time_from IS NOT NULL OR time_to IS NOT NULL)
       AND (time_from IS NULL OR time_to IS NULL OR time_from <= time_to))
   )
 );

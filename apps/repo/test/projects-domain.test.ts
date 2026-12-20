@@ -5495,6 +5495,14 @@ describe("its items follow their issues", () => {
       ...custom,
     });
 
+    // A custom range with neither day is everything, and kept as Max.
+    await ok(call(P, owner, "PATCH", "/charts/1", { ...custom, from: null }));
+    expect((await read("?chart=1")).chart).toMatchObject({
+      range: "max",
+      from: null,
+      to: null,
+    });
+    await ok(call(P, owner, "PATCH", "/charts/1", custom));
     // A field put in Time's place draws its items by that field, and Time in a field's the other way.
     const byStatus = await ok(
       call<Projects.Insights>(
