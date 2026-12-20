@@ -1,14 +1,12 @@
-// The stop aspect's DO SQL (migrations/stop/0001-initial.sql), at an agent's own object.
+// The stop aspect's DO SQL (migrations/stop), at an agent's own object.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/stop/0001-initial.sql";
-import migration0002 from "../../migrations/stop/0002-why.sql";
+import migration0002 from "../../migrations/stop/0002-tables.sql";
 import type * as Stop from "./stop.ts";
 
 /** The stop aspect's migrations, spread into the Domain's list. Append only. */
 const stopMigrations: readonly Migration[] = [
-  { aspect: "stop", version: 1, name: "initial", sql: migration0001 },
-  { aspect: "stop", version: 2, name: "why", sql: migration0002 },
+  { aspect: "stop", version: 2, name: "tables", sql: migration0002 },
 ];
 
 type MarkRow = {

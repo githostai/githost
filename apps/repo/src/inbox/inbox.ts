@@ -61,7 +61,6 @@ type SubjectType =
   | "Release"
   | "CheckSuite"
   | "Discussion"
-  | "File"
   | "AccountNotice"
   | "Session"
   | "Message"
@@ -74,8 +73,6 @@ type SubjectType =
 interface Subject {
   readonly type: SubjectType;
   readonly number?: number | undefined;
-  /** A File subject's path in the repository. */
-  readonly path?: string | undefined;
   /**
    * A Message subject's id: its thread is keyed by it. An account notice's: one cause (an incident)
    * that many of its notices share, which fold into one thread (FoldedNotice).
@@ -234,7 +231,7 @@ interface NetChange {
 
 /** The item's snapshot for involvement search. */
 interface Involved {
-  readonly kind: "issue" | "pull" | "commit" | "file" | "session";
+  readonly kind: "issue" | "pull" | "commit" | "session";
   readonly key: string;
   readonly title: string;
   readonly authorId: number | null;
@@ -378,8 +375,7 @@ interface SubjectsReadBody {
   readonly subjects: readonly {
     readonly repoId: number;
     readonly type: SubjectType;
-    readonly number: number | null;
-    readonly path: string | null;
+    readonly number: number;
   }[];
 }
 

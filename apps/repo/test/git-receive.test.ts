@@ -4416,7 +4416,7 @@ describe("a push's hooks", () => {
     expect(
       delivered.map((d) => [
         d.delivery.subject.type,
-        d.delivery.subject.path,
+        d.delivery.subject.id,
         d.delivery.reason,
       ]),
     ).toEqual([["Hook", "tell|k", "hook"]]);

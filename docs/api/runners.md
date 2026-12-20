@@ -348,13 +348,18 @@ of your agents runs, from its next start. An organization's owners use
   any of them again.
 - `"runs_on": null` takes the choice back.
 
-The answer is `{"login", "runs_on", "runs_on_now"}`: what's chosen for the agent, and what a start goes by
-once the agents above it are counted. An agent runs only where the one that made it may, so a choice
+The answer is `{"login", "runs_on", "runs_on_now"}`: what's chosen for the agent, and where its next start
+goes, chosen or not. `runs_on_now` is null when the agent runs on a computer and its owner has none now: a start is
+refused, 422 `no-computer`, until a person chooses. An agent runs only where the one that made it may, so a choice
 holds for every agent below. Only a person makes it, with a session or a full-access token.
 
 A person may still name another `runner` for one start. An agent that names one outside the choice is
-refused: 422 `not-there`. An agent a person makes for themselves runs on `computer` from the start if
-they have one. An organization's has no choice until an owner makes one.
+refused: 422 `not-there`. So is one that names `githost` for an agent nobody chose for that would start on a
+computer, because githost spends its owner's money.
+
+While nobody has chosen, an agent starts where it last ran, and one that has never run starts on its owner's
+computers if there are any, and on githost if there are none. An organization's agent uses the organization's
+computers. A session in somebody's own Claude Code doesn't count as having run.
 
 Only a computer that's offline or full, or none at all, sends a `computer-or-githost` start to githost. Where
 the computer doesn't take agents from whoever starts it, the start is refused, 422 `not-allowed`, saying whom to
@@ -527,10 +532,11 @@ owner's Claude limit, or refused a wake), `ending` says why as a person reads it
 - `detail` is the runner's own text, for whoever asks.
 - `cause` is a fixed key, the same for every agent that one thing stopped: `stopped`,
   `stop-unconfirmed`, `retired`, `revoked`, `closed` (its person closed it on their own machine), `renewed`, `budget`, `limit` (the model provider's usage
-  or rate limit), `machine-lost`, `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`,
+  or rate limit), `machine-lost`, `machine-stopped` (its machine stopped in the middle of its turn; githost wakes it to carry on), `fetch-failed`, `role-unread`, `no-machine`, `machine-minutes`, `machine-limit`,
   `never-taken`, `credential` (its machine has no working sign-in for the provider), `key-refused` (the
   provider refused its key: save a new one before starting it again), `disk-full`,
-  `memory-failed`, `turn-refused`, `provider-away` (its provider failed, retries included), `harness-failed`, `wake-refused`, `start-failed` or `ended`. When one
+  `memory-failed`, `turn-refused`, `no-model` (there's no model by the name it was started with, or none
+  it can use: start it again on another), `provider-away` (its provider failed, retries included), `harness-failed`, `wake-refused`, `start-failed` or `ended`. When one
   cause stops three or more agents of a program within 15 minutes, a list says it once, for all of
   them. Ends someone asked for (`stopped`, `stop-unconfirmed`, `retired`, `revoked`, `closed`, `renewed`) are
   never grouped.
@@ -851,7 +857,7 @@ the session it was used in.
   a retry, or a resumed session's plugin sending again, adds nothing.
 - The session's `activity` is the `state` of its latest turn by `at`, with `activity_since`.
 - The sessions list shows each session's `reported_usage` (`activity`, `activity_since`,
-  `reported_at` and `models`, each with its tokens by what they cost: `uncached_input_tokens`, read
+  `reported_at`, which can be a minute behind, and `models`, each with its tokens by what they cost: `uncached_input_tokens`, read
   afresh or written to the cache, `cached_input_tokens`, read from it, and `output_tokens`), or null
   before it has used anything.
 

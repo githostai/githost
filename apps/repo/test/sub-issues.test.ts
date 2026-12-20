@@ -2,7 +2,6 @@
 // the parent, GitHub's limits (one parent, no loop, depth, no pull request, no issue file), triage,
 // and the timeline and Repo events on both ends.
 import { describe, expect, it } from "vitest";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSubs from "../src/issues/issues-subs.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -265,7 +264,7 @@ describe("sub-issues", () => {
   });
 });
 
-describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)", () => {
+describe("the counts kept on the issue row (migrations/issues)", () => {
   /** Every issue whose kept counts differ from a count of its rows: none, after any write. */
   const drift = (access: Repo.ContextAccess): unknown[] =>
     access.context.sql
@@ -504,39 +503,5 @@ describe("the counts kept on the issue row (migrations/issues/0021-counts.sql)",
         from: { repoId: out.me, number: out.p },
       },
     ]);
-  });
-
-  it("are backfilled by their migration on an object made before it", async () => {
-    const out = await withCollab((access) => {
-      const { sql } = access.context;
-      const p = open(access, "parent");
-      const a = open(access, "a");
-      add(access, p, a);
-      IssuesOps.editIssue(
-        access,
-        owner,
-        { number: a, patch: { state: "closed" }, mentions: [] },
-        T0 + 2,
-      );
-      IssuesOps.commentOn(
-        access,
-        owner,
-        { number: a, body: "hi", mentions: [] },
-        T0 + 3,
-      );
-      // As an object made before issue-counts holds it: no columns, and the migration not recorded.
-      for (const c of ["comments", "sub_total", "sub_closed"])
-        sql.exec("ALTER TABLE issues DROP COLUMN " + c);
-      sql.exec("DELETE FROM _migrations WHERE aspect = 'issue-counts'");
-      applyAspectMigrations(access.context.storage, IssuesSql.migrations);
-      return {
-        drift: drift(access),
-        p: IssuesOps.mustIssue(access, p),
-        a: IssuesOps.mustIssue(access, a),
-      };
-    });
-    expect(out.drift).toEqual([]);
-    expect(out.p.subIssues).toEqual({ total: 1, completed: 1 });
-    expect(out.a.comments).toBe(1);
   });
 });

@@ -1,17 +1,6 @@
 // The runner-queue aspect's table: the one runner this queue is. Only this module writes it.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../migrations/runner-queue/runner/0001-runner.sql";
-import migration0002 from "../../migrations/runner-queue/runner/0002-agent.sql";
-import migration0003 from "../../migrations/runner-queue/runner/0003-budgets.sql";
-import migration0004 from "../../migrations/runner-queue/runner/0004-size.sql";
-import migration0005 from "../../migrations/runner-queue/runner/0005-image.sql";
-import migration0006 from "../../migrations/runner-queue/runner/0006-asked.sql";
-import migration0007 from "../../migrations/runner-queue/runner/0007-ended.sql";
-import migration0008 from "../../migrations/runner-queue/runner/0008-disk.sql";
-import left0001 from "../../migrations/runner-queue/runner-left/0001-left.sql";
-import conditions0001 from "../../migrations/runner-queue/runner-conditions/0001-conditions.sql";
-import machine0001 from "../../migrations/runner-queue/runner-machine/0001-machine.sql";
-import told0001 from "../../migrations/runner-queue/runner-told/0001-told.sql";
+import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
@@ -19,25 +8,7 @@ import type { Migration } from "@githost/lib/migrate";
 import type * as RunnerQueue from "./runner-queue.ts";
 
 const runnerMigrations: readonly Migration[] = [
-  { aspect: "runner-queue", version: 1, name: "runner", sql: migration0001 },
-  { aspect: "runner-queue", version: 2, name: "agent", sql: migration0002 },
-  { aspect: "runner-queue", version: 3, name: "budgets", sql: migration0003 },
-  { aspect: "runner-queue", version: 4, name: "size", sql: migration0004 },
-  { aspect: "runner-queue", version: 5, name: "image", sql: migration0005 },
-  { aspect: "runner-queue", version: 6, name: "asked", sql: migration0006 },
-  { aspect: "runner-queue", version: 7, name: "ended", sql: migration0007 },
-  { aspect: "runner-queue", version: 8, name: "disk", sql: migration0008 },
-  // An aspect of its own, so no other branch's next number on `runner-queue` can be taken for it. It
-  // changes only this table.
-  { aspect: "runner-left", version: 1, name: "left", sql: left0001 },
-  {
-    aspect: "runner-conditions",
-    version: 1,
-    name: "conditions",
-    sql: conditions0001,
-  },
-  { aspect: "runner-machine", version: 1, name: "machine", sql: machine0001 },
-  { aspect: "runner-told", version: 1, name: "told", sql: told0001 },
+  { aspect: "runner-queue", version: 8, name: "tables", sql: migration0008 },
 ];
 
 type RunnerRow = {
@@ -226,7 +197,7 @@ function endedFirst(sql: SqlStorage, start: number): boolean {
   );
 }
 
-/** The mark its container's free disk was last told past (0008-disk.sql). */
+/** The mark its container's free disk was last told past. */
 function selectDiskTold(sql: SqlStorage): number {
   return (
     sql
@@ -259,7 +230,7 @@ function setMachine(
   );
 }
 
-/** Whether its owner's Account was last told it's online; undefined: never told (runner-told/0001-told.sql). */
+/** Whether its owner's Account was last told it's online; undefined: never told. */
 function selectLinkTold(sql: SqlStorage): boolean | undefined {
   const told = sql
     .exec<{ readonly told: number | null }>(

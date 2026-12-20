@@ -40,9 +40,6 @@ interface Props {
   row?: boolean;
   /** The base's required checks (…/pulls/:n/page): those get a Required label. */
   required?: RequiredCheck[];
-  /** Whom each agent acts for (lib/collab.ts ownersOf): "reported by builder-7 for ines". A check's
-   *  own `creator.agent_owner` comes first; this map covers rows from before CI kept it. */
-  owners?: Map<string, string>;
   /** Link each check to its job or target. Off for fixed example data (the front page). Default true. */
   link?: boolean | undefined;
   /** A commit with more check runs than one read (100): the slice Load more opened (`chunk`, its
@@ -58,7 +55,7 @@ interface Props {
    *  unless more than a page of them are, and then a row says how many more. */
   fold?: { href: string } | null;
 }
-const { repo, checks, statuses, level = 2, canApprove = false, row = false, required = [], owners = new Map(), link = true, chunk = [], more = null, rollup = null, fold = null } = Astro.props;
+const { repo, checks, statuses, level = 2, canApprove = false, row = false, required = [], link = true, chunk = [], more = null, rollup = null, fold = null } = Astro.props;
 const requiredNames = new Set(required.map((x) => x.context));
 // Required checks githost must run (app_id 15368): a report of one is shown, and never counts.
 const runnerOnly = new Set(required.filter((x) => x.app_id === RUNNER_APP_ID).map((x) => x.context));
@@ -98,24 +95,27 @@ const rows: Row[] = [
   })),
 ];
 for (const r of rows) if (!r.run && runnerOnly.has(r.name)) r.void = true;
-const BAD = new Set(["failure", "error", "timed_out", "action_required"]);
-// Canceled isn't failing: it's counted (and the head says so) on its own.
+const BAD = new Set(["failure", "error", "timed_out"]);
+// Canceled isn't failing: it's counted (and the head says so) on its own. Nor is a run waiting for
+// approval (a fork's, action_required): it hasn't run, so it waits, as GitHub says.
+const HELD = "action_required";
 const CANCELED = "cancelled";
 const WAIT = new Set(["queued", "in_progress", "waiting", "pending"]);
 const counted = rows.filter((r) => !r.void);
 const voided = rows.length - counted.length;
 const bad = counted.filter((r) => BAD.has(r.state)).length;
 const canceled = counted.filter((r) => r.state === CANCELED).length;
+const held = counted.filter((r) => r.state === HELD).length;
 const waiting = counted.filter((r) => WAIT.has(r.state)).length;
 const ok = counted.filter((r) => r.state === "success").length;
-const other = counted.length - bad - canceled - waiting - ok;
+const other = counted.length - bad - canceled - held - waiting - ok;
 // A report that doesn't count leaves its check waiting for githost's run: never "passing". While
 // any check still runs the head says so; canceled is the head only once nothing runs.
-const shownOverall = bad ? "failure" : waiting || voided ? "in_progress" : canceled ? CANCELED : ok ? "success" : "neutral";
+const shownOverall = bad ? "failure" : held || waiting || voided ? "in_progress" : canceled ? CANCELED : ok ? "success" : "neutral";
 // Cut (more than one read): the host's roll-up of every check says the state and the line.
 const cut = more !== null || chunk.length > 0;
 const overall = cut && rollup !== null ? (rollup.state === "failure" ? "failure" : rollup.state === "pending" ? "in_progress" : rollup.state) : shownOverall;
-const parts = [bad && `${bad} failing`, canceled && `${canceled} canceled`, waiting && `${waiting} in progress`, voided && `${voided} not counted`, ok && `${ok} successful`, other && `${other} skipped or neutral`].filter(Boolean);
+const parts = [bad && `${bad} failing`, canceled && `${canceled} canceled`, held && `${held} waiting for approval`, waiting && `${waiting} in progress`, voided && `${voided} not counted`, ok && `${ok} successful`, other && `${other} skipped or neutral`].filter(Boolean);
 const ran = rows.filter((r) => r.run).length;
 const reported = rows.length - ran;
 // Where they came from, after the states, said once: "· run by githost" when githost ran them all,
@@ -162,7 +162,7 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
           <li class="check-row" data-more-chunk={ch ? "" : undefined} id={ch === "first" ? "checks-chunk" : undefined} tabindex={ch === "first" ? -1 : undefined}>
             <StateLabel kind="run" state={r.void ? "waiting" : r.state} label={r.void ? `${ciWord(r.state)} · not counted` : ciWord(r.state)} size="sm" />
             <span class="check-name">{href ? <a href={href}>{r.name}</a> : r.name}{requiredNames.has(r.name) && <> <Label size="sm">Required</Label></>}{r.void && <span class="check-void small"> · githost must run it</span>}{r.detail && <span class="muted small"> · {r.run ? r.detail : <q class="check-said">{r.detail}</q>}</span>}</span>
-            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login ?? owners.get(r.by.login)} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
+            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
             {canApprove && r.approve && (
               <form method="post" action={runPath(repo, r.approve)}><input type="hidden" name="action" value="approve" /><Button type="submit" size="sm" icon="check">Approve and run</Button></form>
             )}
@@ -187,7 +187,7 @@ const safe = (u: string | null) => (u && (u.startsWith("/") || /^https?:\/\//.te
           <li class:list={["box-row", "check-row", { "check-ok": !r.void && order(r.state) >= 2 }]} data-more-chunk={ch ? "" : undefined} id={ch === "first" ? "checks-chunk" : undefined} tabindex={ch === "first" ? -1 : undefined}>
             <StateLabel kind="run" state={r.void ? "waiting" : r.state} label={r.void ? `${ciWord(r.state)} · not counted` : ciWord(r.state)} size="sm" />
             <span class="check-name">{href ? <a href={href}>{r.name}</a> : r.name}{requiredNames.has(r.name) && <> <Label size="sm">Required</Label></>}{r.void && <span class="check-void small"> · githost must run it</span>}{r.detail && <span class="muted small"> · {r.run ? r.detail : <q class="check-said">{r.detail}</q>}</span>}</span>
-            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login ?? owners.get(r.by.login)} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
+            <span class="check-side small muted">{r.run ? (mixed && <span class="nowrap">run by githost</span>) : <span class="check-by">reported by <Who name={r.by.login} kind={r.by.type === "Bot" ? "Bot" : "User"} size={16} forWhom={r.by.agent_owner?.login} /></span>}{r.took && <span class="nowrap">{(!r.run || mixed) && "· "}{r.took}</span>}</span>
             {canApprove && r.approve && (
               <form method="post" action={runPath(repo, r.approve)}><input type="hidden" name="action" value="approve" /><Button type="submit" size="sm" icon="check">Approve and run</Button></form>
             )}
