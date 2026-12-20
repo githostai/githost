@@ -381,7 +381,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
                             <dl class="set-facts">
                               {(permitted(t, "write") !== "" || t.agentsOrg !== null) && <div><dt>Can write</dt><dd>{[permitted(t, "write"), t.agentsOrg !== null ? `Agents of ${t.agentsOrg}` : ""].filter((x) => x !== "").join(", ")}</dd></div>}
                               {permitted(t, "read") !== "" && <div><dt>Can read</dt><dd>{permitted(t, "read")}</dd></div>}
-                              <div><dt>Where</dt><dd>{t.repositories === "all" ? "All repositories" : [...t.repositories, ...(t.closed > 0 ? [t.closed === 1 ? "a repository you can’t open" : `${t.closed} repositories you can’t open`] : []), ...(t.unread > 0 ? [`and ${t.unread} more`] : [])].join(", ")}</dd></div>
+                              <div><dt>Where</dt><dd>{t.repositories === "all" ? "All repositories" : [...t.repositories, ...(t.closed > 0 ? [t.closed === 1 ? "a repository you can't open" : `${t.closed} repositories you can't open`] : []), ...(t.unread > 0 ? [`and ${t.unread} more`] : [])].join(", ")}</dd></div>
                               {t.refs?.length ? <div><dt>Branches</dt><dd>{t.refs.join(", ")}</dd></div> : null}
                             </dl>
                           </details>

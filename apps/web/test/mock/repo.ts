@@ -1368,7 +1368,6 @@ export default {
           ),
           ...byId,
         ],
-        unread: { names: [], ids: [] },
       });
     }
     // What a page's statuses name: atlas's #3 is open and its #12 merged; anything else isn't there.
