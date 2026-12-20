@@ -966,6 +966,18 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "listing",
     method: "GET",
+    path: "/agents/said",
+    accepts: [principal],
+    subrequests: 1,
+    // GET /statuses/latest's, then the agents the caller leads, at most MAX_LED: each its place, its
+    // row and whether the caller reads it (listing.test, "answers who the caller leads").
+    rows: { read: 60, written: 0, each: { read: 3, written: 0, most: 100 } },
+    summary:
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, whoever spoke last first, each as GET /agents/listing has it, and whether there are more.",
+  },
+  {
+    aspect: "listing",
+    method: "GET",
     path: "/agents/incidents",
     accepts: [principal],
     subrequests: 1,

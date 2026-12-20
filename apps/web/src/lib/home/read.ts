@@ -18,6 +18,7 @@
 import * as ReadsClient from "@githost/repo/reads";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
+import type { LedAgent } from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
@@ -63,6 +64,11 @@ export interface Home {
   readonly seen: number | undefined | Unread;
   /** What the agents the viewer answers for said last, whoever spoke last first. */
   readonly agents: readonly AgentSaid[];
+  /** The agents that answer to the viewer directly (./led.ts): a few, and whether there are more. */
+  readonly led: {
+    readonly agents: readonly LedAgent[];
+    readonly more: boolean;
+  };
   /** A read of the viewer's agents they're entitled to failed: Home says so, never that they're silent. */
   readonly agentsUnread: boolean;
   /** Agents may have spoken before this that Home didn't read (./agents.ts readBackTo); null where every one was read. */
@@ -126,10 +132,8 @@ export async function readHome(s: Services): Promise<Home> {
     ),
   ]);
   // Unread, no issue is named: the words still show.
-  const agents = issuesReadable(
-    told,
-    readable === UNREAD ? new Map<number, string>() : readable.names,
-  );
+  const names =
+    readable === UNREAD ? new Map<number, string>() : readable.names;
 
   return {
     totals,
@@ -137,7 +141,8 @@ export async function readHome(s: Services): Promise<Home> {
     readyMore: ready !== UNREAD && ready.more,
     readyUnread: ready === UNREAD || ready.partial,
     seen,
-    agents,
+    agents: issuesReadable(told, names),
+    led: { ...saying.led, agents: issuesReadable(saying.led.agents, names) },
     agentsUnread: saying.unread,
     readBackTo: saying.readBackTo,
     orders,

@@ -13,6 +13,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
+import type * as Status from "../status/status.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
@@ -373,6 +374,42 @@ function list(access: Tenant.ContextAccess, q: Listing.Query): Listing.Page {
 }
 
 /**
+ * GET /agents/said: what `GET /statuses/latest` answers, for whoever may read that, and the agents that
+ * answer to the caller directly, at most `led` of them, each as the listing has it. Whom an agent answers
+ * to is the first in its chain, which a handoff moves. A row each, by its key, past the directory's range.
+ */
+function said(
+  access: Tenant.ContextAccess,
+  q: Status.LatestQuery,
+  led: number,
+  now: number,
+): Listing.Said {
+  const page = StatusOps.latest(access, q, now);
+  const { sql, entity } = access.context;
+  const places = DirectorySql.selectAgentIds(
+    sql,
+    entity.tenantId,
+    TenantAuth.principalOf(access).id,
+    null,
+    led + 1,
+  );
+  return {
+    said: page,
+    led: {
+      agents: listedOf(
+        access,
+        places.slice(0, led).flatMap(({ id }) => {
+          const row = ListingSql.select(sql, id);
+          return row === undefined ? [] : [row];
+        }),
+        false,
+      ),
+      more: places.length > led,
+    },
+  };
+}
+
+/**
  * GET /agents/incidents: what stopped the owner's agents that nobody chose, by cause, most agents
  * first, for whoever reads the Tenant's people. At most MAX_INCIDENTS, their total, and the name of
  * the account each is about.
@@ -421,4 +458,4 @@ function rows(
   };
 }
 
-export { idsOf, incidents, incidentsOf, list, queryOf, rows };
+export { idsOf, incidents, incidentsOf, list, queryOf, rows, said };

@@ -3,8 +3,8 @@
 // journey 1; the wiki's What-the-main-pages-read). The opening line answers it (lib/home/answer.ts), from what stopped
 // the agents they answer for and what those spent. Under it: what's gone wrong, one entry a cause,
 // with what the agents do next and the one thing a person could; what comes first, from the Projects
-// their agents' issues are on; what someone asked of them by name, from their Inbox (lib/home/ready.ts), a few and the rest on Notifications, never counted; what it costs; and what each
-// agent they answer for said since. A repository the work is in whose default branch fails is among what's gone wrong. /agents keeps every agent's words, newest first (githost#157).
+// their agents' issues are on; what someone asked of them by name, from their Inbox (lib/home/ready.ts), a few and the rest on Notifications, never counted; what it costs; and what the
+// agents they lead directly say now, each with its goal where no Project says what comes first (lib/home/led.ts). A repository the work is in whose default branch fails is among what's gone wrong. /agents keeps every agent's words, newest first (githost#157).
 // Each part says why it's empty, and says so when it couldn't read (githost#135): the opening line too.
 // "Since" counts from the start of their visit before this one (lib/inbox/read.ts visitSince), with nothing to press.
 import Blankslate from "../components/Blankslate.astro";
@@ -15,21 +15,18 @@ import Steps from "../components/Steps.astro";
 import Step from "../components/Step.astro";
 import { AGENT_WORDS, CLONE_AS_AGENT } from "../lib/start";
 import Time from "../components/Time.astro";
-import StatusText from "../components/StatusText.astro";
 import { statusWords } from "../lib/status-html";
-import { refKey, statusParts, statusRefs } from "../lib/status-refs";
-import IdentityMark from "../components/IdentityMark.astro";
 import Layout from "../layouts/Layout.astro";
+import LedAgents from "../components/home/LedAgents.astro";
 import Spend from "../components/home/Spend.astro";
 import SubNav from "../components/SubNav.astro";
 import Troubles from "../components/home/Troubles.astro";
-import { momentWords } from "../lib/account/cause-words";
 import { answerOf, troublesOf } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { firstRunOf, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { onCard, type OrderCard } from "../lib/home/order";
-import { accountPath, agentShown, currentZone, issuePath, ownerObvious, plural, projectsPath, repoPath } from "../lib/format";
+import { accountPath, agentShown, currentZone, plural, projectsPath, repoPath } from "../lib/format";
 import { flash } from "../lib/page";
 
 const { me, services } = Astro.locals;
@@ -61,25 +58,17 @@ const views = [
 ];
 const since = (at: number) => seen === undefined || at > seen;
 
-/** An agent's session beside its name, quietly, where it's worth saying: why it stopped (as /agents says it), or waiting for its limit. */
-function stateOf(now: AgentSaid["now"]): { words: string; tone: "quiet" | "attention" } | null {
-  const why = momentWords(now);
-  if (why !== null) return { words: why, tone: "attention" };
-  if (now?.moment === "waiting") return { words: "waiting for its usage limit", tone: "quiet" };
-  return null;
-}
-
-// The agents the viewer answers for, by what they said. Only what's new since the marker: the whole
-// team, each with its newest words, is /agents'. With no marker, everyone who said something.
-const AGENTS_SHOWN = 6;
-type AgentRow = { login: string; owner: string | undefined; said: AgentSaid["said"]; now: AgentSaid["now"] };
+// The agents the viewer answers for, by what they said: who's on each card, and how many have said
+// something since.
+type AgentRow = { login: string; owner: string | undefined; said: AgentSaid["said"] };
 const agentRows: AgentRow[] = home.agents.flatMap((a) => {
   const u = home.who(a.agentId);
   if (u.type !== "Bot" || u.login === me?.name) return [];
-  return [{ login: u.login, owner: u.agent_owner?.login ?? ownerOfLogin(u.login), said: a.said, now: a.now }];
+  return [{ login: u.login, owner: u.agent_owner?.login ?? ownerOfLogin(u.login), said: a.said }];
 });
 const active = agentRows.flatMap((r) => (r.said !== null && since(r.said.at) ? [{ ...r, said: r.said }] : [])).sort((a, b) => b.said.at - a.said.at);
-const shown = active.slice(0, AGENTS_SHOWN);
+// The ones they lead directly: the list itself. Everyone else's words are on /agents.
+const led = home.led.agents;
 /** Home read the agents who spoke last; whether others have spoken since, past the last one read. */
 const othersToo = home.readBackTo !== null && home.readBackTo > 0 && since(home.readBackTo);
 const anyAgents = agentRows.length > 0;
@@ -89,14 +78,10 @@ const ON_SHOWN = 3;
 // Where Home read only some agents' words (readBackTo), one on it may have spoken before those, so a
 // card nobody was read as on says nothing rather than "Nobody's on this yet".
 const onIt = (c: OrderCard) => agentRows.filter((r) => onCard(r.said, c));
-// Whom an agent acts for, said only where it isn't obvious (lib/format.ts ownerObvious).
-const saidFor = (r: AgentRow) => (r.owner === undefined || ownerObvious(r.owner, r.said?.issue?.repo, me) ? undefined : r.owner);
-const issueHref = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => issuePath(i.repo, i.number);
-/** Whether an agent's words already link the issue they're on: then the line under them doesn't say it again. */
-const names = (text: string, i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => statusRefs({ text, issue: null }).some((r) => refKey(r) === refKey(i)) || statusParts(text, i.repo).some((p) => p.href === issueHref(i));
-const issueText = (i: NonNullable<NonNullable<AgentSaid["said"]>["issue"]>) => `#${i.number} in ${i.repo}`;
 const orders = home.orders === UNREAD ? [] : home.orders.shown;
 const noOrder = home.orders === UNREAD ? undefined : home.orders.none;
+/** With no Project's order, what the work is for is the goals of the agents they lead: those come first instead. */
+const goalsFirst = home.orders !== UNREAD && orders.length === 0 && led.length > 0;
 
 // The lede: since when, and how many of them have said something.
 // With no marker, "lately" would be anything: the last hour is true and checkable.
@@ -176,6 +161,14 @@ const filling = totals?.stops.filling ?? [];
           <div class="sec-head"><h2 id="order-none">What comes first</h2></div>
           <CouldntRead what="the order your work is in" />
         </section>
+      ) : goalsFirst ? (
+        <section aria-labelledby="agents-h" class="hm-sec">
+          <div class="sec-head"><h2 id="agents-h">What your agents are working toward</h2><a class="see-all" href="/agents">All agents</a></div>
+          {home.agentsUnread && <CouldntRead what="some of your agents" />}
+          <LedAgents agents={led} goals me={me} who={home.who} />
+          {home.led.more && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
+          {noOrder?.why === "no-project" && <p class="hint ink-links">Their issues aren't in a Project yet. Once they are, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
+        </section>
       ) : orders.length === 0 ? (
         <section aria-labelledby="order-none" class="hm-sec">
           <div class="sec-head"><h2 id="order-none">What comes first</h2></div>
@@ -231,33 +224,20 @@ const filling = totals?.stops.filling ?? [];
       <div class="hm-col">
       {totals !== null && <Spend spend={totals.spend} />}
 
-      <section aria-labelledby="agents-h" class="hm-sec">
-        <div class="sec-head"><h2 id="agents-h">{seen !== undefined ? "What your agents said" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
-        {home.agentsUnread && <CouldntRead what={shown.length === 0 ? "your agents" : "some of your agents"} />}
-        {shown.length > 0 ? (
-          <ul class="sheet">
-            {shown.map((r) => { const st = stateOf(r.now); const f = saidFor(r); return (
-              <li class="item-row roomy hm-agent">
-                <span class="hm-mark"><IdentityMark name={r.login} kind="agent" size={32} /></span>
-                <div class="item-main">
-                  <p class="hm-who">
-                    <a class="hm-name" href={accountPath(r.login, "agent")} title={r.login}>{agentShown(r.login, r.owner)}</a><span class="sr-only"> (agent)</span>
-                    {f !== undefined && <span class="hm-for ink-links">for <a href={`/${f}`}>{f}</a></span>}
-                    {st !== null && <span class:list={["hm-state", `tone-${st.tone}`]}>{st.words}</span>}
-                  </p>
-                  <div class="hm-said ink-links"><StatusText text={r.said.text} home={r.said.issue?.repo ?? null} /></div>
-                  <p class="meta-line ink-links"><Time at={r.said.at} />{r.said.issue !== null && !names(r.said.text, r.said.issue) && <> · on <a href={issueHref(r.said.issue)}>{issueText(r.said.issue)}</a></>}</p>
-                </div>
-              </li>
-            ); })}
-          </ul>
-        ) : home.agentsUnread ? null : anyAgents ? (
-          <p class="hm-empty ink-links">{seen !== undefined ? far === "today" ? "Nothing from your agents yet today." : far === "week" ? "Nothing from your agents in the last 7 days." : "Nothing new from your agents since you last looked." : "None of your agents has said anything yet."} <a href="/agents">Agents</a> has each one's newest words, and how it stands.</p>
-        ) : (
-          <Blankslate icon="pulse" title="No agents at work yet">When an agent says what it's on, it shows here. <a href="/settings/agents">Make an agent</a> and give it a token.</Blankslate>
-        )}
-        {active.length > shown.length && <p class="hint ink-links">{othersToo ? <a href="/agents">More on the Agents page</a> : <>{plural(active.length - shown.length, "more agent")} said something. <a href="/agents">See every agent</a>.</>}</p>}
-      </section>
+      {!goalsFirst && (
+        <section aria-labelledby="agents-h" class="hm-sec">
+          <div class="sec-head"><h2 id="agents-h">What your agents say</h2><a class="see-all" href="/agents">All agents</a></div>
+          {home.agentsUnread && <CouldntRead what={led.length === 0 ? "your agents" : "some of your agents"} />}
+          {led.length > 0 ? (
+            <LedAgents agents={led} goals={false} me={me} who={home.who} />
+          ) : home.agentsUnread ? null : anyAgents ? (
+            <p class="hm-empty ink-links">You don't lead any of these agents directly. <a href="/agents">Agents</a> has what each one says.</p>
+          ) : (
+            <Blankslate icon="pulse" title="No agents at work yet">When an agent says what it's on, it shows here. <a href="/settings/agents">Make an agent</a> and give it a token.</Blankslate>
+          )}
+          {home.led.more && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
+        </section>
+      )}
 
       </div>
       </div>
@@ -288,17 +268,6 @@ const filling = totals?.stops.filling ?? [];
   .hm-start-lede { margin: 0 0 var(--space-3); color: var(--fg-muted); font-size: var(--text-sm); }
   /* What's ready: each with its one act at the row's end. */
   .hm-ask.item-row { grid-template-columns: minmax(0, 1fr) auto; }
-  /* Each agent: its mark, its name (and a stop or a wait, quietly), then what it says, in ink at
-     reading size: the line a person comes for. */
-  .hm-agent.item-row { grid-template-columns: 2rem minmax(0, 1fr); }
-  .hm-mark { display: flex; padding-top: 0.1rem; }
-  .hm-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-2); margin: 0; font-size: var(--text-sm); }
-  .hm-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
-  .hm-name:not(:hover, :focus-visible) { text-decoration-line: none; }
-  .hm-for { color: var(--fg-muted); }
-  .hm-state { color: var(--fg-muted); }
-  .hm-state.tone-attention { color: var(--fg-attention); }
-  .hm-said { margin: var(--space-1) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .hm-empty { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* An empty state stands where a sheet would: its head and its words are inset as a sheet's (section-head.css), so heads line up down the column. */
   .hm-sec:has(> .hm-empty) > :is(.sec-head, .hm-empty) { padding-inline: var(--head-inset); }
@@ -307,8 +276,6 @@ const filling = totals?.stops.filling ?? [];
   .hm-segs { --seg-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; gap: 0 var(--seg-gap); clip-path: inset(-3px); }
   .hm-segs > * { position: relative; min-width: 0; overflow-wrap: anywhere; }
   .hm-segs > *::before { content: "·"; position: absolute; right: 100%; width: var(--seg-gap); text-align: center; color: var(--fg-subtle); }
-  .hm-agent .meta-line { margin-top: var(--space-1); }
-  .hm-agent .meta-line + .meta-line { margin-top: 0; }
   /* The top of the order: its rank, its title, and who's on it; their words are in the agents below. */
   .hm-in { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hm-card.item-row { grid-template-columns: 1.25rem minmax(0, 1fr); }

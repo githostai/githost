@@ -3898,7 +3898,16 @@ const TENANTS: Record<
         repoIds:
           url.searchParams.get("accountId") === String(SCOUT) ? [13, 7] : [],
       });
-    // The org's agents' newest words: scout has said nothing (Home reads them as its owner, ada).
+    // Home's read of the org's agents, as its owner ada: scout has said nothing, and nobody there is hers to lead.
+    if (method === "GET" && url.pathname === "/agents/said" && !agent)
+      return json({
+        said: {
+          agents: [{ agentId: SCOUT, status: null, actedAt: null }],
+          next: null,
+        },
+        led: { agents: [], more: false },
+      } satisfies Listing.Said);
+    // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
     if (method === "GET" && url.pathname === "/statuses/latest" && !agent)
       return json({
@@ -4561,6 +4570,42 @@ const TENANTS: Record<
         cursor: null,
       });
     // ada's agents' newest words (Home, Standing): builder-1 has said nothing yet.
+    // Home's read of her agents: builder-1 is hers to lead, with a goal in words, and hasn't said anything;
+    // ledger-bot, also hers, ran out of budget after its last words.
+    if (method === "GET" && url.pathname === "/agents/said" && !agent) {
+      const at = Date.now() - 3_600_000;
+      const held = {
+        state: "working" as const,
+        sentence: "Anyone can stream a large file without it failing",
+        setBy: 101,
+        setAt: at,
+        claim: null,
+        lastCall: null,
+        version: 1,
+      };
+      return json({
+        said: {
+          agents: [{ agentId: BUILDER, status: null, actedAt: null }],
+          next: null,
+        },
+        led: {
+          agents: [
+            started(BUILDER, "builder-1", at, { creatorId: 101, held }),
+            started(BUILDER + 4, "ledger-bot", at - 1, {
+              creatorId: 101,
+              budgetSpentAt: at,
+              status: {
+                id: 91,
+                text: "Still counting the ledger",
+                issue: null,
+                at: at - 1,
+              },
+            }),
+          ],
+          more: false,
+        },
+      } satisfies Listing.Said);
+    }
     // Every agent's words are ada's alone (status-ops readsAll): her agent asking is refused.
     if (
       method === "GET" &&

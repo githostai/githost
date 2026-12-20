@@ -415,7 +415,7 @@ async function statusAt(path: string): Promise<number> {
 /**
  * Make one Tenant read fail with `status` (403, 404, 503…), or put it back with null: the mock's
  * switch (mock/repo.ts FAILING), for what a page says when a read it depends on fails (githost#135).
- * `tenant` is the object's name, as `t101`; `path` the route's, as `/statuses/latest`.
+ * `tenant` is the object's name, as `t101`; `path` the route's, as `/agents/said`.
  */
 async function failRead(
   tenant: string,
@@ -452,19 +452,21 @@ void describe("server rendering", () => {
     assert.ok(used > 0 && used <= 16, `Home made ${String(used)} subrequests`);
     const section = (id: string) =>
       html.split(`id="${id}"`)[1]?.split("</section>")[0] ?? "";
-    // What comes first, then what's ready, then what the agents say.
-    const at = ["order-none", "ready-h", "agents-h"].map((id) =>
+    // No issue her agents are on is in a Project, so the goals of those she leads come first, then what's
+    // ready, then what it costs.
+    const at = ["agents-h", "ready-h", "spend-h"].map((id) =>
       html.indexOf(`id="${id}"`),
     );
     assert.ok(
       at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1]!)),
       `sections out of order: ${at.join(",")}`,
     );
-    // No agent has said which issue it's on, so there's no order to show: it says why.
+    // Each agent she leads, with its goal; one that stopped says why, and not its last words.
     assert.match(
-      section("order-none"),
-      /None of your agents has said which issue it(?:'|&#39;)s on/,
+      section("agents-h"),
+      /What your agents are working toward<[\s\S]*?>builder-1<[\s\S]*?Anyone can stream a large file without it failing[\s\S]*?hasn(?:'|&#39;)t said anything yet[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
+    assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
     // builder-1's pull request mentions her: ready for her, as her Inbox says, with its one act. Nothing
     // asks her to review or merge it.
     assert.match(
@@ -533,7 +535,7 @@ void describe("server rendering", () => {
       await failRead("t1", "GET", "/agents/home", null);
     }
     // ada's own Tenant failing to answer her agents' words is a read that failed, not silence.
-    await failRead("t101", "GET", "/statuses/latest", 503);
+    await failRead("t101", "GET", "/agents/said", 503);
     try {
       const agents = await home();
       assert.match(
@@ -545,7 +547,7 @@ void describe("server rendering", () => {
         /No agents at work yet|Nothing new from your agents/,
       );
     } finally {
-      await failRead("t101", "GET", "/statuses/latest", null);
+      await failRead("t101", "GET", "/agents/said", null);
     }
     assert.doesNotMatch(await home(), /Couldn’t read/);
   });

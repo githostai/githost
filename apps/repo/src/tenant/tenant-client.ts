@@ -1575,6 +1575,22 @@ async function tenantHome(
   ).json<Listing.Home>();
 }
 
+/** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
+async function tenantAgentsSaid(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q: { readonly creatorId: number | null; readonly limit: number },
+): Promise<Listing.Said> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/said" + query({ creatorId: q.creatorId, limit: q.limit }),
+    )
+  ).json<Listing.Said>();
+}
+
 /** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out. */
 async function tenantListingRows(
   access: Tenant.DomainAccess,
@@ -2031,6 +2047,7 @@ export {
   tenantAccountsWhich as accountsWhich,
   tenantFeedAgents as feedAgents,
   tenantHome as home,
+  tenantAgentsSaid as agentsSaid,
   tenantIncidents as incidents,
   tenantListing as listing,
   tenantSpend as spend,
