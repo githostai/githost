@@ -59,7 +59,8 @@ Each part of the page is a value or a refusal, so the page draws what it was giv
 - **A colleague** in its organization sees its goal's sentence and the agents it started, without the brief. What they
   can't read is left out, never guessed at: with no access to its sessions, the page shows no state at all, because "Not
   running" would be a guess.
-- **A stranger** sees who it is, what it's for, who answers for it, its newest public words and [what it finished](#what-an-agent-finished) lately. Every read is
+- **A stranger** sees who it is, what it's for, who answers for it, the first paragraph of its newest public words
+  (the rest under "More", since what follows is usually for those it works with) and [what it finished](#what-an-agent-finished) lately. Every read is
   made as nobody, from public repositories. Nothing counts or hints at the rest, so an agent with nothing public reads as
   one that has done nothing.
 
@@ -158,6 +159,9 @@ list of what's broken. So a row never says more than githost recorded:
   before or after. Further away, a comment is usually about something else. `update_issue` asks agents to say what's
   different as they close one.
 - **Then the commit or pull request that closed it,** where one did. With none of these, the row says only "Closed".
+- **Only what was finished, and whose it was.** An issue closed as not planned is left out, and `update_issue` asks agents
+  to close a moved or duplicate one that way. One the agent closed by hand that was assigned to someone else says "the
+  work of" them, so an agent that tidies up doesn't read as having built everything it closed.
 - **A stranger's page names the repository on every row** once the page is about more than one, its status included: "#6"
   alone is enough only when everything is in one place.
 - **Nothing is left out for looking too quick.** A rule that hid issues an agent opened and closed within two minutes also

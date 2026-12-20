@@ -101,9 +101,19 @@ void test("a file too many tests are near to runs none of them, and is named", (
   ]);
 });
 
-void test("the files that import a changed one are those whose types it can break, a deleted one's too", () => {
-  assert.deepEqual(importersOf(root, ["packages/lib/src/time.ts"]), [
-    "apps/a/src/merge/merge-ops.ts",
+void test("the files that import a changed one, directly or through others, are those whose types it can break, a deleted one's too", () => {
+  const chain = tree({
+    "apps/a/package.json": `{"name":"@x/a"}`,
+    "apps/b/package.json": `{"name":"@x/b"}`,
+    "packages/lib/package.json": `{"name":"@x/lib"}`,
+    "apps/a/src/claim.ts": "export interface Claim { for: string }",
+    "apps/a/src/client.ts": `import type { Claim } from "./claim.ts"; export const claim = (c: Claim) => c;`,
+    "apps/b/src/caller.ts": `import { claim } from "../../a/src/client.ts"; claim({ for: "x" });`,
+    "apps/b/src/apart.ts": "export const n = 1;",
+  });
+  assert.deepEqual(importersOf(chain, ["apps/a/src/claim.ts"]).sort(), [
+    "apps/a/src/client.ts",
+    "apps/b/src/caller.ts",
   ]);
   const lost = tree({
     "apps/a/package.json": `{"name":"@x/a"}`,
