@@ -5382,8 +5382,9 @@ impl Runner {
             .saturating_sub(at_base)
             .min(data.len() as u64);
         let mut resent = 0;
-        // Bounded: a piece per 4 MiB, plus a few offset corrections from githost and pieces sent again.
-        for _ in 0..(data.len() >> 22) + 4 {
+        // Bounded: a piece per 4 MiB, plus a few offset corrections from githost, and three pieces sent
+        // again with the try that gives up on one.
+        for _ in 0..(data.len() >> 22) + 8 {
             let end = (off as usize + (4 << 20)).min(data.len());
             let fin = last && end == data.len();
             if end as u64 == off && !fin {
