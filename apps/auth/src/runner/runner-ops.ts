@@ -27,6 +27,7 @@ import { isAgentId } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as TenantClient from "@githost/repo/tenant";
+import * as InboxClient from "@githost/repo/inbox";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
@@ -34,6 +35,7 @@ import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as Credential from "../credential/credential.ts";
+import * as NoticeOps from "../notice/notice-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as Claude from "../claude/claude.ts";
 import { signService } from "../sign.ts";
@@ -296,11 +298,102 @@ function linkRunner(
   message: Inbound.RunnerLinkMessage,
 ): void {
   const { context } = access;
-  RunnerSql.link(
-    context.sql,
-    { accountId: context.entity.accountId, id: message.runner },
-    { online: message.online, at: message.at },
+  const ref = { accountId: context.entity.accountId, id: message.runner };
+  context.storage.transactionSync(() => {
+    const before = RunnerSql.select(context.sql, ref)?.link ?? null;
+    const moved = RunnerSql.link(context.sql, ref, {
+      online: message.online,
+      at: message.at,
+    });
+    // Back after it was told offline: the line its going made, if it stopped anyone, says so now.
+    if (moved && message.online && before !== null && !before.open)
+      QueueSql.enqueue<RunnerActor.BackMessage>(
+        context.sql,
+        {
+          type: "runner/back",
+          runnerId: message.runner,
+          leftAt: before.at,
+          at: message.at,
+          after: 0,
+        },
+        { priority: Queue.PRIORITY_BACKGROUND },
+      );
+  });
+}
+
+/** A runner's page, as its owner's people open it. */
+function runnerPage(entity: Account.Val, id: string): string {
+  return (
+    (entity.type === "Organization"
+      ? "/orgs/" + encodeURIComponent(entity.login)
+      : "") +
+    "/settings/runners/" +
+    encodeURIComponent(id)
   );
+}
+
+/**
+ * The runner/back message: the computer is connected again, so the line its going offline made (the
+ * agents' makers' one line for incident `runner-lost:<runner>:<left at>`, auth's session-ops.ts lostFold)
+ * says it's back, and leaves its people's lists: a delivery each to a page of them (NoticeOps.peoplePage),
+ * the next page queued. One whose going stopped nobody made no line, and the delivery changes nothing
+ * (threads-ops.ts settled). A removed computer isn't back.
+ */
+async function settleLost(
+  context: Account.Context,
+  message: RunnerActor.BackMessage,
+): Promise<void> {
+  const { entity, env, sql } = context;
+  const runner = RunnerSql.select(sql, {
+    accountId: entity.accountId,
+    id: message.runnerId,
+  });
+  if (runner === undefined || runner.revokedAt !== null) return;
+  const { recipients, next } = await NoticeOps.peoplePage(
+    context,
+    message.after,
+  );
+  const incident =
+    "runner-lost:" + message.runnerId + ":" + String(message.leftAt);
+  for (const recipient of recipients) {
+    const token = await signService({
+      keys: env.SERVICE_KEYS,
+      purpose: "deliver",
+      aud: ["repo"],
+      acting: { for: recipient },
+      rid: crypto.randomUUID(),
+    });
+    await InboxClient.deliver(
+      { InboxDomain: env.InboxDomain, token },
+      { accountId: recipient },
+      {
+        event: "runner-back:" + message.runnerId + ":" + String(message.at),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: incident,
+          title: runner.name + " is back online",
+          url: runnerPage(entity, runner.id),
+        },
+        reason: "account",
+        involved: null,
+        actor: null,
+        retiredMentionId: null,
+        watch: null,
+        state: null,
+        look: false,
+        settled: true,
+        admin: false,
+        at: message.at,
+      },
+    );
+  }
+  if (next !== null)
+    QueueSql.enqueue<RunnerActor.BackMessage>(
+      sql,
+      { ...message, after: next },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
 }
 
 /** A container is its agent's: it isn't sized or removed as a computer is. */
@@ -992,6 +1085,7 @@ async function changeAllowed(
 export {
   changeAllowed,
   closeQueue,
+  settleLost,
   listAllowed,
   containerAgentOf,
   credentialFor,

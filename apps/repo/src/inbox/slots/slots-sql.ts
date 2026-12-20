@@ -425,14 +425,15 @@ function dropSlot(sql: SqlStorage, key: string): void {
   sql.exec("DELETE FROM slots WHERE key = ? RETURNING key", key).toArray();
 }
 
-/** Every slot in one repository (muting it), but a watch's answer: that was asked for by name. */
-function dropRepoSlots(sql: SqlStorage, repoId: number): void {
-  sql
-    .exec(
+/** Every slot in one repository (muting it), but a watch's answer: that was asked for by name. Their keys. */
+function dropRepoSlots(sql: SqlStorage, repoId: number): string[] {
+  return sql
+    .exec<{ key: string }>(
       "DELETE FROM slots WHERE repo_id = ? AND reason <> 'watch_done' RETURNING key",
       repoId,
     )
-    .toArray();
+    .toArray()
+    .map((r) => r.key);
 }
 
 /** The readability check failed: the slot waits until `due`, its attempt counted. */

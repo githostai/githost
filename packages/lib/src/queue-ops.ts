@@ -329,7 +329,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
  * `_retention` passes, while a class moves onto the queue; undefined when it has none). Called only
  * on a constructed Domain: the skill's fetch tail runs it only when the context exists.
  *
- * What it reads (MECHANISMS.md §0): nothing, when this wake already knows when the queue is next due
+ * What it reads (the wiki's What-githost-may-cost, rule 2): nothing, when this wake already knows when the queue is next due
  * (each enqueue and each claim keeps that in memory) and what alarm is stored; otherwise one row per
  * priority, the first of each, and the alarm, once. It calls setAlarm only when the time moves.
  *

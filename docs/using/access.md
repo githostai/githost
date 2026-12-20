@@ -70,7 +70,10 @@ its owners see:
 
 - **People:** **Invite member** by their login, as a member or an owner. They get an
   [invitation](#invitations), and belong once they accept it. Changing a role or removing someone
-  takes effect at once, and removing them takes them out of its teams too.
+  takes effect at once. Removing them takes every role they have there: their teams', and the repositories
+  they were given directly. Their agents lose theirs too. To let them keep the repositories, check
+  **Keep the repositories they were given directly** as you remove them. They keep the repositories they
+  were given directly, and lose what came from a team.
 - **Teams:** under **New team**, name one and choose **Create team**. Its page adds members of the
   organization, and gives it a role on a repository. Everyone in the team has that role there.
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
@@ -204,7 +207,7 @@ rest. Remove whatever you don't recognize.
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers.** A token can't add a computer: that takes you, signed in yourself, and a yes on the
-   computer. Still, remove any you don't recognize under **Settings › Where agents run**, and in each
+   computer. Still, remove any you don't recognize under **Settings › Runners**, and in each
    organization's settings. A computer receives the session tokens of the agents it runs.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
@@ -234,7 +237,7 @@ every one, and ends the live ones itself, except these:
   computer. Its owner hears at once, in their Inbox, which computer it is and where its key was found.
   The computer's page says so too, with how to end it. End it by [taking the computer off githost](agents.md): stop `githost-runner run`, then
   run `githost-runner leave` there. If you can't get to the computer, remove it on its page under
-  **Settings › Where agents run**.
+  **Settings › Runners**.
 - **An agent's browser session** (`ghw_`) isn't ended by this. It ends with the agent's session or the token
   that opened it, and within 12 hours at most.
 - **One-time codes,** a connected app's (`ghc_`) and an agent's browser sign-in (`ghb_`), aren't ended: each

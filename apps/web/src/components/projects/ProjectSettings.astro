@@ -123,7 +123,7 @@ const visibility = project.public ? "public" : "private";
                   <div class="set-row">
                     <div class="set-row-main">
                       <p class="set-row-h">{f.name}</p>
-                      <p class="set-row-d">{kindName(f.dataType)}{f.dataType === "SINGLE_SELECT" ? ` · ${many(f.options.length, "option")}` : f.iteration !== null ? ` · ${many(f.iteration.iterations.length, "iteration")}` : ""}</p>
+                      <p class="set-row-d">{kindName(f.dataType)}{f.dataType === "SINGLE_SELECT" || f.dataType === "MULTI_SELECT" ? ` · ${many(f.options.length, "option")}` : f.iteration !== null ? ` · ${many(f.iteration.iterations.length, "iteration")}` : ""}</p>
                     </div>
                     <div class="set-row-side"><Button size="sm" href={fieldPath(base, f.fieldId)} aria-label={`Edit the field ${f.name}`}>Edit</Button></div>
                   </div>

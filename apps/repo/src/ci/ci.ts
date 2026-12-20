@@ -786,7 +786,16 @@ export interface CacheLookup {
     readonly scope: string;
     readonly size: number;
     readonly exact: boolean;
+    /** What each part of its archive hashes to, in order; none when it was saved without them. */
+    readonly parts: readonly CacheHash[];
   } | null;
+}
+
+/** A part of an entry's archive as its runner sent it. */
+export interface CacheHash {
+  readonly size: number;
+  /** Lowercase hex. */
+  readonly sha256: string;
 }
 
 /** An entry as RepoService reads or writes it: its R2 key and its size. */

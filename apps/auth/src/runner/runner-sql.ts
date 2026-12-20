@@ -207,13 +207,13 @@ function revokeRunner(
   return row === undefined ? undefined : Runner.fromRow(row);
 }
 
-/** Its socket opened or closed at `link.at`: kept unless what's kept is as new. */
+/** Its socket opened or closed at `link.at`: kept unless what's kept is as new. Whether it was. */
 function linkRunner(
   sql: SqlStorage,
   ref: Runner.Ref,
   link: { readonly online: boolean; readonly at: number },
-): void {
-  sql.exec(
+): boolean {
+  const cursor = sql.exec(
     "UPDATE Runner SET linked = ?, linkedAt = ? WHERE accountId = ? AND id = ? " +
       "AND (linkedAt IS NULL OR linkedAt < ? OR (linkedAt = ? AND linked != ?))",
     link.online ? 1 : 0,
@@ -224,6 +224,7 @@ function linkRunner(
     link.at,
     link.online ? 1 : 0,
   );
+  return cursor.rowsWritten > 0;
 }
 
 /**

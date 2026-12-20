@@ -277,7 +277,7 @@ void describe("the merge queue on serve:system", () => {
 
     // No job of geo's may run, so the group's waits for a runner, past the one minute its checks have.
     const jobs = (places: number | null): Promise<unknown> =>
-      api("PUT", "/api/v3/admin/accounts/geo/places", { jobs: places });
+      api("PUT", "/api/admin/accounts/geo/places", { jobs: places });
     await protect(1);
     const held = await queued("held.txt", () => jobs(0));
     const heldSha = String(field(await groupOf(held), "head_sha"));

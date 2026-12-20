@@ -993,7 +993,7 @@ function applyEvent(
       ReachSql.deleteAgentKeys(sql, e.accountId);
       // A repository's collaborators stop listing it as its maker's.
       MadeOps.gone(context, e.accountId);
-      // Its own rows here go with it (MECHANISMS.md §2).
+      // Its own rows here go with it (docs/contributing/access.md).
       AccessSetOps.retired(context, e.accountId, e.at);
       ReachOps.retired(context, e.accountId, Date.now());
       // And every other organization's that counts it as a member.
@@ -1019,7 +1019,7 @@ function applyEvent(
         e.accountId,
         e.chain === "unreadable" ? null : e.chain,
       );
-      // As it's made, it's given its maker's rows, or its grant's (MECHANISMS.md §2).
+      // As it's made, it's given its maker's rows, or its grant's (docs/contributing/access.md).
       AccessSetOps.chained(
         context,
         e.accountId,

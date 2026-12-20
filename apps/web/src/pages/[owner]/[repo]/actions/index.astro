@@ -25,7 +25,7 @@ import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { actionsPath, ciState, ciWord, runTitle, commitPath, ms, runPath, took as tookOf, DIDNT_START, repoParam, repoSettingsPath } from "../../../../lib/format";
-import { flash, load } from "../../../../lib/page";
+import { flash, load, loadFound } from "../../../../lib/page";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../lib/can";
 import { withParam } from "../../../../lib/paging";
@@ -50,7 +50,7 @@ if (found instanceof Response) return found;
 const repo = found.detail;
 const STATUSES: readonly NonNullable<RunsAsk["status"]>[] = ["in_progress", "queued", "success", "failure", "cancelled"];
 const status = STATUSES.find((v) => v === filter.status);
-const data = await load(Astro, () =>
+const data = await loadFound(Astro, "This repository's workflow runs", () =>
   runsPage(Astro.locals.services, found.repoId, { workflow: filter.workflow, status, branch: filter.branch !== "" ? filter.branch : undefined, actor: filter.actor !== "" ? filter.actor : undefined, cursor, limit: PER_PAGE }, wfCursor),
 );
 if (data instanceof Response) return data;

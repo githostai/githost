@@ -1,0 +1,81 @@
+---
+/**
+ * A table cell of a multi-select field, for someone who may change it: the options it holds, on a
+ * button that opens the field's options as checkboxes. What's checked posts as one `op=set` when the
+ * list closes (ProjectDrag saves it in place); without JavaScript, the list's Set button posts it.
+ *
+ * @example <MultiSelectCell row={r} field={f} action={moves.action} />
+ */
+import type { FieldVal, GridRow } from "@githost/repo/projects";
+import OptionDot from "./OptionDot.astro";
+
+interface Props {
+  row: GridRow;
+  field: FieldVal;
+  action: string;
+}
+const { row: r, field: f, action } = Astro.props;
+const v = r.values.find((x) => x.fieldId === f.fieldId);
+const held = new Set(v?.kind === "options" ? v.optionIds : []);
+const chosen = f.options.filter((o) => held.has(o.id));
+const id = `pj-multi-${String(r.itemId)}-${String(f.fieldId)}`;
+const label = `${f.name} of “${r.title}”`;
+---
+<form method="post" action={action} class="pjm" data-pj-op="set" data-pj-set={`${String(r.itemId)}:${String(f.fieldId)}`} data-pj-multi={f.name}>
+  <input type="hidden" name="op" value="set" />
+  <input type="hidden" name="item" value={r.itemId} />
+  <input type="hidden" name="expect" value={r.itemUpdatedAt} />
+  <input type="hidden" name={`pick:${String(f.fieldId)}`} value="" />
+  <button type="button" class="pjm-b" popovertarget={id} style={`anchor-name: --${id}`} aria-label={`${label}: ${chosen.length === 0 ? "none" : chosen.map((o) => o.name).join(", ")}`}>
+    {chosen.map((o) => <span class="pjm-one"><OptionDot color={o.color} />{o.name}</span>)}
+    {chosen.length === 0 && <span class="pjm-none">No {f.name}</span>}
+  </button>
+  <div id={id} class="pop-panel menu-panel align-start pjm-list" popover="auto" style={`position-anchor: --${id}`} role="group" aria-label={label}>
+    {f.options.map((o) => (
+      <label class="pjm-o"><input type="checkbox" name={`pick:${String(f.fieldId)}`} value={o.id} checked={held.has(o.id)} data-name={o.name} /><OptionDot color={o.color} /><span>{o.name}</span></label>
+    ))}
+    <button type="submit" class="btn btn-sm pjm-go">Set<span class="sr-only"> {f.name}</span></button>
+  </div>
+</form>
+<script>
+  const listOf = (t: EventTarget | null): HTMLElement | null =>
+    t instanceof HTMLElement && t.matches("[data-pj-multi] [popover]") ? t : null;
+  const boxes = (list: HTMLElement): HTMLInputElement[] => [...list.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
+  // Open: the keys go to the first box. Closed: what changed is saved, once for them all. `toggle`
+  // doesn't bubble, so it's caught on the way down.
+  document.addEventListener("toggle", (e) => {
+    const list = listOf(e.target);
+    if (list === null || !(e instanceof ToggleEvent)) return;
+    if (e.newState === "open") {
+      // By the table's keys it's focused already, and may have moved on: `toggle` comes a moment later.
+      if (!list.contains(document.activeElement)) boxes(list)[0]?.focus();
+    }
+    else if (boxes(list).some((b) => b.checked !== b.defaultChecked)) list.closest("form")?.requestSubmit();
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (!(e.target instanceof HTMLInputElement) || !["ArrowUp", "ArrowDown", "Enter"].includes(e.key)) return;
+    const list = e.target.closest<HTMLElement>("[data-pj-multi] [popover]");
+    if (list === null) return;
+    e.preventDefault();
+    if (e.key === "Enter") { list.hidePopover(); return; }
+    const all = boxes(list);
+    all[(all.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
+  });
+</script>
+<style>
+  .pjm { margin: 0; }
+  /* What it holds starts where its heading does, as a select's does (TableLayout). */
+  /* spacing: 2px keeps wrapped options as tight as a select, and the negative margin takes back the button's inset */
+  .pjm-b { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-inline); width: 100%; margin-inline-start: calc(-1 * var(--space-inline) - 1px); min-width: 9rem; max-width: 16rem; min-height: 28px; padding: 2px var(--space-inline); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--fg-default); font: inherit; text-align: start; cursor: pointer; }
+  .pjm-one { display: inline-flex; align-items: center; gap: var(--space-pair); }
+  /* Empty, it says nothing until it's reached, as the table's other empty cells do. */
+  .pjm-none { color: transparent; }
+  :global(.pj-row:hover) .pjm-b, .pjm-b:is(:hover, :focus-visible) { border-color: var(--border-control); background: var(--bg-canvas); }
+  :global(.pj-row:hover) .pjm-none, .pjm-b:is(:hover, :focus-visible) .pjm-none { color: var(--fg-muted); }
+  .pjm-list { min-width: 12rem; max-height: min(24rem, 70vh); overflow-y: auto; }
+  .pjm-o { display: flex; align-items: center; gap: var(--space-inline); min-height: 32px; padding: var(--space-pair) var(--space-parts); font-weight: var(--fw-normal); cursor: pointer; }
+  .pjm-o:is(:hover, :focus-within) { background: var(--bg-hover); }
+  .pjm-go { margin: var(--space-inline) var(--space-parts); }
+  :global(html.pj-js) .pjm-go { display: none; }
+  @media (pointer: coarse) { .pjm-b, .pjm-o { min-height: 44px; } }
+</style>

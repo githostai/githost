@@ -37,6 +37,7 @@ const HEADERS = [
   "authorization",
   "content-length",
   "content-type",
+  "range",
   "user-agent",
   "x-githost-upload-id",
 ] as const;

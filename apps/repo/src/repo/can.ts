@@ -79,6 +79,12 @@ interface CanParams {
    * the ref's rule as a merger, as pulls:merge answers it, without refusing a locked branch.
    */
   readonly merger?: boolean | undefined;
+  /**
+   * The repository's branch rules, read once by a caller that checks many refs (a push's start, up to
+   * MAX_REF_UPDATES of them): else each check reads them, at most MAX_RULES rows. Its commit reads them
+   * again, so a rule changed meanwhile still holds.
+   */
+  readonly rules?: readonly ProtectionSummary[] | undefined;
 }
 
 type CanSubjectKind =
@@ -1091,7 +1097,7 @@ function queueOwns(rules: readonly Protection.Summary[], ref: string): boolean {
  * that it creates no branches.
  */
 function skippedAt(
-  access: Repo.ContextAccess,
+  rules: readonly ProtectionSummary[],
   ref: string,
   params: CanParams,
 ): string[] {
@@ -1101,7 +1107,6 @@ function skippedAt(
     (params.create !== true || params.delete === true)
   )
     return ["ended_work"];
-  const rules = ProtectionSql.list(access.context.sql).map(protectionSummary);
   const p = mostSpecific(ref, rules);
   if (p === null || params.delete === true) return [];
   if (params.create === true) return p.blockCreations ? ["creation"] : [];
@@ -1117,6 +1122,7 @@ function skippedAt(
  */
 function checkRef(
   access: Repo.ContextAccess,
+  rules: readonly ProtectionSummary[],
   f: CanFacts,
   role: Role,
   rule: ActionRule,
@@ -1191,7 +1197,6 @@ function checkRef(
       undefined,
       "ref_reserved",
     );
-  const rules = ProtectionSql.list(access.context.sql).map(protectionSummary);
   if (rule.ref === "merge") return mergeBypass(f, role, rules, ref);
   if (queueOwns(rules, ref))
     refuse(
@@ -1311,16 +1316,13 @@ function bypassesRule(f: CanFacts, role: Role, p: ProtectionSummary): boolean {
  * locked branch is the gate's to say), or null.
  */
 function mergerBypass(
-  access: Repo.ContextAccess,
+  rules: readonly ProtectionSummary[],
   f: CanFacts,
   role: Role,
   ref: string,
 ): string | null {
   if (rank(role) < rank("write")) return null;
-  const p = mostSpecific(
-    ref,
-    ProtectionSql.list(access.context.sql).map(protectionSummary),
-  );
+  const p = mostSpecific(ref, rules);
   return p === null || p.lock || !bypassesRule(f, role, p) ? null : p.pattern;
 }
 
@@ -1636,21 +1638,27 @@ async function canAs(
   }
   // Without a ref this is the coarse check (may the caller do it to some ref?); callers check each
   // ref they touch again.
+  // Read once however many of the checks below need them, and only by those that check a ref.
+  let read: readonly ProtectionSummary[] | undefined;
+  const rules = (): readonly ProtectionSummary[] =>
+    (read ??=
+      params.rules ??
+      ProtectionSql.list(access.context.sql).map(protectionSummary));
   const on = (ref: string, how: CanParams = {}): string | null =>
     rule.ref === undefined
       ? null
-      : checkRef(access, f, role, rule, normalizePattern(ref), how);
+      : checkRef(access, rules(), f, role, rule, normalizePattern(ref), how);
   const bypass =
     params.ref === undefined
       ? null
       : (on(params.ref, params) ??
         (params.merger === true
-          ? mergerBypass(access, f, role, normalizePattern(params.ref))
+          ? mergerBypass(rules(), f, role, normalizePattern(params.ref))
           : null));
   const skipped =
     bypass === null || params.ref === undefined || rule.ref !== "write"
       ? []
-      : skippedAt(access, normalizePattern(params.ref), params);
+      : skippedAt(rules(), normalizePattern(params.ref), params);
   const push = ACTIONS["contents:write"];
   const holds = (asked: ActionRule): boolean =>
     [

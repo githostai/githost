@@ -234,7 +234,6 @@ describe("a start's pick", () => {
       {
         goal: null,
         message: null,
-        role: null,
         runner: null,
         fresh: false,
         resume: false,
@@ -275,7 +274,6 @@ describe("a start's pick", () => {
     const body = {
       goal: null,
       message: null,
-      role: null,
       runner: null,
       fresh: false,
       resume: false,
@@ -341,7 +339,6 @@ describe("a start's pick", () => {
     const body = {
       goal: { repo: "mona/site", number: 1 },
       message: null,
-      role: null,
       runner: null,
       fresh: false,
       resume: false,
@@ -381,7 +378,6 @@ describe("a start's pick", () => {
     const body = {
       goal: null,
       message: null,
-      role: null,
       runner: null,
       fresh: false,
       resume: false,
@@ -444,7 +440,6 @@ describe("a start's pick", () => {
     const body = {
       goal: null,
       message: null,
-      role: null,
       runner: null,
       fresh: false,
       resume: false,
@@ -572,7 +567,6 @@ describe("a start's pick", () => {
       {
         goal: null,
         message: null,
-        role: null,
         runner: null,
         fresh: false,
         resume: false,

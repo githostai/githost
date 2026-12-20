@@ -5061,7 +5061,6 @@ describe("the supervisor tools", () => {
         runner: null,
         goal: null,
         message: null,
-        role: null,
         fresh: false,
         resume: false,
       },
@@ -5069,7 +5068,6 @@ describe("the supervisor tools", () => {
         runner: null,
         goal: null,
         message: "again",
-        role: null,
         fresh: true,
         resume: false,
         model: null,
@@ -5236,7 +5234,6 @@ describe("the supervisor tools", () => {
         runner: null,
         goal: null,
         message: "go on",
-        role: null,
         fresh: false,
         resume: false,
       },
@@ -8006,6 +8003,15 @@ describe("the Projects tools", () => {
       { id: null, name: "Web", color: "GRAY", description: "" },
       { id: null, name: "API", color: "GRAY", description: "" },
     ]);
+    expect(
+      at(
+        (await add({ name: "Areas", type: "multi_select" })).body,
+        "result",
+        "isError",
+      ),
+    ).toBe(true);
+    await add({ name: "Areas", type: "multi_select", options: ["Web"] });
+    expect(at(posted()[2]?.body, "dataType")).toBe("MULTI_SELECT");
   });
 
   it("project_save_view saves a view whole by field names, and moves it", async () => {

@@ -215,6 +215,11 @@ interface SessionView {
    * then to carry on. Null otherwise.
    */
   readonly waitsUntil: number | null;
+  /**
+   * Starting, or asleep and asked awake, while as many of its owner's agents run as may at once: it goes
+   * on when one finishes. Absent otherwise.
+   */
+  readonly queued?: boolean | undefined;
   /** Whether it runs under Remote Control: its runner has said its link. */
   readonly remoteControl: boolean;
   /**
@@ -360,8 +365,14 @@ interface SessionStartBody {
   readonly runner: string | null;
   readonly goal: SessionGoal | null;
   readonly message: string | null;
-  /** The role to read from `program`; null: none. */
-  readonly role: { readonly program: string; readonly role: string } | null;
+  /**
+   * The role to read from `program`; null: none. Left out, a renew and a start that goes on from a
+   * stopped session keep the role that one had.
+   */
+  readonly role?:
+    | { readonly program: string; readonly role: string }
+    | null
+    | undefined;
   /** The repositories the runner clones, `owner/name` each (parseRepos); left out: the goal's. */
   readonly repos?: readonly string[] | undefined;
   /** End a live session and start a new one in its folder. */

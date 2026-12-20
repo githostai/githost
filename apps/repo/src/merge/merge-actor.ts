@@ -294,11 +294,17 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     kind: "may-be-dropped",
     why: "Queued when a pull with auto-merge may have become mergeable (a check, a review, a compute), coalesced by its mark: a lost attempt waits for the next such cause. can() as the enabler 1, the reviewers' roles ≤1 (merge-reviewers.ts), then MergePath's ≤12 (merge-path.ts), or on a queue's base the path check's ≤2 (forks/lend, the dry run).",
     cost: 14,
+    // One pull's merge, or its entry in a queue: 348 read and 96 written merging, 118 and 32 entering,
+    // the same beside 100 other open pulls, measured.
+    rows: { read: 420, written: 120 },
   },
   "merge/sweep": {
     kind: "must-not-be-lost",
     why: "The sweep's mark stays set while a step is queued, so nothing else re-enqueues it: a lost step would keep every later version past the window, counted against the payer.",
     cost: 0,
+    // A page of SWEEP_PAGE versions deleted, each with its index row: 507 read and 106 written for a
+    // full page, however many are kept for later, measured.
+    rows: { read: 600, written: 120 },
   },
 };
 

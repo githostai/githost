@@ -4,6 +4,7 @@
 // module. Lookups are case-insensitive by login and name; ids are permanent.
 
 import { batch, primary, query, type Query, type Reads } from "./d1.ts";
+import { projectTitlesQuery } from "./project-reads.ts";
 
 // What a front needs to call the reads, so it imports this module only (d1 is the writers').
 export {
@@ -836,7 +837,7 @@ export const JOB_ID = -1;
 /** Its name, as GitHub's: workflows and actions look for it. */
 export const JOB_LOGIN = "github-actions[bot]";
 /**
- * Who githost's own check runs are by (the `overlaps` check, MECHANISMS.md §5), as an App's are on
+ * Who githost's own check runs are by (the `overlaps` check, docs/contributing/pull-requests.md), as an App's are on
  * GitHub. Like JOB_ID it's no account's: it holds no role and is told nothing, and since only its
  * creator may update a check run, no person or agent can rewrite what githost reported.
  */
@@ -957,6 +958,35 @@ export async function namedByIdsWithRepos(
     ]),
     agents: new Map(g.map((x) => [x.id, agent(x)])),
     repos: new Map(found.map((x) => [x.id, repo(x)])),
+  };
+}
+
+/**
+ * namedByIds, and the titles of Projects by id (at most MAX_PROJECTS_PAGE), in the same one batch:
+ * what an audit log's page names. One subrequest; none for none.
+ */
+export async function namedByIdsWithProjects(
+  r: Reads,
+  ids: readonly number[],
+  projectIds: readonly number[],
+): Promise<Named & { readonly projects: Map<number, string> }> {
+  const unique = [...new Set(ids)];
+  const projects = [...new Set(projectIds)];
+  if (projects.length === 0)
+    return { ...(await namedByIds(r, unique)), projects: new Map() };
+  if (unique.length > MAX_NAMED) throw new TooMany(unique.length);
+  const [a, g, p] = await batch(r, [
+    accountsIn(unique.filter((id) => !isAgentId(id) && !isBuiltinBot(id))),
+    agentsIn(unique.filter(isAgentId)),
+    projectTitlesQuery(projects),
+  ] as const);
+  return {
+    accounts: new Map([
+      ...jobIn(unique),
+      ...a.map((x): [number, NamedAccount] => [x.id, account(x)]),
+    ]),
+    agents: new Map(g.map((x) => [x.id, agent(x)])),
+    projects: new Map(p.map((x) => [x.id, x.title])),
   };
 }
 
