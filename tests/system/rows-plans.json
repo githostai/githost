@@ -18,7 +18,6 @@
     "ProjectDomain scan: SELECT items_all AS n FROM project": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "ProjectDomain scan: SELECT items_open AS n FROM project": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "ProjectDomain scan: SELECT kind, enabled, option_id, updated_at FROM workflows": "a fixed handful: one row per kind, its key CHECKed to 5 values",
-    "ProjectDomain scan: SELECT states_after AS after FROM project": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "ProjectDomain scan: UPDATE project SET updated_at = ?": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "ProjectDomain scan: UPDATE views SET position = (SELECT key + 1 FROM json_each(?) WHERE value = views.number)": "a fixed handful: a move rewrites every view's position, at most MAX_VIEWS (50)",
     "RepoDomain group: SELECT DISTINCT author_id AS accountId FROM issue_comments WHERE number = ? AND deleted_at IS NULL AND author_id <> ? AND created_at > ? AND created_at <= ?": "to sweep",
