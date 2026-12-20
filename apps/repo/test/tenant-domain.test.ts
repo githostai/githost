@@ -15342,8 +15342,8 @@ describe("a role change holds on the next read of every repository that held the
   });
 });
 
-// Archived repositories leave the review lists that span repositories (directory 0011). Real Repos
-// here: an archive's facts reach the Tenant, and the backfill asks each repository archived before.
+// Archived repositories leave the review lists that span repositories. Real Repos here: an archive's
+// facts reach the Tenant.
 describe("archived repositories, as the Tenant learns of them", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("org");
