@@ -1075,8 +1075,9 @@ jobs:
         links.length === linked,
         `${links.length} lines link to the docs; ${linked} should`,
       );
-      const soon = (r.html.match(/class="fl-soon[^"]*"[^>]*>Soon</g) ?? [])
-        .length;
+      const soon = (
+        r.html.match(/class="[^"]*\bfl-soon\b[^"]*"[^>]*>Soon</g) ?? []
+      ).length;
       expect(
         soon === lines.filter((l) => l.soon).length,
         `${soon} lines say Soon`,
@@ -4680,7 +4681,9 @@ jobs:
       // Its header's line of who started it says whose it is: ada, signed in, reads "started by
       // you", linked to her.
       const owned =
-        r.html.split('class="ah-line ah-from"')[1]?.split("</p>")[0] ?? "";
+        pathsAsText(r.html)
+          .split('class="ah-line facts-line"')[1]
+          ?.split("</p>")[0] ?? "";
       expect(
         owned.includes('href="/ada"') && owned.includes(">you<"),
         `no owner on the bot's profile: ${owned.slice(0, 200)}`,
