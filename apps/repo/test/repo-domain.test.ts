@@ -1357,7 +1357,6 @@ describe("Repo shell", () => {
       from: OWNER,
       to: 88,
       toTenant: OWNER,
-      generation: 5,
       reason: "retire",
     });
     expect(handed.status).toBe(200);
@@ -1382,7 +1381,6 @@ describe("Repo shell", () => {
         from: 88,
         to: TAKEN_OWNER,
         toTenant: TAKEN_OWNER,
-        generation: 6,
         reason: "user",
       },
       front,
@@ -1413,7 +1411,6 @@ describe("Repo shell", () => {
         from: OWNER,
         to: TAKEN_OWNER,
         toTenant: OWNER,
-        generation: 5,
         reason: "retire",
       } satisfies Repo.Transfer),
     });
@@ -1503,12 +1500,11 @@ describe("the record of who changed whether a repository can be reached", () => 
           sub: user(id),
         })),
     });
-    const move = async (id: number, generation: number): Promise<number> =>
+    const move = async (id: number): Promise<number> =>
       send(stub, "POST", "/transfer", await as(id), {
         from: OWNER,
         to: 88,
         toTenant: 88,
-        generation,
         reason: "user",
       });
     const sql = <T>(f: (sql: SqlStorage) => T): Promise<T> =>
@@ -1540,10 +1536,10 @@ describe("the record of who changed whether a repository can be reached", () => 
       );
     });
     // Someone who only writes here can't; nor can the owner while a run is unfinished.
-    expect(await move(66, 5)).toBe(403);
-    expect(await move(OWNER, 5)).toBe(409);
+    expect(await move(66)).toBe(403);
+    expect(await move(OWNER)).toBe(409);
     await sql((q) => q.exec("UPDATE ci_runs SET status = 'completed'"));
-    expect(await move(OWNER, 5)).toBe(200);
+    expect(await move(OWNER)).toBe(200);
     expect(f.calls).toContain(
       "reserve " +
         String(
@@ -1591,7 +1587,7 @@ describe("the record of who changed whether a repository can be reached", () => 
         "POST",
         "/transfer",
         { Authorization: "Bearer " + front },
-        { from: OWNER, to: 88, toTenant: 88, generation: 5, reason: "user" },
+        { from: OWNER, to: 88, toTenant: 88, reason: "user" },
       ),
     ).toBe(200);
     await drain(stub);
@@ -1624,11 +1620,7 @@ describe("the record of who changed whether a repository can be reached", () => 
     });
     await drain(stub);
     // Each move by whoever owns it then.
-    const transfer = async (
-      from: number,
-      to: number,
-      generation: number,
-    ): Promise<number> =>
+    const transfer = async (from: number, to: number): Promise<number> =>
       send(
         stub,
         "POST",
@@ -1642,7 +1634,7 @@ describe("the record of who changed whether a repository can be reached", () => 
               sub: user(from),
             })),
         },
-        { from, to, toTenant: to, generation, reason: "user" },
+        { from, to, toTenant: to, reason: "user" },
       );
     // What the owner's Tenant is told after it's told the repository is its own.
     const told = (): string[] => {
@@ -1665,17 +1657,17 @@ describe("the record of who changed whether a repository can be reached", () => 
         .sort();
     };
     const all = ["repo/label 1", "review/upsert 1", "review/upsert 2"];
-    expect(await transfer(OWNER, 88, 5)).toBe(200);
+    expect(await transfer(OWNER, 88)).toBe(200);
     await drain(stub);
     await drain(stub);
     // Handed back: the old owner dropped them when it was told the repository left.
-    expect(await transfer(88, OWNER, 6)).toBe(200);
+    expect(await transfer(88, OWNER)).toBe(200);
     await drain(stub);
     await drain(stub);
     expect(told()).toEqual(all);
     // A second transfer before the first one's telling is done starts it again for the newest owner.
-    expect(await transfer(OWNER, 88, 7)).toBe(200);
-    expect(await transfer(88, 99, 8)).toBe(200);
+    expect(await transfer(OWNER, 88)).toBe(200);
+    expect(await transfer(88, 99)).toBe(200);
     await drain(stub);
     await drain(stub);
     expect(told()).toEqual(all);

@@ -241,10 +241,14 @@ void describe("transferRepo", () => {
     });
     const call = collabCalls.at(-1);
     assert.equal(call?.path, "/transfer");
-    assert.deepEqual(
-      { ...(call?.body as Record<string, unknown>), generation: 0 },
-      { from: HUBBER, to: ORG, toTenant: ORG, generation: 0, reason: "user" },
-    );
+    // The Repo chooses the next generation itself.
+    assert.deepEqual(call.body, {
+      from: HUBBER,
+      to: ORG,
+      toTenant: ORG,
+      generation: 0,
+      reason: "user",
+    });
     assert.equal(a.repository.full_name, "octo-org/web");
     within(counts, BOUNDS.transferRepo, 4);
   });

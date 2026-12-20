@@ -285,7 +285,6 @@ describe("a wiki follows its repository", () => {
       from: OWNER.id,
       to: OTHER.id,
       toTenant: OTHER.id,
-      generation: 5,
       reason: "user",
     });
     expect(moved.status).toBe(200);
@@ -520,7 +519,6 @@ describe("a wiki follows its repository", () => {
       from: OWNER.id,
       to: OTHER.id,
       toTenant: OTHER.id,
-      generation: 5,
       reason: "user",
     });
     expect(moved.status).toBe(422);

@@ -544,7 +544,6 @@ export async function transferRepo(
     from: d.ownerId,
     to: account.id,
     toTenant: account.id,
-    generation: Date.now(),
     reason: "user",
   });
   const view = await deps.repo.get({ repoId: d.id });

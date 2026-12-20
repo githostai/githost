@@ -234,7 +234,6 @@ export async function transferRepository(
       from: repo.ownerId,
       to: to.id,
       toTenant: to.id,
-      generation: Date.now(),
       reason: "user",
     }),
   );

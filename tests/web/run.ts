@@ -10117,7 +10117,7 @@ jobs:
       expect(
         pick.html.includes('<option value="guild">guild</option>') &&
           !pick.html.includes('<option value="ada">'),
-        "the new owners offered aren't guild alone",
+        "guild isn't offered, or ada/moving's own owner is",
       );
       let v = await audit(`${S}?confirm=transfer`, pick.html);
       expect(v.length === 0, v.join("\n    "));

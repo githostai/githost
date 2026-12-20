@@ -231,7 +231,6 @@ const REPO_FIXTURES = {
       from: ACCOUNTS.person,
       to: ACCOUNTS.org,
       toTenant: ACCOUNTS.org,
-      generation: 1,
       reason: "user",
     },
     status: 200,

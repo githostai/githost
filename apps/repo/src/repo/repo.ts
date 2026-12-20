@@ -220,7 +220,6 @@ interface RepoTransfer {
   readonly from: AccountId;
   readonly to: AccountId;
   readonly toTenant: AccountId;
-  readonly generation: number;
   readonly reason: "user" | "retire";
 }
 

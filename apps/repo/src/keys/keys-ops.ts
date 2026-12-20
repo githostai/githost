@@ -32,6 +32,7 @@ import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type * as Tenant from "../tenant/tenant.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
+import * as CodespacesSql from "../codespaces/codespaces-sql.ts";
 import * as Keys from "./keys.ts";
 import * as KeysSql from "./keys-sql.ts";
 
@@ -257,7 +258,11 @@ function settled(
         KeysSql.deleteAsks(sql);
         // Saved by the last owner's people, for their own use: they stay with them, and whoever
         // has it now saves their own. A retired agent's hand-back stays with one payer, so keeps them.
-        if (held.tenantId !== owner.tenantId) KeysSql.deleteSaved(sql);
+        if (held.tenantId !== owner.tenantId) {
+          KeysSql.deleteSaved(sql);
+          // A repository's Codespaces secrets live here too (`r<repoId>`), set by the same people.
+          CodespacesSql.deleteAll(sql);
+        }
       },
     );
   }
