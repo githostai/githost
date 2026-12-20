@@ -12,11 +12,15 @@ import {
   type Page,
 } from "playwright-core";
 import { servePort } from "../port.ts";
-import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
+import {
+  claimFirstAdminSession,
+  claimIdp,
+  signInByLink,
+} from "../signin/claim.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
-const idp = await claimIdp(BASE, ["mara"]);
+const idp = await claimIdp(BASE, ["mara", "ole"]);
 const code = randomBytes(24).toString("base64url");
 const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
   cwd: ROOT,
@@ -78,6 +82,15 @@ try {
   if (!ready)
     throw new Error("serve didn't start: " + errs.slice(-30).join("\n"));
   const mara = await claimFirstAdminSession(BASE, code, "mara");
+  // Ole has no part in mara's repositories: what search shows him is what it shows anyone.
+  await api("POST", "/api/v3/admin/users", mara.token, { login: "ole" });
+  const link = await api<{ url: string }>(
+    "POST",
+    "/api/admin/signin/links",
+    mara.token,
+    { login: "ole" },
+  );
+  const ole = await signInByLink(BASE, link.url, "ole", "ole");
   const make = async (name: string, description: string, priv: boolean) => {
     await api("POST", "/api/v3/user/repos", mara.token, {
       name,
@@ -326,7 +339,7 @@ try {
     anyone = await api<Found>(
       "GET",
       "/api/v3/search/repositories?q=topic:harbor",
-      "",
+      ole.token,
     );
     if (anyone.total_count >= 2) break;
     await new Promise((r) => setTimeout(r, 1000));
@@ -334,7 +347,7 @@ try {
   const names = (f: Found | undefined) =>
     (f?.items ?? []).map((r) => r.full_name).sort();
   check(
-    "signed out, topic:harbor finds the two public ones",
+    "to someone else, topic:harbor finds the two public ones",
     JSON.stringify(names(anyone)) === '["mara/harbor","mara/tide-tables"]',
     anyone,
   );
@@ -352,7 +365,7 @@ try {
   const narrowed = await api<Found>(
     "GET",
     "/api/v3/search/repositories?q=berths+topic:harbor",
-    "",
+    ole.token,
   );
   check(
     "with words, topic: narrows them",

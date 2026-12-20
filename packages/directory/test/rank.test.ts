@@ -299,7 +299,7 @@ void describe("a tree node's cut", () => {
   });
 });
 
-describe("topic:", () => {
+void describe("topic:", () => {
   const HARBOR = [
     repo(31, "harbor", "berths and cranes", {
       topics: ["harbor", "booking"],
@@ -314,7 +314,7 @@ describe("topic:", () => {
   ];
   const ids = (a: RankAnswer): number[] => a.candidates.map((c) => c.id);
 
-  it("finds every public repository with the topic, without words, newest push first", async () => {
+  void it("finds every public repository with the topic, without words, newest push first", async () => {
     const q = query("", { narrow: { topic: "harbor" } });
     const { answer } = await answerOf(HARBOR, q);
     assert.deepEqual(ids(answer), [32, 31]);
@@ -329,7 +329,7 @@ describe("topic:", () => {
     );
   });
 
-  it("narrows a search by words", async () => {
+  void it("narrows a search by words", async () => {
     const { answer } = await answerOf(
       HARBOR,
       query("crane", { narrow: { topic: "booking" } }),
@@ -337,7 +337,7 @@ describe("topic:", () => {
     assert.deepEqual(ids(answer), [33]);
   });
 
-  it("follows a repository's topics and its visibility", async () => {
+  void it("follows a repository's topics and its visibility", async () => {
     const s = store();
     await indexFacts(s.w, HARBOR);
     const q = query("", { narrow: { topic: "harbor" } });
