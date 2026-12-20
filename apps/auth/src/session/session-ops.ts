@@ -5780,6 +5780,13 @@ async function sessionMoved(
     if (after?.state === "ended") {
       TranscriptOps.scheduleAfterChange(context);
       endGrant(context, now);
+      // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
+      // stop's does, so nothing goes on in its name for the minute a seal is cached.
+      if (
+        Ending.endedOf(after.endedWhy, null, null, null)?.cause ===
+        "computer-removed"
+      )
+        AgentsOps.bumpGrantVersion(context, now);
     }
     return after;
   });

@@ -5774,6 +5774,40 @@ describe("a session's token", () => {
     );
   });
 
+  it("ended because its computer was removed: its token is refused, and a seal verified before is stale", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    const minted = await call(
+      AGENT,
+      await runnerSeal("r1", "person"),
+      "GET",
+      "/session/token?session=" + id,
+      null,
+    );
+    const token = text(minted.body, "token");
+    const verify = () =>
+      call(AGENT, token, "POST", "/verify", {
+        aud: ["auth", "repo"],
+        rid: "t",
+        meter: null,
+      });
+    const before = text((await verify()).body, "seal");
+    await move(
+      moveOf(id, 2, "ended", {
+        why: "its computer was removed",
+        incident: "computer-removed:r1",
+      }),
+    );
+    expect((await verify()).status).toBe(401);
+    // The grant version moved on, so repo takes the seal from before as stale.
+    const now = await inAccount(
+      AGENT,
+      (c) => AgentsSql.selectGrant(c.sql, AGENT)?.version,
+    );
+    expect(now).toBe(((await principalIn(before)).grantVersion ?? 0) + 1);
+  });
+
   it("a retired agent's stopping session keeps it for the hour after the retire", async () => {
     await world();
     const id = await started();
