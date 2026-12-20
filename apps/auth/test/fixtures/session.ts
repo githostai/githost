@@ -365,19 +365,6 @@ const mod = {
   match: ["key", "session", "why"],
 } satisfies Fixture<Inbound.ModStartMessage, Session.ModStart>;
 
-/** Its owner's Account asks the agent to tell its listing row again (agents/retell). */
-const retell = {
-  name: "an owner asks its agent to tell its listing row again",
-  method: "POST",
-  route: "/session/retell",
-  path: "/session/retell",
-  account: "agent",
-  caller: { kind: "service", iss: "auth", purpose: "retell", for: "person" },
-  body: null,
-  status: 204,
-  answer: null,
-  match: [],
-} satisfies Fixture<null, null>;
 /** Someone who couldn't start the agent by hand assigns it an issue: nothing starts, and they hear why. */
 const assign = {
   name: "an assignment by someone who couldn't start the agent by hand starts nothing, saying why",
@@ -1089,7 +1076,6 @@ const SESSION_FIXTURES = {
   mod,
   assign,
   listed,
-  retell,
   sessionToken,
   ends,
   keyStanding,

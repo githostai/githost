@@ -137,7 +137,6 @@ const TENANT_TABLES: OwnerTables = {
       "whether the directory has this organization's owners: the target's starts untold and tells it",
     facts_state: "how far those are sent",
     agent_listing: "derived: what each agent's account and its statuses say",
-    agent_listing_fill: "work in flight: the listing's backfill",
     agent_retired:
       "derived: the retired agents by when each last spoke, from their statuses",
     agent_incident: "derived: the agents stopped now, by cause",

@@ -146,7 +146,6 @@ describe("GET /api/v3/user/home/stops", () => {
     expect(r.body).toMatchObject({
       incidents_count: 2,
       agents_count: 41,
-      filling: [],
       incidents: [
         {
           owner: "mona",

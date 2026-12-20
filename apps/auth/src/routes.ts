@@ -1548,17 +1548,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "session",
-    method: "POST",
-    path: "/session/retell",
-    accepts: [service(["auth"], "retell")],
-    subrequests: 0,
-    // Measured in auth's own tests (rows-from-units.ts): at most 48 read and 18 written past the floor.
-    rows: { read: 70, written: 25 },
-    summary:
-      "At an agent: its owner's Account asks it, once (agents/retell), to tell its home Tenant its run, its spend and any stop as they stand, which it otherwise sends only as they change. Recorded on its stream and delivered on its queue. 204; 403 for anyone but its owner.",
-  },
-  {
-    aspect: "session",
     method: "PUT",
     path: "/session/listed",
     accepts: [service(["auth"], "session")],

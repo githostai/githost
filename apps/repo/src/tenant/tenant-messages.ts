@@ -33,7 +33,6 @@ async function receiveTenantMessage(
     case "ingest/replay":
       IngestActor.receive(access, message);
       return;
-    case "listing/fill":
     case "listing/spend":
       ListingActor.receive(access, message);
       return;

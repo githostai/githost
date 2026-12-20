@@ -58,7 +58,6 @@ async function receiveAccountMessage(
     case "agents/member-left":
     case "agents/owner-demoted":
     case "agents/repath":
-    case "agents/retell":
       return await AgentsActor.receive(access, message);
     case "audit/deliver":
       return await AuditActor.receive(access, message);

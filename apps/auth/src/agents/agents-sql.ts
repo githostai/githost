@@ -6,6 +6,7 @@ import { MAX_AGENT_ID } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import migration0017 from "../../migrations/agents/0017-tables.sql";
 import migration0018 from "../../migrations/agents/0018-owner-demoted.sql";
+import migration0019 from "../../migrations/agents/0019-no-retell.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import * as Agents from "./agents.ts";
 
@@ -13,6 +14,7 @@ import * as Agents from "./agents.ts";
 const agentsMigrations: readonly Migration[] = [
   { aspect: "agents", version: 17, name: "tables", sql: migration0017 },
   { aspect: "agents", version: 18, name: "owner-demoted", sql: migration0018 },
+  { aspect: "agents", version: 19, name: "no-retell", sql: migration0019 },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
 ];
@@ -418,32 +420,6 @@ function putGeneration(
       )
       .toArray().length === 1
   );
-}
-
-/** Where asking the owner's agents to tell their home stands; undefined: nothing left to ask. */
-function selectRetell(
-  sql: SqlStorage,
-): { readonly after: number; readonly queued: boolean } | undefined {
-  const row = sql
-    .exec<{ after: number; queued: number }>(
-      "SELECT after, queued FROM AgentsRetell",
-    )
-    .toArray()[0];
-  return row === undefined
-    ? undefined
-    : { after: row.after, queued: row.queued === 1 };
-}
-
-function setRetellQueued(sql: SqlStorage): void {
-  sql.exec("UPDATE AgentsRetell SET queued = 1 RETURNING id").toArray();
-}
-
-/** The page up to `after` has been asked (its successor is queued); null: the last one has. */
-function setRetellAfter(sql: SqlStorage, after: number | null): void {
-  if (after === null)
-    sql.exec("DELETE FROM AgentsRetell RETURNING id").toArray();
-  else
-    sql.exec("UPDATE AgentsRetell SET after = ? RETURNING id", after).toArray();
 }
 
 /** The next `limit` of the agents the owner made, retired ones too, above `after`, by id. */
@@ -967,9 +943,6 @@ function selectHeadedBy(
 
 export {
   selectMadeAfter,
-  selectRetell,
-  setRetellAfter,
-  setRetellQueued,
   selectChains,
   selectHeads,
   selectHeadedBy,
