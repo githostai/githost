@@ -69,6 +69,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   ],
   // githostd's sentence (cause.rs), with the name the agent was started on (failed-turn.ts).
   [NO_MODEL, "no-model"],
+  // githostd's sentence (cause.rs): its session never began, and trying again didn't help.
+  [/hasn't answered since it was last started/i, "unanswered"],
   // Before fetch-failed: a role's guide that couldn't be fetched is its role, not its repository.
   [/role'?s guide|^role: /i, "role-unread"],
   [
@@ -175,6 +177,8 @@ function sentence(
       return "couldn't restore or save its memory";
     case "turn-refused":
       return "Claude refused its last turn";
+    case "unanswered":
+      return "didn't answer after its last start";
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
     case "no-key":
@@ -277,6 +281,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "turn-refused": {
     words: "had its last turn refused by Claude",
+    act: "start",
+  },
+  unanswered: {
+    words:
+      "hasn't answered since it was last started, though githost tried again. Start it again, or send it a message",
     act: "start",
   },
   "no-model": {
@@ -409,7 +418,10 @@ function endingOf(f: EndingFacts): Ending | null {
     const rest = text.replace(turn, "");
     const read = causeOfText(rest);
     return ending(
-      read === "limit" || read === "no-model" || read === "no-key"
+      read === "limit" ||
+        read === "no-model" ||
+        read === "no-key" ||
+        read === "unanswered"
         ? read
         : "turn-refused",
       null,

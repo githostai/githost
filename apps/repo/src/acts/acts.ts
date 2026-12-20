@@ -50,7 +50,7 @@ interface ActCredential {
   readonly id: string | null;
   /**
    * Whether the token had limits of its own (a fine-grained token's), apart from its agent's grant's,
-   * which are in what follows too. Absent: recorded before githost kept it.
+   * which are in what follows too. Absent: nobody's credential, as for a mod's own act or githost's.
    */
   readonly limited?: boolean;
   /** The permissions each of those left, by GitHub's names; null: none narrowed them. */

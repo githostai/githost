@@ -916,6 +916,8 @@ interface SessionDef extends SessionRef {
   readonly chosen?: ModelChoice | undefined;
   /** What its starter may start agents on, which every call it makes at githost's door is held to. */
   readonly limit?: SessionModelLimit | undefined;
+  /** What a start by hand was asked (session-ops.ts startKey), so the same one asked again answers it. */
+  readonly startKey?: string | undefined;
 }
 
 /** The SQL row (migrations/session), its guide's columns joined, `g`-prefixed. */

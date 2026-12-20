@@ -1137,7 +1137,7 @@ export async function run(t: Helpers): Promise<void> {
       const p1 = await project();
       expect(
         p1.status.opening.includes("Alpha is measuring.") &&
-          p1.page.endsWith(`/${repo}/projects/projects/alpha`),
+          p1.page.endsWith(`/${repo}/tree?path=projects%2Falpha`),
         `the project's opening and link: ${JSON.stringify(p1).slice(0, 400)}`,
       );
       eq(p1.plan.outline, ["Measure", "Ship"], "the plan's outline");

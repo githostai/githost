@@ -51,6 +51,7 @@ const item = (
   archivedAt: null,
   createdAt: 1,
   updatedAt: 1,
+  movedAt: null,
   values: todo ? [{ fieldId: 9, kind: "option", optionId: "t" }] : [],
 });
 
