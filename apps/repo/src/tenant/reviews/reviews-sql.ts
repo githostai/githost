@@ -617,16 +617,17 @@ function reviewsCount(
 /**
  * A search's words for MATCH, each quoted so FTS5's syntax in them is only text (at most
  * MAX_WORDS), the last one a prefix when `prefix` ("tid" finds "tide"); null when there are none,
- * so the list doesn't search.
+ * so the list doesn't search. `inTitle`: in the title column alone (in:title).
  */
-function matchOf(q: string, prefix = false): string | null {
+function matchOf(q: string, prefix = false, inTitle = false): string | null {
   const words = q
     .split(/\s+/)
     .filter((w) => w !== "")
     .slice(0, MAX_WORDS)
     .map((w) => '"' + w.replace(/"/g, '""') + '"');
   if (words.length === 0) return null;
-  return words.join(" ") + (prefix ? "*" : "");
+  const all = words.join(" ") + (prefix ? "*" : "");
+  return inTitle ? "title : (" + all + ")" : all;
 }
 
 const MAX_WORDS = 16;

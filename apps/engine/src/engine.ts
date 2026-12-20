@@ -1726,7 +1726,8 @@ export type Job =
    * Build the code search index of `target` (search.rs index): from `base` and its `segments`
    * when given, adding what changed since, else whole. New segments go to R2 under `prefix`
    * (`search/<repo>/<id>`), at most SEARCH_MAX_SEGMENTS in all, merged geometrically, so a query
-   * reads a bounded number. One build per repository at a time: another answers "indexing".
+   * reads a bounded number. One build per repository at a time: another answers "indexing". A segment
+   * it merges that's gone or damaged fails it with an error that starts "index broken".
    */
   | {
       kind: "index";
@@ -1793,7 +1794,10 @@ export interface SearchCodeRequest extends Granted {
   page: number;
   per_page: number;
 }
-/** The engine's answer (the gateway's search/api.ts EngineQueryResult); a query it can't read is a 422. */
+/**
+ * The engine's answer (the gateway's search/api.ts EngineQueryResult). A query it can't read is a 422;
+ * a segment gone from storage or damaged is a 410: the index has to be built again from nothing.
+ */
 export interface SearchCodeResult {
   total_count: number;
   incomplete_results: boolean;
@@ -2450,7 +2454,7 @@ export interface EngineDomainClient {
   ): Promise<ReadableStream<Uint8Array> | "unknown">;
   /** POST /code/:action. */
   code(access: DomainAccess, req: CodeRequest): Promise<CodeResult>;
-  /** A code search; an HttpError 422 when the engine can't read the query. */
+  /** A code search; an HttpError 422 when the engine can't read the query, 410 when the index is broken. */
   searchCode(
     access: DomainAccess,
     req: SearchCodeRequest,

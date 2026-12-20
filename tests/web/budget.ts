@@ -52,7 +52,7 @@ export const CEILINGS: Record<string, number> = {
   // its Tenant's repositories, plus the edge cache.
   "-/diff-view.ts": 2, // the shell's 2; a diff's whitespace switch remembers the choice in a cookie and redirects
   "-/machine/[op].ts": 5, // the agent by its login, then its Account, which carries the call to its machine (2)
-  "-/profile/[...name].astro": 6,
+  "-/profile/[...name].astro": 16, // an agent: who it is (2), then what strangers may read of its work (lib/account/agent-to-strangers.ts, 12), plus the shell's 2; a person, 6
   // What an open page polls: the shell's 2, then its reads; a tail that's refused reads the head (+1).
   "-/read/activity/[...name].ts": 7, // the login, then the tail (3)
   "-/read/events.ts": 6, // the tail (3)

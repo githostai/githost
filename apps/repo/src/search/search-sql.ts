@@ -105,6 +105,11 @@ function selectStatus(sql: SqlStorage): Status {
   };
 }
 
+/** Nothing indexed, as before the first build. */
+function clear(sql: SqlStorage): void {
+  sql.exec("DELETE FROM code_index");
+}
+
 /** A query asked for a build at `at`. */
 function setAsked(sql: SqlStorage, at: number): void {
   sql.exec(
@@ -115,4 +120,11 @@ function setAsked(sql: SqlStorage, at: number): void {
 }
 
 export type { Manifest, Status };
-export { searchMigrations as migrations, select, selectStatus, setAsked, swap };
+export {
+  clear,
+  searchMigrations as migrations,
+  select,
+  selectStatus,
+  setAsked,
+  swap,
+};
