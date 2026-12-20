@@ -3414,6 +3414,70 @@ try {
     await four("fills", at);
   });
 
+  // An organization's Project shared with one of its teams, and the team's page listing it.
+  await section("teams", async () => {
+    await call(token, "POST", "/api/v3/admin/organizations", {
+      login: "harbor-co",
+    }).catch(() => undefined);
+    await page.goto(BASE + "/orgs/harbor-co/teams");
+    await page.locator("#team-name").fill("crew");
+    await page.locator("#team-name").press("Enter");
+    await page.waitForURL(/\/teams\/crew/);
+    await page.goto(BASE + "/orgs/harbor-co/projects");
+    await page
+      .getByRole("button", { name: "New project", exact: true })
+      .click();
+    await page.fill("#np-title", "Dock rebuild");
+    await page.getByRole("button", { name: "Create project" }).click();
+    await page.waitForURL(/projects\/\d+/);
+    const project = new URL(page.url()).pathname.replace(/\/views\/.*$/, "");
+    const access = project + "/settings/access";
+    await page.goto(BASE + access);
+    await page.locator("#pja-team").fill("crew");
+    await page.locator("#pja-team-role").selectOption("write");
+    await page
+      .locator("section[aria-labelledby=pja-addteam-h]")
+      .getByRole("button", { name: "Give this role" })
+      .click();
+    await page.waitForURL(/done=/);
+    const said = await flash(page);
+    const listed = await page
+      .locator("section[aria-labelledby=pja-teams-h] .set-row-h")
+      .allInnerTexts();
+    check(
+      "an admin gives the crew team Write on the organization's Project, and it's listed",
+      said.some((t) =>
+        t.includes("Members of the crew team have the Write role here."),
+      ) && listed.some((t) => t.includes("crew")),
+      [said, listed],
+    );
+    await four("teams-access", access, session, async (p) =>
+      p
+        .locator("#pja-teams-h")
+        .evaluate((e) => e.scrollIntoView({ block: "start" })),
+    );
+    await page.goto(BASE + "/orgs/harbor-co/teams/crew");
+    const theirs = await page
+      .locator("section[aria-labelledby=team-projects-h] li")
+      .allInnerTexts();
+    check(
+      "the crew team's page lists the Project with its role",
+      theirs.some((t) => t.includes("Dock rebuild") && t.includes("Write")),
+      theirs,
+    );
+    await four("teams-page", "/orgs/harbor-co/teams/crew");
+    await page
+      .locator("section[aria-labelledby=team-projects-h] li a")
+      .first()
+      .click();
+    await page.waitForLoadState();
+    check(
+      "the team's page links to the Project",
+      new URL(page.url()).pathname.startsWith(project),
+      page.url(),
+    );
+  });
+
   await section("order", async () => {
     const p0 = await newProject("Harbor tabs", []);
     await newView(p0.path, "board");

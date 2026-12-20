@@ -25,6 +25,9 @@ import {
 } from "../src/watches/watches-glob.ts";
 import * as WatchesOps from "../src/watches/watches-ops.ts";
 import * as WatchesSql from "../src/watches/watches-sql.ts";
+import * as WatchesActor from "../src/watches/watches-actor.ts";
+import { rowsIn } from "./rows-of.ts";
+import { ONES_MOST } from "../src/watches/watches-routes.ts";
 import { changedOf } from "../src/git/git-service.ts";
 import {
   AGENT,
@@ -887,5 +890,89 @@ describe("watches: what a push says changed", () => {
       expect(JSON.parse(row.paths)).toHaveLength(Watches.CHANGED_MAX);
       expect(JSON.parse(row.oids)).toHaveLength(Watches.CHANGED_MAX);
     });
+  });
+});
+
+describe("watches: what each step costs, beside few watches and many", () => {
+  /**
+   * A ring step's first page, at `size` watchers of ten globs each, for a push that changes
+   * CHANGED_MAX paths, each under someone's globs: the most a step matches.
+   */
+  const ringRows = (size: number) =>
+    withCollab(async (access) => {
+      for (let i = 0; i < size; i++)
+        WatchesOps.put(
+          access,
+          reader(3000 + i),
+          "w",
+          {
+            ref: null,
+            paths: Array.from(
+              { length: Watches.WATCH_GLOBS },
+              (_, k) => "d" + String(i) + "/" + String(k) + "/**",
+            ),
+          },
+          T0,
+        );
+      const changed = Array.from(
+        { length: Watches.CHANGED_MAX },
+        (_, j) =>
+          "d" +
+          String(j % size) +
+          "/" +
+          String(j % Watches.WATCH_GLOBS) +
+          "/f" +
+          String(j) +
+          ".ts",
+      );
+      push(access, OTHER, MAIN, A, B, paths(...changed));
+      return rowsIn(access.context.sql, () =>
+        WatchesOps.ringStep(access, T0 + 1),
+      );
+    });
+
+  /** A sweep step, with `size` versions of one watch past their window. */
+  const sweepRows = (size: number) =>
+    withCollab(async (access) => {
+      for (let i = 0; i <= size; i++)
+        WatchesOps.put(
+          access,
+          reader(PERSON),
+          "w",
+          { ref: null, paths: ["v" + String(i) + "/**"] },
+          T0 + i,
+        );
+      return rowsIn(access.context.sql, async () => {
+        WatchesOps.sweep(access, T0 + 400 * 86_400_000);
+      });
+    });
+
+  it("declares an account's own watches at the most it may have", () => {
+    expect(ONES_MOST).toBe(Watches.REPO_GLOBS + Watches.ONCE_EACH);
+  });
+
+  it("sweeps a page for the same however many versions wait, and rings a page within its cap at the most globs a repository holds", async () => {
+    const policies = WatchesActor.policies;
+    const [few, many] = [await sweepRows(150), await sweepRows(1_000)];
+    expect(many).toEqual(few);
+    expect(many.read).toBeLessThanOrEqual(
+      policies["watches/sweep"].rows?.read ?? 0,
+    );
+    expect(many.written).toBeLessThanOrEqual(
+      policies["watches/sweep"].rows?.written ?? 0,
+    );
+    // Matching reads more as more globs match, up to REPO_GLOBS: a hundred watchers of ten is all of
+    // them, so that's the most a step reads.
+    expect(100 * Watches.WATCH_GLOBS).toBe(Watches.REPO_GLOBS);
+    const ring = [await ringRows(Watches.RING_PAGE + 10), await ringRows(100)];
+    console.info(JSON.stringify({ ring, sweep: [few, many] }));
+    for (const used of ring) {
+      expect(used.read).toBeLessThanOrEqual(
+        policies["watches/ring"].rows?.read ?? 0,
+      );
+      expect(used.written).toBeLessThanOrEqual(
+        policies["watches/ring"].rows?.written ?? 0,
+      );
+    }
   });
 });
