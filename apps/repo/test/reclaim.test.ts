@@ -1178,12 +1178,27 @@ describe("reclaim", () => {
       const none = new Set<string>();
       expect(PacksSql.selectForgetNow(c.sql, none, at - 60_000)).toEqual([]);
       expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
+      // Within it or past it, without reading each key's garbage row: every push and fetch makes a grant.
+      const asked: string[] = [];
+      const watched = new Proxy(c.sql, {
+        get(target, key, receiver) {
+          const value: unknown = Reflect.get(target, key, receiver);
+          if (key !== "exec" || typeof value !== "function") return value;
+          return (query: string, ...bindings: unknown[]): unknown => {
+            asked.push(query);
+            return Reflect.apply(value, target, [query, ...bindings]);
+          };
+        },
+      });
+      expect(PacksSql.selectForgetNow(watched, none, at + 1)).toEqual([p1]);
+      expect(PacksSql.selectForgetNow(watched, none, at - 60_000)).toEqual([]);
+      expect(asked.filter((q) => q.includes("pack_garbage"))).toEqual([]);
       expect(PacksSql.selectForgetNow(c.sql, new Set([p1]), at + 1)).toEqual(
         [],
       );
       // Its garbage row gone, deleted from R2 long since: named still, until the engine says so.
       c.sql.exec("DELETE FROM pack_garbage WHERE key = ?", p1);
-      expect(PacksSql.selectForgetNow(c.sql, none, Date.now())).toEqual([p1]);
+      expect(PacksSql.selectForgetNow(c.sql, none, at + 1)).toEqual([p1]);
     });
   });
 

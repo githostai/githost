@@ -1,5 +1,5 @@
 // Review comments grouped into threads (a first comment and its replies), as GitHub shows them.
-import type { ReviewComment } from "./collab";
+import type { ReviewComment, User } from "./collab";
 import { parsePatch } from "./diff";
 import { hasSuggestion } from "./markdown";
 
@@ -15,6 +15,35 @@ export interface Thread {
   suggestion: boolean;
   /** Replies past the ones the read that brought it holds (repo's per-thread cap); absent when none. */
   later?: number | undefined;
+  /** Marked resolved: when, and by whom. Absent while it's open. */
+  resolved?: { at: number; by: User } | undefined;
+}
+
+/** The threads a read says are resolved, marked with when and by whom (`who` names the account). */
+export function withResolved(
+  ts: Thread[],
+  items: readonly {
+    threadId: number;
+    resolved: { at: number; by: { accountId: number } } | null;
+  }[],
+  who: (id: number) => User,
+): Thread[] {
+  const by = new Map(
+    items.flatMap((t) =>
+      t.resolved === null
+        ? []
+        : [
+            [
+              t.threadId,
+              { at: t.resolved.at, by: who(t.resolved.by.accountId) },
+            ] as const,
+          ],
+    ),
+  );
+  return ts.map((t) => {
+    const r = by.get(t.root.id);
+    return r === undefined ? t : { ...t, resolved: r };
+  });
 }
 
 /** The threads whose roots `cut` names marked with how many later replies the read left out. */

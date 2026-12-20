@@ -23,6 +23,7 @@ import * as Leaked from "../repo/leaked.ts";
 import type { CodeActions } from "@githost/engine/contract";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import { grantWith } from "../code/code-ops.ts";
 import * as ForksCopy from "../forks/forks-copy.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
@@ -671,7 +672,9 @@ function apply(
       );
       // Provenance: the commits this merge made are the merger's (pushed_by). A rebase's each carry
       // their original's session and name it as origin; a merge or squash makes the one, the tip.
-      if (made.method === "rebase")
+      if (made.method === "rebase") {
+        // Each replayed commit is a batch item: its route's and merge/auto's `each`.
+        countItems(made.rewritten.length);
         ProvenanceSql.recordRewrites(
           sql,
           made.rewritten,
@@ -680,7 +683,7 @@ function apply(
           now,
           fullRef(pre.baseRef),
         );
-      else if (made.method !== "fast-forward")
+      } else if (made.method !== "fast-forward")
         ProvenanceSql.recordCommits(
           sql,
           [made.oid],
