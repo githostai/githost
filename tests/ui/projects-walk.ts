@@ -3466,6 +3466,16 @@ try {
       theirs,
     );
     await four("teams-page", "/orgs/harbor-co/teams/crew");
+    await page
+      .locator("section[aria-labelledby=team-projects-h] li a")
+      .first()
+      .click();
+    await page.waitForLoadState();
+    check(
+      "the team's page links to the Project",
+      new URL(page.url()).pathname.startsWith(project),
+      page.url(),
+    );
   });
 
   await section("order", async () => {
