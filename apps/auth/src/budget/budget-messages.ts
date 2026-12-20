@@ -138,6 +138,26 @@ const parseChain = (value: unknown): readonly number[] => {
   return ids;
 };
 
+/** The longest model or effort name a call may give: Claude's own are far shorter. */
+const MAX_ASKED = 200;
+
+const askedName = (value: unknown, name: string): string | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || value === "" || value.length > MAX_ASKED)
+    throw invalid(name + ": a name, or null");
+  return value;
+};
+
+/** POST /budget/ask's body: none (a container's start, a token count) asks for nothing. */
+function parseAsk(body: unknown): Budget.AskBody {
+  if (body === null) return { model: null, effort: null };
+  const b = record(body);
+  return {
+    model: askedName(b["model"], "model"),
+    effort: askedName(b["effort"], "effort"),
+  };
+}
+
 /** POST /budget/below/ask's body. */
 function parseBelow(body: unknown): Budget.BelowBody {
   const b = record(body);
@@ -245,6 +265,7 @@ function parseAbove(body: unknown): Budget.AboveBody {
 
 export {
   parseAbove,
+  parseAsk,
   parseBelow,
   parseBelowSpend,
   parseChildId,

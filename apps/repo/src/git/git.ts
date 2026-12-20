@@ -28,6 +28,8 @@ import type * as PushHooks from "../pushhooks/pushhooks.ts";
 
 /** A fetch, a clone or an upload-pack advertisement. */
 const GIT_FETCH: Accept = { iss: ["git"], purpose: "fetch" };
+/** RepoService's, asking whether a followed clone's reader may still read (`/git/still-reads`). */
+const GIT_FOLLOW = { iss: ["repo"], purpose: "git-follow" } as const;
 /** A push, or its advertisement. */
 const GIT_PUSH: Accept = { iss: ["git"], purpose: "push" };
 
@@ -64,8 +66,9 @@ type EngineCall = {
   /**
    * The flight's follow grant and its scope, where the build may go to R2 for a reader nothing
    * is judged for: the follow's opens use it, for FOLLOW_CAP_MS, where `engine`'s lasts 10 minutes.
+   * `reader`: whom it reads for, asked of RepoDomain again as it goes; null for a job.
    */
-  follow?: { grant: string; scope: GrantScope };
+  follow?: { grant: string; scope: GrantScope; reader: Acts.Def | null };
   /**
    * Which reader builds it (git/readers.ts): the fork network's id when the repository is in
    * one, so a fork and its parent share a reader's cache, else its own storage key.
@@ -79,6 +82,8 @@ type EngineCall = {
  * cover is written to. Followed as a clone's flight is (follow.ts), through EngineDomain.
  */
 interface CoverFollow {
+  /** Whom it reads for, asked of RepoDomain again as it goes (`/git/still-reads`); null for a job. */
+  readonly reader: Acts.Def | null;
   readonly prefix: string;
   readonly plan: FlightPlan;
   /** The read grant the follow opens with: EngineDomain's /flight/follow checks it, as a plan's. */
@@ -94,6 +99,8 @@ interface CoverFollow {
 type FetchWait = {
   wait: {
     jobId: string;
+    /** Whom the clone reads for; null for a job. */
+    reader: Acts.Def | null;
     stream: StreamLine["stream"];
     follow?: CoverFollow | undefined;
   };
@@ -314,6 +321,7 @@ export {
   anonymous,
   opened,
   GIT_FETCH,
+  GIT_FOLLOW,
   GIT_PUSH,
   RECEIVE_CAPABILITIES,
   refusalOf,

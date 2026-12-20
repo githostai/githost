@@ -1,5 +1,6 @@
-//! The engine's memory under sustained fetch and push (program projects/platform/notebooks/
-//! engine-memory.md). The built binary runs against a fake gateway, as in production; rounds of a
+//! The engine's memory under sustained fetch and push (githost's wiki,
+//! Where-git-work-runs-as-repositories-grow). The built binary runs against a fake gateway, as in
+//! production; rounds of a
 //! push and concurrent full clones go to it, and a sampler reads its `/memory` (`anon`: what isn't
 //! file-backed, the part a container must hold) every few milliseconds throughout.
 //!

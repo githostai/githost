@@ -24,14 +24,22 @@ export type ChecksChange =
  * form loaded, which another tab or person may have changed since. So a check added meanwhile stays,
  * one removed meanwhile isn't brought back, and a save changes only who may answer the checks it shows.
  */
-export function checksAfter(stored: readonly RequiredRow[], change: ChecksChange): RequiredRow[] {
+export function checksAfter(
+  stored: readonly RequiredRow[],
+  change: ChecksChange,
+): RequiredRow[] {
   switch (change.kind) {
     case "add":
-      return stored.some((r) => r.context === change.row.context) ? [...stored] : [...stored, change.row];
+      return stored.some((r) => r.context === change.row.context)
+        ? [...stored]
+        : [...stored, change.row];
     case "remove":
       return stored.filter((r) => r.context !== change.context);
     case "sources":
-      return stored.map((r) => ({ context: r.context, source: change.sources.get(r.context) ?? r.source }));
+      return stored.map((r) => ({
+        context: r.context,
+        source: change.sources.get(r.context) ?? r.source,
+      }));
   }
 }
 
