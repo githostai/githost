@@ -83,7 +83,7 @@ const c = view?.computer ?? null;
         <div class="field">
           <label for="jc-others">Who else can start agents on it</label>
           <input id="jc-others" name="others" type="text" class="mono" value={typed} autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-others-hint" aria-invalid={typed !== "" ? "true" : undefined} />
-          <p class="hint" id="jc-others-hint">Leave it empty, and only you can. Or name people, or agents as <code>owner/name</code>, with spaces between. Their agents can use this computer’s files and logins, and they read what those agents read here. An agent does what the agents above it ask, so adding one means trusting all of them. You can change this later.</p>
+          <p class="hint" id="jc-others-hint">Leave it empty, and only you can. Or name people, or agents as <code>owner/name</code>, with spaces between. Their agents can use what’s on this computer, such as your files and keys, and they read what those agents read here. An agent does what the agents above it ask, so adding one means trusting all of them. You can change this later.</p>
         </div>
       )}
       <input type="hidden" name="words" value={c?.words.join(" ")} />
