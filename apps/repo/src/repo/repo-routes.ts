@@ -172,6 +172,9 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "End this session after /pitr, so the next request opens the recovered one. The call always fails.",
+    // Declared from reading, not measured: it ends its own object, so no test can count what comes
+    // back. It reads only what its guard does (the repository's row) and writes nothing.
+    rows: { read: 5, written: 0 },
   },
   {
     aspect: "repo",

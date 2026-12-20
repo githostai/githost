@@ -263,8 +263,8 @@ brew install githostai/tap/githost-runner
 
 It's tried on a Mac with Apple silicon, and on Ubuntu with an Intel or AMD processor. Elsewhere:
 
-- **Ubuntu 24.04 and later:** Claude Code's sandbox doesn't run there, so agents there run without it
-  ([#332](https://githost.ai/githost/githost/issues/332)).
+- **Ubuntu 24.04 and later:** Claude Code's sandbox doesn't run there, so agents there run without it, if you
+  say yes as the computer joins (see below).
 - **A Mac with an Intel processor, or Linux on Arm:** the program starts there, but no agent has run with it.
 - **Windows:** only in WSL 2, where it hasn't been tried.
 - **Behind a company's proxy:** it hasn't been tried.
@@ -351,7 +351,13 @@ your files, on one computer. An agent's package caches are in its folder too, so
 - **It needs Claude Code 2.1.348 or later,** the first one this was tried with. `githost-runner` starts no
   agent with an older one.
 - **On Linux, it needs `bubblewrap` and `socat`.** Homebrew installs them with it; without Homebrew, install them
-  first. Claude Code's sandbox runs on them, and `githost-runner` starts no agent where it can't run.
+  first. Claude Code's sandbox runs on them, and `githost-runner` starts no agent until they're there.
+- **Where the sandbox still can't start,** as on Ubuntu 24.04 and later, joining asks whether agents may run there
+  without it. Without it, an agent's commands run as you, held neither to its folder nor to githost on the
+  network, so they can read and change what's on this computer, such as your files and keys: say yes only for
+  agents you'd trust with that. The computer's page, and the form that starts an agent there, say so while it
+  lasts, and once the sandbox can start again it's used again. Say no, and the computer doesn't join; to be asked
+  again, leave and join again.
 - **It's a guard, not a separate machine.** Claude Code's sandbox runs on your account. For an agent
   you don't trust with your computer, use the cloud, where each agent has a container of its own.
 
