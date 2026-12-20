@@ -128,7 +128,10 @@ export default async function walk(w: Walk): Promise<void> {
   );
 
   await page.goto(`${base}/harbor/host/projects`);
-  await page.getByRole("link", { name: "Kiosk launch" }).first().click();
+  await page
+    .getByRole("link", { name: "Kiosk launch", exact: true })
+    .first()
+    .click();
   await page
     .getByText("The lobby kiosk lost its network")
     .first()
@@ -148,7 +151,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/#side-projects$/);
   await page
     .getByRole("region", { name: "Projects" })
-    .getByRole("link", { name: "Kiosk launch" })
+    .getByRole("link", { name: "Kiosk launch", exact: true })
     .waitFor();
   check("a pull request's sidebar adds it to a Project", true);
   for (const width of [1440, 390]) {
