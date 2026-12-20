@@ -6,6 +6,7 @@
   "exports": {
     "./bytes": "./src/bytes.ts",
     "./chain-since": "./src/chain-since.ts",
+    "./body-changed": "./src/body-changed.ts",
     "./checked-body": "./src/checked-body.ts",
     "./content-digest": "./src/content-digest.ts",
     "./since-last-release": "./src/since-last-release.ts",
