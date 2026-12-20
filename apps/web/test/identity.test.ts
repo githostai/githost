@@ -1,5 +1,5 @@
 // Who a page is for (src/lib/services/identity.ts): a session cookie through auth's verify, and the
-// shed for cookies that don't verify. The random-cookie case is platform-lead's: a client that sends
+// shed for cookies that don't verify. The random-cookie case: a client that sends
 // a fresh cookie each time must never earn a bucket of its own, and once its address is over, must
 // stop costing auth a verify.
 import assert from "node:assert/strict";
@@ -311,7 +311,7 @@ void test("a refused cookie is charged to the address and dropped", async () => 
   for (const cookie of [
     "not-a-token",
     "ghs_" + "x".repeat(43) + ".1.101",
-    // A login-tailed token from before phase 2, a refresh token, a job token's shape.
+    // A token with a login for a tail, a refresh token, a job token's shape.
     "gho_" + "x".repeat(43) + "mona",
     mint("r", 101),
     "v2.e30.sig",
@@ -370,7 +370,7 @@ void test("from an address that went over, even a real session waits out the per
   });
 });
 
-void test("a limiter that fails refuses, as main did, without holding the address", async () => {
+void test("a limiter that fails refuses, without holding the address", async () => {
   const w = world(refuse);
   const deps = {
     ...w.deps,

@@ -1,7 +1,6 @@
 // Whether a URL is a public http(s) target: the image proxy fetches only those, so a Markdown image
-// can't aim web at an address inside the operator's network. Copied from the gateway's
-// hooks/target.ts (webhooks use the same check in repo), without its switch: there is no way to
-// let private addresses through, and tests answer for public names instead (switches.ts).
+// can't aim web at an address inside the operator's network. Webhooks use the same
+// check in repo. There is no way to let private addresses through, and tests answer for public names instead (switches.ts).
 
 /** Why `url` isn't a public http(s) target, or null. */
 export function targetRefusal(url: URL): string | null {

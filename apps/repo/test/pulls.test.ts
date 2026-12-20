@@ -598,6 +598,105 @@ describe("pulls: reviews", () => {
     expect(out.answered).toEqual({ kind: "reviewers", accounts: [OWNER] });
   });
 
+  it("tells whoever is asked for a review whose move it is, and takes asking again as the author's answer", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access, "feature", true).number;
+      /** What the Inboxes are sent of whose move it is since `from`: the account and the facet. */
+      const turns = (from: number): unknown[] =>
+        ReplicationOps.pending(access.context)
+          .slice(from)
+          .flatMap((r) => {
+            const sends: unknown = JSON.parse(r.event);
+            return [sends].flat().flatMap((e) => {
+              const at = (v: unknown, k: string): unknown =>
+                Reflect.get(Object(v), k);
+              const item = at(e, "item") ?? e;
+              const d = at(item, "delivery");
+              const turn = at(at(at(d, "state"), "now"), "turn");
+              return turn === undefined
+                ? []
+                : [[at(r, "dest"), turn, at(d, "quiet")]];
+            });
+          });
+      const step = (act: () => void) => {
+        const from = ReplicationOps.pending(access.context).length;
+        act();
+        return {
+          waits: PullsSql.select(sql, 1001, n)?.waitingOn.kind,
+          told: turns(from),
+        };
+      };
+      const ask = (id: number, at: number) => () => {
+        PullsOps.requestReviewers(
+          access,
+          agent,
+          { number: n, accounts: [id], teams: [], mode: "add" },
+          at,
+        );
+      };
+      return {
+        askedInDraft: step(ask(OWNER, T0 + 1)),
+        readied: step(() => {
+          PullsOps.editPull(
+            access,
+            agent,
+            { number: n, patch: { draft: false }, mentions: [] },
+            T0 + 2,
+          );
+        }),
+        askedOnTheirMove: step(ask(PERSON, T0 + 3)),
+        reviewed: step(() => {
+          PullsOps.submitReview(
+            access,
+            owner,
+            n,
+            { event: "REQUEST_CHANGES", body: "Add a test." },
+            T0 + 4,
+          );
+        }),
+        // In the review's own millisecond, with no words.
+        askedAgain: step(ask(OWNER, T0 + 4)),
+        handedOn: step(() => {
+          PullsOps.submitReview(
+            access,
+            owner,
+            n,
+            { event: "COMMENT", body: "Why?" },
+            T0 + 6,
+          );
+          PullsOps.swapReviewer(access, owner, n, PERSON, OWNER, T0 + 7);
+        }),
+      };
+    });
+    const told = (id: number, turn: string) => [
+      "inbox:" + String(id),
+      turn,
+      true,
+    ];
+    expect(out.askedInDraft).toEqual({
+      waits: "author",
+      told: [told(OWNER, "0")],
+    });
+    expect(out.readied).toEqual({
+      waits: "reviewers",
+      told: [told(OWNER, "1")],
+    });
+    expect(out.askedOnTheirMove).toEqual({ waits: "reviewers", told: [] });
+    // Whoever reviewed is asked no more; the other waits with them.
+    expect(out.reviewed).toEqual({
+      waits: "author",
+      told: [told(PERSON, "0")],
+    });
+    expect(out.askedAgain.waits).toBe("reviewers");
+    expect(out.askedAgain.told).toEqual(
+      expect.arrayContaining([told(OWNER, "1"), told(PERSON, "1")]),
+    );
+    // Handing a request on isn't the author's answer.
+    expect(out.handedOn.waits).toBe("author");
+    expect(out.handedOn.told.at(-1)).toEqual(told(OWNER, "0"));
+  });
+
   it("orders turns in the same millisecond: a reply stamped with the review's clock still hands the turn back", async () => {
     const out = await withCollab((access) => {
       const n = open(access).number;

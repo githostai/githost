@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   addressProblems,
+  addressProblemsNow,
   takenHosts,
   type DnsRecord,
   type Holder,
@@ -67,5 +68,55 @@ void test("an instance that's up stays at its address", async () => {
     [
       "gh-web is at git.example.com and www.git.example.com, and a deploy would take it off there",
     ],
+  );
+});
+
+void test("the account is asked for every Worker, past the first hundred, and the zone only for names none holds", async () => {
+  const asked: string[] = [];
+  const page = (n: number) =>
+    n === 1
+      ? Array.from({ length: 100 }, (_, i) => ({ name: `w${i}` }))
+      : [
+          {
+            name: "new-web",
+            references: { domains: [{ hostname: "git.example.com" }] },
+          },
+          {
+            name: "other",
+            references: { domains: [{ hostname: "signin.git.example.com" }] },
+          },
+        ];
+  const run = (args: string[]) => {
+    asked.push(args.join(" "));
+    const out =
+      args[0] === "workers"
+        ? page(Number(args[args.indexOf("--page") + 1]))
+        : [];
+    return Promise.resolve({
+      code: 0,
+      stdout: JSON.stringify(out),
+      stderr: "",
+    });
+  };
+  assert.deepEqual(
+    await addressProblemsNow(
+      run,
+      "example.com",
+      ["git.example.com", "api.git.example.com", "signin.git.example.com"],
+      ours("new"),
+    ),
+    ["signin.git.example.com is the Worker other's"],
+  );
+  assert.deepEqual(
+    asked.filter((a) => a.startsWith("dns")),
+    ["dns records list --zone example.com --name-exact api.git.example.com"],
+  );
+});
+
+void test("an account that can't be read stops the deploy", async () => {
+  const run = () => Promise.resolve({ code: 1, stdout: "", stderr: "no" });
+  await assert.rejects(
+    addressProblemsNow(run, "example.com", ["git.example.com"], ours("new")),
+    /cf workers list/,
   );
 });

@@ -62,7 +62,7 @@ export interface ReviewsAsk {
 
 /**
  * A User as a row names it: by its full login (an agent's `owner/name`, which Who shortens where
- * its owner follows, design-head), and an agent's owner as rows show it (lib/collab.ts shownOwner).
+ * its owner follows), and an agent's owner as rows show it (lib/collab.ts shownOwner).
  */
 export function namedOf(u: User): Named {
   if (u.type !== "Bot")

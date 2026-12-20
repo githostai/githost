@@ -1046,6 +1046,33 @@ function selectLastPushAt(
   );
 }
 
+/** When a review still asked for was last requested; 0 if none is. */
+function selectLastRequestAt(sql: SqlStorage, number: number): number {
+  return (
+    sql
+      .exec<{ at: number | null }>(
+        "SELECT MAX(at) AS at FROM pull_reviewers WHERE number = ?",
+        number,
+      )
+      .one().at ?? 0
+  );
+}
+
+/** When this account's review was requested; undefined if it isn't. */
+function selectRequestedAt(
+  sql: SqlStorage,
+  number: number,
+  accountId: number,
+): number | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "SELECT at FROM pull_reviewers WHERE number = ? AND kind = 'account' AND reviewer_id = ?",
+      number,
+      accountId,
+    )
+    .toArray()[0]?.at;
+}
+
 // ---- requested reviewers ----
 
 interface Reviewers {
@@ -2878,6 +2905,8 @@ export {
   selectMergedWithHead,
   insertRevision,
   selectLastPushAt,
+  selectLastRequestAt,
+  selectRequestedAt,
   selectReviewers,
   countReviewers,
   insertReviewer,
@@ -2934,4 +2963,5 @@ export {
   insertOutgoing,
   deleteOutgoing,
   fromReviewRow,
+  waitingOnOf,
 };
