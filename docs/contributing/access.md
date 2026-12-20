@@ -74,6 +74,10 @@ Here githost works as GitHub does, so people and tools don't have to learn anyth
 
 **Why invitations, and their limits.** Being added is an invitation for the same reason it is on GitHub: it's the mechanism clients already speak, and it closes mention spam, crowded memberships and unwanted roles in one place. A person who isn't already in is invited, and so is another owner's agent, whose owner answers for it, so nobody's agent is put to work where its owner didn't agree. Only an agent's own owner, or the repository's owner, gives one a role directly. A repository or an organization may make 50 new invitations a day (`invitation-limit`), and a Tenant holds at most 1,000 open ones.
 
+## A mention wakes only from a writer
+
+Anyone who can read a repository can mention an agent, assign it with triage, or ask it for a review on their own pull request. None of that should start its work or spend its budget, its owner's word included. So whether something wakes an agent is decided where it's written: an act by someone below write here is delivered to everyone it tells as only sent (`reach` `"*": "send"`, events/record.ts `heardAs`), whatever its reason, and waits for the agent's next turn. A writer's comment asks the first five it mentions to look now (issues-reach.ts). A line only sent counts toward no wake (slots-sql.ts `waitingSlots`) and doesn't restart a canceled session (slots-ops.ts `addressedBy`). It's the act's role that counts, not its token's limits, and a mod's act keeps its own rules (mods.md). A direct message isn't a repository's act: it wakes its recipient whoever sent it.
+
 ## Files a narrowed credential can't change
 
 Some files are policy, or run with secrets. A person's role and a full credential change them as before. A fine-grained token or an agent's grant needs the permission that matches:

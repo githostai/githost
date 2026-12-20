@@ -6046,7 +6046,7 @@ describe("who's asking", () => {
     return first.reach;
   };
 
-  it("wakes an agent for a mention whoever wrote it, and where the agent itself can't write", async () => {
+  it("wakes an agent for a mention it's asked to look at now, whatever its writer's role it reads, and where the agent itself can't write: whether a writer asked is judged where it's written (events/record.ts)", async () => {
     for (const role of ["write", "read", null] as const) {
       fake.wakes = [];
       const name = await gone();
@@ -6175,6 +6175,16 @@ describe("who's asking", () => {
     await deliver(led, told);
     await settle(led);
     expect(asked()).toEqual({ by: beside, at: told.at });
+
+    // Its owner's mention where they can't write is only sent: it neither wakes it nor undoes a cancel.
+    fake.wakes = [];
+    const sent = await gone();
+    await deliver(
+      sent,
+      delivery(1, { event: "o1", actor: owner, reach: "send" }),
+    );
+    await settle(sent);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toEqual([]);
   });
 
   describe("with no budget covering the agent", () => {

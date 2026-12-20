@@ -368,6 +368,9 @@ function addressedBy(
   if (!isAgentId(self) || d.actor === null) return before;
   if (!isReason(reason) || !addressed(reason) || reason === "assign")
     return before;
+  // Only sent (its writer can't write there, or a mod's word for everyone else): it waits for a turn,
+  // and starts none, its owner's included.
+  if (d.reach === "send") return before;
   const by = d.actor.accountId;
   const chain = ChainSql.select(context.sql);
   if (

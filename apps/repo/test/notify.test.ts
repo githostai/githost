@@ -373,7 +373,7 @@ describe("notify at ingest: the recorder", () => {
     );
   });
 
-  it("asks each account a comment mentions to look now, a writer's and a reader's alike", async () => {
+  it("asks each account a writer's comment mentions to look now, and a reader's only sends it", async () => {
     const reaches = async (by: ReturnType<typeof acting>): Promise<unknown> => {
       const out = await withCollab((access) => {
         const n = IssuesOps.openIssue(
@@ -406,10 +406,34 @@ describe("notify at ingest: the recorder", () => {
       ["inbox:" + String(OTHER)]: "now",
       ["inbox:" + String(AGENT)]: "now",
     });
+    // Someone who can't write here wakes no one: what they wrote waits for each agent's next turn.
     expect(await reaches(person)).toEqual({
-      ["inbox:" + String(OTHER)]: "now",
-      ["inbox:" + String(AGENT)]: "now",
+      ["inbox:" + String(OTHER)]: "send",
+      ["inbox:" + String(AGENT)]: "send",
     });
+  });
+
+  it("only sends an assignment by someone who can triage but not write, so it wakes no agent", async () => {
+    const assigned = async (
+      by: ReturnType<typeof acting>,
+    ): Promise<unknown> => {
+      const out = await withCollab((access) => {
+        const n = IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title: "Yours" }, mentions: [] },
+          T0,
+        ).number;
+        const after = EventsSql.lastSeq(access.context.sql);
+        IssuesOps.assignIssue(access, by, n, [AGENT], "add", T0 + 1);
+        return recordAll(access, after);
+      });
+      return out
+        .flatMap((e) => e.puts)
+        .find((p) => p.dest === "inbox:" + String(AGENT))?.item.delivery.reach;
+    };
+    expect(await assigned(acting(PERSON, "write"))).toBe(null);
+    expect(await assigned(acting(PERSON, "triage"))).toBe("send");
   });
 
   it("tells an issue's subscribers, a status's agent too, of a reference from another, with its sentence, until it closes", async () => {

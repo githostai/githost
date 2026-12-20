@@ -5,6 +5,7 @@
 // costs the writer doesn't grow with who hears it: the log row and, at most, one fan-out message.
 import { isAgentId } from "@githost/directory/read";
 import * as CiDispatchOps from "../ci/ci-dispatch-ops.ts";
+import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as CiDefaultOps from "../ci/ci-default-ops.ts";
 import * as ProjectItemsOps from "../project-items/project-items-ops.ts";
@@ -17,13 +18,35 @@ import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
 import * as EventsSql from "./events-sql.ts";
 import type * as Events from "./events.ts";
 
+/**
+ * `event` as its recipients hear it: an act by someone below write here wakes no one, so each of them
+ * is only sent it (`reach` "*": "send"), whatever its reason, a mention, an assignment or a review
+ * request among them. It waits for the agent's next turn (docs/contributing/access.md, "A mention
+ * wakes only from a writer"). A mod's act keeps its own (pushhooks-effects.ts), and one with no actor
+ * is nobody's.
+ */
+function heardAs(
+  context: ReplicationOps.Recording,
+  event: Events.Def,
+  by: Events.By,
+): Events.Def {
+  if (event.actor === null) return event;
+  const standing = EventsSql.standingOf(context.sql, { act: by.act });
+  if (standing !== "stranger") return event;
+  return {
+    ...event,
+    payload: { ...event.payload, reach: { [IssuesReach.EVERYONE]: "send" } },
+  };
+}
+
 /** Record `event`, done by `by`'s act: its seq in the repository's log. */
 function recordEvent(
   context: ReplicationOps.Recording,
-  event: Events.Def,
+  done: Events.Def,
   now: number,
   by: Events.By,
 ): number {
+  const event = heardAs(context, done, by);
   // The repository's row as the change left it (a rename, a transfer): the payer its stream goes to.
   const repo = RepoSql.select(context.sql);
   // A transfer's old payer, before the log names the new one.
