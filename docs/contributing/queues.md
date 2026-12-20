@@ -1,7 +1,7 @@
 ---
 title: Work that happens later
 description: "For contributors: a Durable Object's own queue: which call to use, what happens when a handler fails, and what to check again after an await."
-order: 6
+order: 7
 ---
 
 # Work that happens later
