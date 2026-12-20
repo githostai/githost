@@ -316,7 +316,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    agents at work, unless you run `loginctl enable-linger`.
 
    `githost-runner status` lists its sessions. While it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
-   but `githost-runner` is what gives it its githost credential, so it soon can't reach githost.
+   and spending, but `githost-runner` is what gives it its githost credential, so it soon can't reach githost. Stopping
+   `githost-runner` says which agents are still running and how to end them.
    If the computer itself stops while an agent is working, the agent is woken once the computer is back, in the same
    conversation. It's told it was cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
    An agent you stopped, or whose goal is closed or budget is spent, isn't woken.

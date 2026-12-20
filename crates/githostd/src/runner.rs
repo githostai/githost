@@ -245,6 +245,49 @@ fn live_of(st: &State) -> Vec<String> {
         .collect()
 }
 
+impl State {
+    /// As the runner in `home` last wrote it: empty where none has.
+    pub fn saved(home: &Path) -> State {
+        std::fs::read(home.join("state.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    /// For whoever stops the runner: which agents go on without it, and how to end them. None when
+    /// none do.
+    pub fn still_running(&self) -> Option<String> {
+        let mut who: Vec<&str> = self
+            .sessions
+            .values()
+            .filter(|s| s.state == "running")
+            .map(|s| s.agent.login.as_str())
+            .collect();
+        who.sort_unstable();
+        let (last, others) = who.split_last()?;
+        let (are, they, them, each) = if others.is_empty() {
+            ("1 agent is".to_string(), "It keeps", "it", "it")
+        } else {
+            (
+                format!("{} agents are", who.len()),
+                "They keep",
+                "them",
+                "each",
+            )
+        };
+        let names = if others.is_empty() {
+            last.to_string()
+        } else {
+            format!("{} and {last}", others.join(", "))
+        };
+        Some(format!(
+            "{are} still running on this computer: {names}. {they} going, and spending, without githost-runner, \
+             though not for long with githost. To end {them}, start githost-runner again and stop {each} from its \
+             page on githost. Or run `githost-runner leave`, which also takes this computer off githost."
+        ))
+    }
+}
+
 fn running_in(st: &State) -> usize {
     st.sessions
         .values()
@@ -7014,6 +7057,42 @@ mod tests {
         assert!(!clone_may_pass(
             "fatal: unable to access 'https://githost.ai/x/y.git/': The requested URL returned error: 403"
         ));
+    }
+
+    #[test]
+    fn stopping_names_the_agents_that_go_on_without_it() {
+        let state = |up: &[&str]| -> State {
+            let mut st = State::default();
+            for (login, state) in up
+                .iter()
+                .map(|l| (*l, "running"))
+                .chain([("ada/asleep", "asleep")])
+            {
+                let s = serde_json::from_value(json!({
+                    "session": login, "agent": { "login": login, "name": "a", "email": "a@x.example" },
+                    "native": { "id": "", "session_id": "n1" }, "nonce": "n", "workdir": "/w",
+                    "state": state, "started": 0
+                }))
+                .unwrap();
+                st.sessions.insert(login.into(), s);
+            }
+            st
+        };
+        assert_eq!(state(&[]).still_running(), None);
+        let one = state(&["ada/robin"]).still_running().unwrap();
+        assert!(
+            one.starts_with("1 agent is still running on this computer: ada/robin. It keeps going"),
+            "{one}"
+        );
+        let three = state(&["ada/wren", "ada/robin", "ada/finch"])
+            .still_running()
+            .unwrap();
+        assert!(
+            three.starts_with(
+                "3 agents are still running on this computer: ada/finch, ada/robin and ada/wren. They keep"
+            ),
+            "{three}"
+        );
     }
 
     #[test]

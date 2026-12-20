@@ -363,7 +363,7 @@ fn run(home: PathBuf, in_container: bool) {
         browsers(&home);
         (cfg, Some(memory))
     };
-    let r = runner::Runner::new(home, cfg, &token, memory);
+    let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
     unsafe {
         libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
@@ -377,6 +377,9 @@ fn run(home: PathBuf, in_container: bool) {
         r2.stop_by_signal();
     });
     r.run().unwrap_or_else(|e| die(e));
+    if !in_container {
+        say_if_still_running(&home);
+    }
 }
 
 /// The commands a session's settings or the container's image name (`cli::INTERNAL`). An argument they
@@ -468,10 +471,7 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
 
 fn status(home: &std::path::Path) {
     let cfg = joined(home);
-    let st: runner::State = std::fs::read(home.join("state.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    let st = runner::State::saved(home);
     let root = cfg.root(home);
     println!(
         "githost {} · capacity {} · {} free under {}",
@@ -501,6 +501,13 @@ fn status(home: &std::path::Path) {
     }
 }
 
+/// Stopping the runner ends no agent, which someone who stops it may well expect.
+fn say_if_still_running(home: &std::path::Path) {
+    if let Some(said) = runner::State::saved(home).still_running() {
+        println!("\n{said}");
+    }
+}
+
 fn stop(home: &std::path::Path) {
     let service = githostd::service::Service::here();
     if !service.is_for(home) {
@@ -511,9 +518,9 @@ fn stop(home: &std::path::Path) {
         .unwrap_or_else(|e| die(format!("couldn't stop it: {e}")));
     println!(
         "githost-runner is stopped, and no longer starts when you sign in. This computer is still \
-         on githost, which can't start, wake or stop agents here until you start it again. A \
-         session at work keeps going, but soon can't reach githost."
+         on githost, which can't start, wake or stop agents here until you start it again."
     );
+    say_if_still_running(home);
 }
 
 fn main() {
