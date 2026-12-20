@@ -15,10 +15,14 @@ import {
   requireService,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { reads } from "@githost/directory/d1";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as DirectoryProjects from "@githost/directory/projects";
-import { namedByIds } from "@githost/directory/read";
+import { batch, reads, type Reads } from "@githost/directory/d1";
+import {
+  MAX_LOOKUP,
+  namedByIds,
+  reposByIdsQuery,
+} from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
@@ -115,6 +119,66 @@ async function membershipAccess(
   };
 }
 
+/**
+ * The caller's standing with the Project's owner, and which of `repos` it reads, each answered by its
+ * own owner's Tenant, since a Tenant reads only its own repositories: the directory says whose each is
+ * (1, one batch), then the Project's owner's Tenant is asked, and those of the
+ * Projects.MAX_OWNERS_ASKED - 1 others with the most of them (at most 3, at once). A Tenant's answer
+ * counts only for its own repositories. The rest are `unasked`; one the directory doesn't have (gone)
+ * is neither.
+ */
+async function standingOf(
+  env: Env,
+  seal: string | undefined,
+  directory: Reads,
+  ownerId: number,
+  repos: readonly number[],
+): Promise<Projects.StandingAnswer> {
+  const ask = (tenantId: number, ids: readonly number[]) =>
+    TenantClient.standingWith(
+      { TenantDomain: env.TenantDomain, token: seal },
+      { tenantId },
+      ids,
+    );
+  const unique = [...new Set(repos)];
+  if (unique.length === 0) return ask(ownerId, []);
+  const chunks: number[][] = [];
+  for (let i = 0; i < unique.length; i += MAX_LOOKUP)
+    chunks.push(unique.slice(i, i + MAX_LOOKUP));
+  const found = (
+    await batch(
+      directory,
+      chunks.map((c) => reposByIdsQuery(c)),
+    )
+  ).flat();
+  const byOwner = new Map<number, number[]>();
+  for (const x of found)
+    byOwner.set(x.owner_id, [...(byOwner.get(x.owner_id) ?? []), x.id]);
+  const others = [...byOwner]
+    .filter(([id]) => id !== ownerId)
+    .sort(([a, x], [b, y]) => y.length - x.length || a - b);
+  const asked = others.slice(0, Projects.MAX_OWNERS_ASKED - 1);
+  const own = byOwner.get(ownerId) ?? [];
+  const [mine, ...theirs] = await Promise.all([
+    ask(ownerId, own),
+    ...asked.map(([id, ids]) => ask(id, ids)),
+  ]);
+  const of = (ids: readonly number[], answer: Projects.StandingAnswer) =>
+    answer.readable.filter((id) => ids.includes(id));
+  return {
+    standing: mine.standing,
+    cap: mine.cap,
+    readable: [
+      ...of(own, mine),
+      ...asked.flatMap(([, ids], i) => {
+        const answer = theirs[i];
+        return answer === undefined ? [] : of(ids, answer);
+      }),
+    ],
+    unasked: others.slice(asked.length).flatMap(([, ids]) => ids),
+  };
+}
+
 /** The ports a request reaches through, on the caller's seal. */
 function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
   const directory = reads(env.directory);
@@ -122,11 +186,7 @@ function portsOf(env: Env, seal: string | undefined): ProjectsOps.ProjectPorts {
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
     standing: (ownerId, repos) =>
-      TenantClient.standingWith(
-        { TenantDomain: env.TenantDomain, token: seal },
-        { tenantId: ownerId },
-        repos,
-      ),
+      standingOf(env, seal, directory, ownerId, repos),
     issue: (repoId, number) => IssuesClient.get(repo, repoId, number),
     texts: async (repoId, numbers) =>
       (await IssuesClient.texts(repo, repoId, numbers)).texts,

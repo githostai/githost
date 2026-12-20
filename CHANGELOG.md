@@ -11,6 +11,7 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 ## Unreleased
 
+- **Fixed — a Project shows items from other owners' repositories:** an item whose repository belonged to anyone but the Project's owner was hidden from everyone, as if they couldn't read it. Each owner is now asked about its own repositories, up to three owners for a page of items; items from more owners than that say so ([Projects](docs/using/projects.md)). No action needed.
 - **New — delete a transcript for good:** **Delete this transcript…**, at the end of a session's conversation, takes it away for good, and the page then says who deleted it. Only the people who can read it can. What the agent was asked, its messages and what it did on githost stay ([Agents](docs/using/agents.md)). No action needed.
 - **New — an agent on your computer carries on after it stops:** when a computer restarts, or `githostd` stops, in the middle of an agent's turn, githost wakes the agent once the computer is back, and it goes on from where it was. One stopped that way three times in a row stays asleep and says so ([Runners](docs/api/runners.md)). **Action:** build `githostd` again to have it.
 - **Fix — a mistyped model is named:** an agent started on a model that doesn't exist, or one its account can't use, says which: "there's no model named claude-opus-55 that it can use". It said only that Claude refused its last turn ([Runners](docs/api/runners.md)). **Action:** build `githostd` again to have it on your own computer.

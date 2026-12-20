@@ -127,7 +127,12 @@ async function makeRepo(
   const token = await testSeal({
     iss: "api",
     key: TEST_KEYS.apiPrivate,
-    sub: { kind: "service", purpose: "create", on: await sealOf(OWNER) },
+    sub: {
+      kind: "service",
+      purpose: "create",
+      // A person makes their own; an organization's is made by its owner.
+      on: await sealOf(ownerId === ORG ? OWNER : ownerId),
+    },
   });
   const res = await handleRepoService(
     new Request("https://repo/repos", {
@@ -285,6 +290,76 @@ describe("a Project", () => {
       p.number,
     );
     expect(indexed?.public).toBe(true);
+  });
+
+  it("shows its owner an item from an organization's private repository they own, asking each owner's Tenant, at most three", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Mine");
+    const P = projectOf(p.id);
+    const add = async (
+      ownerId: number,
+      login: string,
+      visibility: "private" | "public",
+    ) => {
+      const repo = await makeRepo(ownerId, visibility);
+      const { number } = await ok(
+        call<{ number: number }>(repoOf(repo.id), owner, "POST", "/issues", {
+          title: "From " + login,
+          body: "",
+        }),
+      );
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/items", {
+          repoId: repo.id,
+          owner: login,
+          repo: repo.name,
+          number,
+        }),
+      );
+      return item.itemId;
+    };
+    const content = async (itemId: number, token = owner) =>
+      (
+        await ok(
+          call<Projects.FramedItem>(
+            P,
+            token,
+            "GET",
+            "/items/" + String(itemId),
+          ),
+        )
+      ).item.content;
+    // The organization OWNER owns: two private repositories, so its Tenant is asked first of the others.
+    const org = await add(ORG, "projorg", "private");
+    await add(ORG, "projorg", "private");
+    const member = await add(MEMBER, "p4802", "public");
+    const stranger = await add(STRANGER, "p4803", "public");
+    expect(await content(org)).toMatchObject({
+      type: "Issue",
+      facts: { title: "From projorg" },
+    });
+    expect(await content(member)).toMatchObject({ type: "Issue" });
+    // On a page of them all, a fourth owner's isn't asked: hidden, saying only why, though anyone
+    // may read it. Alone, its own owner is asked.
+    const { page } = await ok(
+      call<Projects.FramedViewItems>(P, owner, "GET", "/views/0/items"),
+    );
+    const shown = new Map(page.rows.map((i) => [i.itemId, i.content]));
+    expect(shown.get(org)).toMatchObject({ type: "Issue" });
+    expect(shown.get(member)).toMatchObject({ type: "Issue" });
+    expect(shown.get(stranger)).toEqual({ type: "Redacted", unasked: true });
+    expect(await content(stranger)).toMatchObject({ type: "Issue" });
+    // Someone who reads the Project and not the organization's repository sees it redacted, as before.
+    await ok(
+      call(P, owner, "PUT", "/collaborators", {
+        collaborators: [
+          { id: MEMBER, login: "p4802", type: "User", role: "read" },
+        ],
+      }),
+    );
+    expect(await content(org, await sealOf(MEMBER))).toEqual({
+      type: "Redacted",
+    });
   });
 
   it("lets an organization's members write, and outsiders make none there", async () => {
