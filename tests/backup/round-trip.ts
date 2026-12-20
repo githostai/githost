@@ -48,6 +48,8 @@ interface Tree {
 /** A line of an accounts file (the fields read here). */
 interface AccountLine {
   login: string;
+  /** An owner's agents holding all of its repositories: {login, role, giverRoot}. */
+  agentsAll?: unknown[];
   /** A person's choice for an agent (#105): {by: login | null, at, grant}. */
   chosen?: unknown;
   identities?: unknown[] | undefined;
@@ -234,10 +236,10 @@ async function seedRestoreCases(
     { ok: [200] },
   );
   await revoked.arrayBuffer();
-  await admin.json("PATCH", "/api/v3/admin/users/hal/rate_limit", {
+  await admin.json("PATCH", "/api/admin/users/hal/rate_limit", {
     body: { rate_limit: { core: 4321, writes_per_minute: 77 } },
   });
-  await admin.json("PUT", "/api/v3/admin/accounts/hal/plan", {
+  await admin.json("PUT", "/api/admin/accounts/hal/plan", {
     body: { plan: "team", reason: "the round trip's" },
   });
   await hal.json("POST", "/api/v3/user/repos", {
@@ -1041,6 +1043,15 @@ export async function exportRestoreCheck({
     await new Promise((d) => setTimeout(d, 200));
   }
 
+  // tr-lead holds all of hal's repositories, given by its own tree (itself, the first agent of it): the
+  // backup carries the row on hal's line with its giver, and the restore gives both back (the accounts
+  // compare below holds it whole).
+  await c.json(
+    "PUT",
+    `/api/admin/accounts/hal/agents/${encodeURIComponent(trLead)}/all`,
+    { body: { role: "read", giverRoot: trLead } },
+  );
+
   await makeWikis(base, c, halC, hal.token);
 
   // A Project of uporg's, private, with issues of three repositories and a draft (project.ts). One is
@@ -1257,6 +1268,16 @@ export async function exportRestoreCheck({
     const theirs = new Map<string, AccountLine>(
       lines(join(work, "accounts-other.jsonl")).map((a) => [a.login, a]),
     );
+    const halLine = lines(join(all, "accounts.jsonl")).find(
+      (a) => a.login === "hal",
+    );
+    if (
+      JSON.stringify(halLine?.agentsAll) !==
+      JSON.stringify([{ login: trLead, role: "read", giverRoot: trLead }])
+    )
+      problems.push(
+        `the backup's hal line holds all-of as ${JSON.stringify(halLine?.agentsAll)}, not tr-lead's at read, given by its own tree`,
+      );
     for (const a of lines(join(all, "accounts.jsonl")))
       // Left out (the interface's own), or there already (root, who claimed each instance): neither
       // is the backup's to set.

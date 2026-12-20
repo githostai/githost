@@ -21,6 +21,7 @@ import {
 } from "node:child_process";
 import {
   createWriteStream,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -425,10 +426,13 @@ async function main(): Promise<void> {
     account: joined.account,
     capacity: 2,
   });
-  execFileSync(githostd, ["trust", "--home", home], {
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude") },
-    stdio: "inherit",
-  });
+  const trust = (): void => {
+    execFileSync(githostd, ["trust", "--home", home], {
+      env: { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude") },
+      stdio: "inherit",
+    });
+  };
+  trust();
   const cfg = JSON.parse(
     readFileSync(join(home, "config.json"), "utf8"),
   ) as Record<string, unknown>;
@@ -622,7 +626,7 @@ async function main(): Promise<void> {
     },
   );
 
-  // The runner's own view of itself, with its credential (MECHANISMS.md §8).
+  // The runner's own view of itself, with its credential (docs/contributing/runners.md).
   const runnerToken = readFileSync(join(home, "runner-token"), "utf8").trim();
   interface RunnerView {
     readonly asked_at: number | null;
@@ -1358,6 +1362,10 @@ async function main(): Promise<void> {
         ),
         "Claude Code still trusts the agents' folder",
       );
+      must(
+        !existsSync(join(home, "claude", ".claude.json.githostd-backup")),
+        "githostd's copy of the person's file is still there",
+      );
       // The agents' folders stay, and it says where.
       must(
         readFileSync(join(secondFolder, dir, "unsaved.txt"), "utf8").includes(
@@ -1367,7 +1375,8 @@ async function main(): Promise<void> {
       );
       const twice = leave();
       must(
-        twice.status === 2 && twice.stderr.includes("nothing to leave"),
+        twice.status === 2 &&
+          twice.stderr.includes("hasn't joined a githost yet"),
         `leave again: ${String(twice.status)} ${twice.stderr}`,
       );
     },
@@ -1402,6 +1411,8 @@ async function main(): Promise<void> {
           2,
         ),
       );
+      // As join does: leave took it back.
+      trust();
       const { runners: now } = await ok<{
         runners: (Runner & { name: string })[];
       }>("GET", "/api/v3/user/runners", person.token);

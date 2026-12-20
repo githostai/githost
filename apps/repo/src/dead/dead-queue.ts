@@ -42,6 +42,8 @@ function describe(body: unknown): string {
       return `a session's move to ${name("state")}: agent ${id("agentId")}`;
     case "member-left":
       return `a member's leaving: organization ${id("orgId")}, member ${id("memberId")}`;
+    case "owner-demoted":
+      return `an owner made a member: organization ${id("orgId")}, member ${id("memberId")}`;
     case "usage-notice":
       return `a usage notice: account ${id("tenantId")}, ${name("metric")} ${id("level")}%`;
     case "credential-leaked": {

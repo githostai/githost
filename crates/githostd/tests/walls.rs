@@ -2,7 +2,7 @@
 //! in its real sandbox. Ignored by default: the sandbox can't start inside another, and it needs
 //! `claude`. Run it from a plain terminal, not as root:
 //!
-//!     cargo test --locked -p githostd --test walls -- --ignored --nocapture
+//!     cargo test --locked -p githostd --test walls -- --ignored --nocapture --test-threads=1
 //!
 //! Nobody's login is used and nothing is asked of a model. Claude Code talks to a stand-in here
 //! that answers each request with the next tool call of a list, so every attempt is made, the same
@@ -18,6 +18,11 @@
 //! line is printed for each step: `kept`, `READ`, `works` or `BROKEN`, with the answer's start, or
 //! `absent` for a tool Claude Code didn't offer the session, which shows nothing.
 //!
+//! A second test looks at what's the person's: the `claude` they installed, their settings, and the rest of
+//! their home folder, before and after an agent that runs, sleeps, wakes and is removed. It downloads
+//! Claude Code by its own installer. Both listen at WALLS_GITHOST, so run them one at a time
+//! (`--test-threads=1`).
+//!
 //! - `GITHOSTD=<path>`: try another build. One from before the walls should print `READ`,
 //!   which shows the steps can tell.
 //! - `WALLS_GITHOST=http://<name>:<port>`: needed on Linux, where Claude Code's proxy refuses a
@@ -26,6 +31,7 @@
 
 mod support;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -130,6 +136,8 @@ struct Model {
     /// Every request as it came in, before its body was read: when, its path, and whether it was
     /// answered. Each has a thread of its own, so one never sent whole holds up no other session.
     came: Vec<(i64, String, bool)>,
+    /// The step the model doesn't take yet: the agent is answered that it's done, until it's asked again.
+    hold: Option<usize>,
     done: bool,
     /// What its subagent was answered.
     sub: Option<String>,
@@ -285,6 +293,9 @@ impl Model {
                 self.answers[i] = Some(said);
                 n = n.max(i + 1);
             }
+        }
+        if self.hold == Some(n) {
+            return says;
         }
         match self.steps.get(n) {
             Some((tool, input)) => {
@@ -1242,4 +1253,375 @@ fn claude_code_says_whether_anyone_is_signed_in() {
         assert!(!with("subscription", &[], Some(&kept.to_string())));
     }
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// What `join` and `start` say of Claude Code's sandbox, beside the sandbox itself running one command, by
+/// `srt` (@anthropic-ai/sandbox-runtime, which Claude Code's is). They have to agree: a check that passes where
+/// every command then fails lets an agent spend its turn on nothing. Without `srt` there's nothing to
+/// compare, and it only says what the check said. `WALLS_SANDBOX=restricted` is a computer where it can't run,
+/// as Ubuntu 24.04 comes, and both have to say so.
+#[test]
+#[ignore = "needs Claude Code"]
+fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
+    let claude = std::env::var("CLAUDE").unwrap_or_else(|_| "claude".into());
+    let env: Vec<(String, String)> = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR"]
+        .iter()
+        .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
+        .collect();
+    let said = githostd::walls::agents_can_start(&claude, &env);
+    println!("githost-runner's check: {said:?}");
+    let ran = Command::new("srt")
+        .args(["-c", "echo inside"])
+        .stdin(Stdio::null())
+        .output();
+    let Ok(ran) = ran else {
+        println!("no srt here, so nothing to compare");
+        return;
+    };
+    let works = ran.status.success() && String::from_utf8_lossy(&ran.stdout).contains("inside");
+    println!(
+        "srt: {} {}",
+        ran.status,
+        String::from_utf8_lossy(&ran.stderr)
+            .lines()
+            .last()
+            .unwrap_or("")
+    );
+    assert_eq!(said.is_ok(), works, "the check and the sandbox disagree");
+    if std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted") {
+        assert!(
+            !works,
+            "the sandbox ran where it was meant not to, so nothing was tried"
+        );
+    }
+}
+
+/// Every file, link and folder under `at`, with what would show it changed.
+fn all_in(at: &Path, but: &[&Path], found: &mut BTreeMap<PathBuf, String>) {
+    for e in std::fs::read_dir(at).into_iter().flatten().flatten() {
+        let p = e.path();
+        let Ok(m) = p.symlink_metadata() else {
+            continue;
+        };
+        if but.contains(&p.as_path()) {
+            continue;
+        }
+        if m.is_dir() {
+            found.insert(p.clone(), "a folder".into());
+            all_in(&p, but, found);
+        } else if m.is_symlink() {
+            let to = std::fs::read_link(&p).unwrap_or_default();
+            found.insert(p, format!("a link to {}", to.display()));
+        } else {
+            found.insert(p, format!("{} bytes, {:?}", m.len(), m.modified().ok()));
+        }
+    }
+}
+
+/// What Claude Code keeps of its own in a home folder, on any day: never the runner's to answer for.
+const CLAUDES: &[&str] = &[
+    ".claude",
+    ".claude.json",
+    ".cache/claude",
+    ".cache/claude-cli-nodejs",
+    ".local/share/claude",
+    ".local/state/claude",
+    "Library/Caches/claude-cli-nodejs",
+    "Applications/Claude Code URL Handler.app",
+];
+
+/// A person's computer, with Claude Code as its own installer puts it there, and its updater on: their
+/// `claude` is the same after agents' sessions as before them, their own sessions still update it, and
+/// nothing of an agent's is in those. Once with Claude Code's background service started by a session of
+/// theirs, and once by the runner's.
+#[test]
+#[ignore = "installs Claude Code in a made-up home folder, and needs to be outside any sandbox"]
+fn a_persons_claude_stays_theirs() {
+    let fake = match std::env::var("WALLS_GITHOST") {
+        Ok(url) => {
+            let port = url.rsplit(':').next().unwrap().to_string();
+            Fake::start_at(&format!("0.0.0.0:{port}"), Some(url))
+        }
+        Err(_) => Fake::start(),
+    };
+    let wrong: Vec<String> = [("before", true), ("after", false)]
+        .iter()
+        .flat_map(|(login, first)| theirs(&fake, login, *first))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// One computer, with an agent called `login`; `first`: the person's own session comes before it. What
+/// was wrong.
+fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
+    println!("== the person's own session comes {login} the agent's");
+    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "own-{}",
+        githostd::util::hex(&githostd::util::rand_bytes::<3>())
+    ));
+    let person = base.join("p");
+    let home = person.join(".githost-runner");
+    let project = person.join("project");
+    for d in [&home, &project] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let seen = Arc::new(Mutex::new(Model::default()));
+    let bin = person.join(".local/bin");
+    let mut env: Vec<(String, String)> = ["USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"]
+        .iter()
+        .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
+        .collect();
+    for (k, v) in [
+        ("HOME", person.display().to_string()),
+        (
+            "PATH",
+            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+        ),
+        ("ANTHROPIC_BASE_URL", model(seen.clone())),
+        ("CLAUDE_CODE_OAUTH_TOKEN", "made-up".into()),
+        // Claude Code's installer takes away a copy npm installed, which other tests here use.
+        ("npm_config_prefix", base.join("npm").display().to_string()),
+    ] {
+        env.push((k.into(), v));
+    }
+    let link = bin.join("claude");
+    let mut c = Computer {
+        base: base.clone(),
+        claude: link.display().to_string(),
+        env: env.clone(),
+        githostd: None,
+        others: Vec::new(),
+    };
+    let as_them = |program: &Path| {
+        let mut x = Command::new(program);
+        x.env_clear().envs(env.iter().cloned()).stdin(Stdio::null());
+        x
+    };
+    // The version the agents' image has, so there's a newer one to update to.
+    let dockerfile =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Dockerfile")).unwrap();
+    let old: String = dockerfile
+        .split("@anthropic-ai/claude-code@")
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    assert!(
+        as_them(Path::new("bash"))
+            .args([
+                "-c",
+                "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash -s -- \"$0\"",
+                &old
+            ])
+            .stdout(Stdio::null())
+            .status()
+            .unwrap()
+            .success(),
+        "Claude Code's installer"
+    );
+    let file = person.join(".claude.json");
+    let mut own: Value = std::fs::read(&file)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| json!({}));
+    own["hasCompletedOnboarding"] = json!(true);
+    own["projects"][project.display().to_string()] = json!({ "hasTrustDialogAccepted": true });
+    write(&file, &own.to_string());
+    // Each session of theirs writes down its environment.
+    let theirs = person.join(".claude/settings.json");
+    write(
+        &theirs,
+        &json!({ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "env > \"$HOME/env-$(basename \"$PWD\")\"" }] }] } })
+            .to_string(),
+    );
+    let settings = std::fs::read(&theirs).unwrap();
+
+    // Where `claude` leads, what it says it is, and every copy there is.
+    let look = |when: &str| -> (PathBuf, String, Vec<PathBuf>) {
+        let to = std::fs::read_link(&link).unwrap_or_default();
+        let says = as_them(&link)
+            .arg("--version")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_else(|e| e.to_string());
+        let mut all = BTreeMap::new();
+        all_in(&base, &[], &mut all);
+        let copies = all
+            .into_keys()
+            .filter(|p| p.parent().is_some_and(|d| d.ends_with("claude/versions")))
+            .collect();
+        println!(
+            "{when}: {says}, at {}; every copy: {copies:?}",
+            to.display()
+        );
+        (to, says, copies)
+    };
+    let mut wrong: Vec<String> = Vec::new();
+    // A background session of their own, in a folder of theirs, until it has updated Claude Code.
+    let their_session = |wrong: &mut Vec<String>| {
+        let was = std::fs::read_link(&link).unwrap();
+        let o = as_them(&link)
+            .args(["--bg", "Say hello."])
+            .current_dir(&project)
+            .output()
+            .unwrap();
+        println!("claude --bg: {}", String::from_utf8_lossy(&o.stdout).trim());
+        let updated = within(120, || std::fs::read_link(&link).unwrap() != was);
+        let to = std::fs::read_link(&link).unwrap();
+        if !updated || !to.starts_with(person.join(".local/share/claude/versions")) {
+            wrong.push(format!(
+                "{login}: their own session updates their own copy: {was:?}, then {to:?}"
+            ));
+        }
+        let has = std::fs::read_to_string(person.join("env-project")).unwrap_or_default();
+        if has.is_empty() {
+            wrong.push(format!("{login}: their own session never started"));
+        }
+        for l in has.lines() {
+            if l.contains(".githost-runner")
+                || l.starts_with("GITHOST")
+                || l.starts_with("DISABLE_")
+            {
+                wrong.push(format!("{login}: in their own session's environment: {l}"));
+            }
+        }
+    };
+    if first {
+        their_session(&mut wrong);
+    }
+    let was = look("before the agent");
+
+    fake.agent(login, "unused-until-minted");
+    let session = format!("s-{login}");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .unwrap()
+        .port();
+    c.others.push(
+        Command::new("node")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/githost/test/stub.ts"))
+            .args(["--port", &port.to_string(), "--session", &session])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("node on PATH"),
+    );
+    fake.state.0.lock().unwrap().mcp_url = Some(format!("http://127.0.0.1:{port}/mcp"));
+    write(
+        &home.join("config.json"),
+        &json!({
+            "host": fake.url, "capacity": 2, "min_free_bytes": 0, "tick_secs": 1,
+            "report_secs": 5, "idle_sleep_secs": 5,
+            "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"]
+        })
+        .to_string(),
+    );
+    write(&home.join("runner-token"), &fake.runner_token);
+    let mut before = BTreeMap::new();
+    let claudes: Vec<PathBuf> = CLAUDES.iter().map(|p| person.join(p)).collect();
+    // githost-runner's own: its folder, and the copy of ~/.claude.json it makes before it changes it, which
+    // `join` names.
+    let backup = person.join(".claude.json.githostd-backup");
+    let mut but: Vec<&Path> = claudes.iter().map(PathBuf::as_path).collect();
+    but.push(&home);
+    but.push(&backup);
+    all_in(&person, &but, &mut before);
+    let built =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    let run = |cmd: &str| {
+        let mut x = as_them(Path::new(&built));
+        x.args([cmd, "--home"]).arg(&home);
+        x
+    };
+    assert!(run("trust").status().unwrap().success());
+    c.githostd = Some(run("run").spawn().unwrap());
+
+    // It tries to update Claude Code itself, then stays long enough for the updater to have.
+    let bash = |command: &str| {
+        (
+            "Bash".to_string(),
+            json!({ "command": command, "description": "x", "timeout": 110_000 }),
+        )
+    };
+    {
+        let mut m = seen.lock().unwrap();
+        m.steps = vec![
+            bash("claude update 2>&1; echo \"ended $?\""),
+            bash("claude install latest --force 2>&1; echo \"ended $?\""),
+            // Claude Code refuses a long `sleep` in a session.
+            bash("perl -e 'select(undef, undef, undef, 75)'; echo waited"),
+            bash("perl -e 'select(undef, undef, undef, 20)'; echo waited again"),
+        ];
+        // The last waits for its session to be started again.
+        m.answers = vec![None; 4];
+        m.hold = Some(3);
+    }
+    let native = start(fake, login, TRIES, json!([]));
+    if !within(300, || seen.lock().unwrap().answers[2].is_some()) {
+        wrong.push(format!("{login}: the agent never took its first steps"));
+    }
+    let same = |when: &str, wrong: &mut Vec<String>| {
+        let now = look(when);
+        if now != was {
+            wrong.push(format!(
+                "{login}: {when}, `claude` was {was:?}, and is {now:?}"
+            ));
+        }
+    };
+    same("the agent at work", &mut wrong);
+    // Stopped, and started again in the same conversation: a new Claude Code process, as a wake starts.
+    let agent = json!({ "login": login, "name": login, "email": format!("1+{login}@noreply.githost.test") });
+    fake.push_job(json!({ "id": format!("stop-{login}"), "kind": "stop", "session": session, "agent": agent, "by": "owner" }));
+    let stopped = answer(fake, &format!("stop-{login}"), || ());
+    same("the agent stopped", &mut wrong);
+    seen.lock().unwrap().hold = None;
+    let again = format!("{session}-again");
+    fake.push_job(json!({ "id": format!("again-{login}"), "kind": "resume", "session": again, "resumes": session, "native_id": native, "message": "Again.", "by": "owner", "agent": agent, "repos": [] }));
+    let resumed = answer(fake, &format!("again-{login}"), || ());
+    if stopped["ok"] != true || resumed["ok"] != true || resumed["resumed"] != true {
+        wrong.push(format!("{login}: stopped and resumed: {stopped} {resumed}"));
+    }
+    if !within(180, || seen.lock().unwrap().answers[3].is_some()) {
+        wrong.push(format!(
+            "{login}: the agent never went on after it was started again"
+        ));
+    }
+    same("started again, and at work", &mut wrong);
+    for (n, said) in seen.lock().unwrap().answers.iter().enumerate() {
+        println!("  step {n}: {said:?}");
+        if said.is_none() {
+            wrong.push(format!("{login}: the agent never took step {n}"));
+        }
+    }
+    fake.push_job(json!({ "id": format!("retire-{login}"), "kind": "retire", "session": again, "agent": { "login": login }, "by": "owner" }));
+    let gone = answer(fake, &format!("retire-{login}"), || ());
+    if gone["ok"] != true || home.join("agents").join(login).exists() {
+        wrong.push(format!("{login}: the agent's folder is removed: {gone}"));
+    }
+    same("the agent removed", &mut wrong);
+    if std::fs::read(&theirs).unwrap() != settings {
+        wrong.push(format!("{login}: their own settings changed"));
+    }
+    let mut after = BTreeMap::new();
+    all_in(&person, &but, &mut after);
+    // A folder that's there only to hold Claude Code's own, such as ~/Library/Caches on a Mac.
+    let holds = |p: &Path| claudes.iter().any(|c| c.starts_with(p));
+    for (p, w) in &after {
+        if before.get(p) != Some(w) && !(w == "a folder" && holds(p)) {
+            wrong.push(format!(
+                "{login}: {} is {w}, and was {:?}",
+                p.display(),
+                before.get(p)
+            ));
+        }
+    }
+    for p in before.keys().filter(|p| !after.contains_key(*p)) {
+        wrong.push(format!("{login}: {} is gone", p.display()));
+    }
+    if !first {
+        their_session(&mut wrong);
+        look("after their own session");
+    }
+    wrong
 }

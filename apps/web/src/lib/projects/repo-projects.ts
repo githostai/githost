@@ -12,6 +12,7 @@ import type { AstroGlobal } from "astro";
 import {
   linkChoices,
   listedProjects,
+  MAX_PROJECTS_PAGE,
   ownerTemplates,
   type DirectoryProject,
   type LinkChoice,
@@ -23,7 +24,7 @@ import * as TenantClient from "@githost/repo/tenant";
 import { viewerCan } from "../can";
 import { failure } from "../collab-forms";
 import { cursorAt, type CursorAt } from "../cursor-trail";
-import { load } from "../page";
+import { loadFound } from "../page";
 import { repoPage, type FoundRepo } from "../repo/page";
 import { projectsPath } from "../format";
 import type { Services } from "../services/request";
@@ -98,6 +99,63 @@ export async function seenBy(
     );
   });
   return { viewerId, insideOf: standing === "outside" ? undefined : ownerId };
+}
+
+/** The most Projects New issue adds an issue to: each is a call of its own. */
+export const MAX_ADDED_TO = 5;
+
+/**
+ * The open Projects linked to a repository that the viewer can see, newest change first, for New
+ * issue to offer (at most 2 subrequests: the viewer's standing with its owner, then one batch).
+ * Whether they may add to one is the Project's to say, when the issue is added (addOpened).
+ */
+export async function linkedOpen(
+  s: Services,
+  repo: { readonly repoId: number; readonly ownerId: number },
+): Promise<readonly DirectoryProject[]> {
+  const [dir, seen] = await Promise.all([
+    s.directory(),
+    seenBy(s, repo.ownerId),
+  ]);
+  s.budget.spend("directory repo projects");
+  const page = await listedProjects(dir, { repo: repo.repoId }, seen, {
+    query: "",
+    closed: false,
+    first: MAX_PROJECTS_PAGE,
+    after: undefined,
+  });
+  return page.projects;
+}
+
+/**
+ * Add an issue just opened to the Projects chosen with it (1 subrequest each, MAX_ADDED_TO at
+ * most). The issue is open whatever they answer: why each that refused did, in words.
+ */
+export async function addOpened(
+  s: Services,
+  projectIds: readonly number[],
+  issue: {
+    readonly repoId: number;
+    readonly full: string;
+    readonly number: number;
+  },
+): Promise<readonly string[]> {
+  const at = issue.full.indexOf("/");
+  const answers = await Promise.allSettled(
+    projectIds.map((id) =>
+      onProject(s, "project item add", (a) =>
+        ProjectsClient.addItem(a, id, {
+          repoId: issue.repoId,
+          owner: issue.full.slice(0, at),
+          repo: issue.full.slice(at + 1),
+          number: issue.number,
+        }),
+      ),
+    ),
+  );
+  return answers.flatMap((r) =>
+    r.status === "rejected" ? [failure(r.reason)] : [],
+  );
 }
 
 /** Link a project's post: the Project linked to this repository, or unlinked (one write), then back here. */
@@ -203,40 +261,44 @@ export async function repoProjectsTab(
   const at = cursorAt(url);
   const linkQ = (url.searchParams.get("link_q") ?? "").trim().slice(0, 100);
   const ownerId = found.view.repo.ownerId;
-  const data = await load(Astro, async () => {
-    const dir = await s.directory();
-    return seenBy(s, ownerId).then(async (seen) => {
-      s.budget.spend("directory repo projects");
-      if (canLink) s.budget.spend("directory link choices");
-      const listed = listedProjects(dir, { repo: found.repoId }, seen, {
-        query: query.words,
-        closed: query.closed,
-        visibility: query.visibility,
-        template: query.template,
-        sort: sortOf(query),
-        first: PROJECTS_LISTED,
-        after: cursorOf(at),
+  const data = await loadFound(
+    Astro,
+    "This repository's Projects",
+    async () => {
+      const dir = await s.directory();
+      return seenBy(s, ownerId).then(async (seen) => {
+        s.budget.spend("directory repo projects");
+        if (canLink) s.budget.spend("directory link choices");
+        const listed = listedProjects(dir, { repo: found.repoId }, seen, {
+          query: query.words,
+          closed: query.closed,
+          visibility: query.visibility,
+          template: query.template,
+          sort: sortOf(query),
+          first: PROJECTS_LISTED,
+          after: cursorOf(at),
+        });
+        const choices = canLink
+          ? linkChoices(dir, { id: found.repoId, ownerId }, seen, {
+              query: linkQ,
+              first: LINKABLE_LISTED,
+            })
+          : undefined;
+        const canCreate =
+          seen.viewerId !== undefined &&
+          (seen.viewerId === ownerId || seen.insideOf === ownerId);
+        // Only an organization has templates: one the viewer is inside, and isn't.
+        const offered = canCreate && seen.insideOf !== undefined;
+        if (offered) s.budget.spend("directory templates");
+        const [p, owned, templates] = await Promise.all([
+          listed,
+          choices,
+          offered ? ownerTemplates(dir, ownerId, seen) : [],
+        ]);
+        return { p, owned, templates, canCreate };
       });
-      const choices = canLink
-        ? linkChoices(dir, { id: found.repoId, ownerId }, seen, {
-            query: linkQ,
-            first: LINKABLE_LISTED,
-          })
-        : undefined;
-      const canCreate =
-        seen.viewerId !== undefined &&
-        (seen.viewerId === ownerId || seen.insideOf === ownerId);
-      // Only an organization has templates: one the viewer is inside, and isn't.
-      const offered = canCreate && seen.insideOf !== undefined;
-      if (offered) s.budget.spend("directory templates");
-      const [p, owned, templates] = await Promise.all([
-        listed,
-        choices,
-        offered ? ownerTemplates(dir, ownerId, seen) : [],
-      ]);
-      return { p, owned, templates, canCreate };
-    });
-  });
+    },
+  );
   if (data instanceof Response) return data;
   const { owned, templates, canCreate } = data;
   return {

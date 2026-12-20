@@ -196,7 +196,7 @@ function parseJobReport(body: unknown): Ci.JobReport {
 /**
  * Whether `report` changes nothing `job` holds: the same state and steps, nothing to add. A running
  * job's report said again (every 30 s, so githost knows it's there) is one, and writes nothing here
- * (MECHANISMS.md §7: steps are written when a step changes); that it was heard from is written at most
+ * (docs/contributing/ci-runner.md: steps are written when a step changes); that it was heard from is written at most
  * once in 5 minutes (ci-plans-sql.ts).
  */
 function unchanged(job: Ci.CheckVal, report: Ci.JobReport): boolean {
@@ -521,16 +521,18 @@ function putJob(
 /**
  * Run `run` stands as its jobs do, in its caller's transaction: its rollup and, when that moved, its
  * events. It reads every job of the attempt, so a caller that writes several settles once, after them.
+ * How many jobs it read.
  */
 function settleRun(
   access: Repo.ContextAccess,
   run: Ci.RunVal,
   now: number,
-): void {
+): number {
   const { context } = access;
   const { sql } = context;
   const { runId } = run;
-  const state = rollup(CiRunsSql.selectJobStates(sql, runId, run.attempt));
+  const states = CiRunsSql.selectJobStates(sql, runId, run.attempt);
+  const state = rollup(states);
   if (state.status !== run.status || state.conclusion !== run.conclusion) {
     CiRunsSql.updateRunState(sql, runId, state, now);
     if (state.status !== run.status && state.status !== "queued") {
@@ -575,6 +577,7 @@ function settleRun(
         );
     }
   }
+  return states.length;
 }
 
 /** A job's new state (putJob) and its run's (settleRun), in its caller's transaction. */

@@ -762,7 +762,7 @@ function requireAgentReader(
 }
 
 /**
- * From when the caller may read what an agent was told and told others (MECHANISMS.md section 6): the
+ * From when the caller may read what an agent was told and told others (docs/contributing/events.md): the
  * agent itself and its person owner always, and its chain as it stands now, each from when they came to
  * be above it (0: since it was made). Undefined for anyone else. Narrower than requireAgentReader, as
  * auth's transcript read is: an organization's owner outside the chain doesn't, nor does any

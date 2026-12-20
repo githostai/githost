@@ -136,9 +136,9 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
       {result && (
         <div class="sr-count">
           {cursor !== undefined ? (
-            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": result.items.length > 0 && cursor.counted === undefined && !(ranked !== undefined && ranked.from > 1) }}>{result.items.length === 0 ? "No results" : cursor.counted !== undefined ? countText(cursor.counted) : ranked !== undefined && ranked.from > 1 ? `${ranked.from.toLocaleString("en")}–${(ranked.from + result.items.length - 1).toLocaleString("en")}${ranked.of !== undefined && (ranked.of.capped || ranked.of.count >= ranked.from + result.items.length - 1) ? ` of ${countText(ranked.of)}` : ` ${K.noun[1]}`}` : K.label}</h2>
+            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": result.items.length === 0 || (cursor.counted === undefined && !(ranked !== undefined && ranked.from > 1)) }}>{result.items.length === 0 ? "No results" : cursor.counted !== undefined ? countText(cursor.counted) : ranked !== undefined && ranked.from > 1 ? `${ranked.from.toLocaleString("en")}–${(ranked.from + result.items.length - 1).toLocaleString("en")}${ranked.of !== undefined && (ranked.of.capped || ranked.of.count >= ranked.from + result.items.length - 1) ? ` of ${countText(ranked.of)}` : ` ${K.noun[1]}`}` : K.label}</h2>
           ) : (
-            <h2 id="results-h" aria-live="polite">{total === 0 ? (early ? "No results yet" : "No results") : `${total.toLocaleString("en")} ${total === 1 ? K.noun[0] : K.noun[1]}`}</h2>
+            <h2 id="results-h" aria-live="polite" class:list={{ "sr-only": total === 0 }}>{total === 0 ? (early ? "No results yet" : "No results") : `${total.toLocaleString("en")} ${total === 1 ? K.noun[0] : K.noun[1]}`}</h2>
           )}
           {cursor === undefined && lastPage > 1 && <span class="sr-page">page {pageNo} of {lastPage}</span>}
         </div>
@@ -324,9 +324,12 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
   .sr-sheet { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); min-width: 0; }
   .sr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); padding: var(--space-inline) var(--pad-inline); border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); }
   /* The kinds are ListState, which wraps on a phone rather than hiding a kind off the edge. On a
-     phone a kind is its word alone: with icons a repository's four kinds took 386px of 324 and
-     left "Pull requests" on a line of its own; without them, 290. */
-  @media (max-width: 40rem) { .sr-head :global(.lstate svg) { display: none; } }
+     phone a kind is its word alone, with no gap but its own padding: a repository's five kinds then
+     take 321px of the 324 a 390px phone has, where a gap left "Wiki" on a line of its own. */
+  @media (max-width: 40rem) {
+    .sr-head :global(.lstate svg) { display: none; }
+    .sr-head :global(.lstate ul) { column-gap: 0; }
+  }
   .sr-count { display: flex; align-items: baseline; gap: var(--space-inline); }
   .sr-count h2 { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .sr-page { font-size: var(--text-sm); color: var(--fg-muted); }

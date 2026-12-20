@@ -53,6 +53,7 @@ import {
   NONE_ADDED,
   facts,
   label,
+  milestone,
   review,
   translate,
 } from "./replication-translate.ts";
@@ -105,14 +106,19 @@ interface RetryMessage {
 }
 
 /**
- * What a repository holds told to its Tenant again, a page past `after` at a time: its labels, its
- * issues and pulls, then whom those have had comment and whom they mentioned. Every entry is on the
+ * What a repository holds told to its Tenant again, a page past `after` at a time: its labels and
+ * milestones, its issues and pulls, then whom those have had comment and whom they mentioned. Every entry is on the
  * log before anyone of it, since the Tenant adds nobody to one it hasn't.
  */
 interface RetellMessage {
   readonly type: "replication/retell";
-  readonly part: "labels" | "entries" | "commenters" | "mentioned";
-  /** The last row told: a label's id or an issue's number, and a person's place in it (else 0). */
+  readonly part:
+    | "labels"
+    | "milestones"
+    | "entries"
+    | "commenters"
+    | "mentioned";
+  /** The last row told: a label's id, or a milestone's or an issue's number, and a person's place in it (else 0). */
   readonly after: readonly [number, number];
 }
 
@@ -120,7 +126,8 @@ interface RetellMessage {
 const RETELL_NEXT: Readonly<
   Record<RetellMessage["part"], RetellMessage["part"] | undefined>
 > = {
-  labels: "entries",
+  labels: "milestones",
+  milestones: "entries",
   entries: "commenters",
   commenters: "mentioned",
   mentioned: undefined,
@@ -144,7 +151,12 @@ type Send =
   | { readonly to: PutTo; readonly item: Body }
   | { readonly to: "tenant"; readonly read: "facts" }
   | { readonly to: "tenant"; readonly read: "review"; readonly number: number }
-  | { readonly to: "tenant"; readonly read: "label"; readonly labelId: number };
+  | { readonly to: "tenant"; readonly read: "label"; readonly labelId: number }
+  | {
+      readonly to: "tenant";
+      readonly read: "milestone";
+      readonly number: number;
+    };
 
 /**
  * The fan-out's queued work wakes it; it reads the log for what to do. Foreground: it's how everyone
@@ -378,8 +390,9 @@ function recordReview(context: Recording, number: number, now: number): void {
 }
 
 /**
- * In the caller's transaction: tell the payer's Tenant every label, issue and pull as they stand, from
- * the queue. For a restored repository, whose log says them but never sends them. It tells only the
+ * In the caller's transaction: tell the payer's Tenant every label, milestone, issue and pull as they stand, from
+ * the queue: for a restored repository, whose log says them but never sends them, and for a
+ * transferred one, whose new owner has none of them. It tells only the
  * lists and search that the Tenant keeps: no event is recorded, so nobody is notified, and no hook,
  * webhook or run hears of it. A wiki's Tenant keeps none of them.
  */
@@ -408,16 +421,23 @@ function retellPage(
   repoId: number,
   { part, after }: RetellMessage,
 ): RetellPage {
-  if (part === "labels" || part === "entries") {
-    const ids =
+  if (part === "labels" || part === "milestones" || part === "entries") {
+    const ids = (
       part === "labels"
-        ? IssuesSql.selectLabelIdsAfter(sql, after[0], RETELL_PAGE)
-        : IssuesSql.selectNumbersAfter(sql, after[0], RETELL_PAGE);
+        ? IssuesSql.selectLabelIdsAfter
+        : part === "milestones"
+          ? IssuesSql.selectMilestoneNumbersAfter
+          : IssuesSql.selectNumbersAfter
+    )(sql, after[0], RETELL_PAGE);
     return {
       rows: ids.map((id) =>
         part === "labels"
           ? { to: "tenant", read: "label", labelId: id }
-          : { to: "tenant", read: "review", number: id },
+          : {
+              to: "tenant",
+              read: part === "milestones" ? "milestone" : "review",
+              number: id,
+            },
       ),
       read: ids.length,
       last: [ids.at(-1) ?? after[0], 0],
@@ -599,6 +619,8 @@ function itemsOf(
     else if (p.read === "facts") toTenant(facts(sql, repo));
     else if (p.read === "label")
       for (const e of label(sql, repo.repoId, p.labelId)) toTenant(e);
+    else if (p.read === "milestone")
+      for (const e of milestone(sql, repo.repoId, p.number)) toTenant(e);
     else toTenant(review(sql, repo.repoId, p.number, NONE_ADDED));
   }
   return items;

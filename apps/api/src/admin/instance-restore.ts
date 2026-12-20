@@ -82,10 +82,15 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
       "^/api/admin/orgs/" + NAME + "/teams/" + NAME + "/members/" + NAME + "$",
     ),
   ],
-  ["PUT", new RegExp("^/api/v3/admin/accounts/" + NAME + "/plan$")],
-  ["PATCH", new RegExp("^/api/v3/admin/users/" + NAME + "/rate_limit$")],
+  ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "/plan$")],
+  ["PATCH", new RegExp("^/api/admin/users/" + NAME + "/rate_limit$")],
   ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/identities$")],
   ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "/grant$")],
+  // An agent's "all of" its owner's repositories, once they're back (restoreAgentsAll).
+  [
+    "PUT",
+    new RegExp("^/api/admin/accounts/" + NAME + "/agents/" + NAME + "/all$"),
+  ],
   // The instance's name, its join policy and invitations.
   ["PUT", /^\/api\/admin\/instance$/],
   ["PUT", /^\/api\/admin\/signin$/],

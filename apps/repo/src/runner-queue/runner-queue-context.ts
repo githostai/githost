@@ -96,7 +96,7 @@ interface RunnerQueuePorts {
 
 /**
  * What the runner's reports said since this object started, held in memory rather than written
- * (MECHANISMS.md rule 3: presence lives in memory, and a report that changes nothing writes nothing).
+ * (the wiki's What-githost-may-cost, rule 3: presence lives in memory, and a report that changes nothing writes nothing).
  * A container's reports keep the object in memory while it's alive, so what's here is current then. A
  * computer on a socket reports every few minutes when idle, and this object sleeps between. What's stored
  * is what's read once the object is gone, and is written when it would mislead (sessions-ops.ts noteHeard).

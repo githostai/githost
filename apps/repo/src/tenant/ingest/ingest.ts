@@ -213,7 +213,7 @@ interface AccountSessionEvent extends StreamEventBase {
 
 /**
  * An agent's run as its compact state says, recorded where that state changes (auth's recompact),
- * and what its live session is on: the listing row's run (MECHANISMS.md §1). A bridge: step 5's run
+ * and what its live session is on: the listing row's run (docs/contributing/agents.md#the-row-every-list-reads). A bridge: step 5's run
  * transitions on account/session replace it.
  */
 interface AccountRunEvent extends StreamEventBase {
@@ -296,7 +296,7 @@ interface AccountGoalEvent extends StreamEventBase {
 /**
  * An agent's machine (program#394: its codespace), as its Account keeps it, told where any of it changes:
  * a start's size and repository, whose Claude login it runs on, and each transition githostd reports
- * (MECHANISMS.md §8). Null: it has no machine. The listing row's copy; its own Account decides.
+ * (docs/contributing/runners.md). Null: it has no machine. The listing row's copy; its own Account decides.
  */
 interface AccountMachineEvent extends StreamEventBase {
   readonly type: "account/machine";
@@ -428,6 +428,13 @@ interface RepoLabelEvent extends StreamEventBase {
   readonly label: Reviews.Label;
 }
 
+/** One of the repository's milestones as it stands after a change, as RepoLabelEvent a label. */
+interface RepoMilestoneEvent extends StreamEventBase {
+  readonly type: "repo/milestone";
+  readonly repoId: number;
+  readonly milestone: Reviews.Milestone;
+}
+
 /** The repository left this Tenant (deleted, or transferred to another owner, whose Tenant gets `repo/created`). */
 interface RepoRemovedEvent extends StreamEventBase {
   readonly type: "repo/removed";
@@ -532,6 +539,7 @@ type RepoEvent =
   | RepoFactsEvent
   | RepoChecksEvent
   | RepoLabelEvent
+  | RepoMilestoneEvent
   | RepoDeletedEvent
   | RepoRemovedEvent
   | RepoTagsReplacedEvent
@@ -605,6 +613,7 @@ export type {
   RepoFactsEvent,
   RepoChecksEvent,
   RepoLabelEvent,
+  RepoMilestoneEvent,
   RepoDeletedEvent,
   RepoRemovedEvent,
   RepoTagsReplacedEvent,

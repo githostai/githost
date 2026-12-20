@@ -1,5 +1,5 @@
-// The Tenant Domain's Durable Object (backend-domain): an owner's hub, `t<accountId>`. Program
-// design: design/tenant.md; its routes are tenant-routes.ts, and that table drives the edge.
+// The Tenant Domain's Durable Object (backend-domain): an owner's hub, `t<accountId>`. Its
+// routes are tenant-routes.ts, and that table drives the edge.
 //
 // The edge, in order: read the claims once (addressed to this object); match the route in
 // TENANT_ROUTES and check the claims against its `accepts`; a Tenant not constructed answers 404 to
@@ -61,8 +61,8 @@ import * as ReachAskersOps from "./reach/reach-askers-ops.ts";
 import * as OwnersOps from "./reach/owners-ops.ts";
 import * as OwnersSql from "./reach/owners-sql.ts";
 import * as ReachKeysOps from "./reach/reach-keys-ops.ts";
+import * as AccessSetOps from "./reach/access-set-ops.ts";
 import * as ReachOps from "./reach/reach-ops.ts";
-import * as RoleCompareOps from "./reach/role-compare-ops.ts";
 import type * as Reach from "./reach/reach.ts";
 import * as ReachSql from "./reach/reach-sql.ts";
 import {
@@ -140,7 +140,6 @@ import type * as Places from "./places/places.ts";
 import * as UsageActor from "./usage/usage-actor.ts";
 import * as UsageOps from "./usage/usage-ops.ts";
 import * as UsageSql from "./usage/usage-sql.ts";
-import * as DirectoryArchivedOps from "./directory/directory-archived-ops.ts";
 import * as FactsOps from "./facts/facts-ops.ts";
 import * as AgentReachOps from "./views/agent-reach-ops.ts";
 import * as FactsSql from "./facts/facts-sql.ts";
@@ -422,6 +421,27 @@ function receiveOf(body: Json): Views.ReceiveBody {
   );
   return { from: body.from, first: body.first, items };
 }
+
+/** A `POST /reach/agents/:accountId/like` body (repo `made-copy`). */
+function likeBodyOf(body: Json): {
+  readonly makerId: number;
+  readonly path: string;
+  readonly repos: readonly number[] | null;
+  readonly cap: number;
+  readonly after: number;
+} {
+  const { makerId, path, repos, cap, after } = body;
+  if (!isInt(makerId) || !isInt(after) || !isInt(cap))
+    return contract("makerId, cap and after must be whole numbers");
+  if (repos !== null && !(Array.isArray(repos) && repos.every(isInt)))
+    return contract("repos must be null or ids");
+  return { makerId, path: creatorPathOf(path), repos, cap, after };
+}
+
+const creatorPathOf = (path: unknown): string =>
+  typeof path === "string" && /^(?:[0-9a-f]{16}){2,}$/.test(path)
+    ? path
+    : contract("path must be a creator path");
 
 function roleOf(v: unknown): Role {
   return isRole(v) ? v : contract("role must be a repository role");
@@ -747,7 +767,6 @@ class TenantDomain extends DurableObject<Env> {
     // Once an instance wakes: what its migrations left pending (search's backfill, and the
     // listing's, whose first page goes in now).
     FactsOps.resume(this.context, Date.now());
-    DirectoryArchivedOps.resume(this.context, Date.now());
     ListingFillOps.resume(this.context);
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
@@ -922,7 +941,7 @@ class TenantDomain extends DurableObject<Env> {
   /**
    * An agent's seal names the grant version auth sealed; its home Tenant (its owner's) holds the
    * grant and its version. An older one, or none where the home holds a version past 0, is 401
-   * `grant-stale`, and the front fetches a fresh seal once (system-design.md, claims). An agent whose
+   * `grant-stale`, and the front fetches a fresh seal once. An agent whose
    * home holds no grant is 403 `no-grant` (fail closed). This is the +1 subrequest every principal
    * route counts, and no subrequest when the agent's home is this Tenant.
    */
@@ -1213,20 +1232,6 @@ class TenantDomain extends DurableObject<Env> {
         return json(
           ReachKeysOps.agentKeys(context, param(params, "accountId")),
         );
-      case "GET /reach/compare": {
-        const place = (name: string): number => {
-          const n = Number(url.searchParams.get(name) ?? 0);
-          return Number.isSafeInteger(n) && n >= 0
-            ? n
-            : contract(name + " must be an id, or 0");
-        };
-        return json(
-          RoleCompareOps.comparePage(context, {
-            agentId: place("agentId"),
-            repoId: place("repoId"),
-          }),
-        );
-      }
       case "POST /reach/members/which": {
         const caller = isService(access.opened)
           ? null
@@ -1283,6 +1288,11 @@ class TenantDomain extends DurableObject<Env> {
         };
         return json(answer);
       }
+      case "GET /reach/members/:accountId/leaving":
+        TenantAuth.requireOwner(access, "read");
+        return json(
+          await AccessSetOps.leaving(context, param(params, "accountId")),
+        );
       case "PUT /reach/members/:accountId": {
         const body = await readObject(request);
         if (!isMemberRole(body.role))
@@ -1327,6 +1337,7 @@ class TenantDomain extends DurableObject<Env> {
           access,
           param(params, "accountId"),
           now,
+          url.searchParams.get("keep") === "1",
         );
         // The removed account's home hears it before this answers (one call; the queue retries a
         // failure), so a cached page can't outlive the membership.
@@ -1662,7 +1673,7 @@ class TenantDomain extends DurableObject<Env> {
         return noContent();
       }
       case "DELETE /reach/access/:repoId/:accountId": {
-        const home = ReachOps.removeAccess(
+        const home = await ReachOps.removeAccess(
           access,
           param(params, "repoId"),
           param(params, "accountId"),
@@ -1671,6 +1682,61 @@ class TenantDomain extends DurableObject<Env> {
         if (home !== null) await ViewsOps.deliver(access.context, home);
         return noContent();
       }
+      case "POST /reach/agents/:accountId/like": {
+        const body = await readObject(request);
+        return json(
+          AccessSetOps.copyLike(
+            access.context,
+            param(params, "accountId"),
+            likeBodyOf(body),
+            Date.now(),
+          ),
+        );
+      }
+      case "POST /reach/agents/:accountId/path": {
+        const { path } = await readObject(request);
+        AccessSetOps.moveTo(
+          access.context,
+          param(params, "accountId"),
+          creatorPathOf(path),
+          Date.now(),
+        );
+        return noContent();
+      }
+      case "GET /reach/agents/all":
+        return json(
+          ReachOps.agentsAll(
+            access,
+            intParam(url, "after", 0),
+            limitParam(url, PAGE),
+          ),
+        );
+      case "PUT /reach/restore/agents/:accountId/all": {
+        const body = await readObject(request);
+        return json(
+          await ReachOps.restoreAgentAll(
+            access,
+            param(params, "accountId"),
+            roleOf(body.role),
+            giverRootOf(body.giverRoot),
+          ),
+        );
+      }
+      case "GET /reach/agents/:accountId/all":
+        return json(ReachOps.agentAll(access, param(params, "accountId")));
+      case "PUT /reach/agents/:accountId/all": {
+        const body = await readObject(request);
+        return json(
+          await ReachOps.putAgentAll(
+            access,
+            param(params, "accountId"),
+            roleOf(body.role),
+          ),
+        );
+      }
+      case "DELETE /reach/agents/:accountId/all":
+        ReachOps.removeAgentAll(access, param(params, "accountId"));
+        return noContent();
       case "GET /reach/approvers":
         return json(
           ReachOps.approvers(

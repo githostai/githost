@@ -977,6 +977,44 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect(await spentNow()).toBe(300);
   });
 
+  it("a call says it's working until a turn is reported, and never over a turn's end", async () => {
+    await world();
+    await funded(1e6);
+    await metered();
+    const doing = async (): Promise<unknown> =>
+      await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          SessionSql.select(context.sql, {
+            accountId: ACCOUNTS.agent,
+            id: "s1",
+          })?.doing?.activity,
+      );
+    const says = async (id: string, at: number, state: "working" | "idle") => {
+      await report([{ ...turn(id, at, 1), state }]);
+    };
+    await door(used("c1", 1, 1_000));
+    expect(await doing()).toBe("working");
+    // The call Claude Code makes once the turn is over, told after the turn's end, then before it.
+    await says("t1", 2_000, "idle");
+    await door(used("c2", 1, 3_000));
+    expect(await doing()).toBe("idle");
+    await says("t2", 4_000, "working");
+    await door(used("c3", 1, 120_000));
+    await says("t3", 119_000, "idle");
+    expect(await doing()).toBe("idle");
+    // Back up after a sleep, its first call says the turn it came up for is under way.
+    await inAgent(ACCOUNTS.agent, (context) => {
+      context.sql
+        .exec(
+          "UPDATE Session SET since = activitySince + 1 WHERE id = 's1' RETURNING id",
+        )
+        .toArray();
+    });
+    await door(used("c4", 1, 200_000));
+    expect(await doing()).toBe("working");
+  });
+
   it("counts a container's reports by their numbers: one told again, however much later, counts once", async () => {
     const stream = "0b0e7c1a-1111-4222-8333-444455556666";
     const marks = async (): Promise<unknown> =>
@@ -2905,6 +2943,37 @@ describe("setting a budget to a number", () => {
       spent: 7e6 + 1,
       allotted: 0,
     });
+  });
+
+  it("says which budget one without its own would spend from, and what's left of it, to who may set it", async () => {
+    await world();
+    const mid = ACCOUNTS.agent + 510;
+    const leaf = ACCOUNTS.agent + 511;
+    await child(mid, ACCOUNTS.agent);
+    await child(leaf, mid, [ACCOUNTS.agent]);
+    const next = async (id: number, as: FixtureAccount): Promise<unknown> =>
+      (await call(id, await seal(as), "GET", "/budget/above", null)).body;
+    // One a person made, and one with no budget anywhere above it: nothing limits either.
+    expect(await next(ACCOUNTS.agent, "person")).toEqual({ next: null });
+    expect(await next(leaf, "person")).toEqual({ next: null });
+    // Past a maker that has none, it's the nearest above that has one.
+    await funded(20e6);
+    expect(await next(leaf, "person")).toEqual({
+      next: { budgetId: ACCOUNTS.agent, left: 20e6 },
+    });
+    await handed(mid, 4e6);
+    expect(await next(leaf, "person")).toEqual({
+      next: { budgetId: mid, left: 4e6 },
+    });
+    // With a budget of its own it's still what comes after that one.
+    expect(await next(mid, "person")).toEqual({
+      next: { budgetId: ACCOUNTS.agent, left: 16e6 },
+    });
+    // An agent doesn't hear it, nor does anyone the budget isn't theirs to set.
+    for (const as of ["agent", "stranger"] as const)
+      expect(
+        (await call(mid, await seal(as), "GET", "/budget/above", null)).status,
+      ).toBe(403);
   });
 
   it("taken away while spent, what it's over by is its maker's, and it and those it stopped go on", async () => {

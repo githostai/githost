@@ -40,6 +40,7 @@ The page makes the code and the computer sends it, with a secret it just made. B
 - **The risk left is someone talked into running `join` with a stranger's code,** which would let the stranger's agents run on their machine. So the terminal names the account and host, the default is no, and `join` refuses without a terminal or under Claude Code. Don't add a flag that says yes: whoever wrote the command would write the flag too.
 - **githost picks the words at random.** If they came from a key, someone could try keys until the words matched.
 - **The credential is made when it's collected,** so its text is never stored. Collecting again after a lost answer replaces it.
+- **Whoever says yes on the page may name who else starts agents there.** Nobody, unless they do. The names wait with the code and go on the computer's list as it collects its credential, since it has no row before that. One wrong name adds nothing.
 - **Every refused code gets the same answer,** and what a computer says about itself is shown as what it _says_.
 
 ## Jobs come down a socket
@@ -50,6 +51,8 @@ A computer holds one WebSocket to its queue, and jobs are pushed down it. Pollin
 - **Any answer to a job is final.** githostd says nothing about a job it was stopped in the middle of, and the next one to run finishes it. Answering "not ok" to a retirement cut short would leave the agent's unpushed work only in its saved folder, which githost deletes after 30 days.
 
 **Noticing a computer has gone costs no heartbeat rows.** Cloudflare answers githostd's pings without waking the object and keeps the time of the last one. An alarm closes a socket that has gone quiet, looking more often while something is running. The account hears of a drop only once it has outlasted a grace period, so a laptop that comes and goes writes nothing there. The times are in `link/link-ops.ts` and `link/link-actor.ts`.
+
+**A person hears of a computer's going only when it stopped work.** Past the grace, `link/lost` puts what was running there to sleep, in one incident, with a `why` that names the computer. The agents' makers get one line for that incident, which is the computer's line ("studio went offline: 2 of your agents stopped with it"; `lostFold` in auth's `session-ops.ts`). When the computer connects again, its owner's Account settles that line for its people (`runner/back` in `runner-actor.ts`, a `settled` delivery). The line then says the computer is back, and it's read, so it no longer counts as gone wrong. A computer with nothing on it makes no line, and its settling changes nothing. product-head's reasoning, on githost#229: a laptop is closed every evening, and a notice each night would teach people to turn notices off. Not yet covered: a maker who isn't one of the computer's owners. That might be an organization's member whose agent ran on the organization's computer. They keep the offline line after the computer is back, because the settling goes to the owners.
 
 **An idle connected computer writes almost nothing.** The queue's object sleeps between its reports, so each report finds the object's memory empty and is compared with what's stored. Its queue and its credential each write when they last heard from it at most once an hour, because the open socket already says it's there. `node tests/runner/githostd.ts --serve --rows` prints the rows for joining, connecting, a drop, an idle spell and a start, measured with a real githostd.
 
@@ -68,7 +71,7 @@ In a container there's one agent, and the container is the wall. On a person's c
 - A rule can't give back a folder inside a denied one, and `[!x]` doesn't negate.
 - A hook that fails lets the call through, unless it exits 2.
 
-**A session's environment isn't clean.** `claude --bg` gives a session the environment of Claude Code's shared daemon, which came from whichever process started it first. githostd sets each session's temporary folder, git configuration and caches itself, and blanks the variables it knows would mislead.
+**A session's environment isn't clean.** `claude --bg` gives a session the environment of Claude Code's shared daemon, which came from whichever process started it first. githostd sets each session's temporary folder, git configuration and caches itself, and blanks the variables it knows would mislead. It also turns off Claude Code's updater in a session. Claude Code keeps its versions under `XDG_DATA_HOME`, so a session finds none in its own, installs one in the agent's folder, and points the person's `~/.local/bin/claude` at it. Their `claude` would then go when the agent does. Updating Claude Code is for the person and their own sessions (`a_persons_claude_stays_theirs` in `tests/walls.rs`).
 
 ## Sleeping
 

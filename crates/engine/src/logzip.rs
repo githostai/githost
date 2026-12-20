@@ -1,6 +1,5 @@
-//! A CI run attempt's logs as one ZIP (program design/ci.md, "Logs"; GitHub's "download a workflow
-//! run's logs"): `POST /repos/<repo>/logs-zip` `{key, jobs: [{key, name, at}], egress_grants}` →
-//! `{key, bytes, entries}`.
+//! A CI run attempt's logs as one ZIP (GitHub's "download a workflow run's logs"):
+//! `POST /repos/<repo>/logs-zip` `{key, jobs: [{key, name, at}], egress_grants}` → `{key, bytes, entries}`.
 //!
 //! Each job's log is stored whole in R2 at `ci/<repo>/logs/<job>` (at most 64 MiB). This reads them
 //! one at a time through the egress, one request each, and writes the ZIP forward only as it reads:

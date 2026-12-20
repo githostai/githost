@@ -22,6 +22,7 @@
 // (1). A post that opens one 4: the repository (2), the body's @mentions (one directory batch, 1,
 // only when it names someone) and the opening (1), then the redirect; a refused one 10: those 4,
 // then the GET's 6 past the repository.
+import MarkdownBox from "../../../components/MarkdownBox.astro";
 import { withLeftOut } from "../../../lib/mentions";
 import Button from "../../../components/Button.astro";
 import CloneUrl from "../../../components/CloneUrl.astro";
@@ -43,7 +44,7 @@ import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
 import { archivePath, commitPath, commitsPath, comparePath, counted, pullPath, refName, repoParam, repoPath } from "../../../lib/format";
 import { diffView, withView } from "../../../lib/diff-view";
-import { load } from "../../../lib/page";
+import { loadFound } from "../../../lib/page";
 import { proposalDefaults } from "../../../lib/propose";
 import { onRepo } from "../../../lib/repo/collab";
 import { openPull } from "../../../lib/repo/collab-writes";
@@ -100,7 +101,7 @@ const across = from.elsewhere !== null || q.get("forks") === "1" || picked !== n
 const network = (repo.forks_count ?? 0) > 0 || found.view.repo.parentId !== null;
 const acrossHref = `${repoPath(name)}/compare?${new URLSearchParams({ ...(base === "" ? {} : { base }), ...(head === "" ? {} : { head }), forks: "1" })}`;
 
-const listed = await load(Astro, () =>
+const listed = await loadFound(Astro, "This repository's branches", () =>
   Promise.all([
     readRefs(s, found),
     from.elsewhere === null ? null : headRepo(s, from.elsewhere).then(async (id) => ({ id, branches: id === null ? null : await headBranches(s, id) })),
@@ -121,7 +122,7 @@ const allChanges = withView(`${comparePath(name, base, head)}#files-h`, dv);
 // A branch past the first page isn't in the pickers' list: asked of repo by name, so it still
 // compares, and proposes, as a branch.
 const unlisted = (r: string) => capped.branches && !!r && !branches.includes(refName(r)) && !r.startsWith("refs/tags/") && !/^[0-9a-f]{40}$/.test(r);
-const more = await load(Astro, () =>
+const more = await loadFound(Astro, "This comparison's branches", () =>
   Promise.all(
     [...new Set([base, ...(from.elsewhere === null ? [head] : [])].filter(unlisted).map((r) => refName(r)))].map(async (b) =>
       (await onRepo(s, "repo branch tip", (a) => RefsClient.branchTip(a, found.repoId, b))) === undefined ? [] : [b],
@@ -265,7 +266,7 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
           </div>
           <div class="field">
             <label for="pr-body">Description</label>
-            <textarea id="pr-body" name="body" data-keep={`body:${refName(base)}...${refName(head)}`} rows="8" aria-describedby="pr-body-hint">{defaults.body}</textarea>
+            <MarkdownBox><textarea id="pr-body" name="body" data-keep={`body:${refName(base)}...${refName(head)}`} rows="8" aria-describedby="pr-body-hint">{defaults.body}</textarea></MarkdownBox>
             <span class="hint" id="pr-body-hint">Markdown. Say what changes and why; mention someone with @name to notify them; "Fixes #12" closes that issue on merge.</span>
           </div>
           <div class="propose-actions">

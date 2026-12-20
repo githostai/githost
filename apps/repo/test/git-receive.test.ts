@@ -25,6 +25,7 @@ import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as WebhooksSql from "../src/webhooks/webhooks-sql.ts";
 import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
 import { PLACEHOLDER_MS } from "../src/secret-scanning/secret-scanning.ts";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type {
   CodeAction,
@@ -62,6 +63,7 @@ import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReceivesOps from "../src/packs/receives-ops.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
+import { rowsOf } from "./rows-of.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -1075,16 +1077,29 @@ describe("RepoService POST /git/receive", () => {
       startedAt: exp - 60_000,
     });
     const now = Date.now();
+    // Opened before ids began with their expiry (migration packs/24): a UUID of any first digit.
+    const old = [
+      "00000000-0000-4000-8000-000000000000",
+      "ffffffff-ffff-4fff-bfff-ffffffffffff",
+    ];
+    const lapsed = Array.from(
+      { length: ReceivesOps.RECEIVES_SWEPT },
+      (_, i) => {
+        const exp = now - 1_000 + i;
+        return { id: PacksSql.receiveId(exp), exp };
+      },
+    );
+    const live = PacksSql.receiveId(now + 60_000);
+    const oldLive = "eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee";
     const queued = await sql(r.repoId, (s) => {
       s.exec("DELETE FROM actor_queue");
-      PacksSql.insertReceive(s, receive("live", now + 60_000));
+      PacksSql.insertReceive(s, receive(live, now + 60_000));
+      PacksSql.insertReceive(s, receive(oldLive, now + 50_000));
       ReceivesOps.sweepReceives(s, now);
       const none = waitingIn(s);
-      for (let i = 0; i < ReceivesOps.RECEIVES_SWEPT + 2; i++)
-        PacksSql.insertReceive(
-          s,
-          receive(`lapsed-${String(i)}`, now - 1_000 + i),
-        );
+      for (const { id, exp } of lapsed.toReversed())
+        PacksSql.insertReceive(s, receive(id, exp));
+      for (const id of old) PacksSql.insertReceive(s, receive(id, now - 1));
       ReceivesOps.sweepReceives(s, now);
       // Swept again before any ran: each joins the one queued already.
       ReceivesOps.sweepReceives(s, now);
@@ -1092,10 +1107,9 @@ describe("RepoService POST /git/receive", () => {
     });
     expect(queued.none).toEqual([]);
     expect(queued.page).toEqual(
-      Array.from({ length: ReceivesOps.RECEIVES_SWEPT }, (_, i) => ({
-        type: "packs/receive-expire",
-        id: `lapsed-${String(i)}`,
-      })),
+      [...old, ...lapsed.map((x) => x.id)]
+        .slice(0, ReceivesOps.RECEIVES_SWEPT)
+        .map((id) => ({ type: "packs/receive-expire", id })),
     );
     await drain(r.repoId);
     expect(
@@ -1105,7 +1119,43 @@ describe("RepoService POST /git/receive", () => {
           .toArray()
           .map((x) => x.id),
       ),
-    ).toEqual(["lapsed-10", "lapsed-11", "live"]);
+    ).toEqual([...lapsed.slice(-2).map((x) => x.id), oldLive, live]);
+  });
+
+  it("keeps the pushes open as packs/24 runs, by the ids their clients hold, and writes one row for a new one", async () => {
+    const stub = env.RepoDomain.getByName("receives-one-row");
+    await runInDurableObject(stub, (_: RepoDomain, state) => {
+      const s = state.storage.sql;
+      applyAspectMigrations(state.storage, [
+        ...QueueSql.migrations,
+        ...PacksSql.rootsLogMigrations,
+        ...PacksSql.migrations.filter((m) => m.version < 24),
+      ]);
+      const open = {
+        id: crypto.randomUUID(),
+        packKey: "1/staged.pack",
+        reservation: "r7",
+        exp: Date.now() + 60_000,
+        sealHash: "hash",
+        startedAt: 5,
+        reserved: 9,
+        listed: ["1/a.pack", "1/b.pack"],
+        uploadId: "upload",
+        stagedBy: 3,
+      };
+      PacksSql.insertReceive(s, open);
+      const was = s.exec("SELECT * FROM receives").toArray();
+      applyAspectMigrations(state.storage, PacksSql.migrations);
+      expect(s.exec("SELECT * FROM receives").toArray()).toEqual(was);
+      const { stagedBy, ...taken } = open;
+      expect(stagedBy).toBe(3);
+      expect(PacksSql.takeReceive(s, open.id)).toEqual(taken);
+      const written = s.exec(
+        "INSERT INTO receives (id, pack_key, reservation, exp) VALUES (?, 'k', '', 1)",
+        PacksSql.receiveId(1),
+      ).rowsWritten;
+      expect(written).toBe(1);
+    });
   });
 
   it("calls the engine again after a cut, a large pack from R2 and a small one from what it holds", async () => {
@@ -1811,6 +1861,42 @@ describe("RepoService POST /git/receive", () => {
     });
     expect(r.tenant.reserved).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  it("reads the branch rules once for a push, however many refs it updates", async () => {
+    // The same push of 40 tags into a repository with 30 rules and one with none: what the rules cost
+    // is the difference, and it doesn't grow with the refs.
+    const tags = Array.from({ length: 40 }, (_, i) => ({
+      ref: "refs/tags/v" + String(i),
+      old: ZERO_OID,
+      new: A,
+    }));
+    const readOf = async (rules: number): Promise<number> => {
+      const r = await repository("private");
+      await sql(r.repoId, (s) => {
+        for (let i = 0; i < rules; i++)
+          Rules.put(
+            s,
+            "release/" + String(i) + "/*",
+            { ...Protection.MIGRATED, reviews: null },
+            null,
+            1,
+          );
+      });
+      const { engine } = fakeEngine((h) => stored(h));
+      const claim = await pushClaim(OWNER);
+      return (
+        await rowsOf(domain(r.repoId), async () => {
+          expect(await push(claim, r.name, tags, engine)).toMatchObject({
+            report: { unpack: "ok" },
+          });
+        })
+      ).read;
+    };
+    const none = await readOf(0);
+    const thirty = await readOf(30);
+    // The start's read and the commit's: a few times 30, never 30 for each of the 40 tags.
+    expect(thirty - none).toBeLessThan(4 * 30);
   });
 
   it("creates a branch: the engine is granted the push, the ref and the pack are recorded, and the usage settles", async () => {
@@ -3849,8 +3935,10 @@ describe("RepoService POST /git/receive", () => {
         ...engine.domain,
         receivePack: async (access, head, pack) => {
           await sql(r.repoId, (s) => {
-            s.exec("UPDATE receives SET exp = ?", Date.now() - 1);
-            ReceivesOps.sweepReceives(s, Date.now());
+            const { exp } = s
+              .exec<{ exp: number }>("SELECT exp FROM receives")
+              .one();
+            ReceivesOps.sweepReceives(s, exp + 1);
           });
           await drain(r.repoId);
           return engine.domain.receivePack(access, head, pack);
