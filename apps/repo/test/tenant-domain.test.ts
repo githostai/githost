@@ -3905,6 +3905,56 @@ describe("lists", () => {
     await bad.text();
   });
 
+  it("fills members' logins in a step that walks past none of the Tenant's own agents, however many", async () => {
+    // A step's rows beside `n` more agents homed here, once every member's login is filled.
+    const step = async (n: number) => {
+      const o = tenantName("org");
+      const stub = env.TenantDomain.getByName(o);
+      await addAccount(env.directory, { id: A.person, login: "mona" });
+      await addAccount(env.directory, { id: A.member, login: "Lisa" });
+      const due = (agents: boolean) =>
+        runInDurableObject(
+          stub,
+          async (instance: TenantDomain, state: DurableObjectState) => {
+            const { sql } = state.storage;
+            if (agents)
+              for (let i = 0; i < n; i++)
+                sql.exec(
+                  "INSERT INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, ?, 'Bot', '', ?, ?)",
+                  2 ** 41 + n * 1000 + i,
+                  "mona/a" + String(n) + "-" + String(i),
+                  A.person,
+                  JSON.stringify([A.person]),
+                );
+            sql.exec("UPDATE actor_queue SET scheduled = 0");
+            await instance.alarm();
+          },
+        );
+      await due(true);
+      // The next sweep, brought forward, with one member's login stale.
+      const rows = await rowsOf(stub, () =>
+        runInDurableObject(
+          stub,
+          async (instance: TenantDomain, state: DurableObjectState) => {
+            state.storage.sql.exec(
+              "UPDATE logins SET refreshed_at = 0 WHERE account_id = ?",
+              A.member,
+            );
+            state.storage.sql.exec(
+              "UPDATE actor_queue SET scheduled = 0 WHERE type = 'reach/logins'",
+            );
+            await instance.alarm();
+          },
+        ),
+      );
+      return rows;
+    };
+    const few = await step(2);
+    const many = await step(120);
+    expect(many.read - few.read).toBeLessThanOrEqual(2);
+    expect(many.written - few.written).toBeLessThanOrEqual(2);
+  });
+
   it("lists a repository's people by login, each with its sources, trimmed for a reader outside the org", async () => {
     const o = tenantName("org");
     const repo = String(REPOS.orgRepo);

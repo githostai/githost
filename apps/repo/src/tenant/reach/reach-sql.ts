@@ -13,6 +13,7 @@ import accessSet0001 from "../../../migrations/access-set/0001-access-set.sql";
 import accessSet0002 from "../../../migrations/access-set/0002-mark-clock.sql";
 import migration0023 from "../../../migrations/reach/0023-makers-by-repository.sql";
 import migration0024 from "../../../migrations/reach/0024-invitations-live.sql";
+import migration0025 from "../../../migrations/reach/0025-own-logins-apart.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
 import type { Migration } from "@githost/lib/migrate";
@@ -31,6 +32,12 @@ const reachMigrations: readonly Migration[] = [
     version: 24,
     name: "invitations-live",
     sql: migration0024,
+  },
+  {
+    aspect: "reach",
+    version: 25,
+    name: "own-logins-apart",
+    sql: migration0025,
   },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
@@ -591,9 +598,13 @@ function listMembersByLogin(
 
 /**
  * The Tenant's own accounts (its person, or its agents) keep their logins from the directory
- * aspect's copy (reach 0009's triggers): the fill never reads them, and the directory, which
- * leaves owned agents out of a lookup by id, never blanks them.
+ * aspect's copy (reach 0025's triggers): the fill never reads them, and the directory, which
+ * leaves owned agents out of a lookup by id, never blanks them. The triggers set their
+ * refreshed_at to OWN_REFRESHED, past any fill's reach, so the walk of logins_refreshed never
+ * passes them; this says so at the read besides, a probe for each login the walk takes.
  */
+const OWN_REFRESHED = Number.MAX_SAFE_INTEGER;
+
 const OWN_LOGINS_APART =
   "AND NOT EXISTS (SELECT 1 FROM accounts o WHERE o.account_id = logins.account_id AND o.kind <> 'Organization')";
 
@@ -637,7 +648,9 @@ function oldestMemberLogin(sql: SqlStorage): number | null {
   return (
     sql
       .exec<{ readonly at: number }>(
-        "SELECT refreshed_at AS at FROM logins WHERE true " +
+        "SELECT refreshed_at AS at FROM logins WHERE refreshed_at < " +
+          String(OWN_REFRESHED) +
+          " " +
           OWN_LOGINS_APART +
           " ORDER BY refreshed_at LIMIT 1",
       )
