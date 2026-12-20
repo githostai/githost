@@ -101,8 +101,9 @@ const WORDS = 240;
   .as-login, .as-when, .as-who { color: var(--fg-muted); font-size: var(--text-sm); }
   .as-who a { color: var(--fg-default); }
   .as-part { display: flex; flex-direction: column; gap: var(--space-parts); min-width: 0; }
-  /* A heading over a card starts where the card's words do (tokens.css, --head-inset). */
-  .as h2 { margin: 0; padding-inline: var(--head-inset); font-size: var(--text-md); }
+  /* A heading over a card starts where the card's words do (tokens.css, --head-inset); one over plain links doesn't. */
+  .as h2 { margin: 0; font-size: var(--text-md); }
+  .as-part:has(> .as-said, > .as-done) > h2 { padding-inline: var(--head-inset); }
   .as-said, .as-done { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .as-said { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--pad-inline); }
   .as-done, .as-repos { list-style: none; margin: 0; padding: 0; }
