@@ -816,9 +816,9 @@ function lacking(rule: ActionRule, f: CanFacts): CanLacks | null {
 }
 
 /**
- * An agent's ended work (program projects/runner/notebooks/server.md): when its session stops, the
- * runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`. An agent may only create its
- * own there, never update, force or delete one, and only where it may write at all; there its
+ * An agent's ended work (the wiki's Running-agents-on-your-own-computer): when its session stops,
+ * the runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`. An agent may only create
+ * its own there, never update, force or delete one, and only where it may write at all; there its
  * grant's and chain's ref limits don't apply (a fine-grained token's own refs, branch protection and
  * path grants do).
  */

@@ -1,6 +1,6 @@
-// The claude aspect's ops (program projects/runner/notebooks/hosted.md), at a person's or an organization's object:
-// answering a container's "may I call Claude?". The credential it would call with is the owner's Codespaces secret,
-// which api reads from the keys object once this says yes (api's runner-protocol.ts claude()).
+// The claude aspect's ops (the wiki's How-an-agent-uses-a-key-it-never-sees), at a person's or an organization's
+// object: answering a container's "may I call Claude?". The credential it would call with is the owner's Codespaces
+// secret, which api reads from the keys object once this says yes (api's runner-protocol.ts claude()).
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountSql from "../account/account-sql.ts";
