@@ -75,7 +75,7 @@ const overlapsPolicies: Queue.Policies<OverlapsMessage> = {
   },
   "overlaps/watched": {
     kind: "may-be-dropped",
-    why: "Local SQL only: at most PAGE + 1 rows read and an outbox put for each agent among them. A lost step leaves agents with open work not told of one change to AGENTS.md, CLAUDE.md or CODEOWNERS on the default branch; the file itself is as changed, and the next change tells them.",
+    why: "Local SQL only: at most PAGE + 1 rows read and an outbox put for each agent among them. A lost step leaves agents with open work not told of one change to AGENTS.md or CODEOWNERS on the default branch; the file itself is as changed, and the next change tells them.",
     cost: 0,
     rows: { read: 250, written: 250 },
   },

@@ -214,13 +214,6 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   // Subscriptions: who watches the repository.
   repo_subscriptions: { account_id: "account" },
 
-  // Record: the state the record keeps that a rebuild from git doesn't recover.
-  record_history: {},
-  record_comment_ids: {},
-  record_renames: {},
-  record_assigned: { assigned_by: "account" },
-  record_workers: { account_id: "account" },
-
   // Packs: the pack index. The objects travel as R2 objects.
   // ? Exported (as main did) rather than rebuilt by listing the restored objects: its counts and cuts
   //   (bottom, heads, duplicates) aren't in R2. Its keys are rewritten to the target's prefix.
@@ -476,17 +469,6 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // the key isn't there. The target's admins set it up again.
   mirror:
     "a mirror pushes outside with a key saved here and given by its setter: a restore must not start it",
-
-  // Record: a derived index of the Markdown record, rebuilt from git, and its feed.
-  record_meta:
-    "the record pass's bookkeeping: the first pass after the restore is a rebuild",
-  record_summary: "derived: computed again from git after the restore",
-  record_projects: "derived: computed again from git after the restore",
-  record_files: "derived: rebuilt from git by the next record pass",
-  record_files_next:
-    "derived: a rebuild in progress, started over after the restore",
-  record_noted:
-    "read-your-writes notes in flight: the rebuild reads the commits themselves",
 };
 
 /** Columns holding JSON that names ids (account/repo/network) inside it: restore must rewrite them. */
@@ -550,14 +532,6 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   // ? bypassTeams holds team ids (with their slugs, which could re-resolve them on the target).
   protection: {
     rule: "{bypass: array of account ids, bypassTeams: [{id (team id), slug}], …}, or null",
-  },
-  record_history: {
-    author:
-      "{accountId (account, or null), name, ownerId (account, or null), claimed: {accountId (account, or null), name}}, the last two where there are any",
-  },
-  record_comment_ids: {
-    reach:
-      'object keyed by account id: {"<account id>": "now" | "send"}, or null',
   },
   // ? Not JSON: storage keys that name a repository, rewritten to the target's prefix as main did.
   packs: {

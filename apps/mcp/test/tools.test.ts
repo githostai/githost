@@ -30,7 +30,6 @@ import type * as Projects from "@githost/repo/projects";
 import type { CodeAnswered, Refused } from "@githost/repo/packs";
 import type * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
-import type * as Record_ from "@githost/repo/record";
 import type * as Refs from "@githost/repo/refs";
 import type * as Repo from "@githost/repo/repo";
 import type * as Said from "@githost/repo/said";
@@ -116,8 +115,6 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     statuses: { agent: "mona/scout" },
     timeline: {},
     remove_status: { id: 4, agent: "mona/scout", repo: "mona/kiosk" },
-    record: { repo: "mona/kiosk" },
-    project: { repo: "mona/kiosk", path: "web" },
     projects: { owner: "mona" },
     project_view: { owner: "mona", number: 1, view: 1 },
     project_archived: { owner: "mona", number: 1, query: "plan" },
@@ -238,10 +235,8 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     promote: { repo: "mona/kiosk", number: 7, item: "Do it" },
     overlaps: { repo: "mona/kiosk", ref: "fix" },
     session: {},
-    program_status: { repo: "mona/kiosk" },
-    show_project: { repo: "mona/kiosk", project: "app" },
+    record: { repo: "mona/kiosk", read: "file", path: "README.md" },
     show_open: {},
-    view_mark_seen: { thing: "record:501/app", at: 1 },
     commit_files: {
       repo: "mona/kiosk",
       message: "Note",
@@ -261,18 +256,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     },
   };
 
-/** The connector's own `record`: an agent has another tool of that name. */
-const CONNECTOR_ARGS: typeof VALID_ARGS = {
-  record: { repo: "mona/kiosk", read: "file", path: "README.md" },
-};
-const onlyConnectors = (t: Tool): boolean =>
-  CONNECTOR_TOOLS.includes(t) &&
-  !AGENT_TOOLS.includes(t) &&
-  !SUPERVISOR_TOOLS.includes(t);
-const argsFor = (t: Tool) =>
-  (onlyConnectors(t) ? CONNECTOR_ARGS[t.name] : undefined) ??
-  VALID_ARGS[t.name] ??
-  {};
+const argsFor = (t: Tool) => VALID_ARGS[t.name] ?? {};
 
 const SCOUT = DIRECTORY.agents[0].id;
 
@@ -884,77 +868,6 @@ const REVIEWS_BLOCKER: Merge.Blocker = {
 };
 
 /** The Repo's answers to the issue, pull and merge tools' calls. */
-/** A root record page, as the repository object answers it (one branch past the list). */
-const RECORD_COMMIT: Record_.Commit = {
-  sha: HEAD,
-  subject: "Wrap the header",
-  at: Date.UTC(2026, 11, 3),
-  author: { accountId: 101, name: "Mona" },
-};
-const RECORD_PROJECT: Record_.ProjectPage = {
-  path: "web",
-  name: "web",
-  title: null,
-  parent: "",
-  statusPath: "web/STATUS.md",
-  statusLine: "Shipping the header.",
-  statusBranch: null,
-  plan: null,
-  last: RECORD_COMMIT,
-  authors: [{ accountId: 101, name: "Mona" }],
-  branch: null,
-  below: 2,
-};
-const RECORD_STATUS: Record_.Doc = {
-  path: "STATUS.md",
-  branch: "refs/heads/main",
-  markdown: "# Kiosk",
-  html: "<h1>Kiosk</h1>",
-  truncated: false,
-  tooLarge: null,
-  last: RECORD_COMMIT,
-};
-const RECORD: Record_.Summary = {
-  pending: false,
-  computedAt: Date.UTC(2026, 11, 3),
-  config: {
-    status: ["STATUS.md"],
-    plan: ["PLAN.md"],
-    include: [],
-    exclude: [],
-    branch: "project/{name}",
-  },
-  ref: "refs/heads/main",
-  builtFrom: HEAD,
-  configError: null,
-  configWarnings: [],
-  status: RECORD_STATUS,
-  plan: null,
-  projectsTruncated: false,
-  notes: [],
-  branches: [
-    {
-      name: "refs/heads/wrap",
-      sha: HEAD,
-      ahead: 2,
-      behind: 1000,
-      capped: true,
-      aheadCapped: false,
-      behindCapped: true,
-      last: RECORD_COMMIT,
-    },
-  ],
-  branchesTotal: 3,
-  branchesTruncated: true,
-  activity: [{ ...RECORD_COMMIT, branch: "refs/heads/main", project: "web" }],
-  project: null,
-  projects: [RECORD_PROJECT],
-  projectsTotal: 1,
-  projectActivity: [],
-  activityMore: false,
-  workers: [],
-};
-
 /** Status 4 of mona/scout's, as mona/kiosk keeps it: about issue 7 there. */
 const SCOUT_STATUS: Said.Val = {
   homeId: 101,
@@ -1296,37 +1209,6 @@ function repoAnswer(s: Sent): Answer {
         version: "v1",
       } satisfies Pulls.ReviewVal,
     };
-  if (s.path === "/record?project=app")
-    return {
-      status: 200,
-      body: {
-        ...RECORD,
-        project: {
-          ...RECORD_PROJECT,
-          path: "app",
-          plan: { path: "app/PLAN.md", heading: "Plan" },
-        },
-        status: { ...RECORD_STATUS, markdown: "# App\n\nShipping the app.\n" },
-        projectActivity: [
-          {
-            ...RECORD_COMMIT,
-            subject: "Old",
-            at: Date.UTC(2026, 11, 2),
-            branch: "refs/heads/main",
-            project: "app",
-          },
-          {
-            ...RECORD_COMMIT,
-            subject: "New",
-            at: Date.UTC(2026, 11, 4),
-            branch: "refs/heads/main",
-            project: "app",
-          },
-        ],
-      } satisfies Record_.Summary,
-    };
-  if (s.path === "/record" || s.path.startsWith("/record?"))
-    return { status: 200, body: RECORD };
   if (s.path.startsWith("/issues/similar?"))
     return {
       status: 200,
@@ -1686,17 +1568,6 @@ function answerFor(s: Sent): Answer {
       } satisfies Reads.ReadableAnswer,
     };
   const code = /^\/code\/(\w+)$/.exec(s.path)?.[1];
-  if (code !== undefined && at(s.body, "params", "path") === "app/PLAN.md")
-    return {
-      status: 200,
-      body: new TextEncoder().encode("# Plan\n\n## First\n\n## Second\n"),
-      headers: { "x-githost-oid": "f".repeat(40) },
-    };
-  if (s.path.startsWith("/marks/"))
-    return {
-      status: 200,
-      body: { previous: Date.UTC(2026, 11, 3) } satisfies Inbox.MarkAnswer,
-    };
   if (code !== undefined) return codeAnswer(code);
   if (s.path.startsWith("/reads/repos"))
     return {
@@ -2119,9 +1990,7 @@ describe("the tool table", () => {
     expect(await names(w.accounts.person.token)).toEqual(both);
     expect(await names(w.accounts.connector.token)).toEqual([
       "repos",
-      "program_status",
       "record",
-      "project",
       "projects",
       "project_view",
       "search",
@@ -3555,6 +3424,72 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
+    const ids = [
+      "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81",
+      "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e82",
+    ];
+    let n = 0;
+    const w = fakeWorld({
+      repo: repoAnswer,
+      reads: (s) =>
+        /^\/repos\/\d+\/images$/.test(s.path) && s.method === "POST"
+          ? {
+              status: 201,
+              body: { imageId: ids[n++], type: "image/png", bytes: 8 },
+            }
+          : { status: 404, body: { message: "Not Found" } },
+    });
+    const png = btoa(
+      String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10),
+    );
+    const r = await callTool(w, w.accounts.person.token, "comment", {
+      repo: "mona/kiosk",
+      number: 7,
+      markdown: "Before: ![The old header](image:1), written `![…](image:1)`",
+      images: [
+        { content_base64: png, alt: "The old header" },
+        { content_base64: png, alt: "The [new] header" },
+      ],
+    });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    const uploads = w
+      .repoCalls()
+      .filter((c) => c.to === "reads" && c.path.endsWith("/images"));
+    expect(uploads).toHaveLength(2);
+    const comment = repoWork(w).find((c) => c.path === "/issues/7/comments");
+    const body = String(at(comment?.body, "body"));
+    expect(body).toMatch(
+      new RegExp(
+        "^Before: !\\[The old header\\]\\(https?://[^)]+/mona/kiosk/images/" +
+          ids[0] +
+          "\\), written ",
+      ),
+    );
+    expect(body).toContain("![The \\[new\\] header](");
+    expect(body).toContain("written `![…](image:1)`");
+    expect(body.endsWith("/mona/kiosk/images/" + ids[1] + ")")).toBe(true);
+  });
+
+  it("comment refuses an image given as a path without the plugin, and more than four", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const at7 = { repo: "mona/kiosk", number: 7, markdown: "look" };
+    const path = await callTool(w, w.accounts.person.token, "comment", {
+      ...at7,
+      images: [{ path: "/tmp/shot.png" }],
+    });
+    expect(at(path.body, "result", "isError")).toBe(true);
+    expect(JSON.stringify(path.body)).toContain("Claude Code plugin");
+    const many = await callTool(w, w.accounts.person.token, "comment", {
+      ...at7,
+      images: Array.from({ length: 5 }, () => ({ content_base64: "iVBORw==" })),
+    });
+    expect(at(many.body, "result", "isError")).toBe(true);
+    expect(repoWork(w).filter((c) => c.path === "/issues/7/comments")).toEqual(
+      [],
+    );
+  });
+
   it("takes a text as markdown or body, whichever the tool names it, and refuses two different ones", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const at7 = { repo: "mona/kiosk", number: 7 };
@@ -4473,83 +4408,6 @@ describe("the merge tools", () => {
     // Its bound, and the read that follows an error.
     const tool = ALL_TOOLS.find((t) => t.name === "merge_pull_request");
     expect(w.repoCalls().length).toBeLessThanOrEqual((tool?.bound ?? 0) + 1);
-  });
-
-  it("project reads one project's page without the root's branches, and needs a path", async () => {
-    const w = fakeWorld({ repo: repoAnswer });
-    const r = await callTool(w, w.accounts.agent.token, "project", {
-      repo: "mona/kiosk",
-      path: "/web/",
-    });
-    const page = at(r.body, "result", "structuredContent");
-    expect(page).toMatchObject({ pending: false, activity_more: false });
-    expect(at(page, "branches")).toBeUndefined();
-    expect(
-      w
-        .repoCalls()
-        .filter((c) => c.to === "repo")
-        .map((c) => c.method + " " + c.path),
-    ).toEqual(["GET /record?project=web"]);
-    const root = await callTool(w, w.accounts.agent.token, "project", {
-      repo: "mona/kiosk",
-      path: "",
-    });
-    expect(at(root.body, "result", "isError")).toBeUndefined();
-    const none = await callTool(w, w.accounts.agent.token, "project", {
-      repo: "mona/kiosk",
-    });
-    expect(at(none.body, "result", "isError")).toBe(true);
-  });
-
-  it("record reads the page in one Repo call, names its authors, and keeps the top when brief", async () => {
-    const w = fakeWorld({ repo: repoAnswer });
-    const r = await callTool(w, w.accounts.agent.token, "record", {
-      repo: "mona/kiosk",
-    });
-    expect(at(r.body, "result", "isError")).toBeUndefined();
-    expect(at(r.body, "result", "structuredContent")).toMatchObject({
-      pending: false,
-      config: { status: ["STATUS.md"], plan: ["PLAN.md"] },
-      status: { path: "STATUS.md", markdown: "# Kiosk" },
-      branches: [
-        { name: "refs/heads/wrap", ahead_capped: false, behind_capped: true },
-      ],
-      branches_total: 3,
-      branches_truncated: true,
-      projects: [
-        {
-          path: "web",
-          status_line: "Shipping the header.",
-          below: 2,
-          last: { author: { login: "mona", name: "Mona" } },
-        },
-      ],
-      activity: [{ sha: HEAD, author: { login: "mona" }, project: "web" }],
-      activity_more: false,
-    });
-    expect(
-      w
-        .repoCalls()
-        .filter((c) => c.to === "repo")
-        .map((c) => c.method + " " + c.path),
-    ).toEqual(["GET /record"]);
-    const tool = ALL_TOOLS.find((t) => t.name === "record");
-    expect(w.repoCalls().length).toBeLessThanOrEqual(tool?.bound ?? 0);
-    const brief = await callTool(w, w.accounts.agent.token, "record", {
-      repo: "mona/kiosk",
-      project: "/web/",
-      brief: true,
-    });
-    const top = at(brief.body, "result", "structuredContent");
-    expect(top).toMatchObject({
-      brief: true,
-      status: { path: "STATUS.md" },
-      projects: [{ path: "web", below: 2 }],
-    });
-    expect(at(top, "branches")).toBeUndefined();
-    expect(at(top, "activity")).toBeUndefined();
-    expect(at(top, "page")).toMatch(/\/mona\/kiosk\/tree\?path=web$/);
-    expect(w.repoCalls().map((c) => c.path)).toContain("/record?project=web");
   });
 
   it("cancel_merge turns auto-merge off, or takes the pull out of the merge queue", async () => {
@@ -7473,76 +7331,6 @@ describe("a connected chat's record", () => {
       expect(at(bad.body, "result", "isError"), read).toBe(true);
     }
     expect(w.repoCalls()).toEqual([]);
-  });
-});
-
-describe("the project view", () => {
-  it("show_project reads the page, plan and marker; Mark seen moves the marker to the newest change shown", async () => {
-    const w = fakeWorld({
-      repo: repoAnswer,
-      reads: answerFor,
-      inbox: answerFor,
-    });
-    const token = w.accounts.connector.token;
-    // A 2026 client: no session, and each request says it draws views.
-    const tap = (name: string, args: Readonly<Record<string, unknown>>) =>
-      callTool(w, token, name, args, {
-        params: {
-          _meta: {
-            "io.modelcontextprotocol/clientCapabilities": {
-              "io.modelcontextprotocol/ui": {},
-            },
-          },
-        },
-      });
-    const shown = await tap("show_project", {
-      repo: "mona/kiosk",
-      project: "app",
-    });
-    const out = at(shown.body, "result", "structuredContent");
-    expect(at(out, "status", "opening")).toBe("Shipping the app.");
-    expect(at(out, "plan", "outline")).toEqual(["First", "Second"]);
-    expect(arrayAt(at(out, "changed")).map((c) => at(c, "subject"))).toEqual([
-      "New",
-    ]);
-    // Showing reads the marker (at 0) and moves nothing.
-    const marks = () =>
-      w.repoCalls().filter((c) => c.path.startsWith("/marks/"));
-    expect(marks().map((c) => at(c.body, "at"))).toEqual([0]);
-    const mark = at(out, "mark_seen");
-    expect(mark).toEqual({
-      thing: "record:501/app",
-      at: Date.UTC(2026, 11, 4),
-    });
-    // The view passes back what it was given.
-    const seen = await tap("view_mark_seen", {
-      thing: at(mark, "thing"),
-      at: at(mark, "at"),
-    });
-    expect(at(seen.body, "result", "isError")).toBeUndefined();
-    expect(marks().map((c) => [c.path, at(c.body, "at")])).toEqual([
-      ["/marks/record%3A501%2Fapp", 0],
-      ["/marks/record%3A501%2Fapp", Date.UTC(2026, 11, 4)],
-    ]);
-    // Only a project page's marker, and never past now.
-    const other = await tap("view_mark_seen", {
-      thing: "feed",
-      at: 1,
-    });
-    expect(at(other.body, "result", "isError")).toBe(true);
-    expect(String(at(other.body, "result", "content", 0, "text"))).toContain(
-      "the one show_project gave",
-    );
-    const later = Date.now() + 86_400_000;
-    await tap("view_mark_seen", {
-      thing: "record:501/app",
-      at: later,
-    });
-    const last = at(marks()[2]?.body, "at");
-    expect(typeof last === "number" && last < later).toBe(true);
-    expect(
-      (await refusedOf("the project view", w.repoCalls())).refused,
-    ).toEqual([]);
   });
 });
 

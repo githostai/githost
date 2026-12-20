@@ -404,8 +404,14 @@ function unheardSlots(
   return [...unacked, ...settling].toSorted(byAge).slice(0, limit);
 }
 
+/** Where a line stands in slots_unacked's order: its newest event, then its key's bytes. */
+type AgeOrder = {
+  readonly at: number;
+  readonly keyBytes: string;
+};
+
 /** Oldest first, and by key as SQLite orders it, so `after` never passes over a line. */
-function byAge(a: UnheardRow, b: UnheardRow): number {
+function byAge(a: AgeOrder, b: AgeOrder): number {
   if (a.at !== b.at) return a.at - b.at;
   if (a.keyBytes === b.keyBytes) return 0;
   return a.keyBytes < b.keyBytes ? -1 : 1;
@@ -572,10 +578,22 @@ type ReadyRow = {
 };
 
 /**
+ * READY's lines that wait for a turn, found from asks_outside: the slots they're the asks of, never
+ * the rest of what's unacknowledged. Each was asked for by others, and an acknowledgment forgets it.
+ */
+const READY_WAITING =
+  " FROM asks a INDEXED BY asks_outside CROSS JOIN slots s ON s.key = a.key CROSS JOIN threads th ON th.key = s.key" +
+  " WHERE a.outside > 0 AND s.fired IS NOT NULL AND (s.delivered IS NULL OR s.delivered != s.fired)" +
+  " AND +th.unread = 1 AND +th.done = 0" +
+  " AND (s.wait_until IS NULL OR s.wait_until <= ?)" +
+  " AND (s.key || char(9) || s.fired) NOT IN (SELECT value FROM json_each(?))";
+
+/**
  * The ready slots within the scope that wait for a turn (`waits`), or those that don't: oldest first
- * (by the slot's newest event), at most `limit`. Read through slots_unacked, in its order: nothing
- * sorts, and each call walks what's unacknowledged, so the caller reads the waiting ones only when
- * they'd go.
+ * (by the slot's newest event), at most `limit`. Those that don't are read through slots_unacked, in
+ * its order, so nothing sorts. Those that do are read from their asks and sorted, so the read is as
+ * long as the lines that wait, never the Inbox's other lines. The caller reads the waiting ones only
+ * when they'd go.
  */
 function readySlots(
   sql: SqlStorage,
@@ -587,46 +605,71 @@ function readySlots(
 ): ReadyRow[] {
   if (limit <= 0) return [];
   const scoped = scopeTerm(scope, "th");
+  const columns =
+    "SELECT s.key, s.fired, s.now_facets AS now, " +
+    SAID +
+    " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
+    WAITS_TURN +
+    " AS waits";
+  if (!waits)
+    return sql
+      .exec<ReadyRow>(
+        columns +
+          READY +
+          " AND NOT " +
+          WAITS_TURN +
+          " AND " +
+          scoped.sql +
+          " ORDER BY s.at, s.key LIMIT ?",
+        t,
+        JSON.stringify(handed),
+        ...scoped.args,
+        limit,
+      )
+      .toArray();
+  // asks_outside has no order of its own: these few are sorted here, as slots_unacked would have them.
   return sql
-    .exec<ReadyRow>(
-      "SELECT s.key, s.fired, s.now_facets AS now, " +
-        SAID +
-        " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
-        WAITS_TURN +
-        " AS waits" +
-        READY +
-        " AND " +
-        (waits ? "" : "NOT ") +
-        WAITS_TURN +
-        " AND " +
-        scoped.sql +
-        " ORDER BY s.at, s.key LIMIT ?",
-      t,
-      JSON.stringify(handed),
-      ...scoped.args,
-      limit,
-    )
-    .toArray();
-}
-
-function countReady(
-  sql: SqlStorage,
-  t: number,
-  handed: readonly string[],
-  scope: Inbox.Scope | null,
-): { readonly all: number; readonly waits: number } {
-  const scoped = scopeTerm(scope, "th");
-  return sql
-    .exec<{ all: number; waits: number }>(
-      "SELECT COUNT(*) AS 'all', COUNT(CASE WHEN " +
-        WAITS_TURN +
-        " THEN 1 END) AS waits" +
-        READY +
+    .exec<ReadyRow & AgeOrder>(
+      columns +
+        ", s.at, hex(s.key) AS keyBytes" +
+        READY_WAITING +
         " AND " +
         scoped.sql,
       t,
       JSON.stringify(handed),
       ...scoped.args,
+    )
+    .toArray()
+    .toSorted(byAge)
+    .slice(0, limit)
+    .map(({ at: _at, keyBytes: _keyBytes, ...row }) => row);
+}
+
+/**
+ * How many are ready within the scope, and how many of them wait for a turn, counted to `most` at
+ * most: a count of all of them would read the whole backlog on every take.
+ */
+function countReady(
+  sql: SqlStorage,
+  t: number,
+  handed: readonly string[],
+  scope: Inbox.Scope | null,
+  most: number,
+): { readonly all: number; readonly waits: number } {
+  const scoped = scopeTerm(scope, "th");
+  return sql
+    .exec<{ all: number; waits: number }>(
+      "SELECT COUNT(*) AS 'all', COALESCE(SUM(w), 0) AS waits FROM (SELECT " +
+        WAITS_TURN +
+        " AS w" +
+        READY +
+        " AND " +
+        scoped.sql +
+        " LIMIT ?)",
+      t,
+      JSON.stringify(handed),
+      ...scoped.args,
+      most,
     )
     .one();
 }

@@ -1,0 +1,55 @@
+---
+/**
+ * GitHub's "Create new issue" from a Project, its first step (lib/projects/new-issue.ts): which
+ * repository. Continue goes to that repository's own New issue, with the title typed into Add item and
+ * this Project ticked; the issue joins the Project in the column it was started from. It starts on the
+ * first repository linked to the Project, else the viewer's latest.
+ *
+ * @example <NewIssue page={page} />
+ */
+import Layout from "../../layouts/Layout.astro";
+import Button from "../Button.astro";
+import PageHeader from "../PageHeader.astro";
+import { orgPath, profilePath } from "../../lib/format";
+import type { NewIssuePage } from "../../lib/projects/new-issue";
+
+interface Props {
+  page: NewIssuePage;
+}
+const { page: p } = Astro.props;
+const { project } = p;
+const owner = project.ownerLogin;
+const ownerHref = project.ownerType === "Organization" ? orgPath(owner) : profilePath(owner);
+const projectPath = p.viewPath.replace(/\/views\/[^/]+$/, "");
+const start = p.typed !== "" ? p.typed : (p.repos[0] ?? "");
+---
+<Layout title={`New issue · ${project.title}`} crumbs={[{ label: owner, href: ownerHref }, { label: "Projects", href: projectPath.slice(0, projectPath.lastIndexOf("/")) }, { label: project.title, href: p.viewPath }, { label: "New issue" }]}>
+  <div class="pjn stack">
+    <PageHeader title="Create new issue" description={`Choose where to open it. It's added to ${project.title} once it's open.`} />
+    <form method="get" class="pjn-f">
+      {p.carried.map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+      <label class="pjn-l">Repository
+        <input class="input" type="text" name="in" value={start} placeholder="owner/name" autocomplete="off" required list="pjn-repos" spellcheck="false" autocapitalize="off" aria-describedby="pjn-repo-note" autofocus data-pjr-repo />
+      </label>
+      <datalist id="pjn-repos">{p.repos.map((r) => <option value={r} />)}</datalist>
+      <p id="pjn-repo-note" class="small muted pjn-note">{p.typed !== "" ? "Name the repository as owner/name." : p.linked === 1 ? "The repository linked to this project comes first." : p.linked > 1 ? "The repositories linked to this project come first." : "Any repository you can open issues in."}</p>
+      <div class="pjn-go">
+        <Button type="submit" variant="primary">Continue</Button>
+        <a class="btn" href={p.viewPath}>Cancel</a>
+      </div>
+    </form>
+  </div>
+</Layout>
+<style>
+  .pjn { max-width: 40rem; }
+  .pjn-f { display: grid; gap: var(--gap-rows); }
+  .pjn-l { display: grid; gap: var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .pjn-l .input { font-weight: var(--fw-normal); }
+  /* The note belongs to the field above it, closer to it than to the buttons. */
+  .pjn-note { margin-top: calc(-1 * var(--space-parts)); }
+  .pjn-go { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+</style>
+<script>
+  import { suggestRepos } from "../../lib/projects/repo-suggest";
+  suggestRepos(document.querySelector<HTMLInputElement>("[data-pjr-repo]"), document.getElementById("pjn-repos"));
+</script>

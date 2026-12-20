@@ -52,7 +52,7 @@ import type { Principal } from "@githost/lib/claims";
 import * as InboxClient from "@githost/repo/inbox";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as Inbound from "@githost/lib/inbound";
-import * as RecordClient from "@githost/repo/record-client";
+import * as StartsClient from "@githost/repo/starts-client";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
@@ -1012,9 +1012,9 @@ async function keptDays(
     acting: { for: context.entity.accountId },
     rid: access.rid,
   });
-  let kept: Awaited<ReturnType<typeof RecordClient.readTranscripts>>;
+  let kept: Awaited<ReturnType<typeof StartsClient.readTranscripts>>;
   try {
-    kept = await RecordClient.readTranscripts(
+    kept = await StartsClient.readTranscripts(
       { RepoDomain: context.env.RepoDomain, token },
       repo.id,
     );
@@ -1118,7 +1118,7 @@ async function guideRepo(
   rid: string,
   acting: Acting,
   role: SessionRoleAsk,
-): Promise<{ readonly repoId: number; readonly access: RecordAccess }> {
+): Promise<{ readonly repoId: number; readonly access: StartsAccess }> {
   const [owner = "", name = ""] = role.program.split("/");
   const repo = await repoByName(reads(context.env.directory), owner, name);
   if (repo === undefined) throw guideUnseen(role);
@@ -1135,7 +1135,7 @@ async function guideRepo(
   };
 }
 
-type RecordAccess = Parameters<typeof RecordClient.readGuide>[0];
+type StartsAccess = Parameters<typeof StartsClient.readGuide>[0];
 
 /** 422: no repository by the program's name that the starter can read. */
 const guideUnseen = (role: SessionRoleAsk): HttpError =>
@@ -1188,7 +1188,7 @@ function guideRefusal(
 
 /**
  * Whether the starter may have a role's guide, asked on their own seal without reading it (2: the
- * repository's id, then its Repo's GET /record/guide/check, which reads no file). The guide itself is
+ * repository's id, then its Repo's GET /starts/guide/check, which reads no role's file). The guide itself is
  * read from the session's queue (session/prepare), where a program's engine may take minutes to
  * answer, acting for the starter by id: their seal lives only as long as this request.
  */
@@ -1203,7 +1203,7 @@ async function checkGuide(
     role,
   );
   try {
-    await RecordClient.checkGuide(repo.access, repo.repoId, role.role);
+    await StartsClient.checkGuide(repo.access, repo.repoId, role.role);
   } catch (error) {
     throw guideRefusal(error, role, repo.repoId);
   }
@@ -1211,19 +1211,19 @@ async function checkGuide(
 
 /**
  * A role's guide, read from its program's repository now, as `acting` may read it (2: the
- * repository's id, then its Repo's GET /record/guide). Refused as guideRefusal says.
+ * repository's id, then its Repo's GET /starts/guide). Refused as guideRefusal says.
  */
 async function readGuide(
   context: Account.Context,
   rid: string,
   acting: Acting,
   role: SessionRoleAsk,
-  /** The starter's owner when it's an agent, as the Repo judges the read by (RecordClient.readGuide). */
+  /** The starter's owner when it's an agent, as the Repo judges the read by (StartsClient.readGuide). */
   owner: number | null,
 ): Promise<SessionGuideKit> {
   const repo = await guideRepo(context, rid, acting, role);
   try {
-    const read = await RecordClient.readGuide(
+    const read = await StartsClient.readGuide(
       repo.access,
       repo.repoId,
       role.role,
@@ -2158,7 +2158,7 @@ function noteMachineRepo(
 
 /**
  * A start's job with its goal repository's devcontainer.json (lib's devcontainer.ts), read now as the
- * starter may read it (2: the repository's id, then its Repo's GET /record/devcontainer): githostd
+ * starter may read it (2: the repository's id, then its Repo's GET /starts/devcontainer): githostd
  * applies it in the container, and its hostRequirements raise the container's size, never lower it.
  * Only for githost's own container, whose machine it configures, and only as a session begins: a wake
  * keeps what its start read, as a codespace keeps its config until it's rebuilt. A goal repository the
@@ -2199,9 +2199,9 @@ async function withDevcontainer(
     acting: { for: starter.byId },
     rid,
   });
-  let read: Awaited<ReturnType<typeof RecordClient.readDevcontainer>>;
+  let read: Awaited<ReturnType<typeof StartsClient.readDevcontainer>>;
   try {
-    read = await RecordClient.readDevcontainer(
+    read = await StartsClient.readDevcontainer(
       { RepoDomain: context.env.RepoDomain, token },
       repo.id,
       null,

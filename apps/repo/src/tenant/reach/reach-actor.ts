@@ -123,7 +123,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     why: "Queued as an agent another agent made first appears at its home, one page or one other owner's Tenant a message: lost, the agent lacks what its maker would have given it until someone gives it by hand. A failed call throws, and the drain tries it again.",
     cost: 1,
     // COPY_PAGE (25) rows a page, as POST /reach/agents/:accountId/like.
-    rows: { read: 800, written: 400 },
+    rows: { read: 850, written: 400 },
   },
   "reach/moved": {
     kind: "must-not-be-lost",
