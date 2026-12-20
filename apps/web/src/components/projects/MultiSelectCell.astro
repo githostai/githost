@@ -64,7 +64,8 @@ const label = `${f.name} of “${r.title}”`;
 </script>
 <style>
   .pjm { margin: 0; }
-  .pjm-b { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); width: 100%; min-width: 9rem; max-width: 16rem; min-height: 28px; padding: 2px var(--space-2); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--fg-default); font: inherit; text-align: start; cursor: pointer; }
+  /* What it holds starts where its heading does, as a select's does (TableLayout). */
+  .pjm-b { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); width: 100%; margin-inline-start: calc(-1 * var(--space-2) - 1px); min-width: 9rem; max-width: 16rem; min-height: 28px; padding: 2px var(--space-2); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--fg-default); font: inherit; text-align: start; cursor: pointer; }
   .pjm-one { display: inline-flex; align-items: center; gap: var(--space-1); }
   /* Empty, it says nothing until it's reached, as the table's other empty cells do. */
   .pjm-none { color: transparent; }
