@@ -7,11 +7,16 @@ import { JOB_ID, MODS_ID } from "@githost/directory/read";
 import { JOB_USER, MODS_USER } from "@githost/github-shapes/users";
 import type * as Repo from "../repo/repo.ts";
 import * as DirectoryPort from "../repo/directory-port.ts";
-import type * as Record_ from "./record.ts";
 
 const NOREPLY = /^(?:(\d+)\+)?([^@+\s]+)@(?:users\.)?noreply\.(.+)$/;
 const AGENT =
   /^([a-z0-9][a-z0-9-]{0,38}(?:\/[a-z0-9][a-z0-9._-]{0,38})?)@agents\.invalid$/;
+
+/** A commit's author: the account its email names here (null when none), and its git name. */
+interface Who {
+  readonly accountId: Repo.AccountId | null;
+  readonly name: string;
+}
 
 /** An author as git writes it. */
 interface GitAuthor {
@@ -54,7 +59,7 @@ function claimOf(email: string, host: string): Claim {
 
 /** Authors as accounts, and the accounts @names name. */
 interface People {
-  readonly who: (a: GitAuthor) => Record_.Who;
+  readonly who: (a: GitAuthor) => Who;
   /** A mentioned or assigned name's account: a bare name is the owner's agent of that name first, then the login. */
   readonly account: (name: string) => Repo.AccountId | null;
   /** The repository's owner, when it was read (a name asked, or `owner` asked): an organization or not. */

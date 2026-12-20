@@ -42,7 +42,6 @@
     "./code": "./src/code.ts",
     "./tags": "./src/tags.ts",
     "./git-objects": "./src/git-objects.ts",
-    "./record": "./src/record.ts",
     "./me": "./src/me.ts",
     "./names": "./src/names.ts",
     "./webhooks": "./src/webhooks.ts",

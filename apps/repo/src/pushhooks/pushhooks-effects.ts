@@ -30,7 +30,7 @@ import * as IssuesOps from "../issues/issues-ops.ts";
 import { MAX_REACH } from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Notify from "../notify/notify.ts";
-import * as RecordPeople from "../record/record-people.ts";
+import * as PushhooksPeople from "./pushhooks-people.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { authorOf, recorded } from "../repo/acting.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
@@ -117,7 +117,7 @@ async function mentionsIn(
   );
   const all = [...names.values()].flat();
   if (all.length === 0) return new Map();
-  const people = await RecordPeople.people(context, [], all);
+  const people = await PushhooksPeople.people(context, [], all);
   return new Map(
     [...names].map(([i, ns]) => [
       i,

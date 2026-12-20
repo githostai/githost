@@ -84,8 +84,6 @@ const JSON_SHAPES: Readonly<Record<string, Readonly<Record<string, Shape>>>> = {
   pulls_versions: { prior: "walk" },
   merge_versions: { prior: "walk" },
   protection: { rule: "walk" },
-  record_history: { author: "walk" },
-  record_comment_ids: { reach: "keyed" },
 };
 
 function repoId(r: Remap, id: number): number | null {

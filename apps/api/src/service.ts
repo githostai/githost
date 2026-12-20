@@ -42,7 +42,6 @@ import * as CodeOps from "./rest/code-ops.ts";
 import * as GitObjectsOps from "./rest/git-objects-ops.ts";
 import * as ContentsOps from "./rest/contents-ops.ts";
 import * as ProvenanceOps from "./rest/provenance-ops.ts";
-import * as RecordOps from "./rest/record-ops.ts";
 import * as RepoKeysOps from "./rest/repo-keys-ops.ts";
 import * as RepoMirrorOps from "./rest/repo-mirror-ops.ts";
 import { exportRoute, restoreRoute } from "./rest/export-ops.ts";
@@ -2396,19 +2395,6 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
     return await exportRoute(call, owner, name, s.slice(3));
   if (owner !== undefined && name !== undefined && area === "restore")
     return await restoreRoute(call, owner, name, s.slice(3));
-  if (
-    s.length === 3 &&
-    owner !== undefined &&
-    name !== undefined &&
-    (area === "record" || area === "projects")
-  ) {
-    if (area === "projects" && routing.request.method === "POST")
-      return await RecordOps.postProject(call, owner, name);
-    if (routing.request.method !== "GET") return notAllowed();
-    return area === "record"
-      ? await RecordOps.getRecord(call, owner, name)
-      : await RecordOps.getProjects(call, owner, name);
-  }
   return notFound();
 }
 

@@ -28,7 +28,6 @@ import * as Code from "@githost/rest/code";
 import * as Contents from "@githost/rest/contents";
 import * as ProvenanceRest from "@githost/rest/provenance";
 import * as PushHooksRest from "@githost/rest/pushhooks";
-import * as RecordRest from "@githost/rest/record";
 import * as Repos from "@githost/rest/repos";
 import * as Search from "@githost/rest/search";
 import * as Users from "@githost/rest/users";
@@ -5119,8 +5118,6 @@ describe("each route's subrequest bound", () => {
       "/api/v3/search/repositories": 3 + Search.BOUNDS.searchRepositories,
       // The path's last method, POST: the directory, then the Repo.
       "/api/v3/search/index/:owner/:repo": 3 + 2,
-      "/api/repos/:owner/:repo/record": 3 + RecordRest.BOUNDS.getRecord,
-      "/api/repos/:owner/:repo/projects": 3 + RecordRest.BOUNDS.getProjects,
       "/api/repos/:owner/:repo/keys/:name": 3 + 2,
       "/api/repos/:owner/:repo/keys/:name/uses": 3 + 2,
       "/api/repos/:owner/:repo/keys/asks": 3 + 2,
@@ -5416,8 +5413,6 @@ describe("each route's subrequest bound", () => {
         3 + CommitsRest.BOUNDS.getProvenance,
       "GET /api/v3/repos/:owner/:repo/push-hooks":
         3 + PushHooksRest.BOUNDS.listPushHooks,
-      "POST /api/repos/:owner/:repo/projects":
-        3 + RecordRest.BOUNDS.createProject,
       "GET /api/v3/repos/:owner/:repo/commits":
         3 + CommitsRest.BOUNDS.listCommits,
       "GET /api/v3/repos/:owner/:repo/compare/*basehead":
@@ -5639,10 +5634,6 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/instance": 4,
       "GET /api/events": 3 + Events.BOUNDS.feed,
       "GET /api/admin/accounts/:name": 10,
-      "GET /api/repos/:owner/:repo/record": 3 + RecordRest.BOUNDS.getRecord,
-      "GET /api/repos/:owner/:repo/projects": 3 + RecordRest.BOUNDS.getProjects,
-      "POST /api/repos/:owner/:repo/projects":
-        3 + RecordRest.BOUNDS.createProject,
       "GET /api/repos/:owner/:repo/keys/:name": 3 + 2,
       "PUT /api/repos/:owner/:repo/keys/:name": 3 + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name": 3 + 2,

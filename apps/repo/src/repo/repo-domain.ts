@@ -64,8 +64,8 @@ import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
 import * as SaidSql from "../said/said-sql.ts";
 import { routeProvenance } from "../provenance/provenance-http.ts";
-import { routeRecord } from "../record/record-http.ts";
-import * as RecordSql from "../record/record-sql.ts";
+import { routeStarts } from "../starts/starts-http.ts";
+import * as StartsSql from "../starts/starts-sql.ts";
 import { routeCode } from "../code/code-routes.ts";
 import { routePacks } from "../packs/jobs-routes.ts";
 import { ownsCommitsPath, routeCommits } from "../commits/commits-http.ts";
@@ -147,7 +147,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...MergeSql.migrations,
   ...MergeQueueSql.migrations,
   ...SaidSql.migrations,
-  ...RecordSql.migrations,
+  ...StartsSql.migrations,
   ...CiSql.migrations,
   ...StoredSql.migrations,
   ...ReplicationSql.migrations,
@@ -179,7 +179,7 @@ type AspectRouter = (
 
 /**
  * Aspects by their first path segment (design/repo.md, "Routes"). collab's aspects (issues,
- * comments, labels, milestones, pulls, reviews, threads, merge-queue, record, projects,
+ * comments, labels, milestones, pulls, reviews, threads, merge-queue, projects,
  * watches, overlaps) and the shell's (ci, push-hooks, webhooks, deliveries, provenance, tree,
  * search, exports, releases, assets, forks, network, git, packs) add their entries as they land.
  */
@@ -201,7 +201,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   "merge-queue": routeMergeQueue,
   statuses: routeSaid,
   agents: routeSaid,
-  record: routeRecord,
+  starts: routeStarts,
   provenance: routeProvenance,
   "push-hooks": routePushHooks,
   spend: routeSpend,

@@ -3,7 +3,7 @@
 // (S(mcp, profile)), with the people it names in one directory batch and a goal issue's title from
 // its Repo. report_usage: the plugin's per-turn usage, onto the Account's POST /session/usage
 // (S(mcp, session)). `session` follows when the Account serves GET /session (runner-server's
-// port); the goal's project status line comes back with the record. An agent's whoami also says what
+// port). An agent's whoami also says what
 // it and those around it are on (around-kit.ts).
 import * as AccountClient from "@githost/auth/account-client";
 import type * as Account from "@githost/auth/account";
