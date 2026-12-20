@@ -387,8 +387,8 @@ mod tests {
         let agent = root.join("quarry/scribe");
         let mut v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
         let theirs = json!({"hasTrustDialogAccepted": true, "allowedTools": ["Bash"], "mcpServers": {"x": {}}});
-        v["projects"][project.display().to_string()] = theirs.clone();
-        v["projects"][agent.display().to_string()] =
+        v["projects"][super::key(&project)] = theirs.clone();
+        v["projects"][super::key(&agent)] =
             json!({"hasTrustDialogAccepted": true, "lastSessionId": "e00a819e"});
         std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
         assert!(matches!(
@@ -401,12 +401,12 @@ mod tests {
             .unwrap()
             .remove("hasTrustDialogAccepted");
         assert_eq!(
-            v["projects"][project.display().to_string()],
+            v["projects"][super::key(&project)],
             kept,
             "their project keeps all but the trust"
         );
         assert_eq!(
-            v["projects"][agent.display().to_string()],
+            v["projects"][super::key(&agent)],
             json!({"lastSessionId": "e00a819e"})
         );
         assert_eq!(v["projects"][root.display().to_string()], json!({}));
