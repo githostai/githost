@@ -1,0 +1,145 @@
+---
+/**
+ * The role an agent starts in (docs/api/runners.md "Roles"): a file in a repository's roles folder,
+ * picked by name, and which repository, which can be changed. Drawn hidden, its fields off, where no
+ * repository here has roles, so nobody who doesn't use them meets it; naming an issue in one that does
+ * brings it in (GET /-/read/roles). Posts `role` ("" for none) and `program`. A picked role says what
+ * its file gives as `runs-on:role` on the form, which RunsOnFields' line follows. Without JavaScript
+ * the roles are the ones drawn, and the start checks them again (lib/account/start.ts).
+ *
+ * @example <RoleField here={roles} role="program-lead" had={null} />
+ */
+import { roleWrong, type RolesHere } from "../../lib/roles";
+import { treePath } from "../../lib/format";
+
+interface Props {
+  here: RolesHere | null;
+  /** The one picked; "" for none. */
+  role: string;
+  /** The role its last start had, which a start goes on in: its repository stays until it's changed. */
+  had: string | null;
+  /** Why what was sent can't be started. */
+  why?: string | undefined;
+}
+const { here, role, had, why } = Astro.props;
+const off = here === null;
+const known = here !== null && here.roles.some((r) => r.role === role);
+const said = why ?? (here !== null && role !== "" ? (roleWrong(here, role) ?? undefined) : undefined);
+---
+<div class="rf" data-rf data-had={had !== null ? "" : undefined} hidden={off}>
+  <div class="field">
+    <label for="start-role">Role</label>
+    <select id="start-role" name="role" disabled={off} aria-describedby="start-role-why start-role-hint" aria-invalid={said !== undefined ? "true" : undefined} {...(why !== undefined ? { "data-focus-on-load": "" } : {})}>
+      <option value="">No role</option>
+      {here?.roles.map((r) => <option value={r.role} selected={r.role === role} data-model={r.model ?? undefined} data-effort={r.effort ?? undefined} data-wrong={r.wrong ?? undefined}>{r.role}</option>)}
+      {role !== "" && !known && <option value={role} selected data-wrong={said}>{role}</option>}
+    </select>
+    <span class="rf-why" id="start-role-why" aria-live="polite">{said}</span>
+    <span class="hint" id="start-role-hint">The file it works from, read when it starts and whenever its context is compacted.</span>
+  </div>
+  <details class="rf-from" open={here !== null && here.wrong !== null}>
+    <summary>From <a data-rf-from href={here === null ? undefined : treePath(here.repo, "HEAD", here.folder)} target="_blank" rel="noopener">{here?.repo}</a> <span class="rf-c">Change</span></summary>
+    <div class="field">
+      <label for="start-program">Repository its role is in</label>
+      <input id="start-program" name="program" type="text" class="mono" value={here?.repo ?? ""} disabled={off} autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="owner/repo" aria-describedby="start-program-hint" />
+      <span class="hint" id="start-program-hint">For work that spans several repositories and keeps its roles in one.</span>
+    </div>
+  </details>
+</div>
+
+<script>
+  import { treePath } from "../../lib/format";
+  import { goalRepo, repoTyped, type RolesHere } from "../../lib/roles";
+
+  for (const rf of document.querySelectorAll<HTMLElement>("[data-rf]")) {
+    const form = rf.closest("form");
+    const select = rf.querySelector<HTMLSelectElement>("select");
+    const program = rf.querySelector<HTMLInputElement>('input[name="program"]');
+    const from = rf.querySelector<HTMLAnchorElement>("[data-rf-from]");
+    const why = rf.querySelector<HTMLElement>("#start-role-why");
+    const goal = form?.querySelector<HTMLInputElement>('input[name="goal"]') ?? null;
+    if (form === null || select === null || program === null || from === null || why === null) continue;
+    // The repository is the person's once they've changed it, or where its last role came from.
+    let theirs = rf.dataset.had !== undefined;
+    let shown = program.value.toLowerCase();
+    let asked = 0;
+
+    const say = (words: string) => {
+      why.textContent = words;
+      if (words === "") select.removeAttribute("aria-invalid");
+      else select.setAttribute("aria-invalid", "true");
+    };
+    const picked = () => {
+      const o = select.selectedOptions[0];
+      say(o?.dataset.wrong ?? "");
+      form.dispatchEvent(new CustomEvent("runs-on:role", { detail: { model: o?.dataset.model ?? null, effort: o?.dataset.effort ?? null } }));
+    };
+    const show = (here: RolesHere) => {
+      const was = select.value;
+      shown = here.repo.toLowerCase();
+      select.replaceChildren(
+        new Option("No role", ""),
+        ...here.roles.map((r) => {
+          const o = new Option(r.role, r.role);
+          if (r.model !== null) o.dataset.model = r.model;
+          if (r.effort !== null) o.dataset.effort = r.effort;
+          if (r.wrong !== null) o.dataset.wrong = r.wrong;
+          return o;
+        }),
+      );
+      const kept = was === "" || here.roles.some((r) => r.role === was);
+      select.value = kept ? was : "";
+      program.value = here.repo;
+      from.textContent = here.repo;
+      from.href = treePath(here.repo, "HEAD", here.folder);
+      rf.hidden = false;
+      select.disabled = program.disabled = false;
+      picked();
+      if (here.wrong !== null) say(here.wrong);
+      else if (here.roles.length === 0) say(`${here.repo} has no roles folder.`);
+      else if (!kept) say(`${here.repo} has no ${was}. Choose another, or no role.`);
+    };
+    const ask = async (repo: string, byHand: boolean) => {
+      if (repo.toLowerCase() === shown) return;
+      const mine = ++asked;
+      const r = await fetch(`/-/read/roles?${new URLSearchParams({ repo })}`, { headers: { accept: "application/json" } }).catch(() => null);
+      if (mine !== asked) return;
+      const body = r === null ? null : ((await r.json().catch(() => null)) as RolesHere | { message: string } | null);
+      if (mine !== asked) return;
+      if (r?.ok === true && body !== null && "roles" in body) {
+        // A goal somewhere without roles changes nothing.
+        if (byHand || body.roles.length > 0) show(body);
+      } else if (byHand) say(body !== null && "message" in body ? body.message : `${repo} couldn’t be read just now.`);
+    };
+    select.addEventListener("change", picked);
+    program.addEventListener("change", () => {
+      const repo = repoTyped(program.value);
+      if (repo === null) return say("A repository is owner/repo.");
+      theirs = true;
+      void ask(repo, true);
+    });
+    const follow = () => {
+      const repo = goal === null || theirs ? null : goalRepo(goal.value);
+      if (repo !== null) void ask(repo, false);
+    };
+    // As it's typed, once it reads as an issue, so the role is there before the button is.
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    goal?.addEventListener("input", () => {
+      clearTimeout(soon);
+      soon = setTimeout(follow, 300);
+    });
+    goal?.addEventListener("change", follow);
+  }
+</script>
+
+<style>
+  .rf { display: grid; gap: var(--space-2); }
+  .rf[hidden] { display: none; }
+  .rf-why { color: var(--fg-danger); font-size: var(--text-sm); }
+  .rf-why:empty { display: none; }
+  .rf-from > summary { cursor: pointer; list-style: none; font-size: var(--text-sm); }
+  .rf-from > summary::-webkit-details-marker { display: none; }
+  .rf-from[open] > summary { margin-bottom: var(--space-2); }
+  .rf-c { margin-left: var(--space-2); color: var(--fg-accent); text-decoration: underline; text-underline-offset: 0.2em; }
+  .rf-from[open] .rf-c { display: none; }
+</style>

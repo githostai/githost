@@ -105,7 +105,6 @@ const start = async (goal: unknown): Promise<void> => {
     runner: null,
     goal,
     message: null,
-    role: null,
     fresh: false,
     resume: false,
   });

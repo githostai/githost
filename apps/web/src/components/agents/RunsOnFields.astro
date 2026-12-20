@@ -9,12 +9,14 @@
  * @example <RunsOnFields id="start" next={nextRunsOn(chosen, sessions[0], madeByAgent)} />
  */
 import { EFFORTS, MODELS, modelLabel } from "@githost/lib/agent-model";
-import { choicesOf, runsOnWords, type NextRunsOn } from "../../lib/runs-on";
+import { choicesOf, fromRoleWords, runsOnWords, type NextRunsOn } from "../../lib/runs-on";
 
 interface Props {
   /** Prefix of the fields' ids, one per form on the page. */
   id: string;
   next: NextRunsOn;
+  /** What it gets with no role, where the form picks one (sessions/RoleField.astro): the line follows the pick. */
+  base?: NextRunsOn | undefined;
   /** What a refused form was sent with: shown again, open. */
   sent?: { readonly model: string; readonly effort: string; readonly modelName: string } | null;
   /** Open from the start: where choosing is what the form is for. */
@@ -22,7 +24,7 @@ interface Props {
   /** The line under the fields. */
   hint?: string;
 }
-const { id, next, sent = null, open = false, hint = "Simple work costs less on a smaller model, or at lower effort." } = Astro.props;
+const { id, next, base, sent = null, open = false, hint = "Simple work costs less on a smaller model, or at lower effort." } = Astro.props;
 const models = choicesOf(next.model, MODELS, modelLabel);
 const efforts = choicesOf(next.effort, EFFORTS, (e) => e);
 // A refused form's own words come back, else what's chosen for it, else what it gets anyway ("").
@@ -33,8 +35,8 @@ const changed = sent !== null && (sent.model !== "" || sent.effort !== "" || sen
 const someChosen = next.model.chosen || next.effort.chosen;
 const fromRole = next.model.role || next.effort.role;
 ---
-<details class="ro" data-ro open={open || changed}>
-  <summary>Model: <span data-ro-said>{runsOnWords(next)}</span> <span class="ro-c">Change</span></summary>
+<details class="ro" data-ro data-base={base === undefined ? undefined : JSON.stringify(base)} open={open || changed}>
+  <summary>Model: <span data-ro-said aria-live="polite">{runsOnWords(next)}{fromRoleWords(next)}</span> <span class="ro-c">Change</span></summary>
   <div class="ro-f">
     <div class="field">
       <label for={`${id}-model`}>Model</label>
@@ -49,7 +51,7 @@ const fromRole = next.model.role || next.effort.role;
       </select>
     </div>
   </div>
-  <p class="hint" id={`${id}-runs-hint`}>{hint}{fromRole && " What its role’s file says is read again at the start."}{someChosen && " With no choice, it gets what its role’s file says, else what its creator runs on, else githost’s default."}</p>
+  <p class="hint" id={`${id}-runs-hint`}>{hint}<span data-ro-role hidden={!fromRole}> What its role’s file says is read again at the start.</span>{someChosen && " With no choice, it gets what its role’s file says, else what its creator runs on, else githost’s default."}</p>
   <div class="field ro-name">
     <label for={`${id}-model-name`}>Another model, by name <span class="muted">(optional)</span></label>
     <input id={`${id}-model-name`} name="model-name" type="text" class="mono" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value={sent?.modelName ?? ""} aria-describedby={`${id}-name-hint`} />
@@ -58,7 +60,8 @@ const fromRole = next.model.role || next.effort.role;
 </details>
 
 <script>
-  import { pickedWords } from "../../lib/runs-on";
+  import { EFFORTS, MODELS, modelLabel, type ModelChoice } from "@githost/lib/agent-model";
+  import { choicesOf, fromRoleWords, pickedWords, runsOnWords, withRole, type Choice, type NextRunsOn } from "../../lib/runs-on";
 
   for (const ro of document.querySelectorAll<HTMLElement>("details[data-ro]")) {
     const said = ro.querySelector<HTMLElement>("[data-ro-said]");
@@ -70,8 +73,30 @@ const fromRole = next.model.role || next.effort.role;
     const say = () => {
       said.textContent = pickedWords(pick(model), pick(effort), named.value.trim());
     };
+    // What the person picked of each, kept while a role changes what leaving it alone gives.
+    const mine = new Map<HTMLSelectElement, string>();
     // Only once something is picked: until then the server's words stand.
-    ro.addEventListener("input", say);
+    ro.addEventListener("input", (e) => {
+      if (e.target instanceof HTMLSelectElement) mine.set(e.target, e.target.value);
+      say();
+    });
+    if (ro.dataset.base === undefined) continue;
+    const base = JSON.parse(ro.dataset.base) as NextRunsOn;
+    const offer = (s: HTMLSelectElement, choices: readonly Choice[]) => {
+      const want = mine.get(s) ?? s.value;
+      s.replaceChildren(...choices.map((c) => new Option(c.label, c.value)));
+      // One picked by hand that the role gives too is the one that's left alone.
+      s.value = choices.some((c) => c.value === want) ? want : "";
+    };
+    ro.closest("form")?.addEventListener("runs-on:role", (e) => {
+      const next = withRole(base, (e as CustomEvent<ModelChoice>).detail);
+      offer(model, choicesOf(next.model, MODELS, modelLabel));
+      offer(effort, choicesOf(next.effort, EFFORTS, (x) => x));
+      const note = ro.querySelector<HTMLElement>("[data-ro-role]");
+      if (note !== null) note.hidden = !next.model.role && !next.effort.role;
+      if (mine.size === 0 && named.value.trim() === "") said.textContent = runsOnWords(next) + fromRoleWords(next);
+      else say();
+    });
   }
 </script>
 

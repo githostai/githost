@@ -353,7 +353,7 @@ describe("an agent makes an agent", () => {
     const maker = await lead();
     const worker = madeOf(await makes(maker, body("worker", GRANT)));
     const seal = await verified(maker.id, maker.token);
-    const start = { runner: "r-none", goal: null, message: null, role: null };
+    const start = { runner: "r-none", goal: null, message: null };
     const starts = (fresh: boolean) =>
       send(worker.id, seal, "POST", "/session", {
         ...start,
@@ -2008,7 +2008,6 @@ describe("what an agent may start agents on (#236)", () => {
       runner: "r-none",
       goal: null,
       message: null,
-      role: null,
       fresh: true,
       resume: false,
       ...over,

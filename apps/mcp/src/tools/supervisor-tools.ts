@@ -386,7 +386,7 @@ function messageOf(a: ToolArgs): string | undefined | { readonly bad: string } {
   return m;
 }
 
-/** The role argument with its program: null for none given, or the message why it isn't one. */
+/** The role argument with its program: undefined for none given (it keeps the one it had), or the message why it isn't one. */
 function roleOf(
   a: ToolArgs,
   goal: Session.Goal | null | undefined,
@@ -396,7 +396,7 @@ function roleOf(
     str(a, "program") ??
     (goal === null || goal === undefined ? undefined : Session.goalRepo(goal));
   if (role === undefined) {
-    return a.program === undefined ? null : "program goes with a role";
+    return a.program === undefined ? undefined : "program goes with a role";
   }
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(role))
     return "role is a file name under roles/";

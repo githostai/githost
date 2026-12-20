@@ -351,8 +351,14 @@ interface SessionStartBody {
   readonly runner: string | null;
   readonly goal: SessionGoal | null;
   readonly message: string | null;
-  /** The role to read from `program`; null: none. */
-  readonly role: { readonly program: string; readonly role: string } | null;
+  /**
+   * The role to read from `program`; null: none. Left out, a renew and a start that goes on from a
+   * stopped session keep the role that one had.
+   */
+  readonly role?:
+    | { readonly program: string; readonly role: string }
+    | null
+    | undefined;
   /** The repositories the runner clones, `owner/name` each (parseRepos); left out: the goal's. */
   readonly repos?: readonly string[] | undefined;
   /** End a live session and start a new one in its folder. */

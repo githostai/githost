@@ -1516,6 +1516,14 @@ export type AgentAct =
       /** Chosen in the form; null chooses nothing, undefined leaves each as it is. */
       readonly model: string | null | undefined;
       readonly effort: string | null | undefined;
+      /** The role it starts in, from its program's repository; null for none, undefined for the one it had. */
+      readonly role?:
+        | {
+            readonly program: string;
+            readonly role: string;
+          }
+        | null
+        | undefined;
     }
   | {
       readonly kind: "goal";
@@ -1602,7 +1610,7 @@ export async function agentAct(
           message: act.message,
           model: act.model,
           effort: act.effort,
-          role: null,
+          ...(act.kind === "start" ? { role: act.role } : {}),
           // A renew ends its live session and starts afresh in its folder, on its runner.
           fresh: act.kind === "renew",
           // Starting a stopped agent goes on from where it was.

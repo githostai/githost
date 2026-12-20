@@ -335,7 +335,6 @@ describe("a placeholder agent", () => {
           runner: "r-none",
           goal: null,
           message: null,
-          role: null,
           fresh: true,
           resume: false,
         },

@@ -146,7 +146,6 @@ const START = {
   runner: "r-none",
   goal: null,
   message: null,
-  role: null,
   fresh: true,
   resume: false,
 };

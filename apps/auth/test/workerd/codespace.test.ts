@@ -114,7 +114,6 @@ async function startInContainer(size: string): Promise<void> {
   const started = await call("agent", "person", "POST", "/session", {
     goal: null,
     message: null,
-    role: null,
     runner: null,
     fresh: false,
     resume: false,
