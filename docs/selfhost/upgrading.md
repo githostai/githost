@@ -1,7 +1,7 @@
 ---
 title: Upgrading
 description: "Deploying a newer githost over an instance that's running: the backup to take first, and the way back."
-order: 3
+order: 4
 ---
 
 # Upgrading
