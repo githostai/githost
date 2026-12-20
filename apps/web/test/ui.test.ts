@@ -350,7 +350,8 @@ before(async () => {
   });
   base = (await server.ready).origin;
   await seedDirectory(server);
-  const deadline = Date.now() + 60_000;
+  // Minutes, not seconds: on a machine running many suites at once it starts slowly.
+  const deadline = Date.now() + 240_000;
   for (;;) {
     try {
       // A page that makes no call.
