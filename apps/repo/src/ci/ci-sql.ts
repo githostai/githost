@@ -6,6 +6,7 @@ import type { JobPerms } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import { countItems } from "@githost/lib/row-meter-part";
 import migration0029 from "../../migrations/ci/0029-tables.sql";
+import migration0030 from "../../migrations/ci/0030-delete-runs.sql";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -13,6 +14,7 @@ import type * as Plans from "./ci-plans.ts";
 
 const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 29, name: "tables", sql: migration0029 },
+  { aspect: "ci", version: 30, name: "delete-runs", sql: migration0030 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
@@ -1080,7 +1082,8 @@ function selectRollup(
  * A context the rule wants githost's runner to produce: only a workflow job's check run of that
  * name counts, at its run's current attempt (the witnessed kind the runner made). A status or a
  * check run posted through the API doesn't: with only such a report, the context is "reported".
- * Two indexed reads.
+ * A deleted run's jobs count as they ended, so deleting a failed run doesn't let an older pass
+ * stand. Two indexed reads.
  */
 function runnerState(
   sql: SqlStorage,
@@ -1089,9 +1092,9 @@ function runnerState(
 ): Merge.CheckState["state"] {
   const job = sql
     .exec<{ status: Ci.Status; conclusion: Ci.Conclusion | null }>(
-      "SELECT c.status, c.conclusion FROM ci_checks c JOIN ci_runs r " +
-        "ON r.run_id = c.run_id AND r.attempt = c.attempt " +
+      "SELECT c.status, c.conclusion FROM ci_checks c LEFT JOIN ci_runs r ON r.run_id = c.run_id " +
         "WHERE c.head_oid = ? AND c.name = ? AND c.kind = 'job' " +
+        "AND (r.run_id IS NULL OR r.attempt = c.attempt) " +
         "ORDER BY c.check_id DESC LIMIT 1",
       head,
       context,

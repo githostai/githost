@@ -7,6 +7,7 @@
 // (ci-retention-ops.ts). One is queued at a time (ci_prune_armed), at most daily unless a step found
 // a full batch or the retention was shortened.
 // ci/drop-parts: a job's live log parts deleted, a while after its whole log replaced them (ci-logs-ops.ts).
+// ci/drop-run: what a deleted run stored, a batch a step (ci-delete-ops.ts).
 // ci/expire-artifacts: artifacts past their expiry retired, their bytes queued for deletion
 // (ci-artifacts-ops.ts), queued for each artifact's expiry as it's reserved.
 // ci/abandon-artifact, ci/abandon-cache: an upload still open once nothing can finish it is failed
@@ -20,6 +21,7 @@ import * as CiArtifactsOps from "./ci-artifacts-ops.ts";
 import * as CiCachesOps from "./ci-caches-ops.ts";
 import * as CiChargeOps from "./ci-charge-ops.ts";
 import * as CiDefaultOps from "./ci-default-ops.ts";
+import * as CiDeleteOps from "./ci-delete-ops.ts";
 import * as CiDispatchOps from "./ci-dispatch-ops.ts";
 import * as CiLogsOps from "./ci-logs-ops.ts";
 import type * as CiPlansSql from "./ci-plans-sql.ts";
@@ -43,6 +45,7 @@ type CiMessage =
   | CiDefaultOps.Message
   | CiChargeOps.ChargeMessage
   | CiLogsOps.DropPartsMessage
+  | CiDeleteOps.DropRunMessage
   | CiArtifactsOps.ExpireArtifactsMessage
   | CiArtifactsOps.AbandonArtifactMessage
   | CiCachesOps.AbandonCacheMessage;
@@ -71,6 +74,9 @@ function receiveCiMessage(
       return CiRetentionOps.prune(access.context, Date.now());
     case "ci/drop-parts":
       return CiLogsOps.dropParts(access.context, message);
+    case "ci/drop-run":
+      CiDeleteOps.dropRun(access.context, message, Date.now());
+      return Promise.resolve();
     case "ci/expire-artifacts":
       return CiArtifactsOps.receiveExpiry(access.context, Date.now());
     case "ci/abandon-artifact":
@@ -140,6 +146,12 @@ const ciPolicies: Queue.Policies<CiMessage> = {
     why: "The parts are a copy of the whole log, read only while the job ran: lost, they stay in R2 until the bucket's lifecycle rule on ci/ takes them, and no reader sees a difference. Its receiver never throws.",
     // One EngineService /logs/delete of at most MAX_LOG_PARTS keys.
     cost: 1,
+  },
+  "ci/drop-run": {
+    kind: "must-not-be-lost",
+    why: "It is the only deleter of what a deleted run stored: lost, its artifacts stay listed and billed, and its logs stay in R2. It's queued because a run of many attempts stores more than one step takes. SQL only, so it has nothing to fail on.",
+    // The deletes and settles are queued.
+    cost: 0,
   },
   "ci/expire-artifacts": {
     kind: "must-not-be-lost",
