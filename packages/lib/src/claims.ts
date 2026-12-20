@@ -799,9 +799,9 @@ interface ClaimsAuthParams {
     | ((method: string, path: string) => boolean)
     | undefined;
   /**
-   * Every read here ends in repo's can(), which refuses a stopped principal itself: so a GET or HEAD
-   * opens, and can() still answers 404 for a repository it can't see. Unless a door says so, a
-   * stopped principal reads nothing there.
+   * This door refuses a stopped principal's every GET and HEAD itself, once it has asked repo's can()
+   * whether they may see the repository (404 where they can't), so one opens here. Unless a door says
+   * so, opening refuses it.
    */
   readonly canDecidesReads?: boolean | undefined;
 }
@@ -2202,6 +2202,7 @@ export {
   GRANT_PENDING_RETRY_S,
   formatSeal,
   getAuthClaims,
+  stoppedPrincipal,
   stoppedRefusal,
   parsePrincipalClaims,
   importIssuerKeys,

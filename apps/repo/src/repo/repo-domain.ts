@@ -99,6 +99,8 @@ import {
   getAuthClaims,
   importIssuerKeys,
   requireService,
+  stoppedPrincipal,
+  stoppedRefusal,
   type OpenedClaims,
 } from "@githost/lib/claims";
 import { errorText, HttpError } from "@githost/lib/http-error";
@@ -568,6 +570,9 @@ class RepoDomain extends DurableObject<Env> {
       canDecidesReads: true,
       ...(startedAt === undefined ? {} : { now: startedAt }),
     });
+    const { method } = routing.request;
+    if (opened !== undefined && (method === "GET" || method === "HEAD"))
+      await this.refuseStoppedRead(opened);
     const [segment, rest] = nextPathSegment(routing.path);
     if (segment === undefined)
       return this.routeRoot(routing, opened, directory);
@@ -786,6 +791,25 @@ class RepoDomain extends DurableObject<Env> {
       : undefined;
   }
 
+  /**
+   * A stopped agent reads nothing, asked by itself or by a Worker for it: refused here for every
+   * route, so none has to reach can() to refuse it. can() is asked first (≤2), so a repository it
+   * can't see is still 404. Saving its work makes no GET here.
+   */
+  private async refuseStoppedRead(opened: OpenedClaims): Promise<void> {
+    const agent = stoppedPrincipal(opened.claims);
+    if (agent?.stopped === undefined) return;
+    const context = this.initContext();
+    if (context === undefined) return notFound();
+    await WikiOps.follow(context);
+    await can(
+      { context, claims: opened.claims, iss: opened.iss },
+      "contents:read",
+    );
+    // can() lets a credential that doesn't reach a public repository read it as a visitor.
+    throw stoppedRefusal(agent.login, agent.stopped);
+  }
+
   /** `/`: construct, view, edit, delete. */
   async routeRoot(
     routing: Routing<Env>,
@@ -911,7 +935,7 @@ class RepoDomain extends DurableObject<Env> {
   ): Promise<Response> {
     if (!isPathEnd(routing.path)) return notFound();
     if (routing.request.method !== "GET") return methodNotAllowed();
-    await can(access, "contents:write");
+    await can(access, "contents:write", { reads: true });
     const after = Number(routing.url.searchParams.get("after") ?? "0");
     const limit = Math.min(
       100,

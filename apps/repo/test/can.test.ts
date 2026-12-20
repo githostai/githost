@@ -842,6 +842,10 @@ describe("can: a stopped agent", () => {
     expect(await ask("issues:read")).toEqual(refused(403, "agent-stopped"));
     // Asked with no ref, as receive-pack's advertisement is: the push names each ref next.
     expect(await ask("contents:write")).toMatchObject({ ok: true });
+    // A read that takes a writer isn't that: the kept tips, the events as recorded.
+    expect(await ask("contents:write", { reads: true })).toEqual(
+      refused(403, "agent-stopped"),
+    );
     expect(
       await ask(
         "contents:write",

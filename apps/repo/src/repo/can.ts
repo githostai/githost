@@ -85,6 +85,8 @@ interface CanParams {
    * again, so a rule changed meanwhile still holds.
    */
   readonly rules?: readonly ProtectionSummary[] | undefined;
+  /** A read that takes a writer (what was taken back): a stopped agent's coarse write isn't let through to it. */
+  readonly reads?: boolean | undefined;
 }
 
 type CanSubjectKind =
@@ -883,6 +885,7 @@ function checkStopped(
   // names none after it, so for that a write without a ref is refused.
   if (
     action === "contents:write" &&
+    params.reads !== true &&
     (params.ref === undefined
       ? f.sealed
       : isEnded(normalizePattern(params.ref)))
