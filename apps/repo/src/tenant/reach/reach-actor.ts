@@ -83,7 +83,8 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     why: "Queued with an agent's new branch or path limits, one page of the rows below it a message: lost, an agent it made would be free of them once it retires. The rows and the next page are one transaction, so a step that throws runs again. Before the first page it learns missing paths, as reach/withdrawn does.",
     cost: AccessSetOps.PATHS_PAGE,
     // CASCADE_PAGE (50) rows a page: 7 written a row, or 13 where "all of" takes a row of its own there.
-    rows: { read: 1200, written: 700 },
+    // Read: about 24 a row (measured 1214 for a page of "all of" rows that each take a row of their own).
+    rows: { read: 1400, written: 700 },
   },
   "reach/made-copy": {
     kind: "must-not-be-lost",
