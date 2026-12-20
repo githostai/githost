@@ -11,6 +11,7 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 ## Unreleased
 
+- **Change — a goal names an issue by its number, or says what it's for in words:** a goal can no longer name a file's path. `start_agent`, `set_goal` and the sessions API take `repo` with `number`, or `text`. No action needed.
 - **Fixed — a fork's run waiting for approval** shows as waiting, not as a failing check, and the merge box says the required checks wait for it ([Runs that wait for approval](docs/using/ci.md#runs-that-wait-for-approval)). No action needed.
 - **Fixed — closing a session on your own computer:** the agent's page says it was closed there, not that the computer stopped answering, and nobody is told it stopped without being asked. No action needed.
 - **Fix — a damaged code index builds itself again:** each part of a repository's code index now carries a checksum. If a part is gone from storage or doesn't match, githost throws the index away and builds it again from the repository, and searches say they're incomplete until it's done, where they used to fail or leave out files for good. An administrator can ask for a rebuild with `POST /api/v3/search/index/:owner/:repo` ([Code search](docs/api/code.md#code-search-apiv3-githubs-shapes)). Indexes from before have no checksum, so each is built again once, the first time a search or a push reads it. No action needed.
