@@ -18,6 +18,7 @@ import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesRefs from "../issues/issues-refs.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as ReleasesSql from "../releases/releases-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import * as Notify from "./notify.ts";
@@ -403,7 +404,72 @@ function recordWatcherPage(
     });
   if (page.length === 0) return;
   if (words) rewriteWatchers(context, event, outbox, page);
+  else if (event.subject.kind === "release")
+    releaseToWatchers(context, event, outbox, page);
   else deliver(context, event, outbox, { kind: "watchers", members: page });
+}
+
+/**
+ * A release published, to a page of watchers: each one's only reason to hear of it. Nothing once it's
+ * deleted or a draft again. Its path is its tag's, which both GitHub's API and its page here answer.
+ */
+function releaseToWatchers(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  event: Events.Val,
+  outbox: Notify.Outbox,
+  members: readonly number[],
+): void {
+  const { sql, entity } = context;
+  const release = ReleasesSql.selectRow(sql, Number(event.subject.id));
+  if (release === undefined || release.draft !== 0) return;
+  const id = "r" + String(entity.repoId) + "." + String(event.seq);
+  const delivery: Inbox.Delivery = {
+    event: id,
+    repo: {
+      repoId: entity.repoId,
+      tenantId: entity.tenantId,
+      visibility: entity.visibility,
+    },
+    subject: {
+      type: "Release",
+      id: event.subject.id,
+      title:
+        release.name === null || release.name === ""
+          ? release.tag
+          : release.name,
+      url:
+        "/repos/" +
+        String(entity.repoId) +
+        "/releases/tags/" +
+        release.tag.split("/").map(encodeURIComponent).join("/"),
+    },
+    reason: "subscribed",
+    involved: null,
+    actor:
+      event.actor === null
+        ? null
+        : ActorRef.actorRef(event.actor.accountId, event.actor.ownerId),
+    retiredMentionId: null,
+    watch: null,
+    state: NotifyState.stateFor(
+      event,
+      id,
+      null,
+      NotifyState.UNCHANGED,
+      "subscribed",
+    ),
+    look: false,
+    admin: false,
+    reach: "list",
+    at: event.at,
+  };
+  for (const accountId of members)
+    if (accountId !== event.actor?.accountId)
+      outbox.put(Notify.inboxDest(accountId), {
+        type: "inbox/delivery",
+        at: event.at,
+        delivery,
+      });
 }
 
 /** The words `event` changed, as they stand, for those of `members` rewrite() doesn't reach. */

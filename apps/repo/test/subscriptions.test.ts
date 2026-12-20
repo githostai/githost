@@ -1,6 +1,10 @@
 // The subscriptions aspect: watching a repository, as GitHub's, over real DO SQL: the row, its Inbox
 // copy on the outbox stream in the same transaction, and its watchers a page at a time.
 import { describe, expect, it } from "vitest";
+import * as Acts from "../src/acts/acts.ts";
+import * as ActsSql from "../src/acts/acts-sql.ts";
+import * as Record from "../src/events/record.ts";
+import * as ReleasesSql from "../src/releases/releases-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
@@ -323,6 +327,79 @@ describe("what a repository's watchers hear", () => {
           .filter((h) => h.to >= WATCHER)
           .map((h) => h.to),
       ).toEqual([WATCHER]);
+    });
+  });
+
+  it("is each release published, by its name or its tag, and not one taken back before they're told", async () => {
+    await withCollab(async (access) => {
+      const { context } = access;
+      const publish = (tag: string, name: string | null): number => {
+        const { releaseId } = ReleasesSql.insert(context.sql, {
+          repoId: context.entity.repoId,
+          tag,
+          target: "main",
+          name,
+          body: null,
+          draft: false,
+          prerelease: false,
+          author: owner.actor,
+          createdAt: T0,
+          publishedAt: T0,
+          latestAt: T0,
+        });
+        Record.event(
+          context,
+          {
+            type: "releases.published",
+            actor: Acts.actorOf(owner.act),
+            subject: { kind: "release", id: String(releaseId) },
+            payload: { releaseId, tag },
+          },
+          T0 + 1,
+          { act: ActsSql.put(context.sql, owner.act) },
+        );
+        return releaseId;
+      };
+      for (const id of [OWNER, WATCHER])
+        SubscriptionsOps.subscribe(access, reader(id), T0);
+      await runPages(access);
+      const before = sent(access);
+      const first = publish("v1.0", "The first one");
+      publish("app/v2+rc", "");
+      ReleasesSql.remove(context.sql, publish("v3", null));
+      await runPages(access);
+      const url = "/repos/" + String(context.entity.repoId) + "/releases/tags/";
+      expect(
+        heard(access, before).map(({ to, d }) => [
+          to,
+          d.reason,
+          d.reach,
+          d.subject,
+        ]),
+      ).toEqual([
+        [
+          WATCHER,
+          "subscribed",
+          "list",
+          {
+            type: "Release",
+            id: String(first),
+            title: "The first one",
+            url: url + "v1.0",
+          },
+        ],
+        [
+          WATCHER,
+          "subscribed",
+          "list",
+          {
+            type: "Release",
+            id: String(first + 1),
+            title: "app/v2+rc",
+            url: url + "app/v2%2Brc",
+          },
+        ],
+      ]);
     });
   });
 

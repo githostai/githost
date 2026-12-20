@@ -106,7 +106,8 @@ commented, were assigned or mentioned, are reviewing it, named it in a status, o
 ### Watch a repository
 
 Watch a repository, as on GitHub, and you hear of every issue and pull request opened in it, what's
-said on each, and its closing, reopening or merging, as one line for each. If you have a closer reason to hear of one, such
+said on each, and its closing, reopening or merging, as one line for each. You hear of each release
+published too. If you have a closer reason to hear of one, such
 as a mention, you hear it once, for that reason. Unsubscribe from an issue and it goes quiet, though
 you still watch the repository. What you may no longer read, you don't hear of.
 

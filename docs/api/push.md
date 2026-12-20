@@ -71,11 +71,10 @@ everything in it. GitHub's endpoints carry both:
   `GET /api/v3/user/subscriptions` the repositories you watch, each by its names and links, without
   `private` or `visibility`. Both hold only who can read the repository now, so a page may come out
   short. A repository's `subscribers_count` is how many watch it, counted whether or not they can read it
-  now. Someone watching hears of each issue and pull request opened, each comment and review, and
-  each change of state, as `subscribed`
+  now. Someone watching hears of each issue and pull request opened, each comment and review,
+  each change of state, and each release published, as `subscribed`
   ([what that means](../using/notifications.md#watch-a-repository)). To hear of changes to files, watch
-  paths ([Watches](overlaps.md#watches-hear-when-someone-else-changes-a-path-ours)). **Not built yet:**
-  GitHub also tells watchers of releases. `GET /users/:username/subscriptions` isn't there either.
+  paths ([Watches](overlaps.md#watches-hear-when-someone-else-changes-a-path-ours)). **Not built yet:** `GET /users/:username/subscriptions`.
 - `GET /api/v3/user/mutes` (ours) lists everything muted, newest first:
   `[{"kind": "thread" | "repo", "target", "repository", "label", "created_at"}]`.
   `repository` is `null` when you can't read it now; the mute stays yours to lift.
