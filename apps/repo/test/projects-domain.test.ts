@@ -2736,6 +2736,88 @@ describe("its items follow their issues", () => {
         .toArray(),
     );
 
+  it("costs what its routes declare to be told an issue closed, which sets its Status, and nothing written when told the same again", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Told");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const issue = await ok(
+      call<{ number: number }>(R, owner, "POST", "/issues", {
+        title: "Closes",
+        body: "",
+      }),
+    );
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number: issue.number,
+      }),
+    );
+    const { fieldVals } = await ok(
+      call<Projects.ProjectView>(P, owner, "GET", "/"),
+    );
+    const status = fieldVals.find((f) => f.name === "Status");
+    const option = (name: string) =>
+      status?.options.find((o) => o.name === name)?.id;
+    await ok(
+      call(P, owner, "PATCH", "/items/" + String(item.itemId), {
+        values: [
+          { fieldId: status?.fieldId, value: { optionId: option("Todo") } },
+        ],
+      }),
+    );
+    const told = {
+      repoId: repo.id,
+      repo: repo.name,
+      extras: {
+        parentTitle: null,
+        draft: false,
+        linkedPulls: [],
+        reviewers: [],
+      },
+    };
+    const repoSeal = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+    });
+    const tell = (val: object) =>
+      ok(
+        call<Projects.FactsAnswer>(P, repoSeal, "PUT", "/items/facts", {
+          ...told,
+          issue: val,
+        }),
+      );
+    await ok(
+      call(R, owner, "PATCH", "/issues/" + String(issue.number), {
+        state: "closed",
+      }),
+    );
+    const closed = await ok(
+      call<object>(R, owner, "GET", "/issues/" + String(issue.number)),
+    );
+    let answer: Projects.FactsAnswer | undefined;
+    // Closed, the item's copy changes and the workflow sets its Status: the most this writes.
+    const changing = await rowsOf(P, async () => {
+      answer = await tell(closed);
+    });
+    expect(answer?.status?.optionId).toBe(option("Done"));
+    const same = await rowsOf(P, () => tell(closed));
+    const fields = await rowsOf(P, () => ok(call(P, owner, "GET", "/fields")));
+    // 40 read and 7 written, 26 and none, and 11 read: more for an item with more values.
+    const most = declared(PROJECTS_ROUTES, "PUT", "/items/facts");
+    expect(changing.read).toBeLessThanOrEqual(most.read);
+    expect(changing.written).toBeLessThanOrEqual(most.written);
+    expect(changing.written).toBeGreaterThan(0);
+    expect(same.written).toBe(0);
+    expect(fields.read).toBeLessThanOrEqual(
+      declared(PROJECTS_ROUTES, "GET", "/fields").read,
+    );
+    expect(fields.written).toBe(0);
+  });
+
   it("adds a repository's issues in one batch, each with the column's Status, and says which were here or unread", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Batch");

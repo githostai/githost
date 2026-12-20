@@ -631,7 +631,7 @@ void describe("server rendering", () => {
       may,
       /Pushes and merges only to <code[^>]*>refs\/heads\/agent\/\*<\/code>\./,
     );
-    // And what it lets it start agents on (#236).
+    // And what it lets it start agents on (githost#236).
     assert.match(
       may,
       /Can start agents on Sonnet 5\.5 and Haiku 5\.5, up to high effort\./,
@@ -870,7 +870,7 @@ void describe("server rendering", () => {
     const adaRepos = await (await get("/ada?tab=repositories")).text();
     assert.match(adaRepos, /href="\/ada\/notes"[\s\S]*?Administers/);
     // An administrator on another person's profile reads their tokens, and their repositories'
-    // count, as main showed it; ending the tokens from there waits on auth (gap admin-cut-off).
+    // count; ending the tokens from there isn't offered.
     const grace = await (await get("/grace")).text();
     const graceCreds = grace.slice(grace.indexOf('id="cred-h"'));
     assert.match(graceCreds, /workstation<\/span> · expires/);
@@ -931,7 +931,7 @@ void describe("server rendering", () => {
       after.searchParams.get("done")!,
       /grace is revoked, with 2 agents, and can't sign in again\. quarry has no owner now\. Name one here\./,
     );
-    // Her own notes, which ada reads; her grants elsewhere are hers to see (gap person-repos).
+    // Her own notes, which ada reads; her grants elsewhere are hers to see.
     assert.match(grace, /Repositories<\/dt><dd[^>]*>1</);
     // The live tail: one account's acts since a tail; none, and the feed says where to start; a
     // tail that isn't one, 400; no such account, 404, after which the feed stops.
@@ -1180,7 +1180,7 @@ void describe("server rendering", () => {
   });
 
   void test("signed out, a repository the API refuses is not found; other pages redirect to sign-in", async () => {
-    // The mock answers every signed-out API call 401, as the gateway does for a private repository.
+    // The mock answers every signed-out API call 401, as for a private repository.
     const repo = await fetch(`${base}/acceptance/atlas`, {
       redirect: "manual",
     });
@@ -2422,7 +2422,7 @@ void describe("server rendering", () => {
     const activity = page.slice(page.indexOf('id="activity-h"'));
     assert.match(activity, /topic\/000/);
     assert.match(activity, /#3/);
-    // An agent reads by its own name in a sentence, as main had it: "builder-1 pushed to #3", the
+    // An agent reads by its own name in a sentence: "builder-1 pushed to #3", the
     // full name kept in the link's title.
     assert.match(activity, /title="ada\/builder-1"[^>]*>builder-1<\/a>/);
     assert.doesNotMatch(activity, />ada\/builder-1</);
@@ -2534,7 +2534,7 @@ void describe("server rendering", () => {
       /class="last-msg"[^>]*><a href="\/acceptance\/atlas\/commit\/[0-9a-f]{40}"/,
     );
     // build.sh, which the walk didn't reach before its bound: no commit, a quiet "older" linking to
-    // its history, its hover saying how far the walk went (design-head).
+    // its history, its hover saying how far the walk went.
     const older = /<a[^>]*class="older"[^>]*>older<\/a>/.exec(home)?.[0] ?? "";
     assert.match(
       older,
@@ -2907,7 +2907,7 @@ void describe("server rendering", () => {
       /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>Show all refs</,
     );
     assert.match(page, /topic\/000/);
-    // Who reads "builder-1", as main's ref log does; the full name stays in the link's title.
+    // Who reads "builder-1"; the full name stays in the link's title.
     assert.match(page, /title="ada\/builder-1"[^>]*>builder-1<\/a>/);
     assert.doesNotMatch(page, />ada\/builder-1</);
     // builder-1's force push kept the tip it replaced: until when, and Restore… for ada, a writer.
@@ -3244,7 +3244,7 @@ void describe("server rendering", () => {
     assert.match(await at("blob/%E0%A4%A/x"), /^40[04] /);
   });
 
-  // A permission is a setting, not part of the repository's name (design-head, program#393): the
+  // A permission is a setting, not part of the repository's name (program#393): the
   // header shows no role.
   void test("every code page's header names the owner and the open pulls, never the viewer's role", async () => {
     for (const p of ["branches", "tags", "commits", "blob?path=README.md"]) {
@@ -3378,7 +3378,7 @@ void describe("server rendering", () => {
       page,
       /<p>On it: an empty file is zero rows, not an error\.<\/p>/,
     );
-    // An agent with whom it acts for after it reads by its own name (design-head); alone, as an
+    // An agent with whom it acts for after it reads by its own name; alone, as an
     // assignee, by its full one.
     assert.match(page, />builder-1<\/a>/);
     // Whom it's assigned to is the sidebar's: the head no longer says it again under "Next".
@@ -3821,7 +3821,7 @@ void describe("server rendering", () => {
     assert.equal(zip.headers.get("content-type"), "application/zip");
     assert.match(
       zip.headers.get("content-disposition") ?? "",
-      // An acceptance repository's archive is `<name>-<ref>`, as the gateway named it.
+      // An acceptance repository's archive is `<name>-<ref>`.
       /^attachment; filename=atlas-main\.zip$/,
     );
     assert.equal(zip.headers.get("set-cookie"), null);
@@ -3847,7 +3847,7 @@ void describe("server rendering", () => {
       /hopper/,
     );
     assert.match(people, />Owner</);
-    // By login, as main lists them.
+    // By login.
     assert.match(people, /acceptance\/scout[\s\S]*>ada<[\s\S]*>grace</);
     // An owner invites someone here, as on GitHub's People tab.
     assert.match(people, /href="#invite"[\s\S]{0,3000}?Invite member/);
@@ -4156,7 +4156,7 @@ void describe("server rendering", () => {
       mine,
       /Added to<\/dt><dd[^>]*><a[^>]*>2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
     );
-    // Revoked last, as main lists them, saying when it was created: its grants stay while it's
+    // Revoked last, saying when it was created: its grants stay while it's
     // revoked, so no count reads as none.
     assert.match(mine, /ada\/builder-1[\s\S]*ada\/old-bot/);
     assert.match(
@@ -4771,7 +4771,7 @@ void describe("server rendering", () => {
       ),
       /failed=That didn't work: no billing account yet/,
     );
-    // The org's: Team, subscribed, on its own Billing and plans page; a checkout says so in words, as main did.
+    // The org's: Team, subscribed, on its own Billing and plans page; a checkout says so in words.
     const org = await get("/orgs/acceptance/settings/billing");
     assert.match(org, /Team plan/);
     // Its description is its Account's bio: set in General by its owners, shown on its page.
@@ -4911,7 +4911,7 @@ void describe("server rendering", () => {
     // ada is an owner of acceptance: admin through the org, said as an owner.
     assert.match(page, /as an owner of acceptance/);
     // empty-repo, which ada reads only because it's public: the Tenant refuses the list (403), and
-    // the page shows its owner, as main did.
+    // the page shows its owner.
     const cut = await (
       await fetch(`${base}/acceptance/empty-repo/people`, {
         headers: { cookie: `githost_session=${SESSION}` },
@@ -5017,7 +5017,7 @@ void describe("server rendering", () => {
       assert.match(waiting, new RegExp(word));
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {
-        // Asleep reads as done for now, with what wakes it (agent-programs' staffing trial).
+        // Asleep reads as done for now, with what wakes it.
         assert.match(
           waiting,
           /Nothing for it to do now\. A comment, a message or an assignment wakes it\./,
@@ -5394,7 +5394,7 @@ void describe("server rendering", () => {
     assert.equal(org.status, 404);
     assert.match(mine, /Whose agents[\s\S]*href="\/agents\?org=acceptance"/);
     // A site administrator's "Everyone here": every agent in the directory by owner/name and every
-    // person by login, with how many repositories each person owns, as main had it.
+    // person by login, with how many repositories each person owns.
     const own = await getAs("/agents", SESSION);
     assert.match(own, /href="\/agents\?everyone=1"[\s\S]{0,200}?Everyone here/);
     const admin = await getAs("/agents?everyone=1", SESSION);
@@ -5411,8 +5411,8 @@ void describe("server rendering", () => {
     );
     const builder = rowOf(agentsList, "/agents/ada/builder-1");
     assert.doesNotMatch(builder, /No token works/);
-    // How many repositories each reaches, as its home last counted (the directory's copy), as
-    // main's account_reach: none until counted.
+    // How many repositories each reaches, as its home last counted (the directory's copy):
+    // none until counted.
     assert.match(builder, /In 2 repositories/);
     assert.doesNotMatch(
       agentsList.slice(0, agentsList.indexOf('href="/agents/ada/builder-1"')),
