@@ -6,6 +6,7 @@
 //   person made do (messages between agents, usage reports, the runner's polls, reports and
 //   transcript appends) is in the round too;
 // - a database Project of the person's (rows-projects.ts);
+// - a repository for what's done to one issue or pull request (rows-items.ts);
 // - a repository with mods (rows-mods.ts), and the rest without any;
 // - an agent in githost's own container and two held-back secrets it may use (rows-held.ts);
 // - an agent with a budget, and those it made that spend from it or have a share (rows-budgets.ts).
@@ -26,6 +27,7 @@ import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { field, upkeep } from "./rows.ts";
 import { budgetActions } from "./rows-budgets.ts";
 import { heldActions } from "./rows-held.ts";
+import { itemActions } from "./rows-items.ts";
 import { modsActions } from "./rows-mods.ts";
 import { projectActions } from "./rows-projects.ts";
 
@@ -542,20 +544,27 @@ export async function startWorld(): Promise<World> {
       tokenOf,
     });
 
+    const makeRepo = async (name: string): Promise<string> =>
+      String(
+        field(
+          await admin("repos", { name, writers: [writer.name, reader.name] }),
+          "url",
+        ),
+      );
+    const items = await itemActions({
+      writer,
+      reader,
+      dir: tmp,
+      makeRepo,
+      git,
+      rest,
+      tool,
+    });
     const mods = await modsActions({
       writer,
       reader,
       dir: tmp,
-      makeRepo: async (name) =>
-        String(
-          field(
-            await admin("repos", {
-              name,
-              writers: [writer.name, reader.name],
-            }),
-            "url",
-          ),
-        ),
+      makeRepo,
       git,
       rest,
     });
@@ -858,6 +867,7 @@ export async function startWorld(): Promise<World> {
       ...projects.actions,
       ...held,
       ...budgets,
+      ...items,
       ...mods,
     ];
     return {

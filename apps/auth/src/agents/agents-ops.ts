@@ -29,6 +29,7 @@ import { putAgent, markAgent, takeIdBlock } from "@githost/directory/accounts";
 import * as TenantClient from "@githost/repo/tenant";
 import * as AccountClient from "../account/account-client.ts";
 import * as PlanOps from "../plan/plan-ops.ts";
+import { upgrading } from "../error-response.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as Account from "../account/account.ts";
@@ -1685,13 +1686,20 @@ async function makeOwned(
   // A person's grant is their choice (#105); an agent's child holds its maker's, if a person made one.
   let chosen = by === "person" ? choiceOf(creatorId, grant, now) : null;
   let budgetId: number | undefined;
+  let origin: Credential.Origin | null = null;
   if (by === "agent")
-    ({ chain, grantVersion, grant, chosen, budgetId } = await startMaking(
-      access,
-      creatorId,
-      { childId: held.accountId, grant: body.grant, budget: body.budget },
-      inserted,
-    ));
+    ({ chain, grantVersion, grant, chosen, budgetId, origin } =
+      await startMaking(
+        access,
+        creatorId,
+        {
+          childId: held.accountId,
+          grant: body.grant,
+          budget: body.budget,
+          tokenId: tokenUsed(access),
+        },
+        inserted,
+      ));
   const construct = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "create",
@@ -1771,6 +1779,7 @@ async function makeOwned(
         {
           ...FIRST_TOKEN,
           madeWith: CredentialOps.giverOf(access).madeWith,
+          origin,
           expires:
             lineage.tokenEnd === null
               ? { kind: "never" }
@@ -1790,8 +1799,9 @@ async function makeOwned(
   // Made: it counts among the owner's agents.
   const made = context.storage.transactionSync(() => {
     const marked = AgentsSql.markMade(context.sql, held.accountId);
+    // It follows a revoke of its owner's that ran meanwhile, as a child told to another account does.
     if (creatorId === owner.accountId)
-      TreeSql.insertChild(context.sql, held.accountId, now);
+      TreeOps.recordChild(context, held.accountId, now);
     if (creatorId === owner.accountId && lineage.tokenId !== null)
       CredentialSql.insertTokenAgent(
         context.sql,
@@ -1802,6 +1812,25 @@ async function makeOwned(
     return marked;
   });
   return { agent: keyOf(context.entity, made ?? held), chain, token };
+}
+
+/**
+ * The body of a standing lost, at an organization or at one of its agents: {memberId, at}, 422 when
+ * malformed. An agent asked by older code is told no `at` (upgrading).
+ */
+function parseStandingLost(body: unknown): Agents.MemberLeftBody {
+  if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
+  const { memberId, at } = body;
+  if (at === undefined) throw upgrading();
+  if (
+    typeof memberId !== "number" ||
+    !Number.isSafeInteger(memberId) ||
+    memberId <= 0 ||
+    typeof at !== "number" ||
+    !Number.isSafeInteger(at)
+  )
+    throw invalid("memberId and at: an account id and a time");
+  return { memberId, at };
 }
 
 /** POST /agents/restore's body: main's restore fields (scripts/backup.ts), 422 when malformed. */
@@ -2589,6 +2618,7 @@ async function markListed(
 }
 
 export {
+  parseStandingLost,
   coverOf,
   isOrgAgent,
   recordTokenAgent,

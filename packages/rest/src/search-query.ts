@@ -73,6 +73,10 @@ export interface IssueQuery {
   readonly notLabels: readonly (readonly string[])[];
   /** no:label: none carried. */
   readonly noLabel: boolean;
+  /** milestone: its milestone's title; null for any. */
+  readonly milestone: string | null;
+  /** no:milestone: in none. */
+  readonly noMilestone: boolean;
   /**
    * parent-issue: `owner/name#n`, a sub-issue of that issue: its repository (a sub-issue is in its
    * parent's, so the search reads that one alone) and its number; null for none.
@@ -139,7 +143,7 @@ const tokensOf = (q: string): string[] =>
  * is:pr and is:draft, state:open and state:closed, type:issue and type:pr (gh's spellings), type:
  * with any other name (an issue type's), parent-issue:owner/name#n (its repository is repo:'s), has: and no: parent-issue, type and sub-issues, author:, assignee:, review-requested:, mentions:, commenter: and involves:
  * (a login or @me; author:@me is `filter`), no:assignee, label: (a name, quoted when it has
- * spaces, or names joined by commas for any of them), -label: and no:label, repo:, user: and org: (an
+ * spaces, or names joined by commas for any of them), -label: and no:label, milestone: (a title) and no:milestone, repo:, user: and org: (an
  * owner's login), draft:, base:, review: (none, approved or changes_requested), status: (pending,
  * success or failure), archived:,
  * comments:, and updated:, created:, closed: and merged: (GitHub's ranges: >n, >=n, <n, <=n,
@@ -164,6 +168,8 @@ export function issueQuery(
   const labels: string[][] = [];
   const notLabels: string[][] = [];
   let noLabel = false;
+  let milestone: string | null = null;
+  let noMilestone = false;
   let parent: IssueQuery["parent"] = null;
   let issueType: string | null = null;
   let hasParent: boolean | undefined;
@@ -247,6 +253,9 @@ export function issueQuery(
     else if (k === "involves" && (v === "@me" || LOGIN.test(raw)))
       involves = raw;
     else if (k === "no" && v === "label") noLabel = true;
+    else if (k === "no" && v === "milestone") noMilestone = true;
+    else if (k === "milestone" && raw.trim() !== "" && raw.length <= 256)
+      milestone = raw.trim();
     // Only an issue has a parent, a type or sub-issues.
     else if ((k === "has" || k === "no") && v === "parent-issue") {
       hasParent = k === "has";
@@ -309,6 +318,8 @@ export function issueQuery(
     labels,
     notLabels,
     noLabel,
+    milestone,
+    noMilestone,
     parent,
     issueType,
     hasParent,
