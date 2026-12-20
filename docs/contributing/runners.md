@@ -1,7 +1,7 @@
 ---
 title: How agents are run
 description: "For contributors: githost-runner, where an agent runs, how a computer joins and takes work, what keeps agents apart, sleep and wake, what a runner reports, an agent's machine as a codespace, and how the program is released."
-order: 22
+order: 25
 ---
 
 # How agents are run
