@@ -1,0 +1,79 @@
+---
+// Add the issues or pull requests ticked in a list to a Project (lib/projects/add-to-project.ts): which
+// one, then back to the list, saying what was added.
+import Blankslate from "../../../../components/Blankslate.astro";
+import Button from "../../../../components/Button.astro";
+import Flash from "../../../../components/Flash.astro";
+import PageHeader from "../../../../components/PageHeader.astro";
+import Layout from "../../../../layouts/Layout.astro";
+import { repoParam } from "../../../../lib/format";
+import { addToProject } from "../../../../lib/projects/add-to-project";
+import { projectHref } from "../../../../lib/projects/project-lists";
+
+const name = repoParam(Astro.params);
+const page = await addToProject(Astro, name);
+if (page instanceof Response) return page;
+const { found, back, pulls, numbers, query, projects, more, refused } = page;
+const noun = pulls ? (numbers.length === 1 ? "pull request" : "pull requests") : numbers.length === 1 ? "issue" : "issues";
+const listed = numbers.map((n) => `#${n}`).join(", ");
+const searched = query !== "" || more;
+---
+<Layout title={`Add to a project · ${name}`} repo={{ name, tab: pulls ? "pulls" : "issues", detail: found.detail, openPulls: found.openPulls }}>
+  <div class="atp stack">
+    <PageHeader title="Add to a project" description={numbers.length === 0 ? `Tick the ${pulls ? "pull requests" : "issues"} to add on the list first.` : `${numbers.length} ${noun}: ${listed}`} />
+    {refused !== undefined && <Flash variant="danger" title="Not added." focus>{refused}</Flash>}
+    {searched && (
+      <form method="get" class="atp-find" role="search">
+        <input type="hidden" name="back" value={back} />
+        {numbers.map((n) => <input type="hidden" name="n" value={String(n)} />)}
+        <label class="sr-only" for="atp-q">Find a project</label>
+        <input id="atp-q" class="input" type="search" name="q" value={query} placeholder="Find a project" autocomplete="off" />
+        <Button type="submit">Find</Button>
+      </form>
+    )}
+    {projects.length === 0 ? (
+      <Blankslate level={2} icon="table" title={query !== "" ? "No open projects match" : "No open projects to add to"}>
+        {query !== "" ? "Try other words." : "Projects linked to this repository, and its owner's open ones, are listed here."}
+      </Blankslate>
+    ) : (
+      <form method="post" class="atp-f">
+        <input type="hidden" name="back" value={back} />
+        <input type="hidden" name="q" value={query} />
+        {numbers.map((n) => <input type="hidden" name="n" value={String(n)} />)}
+        <fieldset class="atp-list">
+          <legend class="sr-only">Project</legend>
+          {projects.map((p, i) => (
+            <label class="atp-row">
+              <input type="radio" name="project" value={String(p.id)} required checked={i === 0} />
+              <span class="atp-what">
+                <span class="atp-title">{p.title}</span>
+                <span class="atp-meta small muted">{p.ownerLogin} · #{p.number}{p.linked && " · linked to this repository"}{p.public ? "" : " · private"}</span>
+              </span>
+              <a class="atp-open small" href={projectHref(p)}>Open<span class="sr-only"> {p.title}</span></a>
+            </label>
+          ))}
+        </fieldset>
+        {more && query === "" && <p class="small muted">Only the {projects.length} most recently updated are listed: find others by name.</p>}
+        <div class="atp-go">
+          <Button type="submit" variant="primary" disabled={numbers.length === 0}>{numbers.length === 0 ? "Add" : `Add ${numbers.length} ${noun}`}</Button>
+          <a class="btn" href={back}>Cancel</a>
+        </div>
+      </form>
+    )}
+  </div>
+</Layout>
+<style>
+  .atp { max-width: 44rem; }
+  .atp-find { display: flex; gap: var(--space-inline); }
+  .atp-find .input { flex: 1; min-width: 0; }
+  .atp-f { display: grid; gap: var(--gap-rows); }
+  .atp-list { margin: 0; padding: 0; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); }
+  .atp-row { display: flex; align-items: center; gap: var(--space-inline); padding: var(--pad-row); border-top: 1px solid var(--border-muted); cursor: pointer; }
+  .atp-row:first-of-type { border-top: 0; }
+  .atp-row:has(input:checked) { background: var(--bg-accent-subtle); }
+  .atp-row input { flex: none; inline-size: 16px; block-size: 16px; }
+  .atp-what { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; flex: 1; }
+  .atp-title { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .atp-open { flex: none; min-height: 24px; display: inline-flex; align-items: center; }
+  .atp-go { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+</style>

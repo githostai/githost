@@ -7013,18 +7013,25 @@ jobs:
       // atlas is private: someone signed out gets what a missing image gets.
       const stranger = await browser().get(path);
       const missing = await browser().get(`${R}/${crypto.randomUUID()}`);
+      // Both drawn as the outside image proxy's "Image unavailable" box, so a comment shows that
+      // in the image's place.
       expect(
         stranger.status === 404 &&
           missing.status === 404 &&
-          stranger.html === missing.html,
-        `signed out: ${stranger.status}, missing: ${missing.status}`,
+          stranger.html === missing.html &&
+          stranger.html.startsWith("<svg") &&
+          stranger.html.includes("Image unavailable"),
+        `signed out: ${stranger.status}, missing: ${missing.status} ${missing.html.slice(0, 80)}`,
       );
       const svg = await b.send(R, new TextEncoder().encode("<svg/>"));
       expect(svg.status === 415, `an SVG: ${svg.status} ${svg.html}`);
       const off = await b.send(path, undefined, "DELETE");
       expect(off.status === 204, `delete: ${off.status} ${off.html}`);
       const gone = await b.get(path);
-      expect(gone.status === 404, `deleted: ${gone.status}`);
+      expect(
+        gone.status === 404 && gone.html === missing.html,
+        `deleted: ${gone.status}`,
+      );
     },
   );
 
@@ -8189,7 +8196,9 @@ jobs:
         (x) => x.html.includes("Required check"),
         "pulls list",
       );
-      const row = list.html.split("Say what it is")[1]?.split("</li>")[0] ?? "";
+      // The row from its title on (a ticking checkbox before it names it too).
+      const row =
+        list.html.split("Say what it is").at(-1)?.split("</li>")[0] ?? "";
       expect(
         /Required check <a href="\/acceptance\/gated\/runs\/\d+"[^>]*>gate<\/a> failing/.test(
           row,
@@ -13032,6 +13041,17 @@ jobs:
         `${handed.location ?? ""}: ${opening.status}`,
       );
       inBudget("/pj-org/site/issues/new", opening);
+      // Issues ticked in the list, then which Project to add them to: the owner's open ones.
+      const picking = await b.get(
+        "/pj-org/site/projects/add?n=1&n=2&back=%2Fpj-org%2Fsite%2Fissues",
+      );
+      expect(
+        picking.status === 200 && shows(picking.html, "Add to a project"),
+        `/pj-org/site/projects/add: ${picking.status}`,
+      );
+      inBudget("/pj-org/site/projects/add", picking);
+      v = await audit("/pj-org/site/projects/add", picking.html);
+      expect(v.length === 0, v.join("\n    "));
       // A heading's menu: sort by it, move it, hide it, each a link to the view with that change.
       const headings = (html: string): string[] =>
         [...html.matchAll(/class="hm-name"[^>]*>([^<]*)</g)].map(
