@@ -1513,7 +1513,7 @@ impl Runner {
     /// a job is done, because from then on the container may be stopped. False: it isn't saved, and
     /// what changed since the last save is only on this disk.
     fn save(&self) -> bool {
-        self.save_within(None).unwrap_or(false)
+        matches!(self.save_within(None), Some(Ok(())))
     }
 
     /// The memory, waiting at most `within` for a save another thread is making (`None`: as long as
@@ -1537,10 +1537,11 @@ impl Runner {
         }
     }
 
-    /// `save`, waiting at most `within` for one already under way. None: still busy then.
-    fn save_within(&self, within: Option<Duration>) -> Option<bool> {
+    /// `save`, waiting at most `within` for one already under way. None: still busy then. An error
+    /// says why it failed, in words for the person whose work it is.
+    fn save_within(&self, within: Option<Duration>) -> Option<Result<(), String>> {
         if self.memory.is_none() {
-            return Some(true);
+            return Some(Ok(()));
         }
         let from = std::time::Instant::now();
         let mut m = self.memory_within(within)?;
@@ -1555,17 +1556,17 @@ impl Runner {
                         from.elapsed().as_millis()
                     );
                 }
-                true
+                Ok(())
             }
-            // The next save takes everything this one didn't. The person sees it in the report.
+            // The next save takes everything this one didn't. The next report says it too, for githost's log.
             Err(e) => {
                 let w = format!("{UNSAVED}: {e}");
                 record(&self.home, json!({ "warning": w }));
                 // Once a report, however many saves failed since the last one.
                 let mut warnings = self.warnings.lock().unwrap();
                 warnings.retain(|x| !x.starts_with(UNSAVED));
-                warnings.push(w);
-                false
+                warnings.push(w.clone());
+                Err(w)
             }
         })
     }
@@ -5939,12 +5940,20 @@ impl Runner {
                             // Bounded: an answer that waits on a save never ending (a full disk, a
                             // save of gigabytes under way) isn't heard, and the job comes again.
                             let saved = me.save_within(Some(SAVE_BEFORE_ANSWER));
-                            if saved != Some(true) && v.is_object() {
+                            // Why, said with the answer itself: githost tells the agent's person when
+                            // work left in its folder wasn't saved with it.
+                            let failed = match saved {
+                                Some(Ok(())) => None,
+                                None => Some(
+                                    "a save already under way didn't finish in time".to_string(),
+                                ),
+                                Some(Err(w)) => Some(w),
+                            };
+                            if let Some(w) = failed
+                                && v.is_object()
+                            {
                                 v["saved"] = json!(false);
-                                v["save_failed"] = json!(match saved {
-                                    None => "a save already under way didn't finish in time",
-                                    _ => "the save failed (the record and the next report say why)",
-                                });
+                                v["save_failed"] = json!(w);
                             }
                         }
                         me.give_answer(&job.id, &v);
@@ -6366,7 +6375,10 @@ mod tests {
         assert_eq!(r.wake_clones_of(&s, true), "");
         assert!(began.elapsed() < Duration::from_secs(35));
         saver.join().unwrap();
-        assert_eq!(r.save_within(Some(Duration::from_millis(500))), Some(true));
+        assert_eq!(
+            r.save_within(Some(Duration::from_millis(500))),
+            Some(Ok(()))
+        );
     }
 
     #[test]
@@ -7049,6 +7061,18 @@ mod tests {
         let (r, manifests) = with_storage_away("last-save", 3);
         assert!(r.save_last(Duration::from_secs(60), Duration::from_millis(1)));
         assert_eq!(*manifests.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn a_save_that_fails_says_why() {
+        let (r, _) = with_storage_away("says-why", usize::MAX);
+        let Some(Err(why)) = r.save_within(None) else {
+            panic!("storage is away, so it fails");
+        };
+        assert!(
+            why.starts_with(UNSAVED) && why.len() > UNSAVED.len() + 2,
+            "{why}"
+        );
     }
 
     #[test]

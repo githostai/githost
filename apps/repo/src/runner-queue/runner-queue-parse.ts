@@ -393,18 +393,19 @@ function parseResult(body: Json): JobResult {
         ? { bytes: reclaimed.bytes, path: reclaimed.path }
         : undefined,
     saved: typeof body.saved === "boolean" ? body.saved : undefined,
+    save_failed: cutStr(body, "save_failed", MAX_WHY),
     ended: renewedOf(body.ended),
   };
 }
 
 /**
- * A renewal's `ended`, as githostd's `fresh` sends it: its `end`'s answer when the old session was
- * there (ok true: ended), null when it wasn't on this runner. Anything else says nothing was ended.
+ * A renewal's `ended`: api reads githostd's word for it into this shape, and a stored answer holds it
+ * so. Anything else says nothing was ended.
  */
 function renewedOf(v: unknown): RenewedOld | undefined {
-  if (v === null) return { kind: "not-here" };
-  if (isObject(v) && v.ok === true)
-    return { kind: "ended", kept: keptOf(v.kept) };
+  if (!isObject(v)) return undefined;
+  if (v.kind === "not-here") return { kind: "not-here" };
+  if (v.kind === "ended") return { kind: "ended", kept: keptOf(v.kept) };
   return undefined;
 }
 
@@ -554,6 +555,7 @@ function parseRan(ran: unknown): Ran {
 }
 
 export {
+  MAX_KEPT,
   parseRan,
   keptOf,
   parseCapacity,

@@ -267,6 +267,11 @@ interface JobResult {
   /** A remove's: whether its saved home was saved again without the folder; false says `why`. */
   readonly saved?: boolean | undefined;
   /**
+   * In a container: why the agent's folder couldn't be saved before this was answered, so what's only
+   * in it goes with the container.
+   */
+  readonly save_failed?: string | undefined;
+  /**
    * A renewal's (`fresh`) old session, as its runner answered for it: ended there, or not on that
    * runner at all. Absent when the runner never said: no answer (a lease that lapsed, a boot given
    * up), or an answer that failed before it got that far. Only a runner that says it ended the old

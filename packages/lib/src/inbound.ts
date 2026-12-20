@@ -130,9 +130,15 @@ const SESSION_STATES = [
 ] as const;
 type InboundSessionState = (typeof SESSION_STATES)[number];
 
+/**
+ * A kept entry's `repo` for the agent's whole folder, when saving it failed with work only in it. No
+ * repository's is: theirs are relative to that folder.
+ */
+const WHOLE_FOLDER = "/";
+
 /** One repository's work at a session's end, as the runner kept it (or couldn't). */
 interface InboundKeptWork {
-  /** The repository's folder, relative to the agent's. */
+  /** The repository's folder, relative to the agent's, or WHOLE_FOLDER. */
   readonly repo: string;
   /**
    * The repository on githost the work went to, `owner/name`, where the runner said; absent from
@@ -724,6 +730,7 @@ export type {
 };
 export {
   NOT_RENEWED,
+  WHOLE_FOLDER,
   WAKE_QUEUE,
   SESSION_MOVED_QUEUE,
   MEMBER_LEFT_QUEUE,

@@ -4446,6 +4446,56 @@ describe("a session's moments, for its supervisors", () => {
     ]);
   });
 
+  it("an end that left work its runner couldn't push is told to the agent's person, once", async () => {
+    await world();
+    const left = (
+      repo: string,
+      result: Inbound.KeptWork["result"],
+      repository: string | null = null,
+    ): Inbound.KeptWork => ({
+      repo,
+      repository,
+      ref: null,
+      sha: null,
+      result,
+      notes: [],
+    });
+    const folder = left(Inbound.WHOLE_FOLDER, "failed");
+    const heard = async (
+      kept: readonly Inbound.KeptWork[],
+    ): Promise<string[]> => {
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      const before = (await toMaker()).length;
+      const end = moveOf(id, 2, "ended", { why: "stopped", kept });
+      await move(end);
+      // Delivered again by its queue: said already.
+      await move(end);
+      return (await toMaker()).slice(before);
+    };
+    expect(
+      await heard([
+        left("a", null),
+        left("b", "nothing"),
+        left("c", "skipped"),
+      ]),
+    ).toEqual([]);
+    expect(await heard([left("site", "failed", "mona/site")])).toEqual([
+      "mona/scout's session ended with work in mona/site that couldn't be pushed: it's only in the agent's folder where it ran",
+    ]);
+    expect(
+      await heard([
+        folder,
+        ...["a", "b", "c", "d"].map((r) => left(r, "failed")),
+      ]),
+    ).toEqual([
+      "mona/scout's session ended with work in a, b, c and 1 more that couldn't be pushed, and its folder couldn't be saved, so that work may be lost",
+    ]);
+    expect(await heard([folder, left("c", "skipped")])).toEqual([
+      "mona/scout's session ended and its folder couldn't be saved, so anything it hadn't pushed may be lost",
+    ]);
+  });
+
   it("are a start that failed, or an end nobody asked for, and its maker hears", async () => {
     await world();
     const id = await started();
