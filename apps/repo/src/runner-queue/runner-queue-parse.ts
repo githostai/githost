@@ -226,6 +226,8 @@ function specOf(v: unknown): JobSpec {
       // Arguments to the harness, so only what can't be read as a flag.
       ...(isModelName(a.model) ? { model: a.model } : {}),
       ...(isEffortName(a.effort) ? { effort: a.effort } : {}),
+      // Set in the harness's environment, so only a model's name.
+      ...(isModelName(a.small_model) ? { small_model: a.small_model } : {}),
     },
     session: v.session,
     ends: optStr(v, "ends"),

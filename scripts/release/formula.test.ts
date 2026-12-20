@@ -9,7 +9,7 @@ const sums = {
   "x86_64-unknown-linux-musl": "d".repeat(64),
 };
 
-test("each kind of computer gets its own archive and sum", () => {
+void test("each kind of computer gets its own archive and sum", () => {
   const f = formula("githost-runner", "0.1.0", sums);
   assert.match(f, /^class GithostRunner < Formula$/m);
   const at =
@@ -21,16 +21,17 @@ test("each kind of computer gets its own archive and sum", () => {
     ["linux", "intel", "x86_64-unknown-linux-musl"],
   ] as const) {
     const part = f.slice(f.indexOf(`on_${os} do`));
-    const block = part.slice(part.indexOf(`on_${cpu} do`)).split("end")[0];
+    const block =
+      part.slice(part.indexOf(`on_${cpu} do`)).split("end")[0] ?? "";
     assert.ok(
-      block?.includes(`"${at}/githost-runner-0.1.0-${target}.tar.gz"`),
+      block.includes(`"${at}/githost-runner-0.1.0-${target}.tar.gz"`),
       target,
     );
-    assert.ok(block?.includes(`"${sums[target]}"`), target);
+    assert.ok(block.includes(`"${sums[target]}"`), target);
   }
 });
 
-test("it says what to do next, and tries the version it installed", () => {
+void test("it says what to do next, and tries the version it installed", () => {
   const f = formula("githost-runner", "0.1.0", sums);
   assert.match(f, /at a terminal: githost-runner join <code>$/m);
   assert.match(f, /run githost-runner leave/);
@@ -41,7 +42,7 @@ test("it says what to do next, and tries the version it installed", () => {
   );
 });
 
-test("nothing but a plain name, version and sum gets into it", () => {
+void test("nothing but a plain name, version and sum gets into it", () => {
   assert.throws(() => formula('x"; system("x")', "0.1.0", sums), /name/);
   assert.throws(() => formula("githost-runner", "v0.1.0", sums), /version/);
   assert.throws(

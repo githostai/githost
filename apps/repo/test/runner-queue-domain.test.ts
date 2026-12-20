@@ -546,20 +546,31 @@ describe("jobs", () => {
     );
   });
 
-  it("carries an agent's Remote Control on its job, only when it's true", async () => {
+  it("carries an agent's Remote Control and small model on its job, only when they're what they should be", async () => {
     await fresh(RN1);
     await register(RN1, 2);
     const ann = start("a-1", 901, "ann");
     await ok(RN1, "POST", "/jobs", session("session"), {
       ...ann,
-      spec: { ...ann.spec, agent: { ...ann.spec.agent, remote_control: true } },
+      spec: {
+        ...ann.spec,
+        agent: {
+          ...ann.spec.agent,
+          remote_control: true,
+          small_model: "claude-sonnet-5-5",
+        },
+      },
     });
     const bob = start("b-1", 902, "bob");
     await ok(RN1, "POST", "/jobs", session("session"), {
       ...bob,
       spec: {
         ...bob.spec,
-        agent: { ...bob.spec.agent, remote_control: "yes" },
+        agent: {
+          ...bob.spec.agent,
+          remote_control: "yes",
+          small_model: "--dangerously-skip-permissions",
+        },
       },
     });
     const agentOf = async (): Promise<unknown> =>
@@ -575,6 +586,7 @@ describe("jobs", () => {
     expect(await agentOf()).toMatchObject({
       login: "ann",
       remote_control: true,
+      small_model: "claude-sonnet-5-5",
     });
     expect(await agentOf()).toEqual({
       login: "bob",
@@ -4390,7 +4402,10 @@ describe("a container runner", () => {
     for (let i = 0; i < 4; i++) {
       await endReport("it stopped");
       await later(0);
-      expect(f.sent.at(-1)).toMatchObject({ state: "asleep", cut: "it stopped" });
+      expect(f.sent.at(-1)).toMatchObject({
+        state: "asleep",
+        cut: "it stopped",
+      });
       expect(await wokenByAccount("it stopped")).toMatchObject({
         cut: "it stopped",
       });
