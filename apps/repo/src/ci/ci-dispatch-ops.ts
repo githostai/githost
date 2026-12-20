@@ -49,7 +49,7 @@ import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
  * Dispatches planned per step. Each is a Tenant admission, an engine read of its workflow files, a
  * pull's GitHub body named (eventBodyOf) and a planning call; for a fork's pull, whether its author
  * writes here, the loan of its head's packs and whom its held run tells, and for any other, the
- * default branch's files to compare its own with (ownFiles); where a file names `vars`, the
+ * default branch's files to compare its own with (ownFiles) and, where a file names `vars`, the
  * organization's; with one logins read for them all (DISPATCH_COST). Few enough that an alarm has room
  * for a webhook's send beside them; a full batch arms the next step at once.
  */
@@ -66,7 +66,7 @@ const FAILED_RUN_ITEMS = 5;
 /** The most a step registers, in jobs: a dispatch's, and every one of its 100 files a run of its own. */
 const DISPATCH_ITEMS = DISPATCH_BATCH * (STEP_JOBS + FAILED_RUN_ITEMS * 100);
 /** The most subrequests a ci/dispatch step makes. */
-const DISPATCH_COST = 1 + DISPATCH_BATCH * 8;
+const DISPATCH_COST = 1 + DISPATCH_BATCH * 7;
 /** A dispatch nothing could plan for this long fails. */
 const DISPATCH_HORIZON_MS = 6 * 3600_000;
 /** What's shown when a commit's workflow files are past what the engine reads. */
@@ -231,6 +231,12 @@ function forkAuthorOf(
   return ActsSql.select(sql, PullsSql.selectAct(sql, pr.number));
 }
 
+/** A fork's pull: its runs get no secret, and no variable of the organization's, approved or not. */
+const fromFork = (
+  body: Dispatch.Body,
+): body is Dispatch.Body & { readonly pr: NonNullable<Dispatch.Body["pr"]> } =>
+  body.pr?.fork === true && !isTarget(body);
+
 /** Which of a commit's workflow files run as the repository's own, with its secrets. */
 interface Own {
   readonly paths: ReadonlySet<string>;
@@ -270,7 +276,7 @@ interface Judged {
 
 function judgedBy(context: Repo.Context, body: Dispatch.Body): Judged | null {
   const { sql, entity } = context;
-  if (body.pr?.fork === true && !isTarget(body)) return null;
+  if (fromFork(body)) return null;
   const tip = RefsSql.select(sql, "refs/heads/" + entity.defaultBranch)?.oid;
   const act = broughtBy(sql, body);
   const scopes = Acts.pathScopesOf(act);
@@ -347,7 +353,7 @@ function noSecretsWhy(
   own: Own,
   run: Pick<Ci.RunVal, "approved"> | undefined,
 ): string | null {
-  if (body.pr?.fork === true && !isTarget(body))
+  if (fromFork(body))
     return "Pull request #" + String(body.pr.number) + " comes from a fork";
   if (run !== undefined && run.approved !== null)
     return "This run needed approval to start";
@@ -662,11 +668,11 @@ async function eventBodyOf(
 }
 
 /**
- * Plan one dispatch and register its runs. Subrequests, at most seven: the Tenant's admission, for a
- * fork's pull whether its author writes here and the loan of its head's packs, the engine's read of
- * the workflow files, for any other the default branch's (ownFiles), a pull's or release's GitHub body named
- * (eventBodyOf), the organization's variables when a file names `vars` (orgVarsFor), and the planner. A
- * throw is tried again later.
+ * Plan one dispatch and register its runs. Subrequests, at most seven: the Tenant's admission, the
+ * engine's read of the workflow files, a pull's or release's GitHub body named (eventBodyOf) and the
+ * planner; for a fork's pull, whether its author writes here, the loan of its head's packs and whom its
+ * held run tells; for any other, the default branch's files (ownFiles) and, when a file names `vars`, the
+ * organization's variables (orgVarsFor). A throw is tried again later.
  */
 async function planOne(
   access: Repo.ContextAccess,
@@ -720,7 +726,10 @@ async function planOne(
   if (truncated) runs = [cantRun(WORKFLOWS_DIR, TOO_BIG)];
   else if (asked.length === 0) runs = [];
   else {
-    if (asked.some((f) => CiSecretsOps.namesVars(f.content)))
+    if (
+      !fromFork(d.body) &&
+      asked.some((f) => CiSecretsOps.namesVars(f.content))
+    )
       orgVars = await CiSecretsOps.orgVarsFor(context);
     const payload = d.body.payload ?? (await eventBodyOf(context, d));
     const answer = await ports.planner.start({

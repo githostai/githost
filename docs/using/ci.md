@@ -601,13 +601,16 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
 
 The repository's configuration variables (`/actions/variables`, as on GitHub) are the `vars`
 context: `${{ vars.NAME }}` anywhere expressions are, including `strategy.matrix`
-and `concurrency`. An organization's variables (`/orgs/:org/actions/variables`, `gh variable set --org`)
-are there too, in the repositories each one is for; a repository's own value wins over its organization's. A
-run reads at most 256 KiB in all: past that, the organization's are left out from there on, by name.
-A run sees them as they were when it was dispatched (a re-run
+and `concurrency`. A run sees them as they were when it was dispatched (a re-run
 or an approval sees them as they are then). They're configuration, not secrets: anyone with a role in the
 repository, or an agent of its owner, can read them, logs don't mask them, and pull requests from forks get them too. A variable that
 isn't set is `''`.
+
+An organization's variables (`gh variable set --org`) are in `vars` too, in the repositories each one is
+for, and a repository's own value wins over its organization's. Only the organization's owners can list them,
+but anyone who can change a workflow in one of those repositories can print them. A pull request from a fork
+doesn't get them, approved or not, and reads `''`. A run reads at most 256 KiB of variables in all: past
+that, the organization's are left out from there on, by name.
 
 ### Secrets and logs
 

@@ -111,6 +111,28 @@ const THREE = workflow({
   jobs: { build: {}, test: { needs: ["build"] }, lint: {} },
 });
 
+/** The organization's own `name`, for every repository of it. */
+const orgSets = async (name: string, value: string) => {
+  const response = await env.KeysDomain.getByName("o" + String(OWNER)).fetch(
+    "https://keys.local/org-variables/variables",
+    {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: { kind: "service", purpose: "codespaces", for: OWNER },
+          })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name, value, visibility: "all" }),
+    },
+  );
+  expect(response.status).toBe(201);
+};
+
 describe("run control", () => {
   it("takes a workflow_dispatch at a branch or a tag, never a sha, and plans it like any", async () => {
     const w = await world();
@@ -526,6 +548,33 @@ describe("runs of code that isn't the repository's own", () => {
     expect(approved.status, await approved.clone().text()).toBe(201);
   });
 
+  it("gives a fork's pull the repository's variables and not the organization's, approved or not", async () => {
+    const w = await world();
+    w.files = [workflow({ name: "To ${{ vars.ZONE }}", jobs: { build: {} } })];
+    await orgSets("FORKED", "theirs");
+    await withAccess(w, ({ context }) => {
+      CiSecretsOps.putVariable(
+        context,
+        undefined,
+        { name: "region", value: "eu" },
+        1,
+      );
+    });
+    w.roles.set(STRANGER.accountId, null);
+    await forkPull(w, STRANGER);
+    const { runId } = await runNow(w);
+    expect(await runNow(w)).toMatchObject({ conclusion: "action_required" });
+    await approve(w, runId, person);
+    await drive(w);
+    // Planned once as it's held, and again once approved.
+    const starts = w.planned.flatMap((p) => ("event" in p ? [p.event] : []));
+    expect(starts.map((event) => event.vars)).toEqual([
+      { REGION: "eu" },
+      { REGION: "eu" },
+    ]);
+    expect(w.started.at(-1)?.vars).toEqual({ REGION: "eu" });
+  });
+
   /** A token that may push, but not change workflows. */
   const PUSHES: Acts.Credential = {
     kind: "token",
@@ -936,28 +985,6 @@ describe("an organization's variables in a run", () => {
     name: "Deploy to ${{ vars.ZONE }}",
     jobs: { build: {}, test: { needs: ["build"] } },
   });
-  /** The organization's own `name`, for every repository of it. */
-  const orgSets = async (name: string, value: string) => {
-    const response = await env.KeysDomain.getByName("o" + String(OWNER)).fetch(
-      "https://keys.local/org-variables/variables",
-      {
-        method: "POST",
-        headers: {
-          Authorization:
-            "Bearer " +
-            (await testSeal({
-              iss: "auth",
-              key: TEST_KEYS.authPrivate,
-              sub: { kind: "service", purpose: "codespaces", for: OWNER },
-            })),
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ name, value, visibility: "all" }),
-      },
-    );
-    expect(response.status).toBe(201);
-  };
-
   it("are the repository's `vars`, its own value over theirs, for as long as the run goes on", async () => {
     const w = await world();
     w.files = [NAMES];
