@@ -266,7 +266,8 @@ test("a Project is named by its title, and by its number only when nothing has i
     after: { role: "admin" },
   } as const;
   strictEqual(
-    rowOf("geo", listed(def, { projects: [{ id: 5, name: "Launch plan" }] })).on,
+    rowOf("geo", listed(def, { projects: [{ id: 5, name: "Launch plan" }] }))
+      .on,
     "the Project “Launch plan”",
   );
   strictEqual(rowOf("geo", listed(def)).on, "project 5");

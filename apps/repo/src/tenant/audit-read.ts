@@ -114,7 +114,9 @@ async function named(
     ].filter((n, i, all) => all.findIndex((m) => m.id === n.id) === i),
     projects: ((id) => {
       const title = id === undefined ? undefined : titles.get(id);
-      return id === undefined || title === undefined ? [] : [{ id, name: title }];
+      return id === undefined || title === undefined
+        ? []
+        : [{ id, name: title }];
     })(projectOf(l.entry)),
   }));
 }

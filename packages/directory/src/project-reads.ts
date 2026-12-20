@@ -112,7 +112,9 @@ export function projectTitlesQuery(
   ids: readonly number[],
 ): Query<{ id: number; title: string }[]> {
   if (ids.length > MAX_PROJECTS_PAGE)
-    throw new Error("projectTitlesQuery takes at most " + String(MAX_PROJECTS_PAGE));
+    throw new Error(
+      "projectTitlesQuery takes at most " + String(MAX_PROJECTS_PAGE),
+    );
   return {
     sql: "SELECT id, title FROM projects WHERE id IN (SELECT value FROM json_each(?))",
     params: [JSON.stringify(ids)],

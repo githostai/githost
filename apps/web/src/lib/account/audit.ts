@@ -414,7 +414,9 @@ function sentenceOf(
 /** A Project by its title, quoted since a title has spaces; by its number only when it's gone. */
 function projectNamed(l: Audit.Listed, id: number | string): string {
   const title = l.projects.find((n) => n.id === Number(id))?.name;
-  return title === undefined ? `project ${String(id)}` : `the Project “${title}”`;
+  return title === undefined
+    ? `project ${String(id)}`
+    : `the Project “${title}”`;
 }
 
 /**
