@@ -407,6 +407,79 @@ export default async function project(t: GhCtx) {
   );
 
   await check(
+    "gh project item-list and gh api --paginate: a Project with items from twelve other owners, each once",
+    async () => {
+      const call = async <T>(path: string, body: unknown): Promise<T> =>
+        await t.repoAdmin<T>(owner, "POST", "/api/v3" + path, body);
+      const p = await json<Made>([
+        "project",
+        "create",
+        "--owner",
+        login,
+        "--title",
+        `Many owners ${R}`,
+      ]);
+      const at = `/users/${login}/projectsV2/${String(p.number)}`;
+      const orgs = Array.from({ length: 12 }, (_, i) =>
+        `own${String(i)}-${R}`.toLowerCase(),
+      );
+      for (const org of orgs) {
+        await call("/admin/organizations", { login: org });
+        await call(`/orgs/${org}/repos`, { name: "work", private: true });
+      }
+      // Two rounds, so each owner's items are far apart in the Project's order.
+      const titles: string[] = [];
+      for (const round of ["first", "second"])
+        for (const org of orgs) {
+          const title = `${org} ${round}`;
+          const { number } = await call<{ number: number }>(
+            `/repos/${org}/work/issues`,
+            { title },
+          );
+          await call(`${at}/items`, {
+            type: "Issue",
+            owner: org,
+            repo: "work",
+            number,
+          });
+          titles.push(title);
+        }
+      titles.sort();
+      const { items, totalCount } = await json<{
+        items: Item[];
+        totalCount: number;
+      }>(["project", "item-list", String(p.number), "--owner", login]);
+      eq(items.map((i) => i.content.title).sort(), titles, "item-list");
+      eq(totalCount, titles.length, "item-list's totalCount");
+      // A filter needs every owner's answer first, which is more than one request asks for.
+      const view = await call<{ number: number }>(`${at}/views`, {
+        name: "Open",
+        layout: "table",
+        filter: "is:open",
+      });
+      const paged = await me.gh([
+        "api",
+        "--paginate",
+        "--slurp",
+        `${at.slice(1)}/views/${String(view.number)}/items`,
+      ]);
+      const pages = JSON.parse(paged.stdout) as {
+        content: { title: string };
+      }[][];
+      expect(pages.length > 1, `one request was enough: ${paged.stdout}`);
+      eq(
+        pages
+          .flat()
+          .map((i) => i.content.title)
+          .sort(),
+        titles,
+        "the filtered view",
+      );
+      await me.gh(["project", "delete", String(p.number), "--owner", login]);
+    },
+  );
+
+  await check(
     "gh project copy and mark-template: a copy with its drafts, and an organization's template",
     async () => {
       const p = mustMade();

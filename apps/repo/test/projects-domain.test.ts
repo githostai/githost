@@ -554,6 +554,18 @@ describe("a Project", () => {
       ).toEqual(items);
     });
 
+    it("also finishes when the same request is made again, as go-github's 202 tells its caller to", async () => {
+      const path =
+        "/views/" +
+        String(await viewOf("is:open")) +
+        "/items?whole=1&first=100";
+      await forget();
+      const said = [];
+      for (let calls = 0; calls < 4; calls++)
+        said.push((await ok(read(path, null))).page.rows.length);
+      expect(said).toEqual([0, 0, 0, 10]);
+    });
+
     it("says it can't be done, and stops, when the answers never last until all are in", async () => {
       const path =
         "/views/" + String(await viewOf("is:open")) + "/items?whole=1&first=4";
