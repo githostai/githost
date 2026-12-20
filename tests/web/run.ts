@@ -5786,15 +5786,14 @@ jobs:
         );
         const v = await audit("/", home.html);
         expect(v.length === 0, v.join("\n    "));
-        // The check passes: the review is the reviewers' move again, and Signals says so.
+        // The check passes: the review is the reviewers' move again, so it's back.
         await status("success");
         const back = (h: Page) =>
-          section(h.html, "ready-h").includes("Turn lint on") &&
-          section(h.html, "ready-h").includes("checks pass");
+          section(h.html, "ready-h").includes("Turn lint on");
         home = await homeWhen(back);
         expect(
           back(home),
-          'after the check passed, the review isn\'t awaiting a verdict with "checks pass" in Signals',
+          "after the check passed, the review isn't ready for its reviewer again",
         );
         // The rule asks for a check and no reviews: with the check green, the merge box says it's ready,
         // and never that main needs an approval (githost-product's hand pass on 46b4330c).

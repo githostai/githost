@@ -1335,6 +1335,8 @@ export default {
           : [],
       );
       return json({
+        asOf: Date.now(),
+        unread: { names: [], ids: [] },
         found: [
           ...body.names.flatMap((n) =>
             n.owner === "acceptance" && n.name === "atlas"
