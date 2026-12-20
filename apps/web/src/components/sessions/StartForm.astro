@@ -60,7 +60,7 @@ const state = claude?.credential?.state ?? null;
 const unset = containers && state === "none";
 const notFor = containers && claude?.credential?.state === "not-chosen" ? claude.credential.secret : null;
 const githost = containers && (state === "kept" || state === "unsure" || ((unset || notFor !== null) && maySet));
-const whose = owner.mine ? "your" : `${owner.login}’s`;
+const whose = owner.mine ? "your" : `${owner.login}'s`;
 const choices = whereChoices({ runners, claude, maySet, whose, starting: true });
 const valid = (v: string | null | undefined) => v !== null && v !== undefined && choices.some((c) => c.value === v);
 // What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
@@ -95,12 +95,12 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
         <label for="start-goal">Issue <span class="muted">(optional)</span></label>
         <input id="start-goal" name="goal" type="text" class="mono" value={values?.goal ?? ""} autocomplete="off" spellcheck="false" placeholder={`${roles?.repo ?? "owner/repo"}#12`} aria-describedby={at("goal") !== undefined ? "start-goal-why start-goal-hint" : "start-goal-hint"} aria-invalid={at("goal") !== undefined ? "true" : undefined} />
         {at("goal") !== undefined && <span class="sf-why" id="start-goal-why">{at("goal")}</span>}
-        <span class="hint" id="start-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like (<code>owner/repo#12: only the mobile half</code>), or what it’s for in words. An issue is better when there is one: its comments reach the agent. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>
+        <span class="hint" id="start-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like (<code>owner/repo#12: only the mobile half</code>), or what it's for in words. An issue is better when there is one: its comments reach the agent. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>
       </div>
     </details>
 
     <RoleField here={roles} role={role} had={had} why={at("role")} />
-    {keepsUnread && roles === null && <p class="sf-plain">It keeps the role it has, from a repository you can’t read.</p>}
+    {keepsUnread && roles === null && <p class="sf-plain">It keeps the role it has, from a repository you can't read.</p>}
 
     {asks ? (
       <div>
@@ -120,13 +120,13 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <p class="sf-plain">To run on githost it needs {whose} Claude API key, which githost never shows to an agent. <a href={claudeKeyPath(owner)} target="_blank" rel="noopener">Set it</a> (it opens beside this page), then start {short} here. Anthropic bills {owner.mine ? "you" : owner.login} for what it uses.</p>
     )}
     {unset && !maySet && (
-      <p class="sf-plain">{owner.mine ? "You keep" : `${owner.login} keeps`} no Claude credential yet, so {owner.mine ? "your" : "its"} agents can’t run on githost. {owner.org ? <a href={`/orgs/${encodeURIComponent(owner.login)}/people`}>Ask {owner.login}’s owners</a> : <>Sign in yourself to set one; a token isn’t enough.</>}</p>
+      <p class="sf-plain">{owner.mine ? "You keep" : `${owner.login} keeps`} no Claude credential yet, so {owner.mine ? "your" : "its"} agents can't run on githost. {owner.org ? <a href={`/orgs/${encodeURIComponent(owner.login)}/people`}>Ask {owner.login}'s owners</a> : <>Sign in yourself to set one; a token isn't enough.</>}</p>
     )}
     {notFor !== null && (
-      <p class="sf-plain">{short} can’t run on githost yet: <code>{notFor}</code> isn’t for it. {owner.mine ? <><a href={secretPath(notFor)} target="_blank" rel="noopener">Choose it under “Which of your agents”</a> (it opens beside this page), then start {short} here.</> : `${owner.login} can choose it, on that secret in their settings.`}</p>
+      <p class="sf-plain">{short} can't run on githost yet: <code>{notFor}</code> isn't for it. {owner.mine ? <><a href={secretPath(notFor)} target="_blank" rel="noopener">Choose it under “Which of your agents”</a> (it opens beside this page), then start {short} here.</> : `${owner.login} can choose it, on that secret in their settings.`}</p>
     )}
     {!canStart && !unset && notFor === null && (
-      <p class="sf-plain">{owner.mine ? <>You have no computer connected yet. <a href={computersPage}>Connect one</a> to run {short}.</> : <>No computer of {owner.login}’s is readable here.</>}</p>
+      <p class="sf-plain">{owner.mine ? <>You have no computer connected yet. <a href={computersPage}>Connect one</a> to run {short}.</> : <>No computer of {owner.login}'s is readable here.</>}</p>
     )}
 
     {canStart && <RunsOnFields id="start" next={next} base={runsOnNoRole} sent={values} />}

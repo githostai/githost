@@ -65,5 +65,5 @@ export function failingOf(repos: readonly Found[]): Failing[] {
  * lowercase branch name: "harbor/host's main branch is failing".
  */
 export function failingTitle(f: Failing): string {
-  return `${f.repo}’s ${f.branch} branch is failing`;
+  return `${f.repo}'s ${f.branch} branch is failing`;
 }

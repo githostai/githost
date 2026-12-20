@@ -275,6 +275,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
 
   // Repository state that is the source's alone: its delete, restore and transfer sagas.
   repo_deletion: "a deletion in progress",
+  object_purge:
+    "a deletion in progress: how far its purge has deleted its objects",
   repo_restore: "a restore of a deleted repository in progress",
   repo_transfer: "a transfer in progress",
   stored:
@@ -454,6 +456,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
 
   // Watches: the watches are exported; their index, pushes in flight and marks are not.
   watch_globs: "derived: rebuilt from watches.paths, as a watch's write does",
+  watch_glob_count:
+    "derived: its triggers count watch_globs again as a restore rebuilds them",
   watch_pending: "watch notices in flight: a restore must not send them again",
   watches_marks:
     "the watches aspect's marks: restore arms the sweep for the versions it restores",

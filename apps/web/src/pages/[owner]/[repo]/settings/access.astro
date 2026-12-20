@@ -176,7 +176,7 @@ const writes = (p: Permission) => order[p] <= order.push;
               <div class="field">
                 <label for="grant-login">Login</label>
                 <input id="grant-login" name="login" type="text" class="mono" required autocomplete="off" spellcheck="false" value={values.login} aria-describedby="grant-login-hint" />
-                <span class="hint" id="grant-login-hint">A user's or an agent's login.{org !== null && ` ${org}’s own agents aren’t added here: each one’s grant decides what it can do.`}</span>
+                <span class="hint" id="grant-login-hint">A user's or an agent's login.{org !== null && ` ${org}'s own agents aren't added here: each one's grant decides what it can do.`}</span>
               </div>
             )}
             <fieldset class="ac-roles">
@@ -212,11 +212,11 @@ const writes = (p: Permission) => order[p] <= order.push;
         <h2 id="direct-h">People and agents</h2>
         <p class="set-count"><Count n={directCount} why="Counted to this page: the rest are on the pages after it" /> given access here</p>
       </div>
-      {org !== null && <p class="set-sub ink-links">Besides these, {org}’s owners administer it, and every person in {org} has {ownsOrg ? <a href={`${orgSettingsPath(org)}/member-privileges`}>its base permissions</a> : "its base permissions"} on it. <a href={peoplePath(name)}>Everyone who can reach it</a> is on People.</p>}
+      {org !== null && <p class="set-sub ink-links">Besides these, {org}'s owners administer it, and every person in {org} has {ownsOrg ? <a href={`${orgSettingsPath(org)}/member-privileges`}>its base permissions</a> : "its base permissions"} on it. <a href={peoplePath(name)}>Everyone who can reach it</a> is on People.</p>}
       <Pagination label="Pages of users and agents" previous={links.previous} following={links.next}>
         <div class="set-sheet">
           {collaborators.length === 0 ? (
-            <p class="set-empty">Nobody has been given access here{org !== null ? `: it’s reached through ${org}` : ": only its administrators reach it"}.</p>
+            <p class="set-empty">Nobody has been given access here{org !== null ? `: it's reached through ${org}` : ": only its administrators reach it"}.</p>
           ) : (
             <ul class="set-rows" aria-labelledby="direct-h">
               {collaborators.map((c) => (
@@ -251,7 +251,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                     {manage && removing !== c && (
                       <div class="set-row-side">
                         <Button size="sm" href={`${withQ({ edit: c.login })}#grant`} aria-label={`Change ${c.login}'s access`}>Change…</Button>
-                        <Button size="sm" href={`${withQ({ confirm: "remove", login: c.login })}#remove`} aria-label={`Remove ${c.login}’s access`}>Remove…</Button>
+                        <Button size="sm" href={`${withQ({ confirm: "remove", login: c.login })}#remove`} aria-label={`Remove ${c.login}'s access`}>Remove…</Button>
                       </div>
                     )}
                   </div>
@@ -373,7 +373,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                 <select id="team-permission" name="permission">{PERMISSIONS.map((p) => <option value={p.key} selected={p.key === "push"}>{p.label}</option>)}</select>
               </div>
               <Button type="submit" name="action" value="add-team">Add team</Button>
-              <p class="hint">The people on the team get this role; agents on it don’t. <AgentAccessNote /></p>
+              <p class="hint">The people on the team get this role; agents on it don't. <AgentAccessNote /></p>
             </form>
           )}
         </div>
