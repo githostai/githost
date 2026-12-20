@@ -1,5 +1,5 @@
-// The Tenant Domain's Durable Object (backend-domain): an owner's hub, `t<accountId>`. Program
-// design: design/tenant.md; its routes are tenant-routes.ts, and that table drives the edge.
+// The Tenant Domain's Durable Object (backend-domain): an owner's hub, `t<accountId>`. Its
+// routes are tenant-routes.ts, and that table drives the edge.
 //
 // The edge, in order: read the claims once (addressed to this object); match the route in
 // TENANT_ROUTES and check the claims against its `accepts`; a Tenant not constructed answers 404 to
@@ -139,7 +139,6 @@ import type * as Places from "./places/places.ts";
 import * as UsageActor from "./usage/usage-actor.ts";
 import * as UsageOps from "./usage/usage-ops.ts";
 import * as UsageSql from "./usage/usage-sql.ts";
-import * as DirectoryArchivedOps from "./directory/directory-archived-ops.ts";
 import * as FactsOps from "./facts/facts-ops.ts";
 import * as AgentReachOps from "./views/agent-reach-ops.ts";
 import * as FactsSql from "./facts/facts-sql.ts";
@@ -767,7 +766,6 @@ class TenantDomain extends DurableObject<Env> {
     // Once an instance wakes: what its migrations left pending (search's backfill, and the
     // listing's, whose first page goes in now).
     FactsOps.resume(this.context, Date.now());
-    DirectoryArchivedOps.resume(this.context, Date.now());
     ListingFillOps.resume(this.context);
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
@@ -934,7 +932,7 @@ class TenantDomain extends DurableObject<Env> {
   /**
    * An agent's seal names the grant version auth sealed; its home Tenant (its owner's) holds the
    * grant and its version. An older one, or none where the home holds a version past 0, is 401
-   * `grant-stale`, and the front fetches a fresh seal once (system-design.md, claims). An agent whose
+   * `grant-stale`, and the front fetches a fresh seal once. An agent whose
    * home holds no grant is 403 `no-grant` (fail closed). This is the +1 subrequest every principal
    * route counts, and no subrequest when the agent's home is this Tenant.
    */
@@ -1281,10 +1279,10 @@ class TenantDomain extends DurableObject<Env> {
         };
         return json(answer);
       }
-      case "GET /reach/members/:accountId/below":
+      case "GET /reach/members/:accountId/leaving":
         TenantAuth.requireOwner(access, "read");
         return json(
-          await AccessSetOps.holdersBelow(context, param(params, "accountId")),
+          await AccessSetOps.leaving(context, param(params, "accountId")),
         );
       case "PUT /reach/members/:accountId": {
         const body = await readObject(request);
@@ -1330,6 +1328,7 @@ class TenantDomain extends DurableObject<Env> {
           access,
           param(params, "accountId"),
           now,
+          url.searchParams.get("keep") === "1",
         );
         // The removed account's home hears it before this answers (one call; the queue retries a
         // failure), so a cached page can't outlive the membership.

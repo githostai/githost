@@ -33,7 +33,6 @@ import * as AccountSql from "../../src/account/account-sql.ts";
 import * as AgentsOps from "../../src/agents/agents-ops.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as AgentsRetellOps from "../../src/agents/agents-retell-ops.ts";
-import * as AccountActor from "../../src/account/account-actor.ts";
 import * as StreamOps from "../../src/stream/stream-ops.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
 import * as LedgerSql from "../../src/budget/ledger-sql.ts";
@@ -74,6 +73,7 @@ import {
   stubOf,
   storeRunner,
 } from "./replay.ts";
+import { expectWithin, spentBy } from "./rows-spent.ts";
 
 /** Matchers, typed (vitest types them `any`). */
 const anyNumber: unknown = expect.any(Number);
@@ -196,7 +196,6 @@ const startBody = (
   runner: null,
   goal: { repo: "mona/site", number: 7 },
   message: null,
-  role: null,
   fresh: false,
   resume: false,
   ...over,
@@ -1855,23 +1854,26 @@ describe("an agent revoked or retired while its session runs", () => {
           id,
         )
         .toArray();
-      await SessionOps.tellStop(
-        {
-          ...c,
-          env: {
-            ...c.env,
-            RunnerQueueDomain: answering(
-              c.env.RunnerQueueDomain,
-              503,
-              "down",
-              () => {
-                tries++;
-              },
-            ),
+      const spent = await spentBy(c, (counted) =>
+        SessionOps.tellStop(
+          {
+            ...counted,
+            env: {
+              ...c.env,
+              RunnerQueueDomain: answering(
+                c.env.RunnerQueueDomain,
+                503,
+                "down",
+                () => {
+                  tries++;
+                },
+              ),
+            },
           },
-        },
-        { session: id },
+          { session: id },
+        ),
       );
+      expectWithin("session/stop", spent);
     });
     // Its runner is told a last time, and reached or not, the session is over.
     expect(tries).toBe(1);
@@ -2603,6 +2605,12 @@ describe("goal and role", () => {
     expect(await guideText()).toBe("Lead it on.");
     await stopped();
     await started();
+    expect(await guideText()).toBeUndefined();
+    // Asked for none, it has none, its conversation resumed all the same.
+    await stopped();
+    await started({ role: role("lead"), resume: true });
+    await stopped();
+    await started({ role: null, resume: true });
     expect(await guideText()).toBeUndefined();
   });
 
@@ -4007,7 +4015,7 @@ describe("a session its machine stopped under, in the middle of its turn", () =>
     await move(moveOf(id, 1, "running"));
     await move(
       moveOf(id, 2, "asleep", {
-        why: "machine-lost: its computer went offline",
+        why: "machine-lost: studio went offline",
       }),
     );
     await move(moveOf(id, 3, "running"));
@@ -4612,6 +4620,30 @@ describe("a session's moments, for its supervisors", () => {
         detail: "the disk is nearly full",
       },
     ]);
+    // Its computer gone past the grace with it running: the line is the computer's, naming it, one
+    // with every other agent it stopped (githost#229).
+    await move(moveOf(third, 5, "running"));
+    await move(
+      moveOf(third, 6, "asleep", {
+        why: "machine-lost: studio went offline",
+        incident: "runner-lost:r1:1000",
+      }),
+    );
+    const told = (
+      await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+    ).filter((s) => s.path === "/deliver");
+    expect(told.at(-1)?.body).toMatchObject({
+      reason: "account",
+      subject: {
+        type: "AccountNotice",
+        id: "runner-lost:r1:1000",
+        title: "studio went offline: mona/scout stopped with it",
+        many: {
+          title: "studio went offline: {n} of your agents stopped with it",
+          uncounted: "studio went offline: some of your agents stopped with it",
+        },
+      },
+    });
   });
 });
 
@@ -4862,30 +4894,17 @@ describe("the wake check", () => {
         SessionSql.selectLive(c.sql, AGENT),
       );
       // Each look's rows, as the drain's meter counts them, within what its message type declares.
-      const spent = await inAccount(AGENT, async (c) => {
-        const cursors: { rowsRead: number; rowsWritten: number }[] = [];
-        const sql = new Proxy(c.sql, {
-          get: (target, name) =>
-            name === "exec"
-              ? (query: string, ...binds: unknown[]) => {
-                  const cursor = target.exec(query, ...binds);
-                  cursors.push(cursor);
-                  return cursor;
-                }
-              : (Reflect.get(target, name) as unknown),
-        });
-        await SessionOps.tellUnheard(
-          { ...c, sql },
-          { session: live?.id ?? "", at: live?.unheardAt ?? 0 },
-        );
-        return {
-          read: cursors.reduce((n, k) => n + k.rowsRead, 0),
-          written: cursors.reduce((n, k) => n + k.rowsWritten, 0),
-        };
-      });
-      const ceiling = AccountActor.policies["session/unheard"].rows;
-      expect(spent.read).toBeLessThanOrEqual(ceiling?.read ?? 0);
-      expect(spent.written).toBeLessThanOrEqual(ceiling?.written ?? 0);
+      expectWithin(
+        "session/unheard",
+        await inAccount(AGENT, (c) =>
+          spentBy(c, (counted) =>
+            SessionOps.tellUnheard(counted, {
+              session: live?.id ?? "",
+              at: live?.unheardAt ?? 0,
+            }),
+          ),
+        ),
+      );
     };
     const linesTo = async (to: number): Promise<unknown[]> =>
       (await sentTo(env.InboxDomain, "i" + String(to))).filter((s) =>
@@ -6123,7 +6142,10 @@ describe("the owner's list", () => {
     });
     // The limit resets, and githost's own wake is refused: the budget is what holds it now.
     await new Promise((resolve) => setTimeout(resolve, 600));
-    await inAccount(AGENT, (c) => SessionOps.tellWaited(c, { session: id }));
+    const waited = await inAccount(AGENT, (c) =>
+      spentBy(c, (counted) => SessionOps.tellWaited(counted, { session: id })),
+    );
+    expectWithin("session/waited", waited);
     const held = {
       state: "asleep",
       stopped: {

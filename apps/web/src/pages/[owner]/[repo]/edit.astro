@@ -4,14 +4,15 @@
  * folder `path` ("Add file" › "Create new file"), named `filename` if the link says, as the signed-in
  * person. The text in an editor, its name in a field (changing it renames the file), and the commit box: on the branch, or on a
  * new branch from it, which goes on to Compare to open the pull request. Writers only; a tag or a
- * commit has no branch to commit to, so the page says to pick one.
+ * commit has no branch to commit to, so the page says to pick one. In an empty repository a new file is
+ * the first commit, which makes the default branch.
  *
  * Nobody's typing is lost, and nobody's change is overwritten. The form carries the version that was
  * opened; if the file has changed since, other lines merge, and the same lines reopen the editor on
  * both edits (OverlapNotice). Every refusal comes back with the text in the editor, and the browser
  * keeps what isn't committed (lib/edit-draft.ts).
  *
- * Calls: the repository (2), then the branch's tip and the file (2; 1 for a new one). A post makes
+ * Calls: the repository (2), then the branch's tip and the file (2; 1 for a new one, none for a repository's first). A post makes
  * the save instead (1), and who else saved when the edits overlap (1); a preview renders (at most 3).
  */
 import Flash from "../../../components/Flash.astro";
@@ -22,7 +23,8 @@ import { viewerCan } from "../../../lib/can";
 import OverlapNotice from "../../../components/repo/OverlapNotice.astro";
 import type * as Commits from "@githost/repo/commits";
 import { failure } from "../../../lib/collab-forms";
-import { blobPath, comparePath, repoParam, treePath } from "../../../lib/format";
+import { blobPath, comparePath, refName, repoParam, repoPath, shortRef, treePath } from "../../../lib/format";
+import { ApiError } from "../../../lib/api-error";
 import { load } from "../../../lib/page";
 import { bodies } from "../../../lib/repo/collab";
 import { blobId, type Eol, eolOf, toEditor, toFile } from "../../../lib/repo/file-text";
@@ -43,19 +45,25 @@ const repo = found.detail;
 // Someone whose access went, or whose repository was archived, while they typed gets their text back
 // with the reason: Repo refuses the commit itself.
 if (!posted && !viewerCan(repo, "contents:write")) return Astro.rewrite("/404");
-const branch = (q.get("ref") ?? "").replace(/^refs\/heads\//, "") || (repo.defaultBranch ?? "");
+// Nothing pushed yet: the first commit makes the default branch, whatever the link says.
+const first = creating && found.view.empty;
+// Without one in the link, the default branch: its name, as the pages read it as a full ref.
+const branch = first ? refName(found.view.repo.defaultBranch) : (q.get("ref") ?? "").replace(/^refs\/heads\//, "") || refName(repo.defaultBranch ?? "");
 // The folder a new file goes in, or the file being edited.
 const asked = (q.get("path") ?? "").replace(/^\/+|\/+$/g, "");
 if (!creating && asked === "") return Astro.redirect(treePath(name, branch), 303);
 const dir = creating ? asked : asked.split("/").slice(0, -1).join("/");
 const was = creating ? "" : (asked.split("/").at(-1) ?? "");
-const offer = commitOffer(repo.protected, branch);
+// The first commit has no branch to start another from: a rule that refuses it answers in its own words.
+const offer = first ? { direct: true } : commitOffer(repo.protected, branch);
 const code = await s.code();
 
 let fields = freshFields(me.name, offer.direct);
 let content = "";
 // A link may name the new file ("Add a README"); it's a field like any other from there.
 let fileName = creating ? (q.get("filename") ?? "") : was;
+// A README offered by name starts as GitHub's does, with the repository's name as its heading.
+if (creating && !posted && /^readme\.md$/i.test(fileName)) content = `# ${name.slice(name.indexOf("/") + 1)}\n\n`;
 // The blob that was opened ("" for a new file, or one deleted since, which a commit creates again) and its line ending, carried by the form: what was
 // opened is what a save is compared with, never the file as it is by then.
 let base = "";
@@ -139,12 +147,18 @@ if (posted) {
   }
 } else {
   const data = await load(Astro, () => Promise.all([
-    tipOf(s, found.repoId, branch),
-    creating ? null : code.blob(name, { ref: branch, path: asked }),
+    first ? undefined : tipOf(s, found.repoId, branch),
+    // A file the branch hasn't is the page's 404, but only once the branch is known to be there:
+    // with no branch at all, the page says so (no-branch), not "Page not found".
+    creating ? null : code.blob(name, { ref: branch, path: asked }).catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) return "missing" as const;
+      throw e;
+    }),
   ]));
   if (data instanceof Response) return data;
   const [tip, blob] = data;
-  if (tip === undefined) stop = "no-branch";
+  if (tip === undefined && !first) stop = "no-branch";
+  else if (blob === "missing") return Astro.rewrite("/404");
   else if (blob !== null) {
     if (blob.binary) stop = "binary";
     else if (blob.content === null || blob.encoding !== "utf-8" || blob.size > MAX_COMMIT_BYTES) stop = "large";
@@ -156,7 +170,7 @@ if (posted) {
   }
 }
 const title = creating ? "New file" : `Editing ${was}`;
-const cancel = creating ? treePath(name, branch, dir) : blobPath(name, branch, asked);
+const cancel = first ? repoPath(name) : creating ? treePath(name, branch, dir) : blobPath(name, branch, asked);
 /** Who else saved, as the overlap notice names them. */
 const other = overlap === undefined ? "" : overlap.mine ? "You" : (overlap.by?.name ?? "Someone");
 ---
@@ -164,7 +178,7 @@ const other = overlap === undefined ? "" : overlap.mine ? "You" : (overlap.by?.n
   <div class="stack">
     <h1 class="sr-only">{creating ? `New file in ${dir === "" ? name : dir}` : `Editing ${asked}`}</h1>
     {stop === "no-branch" ? (
-      <Flash variant="attention" title="Pick a branch to edit on.">{branch === "" ? "This repository has no branches yet; push one first." : <>“{branch}” isn't a branch. Changes are made on a branch: <a href={treePath(name, repo.defaultBranch ?? "")}>open the files on {repo.defaultBranch ?? "the default branch"}</a>.</>}</Flash>
+      <Flash variant="attention" title="Pick a branch to edit on.">{branch === "" ? "This repository has no branches yet; push one first." : <>“{branch}” isn't a branch. Changes are made on a branch: <a href={treePath(name, repo.defaultBranch ?? "")}>open the files on {repo.defaultBranch === null ? "the default branch" : shortRef(repo.defaultBranch)}</a>.</>}</Flash>
     ) : stop !== undefined ? (
       <Flash variant="attention" title="This file can't be edited here.">{stop === "binary" ? "It's a binary file." : "It's over 1 MB, too large to edit in the browser."} Change it with git.</Flash>
     ) : (
@@ -185,7 +199,7 @@ const other = overlap === undefined ? "" : overlap.mine ? "You" : (overlap.by?.n
         <input type="hidden" name="base" value={base} />
         <input type="hidden" name="eol" value={eol} />
         <FileEditor repo={name} branch={branch} dir={dir} name={fileName} content={content} preview={preview} markdown={isMarkdown(fileName === "" ? was : fileName)} />
-        <CommitBox branch={branch} direct={offer.direct} fields={fields} fallback={offeredMessage(creating ? "" : asked, dir, fileName)} cancel={cancel} />
+        <CommitBox branch={branch} direct={offer.direct} fields={fields} fallback={offeredMessage(creating ? "" : asked, dir, fileName)} cancel={cancel} first={first} />
       </form>
     )}
   </div>

@@ -1,6 +1,5 @@
-// The auth Worker's resources (config/resources.ts; program design/secrets.md, "Each Worker's
-// list"). It consumes what repo tells Account by queue (system-design.md): wakes, and the
-// RunnerQueue's session moves.
+// The auth Worker's resources (config/resources.ts). It consumes what repo tells Account by
+// queue: wakes, and the RunnerQueue's session moves.
 import {
   anonLimiter,
   credentialLimiter,

@@ -1,4 +1,4 @@
-// Every route the Tenant Domain serves (program design/tenant.md, "Routes"). Paths are within the
+// Every route the Tenant Domain serves. Paths are within the
 // Tenant's object, `t<accountId>`. The edge reads the claims once, before the gate, and checks
 // `aud`; then a Tenant not constructed answers 404 to everything but `POST /`.
 //
@@ -7,7 +7,7 @@
 
 //
 // A route a principal calls may be acting for an agent, so its bound counts one read of the agent's
-// grant version at its home Tenant (`GET /reach/grants/:accountId`, system-design.md's claims; 401
+// grant version at its home Tenant (`GET /reach/grants/:accountId`; 401
 // grant-stale on an older seal). A Tenant that is the agent's home reads its own row instead.
 //
 // A route that changes who may do what also tells up to TOLD_AT_ONCE repositories to forget the
@@ -316,13 +316,13 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
-    path: "/reach/members/:accountId/below",
+    path: "/reach/members/:accountId/leaving",
     accepts: [principal],
     subrequests: 1,
     summary:
-      "How many agents below an account hold anything here, counted to 100 (an org owner): those that lose it if the account leaves. An agent's makers are read from the directory where they aren't known here (≤1).",
-    // The caller's standing, then two index seeks for each agent counted (101 at most).
-    rows: { read: 240, written: 0 },
+      "What goes with an account if it leaves (an org owner): how many agents below it hold anything here, and the repositories a person was given by name, each counted to 100. An agent's makers are read from the directory where they aren't known here (≤1).",
+    // The caller's standing, two index seeks for each agent counted (101 at most), and the same for each repository.
+    rows: { read: 440, written: 0 },
   },
   {
     aspect: "reach",
@@ -350,7 +350,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Remove a member (an org owner, or the member leaving), and their team memberships, in one transaction; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
+      "Remove a member (an org owner, or the member leaving), their team memberships and every role they and their agents were given here, refused from this act on, in one transaction; with ?keep=1 (an owner's) a person keeps the roles given them by name; their home's source is cleared in the request (1). An owner's asks the directory whether another can act (1). Refuses last-owner.",
     rows: { read: 33, written: 18 },
   },
   {
@@ -644,7 +644,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory once for an agent's path where neither its row nor this Tenant holds it.
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (MECHANISMS.md §2).",
+      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (docs/contributing/access.md).",
     rows: { read: 18, written: 10 },
   },
   {
@@ -654,7 +654,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "made-copy")],
     subrequests: 0,
     summary:
-      "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (MECHANISMS.md §2).",
+      "From an agent's home, as it's made by another agent: a page of what its maker holds here (≤25 repositories, from {after}: the ones {repos} names, or every one, its \"all of\" row last) given to it at its {path}, each at what its maker holds now, with its branch and path limits, never over a row it has nor where it's kept out. {next}: the repository to go on after, or null (docs/contributing/access.md).",
     // About 28 read and 13 written a repository, and the last page reads each row its maker has.
     rows: { read: 800, written: 400 },
   },
@@ -1026,7 +1026,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "The owner's listing rows (MECHANISMS.md §1), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, MECHANISMS.md §8). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
+      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
   },
   {
     aspect: "listing",
@@ -1051,7 +1051,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // incident stopped a single agent, which it names.
     rows: { read: 70, written: 0 },
     summary:
-      "What stopped the owner's agents that nobody chose, by cause and what it's about (MECHANISMS.md, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
+      "What stopped the owner's agents that nobody chose, by cause and what it's about (the wiki's What-the-main-pages-read, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
   },
   {
     aspect: "listing",
@@ -1073,7 +1073,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
-    rows: { read: 10, written: 0 },
+    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
   },
   {
     aspect: "feed",
@@ -1104,7 +1104,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
+      "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&notLabels=<the same>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&base=&review=&status=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
   },
   // views
   {

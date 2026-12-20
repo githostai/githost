@@ -372,6 +372,7 @@ const endAfter = (days: number) => now + days * 86_400_000;
                           {t.revokedAt ? <div><dt>Revoked</dt><dd><Time at={t.revokedAt} format="words" /></dd></div>
                             : t.expiresAt === null ? <div><dt>Expires</dt><dd>Never</dd></div>
                             : <div><dt>{expired ? "Expired" : "Expires"}</dt><dd><Time at={t.expiresAt} format="long" />{expiresSoon(t.expiresAt, now) && <> <Label size="sm" variant="attention"><Time at={t.expiresAt} format="words" /></Label></>}</dd></div>}
+                          {t.madeBy !== null && <div><dt>Made by</dt><dd>{t.madeBy}</dd></div>}
                           <div><dt>Last used</dt><dd>{t.lastUsedAt ? <Time at={t.lastUsedAt} format="words" /> : "Never"}</dd></div>
                         </dl>
                         {t.instanceExport ? <p class="token-can">Can read this githost's whole export, for a backup, and nothing else</p> : t.fullAccess ? <p class="token-can">{agent !== null ? `Can do everything ${agent} may` : "Can do everything you can, with your organizations and agents too"}</p> : (

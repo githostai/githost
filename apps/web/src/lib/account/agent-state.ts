@@ -27,7 +27,19 @@ export interface AgentState {
   readonly session: string | null;
   /** The one act beside it: start it again, fund it, or nothing (githost wakes it itself). */
   readonly next: "restart" | "fund" | "wait" | "none";
+  /**
+   * It stopped the same way several times in a row while it worked (Claude Code crashing, its machine
+   * stopping), and githost gave up waking it: a person starts it, by a press, never by opening its page,
+   * where each look would set it off again and show Working in place of what happened.
+   */
+  readonly keptFailing?: true;
 }
+
+/** The causes githost wakes a session from by itself until they come too often in a row (cut-ops.ts). */
+const KEPT_FAILING: ReadonlySet<string> = new Set([
+  "harness-failed",
+  "machine-stopped",
+]);
 
 export interface AgentStateFacts {
   readonly compact: Compact;
@@ -84,10 +96,14 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
  * An agent's header's state and word for its current session's state alone, as its conversation follows
  * it (islands/Transcript.tsx): agentState's words, without the reasons a later read has.
  */
-export function agentWord(session: string): {
+export function agentWord(
+  session: string,
+  resting: boolean,
+): {
   readonly state: string;
   readonly label?: string;
 } {
+  if (resting) return { state: "done" };
   switch (session) {
     case "running":
     case "starting":
@@ -101,6 +117,19 @@ export function agentWord(session: string): {
     default:
       return { state: session };
   }
+}
+
+/**
+ * Since when a session that's up has been between turns, as its plugin said at its last turn's end; null
+ * while it's in one, or where nothing has said. What was said before it last came up is the turn before
+ * that: whatever brought it up is on its way to it.
+ */
+export function restingSince(
+  s: Pick<AgentSession, "state" | "since" | "usage"> | undefined,
+): number | null {
+  if (s?.state !== "running" || s.usage?.activity !== "idle") return null;
+  const at = s.usage.activitySince;
+  return at !== null && at >= s.since ? at : null;
 }
 
 export function agentState(f: AgentStateFacts): AgentState {
@@ -136,10 +165,13 @@ export function agentState(f: AgentStateFacts): AgentState {
     // In the person's terms (githost#145): working, or done for now between turns. Whether its
     // machine is up is githost's to manage, so asleep, starting and waking never show. Nothing
     // taking its messages is githost failing it, said beside it (`unheard`).
+    const restingAt =
+      newest?.id === compact.session ? restingSince(newest) : null;
     const word =
-      compact.state === "running" ||
-      compact.state === "starting" ||
-      compact.state === "unheard"
+      restingAt === null &&
+      (compact.state === "running" ||
+        compact.state === "starting" ||
+        compact.state === "unheard")
         ? "Working"
         : undefined;
     // Asleep with something against it isn't done for now: its last turn was refused, or it waits
@@ -158,6 +190,9 @@ export function agentState(f: AgentStateFacts): AgentState {
         until: against.until,
         session: compact.session,
         next: against.next,
+        ...(KEPT_FAILING.has(against.cause) && against.next === "restart"
+          ? { keptFailing: true as const }
+          : {}),
       };
     const closed =
       !out &&
@@ -168,7 +203,9 @@ export function agentState(f: AgentStateFacts): AgentState {
       state: out
         ? "exhausted"
         : // Stopping is a session ending (End session): between turns, from the person's side.
-          compact.state === "asleep" || compact.state === "stopping"
+          compact.state === "asleep" ||
+            compact.state === "stopping" ||
+            restingAt !== null
           ? "done"
           : compact.state === "starting" || compact.state === "unheard"
             ? "running"
@@ -177,9 +214,11 @@ export function agentState(f: AgentStateFacts): AgentState {
       // Unheard, the time is when its messages stopped being taken, said with that.
       at: out
         ? (budget.exhaustedAt ?? compact.since)
-        : compact.state === "unheard"
-          ? null
-          : compact.since,
+        : restingAt !== null
+          ? restingAt
+          : compact.state === "unheard"
+            ? null
+            : compact.since,
       live: true,
       ...(compact.state === "unheard" && compact.since !== null && !out
         ? { unheard: compact.since }

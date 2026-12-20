@@ -612,7 +612,7 @@ async function postReassign(
  * Adopt an agent (docs/api/accounts.md): the caller becomes its creator, heading its chain: auth's
  * PUT /creator at its Account on the caller's seal, which decides who may (its person owner or an
  * owner of the org that owns it, on a full credential) and refuses a retired one (409). Again,
- * nothing changes. 200 the agent, with `creator` and `chain` by login.
+ * nothing changes. 200 the agent, with `creator` and `chain` by login, and its working `tokens`.
  */
 async function postAdopt(
   call: RestCall,
@@ -633,6 +633,7 @@ async function postAdopt(
   const named = await namedByIds(directory, [
     adopted.creatorId,
     ...adopted.chain,
+    ...adopted.tokens.flatMap((t) => (t.madeBy === null ? [] : [t.madeBy])),
   ]);
   const login = (id: number): string | null =>
     named.agents.get(id)?.login ?? named.accounts.get(id)?.login ?? null;
@@ -640,6 +641,12 @@ async function postAdopt(
     ...agentAnswer(call, key, undefined),
     creator: login(adopted.creatorId),
     chain: adopted.chain.map(login),
+    tokens: adopted.tokens.map((t) => ({
+      name: t.name,
+      made_by: t.madeBy === null ? null : login(t.madeBy),
+      expires_at:
+        t.expiresAt === null ? null : new Date(t.expiresAt).toISOString(),
+    })),
   });
 }
 

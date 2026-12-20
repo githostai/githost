@@ -128,7 +128,16 @@ function acquireRun(
     places.map((p) => p.runId),
   );
   if (newer !== undefined) return { newer };
-  const place = acquire(access, { kind: "run", id: runId }, runId, g, now);
+  const ended = new Set<number>();
+  const place = acquire(
+    access,
+    { kind: "run", id: runId },
+    runId,
+    g,
+    ended,
+    now,
+  );
+  CiCancelOps.settleRuns(access, ended, now);
   // Only a job can be ended as it asks, by the group its own run holds.
   if (place === "cancelled") throw new Error("a run ended as it asked");
   return place;
@@ -159,18 +168,30 @@ function giveWay(
   endRun(access, runId, newer, superseded(g.group.trim()), now);
 }
 
-/** Take a place in `g` for a run (as it's registered) or a job (once it's ready). */
+/**
+ * Take a place in `g` for a run (as it's registered) or a job (once it's ready). The runs of the jobs it
+ * ends go in `ended`, for its caller to settle (CiCancelOps.settleRuns) once it has taken every place
+ * it's taking: a matrix's jobs in one group each end the one before, and settling reads all of them.
+ */
 function acquire(
   access: Repo.ContextAccess,
   ref: CiConcurrencySql.Ref,
   runId: number,
   g: ConcurrencyGroup,
+  ended: Set<number>,
   now: number,
 ): ConcurrencyAnswer {
   const { sql, entity } = access.context;
   const { repoId } = entity;
   const label = g.group.trim();
   const grp = label.toLowerCase();
+  const stopJob = (of: number, id: number, why: CiJobsOps.Failure): void => {
+    const run = CiRunsSql.selectRun(sql, repoId, of);
+    const job = CiRunsSql.selectJob(sql, repoId, id);
+    if (run === undefined || job === undefined) return;
+    countItems(1);
+    if (CiCancelOps.stopJob(access, run, job, now, why)) ended.add(of);
+  };
   // A run's new attempt takes a fresh place.
   CiConcurrencySql.delete(sql, ref);
   const places = settle(access, grp, now);
@@ -178,15 +199,13 @@ function acquire(
     ref.kind === "job" &&
     places.some((p) => p.kind === "run" && p.runId === runId)
   ) {
-    const job = CiRunsSql.selectJob(sql, repoId, ref.id);
-    if (job !== undefined)
-      CiCancelOps.cancelJob(access, runId, job, now, {
-        title: "Cancelled",
-        why:
-          "Canceling since a deadlock for concurrency group '" +
-          label +
-          "' was detected between the workflow and this job",
-      });
+    stopJob(runId, ref.id, {
+      title: "Cancelled",
+      why:
+        "Canceling since a deadlock for concurrency group '" +
+        label +
+        "' was detected between the workflow and this job",
+    });
     return "cancelled";
   }
   // The group as that run named it (group names compare case-insensitively, so it's this one's group
@@ -194,9 +213,7 @@ function acquire(
   const stop = (p: CiConcurrencySql.Val): void => {
     const said = superseded(p.label === "" ? label : p.label);
     if (p.kind === "run") return endRun(access, p.id, runId, said, now);
-    const job = CiRunsSql.selectJob(sql, repoId, p.id);
-    if (job !== undefined)
-      CiCancelOps.cancelJob(access, p.runId, job, now, said);
+    stopJob(p.runId, p.id, said);
   };
   for (const p of places.filter((q) => q.state === "pending")) {
     CiConcurrencySql.delete(sql, p);

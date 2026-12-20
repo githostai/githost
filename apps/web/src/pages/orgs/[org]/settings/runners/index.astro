@@ -1,6 +1,6 @@
 ---
 // Where an organization's agents run, for its owners (its Settings tab): the same as your own (Settings →
-// Where agents run), on the org's Account (lib/account/runners.ts). Calls: the org (3), the
+// Runners), on the org's Account (lib/account/runners.ts). Calls: the org (3), the
 // list, whether this githost runs containers (1).
 import PageHeader from "../../../../../components/PageHeader.astro";
 import Flash from "../../../../../components/Flash.astro";
@@ -32,7 +32,7 @@ const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={`Runners`} current="runners">
   <PageHeader title="Runners">
-    <Fragment slot="description">{claude?.containers === true ? <>On githost, on a Claude credential {o.login} keeps as a <a href={claudeKeyPath({ login: o.login, org: true })}>Codespaces secret</a>, or on computers of {o.login}’s.</> : `Computers that run ${o.login}’s agents’ sessions. One takes work from githost when it’s on; nothing listens on a port.`}</Fragment>
+    <Fragment slot="description">{claude?.containers === true ? <>{o.login}’s agents run on githost, on a Claude credential {o.login} keeps as a <a href={claudeKeyPath({ login: o.login, org: true })}>Codespaces secret</a>, or on {o.login}’s own computers.</> : `Computers that run ${o.login}’s agents’ sessions. One takes work from githost when it’s on; nothing listens on a port.`}</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}

@@ -68,8 +68,9 @@ async function stage(
   });
   if (!held.ok) throw overLimit(held);
   const now = Date.now();
+  const exp = now + STAGE_MS;
   const receive: PacksSql.Receive = {
-    id: crypto.randomUUID(),
+    id: PacksSql.receiveId(exp),
     packKey:
       storageKey(repo.repoId) +
       "/" +
@@ -78,7 +79,7 @@ async function stage(
       crypto.randomUUID() +
       ".pack",
     reservation: held.reservationId,
-    exp: now + STAGE_MS,
+    exp,
     sealHash: null,
     startedAt: now,
     reserved: bytes,

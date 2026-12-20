@@ -220,7 +220,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Make a fine-grained token, shown once. A person's: themselves or an administrator, in a session they signed in to (403 for any token, a session a token opened, or a connector). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1), or auth's own issue (an agent's first token, the one full token made here). An organization holds none (422).",
-    rows: { read: 13, written: 10 },
+    // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
+    // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
+    rows: { read: 40, written: 25 },
   },
   {
     aspect: "credential",
@@ -239,7 +241,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A person's full-access token, shown once, on their web session's own text: {name, expires}. 403 for any token, and for a session a token opened; it always ends (422 for never).",
-    rows: { read: 13, written: 10 },
+    // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
+    // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
+    rows: { read: 40, written: 25 },
   },
   {
     aspect: "device",
@@ -493,7 +497,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "At the owner: the agent auth acts for marks its row in the owner's list (revoked or live, retired, its creator) as of its own clock; an older mark changes nothing (the agent's `tree/step` saga). The directory's row takes the mark first (1: revoked or live, a retirement, ordered by the mark's time); a retirement then frees the name.",
-    rows: { read: 10, written: 5 },
+    // A move to another creator writes the most: the row and its creator and path index entries, both
+    // creators' counts, and the agents/repath message for those below. Measured in the API suite: 12.
+    rows: { read: 10, written: 14 },
   },
   {
     aspect: "tree",
@@ -521,7 +527,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "tree")],
     subrequests: 6,
     summary:
-      "At an agent making another, before the child's Account exists: in one transaction, the maker is live with agents: write, the child's grant (null: the maker's own) lies within any choice a person made for the maker, which the child holds too, the chain has room, and the child is recorded. Then a budget asked for the child is written out of the one the maker spends from (POST /budget/give there, 1, and 1 for each it's passed on to). Answers the child's chain, the grant version it was checked against, its grant, the choice it holds and whose budget the maker spends from. 403 for a maker that may make none, 422 naming what's too wide, too deep or too much. Repeated for the same child, it gives nothing more; with another budget, 422.",
+      "At an agent making another, before the child's Account exists: in one transaction, the maker is live with agents: write, the child's grant (null: the maker's own) lies within any choice a person made for the maker, which the child holds too, the chain has room, and the child is recorded. Then a budget asked for the child is written out of the one the maker spends from (POST /budget/give there, 1, and 1 for each it's passed on to). Answers the child's chain, the grant version it was checked against, its grant, the choice it holds, whose budget the maker spends from and where the token making it came from. 403 for a maker that may make none, 422 naming what's too wide, too deep or too much. Repeated for the same child, it gives nothing more; with another budget, 422.",
     rows: { read: 40, written: 10 },
   },
   {
@@ -646,10 +652,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A page of the owner's agents, by name or as a tree (?tree=1), to the owner and an organization's members (whichMembers, 1). Each one's run, spend, stop and readiness, and whether its chain starts from someone who left the org, are its home Tenant's listing row (GET /agents/listing/rows, 1 for the page). ?creator= narrows it to one creator's, and a creator may read its own (an agent its children, a member what they made).",
-    rows: { read: 20, written: 0 },
+    // Each agent on the page is its row, and for the tree, its maker's when that isn't on the page too.
+    // The fixed part is who the caller is to the owner. Measured in the API suite: 93 rows read for a
+    // page of 30.
+    rows: { read: 30, written: 0, each: { read: 2, written: 0, most: 100 } },
   },
-  // Adding a computer with a code (src/join/; docs/contributing/runners.md, "Joining
-  // a computer").
+  // Adding a computer with a code (src/join/; docs/contributing/runners.md#joining-a-computer).
   {
     aspect: "join",
     method: "POST",
@@ -886,9 +894,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/runner/link",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 0,
-    rows: { read: 10, written: 1 },
+    rows: { read: 12, written: 4 },
     summary:
-      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
+      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row; back after being told offline, runner/back queued, which settles the line its going made (githost#229). 204.",
   },
   {
     aspect: "place",
@@ -1338,7 +1346,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 0,
     summary:
-      "The agent's codespace changed state (githost-session-moved's runner/machine): kept, and told to its home (account/machine) where it changed. One read and one write, and its event (MECHANISMS.md §8).",
+      "The agent's codespace changed state (githost-session-moved's runner/machine): kept, and told to its home (account/machine) where it changed. One read and one write, and its event (docs/contributing/runners.md).",
     // Measured (codespace.test.ts): 4 R and 1 W of its own; its event's log row and stream message 10 R and 5 W
     // while none is pending. The same state again: 1 R.
     rows: { read: 14, written: 6 },
@@ -1609,6 +1617,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "budget",
     method: "GET",
+    path: "/budget/above",
+    accepts: [principal, service(FRONTS, "budget")],
+    subrequests: 2,
+    summary:
+      "The budget this agent spends from with none of its own, its maker's or the nearest above that has one, and what's left of it; null where nothing above limits it. Only for a person who may set its budget (requireFunder, 1), and asked of its maker (GET /budget/spare, 1): what taking its budget away would do, before they do it.",
+    // requireFunder's tree and chain lookups at the agent; what the maker reads to answer counts under its GET /budget/spare.
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "budget",
+    method: "GET",
     path: "/budget/used",
     accepts: [service(["auth"], "budget")],
     subrequests: 0,
@@ -1810,6 +1829,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 6 },
   },
   {
+    aspect: "agents",
+    method: "POST",
+    path: "/agents/owner-demoted",
+    accepts: [service(["auth"], "member-left")],
+    subrequests: 0,
+    summary:
+      "At an organization: an owner became a member (the githost-member-left consumer). The tokens they made for agents they don't head end on its queue, a page of agents a step (agents/owner-demoted, 1 each). No agent stops, and no one is told.",
+    rows: { read: 10, written: 6 },
+  },
+  {
     aspect: "credential",
     method: "PUT",
     path: "/tokens/end",
@@ -1872,7 +1901,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
     summary:
-      "At an agent: the tokens `memberId` made here end, with the sessions they opened (the maker left the organization that owns it). When they head its chain, the organization stops it, and its session is stopped on its runner from its queue. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
+      "At an agent: `memberId` left the organization that owns it. The tokens they made here by `at` end, and those the agent made with one of them, with the sessions they opened. When they head its chain, the organization stops it, and its session is stopped on its runner from its queue. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/tokens/owner-demoted",
+    accepts: [service(["auth"], "member-left")],
+    subrequests: 1,
+    summary:
+      "At an agent: `memberId` owns its organization no longer, and is a member of it. The tokens they made here by `at` end, and those the agent made with one of them, with the sessions they opened; none when they head its chain. At most 5 an ask: 200 {more: true} while there may be others, and the walk asks again; 204 when there are none. Its grant version goes up and reaches its home Tenant (1) when any did.",
+    rows: { read: 120, written: 70 },
   },
 ];
 
@@ -1890,6 +1929,7 @@ const NARROWING: readonly {
   { method: "DELETE", path: "/tokens/:tokenId" },
   { method: "POST", path: "/tokens/:tokenId/rotate" },
   { method: "POST", path: "/tokens/made-by" },
+  { method: "POST", path: "/tokens/owner-demoted" },
   { method: "POST", path: "/tokens/replace" },
   { method: "DELETE", path: "/session" },
   { method: "PUT", path: "/stop" },
@@ -1919,7 +1959,7 @@ const CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 1,
     summary:
-      "A member left an organization: its Account starts the walk that ends the tokens they made for its agents.",
+      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents.",
   },
   {
     queue: "githost-mod-start",

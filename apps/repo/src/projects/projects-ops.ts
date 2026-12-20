@@ -590,7 +590,7 @@ function fromTemplate(
         {
           name,
           dataType: f.dataType,
-          options: f.dataType === "SINGLE_SELECT" ? keptOptions(f.options) : [],
+          options: hasOptions(f.dataType) ? keptOptions(f.options) : [],
           iteration:
             f.dataType === "ITERATION" && f.iteration !== null
               ? iterationOf(f.iteration, givenIds(f.iteration))
@@ -686,6 +686,10 @@ function fromTemplate(
   return project;
 }
 
+/** Whether a kind of field has options to choose from. */
+const hasOptions = (t: Projects.FieldType): boolean =>
+  t === "SINGLE_SELECT" || t === "MULTI_SELECT";
+
 /** A copy's options, their ids kept: GitHub's checks, with the given ids as the ones it had. */
 const keptOptions = (
   given: readonly Projects.OptionSave[],
@@ -764,6 +768,7 @@ function templateOf(
         f.dataType === "NUMBER" ||
         f.dataType === "DATE" ||
         f.dataType === "SINGLE_SELECT" ||
+        f.dataType === "MULTI_SELECT" ||
         f.dataType === "ITERATION"
           ? f.dataType
           : "TEXT",
@@ -812,16 +817,7 @@ function templateOf(
               : [
                   {
                     fieldId: v.fieldId,
-                    value:
-                      v.kind === "text"
-                        ? { text: v.text }
-                        : v.kind === "number"
-                          ? { number: v.number }
-                          : v.kind === "date"
-                            ? { date: v.date }
-                            : v.kind === "option"
-                              ? { optionId: v.optionId }
-                              : { iterationId: v.iterationId },
+                    value: valueSetOf(v),
                   },
                 ],
           ),
@@ -1011,12 +1007,12 @@ function checkName(name: string): string {
   return n;
 }
 
-/** A single select's options as given: ids kept where named and known, new ones made; names unique. */
+/** A select field's options as given: ids kept where named and known, new ones made; names unique. */
 function optionsOf(
   given: readonly Projects.OptionSave[],
   had: readonly Projects.FieldOption[],
 ): Projects.FieldOption[] {
-  if (given.length === 0) invalid("a single select field needs an option");
+  if (given.length === 0) invalid("a select field needs an option");
   if (given.length > Projects.MAX_OPTIONS)
     invalid(`a field has at most ${String(Projects.MAX_OPTIONS)} options`);
   const seen = new Set<string>();
@@ -1120,7 +1116,7 @@ async function createField(
     {
       name,
       dataType: f.dataType,
-      options: f.dataType === "SINGLE_SELECT" ? optionsOf(f.options, []) : [],
+      options: hasOptions(f.dataType) ? optionsOf(f.options, []) : [],
       iteration:
         f.dataType === "ITERATION" && f.iteration !== null
           ? iterationOf(f.iteration, () => false)
@@ -1177,8 +1173,7 @@ async function patchField(
     ProjectsSql.renameField(ctx.sql, fieldId, name, ctx.now);
   }
   if (p.options !== null) {
-    if (had.dataType !== "SINGLE_SELECT")
-      invalid(`${had.name} isn't a single select`);
+    if (!hasOptions(had.dataType)) invalid(`${had.name} has no options`);
     const options = optionsOf(p.options, had.options);
     if (had.name === "Status") keepWorkflows(ctx, options);
     ProjectsSql.setOptions(ctx.sql, fieldId, options);
@@ -1213,8 +1208,7 @@ async function patchOption(
 ): Promise<WithField> {
   await allowed(ctx, "write");
   const had = ProjectsSql.selectField(ctx.sql, fieldId) ?? notFound();
-  if (had.dataType !== "SINGLE_SELECT")
-    invalid(`${had.name} isn't a single select`);
+  if (!hasOptions(had.dataType)) invalid(`${had.name} has no options`);
   if (!had.options.some((h) => h.id === o.id)) notFound();
   ProjectsSql.setOptions(
     ctx.sql,
@@ -1430,13 +1424,19 @@ async function setArchived(
   return { ...framed(ctx, items), items };
 }
 
-/** Two values as the same: by key, a text's line ends whichever way a form or a page spells them. */
+/**
+ * Two values as the same: by key, a text's line ends whichever way a form or a page spells them, and
+ * a multi-select's options in any order, a form's as one string (`{raw}`, its ids with commas between).
+ */
 function sameValue(
   a: Projects.ValueSet["value"],
   b: Projects.ValueSet["value"],
 ): boolean {
-  const key = (v: Projects.ValueSet["value"]) =>
-    heldKey(v)?.replace(/\r\n?/g, "\n");
+  const several = [a, b].some((v) => v !== null && "optionIds" in v);
+  const key = (v: Projects.ValueSet["value"]) => {
+    const k = heldKey(v);
+    return several ? k?.split(",").sort().join() : k?.replace(/\r\n?/g, "\n");
+  };
   return key(a) === key(b);
 }
 
@@ -2380,16 +2380,16 @@ async function convertDraft(
 type Stored =
   | { readonly kind: "number"; readonly number: number }
   | {
-      readonly kind: "text" | "date" | "option" | "iteration";
+      readonly kind: "text" | "date" | "option" | "options" | "iteration";
       readonly text: string;
     };
 
-/** A value as `field` holds it, or 422 for one it can't. */
+/** A value as `field` holds it, undefined for a multi-select's none, or 422 for one it can't. */
 function storedOf(
   sql: SqlStorage,
   field: Projects.FieldVal,
   value: Exclude<Projects.ValueSet["value"], null>,
-): Stored {
+): Stored | undefined {
   const raw = "raw" in value ? value.raw : undefined;
   switch (field.dataType) {
     case "TEXT": {
@@ -2435,6 +2435,26 @@ function storedOf(
       if (id === undefined || !field.options.some((o) => o.id === id))
         return invalid(`${field.name} has no option ${String(id)}`);
       return { kind: "option", text: id };
+    }
+    case "MULTI_SELECT": {
+      // As one string, for a form or REST: the ids, a comma between.
+      const ids =
+        "optionIds" in value
+          ? value.optionIds
+          : typeof raw === "string"
+            ? raw.split(",").filter((id) => id !== "")
+            : undefined;
+      if (ids === undefined)
+        return invalid(
+          `${field.name} is a multi-select, which takes a list of options`,
+        );
+      const chosen = new Set(ids);
+      for (const id of chosen)
+        if (!field.options.some((o) => o.id === id))
+          invalid(`${field.name} has no option ${id}`);
+      return chosen.size === 0
+        ? undefined
+        : { kind: "options", text: JSON.stringify([...chosen]) };
     }
     case "ITERATION": {
       const id =
@@ -2489,6 +2509,17 @@ function namedSetOf(
         )
       : { fieldId: field.fieldId, value: { optionId: o.id } };
   }
+  if (field.dataType === "MULTI_SELECT") {
+    const ids = (typeof v === "object" ? v : [v]).map(
+      (name) =>
+        field.options.find((x) => lc(x.name) === lc(String(name)))?.id ??
+        invalid(
+          `${field.name} takes any of ${field.options.map((x) => x.name).join(", ")}`,
+        ),
+    );
+    return { fieldId: field.fieldId, value: { optionIds: ids } };
+  }
+  if (typeof v === "object") return invalid(`${field.name} takes one value`);
   if (field.dataType === "ITERATION") {
     const its = field.iteration?.iterations ?? [];
     const i =
@@ -2558,10 +2589,10 @@ function itemHolds(
   holds: readonly Projects.ValueSet[],
   readable: Readable,
 ): void {
-  // By key, as a form sends it: an option or an iteration comes as its id, `{raw}`.
+  // As a form sends it: an option or an iteration comes as its id, `{raw}`.
   const held = (h: Projects.ValueSet): boolean => {
     const v = had.values.find((x) => x.fieldId === h.fieldId);
-    return heldKey(v === undefined ? null : valueSetOf(v)) === heldKey(h.value);
+    return sameValue(v === undefined ? null : valueSetOf(v), h.value);
   };
   if (holds.every(held)) return;
   const item = seen(readable, had);
@@ -2596,6 +2627,8 @@ function heldKey(v: Projects.ValueSet["value"]): string | null {
   if (v === null) return null;
   if ("raw" in v) return String(v.raw);
   if ("optionId" in v) return v.optionId;
+  if ("optionIds" in v)
+    return v.optionIds.length === 0 ? null : v.optionIds.join();
   if ("iterationId" in v) return v.iterationId;
   if ("text" in v) return v.text;
   if ("date" in v) return v.date;
@@ -2612,6 +2645,8 @@ function valueSetOf(v: Projects.ItemValue): Projects.ValueSet["value"] {
       return { date: v.date };
     case "option":
       return { optionId: v.optionId };
+    case "options":
+      return { optionIds: v.optionIds };
     case "iteration":
       return { iterationId: v.iterationId };
   }
@@ -3908,12 +3943,15 @@ async function viewItems(
 
 // ---- insights ----
 
-/** The chart a Project shows before any is saved: its items by Status, a column each. */
-function defaultChart(fields: readonly Projects.FieldVal[]): Projects.ChartVal {
+/** The chart a Project shows before any of a field is saved: its items by Status, a column each. */
+function defaultChart(
+  fields: readonly Projects.FieldVal[],
+): Projects.FieldChart & Projects.ChartNamed {
   const status = fields.find(
     (f) => f.name === "Status" && f.dataType === "SINGLE_SELECT",
   );
   return {
+    kind: "field",
     number: 0,
     name: "Status",
     layout: "column",
@@ -3926,6 +3964,18 @@ function defaultChart(fields: readonly Projects.FieldVal[]): Projects.ChartVal {
   };
 }
 
+/** The chart over time every Project has, saved or not (GitHub's default). */
+const BURN_UP: Projects.TimeChart & Projects.ChartNamed = {
+  kind: "time",
+  number: 0,
+  name: "Burn up",
+  range: "2w",
+  from: null,
+  to: null,
+  sumField: null,
+  filter: null,
+};
+
 /** A saved chart as read: a field since deleted falls back (X to the default's, the rest to none). */
 function resolveChart(
   fields: readonly Projects.FieldVal[],
@@ -3933,35 +3983,47 @@ function resolveChart(
 ): Projects.ChartVal {
   const has = (id: number | null): boolean =>
     id !== null && fields.some((f) => f.fieldId === id);
+  const sumField = has(c.sumField) ? c.sumField : null;
+  if (c.kind === "time") return { ...c, sumField };
   return {
     ...c,
     xField: has(c.xField) ? c.xField : defaultChart(fields).xField,
     groupField: has(c.groupField) ? c.groupField : null,
-    sumField: has(c.sumField) ? c.sumField : null,
+    sumField,
   };
 }
 
 /** 422 unless X and the grouping are groupable fields here (not the same one) and the sum a number field. */
-function checkChart(
+function checkDrawn(
   fields: readonly Projects.FieldVal[],
-  c: Projects.ChartSave,
-): Projects.ChartSave {
+  c: Projects.ChartDrawn,
+): void {
   const groupable = (id: number, what: string): void => {
     const f = fields.find((x) => x.fieldId === id);
     if (f === undefined) invalid(`${what} is not a field of this Project`);
     else if (UNGROUPABLE.has(f.dataType))
       invalid(`a chart can't put ${f.name} on ${what}`);
   };
-  groupable(c.xField, "the X axis");
-  if (c.groupField !== null) {
-    groupable(c.groupField, "its grouping");
-    if (c.groupField === c.xField)
-      invalid("a chart groups by a field other than its X axis");
+  if (c.kind === "field") {
+    groupable(c.xField, "the X axis");
+    if (c.groupField !== null) {
+      groupable(c.groupField, "its grouping");
+      if (c.groupField === c.xField)
+        invalid("a chart groups by a field other than its X axis");
+    }
   }
   if (c.sumField !== null) {
     const f = fields.find((x) => x.fieldId === c.sumField);
     if (f?.dataType !== "NUMBER") invalid("a chart sums a number field");
   }
+}
+
+/** A chart to save: what it draws checked, and its name given and trimmed. */
+function checkChart(
+  fields: readonly Projects.FieldVal[],
+  c: Projects.ChartSave,
+): Projects.ChartSave {
+  checkDrawn(fields, c);
   if (c.name.trim() === "") invalid("a chart has a name");
   if (c.name.length > Projects.MAX_VIEW_NAME)
     invalid("the chart's name is too long");
@@ -3971,12 +4033,24 @@ function checkChart(
 /**
  * GitHub's Insights (current charts): one chart drawn from this object's items (the saved chart
  * `q.chart`, the default when none is saved, the query's unsaved changes applied), and every saved
- * chart for the list. Redacted before filtering, as a view's read is. The Tenant (1), whatever the items.
+ * chart for the list. A saved one over time is the burn-up's to draw. Redacted before filtering, as a view's read is. The Tenant (1), whatever the items.
  */
 async function insights(
   ctx: ProjectContext,
   q: Projects.InsightsQuery,
-): Promise<Projects.Insights> {
+): Promise<Projects.Insights | Projects.Burnup> {
+  const asked = ProjectsSql.selectCharts(ctx.sql).find(
+    (c) => c.number === q.chart,
+  );
+  if (asked?.kind === "time" && q.xField === null)
+    return burnup(ctx, {
+      chart: asked.number,
+      range: null,
+      from: null,
+      to: null,
+      sumField: q.sumField,
+      filter: q.filter,
+    });
   const live = copied(ctx);
   const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
   // One the caller can't read has no values to them: counted, it would stand under "No Status".
@@ -3987,23 +4061,33 @@ async function insights(
   const charts = ProjectsSql.selectCharts(ctx.sql).map((c) =>
     resolveChart(named, c),
   );
+  const ofField = charts.filter((c) => c.kind === "field");
   const saved =
-    q.chart === null || q.chart === 0
-      ? (charts[0] ?? defaultChart(named))
+    q.chart === null
+      ? (ofField[0] ?? defaultChart(named))
       : (charts.find((c) => c.number === q.chart) ?? notFound());
-  const drawn: Projects.ChartVal = {
-    ...saved,
-    layout: q.layout ?? saved.layout,
-    xField: q.xField ?? saved.xField,
-    groupField: q.groupField === null ? saved.groupField : q.groupField.field,
-    sumField: q.sumField === null ? saved.sumField : q.sumField.field,
-    filter:
-      q.filter === null ? saved.filter : q.filter === "" ? null : q.filter,
+  // One over time with a field put on its X axis is a column chart of the same items.
+  const base: Projects.FieldChart & Projects.ChartNamed =
+    saved.kind === "field"
+      ? saved
+      : {
+          ...defaultChart(named),
+          number: saved.number,
+          name: saved.name,
+          sumField: saved.sumField,
+          filter: saved.filter,
+        };
+  const drawn: Projects.FieldChart & Projects.ChartNamed = {
+    ...base,
+    layout: q.layout ?? base.layout,
+    xField: q.xField ?? base.xField,
+    groupField: q.groupField === null ? base.groupField : q.groupField.field,
+    sumField: q.sumField === null ? base.sumField : q.sumField.field,
+    filter: q.filter === null ? base.filter : q.filter === "" ? null : q.filter,
   };
   // With the iterations the drawn filter names by title (an older sprint's).
   const fields = ProjectsSql.fieldsTitled(ctx.sql, named, [drawn.filter]);
-  const { number: _n, ...save } = drawn;
-  checkChart(fields, save);
+  checkDrawn(fields, drawn);
   return {
     project,
     fields,
@@ -4022,7 +4106,7 @@ async function insights(
 }
 
 /**
- * GitHub's burn-up: the filter's items open, completed, not planned and closed over the range, as
+ * GitHub's burn-up, or a saved chart over time: the filter's items open, completed, not planned and closed over the range, as
  * projects-burnup.ts walks them back. Redacted before filtering, as insights() is. Rows read: the copy
  * of the open items (MAX_COPIED_ITEMS at most), and the changes in range, MAX_STATE_ROWS at most down
  * item_states_at. The Tenant (1), whatever the items.
@@ -4037,14 +4121,39 @@ async function burnup(
     .map((i) => seen(readable, i))
     .filter((i) => i.content.type !== "Redacted");
   const named = fieldsWith(ctx.sql, readableItems);
-  const fields = ProjectsSql.fieldsTitled(ctx.sql, named, [q.filter]);
-  const { match, errors } = ProjectsFilter.compile(q.filter ?? "", {
+  const charts = ProjectsSql.selectCharts(ctx.sql).map((c) =>
+    resolveChart(named, c),
+  );
+  const saved =
+    q.chart === null
+      ? BURN_UP
+      : (charts.find((c) => c.number === q.chart) ?? notFound());
+  // One of a field with Time put on its X axis is a burn-up of the same items.
+  const base: Projects.TimeChart & Projects.ChartNamed =
+    saved.kind === "time"
+      ? saved
+      : {
+          ...BURN_UP,
+          number: saved.number,
+          name: saved.name,
+          sumField: saved.sumField,
+          filter: saved.filter,
+        };
+  const chart: Projects.TimeChart & Projects.ChartNamed = {
+    ...base,
+    ...(q.range === null ? {} : { range: q.range, from: q.from, to: q.to }),
+    sumField: q.sumField === null ? base.sumField : q.sumField.field,
+    filter: q.filter === null ? base.filter : q.filter === "" ? null : q.filter,
+  };
+  const fields = ProjectsSql.fieldsTitled(ctx.sql, named, [chart.filter]);
+  checkDrawn(fields, chart);
+  const { match, errors } = ProjectsFilter.compile(chart.filter ?? "", {
     fields,
     callerLogin: ctx.caller?.login,
     now: ctx.now,
   });
   const items = readableItems.filter(match);
-  const { since, from: asked, to } = ProjectsBurnup.askedSpan(q, ctx.now);
+  const { since, from: asked, to } = ProjectsBurnup.askedSpan(chart, ctx.now);
   const states = ProjectsSql.selectStates(
     ctx.sql,
     since,
@@ -4066,15 +4175,19 @@ async function burnup(
   const from = cut ?? begins;
   // A custom range may end before the oldest change read: nothing in it is known.
   const unknown = from > to;
-  const drawn = ProjectsBurnup.burnupPoints({ items, states, from, to });
+  const drawn = ProjectsBurnup.burnupPoints({
+    items,
+    amountOf: ProjectsGrid.amounts(chart.sumField),
+    states,
+    from,
+    to,
+  });
   return {
     project,
     fields,
     role,
-    range: q.range,
-    charts: ProjectsSql.selectCharts(ctx.sql).map((c) =>
-      resolveChart(named, c),
-    ),
+    chart,
+    charts,
     step: drawn.step,
     points: unknown ? [] : drawn.points,
     from,
@@ -4102,22 +4215,25 @@ async function createChart(
   return number;
 }
 
-/** PATCH /charts/:n: a writer's; what's left out stays. */
+/** PATCH /charts/:n: a writer's, its name or what it draws. */
 async function patchChart(
   ctx: ProjectContext,
   number: number,
-  p: Partial<Projects.ChartSave>,
+  p: Projects.ChartPatch,
 ): Promise<number> {
   await allowed(ctx, "write");
   const fields = ProjectsSql.selectFields(ctx.sql);
   const now =
     ProjectsSql.selectCharts(ctx.sql).find((c) => c.number === number) ??
     notFound();
-  const { number: _n, ...was } = resolveChart(fields, now);
+  const name = p.name ?? now.name;
   ProjectsSql.updateChart(
     ctx.sql,
     number,
-    checkChart(fields, { ...was, ...p }),
+    checkChart(fields, {
+      ...(p.drawn ?? resolveChart(fields, now)),
+      name,
+    }),
     ctx.now,
   );
   ProjectsSql.touchProject(ctx.sql, ctx.now);

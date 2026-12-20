@@ -1,9 +1,9 @@
 // What an issue and pull request search narrows a reviews read to beyond the list's own filters:
 // those of main's search qualifiers the Tenant's reviews table answers exactly (author:, assignee:
-// and no:assignee, review-requested:, mentions:, commenter:, involves:, user: and org:, label: and no:label,
+// and no:assignee, review-requested:, mentions:, commenter:, involves:, user: and org:, label: and no:label, milestone: and no:milestone,
 // parent-issue: and type: (an issue type's name),
-// is:merged and is:unmerged, draft:, comments:, and updated:, created:, closed: and merged:, and
-// archived:), and
+// is:merged and is:unmerged, draft:, base:, review:, status:, comments:, and updated:, created:, closed: and merged:, and
+// archived:), its order (sort:), and
 // whether to count the matches. One wire form
 // for every hop (web's read, the merged reads' sources, the Tenant's pull): query parameters,
 // written by narrowParams and read back by narrowOf.
@@ -22,7 +22,10 @@ const NARROW_KEYS = [
   "involvesId",
   "ownerId",
   "labels",
+  "notLabels",
   "noLabel",
+  "milestone",
+  "noMilestone",
   "parent",
   "type",
   "hasParent",
@@ -30,6 +33,9 @@ const NARROW_KEYS = [
   "subIssues",
   "merged",
   "draft",
+  "base",
+  "review",
+  "status",
   "comments",
   "updated",
   "created",
@@ -39,6 +45,7 @@ const NARROW_KEYS = [
   "count",
   "prefix",
   "inTitle",
+  "order",
 ] as const;
 
 /** A narrowing as query parameters (null leaves one out), for a client's query string. */
@@ -58,7 +65,13 @@ function narrowParams(
       n.labels === undefined || n.labels.length === 0
         ? null
         : JSON.stringify(n.labels),
+    notLabels:
+      n.notLabels === undefined || n.notLabels.length === 0
+        ? null
+        : JSON.stringify(n.notLabels),
     noLabel: n.noLabel === true ? "true" : null,
+    milestone: n.milestone ?? null,
+    noMilestone: n.noMilestone === true ? "true" : null,
     parent: n.parent ?? null,
     type: n.type ?? null,
     hasParent: n.hasParent === undefined ? null : String(n.hasParent),
@@ -66,6 +79,9 @@ function narrowParams(
     subIssues: n.subIssues === undefined ? null : String(n.subIssues),
     merged: n.merged === undefined ? null : String(n.merged),
     draft: n.draft === undefined ? null : String(n.draft),
+    base: n.base ?? null,
+    review: n.review ?? null,
+    status: n.status ?? null,
     comments: n.comments === undefined ? null : rangeText(n.comments),
     updated: n.updated === undefined ? null : rangeText(n.updated),
     created: n.created === undefined ? null : rangeText(n.created),
@@ -75,6 +91,7 @@ function narrowParams(
     count: n.count === true ? "1" : null,
     prefix: n.prefix === true ? "1" : null,
     inTitle: n.inTitle === true ? "1" : null,
+    order: n.order ?? null,
   };
 }
 
@@ -96,8 +113,13 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
   const commenterId = idOf(params, "commenterId");
   const involvesId = idOf(params, "involvesId");
   const ownerId = idOf(params, "ownerId");
-  const labels = labelsOf(params);
+  const labels = labelsOf(params, "labels");
+  const notLabels = labelsOf(params, "notLabels");
   const noLabel = boolOf(params, "noLabel");
+  const milestone = params.get("milestone") ?? undefined;
+  if (milestone !== undefined && (milestone === "" || milestone.length > 256))
+    contract("milestone must be a milestone's title");
+  const noMilestone = boolOf(params, "noMilestone");
   const parent = idOf(params, "parent");
   const type = params.get("type") ?? undefined;
   if (type !== undefined && (type === "" || type.length > 64))
@@ -107,6 +129,11 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
   const subIssues = boolOf(params, "subIssues");
   const merged = boolOf(params, "merged");
   const draft = boolOf(params, "draft");
+  const base = params.get("base") ?? undefined;
+  if (base !== undefined && (base === "" || base.length > 255))
+    contract("base must be a branch");
+  const review = oneOf(params, "review", Reviews.SEARCH_REVIEWS);
+  const status = oneOf(params, "status", Reviews.SEARCH_STATUSES);
   const comments = rangeOf(params, "comments");
   const updated = rangeOf(params, "updated");
   const created = rangeOf(params, "created");
@@ -129,6 +156,7 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
   if (!(prefix === null || prefix === "1")) contract("prefix must be 1");
   const inTitle = params.get("inTitle");
   if (!(inTitle === null || inTitle === "1")) contract("inTitle must be 1");
+  const order = oneOf(params, "order", Reviews.SEARCH_ORDERS);
   return {
     ...(authorId === undefined ? {} : { authorId }),
     ...(involvedId === undefined ? {} : { involvedId }),
@@ -139,7 +167,10 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
     ...(involvesId === undefined ? {} : { involvesId }),
     ...(ownerId === undefined ? {} : { ownerId }),
     ...(labels === undefined ? {} : { labels }),
+    ...(notLabels === undefined ? {} : { notLabels }),
     ...(noLabel === true ? { noLabel } : {}),
+    ...(milestone === undefined ? {} : { milestone }),
+    ...(noMilestone === true ? { noMilestone } : {}),
     ...(parent === undefined ? {} : { parent }),
     ...(type === undefined ? {} : { type }),
     ...(hasParent === undefined ? {} : { hasParent }),
@@ -147,6 +178,9 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
     ...(subIssues === undefined ? {} : { subIssues }),
     ...(merged === undefined ? {} : { merged }),
     ...(draft === undefined ? {} : { draft }),
+    ...(base === undefined ? {} : { base }),
+    ...(review === undefined ? {} : { review }),
+    ...(status === undefined ? {} : { status }),
     ...(comments === undefined ? {} : { comments }),
     ...(updated === undefined ? {} : { updated }),
     ...(created === undefined ? {} : { created }),
@@ -156,6 +190,7 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
     ...(count === null ? {} : { count: true }),
     ...(prefix === null ? {} : { prefix: true }),
     ...(inTitle === null ? {} : { inTitle: true }),
+    ...(order === undefined ? {} : { order }),
   };
 }
 
@@ -171,7 +206,10 @@ function narrows(n: Reviews.Narrow): boolean {
     n.involvesId !== undefined ||
     n.ownerId !== undefined ||
     (n.labels !== undefined && n.labels.length > 0) ||
+    (n.notLabels !== undefined && n.notLabels.length > 0) ||
     n.noLabel === true ||
+    n.milestone !== undefined ||
+    n.noMilestone === true ||
     n.parent !== undefined ||
     n.type !== undefined ||
     n.hasParent !== undefined ||
@@ -179,6 +217,9 @@ function narrows(n: Reviews.Narrow): boolean {
     n.subIssues !== undefined ||
     n.merged !== undefined ||
     n.draft !== undefined ||
+    n.base !== undefined ||
+    n.review !== undefined ||
+    n.status !== undefined ||
     n.comments !== undefined ||
     n.updated !== undefined ||
     n.created !== undefined ||
@@ -203,22 +244,25 @@ function idOf(params: URLSearchParams, key: string): number | undefined {
 }
 
 /**
- * `labels`: a JSON array of groups, each an array of names (label:a,b is one group of two), at most
+ * `labels` or `notLabels`: a JSON array of groups, each an array of names (label:a,b is one group of two), at most
  * MAX_NARROW_LABELS of each, every name between 1 and 256 characters.
  */
-function labelsOf(params: URLSearchParams): (readonly string[])[] | undefined {
-  const v = params.get("labels");
+function labelsOf(
+  params: URLSearchParams,
+  key: "labels" | "notLabels",
+): (readonly string[])[] | undefined {
+  const v = params.get(key);
   if (v === null) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(v);
   } catch {
-    return contract("labels must be JSON");
+    return contract(key + " must be JSON");
   }
   const out: (readonly string[])[] = [];
   if (!Array.isArray(parsed) || parsed.length > Reviews.MAX_NARROW_LABELS)
     return contract(
-      "labels must be at most " + String(Reviews.MAX_NARROW_LABELS) + " groups",
+      key + " must be at most " + String(Reviews.MAX_NARROW_LABELS) + " groups",
     );
   for (const group of parsed) {
     if (
@@ -227,7 +271,9 @@ function labelsOf(params: URLSearchParams): (readonly string[])[] | undefined {
       group.length > Reviews.MAX_NARROW_LABELS
     )
       return contract(
-        "each labels group must hold 1 to " +
+        "each " +
+          key +
+          " group must hold 1 to " +
           String(Reviews.MAX_NARROW_LABELS) +
           " names",
       );
@@ -248,6 +294,20 @@ function boolOf(params: URLSearchParams, key: string): boolean | undefined {
   if (v === "true") return true;
   if (v === "false") return false;
   return contract(key + " must be true or false");
+}
+
+/** One of `values`, or undefined when absent. */
+function oneOf<T extends string>(
+  params: URLSearchParams,
+  key: string,
+  values: readonly T[],
+): T | undefined {
+  const v = params.get(key);
+  if (v === null) return undefined;
+  return (
+    values.find((x) => x === v) ??
+    contract(key + " must be one of " + values.join(", "))
+  );
 }
 
 /** `min..max`, either side empty for open; both whole numbers at least 0, min ≤ max. */
