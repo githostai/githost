@@ -2940,7 +2940,7 @@ export function port($: Host): Port {
     submit: async (text) => (await $.prompt.submit({ text, wait: false })).drop,
     holds: async (text) =>
       (await $.session.messages()).some((m) => m.text.includes(text)),
-    log: (text) => void $.ui.log(text),
+    log: (text) => void $.ui.log(logged(text)),
   };
 }
 
@@ -2982,7 +2982,7 @@ export const reporter =
     } catch (error) {
       if (!(error instanceof Refused) || !isGone(error)) throw error;
       $.ui.log(
-        `githost: ${String(turns.length)} turns used in session ${session} (${turns[0]?.at ?? ""} to ${turns.at(-1)?.at ?? ""}) dropped uncounted, as githost will never take them: ${error.message}`,
+        `${String(turns.length)} turns used in session ${session} (${turns[0]?.at ?? ""} to ${turns.at(-1)?.at ?? ""}) dropped uncounted, as githost will never take them: ${error.message}`,
       );
       return undefined;
     }
@@ -4501,6 +4501,13 @@ async function machineOf($: Host): Promise<{ id: string; name: string }> {
 }
 
 /**
+ * A line for the plugin's log as Claude Code shows it: it already puts the plugin's name in front
+ * ("githost: …"), so the name the line's own text starts with goes. The text keeps it elsewhere,
+ * where it's said in the session itself.
+ */
+export const logged = (text: string): string => text.replace(/^githost: /, "");
+
+/**
  * The shipper's dock, from Claude Code's `$`. Claude Code loads a hooks module only where `$` is
  * spelled `$.noun.method(...)` at each call, so each is made here, never a noun handed on.
  */
@@ -4537,7 +4544,7 @@ export function dock($: Host): Dock {
       delete: (key) => $.store.delete(key),
       keys: () => $.store.keys(),
     },
-    log: (text) => void $.ui.log(text),
+    log: (text) => void $.ui.log(logged(text)),
     now: () => Date.now(),
   };
 }
@@ -4668,7 +4675,7 @@ function shipFrom($: Host, start: Start | undefined): Promise<void> {
     if (open !== start) return;
     unreached = true;
     $.ui.log(
-      "githost: transcript not being sent: its run couldn't begin on githost, which is tried again at each turn's end: " +
+      "transcript not being sent: its run couldn't begin on githost, which is tried again at each turn's end: " +
         String(error),
     );
   });
