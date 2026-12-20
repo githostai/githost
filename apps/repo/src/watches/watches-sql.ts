@@ -6,6 +6,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../migrations/watches-repo/0002-tables.sql";
 import migration0003 from "../../migrations/watches-repo/0003-fewer-indexes.sql";
 import migration0004 from "../../migrations/watches-repo/0004-glob-count.sql";
+import migration0005 from "../../migrations/watches-repo/0005-once-count.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Watches from "./watches.ts";
 import { prefixOf as prefixOfGlob } from "./watches-glob.ts";
@@ -14,6 +15,7 @@ const watchesMigrations: readonly Migration[] = [
   { aspect: "watches", version: 2, name: "tables", sql: migration0002 },
   { aspect: "watches", version: 3, name: "fewer-indexes", sql: migration0003 },
   { aspect: "watches", version: 4, name: "glob-count", sql: migration0004 },
+  { aspect: "watches", version: 5, name: "once-count", sql: migration0005 },
 ];
 
 const VERSIONS_TABLE = "watches_versions";
@@ -292,9 +294,17 @@ function selectNextExpiry(sql: SqlStorage): number | null {
 
 /** How many things `accountId` waits on here, or (null) everyone does. */
 function countOnce(sql: SqlStorage, accountId: Repo.AccountId | null): number {
+  if (accountId === null)
+    return (
+      sql
+        .exec<{
+          watches: number;
+        }>("SELECT watches FROM watch_once_count WHERE one = 1")
+        .toArray()[0]?.watches ?? 0
+    );
   return sql
     .exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM watches WHERE thing IS NOT NULL AND (?1 IS NULL OR account_id = ?1)",
+      "SELECT COUNT(*) AS n FROM watches WHERE account_id = ? AND thing IS NOT NULL",
       accountId,
     )
     .one().n;

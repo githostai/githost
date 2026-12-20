@@ -413,6 +413,14 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "may-be-dropped",
     why: "The mirror's push, wanted when its default branch or a v* tag moves, when it's set up, or when an admin asks: ordered against the pack jobs, one at a time. Lost, its want stays on the mirror's row and the next pack job's end, push or ask sends it again; only the mirror's freshness waits. Two calls: the key as given to the mirror, and the Container job's start; a failed start is recorded and tried again later, never thrown.",
     cost: 2,
+    // Its items are the refs it pushes, a row each, MAX_TAGS tags and the default branch at most.
+    // Past them, 9 read and 8 written (mirror.test.ts, 2 tags and 200), and the pack list when
+    // it isn't kept in memory, a row a pack: 60 holds about 50.
+    rows: {
+      read: 60,
+      written: 15,
+      each: { read: 1, written: 0, most: MirrorOps.MAX_TAGS + 1 },
+    },
   },
   "packs/cover": {
     kind: "must-not-be-lost",
@@ -478,7 +486,8 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     rows: {
       read: 20,
       written: 20,
-      each: { read: 4, written: 3, most: OrphansOps.LIST_PAGE },
+      // The engine's LIST_PAGE, as a number: config reaches only data (orphans.test.ts holds them equal).
+      each: { read: 4, written: 3, most: 1_000 },
     },
   },
   "packs/swap": {
