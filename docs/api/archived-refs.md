@@ -29,6 +29,10 @@ them, though nothing in it points at them, and anyone who can read the repositor
 **A force push alone doesn't take a secret out.** See [Removing one for good](#removing-one-for-good). Nobody can push to `refs/archive/`: githost refuses it with
 a hint to use the restore below.
 
+A wiki is a git repository of its own, and keeps its own tips. Every `archived-refs` request takes it as
+`<name>.wiki` (`/api/v3/repos/acme/web.wiki/archived-refs`), for whoever may make that request of its
+repository.
+
 ## Listing a ref's kept tips
 
 ```sh

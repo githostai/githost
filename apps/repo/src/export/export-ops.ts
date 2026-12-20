@@ -33,7 +33,7 @@ import {
 } from "./export.ts";
 
 /**
- * The other objects an export lists: CI logs, release assets (export-restore.md, 5), and the event
+ * The other objects an export lists: CI logs, release assets, and the event
  * log's segments past its window (githost#197).
  */
 const PREFIXES = ["ci/{key}/logs/", "releases/{id}/", SEGMENT_PREFIX];

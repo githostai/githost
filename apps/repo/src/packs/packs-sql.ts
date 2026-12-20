@@ -148,7 +148,7 @@ interface ReceiveVal {
   readonly reserved?: number | null;
   /** The packs listed when it opened (a push's, an import's): what its count was made against (Overlap). */
   readonly listed?: readonly string[] | undefined;
-  /** The multipart upload of its pack that it owns (push-via-r2.md); absent or null: none. */
+  /** The multipart upload of its pack that it owns; absent or null: none. */
   readonly uploadId?: string | null | undefined;
   /** A file staged from a page: the account whose commit may name it. */
   readonly stagedBy?: number | null | undefined;
@@ -661,7 +661,7 @@ function selectExpiredReceives(
 }
 
 /**
- * Record `uploadId` as receive `id`'s upload (push-via-r2.md), so its expiry aborts it: false when
+ * Record `uploadId` as receive `id`'s upload, so its expiry aborts it: false when
  * the receive is gone or past `now`, or already has one, and the caller aborts it instead.
  */
 function setReceiveUpload(

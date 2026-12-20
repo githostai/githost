@@ -1,4 +1,4 @@
-// The connector aspect's rules (design/account.md; ported from the gateway's accounts/connector.ts):
+// The connector aspect's rules (ported from the gateway's accounts/connector.ts):
 // githost as mcp's OAuth 2.1 authorization server, its state at the person who authorized. A code is
 // single use, bound to its client, redirect, PKCE challenge and resource, and a second use revokes
 // the grant its first use made (RFC 9700 §4.2.4). Refresh tokens rotate: the one just replaced may

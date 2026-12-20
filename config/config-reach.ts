@@ -1,4 +1,4 @@
-// What config reaches (program design/worker-config.md, "What config may import"): config/ and each
+// What config reaches: config/ and each
 // apps/<role>/resources.ts are read by Node (check:workers, selfhost, serve) and by every app's tsc,
 // so everything they value-import must be plain data that any of those can load and type-check. From
 // an app, that is its resources.ts, its route table (src/routes.ts) and the modules listed in

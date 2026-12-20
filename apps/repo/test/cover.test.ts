@@ -1,5 +1,5 @@
-// A clone's cover in the Workers runtime (packs/cover-ops.ts; program design/clone-cover.md,
-// design/cover-base.md): a full clone of a repository whose live packs can't be streamed asks for a
+// A clone's cover in the Workers runtime (packs/cover-ops.ts): a full clone of a repository whose
+// live packs can't be streamed asks for a
 // base of the default branch, which no clone waits for, then a rest beyond it, which clones wait for
 // on the line stream, and streams both with the packs listed since. A rest is dropped once a pack it
 // was built from leaves the list or any ref moves away from what it holds; a base only once its own

@@ -1,6 +1,6 @@
 // RepoService's `/imports/:owner/:name/…`: api's imports (S(api, imports) on the caller's seal),
 // carried to the repository's RepoDomain, R2 and the engine. Bytes go to R2 from here, never
-// through the Domain (system-design.md).
+// through the Domain.
 //
 // - `POST …` {size} → ImportStarted: the directory, RepoDomain /imports/start. 2 subrequests.
 // - `GET …/:id/parts/:n` → PartUrl: the directory, RepoDomain /imports/:id/url. 2.

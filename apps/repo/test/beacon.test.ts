@@ -1,4 +1,4 @@
-// The visibility beacon (src/repo/beacon.ts; program notebooks/edge-cache.md): RepoService's
+// The visibility beacon (src/repo/beacon.ts): RepoService's
 // `/-/vis/:owner/:name`, answered here in-process (handleRepoService's default beacon), as the
 // cached entrypoint answers it in production. What a cache may keep is the headers: only "public",
 // tagged with the repository's id; anything else never kept.

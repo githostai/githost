@@ -1,4 +1,4 @@
-//! A clone's cover (program design/clone-cover.md, design/cover-base.md): a pack built as a job and
+//! A clone's cover: a pack built as a job and
 //! stored at `key` in R2, so every full clone the live packs can't stream as they are streams stored
 //! bytes instead of having the engine build a pack per clone. A clone streams two:
 //!
@@ -41,7 +41,7 @@ struct CoverReq {
     /// A rest's: its base's key, whose index lists what isn't written again.
     #[serde(default)]
     exclude: Option<String>,
-    /// A whole cover built as a flight (program cover-flight.md): written in parts at
+    /// A whole cover built as a flight: written in parts at
     /// `<prefix>/<n>` as it's made, so the clones waiting for it follow it then; `key` is unused.
     #[serde(default)]
     flight: Option<CoverFlight>,
@@ -235,7 +235,7 @@ pub(crate) fn cover(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value
         head: Vec::new(),
     };
     // Every cover stores its index beside it, a base's and a rest's: whatever is ever named in a
-    // grant has one in R2, so no engine indexes it from scratch (engine-reads.md I1).
+    // grant has one in R2, so no engine indexes it from scratch.
     let mut entries: Vec<Indexed> = Vec::new();
     let mut built = crate::Built::default();
     let skip: Option<&dyn Fn(&ObjectId) -> bool> = if base.is_some() { Some(&held) } else { None };
@@ -300,7 +300,7 @@ fn flown(cfg: &Cfg, repo: &str, r: &CoverReq, fl: &CoverFlight) -> Res<serde_jso
     let t = std::time::Instant::now();
     // Begun before the fill, so the clones told to follow it hear the flight (and its keepalives)
     // while a cold engine fills, rather than give up on a flight not yet known and build their own
-    // (cover-flight.md, the cold first wave). Weighed by RepoDomain's count, or the disk's if larger.
+    // (the cold first wave). Weighed by RepoDomain's count, or the disk's if larger.
     let pack_dir = crate::objects_dir(cfg, repo).join("pack");
     // The disk it needs counts the fill not yet on disk as well as the flight's own file: begin's
     // check runs before the fill now (rev-eng). Room made for both first; short of it, the job fails

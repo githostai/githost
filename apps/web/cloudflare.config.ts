@@ -1,4 +1,4 @@
-// The web Worker (config/workers.ts; program system-design.md): its bindings come from its entry
+// The web Worker (config/workers.ts): its bindings come from its entry
 // there and its resources.ts, built by config/worker-config.ts like every Worker's. Its entrypoint
 // is its own (src/entry/worker.ts: the www redirect and git's paths), which hands the rest
 // to the adapter's handler; `cf build` delegates to `astro build`, which bundles it.
