@@ -762,11 +762,11 @@ interface SessionCodespaceTunnel {
   readonly expiresAt: number;
 }
 
-/** A stop as the owner's list shows it (its home Tenant's listing): when, whose login, why in their words. */
+/** A stop as the owner's list shows it (its home Tenant's listing): when, whose login, and why in their words (absent where they gave none). */
 interface SessionListedStop {
   readonly at: number;
   readonly by: string;
-  readonly why: string;
+  readonly why?: string | undefined;
 }
 
 type UsageActivity = "working" | "idle";

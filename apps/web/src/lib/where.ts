@@ -11,7 +11,20 @@ export interface WhereRunner {
   readonly kind: string;
   readonly capacity: number;
   readonly online: boolean;
+  /** What stands on it, as githost-runner last said it, a sentence each (lib/sessions.ts Runner). */
+  readonly conditions: readonly string[];
 }
+
+/**
+ * How githost-runner's condition begins while a computer's agents run without Claude Code's sandbox, which can't
+ * start there (crates/githostd/src/runner.rs UNSANDBOXED). Said wherever the computer is picked, so whoever starts
+ * an agent there knows before they do.
+ */
+const UNSANDBOXED = "Agents here run without Claude Code's sandbox";
+
+/** Whether a computer's agents run without Claude Code's sandbox. */
+export const unsandboxed = (r: WhereRunner): boolean =>
+  r.conditions.some((c) => c.startsWith(UNSANDBOXED));
 
 /**
  * Whether this githost runs agents in its containers and, for one, whether its owner keeps a Claude credential for it.
@@ -129,11 +142,15 @@ export function whereChoices(of: {
     ...computers.map((r) => ({
       value: r.id,
       label: `On ${r.name}`,
-      detail: r.online
-        ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
-        : starting
-          ? `Offline. It starts if ${r.name} connects within 15 minutes.`
-          : "Offline now.",
+      detail:
+        (r.online
+          ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
+          : starting
+            ? `Offline. It starts if ${r.name} connects within 15 minutes.`
+            : "Offline now.") +
+        (unsandboxed(r)
+          ? " Without Claude Code's sandbox, which can't start there: an agent can change any file the person who joined it can, and reach any host."
+          : ""),
       spend: signedIn(r.name),
     })),
   ];

@@ -97,6 +97,7 @@ import * as WikiTextSql from "./wiki-text/wiki-text-sql.ts";
 import * as StatusAroundOps from "./status/status-around-ops.ts";
 import * as StatusBackupOps from "./status/status-backup-ops.ts";
 import * as StatusOps from "./status/status-ops.ts";
+import * as Listing from "./listing/listing.ts";
 import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingFillOps from "./listing/listing-fill-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
@@ -981,22 +982,38 @@ class TenantDomain extends DurableObject<Env> {
                   Date.now(),
                 ),
               )
-            : key === "GET /agents/incidents"
-              ? json(ListingOps.incidents(access))
-              : key === "GET /agents/spend"
-                ? json(
-                    SpendOps.spend(
-                      access,
-                      SpendOps.boundsOf(url.searchParams, Date.now()),
-                      Date.now(),
-                    ),
-                  )
-                : json(
-                    ListingOps.list(
-                      access,
-                      ListingOps.queryOf(url.searchParams),
-                    ),
-                  );
+            : key === "GET /agents/said"
+              ? json(
+                  ListingOps.said(
+                    access,
+                    {
+                      creatorId: url.searchParams.has("creatorId")
+                        ? requiredIntParam(url, "creatorId")
+                        : null,
+                      repoId: null,
+                      after: null,
+                      limit: limitParam(url, Status.MAX_PAGE),
+                    },
+                    Listing.MAX_LED,
+                    Date.now(),
+                  ),
+                )
+              : key === "GET /agents/incidents"
+                ? json(ListingOps.incidents(access))
+                : key === "GET /agents/spend"
+                  ? json(
+                      SpendOps.spend(
+                        access,
+                        SpendOps.boundsOf(url.searchParams, Date.now()),
+                        Date.now(),
+                      ),
+                    )
+                  : json(
+                      ListingOps.list(
+                        access,
+                        ListingOps.queryOf(url.searchParams),
+                      ),
+                    );
       case "stops":
         return json(await StopsOps.left(access, param(params, "accountId")));
       case "views":

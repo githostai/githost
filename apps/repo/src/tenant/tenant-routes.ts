@@ -1101,6 +1101,8 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/projects",
     accepts: [principal],
     subrequests: 3,
+    // The caller's standing and the owner's numbering: 5 read (projects-rows.test.ts).
+    rows: { read: 12, written: 2 },
     summary:
       "{title, ownerLogin}: createProjectV2, for anyone inside. The directory numbers it (1), the Project is made (1), and on a failure there its row goes again (1). 201 Projects.ProjectVal; 404 for one outside.",
   },
@@ -1250,6 +1252,18 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: { read: 90, written: 0 },
     summary:
       "Home's reads 1 and 2 in one call: {incidents, spend}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. Whoever reads the Tenant's people.",
+  },
+  {
+    aspect: "listing",
+    method: "GET",
+    path: "/agents/said",
+    accepts: [principal],
+    subrequests: 1,
+    // GET /statuses/latest's, then the agents the caller leads, at most MAX_LED: each its place, its
+    // row and whether the caller reads it (listing.test, "answers who the caller leads").
+    rows: { read: 60, written: 0, each: { read: 3, written: 0, most: 100 } },
+    summary:
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, whoever spoke last first, each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",
