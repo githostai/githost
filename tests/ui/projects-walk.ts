@@ -1388,13 +1388,11 @@ try {
       });
     const board = await newView(main.path, "board");
     const col = (name: string) =>
-      page
-        .locator(".pj-cols > .pj-slot")
-        .filter({
-          has: page.locator(".pj-col-name", {
-            hasText: new RegExp(`^${name}$`),
-          }),
-        });
+      page.locator(".pj-cols > .pj-slot").filter({
+        has: page.locator(".pj-col-name", {
+          hasText: new RegExp(`^${name}$`),
+        }),
+      });
     const cards = async (name: string) => col(name).locator(".pj-card").count();
     const menuOf = (name: string) =>
       page.getByRole("button", {
