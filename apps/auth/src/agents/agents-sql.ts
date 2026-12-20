@@ -6,7 +6,7 @@ import { MAX_AGENT_ID } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import migration0017 from "../../migrations/agents/0017-tables.sql";
 import migration0018 from "../../migrations/agents/0018-owner-demoted.sql";
-import migration0019 from "../../migrations/agents/0019-walks-kept.sql";
+import migration0020 from "../../migrations/agents/0020-walks-kept.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import * as Agents from "./agents.ts";
 
@@ -14,7 +14,7 @@ import * as Agents from "./agents.ts";
 const agentsMigrations: readonly Migration[] = [
   { aspect: "agents", version: 17, name: "tables", sql: migration0017 },
   { aspect: "agents", version: 18, name: "owner-demoted", sql: migration0018 },
-  { aspect: "agents", version: 19, name: "walks-kept", sql: migration0019 },
+  { aspect: "agents", version: 20, name: "walks-kept", sql: migration0020 },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
 ];
