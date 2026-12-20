@@ -522,7 +522,7 @@ interface Model {
   readonly access: ReadonlyMap<string, Reach.Role>;
 }
 
-/** The rule as its statement reads (design/tenant.md, "The one rule"), written apart from its SQL. */
+/** The rule as its statement reads, written apart from its SQL. */
 function modelRank(
   m: Model,
   repoId: number,
@@ -1897,6 +1897,48 @@ describe("membership", () => {
     for (let i = 0; i < 4; i++)
       await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
     expect(await leftQueued()).toEqual([]);
+  });
+
+  it("tells auth an owner became a member, by a change of role or a restore, and of no other change", async () => {
+    await addAccount(env.directory, { id: A.member, login: "Lisa" });
+    const demoted = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: unknown, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ payload: string }>(
+              "SELECT payload FROM actor_queue WHERE type = 'reach/owner-demoted'",
+            )
+            .toArray()
+            .map((row): unknown => JSON.parse(row.payload)),
+      );
+    const path = "/reach/members/" + String(A.member);
+    const admin: Caller = {
+      kind: "service",
+      iss: "api",
+      purpose: "admin",
+      for: null,
+    };
+    const put = (role: string) => ok(t(), "PUT", path, as("person"), { role });
+    const sent = async (): Promise<void> => {
+      for (let i = 0; i < 4; i++)
+        await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
+      expect(await demoted()).toEqual([]);
+    };
+    await put("member");
+    await put("owner");
+    await put("owner");
+    expect(await demoted()).toEqual([]);
+    await put("member");
+    expect(await demoted()).toMatchObject([{ memberId: A.member }]);
+    await sent();
+
+    await put("owner");
+    await ok(t(), "PUT", path + "/restore", admin, {
+      role: "member",
+    });
+    expect(await demoted()).toMatchObject([{ memberId: A.member }]);
+    await sent();
   });
 
   it("refuses removing or demoting the last owner, and allows it once another owner exists", async () => {

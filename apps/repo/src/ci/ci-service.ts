@@ -1,5 +1,5 @@
 // The ci aspect's service routes (RepoService): a job's log, uploaded whole by the runner when the
-// job ends, on that job's claims (program design/ci.md, "Logs"), and read back; and a run
+// job ends, on that job's claims, and read back; and a run
 // attempt's logs as one ZIP. api passes the request on as it came; repo's Worker is the one that
 // binds the engine (config/workers.ts's DAG) and the engine's bucket.
 //

@@ -1,5 +1,6 @@
 // The credential aspect's contract fixtures: verify, sign-in, sessions and tokens.
 
+import type * as Agents from "../../src/agents/agents.ts";
 import type * as Credential from "../../src/credential/credential.ts";
 import type * as Rate from "@githost/lib/ratelimit";
 import { ACCOUNTS, credential, type Fixture } from "./fixture.ts";
@@ -76,11 +77,28 @@ const CREDENTIAL_FIXTURES = {
       purpose: "member-left",
       for: "person",
     },
-    body: { memberId: ACCOUNTS.person },
+    body: { memberId: ACCOUNTS.person, at: 1_000 },
     status: 204,
     answer: null,
     match: [],
-  } satisfies Fixture<{ readonly memberId: number }, null>,
+  } satisfies Fixture<Agents.MemberLeftBody, null>,
+  theTokensAFormerOwnerMadeEnd: {
+    name: "the tokens a former owner made for an org's agent end",
+    method: "POST",
+    route: "/tokens/owner-demoted",
+    path: "/tokens/owner-demoted",
+    account: "agent",
+    caller: {
+      kind: "service",
+      iss: "auth",
+      purpose: "member-left",
+      for: "person",
+    },
+    body: { memberId: ACCOUNTS.person, at: 1_000 },
+    status: 204,
+    answer: null,
+    match: [],
+  } satisfies Fixture<Agents.MemberLeftBody, null>,
   gitVerifiesAPersonalTokenThroughAuthService: {
     name: "git verifies a personal token through AuthService: the tail's account seals it",
     method: "POST",
