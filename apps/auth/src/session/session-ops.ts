@@ -3891,7 +3891,7 @@ async function wakeSession(
   access: Account.ContextAccess,
   now: number,
 ): Promise<void> {
-  const by = await requireMayRun(access, "wake", now);
+  const by = await requireMayRun(access);
   const { context } = access;
   const budget = await BudgetSpendOps.standing(context, access.rid);
   const agent = refreshAgent(context);

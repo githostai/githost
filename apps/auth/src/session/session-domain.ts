@@ -167,7 +167,7 @@ async function putRole(
 
 /** POST /session/wake. */
 async function postWake(access: Account.ContextAccess): Promise<Response> {
-  await SessionOps.wakeSession(access);
+  await SessionOps.wakeSession(access, Date.now());
   return new Response(null, { status: 204 });
 }
 
