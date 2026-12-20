@@ -188,7 +188,8 @@ node scripts/trial/up.ts --host trial.example.com --prefix trial --namespace 310
 It deploys the checkout with a sign-in provider of its own, at `signin.<host>`, so there's nothing to register with GitHub or
 Google, and claims the administrator, `operator`. Anyone with the provider's passphrase can sign in as anyone, so keep the
 trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. The namespace is the first of eight ids
-that no other instance in the account uses. [Remove it](#removing-an-instance) when you're done, then delete the folder.
+that no other instance in the account uses. [Remove it](#removing-an-instance) when
+you're done, which takes the sign-in provider too, then delete the folder.
 
 ## `pnpm selfhost`'s flags
 
@@ -216,12 +217,20 @@ that no other instance in the account uses. [Remove it](#removing-an-instance) w
 
 The deploy checks none of this for you:
 
-- **Read every migration** between the live version and the new one. A new table or column is safe. One that drops or
-  rebuilds a table needs a second look, since [nothing goes back by itself](#sign-in-checked).
+- **Read every migration** between the live version and the new one. `/api/v3/meta` on the instance says which commit it
+  runs, as `githost_version`:
+
+  ```sh
+  git log -p <githost_version>..HEAD -- ':(glob)**/migrations/**'
+  ```
+
+  A new table or column is safe. One that drops or rebuilds a table needs a second look, since
+  [nothing goes back by itself](#sign-in-checked).
+
 - **Run one deploy at a time.** Two at once can leave the Workers on different versions.
 - **If the instance is already misbehaving, check that a push works first.** Otherwise the deploy gets the blame for an
   outage of Cloudflare's.
-- **Note each D1 database's restore point:** `wrangler d1 time-travel info <database>` prints its bookmark.
+- **Note the time.** A D1 database can go back to [any moment of the last 30 days](backup.md#on-a-bad-day).
 - **Have a recent backup.**
 
 A deploy that damages or drops stored data has one way back: a fresh instance, at the version the backup was taken on, with
@@ -290,9 +299,6 @@ upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them buildin
 
 ## What runs
 
-In Cloudflare's list of API tokens, `<prefix>-packs-s3` can show as never used, because signing a URL doesn't count as
-use. Imports and CI logs need it, so don't delete it.
-
 Eight Workers, `<prefix>-web`, `-api`, `-mcp`, `-git`, `-auth`, `-repo`, `-hooks` and `-engine`.
 `web` answers at `<host>` and `www.<host>`, `api` at `api.<host>`, and `mcp` at `<host>/mcp`.
 `mcp.<host>/mcp` answers too, for clients set up with that address.
@@ -308,6 +314,9 @@ Beside them:
 | Rendered pages and code reads that never change                  | KV                                                                            |
 | Work between Workers                                             | Queues, with one dead-letter queue, `<prefix>-dead`                           |
 | The git engine, and what runs workflows                          | Containers                                                                    |
+
+An API token too, `<prefix>-packs-s3`, which signs links to the packs bucket. Cloudflare can list it as never used,
+because signing a link doesn't count as use. Imports and CI logs need it, so don't delete it.
 
 ### The packs bucket's rules
 

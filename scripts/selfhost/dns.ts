@@ -3,6 +3,8 @@
 // operator's website, and takes the name from another Worker, which could be another githost's. So nothing but
 // this check protects an address.
 
+import { jsonOf, said, type CfResult } from "./cf.ts";
+
 export interface DnsRecord {
   readonly name: string;
   readonly type: string;
@@ -58,4 +60,40 @@ export async function addressProblems(
       `${ours.web} is at ${at.join(" and ")}, and a deploy would take it off there`,
     );
   return problems;
+}
+
+/** addressProblems, asking the account through `cf`: every Worker's hostnames, and `zoneName`'s records. */
+export async function addressProblemsNow(
+  run: (args: string[]) => Promise<CfResult>,
+  zoneName: string,
+  hosts: readonly [string, ...string[]],
+  ours: { readonly web: string; readonly all: readonly string[] },
+): Promise<string[]> {
+  const ask = async <T>(args: string[]): Promise<T> => {
+    const r = await run(args);
+    if (r.code !== 0)
+      throw new Error(`cf ${args.join(" ")} failed:\n${said(r)}`);
+    return jsonOf<T>(r, `cf ${args.join(" ")}`);
+  };
+  const account: Holder[] = [];
+  for (let page = 1; ; page++) {
+    const batch = await ask<
+      {
+        name: string;
+        references?: { domains?: { hostname: string }[] | null } | null;
+      }[]
+    >(["workers", "list", "--page", String(page), "--per-page", "100"]);
+    for (const w of batch)
+      account.push({
+        name: w.name,
+        hostnames: (w.references?.domains ?? []).map((d) => d.hostname),
+      });
+    if (batch.length < 100) break;
+  }
+  return addressProblems(hosts, ours, account, (name) =>
+    ask<DnsRecord[]>([
+      ...["dns", "records", "list", "--zone", zoneName],
+      ...["--name-exact", name],
+    ]),
+  );
 }
