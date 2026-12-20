@@ -143,8 +143,8 @@ const ALARM_BUDGETS = {
    * wait for the next alarm.
    */
   RepoDomain: 35,
-  /** Its views' deliveries (1 each). */
-  TenantDomain: 4,
+  /** reach/forget's page (4) or its views' deliveries (1 each), and a collaborator's change told (1). */
+  TenantDomain: 5,
   /**
    * One ask for its container (5, boot-actor.ts; it never holds two), and three of its other
    * messages (1 each or none), so what an ask leads to is sent by the same alarm.

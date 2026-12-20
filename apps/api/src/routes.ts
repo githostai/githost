@@ -503,6 +503,15 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "GET",
+    path: "/api/instance/backup",
+    accepts: [raw, anonymous],
+    subrequests: 2,
+    summary:
+      "{at}: when the instance's newest backup that read back whole was made, epoch ms, or null when none has, for a watch outside the instance; nothing else of a backup. No credential read: the client address's limit (1), then the engine's GET /backup/newest on S(api, backup.newest) for a stranger (1) (rest/instance-ops.ts).",
+  },
+  {
+    aspect: "admin",
     method: "PUT",
     path: "/api/admin/instance",
     accepts: [raw],

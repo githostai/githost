@@ -156,3 +156,40 @@ describe("the instance's line for a site administrator (/api/admin/instance)", (
     expect(w.sent.some((s) => s.to === "engine")).toBe(false);
   });
 });
+
+describe("when the newest good backup was made, for anyone (/api/instance/backup)", () => {
+  const NEWEST = "/api/instance/backup";
+
+  it("answers the time alone, whatever else the engine says", async () => {
+    const asked: Sent[] = [];
+    const w = fakeWorld({
+      engine: (s) => {
+        asked.push(s);
+        return {
+          status: 200,
+          body: { at: 1_797_503_000_000, repositories: 9 },
+        };
+      },
+    });
+    const r = await call(w, "GET", NEWEST);
+    expect([r.status, r.body]).toEqual([200, { at: 1_797_503_000_000 }]);
+    expect(w.sent.map((s) => [s.to, s.path])).toEqual([
+      ["engine", "/backup/newest"],
+    ]);
+    const to = asked[0];
+    if (to === undefined) throw new Error("no call");
+    expect(await claimAt(to, "engine")).toEqual({
+      iss: "api",
+      purpose: "backup.newest",
+      acting: "anonymous",
+    });
+  });
+
+  it("answers null when none has read back whole, and refuses a write", async () => {
+    const w = fakeWorld({
+      engine: () => ({ status: 200, body: { at: null } }),
+    });
+    expect((await call(w, "GET", NEWEST)).body).toEqual({ at: null });
+    expect((await call(w, "POST", NEWEST)).status).toBe(405);
+  });
+});

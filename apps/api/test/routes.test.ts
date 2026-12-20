@@ -3133,6 +3133,19 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "GET",
+    route: "/api/instance/backup",
+    name: "a stranger",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        engine: () => ({ status: 200, body: { at: null } }),
+      });
+      await call(w, "GET", "/api/instance/backup");
+      return w;
+    },
+  },
+  {
     method: "PUT",
     route: "/api/admin/instance",
     name: "a caller not yet verified",
@@ -5556,6 +5569,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/signin": 4,
       "POST /api/admin/signin/invites": 5,
       "GET /api/instance": 2,
+      "GET /api/instance/backup": 2,
       "GET /api/v3": 3,
       "GET /api/me": 3 + Me.BOUNDS.viewerMe,
       "PUT /api/admin/instance": 4,
