@@ -1,6 +1,5 @@
 // `node --test tests/backup/client.test.ts`: backup.ts's client against a local server that misbehaves
-// as try.githost.ai did in the restore drill (projects/selfhost/notebooks/restore-plan.md in the
-// program repository): an upload answered 429, and an upload that never answered, which hung a whole
+// as a second instance did in the Dec 16 restore drill: an upload answered 429, and an upload that never answered, which hung a whole
 // restore for 40 minutes before the client had a limit.
 import assert from "node:assert/strict";
 import {
@@ -244,8 +243,8 @@ void test("a body that keeps coming isn't cut off, however long it takes", async
 
 void test("a backup stopped mid-export drops its export before it exits", async () => {
   // On 2026-12-16 a run that died while downloading githost/program's packs left its export open,
-  // and its snapshot's triggers failed every write to the repository once a deploy added a column
-  // (program projects/selfhost/notebooks/restore-plan.md). A stopped Container gets SIGTERM first.
+  // and its snapshot's triggers failed every write to the repository once a deploy added a column.
+  // A stopped Container gets SIGTERM first.
   const seen: string[] = [];
   let downloading: () => void = () => {};
   const started = new Promise<void>((r) => (downloading = r));
