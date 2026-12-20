@@ -706,6 +706,47 @@ async function tokenRoutes(
         next: null,
       }),
     );
+  // A change answers the token as changed. With no new name, its name says which fields were sent,
+  // so a test sees that the page sends only what changed. A later end is auth's 422.
+  if (method === "PATCH" && /^\/tokens\/[^/]+$/.test(path)) {
+    const tokenId = path.slice("/tokens/".length);
+    const rows: unknown[] = Array.isArray(list.tokens) ? list.tokens : [];
+    const was = rows.map(record).find((t) => t.tokenId === tokenId);
+    if (was === undefined) return refused(404, "not-found", "No such token");
+    const b = record(await request.json());
+    if (
+      typeof b.expiresAt === "number" &&
+      typeof was.expiresAt === "number" &&
+      b.expiresAt > was.expiresAt
+    )
+      return refused(422, "invalid", "A later end comes by renewing it");
+    return json(
+      JSON.stringify({
+        ...was,
+        ...b,
+        name:
+          typeof b.name === "string"
+            ? b.name
+            : `sent ${Object.keys(b).join(" ")}`,
+      }),
+    );
+  }
+  if (method === "POST" && /^\/tokens\/[^/]+\/rotate$/.test(path)) {
+    const b = record(await request.json());
+    const expires = record(b.expires);
+    return new Response(
+      JSON.stringify({
+        token: "ghp_renewedonce",
+        view: {
+          ...record(record(fixture.created).view),
+          name: `renewed ${String(expires.kind)}`,
+          tokenId: "t11",
+        },
+        ended: { tokenId: path.split("/")[2], sessions: 0 },
+      }),
+      { status: 201, headers: { "content-type": "application/json" } },
+    );
+  }
   if (method === "DELETE" && path.startsWith("/tokens/"))
     return new Response(null, { status: 204 });
   return undefined;

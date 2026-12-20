@@ -23,7 +23,11 @@ import type {
   Reach,
   Views,
 } from "@githost/repo/tenant";
-import type { ReadableAnswer, ReposAnswer } from "@githost/repo/reads";
+import type {
+  ReadableAnswer,
+  ReposAnswer,
+  WikisAnswer,
+} from "@githost/repo/reads";
 import type * as Inbox from "@githost/repo/inbox";
 import {
   INBOX_FIXTURES,
@@ -941,7 +945,11 @@ function readsHandler(
       },
       found: [...found, ...named].map((f) => ({
         ...f,
-        repo: { ...f.repo, archived: f.repo.repoId === ARCHIVED },
+        repo: {
+          ...f.repo,
+          archived: f.repo.repoId === ARCHIVED,
+          hasWiki: true,
+        },
       })),
     } satisfies ReadableAnswer;
   }
@@ -963,6 +971,36 @@ function readsHandler(
         ? { total: { count: repos.length, capped: false } }
         : {}),
     };
+  }
+  if (method === "GET" && url.pathname === "/reads/wikis") {
+    READS_ASKED.push(url);
+    return {
+      pages: [
+        {
+          repoId: DOCS,
+          ownerId: ORG,
+          ownerLogin: "octo-org",
+          repoName: "docs",
+          visibility: "private",
+          name: "Release Process",
+          path: "ops/Release Process.md",
+          title: "Release process",
+          titleRanges: [[0, 7]],
+          lines: [
+            {
+              text: "cut a release",
+              ranges: [[6, 13]],
+              before: true,
+              after: false,
+            },
+          ],
+          updatedAt: null,
+          updatedBy: null,
+        },
+      ],
+      more: true,
+      withheld: ["contents"],
+    } satisfies WikisAnswer;
   }
   if (method === "GET" && url.pathname === "/reads/reviews") {
     READS_ASKED.push(url);

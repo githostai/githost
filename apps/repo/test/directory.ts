@@ -5,6 +5,7 @@ import {
   FACTS_MIGRATIONS,
 } from "@githost/directory/schema";
 import factsTables from "../../../packages/directory/migrations/facts/0004-entry.sql";
+import wikiPages from "../../../packages/directory/migrations/facts/0008-wiki-pages.sql";
 import factsTopics from "../../../packages/directory/migrations/facts/0006-topics.sql";
 import directory from "../../../packages/directory/migrations/directory/0020-no-project-folder.sql";
 import projectStatus from "../../../packages/directory/migrations/directory/0021-project-status.sql";
@@ -12,7 +13,7 @@ import formerIds from "../../../packages/directory/migrations/directory/0022-for
 import projectTeams from "../../../packages/directory/migrations/directory/0023-project-teams.sql";
 
 /** The fact store's schema (schema.ts FACTS_MIGRATIONS). */
-const facts = factsTables + "\n" + factsTopics;
+const facts = [factsTables, wikiPages, factsTopics].join("\n");
 
 /** The directory's schema (schema.ts DIRECTORY_MIGRATIONS), so tests see the tables D1 has. */
 const schema = [directory, projectStatus, formerIds, projectTeams].join("\n");
@@ -74,7 +75,7 @@ async function applyFacts(db: D1Database): Promise<void> {
     .first();
   if (there !== null) return;
   await db.batch([
-    ...statements(facts).map((s) => db.prepare(s)),
+    ...[facts].flatMap(statements).map((s) => db.prepare(s)),
     db.prepare(
       "CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)",
     ),

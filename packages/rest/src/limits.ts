@@ -73,6 +73,39 @@ function expiresOf(v: unknown, now: number): number | null | undefined {
   return at;
 }
 
+/**
+ * A token changed in place (PATCH): only the fields given. `expires_at` only brings its end earlier,
+ * so null ("never") is refused here: a later end comes by renewing it, which gives a new secret.
+ */
+interface ChangeBody {
+  readonly name?: string | undefined;
+  readonly permissions?: Record<string, "read" | "write"> | undefined;
+  readonly repositories?: readonly string[] | "all" | undefined;
+  readonly expiresAt?: number | undefined;
+}
+
+function parseChange(b: Record<string, unknown>, now: number): ChangeBody {
+  const name = b["name"];
+  if (name !== undefined && typeof name !== "string")
+    throw fail(422, "name must be text");
+  const expiresAt = expiresOf(b["expires_at"], now);
+  if (expiresAt === null)
+    throw fail(
+      422,
+      "expires_at: a token's end only comes earlier in place. Renew it for a later one",
+    );
+  return {
+    ...(name === undefined ? {} : { name }),
+    ...(b["permissions"] === undefined
+      ? {}
+      : { permissions: permissionsOf(b["permissions"]) }),
+    ...(b["repositories"] === undefined
+      ? {}
+      : { repositories: repositoriesOf(b["repositories"]) }),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+  };
+}
+
 /** The repositories' ids, as the caller reads them: one it can't see is one that isn't there. */
 async function idsOf(
   names: readonly string[],
@@ -253,5 +286,5 @@ async function withGrant<T>(
   }
 }
 
-export { idsOf, parseGrant, parseLimits, requireKnown, withGrant };
-export type { GrantBody, LimitsBody, Readable };
+export { idsOf, parseChange, parseGrant, parseLimits, requireKnown, withGrant };
+export type { ChangeBody, GrantBody, LimitsBody, Readable };
