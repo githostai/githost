@@ -5,6 +5,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/runner/0004-tables.sql";
+import migration0005 from "../../migrations/runner/0005-back-by-agents.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as Runner from "./runner.ts";
 
@@ -17,6 +18,12 @@ const runnerMigrations: readonly Migration[] = [
     version: 1,
     name: "initial",
     sql: keyFound0001,
+  },
+  {
+    aspect: "runner",
+    version: 5,
+    name: "back-by-agents",
+    sql: migration0005,
   },
 ];
 
