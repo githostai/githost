@@ -57,6 +57,11 @@ A read takes one of three ways, and which one decides whether it still works in 
 - **Everything else** (a filter, a sort by a field, groups, sums, charts, auto-archive) works from a copy of the open
   items and their values, kept in the object's memory. It's read whole the first time it's needed after the object wakes, and
   each write keeps it current (`selectLiveItems`).
+- **A filter is compiled against the fields in hand** (projects-filter.ts), and makes no call. An iteration field keeps
+  only a window (the active one, the next 50 and the last 3 completed) plus the iterations its items name. So before a
+  filter is compiled, `fieldsTitled` reads what it names beyond that: a title by a point read, and an offset that
+  reaches past the window (`@current-5`) as the iterations from today back or ahead that far, one bounded read each way
+  for at most two fields (212 rows). Offsets count among every iteration, not only those in hand.
 
 The copy is why there's a limit of `MAX_COPIED_ITEMS` open items: at 50,000 it took 3.5 s to read and about 60 MB, in an
 object that has 128. Past the limit, a view that needs it says how many items there are and that it can't be filtered,
