@@ -36,10 +36,11 @@ import {
   cursorOf,
   field,
   listHref,
+  layoutOf,
   listSearch,
+  madeHref,
   makeProject,
   PROJECTS_LISTED,
-  projectHref,
   sortOf,
   templateOf,
   TITLE_MAX,
@@ -346,6 +347,7 @@ async function created(
     { id: found.view.repo.ownerId, login: owner },
     title,
     templateOf(form),
+    layoutOf(form),
   );
   if (typeof made === "string") return made;
   try {
@@ -360,7 +362,11 @@ async function created(
       303,
     );
   }
-  return Astro.redirect(projectHref(made), 303);
+  // "Import this repository's items": its Add from a repository, with this one chosen.
+  return Astro.redirect(
+    madeHref(made, form.get("import") === "here" ? name : undefined),
+    303,
+  );
 }
 
 /**

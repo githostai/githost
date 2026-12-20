@@ -26,8 +26,8 @@ The front page is served at `/` only to someone who isn't signed in (`strangerAt
   `components/front/demo.ts`. That's how the page can say "this is the product". So after changing
   `AgentHeader`, `AgentTreeList`, `MergeBox` or `Comment`, look at the front page too.
 - **The front page and /features share words.** The cards under "What githost does today" are the
-  areas and claims in `features.ts`, and the button under them counts its lines. Adding a line, or
-  marking one `soon`, changes the front page.
+  areas and claims in `features.ts`, and the button under them counts its lines. Adding a line changes
+  the front page.
 - **The tagline is in three places:** `COPY.tagline` in `apps/web/src/lib/brand-copy.ts`, which the
   front page and the sign-in page read, `README.md`, and the link picture (`brand/mark/social.ts`).
 - **The screenshots are the docs' own.** `pnpm docs:shots` takes them from the seeded demo
@@ -53,8 +53,8 @@ Each is true in a particular sense. Keep the sense if you reword it.
 
 ## Before you merge
 
-1. Check each claim against the docs and the code on `main`, not against a plan. Something nobody
-   can use yet is marked `soon`.
+1. Check each claim against the docs and the code on `main`, not against a plan. A line goes
+   on /features once somebody can do it on githost, and not before.
 2. Look at the whole page signed out, light and dark, at 390 and 1440 wide, in Safari's engine as
    well as Chrome.
 3. Compare each picture with the one it replaces, not only the words and the layout. Every picture

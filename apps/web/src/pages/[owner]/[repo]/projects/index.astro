@@ -62,7 +62,7 @@ const actions = linkable !== undefined || tab.canCreate;
           )}
         </Menu>
       )}
-      {tab.canCreate && <NewProject action={projectsPath(name)} note={`Owned by ${owner} and linked to this repository.`} templates={tab.templates} refused={newRefused} />}
+      {tab.canCreate && <NewProject action={projectsPath(name)} note={`Owned by ${owner} and linked to this repository.`} templates={tab.templates} refused={newRefused} here={name} />}
     </Fragment>}
     <Fragment slot="notes">
       {tab.refused !== undefined && <Flash variant="danger" title={tab.refused.op === "create" ? "Not created." : tab.refused.op === "link" ? "Not linked." : "Not unlinked."} focus={tab.refused.op !== "create"}>{tab.refused.text}</Flash>}

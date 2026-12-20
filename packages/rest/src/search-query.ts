@@ -563,6 +563,43 @@ export function repoQuery(q: string): RepoQuery {
   };
 }
 
+/** A search across wikis as the merged reads take it: the words, and what narrows them. */
+export interface WikiQuery {
+  /** As typed: "a phrase", NOT, OR and a word's start* are the search's to read. */
+  readonly words: string;
+  readonly in: "title" | "text" | undefined;
+  readonly owner: string | null;
+  readonly ignored: readonly string[];
+}
+
+/**
+ * A search across wikis' query: in:title, in:body, user: and org: narrow it; any other qualifier, or a
+ * second value for one, is ignored (and said so). repo: is one of those: one wiki has a search of its own.
+ */
+export function wikiQuery(q: string): WikiQuery {
+  let where: WikiQuery["in"];
+  let owner: string | null = null;
+  const words: string[] = [];
+  const ignored: string[] = [];
+  const once = onceEach();
+  for (const t of tokensOf(q)) {
+    const m = /^(-?[a-z-]+):(.+)$/i.exec(t);
+    if (m === null) {
+      words.push(t);
+      continue;
+    }
+    const k = (m[1] ?? "").toLowerCase();
+    const raw = (m[2] ?? "").replaceAll('"', "");
+    const value = raw.toLowerCase();
+    if (!once(narrows(k, value))) ignored.push(t);
+    else if (k === "in" && (value === "title" || value === "body"))
+      where = value === "title" ? "title" : "text";
+    else if ((k === "org" || k === "user") && OWNER.test(raw)) owner = raw;
+    else ignored.push(t);
+  }
+  return { words: words.join(" "), in: where, owner, ignored };
+}
+
 /** A topic, as a repository holds it. */
 const TOPIC = /^[a-z0-9][a-z0-9-]{0,49}$/;
 

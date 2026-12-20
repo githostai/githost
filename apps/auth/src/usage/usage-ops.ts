@@ -9,6 +9,7 @@
 // plugin reports each turn's tokens, and its reports are the spend.
 //
 // Each counts once, however often it's told: a call by the engine's id for it, a turn by the plugin's.
+import { countItems } from "@githost/lib/row-meter-part";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
@@ -582,6 +583,8 @@ async function getDays(
     by: "day",
     since: Ledger.dayOf(now - (days - 1) * Ledger.DAY_MS),
   });
+  // A row for each day and model (more than this budget's: those above are read where they're kept).
+  countItems(used.length);
   return {
     days: byKey(used)
       .sort((a, b) => (a.key < b.key ? 1 : -1))
