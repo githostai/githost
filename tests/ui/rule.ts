@@ -1538,7 +1538,11 @@ export function trailRule({ tolerance = 1.5 } = {}): Inset[] {
       // A glyph in a box of its own drawing (a tinted tile, a ringed badge) leads from the box,
       // which is what a reader sees, not from the glyph centered inside it.
       let drawn: Element = b;
-      for (let a = b.parentElement; a !== null && a !== h; a = a.parentElement) {
+      for (
+        let a = b.parentElement;
+        a !== null && a !== h;
+        a = a.parentElement
+      ) {
         const s = getComputedStyle(a);
         if (
           s.backgroundColor !== "rgba(0, 0, 0, 0)" ||

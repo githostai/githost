@@ -155,6 +155,12 @@ interface AxeFound {
     nodes: { target: string[] }[];
   }[];
 }
+// What --axe injects into the page: axe-core's own global, as much of it as this calls.
+declare global {
+  interface Window {
+    axe: { run(c: Document, o: object): Promise<AxeFound> };
+  }
+}
 interface AxeHit {
   id: string;
   impact: string;
@@ -700,13 +706,7 @@ try {
                     const axeAt = performance.now();
                     await page.evaluate(`${axeSource()}\n;undefined`);
                     const found = await page.evaluate(async () => {
-                      const r = await (
-                        window as unknown as {
-                          axe: {
-                            run(c: Document, o: object): Promise<AxeFound>;
-                          };
-                        }
-                      ).axe.run(document, {
+                      const r = await window.axe.run(document, {
                         runOnly: {
                           type: "tag",
                           values: [
@@ -1027,7 +1027,9 @@ try {
   } else if (RULE !== "overflow")
     say(`touch: every control at 390 shows without a hover`);
   if (AXE && axeFound.length === 0)
-    say(`axe: nothing found, on ${views} page views (axe took ${Math.round(axeMs / 1000)}s)`);
+    say(
+      `axe: nothing found, on ${views} page views (axe took ${Math.round(axeMs / 1000)}s)`,
+    );
   else if (AXE) {
     const byRule = new Map<string, AxeHit[]>();
     for (const h of axeFound)
@@ -1045,7 +1047,9 @@ try {
       console.log(
         `  ${id} (${hits[0]?.impact ?? ""}): ${hits[0]?.help ?? ""}: ${hits.length} nodes, ${views.size} views`,
       );
-      for (const [t, n] of [...targets].sort((x, y) => y[1] - x[1]).slice(0, 60))
+      for (const [t, n] of [...targets]
+        .sort((x, y) => y[1] - x[1])
+        .slice(0, 60))
         console.log(`    ${n}× ${t.slice(0, 140)}`);
       console.log(`    in ${[...views].join("; ")}`);
     }
