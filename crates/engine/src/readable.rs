@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use gix::ObjectId;
 use std::collections::HashSet;
 
-use crate::{Cfg, Res, View, internal_get, listed_name, upload};
+use crate::{Cfg, Res, View, internal_get, upload};
 
 /// What a read by id is checked against: the Repo DO's, in a code call's params or a fetch's head.
 #[derive(serde::Deserialize, Default, Clone, Debug)]
@@ -46,9 +46,14 @@ impl Readable {
 }
 
 impl Readable {
-    /// What an id was refused by, for the log: whether a listed pack holds it, and what was asked.
-    pub(crate) fn says(&self, stored: bool) -> String {
-        let held = if stored { "though a listed pack holds it" } else { "and no listed pack holds it" };
+    /// What an id was refused by, for the log: the listed pack that holds it, if one does, whether
+    /// that pack was to vouch for it, and what was asked.
+    pub(crate) fn says(&self, holder: Option<&str>) -> String {
+        let held = match holder {
+            None => "and no listed pack holds it".to_owned(),
+            Some(k) if self.fresh.iter().any(|f| f == k) => format!("though {k} holds it, listed since the set"),
+            Some(k) => format!("though {k} holds it, which can't vouch for it"),
+        };
         format!("{held} (reachable set {}, {} packs listed since)", self.reach.as_deref().unwrap_or("none"), self.fresh.len())
     }
 }
@@ -62,18 +67,11 @@ pub(crate) struct Judge {
 impl Judge {
     /// `r`'s set and packs, under `view`. A pack `fresh` names that the view doesn't hold is passed over.
     pub(crate) fn of(cfg: &Cfg, repo: &str, view: &View, r: &Readable) -> Res<Judge> {
-        let dir = view.dir().join("objects").join("pack");
         let mut fresh = Vec::new();
         for k in &r.fresh {
-            // Rewritten since the list was read: its output is listed in its place.
-            let Ok(name) = listed_name(cfg, repo, k) else { continue };
-            let idx = dir.join(format!("pack-{name}.idx"));
-            // Not in the view: listed after the call's packs were, or a hidden pack it left out.
-            // Nothing is read from it here, so it vouches for nothing.
-            if !idx.try_exists()? {
-                continue;
-            }
-            fresh.push(gix_pack::index::File::at(idx, gix::hash::Kind::Sha1)?);
+            // Not in the view: listed after the call's packs were, rewritten since the list was read,
+            // or a hidden pack it left out. Nothing is read from it here, so it vouches for nothing.
+            fresh.extend(view.index(k)?);
         }
         Ok(Judge { reach: reach(cfg, repo, r)?, fresh })
     }
