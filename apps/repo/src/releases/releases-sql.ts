@@ -3,6 +3,7 @@
 // in one query. Every write to a release or its assets
 // bumps the release's version.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { countItems } from "@githost/lib/row-meter-part";
 import migration0003 from "../../migrations/releases/0003-tables.sql";
 import migration0004 from "../../migrations/releases/0004-roots-log.sql";
 import migration0005 from "../../migrations/releases/0005-roots-by-index.sql";
@@ -106,29 +107,35 @@ function fromReleaseRow(
 
 /**
  * The assets of `releaseIds`, at most LISTED_ASSETS each, by id: the uploaded ones, and the
- * uploading ones too when `uploading` (the caller may write).
+ * uploading ones too when `uploading` (the caller may write). Each state is one range of the
+ * release's index, so a release with MAX_ASSETS reads no more than the page it shows. Each one shown
+ * is an item of the route's (countItems).
  */
 function listAssetsOf(
   sql: SqlStorage,
   releaseIds: readonly number[],
   uploading: boolean,
 ): Releases.AssetVal[] {
-  if (releaseIds.length === 0) return [];
-  return sql
-    .exec<AssetRow>(
-      "SELECT " +
-        ASSET_COLUMNS +
-        " FROM (SELECT asset_id, repo_id, release_id, name, label, content_type, bytes, state, " +
-        "uploader_id, uploader_owner_id, downloads, created_at, updated_at, " +
-        "ROW_NUMBER() OVER (PARTITION BY release_id ORDER BY asset_id) AS n " +
-        "FROM release_assets WHERE (state = 'uploaded' OR ? = 1) AND release_id IN (SELECT value FROM json_each(?))" +
-        ") WHERE n <= ? ORDER BY release_id, asset_id",
-      uploading ? 1 : 0,
-      JSON.stringify(releaseIds),
-      LISTED_ASSETS,
-    )
-    .toArray()
-    .map(fromAssetRow);
+  const of = (releaseId: number, state: AssetRow["state"]): AssetRow[] =>
+    sql
+      .exec<AssetRow>(
+        "SELECT " +
+          ASSET_COLUMNS +
+          " FROM release_assets WHERE release_id = ? AND state = ? ORDER BY asset_id LIMIT ?",
+        releaseId,
+        state,
+        LISTED_ASSETS,
+      )
+      .toArray();
+  const rows = releaseIds.flatMap((releaseId) =>
+    uploading
+      ? [...of(releaseId, "uploaded"), ...of(releaseId, "uploading")]
+          .sort((x, y) => x.assetId - y.assetId)
+          .slice(0, LISTED_ASSETS)
+      : of(releaseId, "uploaded"),
+  );
+  countItems(rows.length);
+  return rows.map(fromAssetRow);
 }
 
 /** Each row as its value, with its assets (one query for them all; uploading ones when `uploading`). */

@@ -117,26 +117,46 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   const a = spoke(1, "harbor/maps", 1, "On it.");
   const at = { since: null, until: null };
   assert.equal(
-    whenRead({ ...a, working: true }),
+    whenRead({ ...a, working: true }, "mara"),
     "It reads this after the step it's on.",
   );
-  assert.equal(whenRead({ ...a, asleep: true }), "It's asleep. This wakes it.");
+  assert.equal(
+    whenRead({ ...a, asleep: true }, "mara"),
+    "It's asleep. This wakes it.",
+  );
   assert.match(
-    whenRead({ ...a, trouble: { kind: "fault", cause: "budget", ...at } }),
+    whenRead(
+      { ...a, trouble: { kind: "fault", cause: "budget", ...at } },
+      "mara",
+    ),
     /once it's funded/,
   );
   assert.match(
-    whenRead({
-      ...a,
-      trouble: { kind: "chosen", by: "ines", why: null, since: null },
-    }),
+    whenRead(
+      {
+        ...a,
+        trouble: { kind: "chosen", by: "ines", why: null, since: null },
+      },
+      "mara",
+    ),
     /^Stopped by ines\. .*started again/,
   );
+  // To whoever stopped it, it was them.
   assert.match(
-    whenRead({
-      ...a,
-      trouble: { kind: "fault", cause: "limit", since: null, until: 9 },
-    }),
+    whenRead(
+      { ...a, trouble: { kind: "chosen", by: "Ines", why: null, since: null } },
+      "ines",
+    ),
+    /^Stopped by you\. /,
+  );
+  assert.match(
+    whenRead(
+      {
+        ...a,
+        trouble: { kind: "fault", cause: "limit", since: null, until: 9 },
+      },
+      "mara",
+    ),
     /when it goes on/,
   );
 });

@@ -4,6 +4,8 @@
 // can't both see it unused.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import migration0001 from "../../migrations/connector/0001-initial.sql";
 
 /** The connector aspect's migrations, spread into the Domain's list. Append only. */
@@ -150,17 +152,19 @@ function revokeGrant(sql: SqlStorage, id: string, now: number): boolean {
       id,
     )
     .toArray();
+  if (ended.length > 0) ensurePrune(sql);
   return ended.length > 0;
 }
 
 /** End every grant and token (the account revoked or retired). */
 function revokeAll(sql: SqlStorage, now: number): void {
-  sql
+  const ended = sql
     .exec(
       "UPDATE ConnectorGrant SET revokedAt = ? WHERE revokedAt IS NULL RETURNING id",
       now,
     )
     .toArray();
+  if (ended.length > 0) ensurePrune(sql);
   sql
     .exec(
       "UPDATE ConnectorToken SET revokedAt = ? WHERE revokedAt IS NULL RETURNING hash",
@@ -292,10 +296,68 @@ function rotate(
     .toArray();
 }
 
+/**
+ * Queue the pass that removes ended connections (connector/prune), unless one waits already. Every
+ * way a connection ends here queues it, and so does a new connection, for those that ended by time.
+ */
+function ensurePrune(sql: SqlStorage): void {
+  QueueSql.ensure(
+    sql,
+    { type: "connector/prune" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
+/**
+ * Up to `limit` connections that no longer stand: revoked, past their end, or idle since before
+ * `idleSince`, as connector-ops' `stands` judges them. None of these comes back.
+ */
+function selectEnded(
+  sql: SqlStorage,
+  now: number,
+  idleSince: number,
+  limit: number,
+): readonly string[] {
+  return sql
+    .exec<{ id: string }>(
+      "SELECT id FROM ConnectorGrant WHERE NOT (" + STANDS + ") LIMIT ?",
+      now,
+      idleSince,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
+}
+
+/** Delete up to `limit` of a connection's tokens, by ConnectorTokenGrant; how many went. */
+function deleteTokensOf(
+  sql: SqlStorage,
+  grantId: string,
+  limit: number,
+): number {
+  return sql
+    .exec(
+      "DELETE FROM ConnectorToken WHERE hash IN (SELECT hash FROM ConnectorToken WHERE grantId = ? LIMIT ?) RETURNING hash",
+      grantId,
+      limit,
+    )
+    .toArray().length;
+}
+
+/** Delete a connection's own row, once its tokens are gone. */
+function deleteGrant(sql: SqlStorage, id: string): void {
+  sql
+    .exec("DELETE FROM ConnectorGrant WHERE id = ? RETURNING id", id)
+    .toArray();
+}
+
 export type { CodeRow, GrantRow, TokenRow };
 export {
   connectorMigrations as migrations,
   countStanding,
+  deleteGrant,
+  deleteTokensOf,
+  ensurePrune,
   insertCode,
   insertGrant,
   insertToken,
@@ -305,6 +367,7 @@ export {
   revokePair,
   rotate,
   selectCode,
+  selectEnded,
   selectGrant,
   selectStanding,
   selectToken,

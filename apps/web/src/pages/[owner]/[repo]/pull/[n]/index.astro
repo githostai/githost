@@ -397,7 +397,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
           <div class="stack">
             <ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={pending === null ? null : { id: pending.review.id, comments: pending.comments.length }} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} />
             <Locked locked={pull.locked} gutter={false} />
-            {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} can={can} quiet={pull.state === "open" && !pull.merged} here={{ kind: "pull", repo: name, number: pull.number }} gutter={false} />}
+            {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} can={can} here={{ kind: "pull", repo: name, number: pull.number }} gutter={false} />}
           </div>
         </div>}
         {!me && <Locked locked={pull.locked} />}

@@ -9,7 +9,7 @@ import IdentityMark from "../IdentityMark.astro";
 interface Props { label: string; section?: SectionKey }
 const { label, section } = Astro.props;
 ---
-<figure class="window" role="img" aria-label={`Example: ${label}`} data-scene>
+<figure class="window example" role="img" aria-label={`Example: ${label}`} data-scene>
   <div class="in" inert>
     {section !== undefined && <div class="app-header"><div class="app-header-inner">
       <span class="brand"><span class="brand-lockup on-light" set:html={lockupPaper} /><span class="brand-lockup on-dark" set:html={lockupInk} /></span>

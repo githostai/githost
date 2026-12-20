@@ -8,6 +8,7 @@
 // for a secret that was itself restored and not set again, the one its row says. The rows are trusted for that as
 // for where a held-back secret may go: only a site administrator's restore brings them (export/export-keys.ts).
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as Codespaces from "./codespaces.ts";
 import type { Context } from "./codespaces-ops.ts";
 import * as CodespacesSql from "./codespaces-sql.ts";
@@ -42,7 +43,10 @@ function restoreSecrets(
     kind: "repository",
     repoId: body.source,
   });
+  countItems(body.secrets.length);
   return context.storage.transactionSync(() => {
+    // Counted once, and kept as each new one goes in: a count per secret would read the level each time.
+    let held = CodespacesSql.countSecrets(sql);
     for (const s of body.secrets) {
       const had = CodespacesSql.selectSealedAs(sql, s.name);
       if (had === null)
@@ -54,10 +58,7 @@ function restoreSecrets(
             s.name +
             ": a restore never replaces a secret set here",
         });
-      if (
-        had === undefined &&
-        CodespacesSql.countSecrets(sql) >= Codespaces.MAX_SECRETS
-      )
+      if (had === undefined && held >= Codespaces.MAX_SECRETS)
         throw new HttpError({
           status: 422,
           type: "validation",
@@ -67,6 +68,7 @@ function restoreSecrets(
             " secrets at one level",
         });
       CodespacesSql.putRestored(sql, s, s.sealedAs ?? source);
+      if (had === undefined) held += 1;
     }
     return { restored: body.secrets.length };
   });

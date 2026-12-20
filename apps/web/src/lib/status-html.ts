@@ -5,7 +5,7 @@
 // a status never makes the reader's browser call elsewhere. A heading is a strong line, not a heading:
 // a page of statuses has its own outline.
 import { Marked, type Token, type Tokens } from "marked";
-import { escape, safeHref } from "./projects/readme.ts";
+import { escape, safeHref } from "@githost/lib/project-markdown";
 import { leadEnd } from "./status-lead.ts";
 import {
   bareRepo,

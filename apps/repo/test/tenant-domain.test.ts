@@ -12847,6 +12847,111 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(Math.abs(most(6000) - most(1500))).toBeLessThan(200);
   });
 
+  it("reads a search's words from the entries they name when they're few, and walks a bounded part of its order when they're many", async () => {
+    const out = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        const exec = sql.exec.bind(sql);
+        const lines: Record<
+          string,
+          {
+            first: number;
+            most: number;
+            found: number;
+            total?: Reviews.Total | undefined;
+          }
+        > = {};
+        for (const size of [1500, 6000]) {
+          sql.exec("DELETE FROM reviews");
+          sql.exec("DELETE FROM reviews_fts");
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) " +
+              "SELECT ?, x, CASE x % 4 WHEN 0 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', 1, '[]', ? + x FROM c",
+            size,
+            REPOS.orgRepo,
+            T0,
+          );
+          // Every entry says "common", and only the five oldest say "rare".
+          sql.exec(
+            "INSERT INTO reviews_fts (rowid, title, text) " +
+              "SELECT rowid, 'common' || CASE WHEN number <= 5 THEN ' rare' ELSE '' END, '' FROM reviews",
+          );
+          for (const [where, repoId] of [
+            ["one", REPOS.orgRepo],
+            ["across", null],
+          ] as const)
+            for (const words of ["rare", "common"]) {
+              let cursor: string | null = null;
+              const pages: number[] = [];
+              let found = 0;
+              let total: Reviews.Total | undefined;
+              do {
+                const counted: ReturnType<SqlStorage["exec"]>[] = [];
+                Object.defineProperty(sql, "exec", {
+                  configurable: true,
+                  value: (q: string, ...b: unknown[]) => {
+                    const c = exec(q, ...b);
+                    counted.push(c);
+                    return c;
+                  },
+                });
+                let a: Reviews.ReviewsAnswer;
+                try {
+                  a = ReviewsOps.list(
+                    context,
+                    { kind: "all" },
+                    {
+                      filter: "all",
+                      state: "all",
+                      repoId,
+                      kind: null,
+                      q: words,
+                      cursor,
+                      limit: 30,
+                      narrow: { count: cursor === null },
+                    },
+                    Date.now(),
+                  );
+                } finally {
+                  Reflect.deleteProperty(sql, "exec");
+                }
+                pages.push(counted.reduce((n, c) => n + c.rowsRead, 0));
+                if (cursor === null) total = a.total;
+                found += a.reviews.length;
+                cursor = a.cursor;
+              } while (cursor !== null && found < 60);
+              lines[`${String(size)} ${where} ${words}`] = {
+                first: pages[0] ?? 0,
+                most: Math.max(...pages),
+                found,
+                total,
+              };
+            }
+        }
+        return lines;
+      },
+    );
+    for (const size of [1500, 6000])
+      for (const where of ["one", "across"]) {
+        // A rare word: its five entries, counted exactly, from a few rows however large the repository.
+        expect(out[`${String(size)} ${where} rare`]).toMatchObject({
+          found: 5,
+          total: { count: 5, capped: false },
+        });
+        expect(out[`${String(size)} ${where} rare`]?.most).toBeLessThan(100);
+        // A common one: pages that cost the same in a repository four times the size.
+        expect(out[`${String(size)} ${where} common`]?.found).toBe(60);
+      }
+    for (const where of ["one", "across"])
+      expect(out[`6000 ${where} common`]?.most).toBe(
+        out[`1500 ${where} common`]?.most,
+      );
+  });
+
   it("pages issues and pull requests across repositories in one order, either way, where they tie on the update time too", async () => {
     const other = REPOS.orgRepo + 1;
     const pages = await runInDurableObject(

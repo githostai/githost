@@ -131,6 +131,7 @@ export async function readMembers(
   s: Services,
   owner: AgentsOwner,
   at: TreeAt,
+  viewer: string | null,
 ): Promise<Members | null> {
   const page = await onTenant(s, "tenant agents listing", (a) =>
     Tenant.listing(
@@ -170,7 +171,7 @@ export async function readMembers(
         login: `${owner.login}/${a.login}`,
         depth: a.depth,
         started: a.created,
-        condition: conditionOf(a),
+        condition: conditionOf(a, viewer),
         said:
           st === null || st.text === ""
             ? null

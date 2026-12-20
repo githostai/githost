@@ -201,7 +201,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "DELETE",
     path: "/credentials",
-    // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its audit entry): at the tokens cap (5,000), 45,000 each way. Its web sessions are found by reading every token the account keeps, ended ones too, which nothing caps (tests/system/rows.json). Measured beside 200 live tokens, 200 ended and 40 sessions: 2,333 R, 1,847 W (credential-rows.test.ts).
+    // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its
+    // audit entry): at the tokens cap (5,000), 45,000 each way. Its open web sessions end by TokenSession, about
+    // 3 rows read and 1 written each, as many as its sign-ins within a session's life (tests/system/rows.json).
+    // Measured beside 200 live tokens, 200 ended and 40 sessions: 1,933 R, 1,847 W (credential-rows.test.ts).
     rows: { read: 46000, written: 45500 },
     accepts: [principal],
     subrequests: 1,
@@ -226,9 +229,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "The account's tokens, live then ended: the account itself, its person owner, an owner of the organization that owns it (its Tenant says, 1) or an administrator (the caller's Account says it is one, 1).",
-    // Every personal token the account keeps, live and ended, about 2 rows each, sorted before it cuts at the cap: 841 R
-    // beside 400. The ended ones kept 90 days have no count to cap them (tests/system/rows.json).
+      "The account's tokens: the live ones, newest first, then the ended ones kept, most recently ended first, at most the tokens cap in all. The account itself, its person owner, an owner of the organization that owns it (its Tenant says, 1) or an administrator (the caller's Account says it is one, 1).",
+    // The live tokens by TokenEnd and a page of the ended by TokenEnded, about 2 rows each, at most the tokens cap (5,000)
+    // in all: 841 R beside 200 live and 200 ended (credential-rows.test.ts).
     rows: { read: 10500, written: 0 },
   },
   {
@@ -309,7 +312,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "agents",
     method: "POST",
     path: "/tokens/replace",
-    // As DELETE /credentials, with the new token: 2,379 R, 1,877 W beside 200 live tokens, 200 ended and 40 sessions; at the tokens cap, about 45,000 each way, plus the uncapped session scan (tests/system/rows.json).
+    // As DELETE /credentials, with the new token: 1,978 R, 1,877 W beside 200 live tokens, 200 ended and 40
+    // sessions; at the tokens cap, about 45,000 each way, and its open web sessions (tests/system/rows.json).
     rows: { read: 46000, written: 45500 },
     accepts: [principal],
     subrequests: 4,
@@ -320,7 +324,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "DELETE",
     path: "/tokens/:tokenId",
-    // The token and the web sessions it opened, about 13 rows read and 1 written each, which nothing caps (tests/system/rows.json): 101 R, 45 W beside 20 of them.
+    // The token and the web sessions it opened, about 13 rows read and 1 written each, as many as it opened within a session's life (tests/system/rows.json): 101 R, 45 W beside 20 of them.
     rows: { read: 130, written: 60 },
     accepts: [principal],
     subrequests: 3,
@@ -342,7 +346,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/:tokenId/rotate",
-    // As DELETE /tokens/:tokenId, with the new token: 321 R, 59 W beside 20 sessions it opened, which nothing caps (tests/system/rows.json).
+    // As DELETE /tokens/:tokenId, with the new token: 321 R, 59 W beside 20 sessions it opened, as many as it opened within a session's life (tests/system/rows.json).
     rows: { read: 400, written: 75 },
     accepts: [principal],
     subrequests: 3,
@@ -448,7 +452,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "POST",
     path: "/connector/token",
-    // A code's exchange counts the standing connections by reading every connection the person ever made, a row each, which nothing removes (tests/system/rows.json): 207 R, 12 W beside 200. A refresh: 9 R, 10 W.
+    // A code's exchange counts the standing connections, a row for each the person holds: at most the 100 that may
+    // stand, and those ended since the last connector/prune step, which the end queued. 207 R, 12 W beside 200 ended
+    // and not yet removed; it queues that step itself. A refresh: 9 R, 10 W.
     rows: { read: 260, written: 15 },
     accepts: [raw],
     subrequests: 0,
@@ -470,7 +476,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "GET",
     path: "/connector/grants",
-    // Reads every connection the person ever made, a row each, which nothing removes (tests/system/rows.json): 202 R beside 200.
+    // A row for each connection the person holds: at most the 100 that may stand, and those ended since the last
+    // connector/prune step. 202 R beside 200 ended and not yet removed.
     rows: { read: 260, written: 0 },
     accepts: [service(["auth"], "connections")],
     subrequests: 0,
@@ -480,7 +487,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "DELETE",
     path: "/connector/grants/:id",
-    // Ends every token the connection ever issued, about 4 rows read and 1 written each, and its refreshes add a pair an hour, which nothing removes (tests/system/rows.json): 820 R, 205 W beside 200.
+    // Ends every token the connection issued, about 4 rows read and 1 written each. A standing connection keeps its
+    // rotated tokens, a pair for each refresh, so a reused one is caught (tests/system/rows.json): 820 R, 205 W
+    // beside 200. connector/prune removes them after.
     rows: { read: 1030, written: 260 },
     accepts: [service(["auth"], "connections")],
     subrequests: 0,
@@ -490,7 +499,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "tree",
     method: "POST",
     path: "/revoke",
-    // As DELETE /credentials, with the account's end: 2,376 R, 1,868 W beside 200 live tokens, 200 ended and 40 sessions; at the tokens cap, about 45,000 each way, plus the uncapped session scan (tests/system/rows.json). The children are the saga's.
+    // As DELETE /credentials, with the account's end: 1,976 R, 1,868 W beside 200 live tokens, 200 ended and 40
+    // sessions; at the tokens cap, about 45,000 each way, and its open web sessions (tests/system/rows.json). The
+    // children are the saga's.
     rows: { read: 46000, written: 45500 },
     accepts: [
       principal,
@@ -624,7 +635,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "page",
     method: "GET",
     path: "/page",
-    // Its tokens, when asked, as GET /tokens reads them: 868 R beside 200 live and 200 ended. Its sessions and ledger are pages.
+    // Its tokens, when asked, as GET /tokens reads them, at most the tokens cap: 868 R beside 200 live and 200 ended. Its sessions and ledger are pages.
     rows: { read: 10600, written: 0 },
     accepts: [principal],
     subrequests: 16,
@@ -908,6 +919,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "{write, name?}: may the caller read or change this account's Codespaces secrets: the person itself or an org owner, on a full credential (whichMembers, 1); CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator (their Account, 1), the second only at a person's account. {token, by}: auth's `codespaces` claim for this account, for its keys object.",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "runner",
@@ -937,6 +950,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "May the agent the engine's claim names call Claude now. Read at the agent (GET /session/ends, 1). With a message call in the body ({call, model, effort}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `model` when what it names lies past its session's limit, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "claude",
@@ -946,6 +961,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Whether this person keeps a Remote Control login (their REMOTE_CONTROL_CREDENTIALS_JSON), and which agent holds its lease now, until when ({kept, holder: {agentId, until} | null}), as an agent's page shows it. Never anything of the login. The person themself, from their keys object (1); an organization keeps none, and its members hear that (whichMembers, 1); 403 for an agent or a connector.",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "claude",
@@ -955,6 +972,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "May the agent the engine's claim names hold its person's Remote Control login now (no body): its own account's, live, a container runner, not stopped or retired, and its Remote Control turned on by the person it answers to (GET /session/ends, 1). {may: true, agentId, personId} or {may: false, agent: {agentId, personId} | null}.",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "runner",
@@ -1760,8 +1779,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "budget")],
     subrequests: 0,
     summary:
-      "What an agent used from this budget, for that agent's own pages (auth `budget`, for that agent): summed by `by` (total, session, goal or day) and model, of `sessions` and since the day `since`, when they're given.",
-    rows: { read: 10, written: 0 },
+      "What an agent used from this budget, for that agent's own pages (auth `budget`, for that agent): summed by `by` (total, session, goal or day) and model, of `sessions` and since the day `since`, when they're given. The days still open are held; closed days are read by key from what's carried. Refused (422), since nothing carried has a day for them: by=goal with `since`, `sessions` with by=day, by=goal or `since`, and by=session without `sessions`.",
+    // At most a page of carried rows by key: 400 days and models (by day), 100 goals and the rest
+    // (by goal), or the sessions named (at most 100, each a row a model), besides a cold wake's 7.
+    rows: { read: 420, written: 0 },
   },
   {
     aspect: "budget",

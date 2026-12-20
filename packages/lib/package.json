@@ -4,6 +4,7 @@
   "description": "What every githost Worker shares: errors, routing and route tables, Domain calls, DO SQL migrations, the actor queue, the claims credential with its caches, and the contracts several Workers speak (rate limits, the inbound queues). No Env and no wrangler config: every function takes narrow parameters.",
   "type": "module",
   "exports": {
+    "./project-markdown": "./src/project-markdown.ts",
     "./bytes": "./src/bytes.ts",
     "./chain-since": "./src/chain-since.ts",
     "./body-changed": "./src/body-changed.ts",
@@ -79,6 +80,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p test/vitest-globals && tsc --noEmit -p test/dom && tsc --noEmit -p test/workerd",
     "test": "node --test --test-reporter=spec 'test/*.test.ts' && vitest run"
+  },
+  "dependencies": {
+    "marked": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",

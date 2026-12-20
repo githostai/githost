@@ -3,6 +3,7 @@
 // A deployment keeps its newest status's state, so a list, a page and "which is active" read one row
 // each, as GitHub keeps the current state on the deployment.
 import type * as Repo from "../repo/repo.ts";
+import { MAX_STATUSES } from "./deployments-routes.ts";
 
 /** GitHub's deployment status states. */
 const STATES = [
@@ -30,11 +31,6 @@ const MAX_URL = 2048;
 const MAX_PAYLOAD = 65_536;
 /** At most this many required contexts named. */
 const MAX_CONTEXTS = 100;
-/**
- * At most this many statuses a deployment. GitHub drops statuses after 90 days; we keep them, so the
- * history a deployment carries is bounded here instead.
- */
-const MAX_STATUSES = 1000;
 /** At most this many a page. */
 const MAX_PAGE = 100;
 
