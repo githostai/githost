@@ -3990,7 +3990,7 @@ void describe("server rendering", () => {
     assert.equal(posted.headers.get("location"), "/acceptance/atlas/issues/6");
     // Projects' Save, from the issue's sidebar: a post that changes nothing says so, and one past
     // five changes is refused whole, before any Project is asked.
-    const tooMany = await fetch(`${base}/acceptance/atlas/issues/5`, {
+    const sixChanges = await fetch(`${base}/acceptance/atlas/issues/5`, {
       method: "POST",
       body: new URLSearchParams([
         ["action", "project-save"],
@@ -4002,9 +4002,9 @@ void describe("server rendering", () => {
       headers: { origin: base, cookie: `githost_session=${SESSION}` },
       redirect: "manual",
     });
-    assert.equal(tooMany.status, 303);
+    assert.equal(sixChanges.status, 303);
     assert.match(
-      tooMany.headers.get("location")!,
+      sixChanges.headers.get("location")!,
       /failed=You\+can\+change\+up\+to\+5\+projects\+at\+a\+time\..*#side-projects$/,
     );
     const unnamed = await fetch(`${base}/acceptance/atlas/issues/5`, {
