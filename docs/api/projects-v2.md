@@ -95,6 +95,10 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   them, and sets one from their ids in one string, with commas between. GraphQL makes the field.
 - `workflows` and `workflow(number)` are GitHub's built-in workflows, each with its `name` and whether
   it's `enabled`. Their `createdAt` is the project's, since every project has them from the start.
+- `statusUpdates` are where the project stands, newest first, at most 50 a page. Each has its `status`,
+  `startDate`, `targetDate`, `body` and `creator`. Anyone who can change the project posts one; only its
+  writer or the project's admin changes or deletes it. In a change, what's left out stays and `null`
+  clears it.
 - The mutations are `createProjectV2`, `copyProjectV2`, `updateProjectV2` and `deleteProjectV2`;
   `markProjectV2AsTemplate` and `unmarkProjectV2AsTemplate` (an organization's project only);
   `convertProjectV2DraftIssueItemToIssue`; `createProjectV2Field`,
@@ -102,6 +106,7 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   and `updateProjectV2DraftIssue`; `updateProjectV2ItemFieldValue`, `clearProjectV2ItemFieldValue` and
   `updateProjectV2ItemPosition`; `archiveProjectV2Item`, `unarchiveProjectV2Item` and
   `deleteProjectV2Item`; `createProjectV2View`, `updateProjectV2View` and `deleteProjectV2View`;
+  `createProjectV2StatusUpdate`, `updateProjectV2StatusUpdate` and `deleteProjectV2StatusUpdate`;
   and `linkProjectV2ToRepository` and `unlinkProjectV2FromRepository`.
 - A view is saved whole. GitHub's `ProjectV2ViewConfigurationInput` takes only `visibleFieldIds`, and
   githost's takes the rest of what a view keeps, under the names a view reads them by:
@@ -131,6 +136,8 @@ What a request costs doesn't grow with the projects, items or fields it reads:
 Where githost differs:
 
 - `items(query:)` isn't served yet: filtering comes with views.
+- `statusUpdates` pages forward from the newest: `last`, `before` and oldest first are refused, and
+  `bodyHTML` isn't served yet. There's no `projects_v2_status_update` webhook yet.
 - Team links and a draft's assignees aren't served yet.
 - An iteration field's full history of completed iterations isn't listed yet: `completedIterations`
   shows the last 3, plus any that an item names.

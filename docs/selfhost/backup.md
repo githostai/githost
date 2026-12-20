@@ -100,6 +100,8 @@ The restored repository has everything the export had, with these differences:
 
 ## Back up every repository
 
+**Not working yet on most instances:** a whole backup ends as failed unless the instance has served githost's own test interface, as githost.ai has. The fix is on its way ([#172](https://githost.ai/githost/githost/issues/172)). Exporting one repository, above, works.
+
 ```sh
 GITHOST_URL=https://git.example.com GITHOST_TOKEN=<instance backup token> pnpm backup backup ./backups
 ```
