@@ -261,25 +261,45 @@ pub fn credential(op: &str, socket: &str, nonce: &str) -> i32 {
 }
 
 /// `githostd token`: Claude Code's MCP `headersHelper` (prints a JSON object of headers).
+///
+/// It always gives an `Authorization` header, one githost refuses when the runner can't give the
+/// session's token (the runner stopped or leaving, the session no longer its). Without one, Claude Code
+/// asks the server again with no credential, and a refusal of that sends it looking for a sign-in:
+/// it records what it found about githost's server in the person's own store of sign-ins (a file
+/// on Linux, the Keychain on a Mac), where nothing of githost's belongs. A credential refused is a
+/// connection that failed, and nothing is recorded.
 pub fn token(socket: &str, nonce: &str) -> i32 {
-    match ask(socket, nonce) {
-        Ok((_, token)) => {
-            println!(
-                "{}",
-                serde_json::json!({ "Authorization": format!("Bearer {token}") })
-            );
-            0
-        }
-        Err(e) => {
+    let token = ask(socket, nonce).map_or_else(
+        |e| {
             eprintln!("githost-runner token: {e}");
-            1
-        }
-    }
+            REFUSED.to_string()
+        },
+        |(_, token)| token,
+    );
+    println!("{}", headers(&token));
+    0
+}
+
+/// What `token` gives when the runner can't give the session's token: not a credential githost knows.
+pub const REFUSED: &str = "githost-runner-gave-no-token";
+
+fn headers(token: &str) -> serde_json::Value {
+    serde_json::json!({ "Authorization": format!("Bearer {token}") })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mcp_helper_gives_a_header_when_the_runner_cant_answer() {
+        let gone = std::env::temp_dir().join(format!("githostd-no-runner-{}", std::process::id()));
+        assert_eq!(token(&gone.display().to_string(), "nonce"), 0);
+        assert_eq!(
+            headers(REFUSED),
+            serde_json::json!({ "Authorization": "Bearer githost-runner-gave-no-token" })
+        );
+    }
 
     #[test]
     fn a_proxy_user_part_is_sent_as_its_basic_credentials() {

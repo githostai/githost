@@ -21,7 +21,7 @@ A report is compared with the first and written to the second. A session goes `s
 
 **Leaving a session out of a report never ends it.** An asleep session is only a process that exited, and a githostd that has just restarted doesn't list it. Left out, a running session becomes asleep. Only one reported `ended`, with a reason, ends.
 
-**A session keeps its token until it has ended,** because its unpushed work is saved with it, to `ended/<agent>/<time>`: a branch an agent may create but never move or delete. The token can't make or rotate tokens, which would outlive it. An expired one has to be answered 401, because that's when Claude Code asks its `headersHelper` for a new one.
+**A session keeps its token until it has ended,** because its unpushed work is saved with it, to `ended/<agent>/<time>`: a branch an agent may create but never move or delete. The token can't make or rotate tokens, which would outlive it. An expired one has to be answered 401, because that's when Claude Code asks its `headersHelper` for a new one. When the runner can't give one (it's stopped, or leaving), the helper still gives a header, one githost refuses. With none, Claude Code would ask githost's server with no credential and, refused, go looking for a sign-in, recording what it found in the person's own store of sign-ins, where nothing of githost's belongs.
 
 ## Where an agent runs
 
