@@ -45,20 +45,20 @@ const { bio, short, action, mayChange, typed } = Astro.props;
   </div>
 )}
 <style>
-  .wf { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
-  .wf-line { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; margin: 0; }
+  .wf { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-3); align-items: baseline; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
+  .wf-line { display: flex; gap: var(--space-inline); align-items: baseline; min-width: 0; margin: 0; }
   .wf-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   .wf-bio { min-width: 0; overflow-wrap: anywhere; }
   .wf-open > summary { width: fit-content; cursor: pointer; list-style: none; text-decoration: underline dotted; text-underline-offset: 0.2em; }
   .wf-open > summary::-webkit-details-marker { display: none; }
   .wf-open[open] { flex-basis: 100%; }
   .wf-open[open] > summary { text-decoration: none; }
-  .wf-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); }
+  .wf-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); margin-top: var(--space-inline); }
   .wf-form label { color: var(--fg-default); }
-  .wf-form input { width: 100%; max-width: 72ch; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); }
+  .wf-form input { width: 100%; max-width: 72ch; padding: var(--space-inline) var(--space-3); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); }
   .wf-hint, .wf-long { margin: 0; font-size: var(--text-meta); }
   .wf-long { color: var(--fg-danger); }
-  .wf-send { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .wf-send { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   @media (max-width: 40rem) {
     .wf-open > summary { display: inline-flex; align-items: center; min-height: 44px; }
     .wf-send .btn { min-height: 44px; }
