@@ -621,6 +621,10 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
     f: AgentsF.adopt,
     call: (sent) => CALLS["PUT /creator"](AgentsF.adopt, sent),
   },
+  mayStartOff: {
+    f: AgentsF.mayStartOff,
+    call: (sent) => CALLS["PUT /may-start"](AgentsF.mayStartOff, sent),
+  },
   memberLeft: {
     f: AgentsF.memberLeft,
     call: (sent) => CALLS["POST /agents/member-left"](AgentsF.memberLeft, sent),

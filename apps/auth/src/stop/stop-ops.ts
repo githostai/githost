@@ -7,7 +7,6 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
-import * as DeputyOps from "../agents/deputy-ops.ts";
 import * as Stop from "./stop.ts";
 import * as StopSql from "./stop-sql.ts";
 
@@ -17,16 +16,13 @@ const RANKS: readonly Stop.Rank[] = ["agent", "person", "owner"];
  * Who the caller is to this agent, to stop or start it: an agent in its chain; its person owner; for
  * an organization's, an owner of it, or a person in the agent's chain while they're a member (its
  * Tenant says both, 1); or a site administrator (their own Account, 1). An organization's owner is
- * that first, even for an agent they made: their stop is the organization's. An agent of the
- * same owner outside its chain with agents: write (DeputyOps.deputyOf, 2) stops and starts it,
- * whatever its own grant holds (#105).
+ * that first, even for an agent they made: their stop is the organization's. A peer agent outside
+ * its chain neither stops nor starts it (githost#530).
  * 404 for anyone else, the agent included, as if there were no such agent. Never on a fine-grained
  * token.
  */
 async function standingOf(
   access: Account.ContextAccess,
-  act: "stop" | "start",
-  now: number,
 ): Promise<Stop.Standing> {
   const { entity } = access.context;
   const principal = AccountOps.principalOf(access);
@@ -41,10 +37,7 @@ async function standingOf(
   const chain = chainOf(access.context);
   if (principal.kind === "agent") {
     if (chain.includes(id)) return { id, login, rank: "agent" };
-    const deputy = await DeputyOps.deputyOf(access, now);
-    if (deputy === undefined) throw notFound();
-    // Outside the chain, it's under every agent in it (compare): one of them lifts its stop.
-    return { id, login, rank: "agent" };
+    throw notFound();
   }
   if (id === entity.ownerId) return { id, login, rank: "person" };
   // A person's agent is headed by its owner; an organization's, by the person who made the first.

@@ -130,7 +130,7 @@ them all.
   - Pull requests waiting for a review come from the review index, not the listing, so the section links to Home's
     "Ready for you" for them.
 - **Retiring it** is in More ("Retire…"), for whoever auth lets retire it (`may.retire`: its person, its chain, its
-  organization's owners or deputies, an administrator). It asks first, and says it's for good and that what it did
+  organization's owners, an administrator). It asks first, and says it's for good and that what it did
   stays. It also says what auth's hand-back does: its open issues and pull requests go to whoever made it (or to the
   person at the head of its chain, where its maker can't take one), and so do the agents it made, and repositories it
   owns go to its owner. Right after, only the Done note shows, with where its unspent budget went; from then on, one

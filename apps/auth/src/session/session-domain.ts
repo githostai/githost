@@ -167,7 +167,7 @@ async function putRole(
 
 /** POST /session/wake. */
 async function postWake(access: Account.ContextAccess): Promise<Response> {
-  await SessionOps.wakeSession(access, Date.now());
+  await SessionOps.wakeSession(access);
   return new Response(null, { status: 204 });
 }
 
@@ -313,10 +313,7 @@ async function postRemove(
   const { path } = SessionOps.parseRemoveBody(
     await AccountOps.readJson(request),
   );
-  return AccountOps.json(
-    await SessionOps.removeFolder(access, path, Date.now()),
-    202,
-  );
+  return AccountOps.json(await SessionOps.removeFolder(access, path), 202);
 }
 
 /** POST /session/removed: a runner/removed message, as the githost-session-moved consumer passes it on. */

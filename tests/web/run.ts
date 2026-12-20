@@ -4750,7 +4750,6 @@ jobs:
               contents: "write",
               workflows: "write",
               administration: "write",
-              agents: "write",
             },
             repositories: "all",
           },

@@ -397,6 +397,7 @@ async function child(
     type: "Bot",
     name: "child",
     ownerId: ACCOUNTS.person,
+    mayStart: true,
     grant: null,
     creatorId,
     chain:
@@ -3598,7 +3599,7 @@ describe("each route's calls, within its row", () => {
       UsageOps.getGoals(access, new URLSearchParams()),
     );
     expect(budget).toEqual(["t" + String(ACCOUNTS.person)]);
-    // The ceiling is a deputy's: its Tenant and its Account (DeputyOps), read in deputy.test.
+    // The ceiling is its route's, for a reader that's asked its Tenant.
     expect(budget.length).toBeLessThanOrEqual(ceiling("GET /budget"));
     expect(goals).toEqual(["t" + String(ACCOUNTS.person)]);
     expect(goals.length).toBeLessThanOrEqual(ceiling("GET /usage/goals"));

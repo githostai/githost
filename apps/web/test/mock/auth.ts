@@ -184,7 +184,7 @@ export class AccountDomain {
       this.name === `a${2 ** 40 + 1}`
     ) {
       const grant = {
-        scopes: { contents: "write", metadata: "read", agents: "write" },
+        scopes: { contents: "write", metadata: "read" },
         repos: "all",
         refs: ["refs/heads/agent/*"],
         paths: null,
@@ -194,7 +194,13 @@ export class AccountDomain {
         effort: "high",
       };
       return json(
-        JSON.stringify({ grant, version: 3, covers: grant, chosen: null }),
+        JSON.stringify({
+          grant,
+          version: 3,
+          covers: grant,
+          chosen: null,
+          mayStart: true,
+        }),
       );
     }
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
@@ -287,6 +293,7 @@ export class AccountDomain {
             restore: true,
             retire: true,
             grant: true,
+            startSwitch: true,
           },
         }),
       );

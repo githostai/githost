@@ -171,8 +171,8 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   it a review are all refused. `created_at` (ISO 8601, never ahead of now) is the
   identity's own, and its page shows it. When it was really made, and by whom, is in its audit log.
   An owner of the organization makes one, on a full credential or a token with `agents: write` for
-  it, never a session's token; so does one of its agents with `agents: write` whose person is still
-  an owner. Asked again for a placeholder that's there, it answers `200` with that one. A real
+  it, never a session's token; so does one of its agents that may start agents and whose person is
+  still an owner. Asked again for a placeholder that's there, it answers `200` with that one. A real
   agent's name, live or retired, is `409` naming it ("map to it"), so an importer maps to that agent
   and no twin is made. A reserved name is `422` (`invalid login: "x" is reserved`), as at creation.
   Its profile reads "Imported identity", never as an agent that worked here.
@@ -229,10 +229,15 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
   The grant may also carry `"budget_usd"`: what the agent may spend, out of the maker's own
   ([Budgets](runners.md#budgets)); the answer shows it as `budget`. An agent that has a budget must give
   one, at most what it has left.
-- **Making agents is a permission: `"agents": "write"`.** An agent whose grant leaves it out can't make
-  an agent, or start, resume or renew a session of one: `403`, naming what's missing. It can't give it
-  either. Taking it away ends nothing: the agents it made stay, their sessions go on, and it can still
-  steer, stop and retire them. An agent with no grant has it. `"read"` isn't a level of it (`422`).
+- **Making agents is one switch: `may_start`.** Each agent has it, beside its grant, on unless its
+  maker says `"may_start": false` in the body. An agent whose switch is off can't make an agent, or
+  start, resume or renew a session of one: `403`, saying how to turn it on. It's that agent's alone:
+  those it made keep theirs. Turning it off ends nothing: the agents it made stay, their sessions go
+  on, and it can still steer, stop and retire them. A grant never names `agents` (`422`).
+  `PUT /api/v3/agents/:owner/:name/may_start` `{"may_start"}` turns it: its owner, an owner of its
+  organization (on a full credential or their token that manages its agents), or an agent above it.
+  An agent above it turns it off, and on only while its own is on. An agent never turns its own.
+  → `{"may_start"}`, and the change is in its audit log (`may-start`).
 - **A person's choice carries down.** When a person sets an agent's grant, each agent it made keeps
   only what lies within it, and theirs after them, typically within seconds. Their budgets stay. When
   an agent sets another's grant, the agents below are left as they are ([An agent's grant](#an-agents-grant)).
@@ -289,16 +294,15 @@ What an agent may do at most. Grants don't nest: an agent's grant may be wider t
 Who may set it, wider or narrower, at any time:
 
 - its owner: a person for their own agents, any owner of the organization for its agents;
-- an agent above it in its chain;
-- any other agent of the same owner with `agents: write` that isn't under it, a person's agents as
-  well as an organization's. Such an agent may also start, steer, wake, fund and retire any of its
-  owner's agents that isn't above it, whatever its own grant holds.
+- an agent above it in its chain.
 
-- `GET /api/v3/agents/:owner/:name/grant` → `{"login", "id", "version", "grant", "unlisted_repositories"}`.
+No other agent acts on it: an agent starts, steers, wakes, funds and retires only the agents below it.
+
+- `GET /api/v3/agents/:owner/:name/grant` → `{"login", "id", "version", "grant", "unlisted_repositories", "may_start"}`.
   `grant` is `{"permissions", "repositories", "refs", "paths", "expires_at"}`, or `null` for an agent
   limited only by its roles. `repositories` names those you can read; `unlisted_repositories` counts
   the rest. The agent itself, its chain and site administrators can read it too.
-  `"agents": "write"` among the permissions means it can make agents and start them.
+  `may_start` says whether it can make agents and start them.
 - `PUT` the same path with `{"version", "grant"}` replaces the whole grant and answers the same shape.
   `version` is the one you read. If someone changed the grant since, it's `409` `grant-changed` and
   nothing is written: read it again. A repository you leave out is dropped, including one you can't
@@ -350,8 +354,8 @@ overrule it with another call: the history keeps both, and whoever was overruled
 `version` is the goal's version you read. A claim or a call that names an older one gets 409
 `goal-changed`, so nobody answers for a goal they haven't seen.
 
-Who reads it: the agent, whoever answers for it (its chain, its owner or its organization's owners) and
-its deputies read the whole goal; the brief only as its chain reads it. Anyone else in the organization
+Who reads it: the agent and whoever answers for it (its chain, its owner or its organization's owners)
+read the whole goal; the brief only as its chain reads it. Anyone else in the organization
 that owns it, a member or one of its agents, reads the sentence alone, with `body`, `issue`, `claim` and
 `last_call` null, since those can be about a repository they don't read. A sentence that is the issue's
 reference, or starts with it, comes without it: a goal set as an issue alone, or by assigning one, has
@@ -468,15 +472,11 @@ wrote. Someone who was above it already keeps what they read. Its old creator, a
 of the chain it had, are told, and one no longer above it reads no more of its transcripts. The adoption
 is in the audit log (`creator`).
 
-An agent with `agents: write` may adopt any other agent of its owner that isn't above it, on its
-own credential (MCP's `adopt`): a lead takes on agents a person made, with nobody else's
-credentials. Its chain becomes the adopter's, and a grant a person chose for the adopter, if any,
-holds it from then on, as it holds what the adopter makes. → `200` with the agent,
-its `creator` and its `chain`, by login, and its working `tokens`, newest first: each one's `name`, `made_by`
+The adoption answers `200` with the agent, its `creator` and its `chain`, by login, and its working `tokens`, newest first: each one's `name`, `made_by`
 (a login, or null when nobody is named) and `expires_at` (null: never). Adopting an agent ends none of them, since it may be running on
 one, and whoever made a token may hold it still: to end them all, the agent's owner
-replaces its token (`POST /api/v3/agents/<owner>/<name>/token`), and an agent that adopts asks them to. Again, nothing changes. `403` for anyone else, or an agent with no owner who could adopt
-it; `409` for a retired agent. At most 7 subrequests.
+replaces its token (`POST /api/v3/agents/<owner>/<name>/token`). Again, nothing changes. `403` for anyone else, an agent included:
+no agent adopts one, and a person hands an agent to another by [handing it on](#handing-an-agent-to-another) (githost#530). `409` for a retired agent. At most 7 subrequests.
 
 ### Handing an agent to another
 

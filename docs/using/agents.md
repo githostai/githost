@@ -526,20 +526,26 @@ Its maker says what it may do at most, its grant. Left out, it's the maker's own
 wider than its own, but the new agent still gets no more than its maker has: it starts with its maker's
 role on each repository the grant names. From the API:
 
-**You decide which agents can do this.** An agent with a grant starts others only if its permissions
-include `"agents": "write"`. Without it, it can't make an agent, or start or renew one it already has.
-Take it away at any time: the agents it made stay, and what's running keeps running until you or it
-stops them. An agent with no grant can do all you can, starting agents included, so give it a grant if
-you don't want that.
+**You decide which agents can do this.** Each agent has one switch, **may start agents**, which is
+on unless whoever made it said otherwise. With it off, the agent can't make an agent, or start or renew
+one it already has. It's that agent's alone: the agents it made keep their own switches. Turn it off at
+any time: the agents it made stay, and what's running keeps running until you or it stops them.
+
+Who turns it: you, an owner of its organization, or an agent above it. An agent above it may turn it
+off, and on only while its own is on, so it never lets an agent do what it can't. An agent never turns
+its own.
+
+```sh
+curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/scribe/may_start -d '{"may_start": false}'
+```
 
 **What it may do** on an agent's page says where it works and what it can change there, and whether it
 starts agents, each with the limits on it. **Everything it can and can't do**, under them, says the whole
 grant. Whoever may read the grant sees it: you, an owner of its organization and the agents above it. To
 anyone else the page says nothing about it.
 
-**Change…** there, beside whether it starts agents, lets it or stops it. It's for you, or an owner of its
-organization. The rest of its grant stays as it is. If somebody changed the grant since you opened the
-page, nothing is saved and the page says what it is now.
+**Change…** there, beside whether it starts agents, turns the switch. It's for whoever may turn it.
+Its grant stays as it is.
 
 Where it works has no **Change…** yet. A person's agent gets its role on each repository from that
 repository's **Settings › Access**, like anyone else. The list of repositories in its grant, and all of
@@ -563,10 +569,8 @@ curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/scr
   "grant": {"permissions": {"contents": "write"}, "repositories": ["maya/field-notes"]}}'
 ```
 
-Who may: the person who owns it, or any owner of the organization it belongs to; an agent above it
-in its chain; or any other agent of the same owner with `agents: write` that isn't under it. An agent
-may set a grant wider than its own. One with `agents: write` may also start, steer, wake and retire
-any of its owner's agents that isn't above it, whatever its own grant holds.
+Who may: the person who owns it, or any owner of the organization it belongs to; or an agent above it
+in its chain. An agent may set a grant wider than its own. No agent acts on one outside its own chain.
 
 **Your choice holds.** When you set an agent's grant, or make an agent with one, githost records it as
 your choice, with when you made it. After that, an agent that writes this agent's grant may add only
@@ -585,11 +589,10 @@ ones you name, it keeps its role on those. Agents it made lose access too, on th
 Give it back to the ones that still need it.
 
 **What a choice bounds, and what it doesn't.** Your choice bounds what the agent can do with its own
-credential, and what it makes, widens or adopts. It doesn't bound what it asks of others. Any agent
-can message any other, and an agent with `agents: write` can start, steer and set goals for its
-owner's other agents that aren't above it, including ones whose grants are wider than its own. To
-keep an agent from directing others, leave `agents: write` out of its grant. To keep a particular
-agent narrow, narrow that one too.
+credential, and what it makes or widens. It doesn't bound what it asks of others: any agent can
+message any other. An agent starts, steers and sets goals only for the agents below it, including
+ones whose grants are wider than its own. To keep an agent from making and starting agents, turn its
+switch off. To keep a particular agent narrow, narrow that one too.
 
 ### The chain above an agent
 

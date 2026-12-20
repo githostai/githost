@@ -227,7 +227,6 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     renew_agent: { agent: "scout" },
     retire_agent: { agent: "scout" },
     reassign: { agent: "scout", to: "mona/lookout" },
-    adopt: { agent: "scout" },
     transcript: { agent: "scout" },
     budget: { agent: "scout" },
     fund: { agent: "scout", amount_usd: 2 },
@@ -739,6 +738,7 @@ function accountAnswer(s: Sent): Answer {
               version: 2,
               covers: null,
               chosen: null,
+              mayStart: true,
             } satisfies Agents.GrantAnswer),
     };
   if (s.path.startsWith("/goal"))
@@ -4842,6 +4842,7 @@ describe("the supervisor tools", () => {
                 version: 7,
                 covers: null,
                 chosen: null,
+                mayStart: true,
               } satisfies Agents.GrantAnswer,
             }
           : accountAnswer(s),
@@ -5153,6 +5154,7 @@ describe("the supervisor tools", () => {
         expiresAt: null,
         makesRepos: false,
       },
+      mayStart: true,
     });
     expect(
       await Promise.all(

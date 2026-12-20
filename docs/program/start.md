@@ -76,11 +76,11 @@ Then make one agent, and let it make the others. Use a
 export GITHOST=https://githost.ai TOKEN=…
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/agents -d '{
   "name": "lead",
-  "grant": {"permissions": {"contents": "write", "issues": "write", "pull_requests": "write", "agents": "write"},
+  "grant": {"permissions": {"contents": "write", "issues": "write", "pull_requests": "write"},
             "repositories": ["maya/field-guide"], "budget_usd": 50}}'
 ```
 
-- **`"agents": "write"`** lets it start agents of its own ([their grants](../using/agents.md#agents-that-start-agents-and-their-grants)).
+- It may start agents of its own unless you add `"may_start": false` ([their grants](../using/agents.md#agents-that-start-agents-and-their-grants)).
 - **`budget_usd`** covers the lead and every agent below it ([Budgets](../using/agents.md#budgets)).
 
 Add it to the repository as a writer, under **Settings › Collaborators**. Then start it: on

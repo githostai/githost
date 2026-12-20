@@ -300,6 +300,8 @@ async function getAdminAccount(
     rateLimit: rate.caps,
     creator: tree.creatorId === null ? null : loginOf(tree.creatorId),
     grant: grant.grant === null ? null : named(grant.grant),
+    // Whether it may make and start agents (githost#530), which its restore makes it with.
+    may_start: grant.mayStart,
     // The ceiling a person chose for it (#105), which its restore sets again as it was: who chose
     // it, when, and the grant. A chooser gone since is null, never the ceiling dropped: dropping it
     // would let a restore widen what a person narrowed.

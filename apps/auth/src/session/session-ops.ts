@@ -62,7 +62,6 @@ import { agentPage } from "../account/names.ts";
 import type * as Agents from "../agents/agents.ts";
 import * as AgentsClient from "../agents/agents-client.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
-import * as DeputyOps from "../agents/deputy-ops.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as SecretNames from "@githost/lib/secret-names";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -361,14 +360,12 @@ function chainOf(context: Account.Context): readonly number[] {
 }
 
 /**
- * mayRun: the principal acting when it is this agent's person owner, an account in its chain, an
- * agent of its owner outside the chain with agents: write (DeputyOps, 2), or a site administrator (one call to its own Account, only when nothing nearer
- * settles it). 404 otherwise, as if there were no such agent. `what` is said in a refusal.
+ * mayRun: the principal acting when it is this agent's person owner, an account in its chain, or a
+ * site administrator (one call to its own Account, only when nothing nearer
+ * settles it). 404 otherwise, as if there were no such agent.
  */
 async function requireMayRun(
   access: Account.ContextAccess,
-  what: string,
-  now: number,
 ): Promise<Principal> {
   const { context } = access;
   if (context.entity.type !== "Bot") throw notFound();
@@ -381,8 +378,6 @@ async function requireMayRun(
   if (AccountOps.isPersonOwner(access)) return principal;
   if (await AccountOps.isChainMember(access, chainOf(context)))
     return principal;
-  const deputy = await DeputyOps.deputyOf(access, now);
-  if (deputy !== undefined) return principal;
   if (await AccountOps.isSiteAdmin(access)) return principal;
   throw notFound();
 }
@@ -393,17 +388,16 @@ async function requireMayRun(
  */
 async function requireMayDescribe(
   access: Account.ContextAccess,
-  now: number,
 ): Promise<void> {
   AccountOps.requireFullCredential(access);
   if (AccountOps.isSelf(access) || (await AccountOps.isOrgOwner(access)))
     return;
-  await requireMayRun(access, "change the bio of", now);
+  await requireMayRun(access);
 }
 
 /**
  * Who may read its sessions: the agent itself, its person owner, its chain (still a member, 1), an
- * owner of its organization (1), or a deputy of it (2), as may read its budget. 404 otherwise.
+ * owner of its organization (1), as may read its budget. 404 otherwise.
  */
 async function requireReader(access: Account.ContextAccess): Promise<void> {
   if (!(await isReader(access))) throw notFound();
@@ -420,9 +414,7 @@ async function isReader(access: Account.ContextAccess): Promise<boolean> {
   const principal = AccountOps.principalOf(access);
   if (principal !== undefined && chain.includes(principal.id))
     return await AccountOps.isChainMember(access, chain);
-  if (await AccountOps.isOrgOwner(access)) return true;
-  // A deputy may start, stop and fund it, so it reads how its sessions went (DeputyOps, 2).
-  return (await DeputyOps.deputyOf(access, Date.now())) !== undefined;
+  return await AccountOps.isOrgOwner(access);
 }
 
 /** A service caller acting for `id`, by id: the queue consumers' and the agents' own messages. */
@@ -1315,11 +1307,11 @@ async function startSession(
 ): Promise<Session.Started> {
   const { context } = access;
   const mark = StopOps.markOf(context);
-  const by = await StopOps.standingOf(access, "start", now);
+  const by = await StopOps.standingOf(access);
   if (mark !== undefined) throw suspended(mark);
   if (body.remoteControl !== undefined)
     requireMaySetRemoteControl(access, by, body.remoteControl);
-  // Being above it lets an agent steer and stop it; a new session takes its grant's `agents: "write"`,
+  // Being above it lets an agent steer and stop it; a new session takes its switch (may start agents),
   // and runs on what its grant lets it give (#236).
   const limit =
     by.rank === "agent"
@@ -2109,7 +2101,7 @@ async function setModel(
   if (body.model === undefined && body.effort === undefined)
     throw invalid("model or effort is required (null: choose none)");
   // Whoever may start it, an organization's owner included: it's what their next start runs on.
-  const by = await StopOps.standingOf(access, "start", now);
+  const by = await StopOps.standingOf(access);
   // An agent chooses within what its grant lets it give (#236), as it would at a start.
   const limit =
     by.rank === "agent"
@@ -2423,7 +2415,7 @@ async function startByAssign(
 
 /**
  * An assignment's start, as the assigner (StopOps.standingsOf, as a mod's lander is judged; an agent
- * with its grant's `agents: write`), with the issue as its goal. A stopped conversation is resumed,
+ * that may start agents), with the issue as its goal. A stopped conversation is resumed,
  * so it keeps what it knew and its role; else it starts fresh.
  */
 async function assignStart(
@@ -2545,7 +2537,7 @@ function assignWhy(error: HttpError, login: string): string {
 
 /**
  * A mod's start, as whoever landed its register.ts, who must be able to start this agent by hand
- * (StopOps.standingsOf, 1; an agent with its grant's `agents: write`, ≤ 1): landing the file is what
+ * (StopOps.standingsOf, 1; an agent that may start agents, ≤ 1): landing the file is what
  * makes its hooks theirs, whoever wrote it. A mod lifts no stop, and starts only an agent with a
  * budget and something left of it. The session hears the hook's words under a line saying what started it, and keeps
  * that (`cause`).
@@ -3029,7 +3021,7 @@ async function stopAgent(
   params: SessionStopParams,
 ): Promise<Session.Stopped> {
   const { now } = params;
-  const by = await StopOps.standingOf(access, "stop", now);
+  const by = await StopOps.standingOf(access);
   const { context } = access;
   const agent = refreshAgent(context);
   // Its session was stopped as it was retired, and its runs were left to finish: "stopped" would say
@@ -3135,7 +3127,7 @@ async function endSession(
   now: number,
   remoteControlOff = false,
 ): Promise<void> {
-  const by = await StopOps.standingOf(access, "stop", now);
+  const by = await StopOps.standingOf(access);
   if (remoteControlOff) requireMaySetRemoteControl(access, by, false);
   const { context } = access;
   const agent = refreshAgent(context);
@@ -3198,7 +3190,7 @@ async function liftStop(
 ): Promise<void> {
   const { context } = access;
   const held = StopOps.markOf(context);
-  const by = await StopOps.standingOf(access, "start", now);
+  const by = await StopOps.standingOf(access);
   if (held === undefined) return;
   StopOps.requireMayLift(context, by, held);
   const lifted = AuditActs.byCaller(access, now, () => {
@@ -3562,7 +3554,7 @@ async function setGoal(
   body: Session.GoalBody,
   now: number,
 ): Promise<Session.View> {
-  const by = await requireMayRun(access, "set the goal of", now);
+  const by = await requireMayRun(access);
   const { context } = access;
   const agent = refreshAgent(context);
   const live = SessionSql.selectLive(context.sql, agent.accountId);
@@ -3660,7 +3652,7 @@ async function setRole(
   body: Session.RoleBody,
   now: number,
 ): Promise<Session.Started> {
-  const by = await requireMayRun(access, "recast", now);
+  const by = await requireMayRun(access);
   const { context } = access;
   const agent = refreshAgent(context);
   const accountId = agent.accountId;
@@ -3825,11 +3817,8 @@ function lineDelivery(
 }
 
 /** POST /session/wake: wake its asleep (or running) session now (1), unless nothing is left of its budget. */
-async function wakeSession(
-  access: Account.ContextAccess,
-  now: number,
-): Promise<void> {
-  const by = await requireMayRun(access, "wake", now);
+async function wakeSession(access: Account.ContextAccess): Promise<void> {
+  const by = await requireMayRun(access);
   const { context } = access;
   const budget = await BudgetSpendOps.standing(context, access.rid);
   const agent = refreshAgent(context);
@@ -3844,8 +3833,8 @@ async function wakeSession(
 }
 
 /**
- * Who may reach the agent's machine: its person owner, or a person in its chain (mayRun without its deputy
- * and site-administrator branches), on a full credential; and where it runs on someone's Claude login, only
+ * Who may reach the agent's machine: its person owner, or a person in its chain (mayRun without its
+ * site-administrator branch), on a full credential; and where it runs on someone's Claude login, only
  * that person (Remote Control's `setBy`, as its link is shown). 404 to anyone else, as if there were no such agent.
  */
 /** Who passed the machine rule, and the agent whose machine it is, as requireMachineOpener found them. */
@@ -3863,7 +3852,7 @@ async function requireMachineOpener(
   if (principal === undefined || principal.id === context.entity.accountId)
     throw notFound();
   AccountOps.requireFullCredential(access);
-  // No deputy (an agent), and no site administrator, who could otherwise read any person's agent's work
+  // No agent outside its chain, and no site administrator, who could otherwise read any person's agent's work
   // and use their saved keys through it. One who needs in can stop the agent, or impersonate,
   // both on the record.
   if (
@@ -4084,7 +4073,7 @@ function machineActOf(
 /**
  * GET /machine/:op, PUT /machine/file: a person in the agent's machine (program#394, journey 1), carried
  * to its container through its runner's queue (1). Who may: its person owner, or a person in its chain
- * (mayRun without its deputy and site-administrator branches), by their own hand. An agent whose sessions run on someone's Claude login (Remote Control) has that
+ * (mayRun without its site-administrator branch), by their own hand. An agent whose sessions run on someone's Claude login (Remote Control) has that
  * login on its disk, and since githost#111 a shell there can read it, so its machine opens only for that
  * person (#394). A shell holds the agent's own token, so its acts are the agent's: each
  * arrival, shell and file in or out goes on the agent's stream, by who did it (rule 4).
@@ -4583,7 +4572,7 @@ function undoStart(
  * wrote it; someone who came to be above it later reads the briefs given from then on. The agent reads
  * it on any credential of its own, since it was said to the agent: githost's plugin hands it over as
  * the session starts. Anyone else who may see the session or the goal (an owner of its organization,
- * a deputy, a site administrator, someone's fine-grained token) gets it without them. Callers have
+ * a site administrator, someone's fine-grained token) gets it without them. Callers have
  * settled that whoever is in its chain is still a member (requireReader, requireMayRun).
  */
 function readsBrief(
@@ -5029,9 +5018,8 @@ function parseRemoveBody(body: unknown): { readonly path: string } {
 async function removeFolder(
   access: Account.ContextAccess,
   path: string,
-  now: number,
 ): Promise<{ readonly job: string }> {
-  const by = await StopOps.standingOf(access, "stop", now);
+  const by = await StopOps.standingOf(access);
   const { context } = access;
   const agent = refreshAgent(context);
   if (agent.retiredAt !== null)

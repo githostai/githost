@@ -1610,7 +1610,7 @@ describe("an organization's agents whose creator leaves", () => {
         displayName: null,
         budget: null,
         grant: {
-          scopes: { contents: "read", agents: "write" },
+          scopes: { contents: "read" },
           repos: "all",
           refs: null,
           paths: null,
