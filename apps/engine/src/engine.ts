@@ -818,11 +818,12 @@ export interface CodeActions {
   /**
    * The commits whose ids start with each of `prefixes` (code.rs commits_by_prefix): 7 to 39 hex
    * digits, at most 10. Each answers at most 10 commits, sorted: one is the commit, more are
-   * ambiguous, none is no such commit (or none the caller may read by its id).
+   * ambiguous, none is no such commit (or none the caller may read by its id). Null: more objects
+   * the caller may read start with it than the engine looks at, so it's ambiguous, unnamed.
    */
   prefix: {
     params: { prefixes: string[] };
-    answer: { commits: Record<string, string[]> };
+    answer: { commits: Record<string, string[] | null> };
   };
   /**
    * Files' text at a commit (code.rs blobs): each path's blob id (null: no file there) and its text
