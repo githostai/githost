@@ -48,6 +48,8 @@ export type ChangeFacts =
       readonly to: "open" | "closed" | "merged";
     }
   | { readonly kind: "draft"; readonly on: boolean }
+  /** A pull request merges into another branch now. */
+  | { readonly kind: "base"; readonly to: string }
   | {
       readonly kind: "reviewed";
       readonly verdict: "approved" | "changes_requested" | "commented";
@@ -1117,6 +1119,8 @@ function changeOf(
       return c.to === "open" ? "reopened" : c.to;
     case "draft":
       return c.on ? "back to draft" : "ready for review";
+    case "base":
+      return "now merges into " + c.to;
     case "reviewed":
       return c.verdict === "commented"
         ? "reviewed"

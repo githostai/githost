@@ -765,9 +765,9 @@ async function deleteRef(
 /**
  * The repository's delete_branch_on_merge, inside the merge's transaction (synchronous): delete the
  * merged pull's head branch when it's this repository's (a fork's head isn't ours to delete), is
- * still at the merged head (a push since keeps it), isn't the default branch, isn't another open
- * pull's base, and protection allows its deletion. Written as the merge's own update, by the merger;
- * the tip is kept, so it can be restored. Whether it was deleted.
+ * still at the merged head (a push since keeps it), isn't the default branch, and protection allows
+ * its deletion. Open pulls into it move to the base it merged into (merge-base-gone.ts). Written as the
+ * merge's own update, by the merger; the tip is kept, so it can be restored. Whether it was deleted.
  */
 function deleteMergedHead(
   access: Repo.ContextAccess,
@@ -783,15 +783,6 @@ function deleteMergedHead(
   const ref = HEADS + short;
   if (short === entity.defaultBranch) return false;
   if (RefsSql.select(sql, ref)?.oid !== head.oid) return false;
-  const base = sql
-    .exec(
-      "SELECT 1 FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.base_ref IN (?, ?) AND i.state = 'open' LIMIT 1",
-      short,
-      ref,
-    )
-    .toArray();
-  if (base.length > 0) return false;
   const rule = mostSpecific(
     ref,
     ProtectionSql.list(sql).map(protectionSummary),

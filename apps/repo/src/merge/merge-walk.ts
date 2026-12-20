@@ -19,6 +19,7 @@ import { codeGrant } from "../code/code-ops.ts";
 import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
 import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import type * as Repo from "../repo/repo.ts";
+import { baseGone } from "./merge-base-gone.ts";
 import * as MergeOps from "./merge-ops.ts";
 import * as MergeSql from "./merge-sql.ts";
 import type * as Merge from "./merge.ts";
@@ -141,7 +142,7 @@ async function walkStep(
   if (walk === undefined) return;
   const current = MergeOps.baseTip(sql, baseRef);
   if (current === undefined) {
-    MergeSql.deleteWalk(sql, baseRef);
+    baseGone(access, baseRef, now);
     return;
   }
   const tip = walk.tip ?? current;

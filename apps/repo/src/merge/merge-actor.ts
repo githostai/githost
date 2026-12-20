@@ -2,7 +2,8 @@
 // - merge/compute: one pull's mergeability and code owners, from the engine at (head, base tip),
 //   coalesced per pull by its mark. At most 3 subrequests: the engine, the directory's one batch,
 //   and the Tenant's team lookup.
-// - merge/base: a base branch moved; pages its open pulls into merge/compute.
+// - merge/base: a base branch moved; pages its open pulls into merge/compute, or, deleted, moves or closes
+//   them (merge-base-gone.ts).
 // - merge/auto: a pull with auto-merge may be ready; merges it through MergePath as its enabler, or,
 //   on a base with a merge queue, enters it in the queue as its enabler.
 // - merge/sweep: auto-merge's kept versions past the restore window, a bounded page a step.
@@ -285,7 +286,7 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
   },
   "merge/base": {
     kind: "must-not-be-lost",
-    why: "A moved base's walk, a page of open pull requests a step, so no step grows with them: one engine call (base-moved), and a merge/compute queued for each the move can have changed. Where it is lives in merge_walks; lost, every open pull request into the base would say it's being checked until the base's next move.",
+    why: "A moved base's walk, a page of open pull requests a step, so no step grows with them: one engine call (base-moved), and a merge/compute queued for each the move can have changed. Where it is lives in merge_walks; lost, every open pull request into the base would say it's being checked until the base's next move. A deleted base's are moved or closed instead, a page a step, with no call.",
     cost: 1,
     rows: { read: 700, written: 420 },
   },

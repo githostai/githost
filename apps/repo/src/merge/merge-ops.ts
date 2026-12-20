@@ -829,6 +829,9 @@ function pullVal(access: Repo.ContextAccess, pull: Pulls.Stored): Pulls.Val {
   const { sql } = access.context;
   return {
     ...pull,
+    // Its base deleted, there's nothing it merges cleanly into, whatever the last check found.
+    mergeable:
+      baseTip(sql, pull.base.ref) === undefined ? "unknown" : pull.mergeable,
     autoMerge: MergeSql.selectAutoMerge(sql, pull.number),
     // The queue is stage 4's: no entry yet, but whether the base requires one is the rule's.
     queue: null,
