@@ -12110,6 +12110,50 @@ jobs:
       );
       v = await audit(`${tab}&fund=1`, (await b.get(`${tab}&fund=1`)).html);
       expect(v.length === 0, `${tab}&fund=1: ${v.join("\n    ")}`);
+      // Take it away: the question says what it spends from then. A budget that changed since moves
+      // nothing; confirmed, it's gone, and the tab says so with who did it.
+      const question = await b.get(`${tab}&confirm=unbudget`);
+      v = await audit(`${tab}&confirm=unbudget`, question.html);
+      expect(
+        question.status === 200 &&
+          v.length === 0 &&
+          question.html.includes("Nothing limits what ada-runs spends") &&
+          /name="was"[^>]*value="25"/.test(question.html),
+        `${tab}&confirm=unbudget: ${question.status} ${v.join("\n    ")}`,
+      );
+      const stale = await b.post(tab, { action: "unbudget", was: "20" });
+      expect(
+        stale.status === 303 &&
+          (stale.location ?? "").includes("failed=") &&
+          / of \$25\.00/.test((await b.get(tab)).html),
+        `a budget changed since, taken away: ${stale.status} ${stale.location}`,
+      );
+      const taken = await b.post(tab, { action: "unbudget", was: "25" });
+      expect(
+        taken.status === 303 && (taken.location ?? "").includes("done="),
+        `take its budget away: ${taken.status} ${taken.location}`,
+      );
+      r = await b.get(tab);
+      v = await audit(tab, r.html);
+      expect(
+        v.length === 0 &&
+          !/ of \$25\.00/.test(r.html) &&
+          plain(r.html).includes("ada-runs has no budget") &&
+          /Budget taken away[\s\S]*? by ada/.test(r.html),
+        `${tab}: a budget taken away doesn't show as gone: ${v.join("\n    ")}`,
+      );
+      // What it's for, written on its page and read there by anyone.
+      const about = await b.post("/agents/ada/ada-runs", {
+        action: "bio",
+        bio: "Keeps the runs going.",
+      });
+      expect(
+        about.status === 303 &&
+          (await browser().get("/agents/ada/ada-runs")).html.includes(
+            "Keeps the runs going.",
+          ),
+        `what it's for: ${about.status} ${about.location}`,
+      );
       // End session is one press, and ends the session alone: it lands on the agent's page with a
       // flash that says so, and the agent isn't stopped (no panel; githost#146).
       const home = tab.slice(0, tab.indexOf("?"));

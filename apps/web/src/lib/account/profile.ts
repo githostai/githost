@@ -1605,6 +1605,30 @@ export interface Acted {
  * an administrator; never the agent on itself), and its refusal throws (HttpError) for the page's
  * flash. Bounds, in subrequests: 2 (the directory's login, then the act).
  */
+/**
+ * Take an agent's budget away, from the one its reader saw, in dollars (auth's PUT /budget, 2 calls in
+ * all). Null where it has changed since, and nothing moved; otherwise what went back to the agents that
+ * gave it, in dollars, and whether it goes on at once.
+ */
+export async function takeBudgetAway(
+  s: Services,
+  login: string,
+  was: number,
+): Promise<{ readonly back: number; readonly resumed: boolean } | null> {
+  const agent = await agentNamed(s, login);
+  const answer = await onAccount(s, "auth take budget away", (a) =>
+    BudgetClient.setBudget(
+      a,
+      { accountId: agent.id },
+      // auth keeps micro-dollars.
+      { budget: null, was: Math.round(was * 1_000_000) },
+    ),
+  );
+  return answer.set
+    ? { back: answer.back / 1_000_000, resumed: answer.resumed }
+    : null;
+}
+
 export async function agentAct(
   s: Services,
   login: string,
