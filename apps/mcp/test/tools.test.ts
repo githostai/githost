@@ -761,6 +761,7 @@ function accountAnswer(s: Sent): Answer {
       body: {
         state: FIVE_DOLLARS,
         pace: { perHour: 0, lastDay: 0 },
+        slots: [],
         lowAt: null,
         ledger: [
           {
@@ -6080,11 +6081,15 @@ describe("a session on a person's own machine (begin_session, append_transcript,
       machine_id: "0b5e2a4c-6f1d-4e8a",
       machine_name: "Ada's laptop",
     });
-    expect(at(begun.body, "result", "structuredContent")).toEqual({
+    // Whose run, on which githost: without them the plugin sends nothing (parseBegun).
+    const said = at(begun.body, "result", "structuredContent");
+    expect(said).toMatchObject({
       session: "0123456789abcdef0123",
       transcripts: "githost",
       again: false,
+      agent_id: w.accounts.agent.principal.id,
     });
+    expect(typeof at(said, "origin")).toBe("string");
     const appended = await callTool(w, token, "append_transcript", {
       session: "0123456789abcdef0123",
       offset: 8,

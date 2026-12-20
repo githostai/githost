@@ -18,6 +18,7 @@ import { failure } from "../../../../lib/collab-forms";
 import { agentShown, issuePath, repoIssuesPath, repoParam, repoPath } from "../../../../lib/format";
 import { kindOf, type User } from "../../../../lib/collab";
 import { ASSIGNABLE_LISTED, assignable } from "../../../../lib/repo/assignable";
+import { atLeast, exactly, type Tally } from "../../../../lib/paging";
 import { loadFound } from "../../../../lib/page";
 import { labelOf, milestoneOf, onRepo } from "../../../../lib/repo/collab";
 import { openIssue } from "../../../../lib/repo/collab-writes";
@@ -44,6 +45,14 @@ let values = { title: "", body: "", labels: "", assignees: [] as string[], miles
 // stand-in issue: the viewer's own new one).
 const can = abilities(me, repo, { user: { login: me?.name ?? "", type: "User" }, state: "open", locked: false } as never);
 const posted = Astro.request.method === "POST" ? await Astro.request.formData() : undefined;
+let finding = false;
+let milestoneTitle = "";
+// What each long list's field searched for (SideChoice's `search`), kept across a Find.
+const searched = (k: "labels" | "milestones" | "assignees"): string => {
+  const v = posted?.get(`${k}_q`);
+  return typeof v === "string" ? v.trim().slice(0, 100) : "";
+};
+const q = { labels: searched("labels"), milestones: searched("milestones"), assignees: searched("assignees") };
 
 // Started from a Project's "Create new issue…" (lib/projects/view-back.ts): that Project ticked, the
 // title typed there, and once it's open the issue joins the Project in the column it was started
@@ -69,10 +78,16 @@ if (posted !== undefined) {
     return typeof v === "string" ? v : "";
   };
   const all = (k: string) => form.getAll(k).filter((v): v is string => typeof v === "string" && v !== "");
-  // Past a menu's first 100 the form takes names typed, separated by commas (`assignees_text`).
-  const listed = (k: string) => text(k).split(",").map((v) => v.trim().replace(/^@/, "")).filter((v) => v !== "");
-  values = { title: text("title").trim(), body: text("body"), labels: [...all("label"), text("labels")].filter((l) => l.trim() !== "").join(", "), assignees: [...all("assignee"), ...listed("assignees_text")], milestone: text("milestone_text").trim() !== "" ? text("milestone_text").trim() : text("milestone"), type: text("type"), projects: [...new Set(all("project").map(Number))].filter((id) => Number.isSafeInteger(id) && id > 0) };
-  if (values.title === "") error = "Give the issue a title.";
+  // A milestone's choice carries its title after its number ("7 Beta"), so one ticked and then
+  // searched out of the list is still named when the form is drawn again.
+  const [milestone = "", ...titled] = text("milestone").split(" ");
+  milestoneTitle = titled.join(" ");
+  values = { title: text("title").trim(), body: text("body"), labels: all("label").join(", "), assignees: all("assignee"), milestone, type: text("type"), projects: [...new Set(all("project").map(Number))].filter((id) => Number.isSafeInteger(id) && id > 0) };
+  // Find (components/collab/SideChoice.astro): the form drawn again with the list searched, the draft kept.
+  finding = text("find") !== "";
+  if (finding) {
+    // Nothing is opened: the lists below are searched and the form is drawn again.
+  } else if (values.title === "") error = "Give the issue a title.";
   else if (values.projects.length > MAX_ADDED_TO) error = `Choose at most ${MAX_ADDED_TO} projects.`;
   else {
     const labels = values.labels.split(",").map((l) => l.trim()).filter((l) => l !== "");
@@ -100,26 +115,29 @@ if (posted !== undefined) {
 }
 
 const at = { repoId: found.repoId, ownerId: found.view.repo.ownerId };
-// The first 100 labels, open milestones and people who can be assigned (3), and for who may choose
-// them the types (1) and the linked Projects (2), in parallel.
+// The first 100 labels, open milestones and people who can be assigned (3), each narrowed by what its
+// field searched for, and for who may choose them the types (1) and the linked Projects (2), in parallel.
 const data = await loadFound(Astro, "This repository's labels and milestones", () =>
   Promise.all([
-    onRepo(s, "repo labels", (a) => IssuesClient.listLabels(a, found.repoId, { limit: 100 })),
-    onRepo(s, "repo milestones", (a) => IssuesClient.pickMilestones(a, found.repoId, "", 100, "open")),
-    assignable(s, me !== null, repo.full_name ?? name, ""),
+    onRepo(s, "repo labels", (a) =>
+      q.labels !== ""
+        ? IssuesClient.pickLabels(a, found.repoId, q.labels, 100)
+        : IssuesClient.listLabels(a, found.repoId, { limit: 100 }).then((p) => ({ items: p.items, total: p.next === null ? p.items.length : undefined })),
+    ),
+    onRepo(s, "repo milestones", (a) => IssuesClient.pickMilestones(a, found.repoId, q.milestones, 100, "open")),
+    assignable(s, me !== null, repo.full_name ?? name, q.assignees),
     can.can_label.ok ? typesToSet(s, at.ownerId) : [],
     can.can_label.ok ? linkedOpen(s, at) : [],
   ]),
 );
 if (data instanceof Response) return data;
-const labels = { items: data[0].items.map(labelOf), next: data[0].next };
-const milestones = { items: data[1].items.map(milestoneOf), next: data[1].total > data[1].items.length ? "" : null };
-const people = { items: data[2].items, next: data[2].more || data[2].items.length >= ASSIGNABLE_LISTED ? "" : null };
-// Each choice is its first 100. Past that it's a field to type in, the first 100 as suggestions:
-// what isn't listed can still be named, and the API says if a name is wrong.
-const moreLabels = labels !== undefined && labels.next !== null;
-const morePeople = people.next !== null;
-const moreMilestones = milestones !== undefined && milestones.next !== null;
+const labels = { items: data[0].items.map(labelOf), total: data[0].total === undefined ? atLeast(data[0].items.length + 1) : exactly(data[0].total) };
+const milestones = { items: data[1].items.map(milestoneOf), total: exactly(data[1].total) };
+const people = { items: data[2].items, total: data[2].more || data[2].items.length >= ASSIGNABLE_LISTED ? atLeast(data[2].items.length + 1) : exactly(data[2].items.length) };
+// Each list is its first 100; past that, or while a search is in force, its field searches the
+// server (SideChoice's `search`), as the issue page's menus do (MenuFilter).
+const searchOf = (k: "labels" | "milestones" | "assignees", shown: number, total: Tally, noun: readonly [string, string]) =>
+  q[k] !== "" || !total.exact || total.n > shown ? { name: `${k}_q`, value: q[k], shown, total, noun } : undefined;
 const types = data[3];
 // The Project it was started from is offered too, linked or not.
 const projects = from === undefined || data[4].some((p) => p.id === from.project.id) ? data[4] : [from.project, ...data[4]];
@@ -128,6 +146,10 @@ const owner = name.split("/")[0] ?? name;
 const shown = (u: User) => (kindOf(u) === "agent" ? agentShown(u.login, owner) : u.login);
 // The labels a refused form had chosen, ticked again (checkboxes and typed names alike).
 const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) => l !== "");
+// What's ticked stays listed when a search leaves it out, so a Find never unticks anything.
+const keptLabels = chosenLabels.filter((n) => !labels.items.some((l) => l.name === n));
+const keptPeople = values.assignees.filter((n) => !people.items.some((u) => u.login === n));
+const keptMilestone = values.milestone !== "" && !milestones.items.some((m) => String(m.number) === values.milestone) ? { number: values.milestone, title: milestoneTitle } : undefined;
 ---
 <Layout title={`New issue · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
@@ -158,27 +180,13 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
         {/* What the issue page's sidebar holds, chosen before it's opened (components/collab/SideChoice). */}
         {can.can_label.ok && (
           <aside class="side" aria-label="Details">
-            <SideChoice id="new-assignees" heading="Assignees" chosen={people.items.filter((u) => values.assignees.includes(u.login)).map(shown)} none="No one assigned" edit={people.items.length > 0} find={people.items.length > 8 ? "Find a person or agent" : undefined}>
+            <SideChoice id="new-assignees" heading="Assignees" chosen={[...people.items.filter((u) => values.assignees.includes(u.login)).map(shown), ...keptPeople]} none="No one assigned" edit={people.items.length > 0 || keptPeople.length > 0 || q.assignees !== ""} find={people.items.length > 8 || q.assignees !== "" ? "Find a person or agent" : undefined} search={searchOf("assignees", people.items.length, people.total, ["person or agent", "people and agents"])}>
+              {keptPeople.map((login) => <label class="choice" data-name={login.toLowerCase()}><input type="checkbox" name="assignee" value={login} checked /><span class="choice-what"><Who name={login} kind={login.includes("/") ? "agent" : "User"} link={false} /></span></label>)}
               {people.items.map((u) => <label class="choice" data-name={`${u.login} ${shown(u)}`.toLowerCase()}><input type="checkbox" name="assignee" value={u.login} checked={values.assignees.includes(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind /></span></label>)}
-              {morePeople && (
-                <div class="field side-others">
-                  <label for="assignees_text" class="small">Others</label>
-                  <input id="assignees_text" name="assignees_text" data-keep="assignees" type="text" value={values.assignees.join(", ")} autocomplete="off" list="assignees-known" aria-describedby="assignees-hint" />
-                  <datalist id="assignees-known">{people.items.map((u) => <option value={u.login} />)}</datalist>
-                  <span class="hint" id="assignees-hint">Anyone not in the list: logins, separated by commas.</span>
-                </div>
-              )}
             </SideChoice>
-            <SideChoice id="new-labels" heading="Labels" chosen={chosenLabels} none="None yet" edit={labels.items.length > 0} find={labels.items.length > 8 ? "Find a label" : undefined}>
+            <SideChoice id="new-labels" heading="Labels" chosen={chosenLabels} none="None yet" edit={labels.items.length > 0 || keptLabels.length > 0 || q.labels !== ""} find={labels.items.length > 8 || q.labels !== "" ? "Find a label" : undefined} search={searchOf("labels", labels.items.length, labels.total, ["label", "labels"])}>
+              {keptLabels.map((n) => <label class="choice" data-name={n.toLowerCase()}><input type="checkbox" name="label" value={n} checked /><span class="choice-what">{n}</span></label>)}
               {labels.items.map((l) => <label class="choice" data-name={l.name.toLowerCase()}><input type="checkbox" name="label" value={l.name} checked={chosenLabels.includes(l.name)} /><span class="choice-what"><IssueLabel label={l} /></span></label>)}
-              {moreLabels && (
-                <div class="field side-others">
-                  <label for="labels" class="small">Others</label>
-                  <input id="labels" name="labels" data-keep="labels" type="text" value={values.labels} autocomplete="off" list="labels-known" aria-describedby="labels-hint" />
-                  <datalist id="labels-known">{labels.items.map((l) => <option value={l.name} />)}</datalist>
-                  <span class="hint" id="labels-hint">A label not in the list: names, separated by commas.</span>
-                </div>
-              )}
             </SideChoice>
             {types.length > 0 && (
               <SideChoice id="new-type" heading="Type" chosen={values.type === "" ? [] : [values.type]} none="No type" edit>
@@ -189,17 +197,10 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
             <SideChoice id="new-projects" heading="Projects" chosen={projects.filter((p) => values.projects.includes(p.id)).map((p) => p.title)} none="None yet" edit={projects.length > 0} find={projects.length > 8 ? "Find a project" : undefined}>
               {projects.map((p) => <label class="choice" data-name={p.title.toLowerCase()}><input type="checkbox" name="project" value={String(p.id)} checked={values.projects.includes(p.id)} /><span class="choice-what">{p.title}</span></label>)}
             </SideChoice>
-            <SideChoice id="new-milestone" heading="Milestone" chosen={milestones.items.filter((m) => String(m.number) === values.milestone).map((m) => m.title)} none="No milestone" edit={milestones.items.length > 0}>
+            <SideChoice id="new-milestone" heading="Milestone" chosen={[...milestones.items.filter((m) => String(m.number) === values.milestone).map((m) => m.title), ...(keptMilestone !== undefined ? [keptMilestone.title] : [])]} none="No milestone" edit={milestones.items.length > 0 || keptMilestone !== undefined || q.milestones !== ""} find={milestones.items.length > 8 || q.milestones !== "" ? "Find a milestone" : undefined} search={searchOf("milestones", milestones.items.length, milestones.total, ["milestone", "milestones"])}>
               <label class="choice"><input type="radio" name="milestone" value="" checked={values.milestone === ""} />No milestone</label>
-              {milestones.items.map((m) => <label class="choice"><input type="radio" name="milestone" value={String(m.number)} checked={values.milestone === String(m.number)} /><span class="choice-what">{m.title}</span></label>)}
-              {moreMilestones && (
-                <div class="field side-others">
-                  <label for="milestone" class="small">Another</label>
-                  <input id="milestone" name="milestone_text" data-keep="milestone" type="text" value={milestones.items.some((m) => String(m.number) === values.milestone) ? "" : values.milestone} inputmode="numeric" pattern="[0-9]*" autocomplete="off" list="milestones-known" aria-describedby="milestone-hint" />
-                  <datalist id="milestones-known">{milestones.items.map((m) => <option value={String(m.number)} label={m.title} />)}</datalist>
-                  <span class="hint" id="milestone-hint">One not in the list: its number.</span>
-                </div>
-              )}
+              {keptMilestone !== undefined && <label class="choice" data-name={keptMilestone.title.toLowerCase()}><input type="radio" name="milestone" value={`${keptMilestone.number} ${keptMilestone.title}`} checked /><span class="choice-what">{keptMilestone.title}</span></label>}
+              {milestones.items.map((m) => <label class="choice" data-name={m.title.toLowerCase()}><input type="radio" name="milestone" value={`${m.number} ${m.title}`} checked={String(m.number) === values.milestone} /><span class="choice-what">{m.title}</span></label>)}
             </SideChoice>
           </aside>
         )}

@@ -12,6 +12,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { listPack } from "./fixtures/packs.ts";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type * as Inbox from "../src/inbox/inbox.ts";
 import type {
   DurableObjectState,
@@ -170,6 +171,7 @@ async function repository(
               state: async (parentId): Promise<Wiki.Sync> => ({
                 parentId,
                 version: 1,
+                updatedAt: 0,
                 name,
                 ownerId: OWNER_ID,
                 tenantId: OWNER_ID,
@@ -365,7 +367,7 @@ async function sql<T>(
 /** What the repository's destinations have yet to be sent (ReplicationOps.pending), in seq order. */
 async function pending(repoId: number): Promise<ReplicationOps.Pending[]> {
   return runInDurableObject(domain(repoId), (d: RepoDomain) => {
-    const context = d.initContext();
+    const context = d.initContext(reads(env.directory));
     return context === undefined ? [] : ReplicationOps.pending(context);
   });
 }
@@ -4517,7 +4519,7 @@ describe("a push's hooks", () => {
     );
     const delivered: { dest: string; delivery: Inbox.Delivery }[] = [];
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
-      const ports = instance.portsOf();
+      const ports = instance.portsOf(reads(env.directory));
       instance.ports = {
         ...ports,
         hooks: leaf,

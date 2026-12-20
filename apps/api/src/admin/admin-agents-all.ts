@@ -23,7 +23,6 @@ import {
   inOwnTreeQuery,
   namedByIds,
   primary,
-  reads,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
@@ -107,7 +106,7 @@ async function getAgentsAll(call: AdminCall, login: string): Promise<Response> {
     return badRequest("after must be a whole number: the last page's next");
   if (login === "" || login.length > MAX_LOGIN || login.includes("/"))
     return notFound("no such user or organization");
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const [owners] = await primary(directory, [
     accountsByLoginsQuery([login]),
   ] as const);
@@ -195,7 +194,7 @@ async function putRestoredAgentAll(
   if (login === "" || login.length > MAX_LOGIN || login.includes("/"))
     return notFound("no such user or organization");
   if (!isAgentLogin(agentLogin)) return notFound("no such agent");
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const giverLogin = asked.giverRoot;
   const [owners, agents] = await primary(directory, [
     accountsByLoginsQuery([login]),

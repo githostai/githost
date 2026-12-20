@@ -1,4 +1,16 @@
-/* ---- Pagination. No outer margin: the page's stack spaces it (a margin here doubled with a gap). */
+/* ---- Pagination. It wraps the list it pages (components/Pagination.astro) and spaces the two
+   itself, so the room above a pager is the same everywhere. No outer margin: the page's stack spaces
+   the whole (a margin here doubled with a gap). */
+.paged {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-rows);
+  min-width: 0;
+}
+/* No list inside: no box either, so an empty one adds no gap to the page's stack. */
+.paged-bare {
+  display: contents;
+}
 .pagination,
 .pager {
   display: flex;

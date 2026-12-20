@@ -58,7 +58,7 @@ if (Astro.request.method === "POST") {
       case "remove-member":
         const keep = form.get("keep") === "on" && !login.includes("/");
         await removeMember(services, o, login, keep);
-        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `${keep ? "They keep the repositories they were given directly." : "They lost every role they had here."} Any agents of theirs lost theirs, and agents of ${o.login}’s that they made have stopped until an owner adopts them.`}`);
+        return go(`${login} is no longer a member, and has left its teams. ${login.includes("/") ? `It lost every role it had here, and so did any agents it made.` : `${keep ? "They keep the repositories they were given directly." : "They lost every role they had here."} Any agents of theirs lost theirs, and agents of ${o.login}'s that they made have stopped until an owner adopts them.`}`);
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -112,55 +112,56 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
       {owner && <div class="sec-acts"><Button size="sm" href="#invite" icon="person-add">Invite member</Button></div>}
     </div>
   ) : <h2 class="sr-only" id="people-h">Members</h2>}
-  {!members?.length && o.viewerRole === null ? (
-    <Blankslate icon="lock" title="Members only">Only members of {o.login} can see who belongs to it.</Blankslate>
-  ) : !members?.length ? (
-    <Blankslate icon="person" title="No members yet">People who join {o.login} are listed here.</Blankslate>
-  ) : (
-    <ul class="sheet op-sheet" aria-labelledby="people-h">
-      {members.map((m) => (
-        <li>
-          <div class="op-row">
-            <IdentityMark name={m.login} kind={m.type} size={32} />
-            <span class="op-name"><a href={accountPath(m.login, m.type)}>{m.login}</a>{m.type === "Bot" && <Label size="sm">Agent</Label>}{m.revoked && (owner || m.role === "owner") && <Label size="sm">Can't sign in</Label>}</span>
-            <span class="op-side">
-              {m.role !== null && <span class="op-role">{m.role === "owner" ? "Owner" : "Member"}</span>}
-              {owner && removing !== m && steppingDown !== m && (m.role === "owner" && soleOwner ? <span class="op-note">The only owner</span> : (
-                <>
-                  {m.role === "owner" && m.login === me?.name ? <Button size="sm" href={`${back({ confirm: "step-down" })}#step-down`} aria-label="Make yourself a member">Make member…</Button> : !(m.type === "Bot" && m.role !== "owner") && <form method="post" action={here}>
-                    <input type="hidden" name="login" value={m.login} />
-                    <input type="hidden" name="role" value={m.role === "owner" ? "member" : "owner"} />
-                    <Button size="sm" type="submit" name="action" value="member">{m.role === "owner" ? "Make member" : "Make owner"}<span class="sr-only">: {m.login}</span></Button>
-                  </form>}
-                  <Button size="sm" href={`${back({ confirm: "remove-member", login: m.login })}#remove-member`} aria-label={`Remove ${m.login}`}>Remove…</Button>
-                </>
-              ))}
-            </span>
-          </div>
-          {steppingDown === m && (
-            <Confirm id="step-down" title={`Stop being an owner of ${o.login}?`} action={here} value="member" confirm="Stop being an owner" cancel={back({})}>
-              You lose its settings at once, and can no longer manage its people or teams. Only another owner can make you one again.
-              <Fragment slot="fields">
-                <input type="hidden" name="login" value={m.login} />
-                <input type="hidden" name="role" value="member" />
-              </Fragment>
-            </Confirm>
-          )}
-          {removing === m && (
-            <Confirm id="remove-member" title={m.type === "Bot" ? `Take ${m.login} off ${o.login}?` : `Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? `Take ${m.login} off` : `Remove ${m.login}`} cancel={back({})}>
-              {m.type === "Bot"
-                ? `It loses every role it has here${alsoLose}. You can give roles back by hand.`
-                : `They lose every role they have here${alsoLose}. Agents of ${o.login}’s that they made stop until an owner adopts them.`}
-              {keepWords !== null && <label slot="fields" class="choice"><input type="checkbox" name="keep" /> {keepWords}</label>}
-              <input slot="fields" type="hidden" name="login" value={m.login} />
-            </Confirm>
-          )}
-        </li>
-      ))}
-    </ul>
-  )}
-  <Pagination label="Member pages" previous={links.previous} following={links.next} />
-  {o.viewerRole !== null && <p class="op-foot ink-links"><a href={`${agentsPath()}?org=${encodeURIComponent(o.login)}`}>What {o.login}’s agents are doing</a></p>}
+  <Pagination label="Member pages" previous={links.previous} following={links.next}>
+    {!members?.length && o.viewerRole === null ? (
+      <Blankslate icon="lock" title="Members only">Only members of {o.login} can see who belongs to it.</Blankslate>
+    ) : !members?.length ? (
+      <Blankslate icon="person" title="No members yet">People who join {o.login} are listed here.</Blankslate>
+    ) : (
+      <ul class="sheet op-sheet" aria-labelledby="people-h">
+        {members.map((m) => (
+          <li>
+            <div class="op-row">
+              <IdentityMark name={m.login} kind={m.type} size={32} />
+              <span class="op-name"><a href={accountPath(m.login, m.type)}>{m.login}</a>{m.type === "Bot" && <Label size="sm">Agent</Label>}{m.revoked && (owner || m.role === "owner") && <Label size="sm">Can't sign in</Label>}</span>
+              <span class="op-side">
+                {m.role !== null && <span class="op-role">{m.role === "owner" ? "Owner" : "Member"}</span>}
+                {owner && removing !== m && steppingDown !== m && (m.role === "owner" && soleOwner ? <span class="op-note">The only owner</span> : (
+                  <>
+                    {m.role === "owner" && m.login === me?.name ? <Button size="sm" href={`${back({ confirm: "step-down" })}#step-down`} aria-label="Make yourself a member">Make member…</Button> : !(m.type === "Bot" && m.role !== "owner") && <form method="post" action={here}>
+                      <input type="hidden" name="login" value={m.login} />
+                      <input type="hidden" name="role" value={m.role === "owner" ? "member" : "owner"} />
+                      <Button size="sm" type="submit" name="action" value="member">{m.role === "owner" ? "Make member" : "Make owner"}<span class="sr-only">: {m.login}</span></Button>
+                    </form>}
+                    <Button size="sm" href={`${back({ confirm: "remove-member", login: m.login })}#remove-member`} aria-label={`Remove ${m.login}`}>Remove…</Button>
+                  </>
+                ))}
+              </span>
+            </div>
+            {steppingDown === m && (
+              <Confirm id="step-down" title={`Stop being an owner of ${o.login}?`} action={here} value="member" confirm="Stop being an owner" cancel={back({})}>
+                You lose its settings at once, and can no longer manage its people or teams. Only another owner can make you one again.
+                <Fragment slot="fields">
+                  <input type="hidden" name="login" value={m.login} />
+                  <input type="hidden" name="role" value="member" />
+                </Fragment>
+              </Confirm>
+            )}
+            {removing === m && (
+              <Confirm id="remove-member" title={m.type === "Bot" ? `Take ${m.login} off ${o.login}?` : `Remove ${m.login} from ${o.login}?`} action={here} value="remove-member" confirm={m.type === "Bot" ? `Take ${m.login} off` : `Remove ${m.login}`} cancel={back({})}>
+                {m.type === "Bot"
+                  ? `It loses every role it has here${alsoLose}. You can give roles back by hand.`
+                  : `They lose every role they have here${alsoLose}. Agents of ${o.login}'s that they made stop until an owner adopts them.`}
+                {keepWords !== null && <label slot="fields" class="choice"><input type="checkbox" name="keep" /> {keepWords}</label>}
+                <input slot="fields" type="hidden" name="login" value={m.login} />
+              </Confirm>
+            )}
+          </li>
+        ))}
+      </ul>
+    )}
+  </Pagination>
+  {o.viewerRole !== null && <p class="op-foot ink-links"><a href={`${agentsPath()}?org=${encodeURIComponent(o.login)}`}>What {o.login}'s agents are doing</a></p>}
   </section>
 
   {owner && invites.length > 0 && (
@@ -188,7 +189,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
           <select id="member-role" name="role"><option value="member">Member</option><option value="owner">Owner</option></select>
         </div>
         <Button type="submit" variant="primary" name="action" value="member">Invite</Button>
-        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of yours or {o.login}’s joins at once, as a member: owners are people. Joining gives an agent no access. <AgentAccessNote /></p>
+        <p id="member-login-d" class="hint">A person is invited, and joins when they accept. An agent of yours or {o.login}'s joins at once, as a member: owners are people. Joining gives an agent no access. <AgentAccessNote /></p>
       </form>
     </section>
   )}

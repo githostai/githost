@@ -9,6 +9,7 @@
 // number of jobs and rows however many roots the repository has.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { JobRequest, PackJobReport } from "@githost/engine/contract";
@@ -41,7 +42,7 @@ async function inRepo<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
 ): Promise<T> {
   return runInDurableObject(stub(repoId), async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     return fn(context);
   });
@@ -85,7 +86,7 @@ function counting(sql: SqlStorage): { sql: SqlStorage; take(): Rows } {
 async function construct(repoId: number, started: JobRequest[]): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
-      ...instance.portsOf(),
+      ...instance.portsOf(reads(env.directory)),
       engine: {
         ...noEngine,
         async putRoots(_granted, _key, roots) {

@@ -98,6 +98,18 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
  * Why a session that's waiting for a place isn't working yet (`AgentSession.queued`), a sentence without its
  * full stop, as the header's card and its session's page both say it.
  */
+/**
+ * A message it hasn't heard yet, in words that say why where its state does: wherever the page lists
+ * one (the "On" card, the stream), so they agree.
+ */
+export function notHeard(st: AgentState): string {
+  if (st.unheard !== undefined)
+    return "Not heard yet: nothing is taking its messages.";
+  if (st.state === "running")
+    return "Not heard yet. It reads this after the step it's on.";
+  return "Not heard yet";
+}
+
 export const WAITS_FOR_PLACE =
   "As many of its owner's agents are running as may at once. It starts by itself when one finishes or is stopped";
 

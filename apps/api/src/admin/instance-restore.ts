@@ -70,6 +70,8 @@ const RESTORE = "/api/repos/" + PART + "/" + PART + "/restore";
  */
 const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
   // Accounts: people and agents (placeholders for retired ones too), organizations, members, teams.
+  // First, every id from now on above the backup's (admin-restored-accounts.ts).
+  ["POST", /^\/api\/admin\/ids-above$/],
   ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "$")],
   // Revoking, never making: an account revoked in the backup, made by this run (restoreAccounts).
   ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/revoke$")],

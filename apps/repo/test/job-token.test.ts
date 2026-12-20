@@ -5,6 +5,7 @@ import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actBy, actOf, byOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -240,7 +241,7 @@ describe("what a job's token writes", () => {
     );
     expect(edited.status, JSON.stringify(edited.body)).toBe(200);
     const inboxes = await runInDurableObject(w.stub, (d: RepoDomain) => {
-      const context = d.initContext();
+      const context = d.initContext(reads(env.directory));
       return context === undefined
         ? []
         : [...new Set(ReplicationOps.pending(context).map((r) => r.dest))];

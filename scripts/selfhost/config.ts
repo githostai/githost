@@ -30,6 +30,8 @@ export interface Config {
    */
   sourceRepo?: string;
   rateLimitNamespace?: string | number;
+  /** false keeps the directory's databases on their primary alone (docs/selfhost/deploy.md). */
+  readReplicas?: boolean;
   /**
    * Optional settings, as Worker vars (docs/selfhost/deploy.md): PLANS, CI_MAX_INFLIGHT_DISPATCHES, ENGINE_IDLE_MS and the like. Never a secret.
    * With --keep-live, each one listed here wins over the value the Worker has live.

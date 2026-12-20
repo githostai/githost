@@ -5,6 +5,7 @@
 // the production limit.
 
 import type { Consumer, ObjectRows, Route } from "@githost/lib/route-table";
+import { FOUND_RETRIES } from "@githost/directory/d1";
 import { CI_ROUTES, CI_SERVICE_ROUTES } from "./ci/ci-routes.ts";
 import { CODE_OBJECT_ROUTES, CODE_SERVICE_ROUTES } from "./code/code-table.ts";
 import {
@@ -143,28 +144,35 @@ const SERVICE_ROUTES: readonly Route[] = [
  * its queue holds; the rest waits for the next alarm. Each budget covers its Domain's costliest
  * message type (test/alarms.test.ts), or that message would never run.
  */
+// Each message an alarm runs is its own unit of work, with its own directory Reads, so each that makes
+// any call is also charged that Reads' one found() retry (FOUND_RETRIES, drainBudget's perMessage).
+// Each budget is what its messages cost times (1 + FOUND_RETRIES), so an alarm runs as many messages
+// as it did before the retry was charged, a message of cost 1 being the commonest.
 const ALARM_BUDGETS = {
   /**
    * Its costliest message is the merge queue's landing, merge-queue/land (35): MergePath's prepare
    * for each of at most MAX_LAND_TOGETHER (5) entries landing together (merge-queue-ops.ts
-   * LAND_SUBREQUESTS), none of it growing with the queue. Then merge/auto; the rest
-   * wait for the next alarm.
+   * LAND_SUBREQUESTS), none of it growing with the queue. Then merge/auto; the rest wait for the
+   * next alarm.
    */
-  RepoDomain: 35,
-  /** reach/forget's page (4) or its views' deliveries (1 each), and a collaborator's change told (1). */
-  TenantDomain: 5,
+  RepoDomain: 35 * (1 + FOUND_RETRIES),
+  /**
+   * reach/forget's page (4) or its views' deliveries (1 each), and a collaborator's change told (1).
+   */
+  TenantDomain: 5 * (1 + FOUND_RETRIES),
   /**
    * One ask for its container (5, boot-actor.ts; it never holds two), and three of its other
    * messages (1 each or none), so what an ask leads to is sent by the same alarm.
    */
   RunnerQueueDomain: 8,
   /** Settle 1, judge 1, and the push drain's 8 (src/inbox/inbox-domain.ts). */
-  InboxDomain: 10,
+  InboxDomain: 10 * (1 + FOUND_RETRIES),
   /**
    * A page of its audit log's copies to the owner's Tenant (projects-audit.ts) 1, auto-archive's
-   * counts 1, and a restore given up (projects-restore.ts) 1.
+   * counts 1, and a restore given up (projects-restore.ts) 1, and the found() retry of the alarm's
+   * one Reads (it has no queue: the whole alarm is one unit).
    */
-  ProjectDomain: 3,
+  ProjectDomain: 3 + FOUND_RETRIES,
 } as const satisfies Readonly<Record<string, number>>;
 
 /** The Beacon entrypoint's own invocation, on a miss: the directory's name lookup and RepoDomain's read. */
@@ -186,14 +194,24 @@ const CONSUMERS: readonly Consumer[] = [
  */
 const SUBREQUEST_CEILING = 100;
 
+/**
+ * The most subrequests any one repo invocation makes: what `limits.subrequests` is set from. Past
+ * its route's own, a unit may make found()'s one primary retry for the directory, the one database
+ * repo reads through it (d1.ts FOUND_RETRIES).
+ */
 function maxSubrequests(): number {
-  return Math.max(
-    0,
-    ...Object.values(OBJECT_ROUTES).flatMap((t) => t.map((r) => r.subrequests)),
-    ...SERVICE_ROUTES.map((r) => r.subrequests),
-    ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
-    ...Object.values(ALARM_BUDGETS),
-    BEACON_SUBREQUESTS,
+  return (
+    FOUND_RETRIES +
+    Math.max(
+      0,
+      ...Object.values(OBJECT_ROUTES).flatMap((t) =>
+        t.map((r) => r.subrequests),
+      ),
+      ...SERVICE_ROUTES.map((r) => r.subrequests),
+      ...CONSUMERS.map((c) => c.maxBatchSize * c.subrequestsPerMessage),
+      ...Object.values(ALARM_BUDGETS),
+      BEACON_SUBREQUESTS,
+    )
   );
 }
 
@@ -220,7 +238,15 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
   },
   ProjectDomain: {
     request: { read: 10, written: 1 },
-    alarm: { read: 30, written: 6 },
+    // Auto-archive's pass, besides, for each item it archives (MAX_ARCHIVE_PASS at most): the item's
+    // row and indexes, and its changes in the burn-up's tree (#483). 500 items of three changes each
+    // measured 5,999 read and 11,605 written (projects-domain.test.ts, "archives in bulk").
+    alarm: {
+      read: 30,
+      written: 6,
+      // `most` is projects.ts MAX_ARCHIVE_PASS, which config can't import; the test holds them equal.
+      each: { read: 13, written: 26, most: 500 },
+    },
   },
   // Keys and codespace secrets: no queue, so a request pays only the schema's row. Its alarm sends an
   // audit entry's copy; the round doesn't reach it, so that number is a first guess to correct.

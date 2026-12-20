@@ -4,6 +4,7 @@
 // check's author rule; a runner's session token and the hour a retired agent's keeps; the list's
 // pages; the owner told where it runs; usage let go with pruned sessions; the queue consumers; and
 // each route's calls counted against its row in routes.ts.
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectNamespace,
   Message,
@@ -341,7 +342,10 @@ function inAccount<R>(
     async (instance) => {
       if (!(instance instanceof AccountDomain))
         throw new Error("not an Account");
-      const context = instance.initContext();
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
       if (context === undefined) throw new Error("not constructed");
       return await run(context);
     },
@@ -3899,7 +3903,7 @@ describe("a wake its runner refused", () => {
     expect(await newest()).toMatchObject({ wakeRefused: null });
   });
 
-  it("isn't the session going to sleep: the Inbox isn't told, so its wakes keep their backoff", async () => {
+  it("tells the Inbox the session sleeps, which keeps the backoff of wakes it said (#464)", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "asleep"));
@@ -3914,7 +3918,7 @@ describe("a wake its runner refused", () => {
     const told = (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter(
       (s) => s.path === "/asleep",
     );
-    expect(told).toHaveLength(1);
+    expect(told).toHaveLength(2);
 
     // Whoever made it hears, once for as long as it's refused, and again only after it has run.
     const heard = async (): Promise<unknown[]> =>
@@ -3943,6 +3947,21 @@ describe("a wake its runner refused", () => {
     await move(moveOf(id, 8, "running"));
     await move(moveOf(id, 9, "asleep", refused));
     expect(await heard()).toHaveLength(2);
+  });
+
+  it("tells the Inbox of one whose session never began, so a message can wake it (#464)", async () => {
+    await world();
+    const id = await started();
+    await move(
+      moveOf(id, 1, "asleep", {
+        why: "failed: it hasn't answered since it was last started",
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "asleep" });
+    const told = (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter(
+      (s) => s.path === "/asleep",
+    );
+    expect(told).toMatchObject([{ body: { sessionId: id } }]);
   });
 });
 
@@ -4847,6 +4866,42 @@ describe("a session's moments, for its supervisors", () => {
         },
       },
     });
+  });
+});
+
+describe("what a move writes (#373)", () => {
+  it("a move between running and asleep writes its row alone, as does stopping; ending writes the ended indexes too", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const ref = { accountId: AGENT, id };
+    const written = (state: Session.State): Promise<number> =>
+      inAccount(
+        AGENT,
+        async (c) =>
+          (
+            await spentBy(c, (inner) =>
+              SessionSql.move(inner.sql, ref, state, Date.now(), {}),
+            )
+          ).written,
+      );
+    // Before session-open/0002, each wrote 3: its row and two indexes' (#373).
+    expect(await written("asleep")).toBe(1);
+    expect(await written("running")).toBe(1);
+    const live = (): Promise<string | undefined> =>
+      inAccount(AGENT, (c) => SessionSql.selectLive(c.sql, AGENT)?.id);
+    const open = (): Promise<string | undefined> =>
+      inAccount(AGENT, (c) => SessionSql.selectOpen(c.sql, AGENT)?.id);
+    expect(await live()).toBe(id);
+    expect(await written("stopping")).toBe(1);
+    // Stopping: open, and no longer live.
+    expect(await live()).toBeUndefined();
+    expect(await open()).toBe(id);
+    expect(await written("ended")).toBe(3);
+    expect(await open()).toBeUndefined();
+    expect(
+      await inAccount(AGENT, (c) => SessionSql.selectLastEnded(c.sql, AGENT)),
+    ).not.toBeNull();
   });
 });
 

@@ -47,7 +47,7 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
     {field !== undefined && <input type="hidden" name="field" value={field} />}
     {presets.map((p) => <input type="hidden" name="v" value={keySetText(p)} />)}
     <label for={id} class="sr-only">Add item{where !== undefined ? ` to ${where}` : ""}: a draft's title, or # to choose an issue or pull request</label>
-    <input id={id} class="input pj-add-i" type="text" name="title" required maxlength="256" autocomplete="off" placeholder="A draft’s title, or # to choose an issue" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls={`${id}-list`} aria-describedby={`${id}-said`} data-pj-pick />
+    <input id={id} class="input pj-add-i" type="text" name="title" required maxlength="256" autocomplete="off" placeholder="A draft's title, or # to choose an issue" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls={`${id}-list`} aria-describedby={`${id}-said`} data-pj-pick />
     <button type="submit" class="btn btn-sm pj-add-go">Add</button>
     <ul id={`${id}-list`} class="pj-pick" role="listbox" aria-label="Choices" hidden></ul>
     <p id={`${id}-said`} class="pj-pick-said small" aria-live="polite"></p>
@@ -221,7 +221,8 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
   .pj-add-s:hover { background: var(--bg-hover); color: var(--fg-default); }
   .pj-add-s > :global(.octicon) { transition: rotate 0.12s ease-out; }
   /* Open: the field in the button's place, the button its + turned ✕ at the start of the line. */
-  .pj-add[open] { display: flex; align-items: center; gap: var(--space-pair); }
+  /* The ✕ stays beside the field, at the top, however tall the choices below it grow. */
+  .pj-add[open] { display: flex; align-items: flex-start; gap: var(--space-pair); }
   .pj-add[open] > .pj-add-s { flex: none; justify-content: center; min-width: 32px; padding-inline: var(--space-pair); color: var(--fg-default); }
   .pj-add[open] > .pj-add-s > :global(.octicon) { rotate: 45deg; }
   .pj-add[open] .pj-add-l { display: none; }
@@ -246,5 +247,8 @@ const id = `pj-add-${crypto.randomUUID().slice(0, 8)}`;
   .pj-add-i { flex: 1; min-width: 0; }
   .pj-add-row .pj-add-s { padding-inline: 0; }
   .pj-add-row .pj-add-f { max-width: 36rem; }
+  /* In a table that scrolls sideways the row's cell is as wide as every column: the field stays on
+     the screen, at its left edge, rather than running off past the screen's right. */
+  .pj-add-row { position: sticky; left: var(--space-parts); max-width: calc(100vw - 2 * var(--page-pad) - 2 * var(--space-parts) - 2px); }
   @media (pointer: coarse) { .pj-add-s { min-height: 44px; } }
 </style>

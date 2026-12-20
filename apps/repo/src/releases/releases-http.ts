@@ -242,7 +242,7 @@ async function routeReleases(
         ),
       );
     case "POST /releases/assets/:assetId(\\d+)/download":
-      return json(await ReleasesOps.downloadAsset(access, assetId(), now));
+      return json(await ReleasesOps.downloadAsset(access, assetId()));
     default:
       throw new HttpError({
         status: 501,

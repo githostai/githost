@@ -172,6 +172,84 @@ const IN_LISTED = 25;
  * owner (1, signed in and not the owner), then the directory's names (1) beside the linked ones (1).
  * Another owner's private Project shows to that owner alone, as the API's issueProjectItems does.
  */
+/** What Save in the sidebar's Projects changed, said back on the page, or why a Project refused. */
+export type ProjectsSaved =
+  | { readonly done: string }
+  | { readonly failed: string };
+
+/**
+ * The sidebar's Projects saved (components/collab/SideProjects): the boxes it showed (`listed`, the
+ * Projects the issue was in when the page was drawn) against the ones left checked (`project`). A
+ * Project newly checked gets the issue; one unchecked loses it. At most MAX_ADDED_TO changes, each
+ * the Project's own write, which says why when it refuses; removing first reads where the issue is
+ * (1), so the item removed is the one the Repo names, never one the form does. At most 1 + 5.
+ */
+export async function savedProjects(
+  s: Services,
+  form: FormData,
+  issue: {
+    readonly repoId: number;
+    readonly full: string;
+    readonly number: number;
+  },
+): Promise<ProjectsSaved> {
+  const ids = (name: string): Set<number> =>
+    new Set(
+      form
+        .getAll(name)
+        .map(Number)
+        .filter((id) => Number.isSafeInteger(id) && id > 0),
+    );
+  const listed = ids("listed");
+  const checked = ids("project");
+  const adding = [...checked].filter((id) => !listed.has(id));
+  const removing = [...listed].filter((id) => !checked.has(id));
+  if (adding.length + removing.length === 0)
+    return { done: "Nothing changed." };
+  if (adding.length + removing.length > MAX_ADDED_TO)
+    return {
+      failed: `Change at most ${String(MAX_ADDED_TO)} projects at once.`,
+    };
+  const items =
+    removing.length > 0
+      ? await onRepo(s, "repo issue projects", (a) =>
+          ProjectItemsClient.list(a, issue.repoId, issue.number, {
+            first: IN_LISTED,
+            after: 0,
+          }),
+        )
+      : { rows: [] };
+  const itemOf = new Map(items.rows.map((x) => [x.projectId, x.itemId]));
+  const removals = removing.flatMap((id) => {
+    const itemId = itemOf.get(id);
+    return itemId === undefined ? [] : [{ id, itemId }];
+  });
+  const [refusedAdd, removed] = await Promise.all([
+    adding.length > 0 ? addOpened(s, adding, issue) : Promise.resolve([]),
+    Promise.allSettled(
+      removals.map((r) =>
+        onProject(s, "project item delete", (a) =>
+          ProjectsClient.deleteItem(a, r.id, r.itemId),
+        ),
+      ),
+    ),
+  ]);
+  const refused = [
+    ...refusedAdd,
+    ...removed.flatMap((r) =>
+      r.status === "rejected" ? [failure(r.reason)] : [],
+    ),
+  ];
+  if (refused.length > 0) return { failed: `Not saved: ${refused.join(" ")}` };
+  const count = (n: number): string =>
+    n === 1 ? "1 project" : `${String(n)} projects`;
+  const said = [
+    ...(adding.length > 0 ? [`added to ${count(adding.length)}`] : []),
+    ...(removing.length > 0 ? [`removed from ${count(removing.length)}`] : []),
+  ].join(", ");
+  return { done: said.charAt(0).toUpperCase() + said.slice(1) + "." };
+}
+
 export async function inOrLinked(
   s: Services,
   repo: { readonly repoId: number; readonly ownerId: number },
@@ -181,6 +259,8 @@ export async function inOrLinked(
   readonly inIt: readonly {
     readonly row: DirectoryProject;
     readonly status: ProjectItemsClient.Listed["status"];
+    /** Its item in that Project, for the sidebar's Fields. */
+    readonly itemId: number;
   }[];
   readonly could: readonly DirectoryProject[];
 }> {
@@ -208,7 +288,9 @@ export async function inOrLinked(
     (seen.insideOf !== undefined && p.ownerId === seen.insideOf);
   const inIt = page.rows.flatMap((x) => {
     const row = rows.get(x.projectId);
-    return row !== undefined && sees(row) ? [{ row, status: x.status }] : [];
+    return row !== undefined && sees(row)
+      ? [{ row, status: x.status, itemId: x.itemId }]
+      : [];
   });
   const held = new Set(page.rows.map((x) => x.projectId));
   return { inIt, could: linked.filter((p) => !held.has(p.id)) };

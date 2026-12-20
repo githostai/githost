@@ -4,6 +4,8 @@ import type * as Repo from "../src/repo/repo.ts";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actBy, actOf, byOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import * as Queue from "@githost/lib/queue";
@@ -582,7 +584,7 @@ describe("ci/dispatch", () => {
           "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
           A,
         );
-        const real = instance.portsOf();
+        const real = instance.portsOf(reads(env.directory));
         instance.ports = {
           ...real,
           tenant: {
@@ -610,7 +612,7 @@ describe("ci/dispatch", () => {
           },
         };
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("not constructed");
         return state.storage.transactionSync(() => {
           const n = IssuesSql.allocateNumber(sql, "pull", 1);
@@ -805,7 +807,7 @@ describe("ci/dispatch", () => {
           "INSERT INTO ci_listeners (event, path, types) VALUES ('pull_request_target', ?, NULL)",
           TARGET,
         );
-        const real = instance.portsOf();
+        const real = instance.portsOf(reads(env.directory));
         instance.ports = {
           ...real,
           forks: {
@@ -821,7 +823,7 @@ describe("ci/dispatch", () => {
           },
         };
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("not constructed");
         state.storage.transactionSync(() => {
           const n = IssuesSql.allocateNumber(sql, "pull", 1);
@@ -961,7 +963,7 @@ describe("ci/dispatch", () => {
     const people = await runInDurableObject(
       w.stub,
       (instance: RepoDomain, state: DurableObjectState) => {
-        const context = instance.context;
+        const context = instance.view(reads(env.directory));
         if (context === undefined) throw new Error("not constructed");
         const { sql } = context;
         return state.storage.transactionSync(() => {

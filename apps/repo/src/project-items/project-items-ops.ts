@@ -133,7 +133,16 @@ function queueFacts(sql: SqlStorage, number: number, now: number): void {
 }
 
 function queueOffers(sql: SqlStorage, number: number, now: number): void {
-  for (const projectId of ProjectItemsSql.markOffered(sql, number))
+  offer(sql, number, ProjectItemsSql.markOffered(sql, number), now);
+}
+
+function offer(
+  sql: SqlStorage,
+  number: number,
+  projectIds: readonly number[],
+  now: number,
+): void {
+  for (const projectId of projectIds)
     QueueSql.enqueue(
       sql,
       {
@@ -179,6 +188,17 @@ function recorded(
   if (event.type === "issues.edited" && retitled(event))
     for (const child of IssuesSql.selectSubKeys(sql, number))
       if (child.repoId === null) queueFacts(sql, child.number, now);
+  // A new sub-issue is offered to its parent's Projects, for "Auto-add sub-issues to project".
+  if (event.type === "issues.parent_issue_added") {
+    const parent = IssuesSql.selectRow(sql, number)?.parent ?? null;
+    if (parent !== null)
+      offer(
+        sql,
+        number,
+        ProjectItemsSql.markSubOffered(sql, number, parent),
+        now,
+      );
+  }
   if (CHANGES_LINKED.has(event.type))
     for (const issue of ProjectItemsSql.issuesNamedBy(sql, repoId, number))
       queueFacts(sql, issue, now);
@@ -372,7 +392,7 @@ const projectItemsPolicies: Queue.Policies<ProjectItemsMessage> = {
   },
   "project-items/offer": {
     kind: "must-not-be-lost",
-    why: "An issue offered to one Project that adds from here by itself (one call, idempotent: the Project answers the item it already has). Queued so the write makes no call. At most MAX_AUTO_ADD_PROJECTS an event. Lost, the issue would be missing from the Project until its next change.",
+    why: "An issue offered to one Project (one call, idempotent: the Project answers the item it already has): one that adds from here by itself, at most MAX_AUTO_ADD_PROJECTS an event; or, a new sub-issue, each Project holding its parent, as project-items/facts queues one per Project holding an issue. Queued so the write makes no call, one message per Project, so each alarm step makes what its budget allows whatever the number. Lost, the issue would be missing from the Project until its next change.",
     cost: 1,
     // What a facts message reads, and the membership recorded when it's added. A Project that's gone
     // also clears the issues waiting for it, once, however many: the offers after it read nothing more.

@@ -5,6 +5,7 @@ import { ELSEWHERE, remapRow } from "../src/export/restore-remap.ts";
 import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -109,7 +110,7 @@ async function repository(
 async function payer(repoId: number): Promise<number[]> {
   const reserved: number[] = [];
   await runInDurableObject(domain(repoId), (instance: RepoDomain) => {
-    const real = portsFromEnv(env);
+    const real = portsFromEnv(env, reads(env.directory));
     instance.ports = {
       ...real,
       tenant: {
@@ -337,7 +338,7 @@ describe("RepoService /export", () => {
     const r = await repository("private");
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       for (let i = 0; i < 1_000; i++) {
         context.sql.exec(
@@ -494,6 +495,7 @@ describe("RepoService /export", () => {
       columns: ["id", "login"],
       rows: [[OWNER_ID, "acme"]],
       next: null,
+      people: [],
     });
     // The live tables are as written.
     expect(
@@ -716,7 +718,7 @@ describe("RepoService /export", () => {
     const kept = await body<Manifest>(await call(r.name, "POST", ""), 201);
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
       instance.context = undefined;
-      instance.initContext();
+      instance.initContext(reads(env.directory));
     });
     expect((await call(r.name, "GET", "/" + kept.id)).status).toBe(200);
   });
@@ -820,6 +822,82 @@ describe("RepoService /export", () => {
     expect(served.rows.map((row) => row[0])).not.toContain(-5);
   });
 
+  it("names with each page whoever its rows name only inside their JSON, and `people` doesn't list: an assignee, a mention, a comment's readers (#197)", async () => {
+    const r = await repository("private");
+    await sql(r.repoId, (s) => {
+      s.exec(
+        "INSERT INTO issue_events (number, event, actor_id, at, data) VALUES (1, 'assigned', NULL, 1, ?)",
+        JSON.stringify({ assignee: 7101, nested: { reviewer: 7102 } }),
+      );
+      s.exec(
+        "INSERT INTO issue_events (number, event, actor_id, at, data) VALUES (1, 'mentioned', NULL, 2, ?)",
+        // A list under an account's key; a number under any other key isn't anybody.
+        JSON.stringify({ mentions: [7103], count: 7199 }),
+      );
+      s.exec(
+        "INSERT INTO issue_comments (number, author_id, author_relation, body, created_at, reach) VALUES (1, 0, 'none', 'x', 1, ?)",
+        JSON.stringify({ "7104": "now" }),
+      );
+    });
+    const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
+    type Named = { rows: unknown[][]; people: [number, string | null][] };
+    const listed = (
+      await body<Named>(await call(r.name, "GET", `/${m.id}/tables/people`))
+    ).rows.map((row) => row[0]);
+    const named: number[] = [];
+    for (const t of ["issue_events", "issue_comments"]) {
+      const page = await body<Named>(
+        await call(r.name, "GET", `/${m.id}/tables/${t}`),
+      );
+      named.push(...page.people.map(([id]) => id));
+      // Nobody here has these ids: the backup restores them as no one, by a login of null.
+      for (const [, login] of page.people) expect(login).toBeNull();
+    }
+    expect(named.toSorted((a, b) => a - b)).toEqual([7101, 7102, 7103, 7104]);
+    for (const id of named) expect(listed).not.toContain(id);
+  });
+
+  it("ends a page before its JSON names more than PEOPLE_PAGE people `people` doesn't list, and the next page has the rest (#197)", async () => {
+    const r = await repository("private");
+    const many = 600;
+    await sql(r.repoId, (s) => {
+      for (let i = 0; i < many; i++)
+        s.exec(
+          "INSERT INTO issue_events (number, event, actor_id, at, data) VALUES (1, 'assigned', NULL, ?, ?)",
+          i,
+          JSON.stringify({ assignee: 8000 + i }),
+        );
+    });
+    const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
+    type Named = {
+      rows: unknown[][];
+      next: number | null;
+      people: [number, string | null][];
+    };
+    const named: number[] = [];
+    let rows = 0;
+    let pages = 0;
+    let after = 0;
+    for (;;) {
+      const page = await body<Named>(
+        await call(
+          r.name,
+          "GET",
+          `/${m.id}/tables/issue_events?after=${after}`,
+        ),
+      );
+      pages++;
+      expect(page.people.length).toBeLessThanOrEqual(500);
+      named.push(...page.people.map(([id]) => id));
+      rows += page.rows.length;
+      if (page.next === null) break;
+      after = page.next;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(rows).toBe(m.tables.find((t) => t.name === "issue_events")?.rows);
+    expect(new Set(named).size).toBe(many);
+  });
+
   it("holds a snapshot while its client reads, and drops it HOLD_MS after the last read: a dead client frees the repository", async () => {
     const r = await repository("private");
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
@@ -837,7 +915,7 @@ describe("RepoService /export", () => {
       );
     const expireNow = (): Promise<void> =>
       runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no repository");
         ExportOps.expire(context, m.id);
       });
@@ -1272,6 +1350,16 @@ describe("restore", () => {
         srcKey + "/1-x.pack",
         srcKey + "/0-old.pack",
       );
+      // A schedule on the clock, read from the default branch (#197): its copy's is off until the
+      // copy's next push to its default branch reads its workflows again.
+      s.exec(
+        "INSERT INTO ci_schedules (path, cron, timezone, actor_id, actor_owner_id, act, next_at) VALUES ('.github/workflows/nightly.yml', '0 3 * * *', 'UTC', ?, NULL, 0, 5000)",
+        OWNER_ID,
+      );
+      s.exec(
+        "UPDATE ci_default_state SET learned = ?, read_to = 1, armed = 5000 WHERE id = 1",
+        A,
+      );
       // Two more homes that aren't here: both become the ghost, and both said a first status.
       for (const home of [OWNER_ID, 900_001, 900_002])
         s.exec(
@@ -1518,6 +1606,13 @@ describe("restore", () => {
           "SELECT name FROM sqlite_master WHERE name LIKE '\\_r\\_%' ESCAPE '\\'",
         )
         .toArray(),
+      schedules: s.exec("SELECT path, next_at FROM ci_schedules").toArray(),
+      learned: s
+        .exec("SELECT learned, read_to, armed FROM ci_default_state")
+        .toArray(),
+      queued: s
+        .exec("SELECT type FROM actor_queue WHERE type LIKE 'ci/%'")
+        .toArray(),
     }));
     expect(after).toEqual({
       refs: [{ name: "refs/heads/main", oid: A }],
@@ -1556,6 +1651,12 @@ describe("restore", () => {
       edited: [{ actor_id: OTHER_ID, restore: 1 }],
       // Its state alone, so the commit asked again answers as it did.
       staging: [{ name: "_r_state" }],
+      // No schedule, nothing read of its workflows and nothing queued to run one (#197): the next
+      // push to its default branch reads them as they stand, and that puts them on the clock
+      // (ci-default.test.ts, "reads a long history it never read only as it stands").
+      schedules: [],
+      learned: [{ learned: null, read_to: 0, armed: null }],
+      queued: [],
     });
     // Each repository a status names is nobody's here until the restore says which it is, so it isn't shown.
     const naming = () =>
@@ -1697,6 +1798,8 @@ describe("restore", () => {
   });
 
   it("makes a repository's wiki for an administrator's restore, archived or with its wiki off too, and the wiki keeps following its repository (program#395)", async () => {
+    const PARENT_CHANGED = 1_700_000_000_000;
+    const WIKI_CHANGED = PARENT_CHANGED + 5_000;
     const forAdmin = await testSeal({
       iss: "api",
       key: TEST_KEYS.apiPrivate,
@@ -1715,8 +1818,10 @@ describe("restore", () => {
     const parent = await repository("private");
     await payer(parent.repoId);
     await sql(parent.repoId, (s) => {
+      // Its last change as its backup had it, older than its wiki's (#197).
       s.exec(
-        "UPDATE repo SET settings = json_set(settings, '$.archived', json('true'), '$.hasWiki', json('false'))",
+        "UPDATE repo SET updated_at = ?, settings = json_set(settings, '$.archived', json('true'), '$.hasWiki', json('false'))",
+        PARENT_CHANGED,
       );
     });
     await runInDurableObject(domain(parent.repoId), (r: RepoDomain) => {
@@ -1782,7 +1887,10 @@ describe("restore", () => {
     // An export that says otherwise: public, not archived, its wiki on.
     const src = await repository("public");
     await sql(src.repoId, (s) => {
-      s.exec("UPDATE repo SET description = 'the wiki'");
+      s.exec(
+        "UPDATE repo SET description = 'the wiki', updated_at = ?",
+        WIKI_CHANGED,
+      );
       s.exec(
         "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
         A,
@@ -1833,6 +1941,14 @@ describe("restore", () => {
       ...follows,
       description: "the wiki",
     });
+    // Its last change is its backup's, after its repository's: neither its make nor the sync moved it.
+    expect(
+      await sql(
+        made.wikiId,
+        (s) =>
+          s.exec<{ t: number }>("SELECT updated_at AS t FROM repo").one().t,
+      ),
+    ).toBe(WIKI_CHANGED);
     expect(
       await sql(made.wikiId, (s) => s.exec("SELECT oid FROM refs").toArray()),
     ).toEqual([{ oid: A }]);
@@ -2061,13 +2177,15 @@ describe("restore", () => {
       return {
         status: done.status,
         assets: await sql(dst.repoId, (s) =>
-          s.exec("SELECT asset_id, release_id FROM release_assets").toArray(),
+          s
+            .exec("SELECT asset_id, release_id, updated_at FROM release_assets")
+            .toArray(),
         ),
       };
     };
     expect(await into(null)).toEqual({
       status: 200,
-      assets: [{ asset_id: 6, release_id: 5 }],
+      assets: [{ asset_id: 6, release_id: 5, updated_at: 1 }],
     });
     expect(await into("releases")).toEqual({
       status: 409,
@@ -2818,7 +2936,7 @@ describe("restore: no upload left open", () => {
     await sql(r.repoId, (s) => s.exec("UPDATE _r_state SET until = 0"));
     RestoreSql.forgetAllHeld();
     await runInDurableObject(domain(r.repoId), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await RestoreOps.expire(context, r.id);
     });
@@ -2972,7 +3090,7 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
     await runInDurableObject(
       domain(dst.repoId),
       async (instance: RepoDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("not constructed");
         context.sql.exec("UPDATE _r_state SET until = 0");
         RestoreSql.forgetAllHeld();
@@ -3004,7 +3122,7 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
         domain(dst.repoId),
         async (instance: RepoDomain) => {
           await instance.alarm();
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("not constructed");
           return RestoreSql.committing(context.sql);
         },
@@ -3243,6 +3361,14 @@ describe("a deleted repository that can still be undeleted (githost#197)", () =>
     expect(row.restorable_until - before - left).toBeGreaterThanOrEqual(0);
     expect(row.restorable_until - before - left).toBeLessThan(60_000);
     expect(row.restorable_until - row.started_at).toBe(RESTORE_WINDOW_MS);
+    // Its last change is its deletion's, as the backup had it, not the restore's time (#197).
+    const updated = (repoId: number) =>
+      sql(
+        repoId,
+        (s) =>
+          s.exec<{ t: number }>("SELECT updated_at AS t FROM repo").one().t,
+      );
+    expect(await updated(dst.repoId)).toBe(await updated(src.repoId));
     expect(await read(dst.repoId)).toBe(404);
     // Asked again, once the directory hides it too, it changes nothing.
     await env.directory
@@ -3253,7 +3379,7 @@ describe("a deleted repository that can still be undeleted (githost#197)", () =>
     expect(await deletion(dst.repoId)).toEqual(now);
     // And once its restore has ended, as it does when its time is up: its first answer may be lost.
     await runInDurableObject(domain(dst.repoId), (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       RestoreSql.drop(context.sql);
     });
@@ -3307,7 +3433,7 @@ describe("a deleted repository that can still be undeleted (githost#197)", () =>
   it("is deleted for good when its restore stops before marking it", async () => {
     const dst = await heldCopy(await deleted());
     await runInDurableObject(domain(dst.repoId), (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       RestoreSql.hold(context.sql, dst.id, 1);
     });

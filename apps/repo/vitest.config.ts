@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { restageWasm } from "../../scripts/wasm.ts";
 import { TEST_KEYS } from "./test/keys.ts";
@@ -16,6 +16,11 @@ if (!existsSync(commitWasm)) restageWasm((s) => console.error(`[vitest] ${s}`));
 await readFile(commitWasm).catch(() => {
   throw new Error("apps/repo/build/commit.wasm is missing: run pnpm build");
 });
+
+/** The directory's schema, applied to the test D1 in order (test/directory.ts). */
+const directoryMigrations = await readD1Migrations(
+  "../../packages/directory/migrations/directory",
+);
 
 await testsTurn();
 
@@ -33,6 +38,7 @@ export default defineConfig({
   },
   test: {
     testTimeout: 60_000,
+    provide: { directoryMigrations },
     setupFiles: [
       "./test/facts-setup.ts",
       "../../packages/lib/test/workerd/queue-forget.ts",

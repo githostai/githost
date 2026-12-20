@@ -36,7 +36,7 @@ const note = flash(Astro.url);
   <div class="stack-lg">
     <div class="og-head">
       <h1 class="og-h">General</h1>
-      <p class="og-d ink-links">Who’s in {o.login} and what they can do: its <a href={orgPeoplePath(o.login)}>People</a> and <a href={teamPath(o.login)}>Teams</a>.</p>
+      <p class="og-d ink-links">Who's in {o.login} and what they can do: its <a href={orgPeoplePath(o.login)}>People</a> and <a href={teamPath(o.login)}>Teams</a>.</p>
     </div>
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
     <section class="set-sec" aria-labelledby="desc-h">

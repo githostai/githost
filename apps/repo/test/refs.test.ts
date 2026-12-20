@@ -3,6 +3,7 @@ import * as Acts from "../src/acts/acts.ts";
 import { actOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -1072,7 +1073,7 @@ describe("refs", () => {
   it("takes every kept tip when asked for all, more than a pass's page", async () => {
     const stub = await fresh("refs-kept-remove-many", "public");
     await runInDurableObject(stub, (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       const { sql } = context;
       const at = Date.now() - 1000;
@@ -1168,7 +1169,7 @@ describe("refs", () => {
       (instance: RepoDomain, state: DurableObjectState) => {
         // The default branch's restore is judged by the push hooks: the engine reads its changes.
         instance.ports = {
-          ...instance.portsOf(),
+          ...instance.portsOf(reads(env.directory)),
           engine: engineHooks(engineCalls),
         };
         // Construction built the context with the Worker's ports: the next call builds it anew.
@@ -1424,7 +1425,7 @@ describe("refs", () => {
       stub,
       (instance: RepoDomain, state: DurableObjectState) => {
         instance.ports = {
-          ...instance.portsOf(),
+          ...instance.portsOf(reads(env.directory)),
           engine: engineHooks(engineCalls),
           hooks: leaf,
         };

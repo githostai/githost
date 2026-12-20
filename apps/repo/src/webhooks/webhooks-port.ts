@@ -1,7 +1,7 @@
 // What the webhooks aspect calls outside the Domain: the githost-hook-deliveries queue, and the
 // directory's accounts a delivery body names. Each call is one subrequest. Tests give fakes; the
 // Worker gives webhooksPortFromEnv.
-import type { D1Database, Queue } from "@cloudflare/workers-types";
+import type { Queue } from "@cloudflare/workers-types";
 import * as DirectoryRead from "@githost/directory/read";
 import type { ForkNaming } from "@githost/github-shapes/pulls";
 import {
@@ -33,10 +33,11 @@ interface WebhookNames {
   readonly forks: ReadonlyMap<number, ForkNaming>;
 }
 
-function webhooksPortFromEnv(env: {
-  readonly HookDeliveriesQueue: Queue;
-  readonly directory: D1Database;
-}): WebhooksPort {
+/** The port, reading the directory through `r`, the unit of work's Reads. */
+function webhooksPortFromEnv(
+  env: { readonly HookDeliveriesQueue: Queue },
+  r: DirectoryRead.Reads,
+): WebhooksPort {
   return {
     async send(messages) {
       if (messages.length === 0) return;
@@ -47,11 +48,7 @@ function webhooksPortFromEnv(env: {
       );
     },
     async names(ids, forkIds) {
-      const named = await DirectoryRead.namedByIdsWithRepos(
-        DirectoryRead.reads(env.directory),
-        ids,
-        forkIds,
-      );
+      const named = await DirectoryRead.namedByIdsWithRepos(r, ids, forkIds);
       const out = new Map<number, Account>();
       const forks = new Map<number, ForkNaming>();
       for (const [id, r] of named.repos) {

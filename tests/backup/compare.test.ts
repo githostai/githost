@@ -53,6 +53,15 @@ interface Told {
   readonly id?: number;
   readonly refs?: Readonly<Record<string, string>>;
   readonly issues?: number;
+  /** The first issue's title; its labels. */
+  readonly title?: string;
+  readonly labels?: readonly string[];
+  /** Tables left out of the export whole. */
+  readonly without?: readonly string[];
+  /** The folder as it's brought without its packs. */
+  readonly packless?: boolean;
+  readonly said?: string;
+  readonly option?: string;
   readonly bytes?: Buffer;
   readonly grant?: string;
   readonly access?: string;
@@ -103,50 +112,136 @@ function backup(name: string, told: Told = {}): string {
       ([ref, at]) => [ref, at, null],
     ),
   );
-  const issues = lines(
-    { columns: ["number"] },
-    ...Array.from({ length: told.issues ?? 2 }, (_, i) => [i + 1]),
+  const people = lines(
+    { columns: ["id", "login"] },
+    [id, "mona"],
+    [id + 1, "mona/scout"],
   );
+  const tables: Record<string, { text: string; ids: object }> = {
+    refs: { text: refs, ids: {} },
+    issues: {
+      text: lines(
+        { columns: ["number", "title", "author_id"] },
+        ...Array.from({ length: told.issues ?? 2 }, (_, i) => [
+          i + 1,
+          i === 0 ? (told.title ?? "Kept") : `Issue ${String(i + 1)}`,
+          id,
+        ]),
+      ),
+      ids: { author_id: "account" },
+    },
+    labels: {
+      text: lines(
+        { columns: ["name", "color"] },
+        ...(told.labels ?? ["bug", "docs"]).map((l) => [l, "d73a4a"]),
+      ),
+      ids: {},
+    },
+    packs: { text: lines({ columns: ["key"] }, ["r1/1-x.pack"]), ids: {} },
+    people: { text: people, ids: {} },
+  };
+  for (const t of told.without ?? []) delete tables[t];
   const grants = JSON.stringify({ direct: [["scout", told.access ?? "read"]] });
   const bytes = told.bytes ?? pack;
   const repo = (path: string): string => "mona/web/" + path;
+  const kept = (
+    at: (path: string) => string,
+    of: Record<string, { text: string; ids: object }>,
+    repoId?: number,
+    more: object = {},
+  ): Record<string, { rows: number; sha256: string }> => {
+    put(
+      at("manifest.json"),
+      JSON.stringify({
+        ...more,
+        repo: { id: repoId },
+        tables: Object.entries(of).map(([table, { text, ids }]) => ({
+          name: table,
+          ids,
+          ...(JSON.parse(text.slice(0, text.indexOf("\n"))) as object),
+        })),
+      }),
+    );
+    return Object.fromEntries(
+      Object.entries(of).map(([table, { text }]) => [
+        table,
+        {
+          rows: text.split("\n").length - 2,
+          sha256: put(at(`tables/${table}.jsonl`), text),
+        },
+      ]),
+    );
+  };
   const contents = {
-    tables: {
-      refs: {
-        rows: refs.split("\n").length - 2,
-        sha256: put(repo("tables/refs.jsonl"), refs),
-      },
-      issues: {
-        rows: told.issues ?? 2,
-        sha256: put(repo("tables/issues.jsonl"), issues),
-      },
-    },
+    tables: kept(repo, tables, id * 100, {
+      exported_at: new Date(told.at ?? 0).toISOString(),
+      deleted: told.deleted ?? null,
+    }),
     objects: [
       {
         path: PACK,
         size: bytes.length,
-        sha256: put(repo(localPath(PACK)), bytes),
+        sha256: createHash("sha256").update(bytes).digest("hex"),
       },
     ],
     grants: { sha256: put(repo("grants.json"), grants) },
     complete: true,
   };
+  if (told.packless !== true) put(repo(localPath(PACK)), bytes);
   put(repo("contents.json"), JSON.stringify(contents));
+  const project = (path: string): string => "_projects/mona/1/" + path;
   put(
-    repo("manifest.json"),
+    project("contents.json"),
     JSON.stringify({
-      exported_at: new Date(told.at ?? 0).toISOString(),
-      deleted: told.deleted ?? null,
+      tables: kept(project, {
+        project: {
+          text: lines({ columns: ["id", "title", "creator"] }, [
+            id,
+            "Launch",
+            JSON.stringify({ id, login: "mona" }),
+          ]),
+          ids: {},
+        },
+        items: {
+          text: lines({ columns: ["item", "repo_id", "number"] }, [
+            "a",
+            id * 100,
+            1,
+          ]),
+          ids: { repo_id: "repo" },
+        },
+        field_options: {
+          text: lines({ columns: ["name"] }, [told.option ?? "Doing"]),
+          ids: {},
+        },
+        repositories: {
+          text: lines({ columns: ["id", "full_name"] }, [id * 100, "mona/web"]),
+          ids: {},
+        },
+        people: { text: people, ids: {} },
+      }),
+      objects: [],
     }),
   );
-  put(
-    "_projects/mona/1/contents.json",
-    JSON.stringify({ tables: { items: { rows: 3, sha256: "" } }, objects: [] }),
+  const said = lines(
+    ...Array.from({ length: told.statuses ?? 4 }, (_, i) => ({
+      id: id + i,
+      by: "mona/scout",
+      text: i === 0 ? (told.said ?? "Starting") : `Step ${String(i)}`,
+      at: i,
+      issue: { number: 1, repository: { repoId: id * 100, name: "mona/web" } },
+      copies: [],
+    })),
   );
   put(
     "_statuses/contents.json",
     JSON.stringify({
-      tables: { mona: { rows: told.statuses ?? 4, sha256: "" } },
+      tables: {
+        mona: {
+          rows: told.statuses ?? 4,
+          sha256: put("_statuses/tables/mona.jsonl", said),
+        },
+      },
       objects: [],
     }),
   );
@@ -207,10 +302,22 @@ void test("says nothing differs when the copy has it all, under its own ids and 
     refs: 1,
     projects: 1,
     statuses: 4,
+    // Refs, issues, labels; the Project, its item and its option; statuses.
+    rows: 1 + 2 + 2 + 3 + 4,
     audit: 1,
     differs: [],
     extra: ["claimer"],
+    notCompared: r.notCompared,
   });
+  // It says what it leaves out: ids and visibility, and the two tables it doesn't read by row.
+  assert.deepEqual(
+    r.notCompared.map((l) => l.slice(0, l.indexOf(":"))),
+    [
+      "the ids each instance gives, the former ids a restore keeps beside an account, and who may see a restored repository or Project",
+      "packs",
+      "people",
+    ],
+  );
 });
 
 void test("says each thing the copy lost or has otherwise", async () => {
@@ -238,8 +345,9 @@ void test("says each thing the copy lost or has otherwise", async () => {
     `mona/web: refs/heads/main is ${other}, not ${oid}`,
     "mona/web: refs/heads/new wasn't in the backup",
     "mona/web: who has access differs",
-    "mona/web: issues has 1 rows, not 2",
-    "mona: 3 statuses, not 4",
+    "mona/web: refs: oid differs in 1 of 1 rows",
+    "mona/web: issues: 1 of 2 rows aren't there",
+    "mona: statuses: 1 of 4 rows aren't there",
     "mona: audit log has 0 of 1 entries 1970-01-01T00:00:00.010Z role by mona, repository-made",
   ]);
 });
@@ -266,6 +374,40 @@ void test("says what isn't there at all", async () => {
     "mona/web: not there",
     "Project mona/1: not there",
   ]);
+});
+
+void test("names the table and column of a value that changed, and never the value", async () => {
+  const r = await compareBackups(
+    was,
+    backup("changed", {
+      id: 70,
+      title: "Secret",
+      said: "Other",
+      option: "Done",
+    }),
+  );
+  assert.deepEqual(r.differs, [
+    "mona/web: issues: title differs in 1 of 2 rows",
+    "Project mona/1: field_options: 1 of 1 rows aren't there",
+    "mona: statuses: text differs in 1 of 4 rows",
+  ]);
+});
+
+void test("names a row that's gone and a table left out, though another row took its place", async () => {
+  const r = await compareBackups(
+    was,
+    backup("lost", { labels: ["bug", "new", "newer"], without: ["issues"] }),
+  );
+  assert.deepEqual(r.differs, [
+    "mona/web: issues: 2 of 2 rows aren't there",
+    "mona/web: labels: 1 of 2 rows aren't there",
+  ]);
+});
+
+void test("says git's check didn't run on a folder brought without its packs", async () => {
+  const r = await compareBackups(was, backup("packless", { packless: true }));
+  assert.deepEqual(r.differs, []);
+  assert.match(r.notCompared.at(-1) ?? "", /^the git data of 1 repositories: /);
 });
 
 void test("a deleted repository is deleted there too, by the same person, with no more or less time left than has passed", async () => {

@@ -130,7 +130,7 @@ void test("the cause leads, spend far past usual joins it, and the rest is one c
   );
   assert.equal(
     say(stops([incident("unanswered", 1, fixer)])),
-    "fixer didn’t answer after its last start.|",
+    "fixer didn't answer after its last start.|",
   );
   assert.equal(
     say(
@@ -141,7 +141,7 @@ void test("the cause leads, spend far past usual joins it, and the rest is one c
         incident("wake-refused", 1, fixer),
       ]),
     ),
-    "5 agents are out of budget, and fixer couldn’t start.|",
+    "5 agents are out of budget, and fixer couldn't start.|",
   );
 });
 
@@ -166,15 +166,15 @@ void test("with nothing wrong it says what it knows and stops there", () => {
 });
 
 void test("a read that failed is said, and never counts as nothing wrong", () => {
-  assert.match(say(null), /^Home couldn’t read how your agents are doing/);
+  assert.match(say(null), /^Home couldn't read how your agents are doing/);
   const out = [{ owner: "kestrel", reason: "unread" as const }];
   assert.equal(
     say(stops([], out)),
-    "kestrel’s agents couldn’t be read just now.|None of the others is stuck.",
+    "kestrel's agents couldn't be read just now.|None of the others is stuck.",
   );
   assert.equal(
     say(stops([incident("budget", 21)], out)),
-    "21 agents are out of budget.|kestrel’s agents couldn’t be read just now.",
+    "21 agents are out of budget.|kestrel's agents couldn't be read just now.",
   );
 });
 
@@ -226,7 +226,7 @@ void test("a failing default branch leads, before what stopped agents, and the r
   });
   assert.equal(
     `${alone.lead}|${alone.rest}`,
-    "harbor/host’s main branch is failing.|",
+    "harbor/host's main branch is failing.|",
   );
 });
 
@@ -284,7 +284,7 @@ void test("only a failing branch is news: passing and not known yet show nothing
   );
   assert.equal(
     failingTitle(found[0]!),
-    "harbor/first’s trunk branch is failing",
+    "harbor/first's trunk branch is failing",
   );
 });
 
@@ -296,7 +296,7 @@ void test("two entries of one cause are one clause, counting every agent, so the
   ]);
   assert.equal(
     say(s),
-    "2 agents can’t use their Claude login, and 2 are out of budget.|",
+    "2 agents can't use their Claude login, and 2 are out of budget.|",
   );
 });
 
@@ -311,6 +311,6 @@ void test("failing branches are one clause beside what stopped agents, and a lat
   });
   assert.equal(
     a.lead,
-    "2 main branches are failing, 2 agents can’t use their Claude login, and one is out of budget.",
+    "2 main branches are failing, 2 agents can't use their Claude login, and one is out of budget.",
   );
 });

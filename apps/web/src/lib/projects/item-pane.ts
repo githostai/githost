@@ -10,8 +10,8 @@
 // too, with theirs shown beside it; saving again replaces theirs.
 //
 // Bounds, in subrequests: the panel's read, beside the view's, is the item (1) and, for an issue or
-// pull request, what it says now (1: the Project keeps no copy of its text) and that as HTML (3 at
-// most); a view with the panel open drops a Load more's cell (its page). A write: the
+// pull request, what it says now (1: the Project keeps no copy of its text) with its last comments
+// (1, together), who wrote them (1) and all of that as HTML (3 at most, one render); a view with the panel open drops a Load more's cell (its page). A write: the
 // directory's number (1), then one PATCH (1), and one more when only something else about the item
 // changed meanwhile; a convert also names the repository in the directory (1), then the convert (1).
 // Refused, the view with its panel is read after it (3, and the text's 4 when the draft has become
@@ -25,8 +25,12 @@ import {
   type FramedItem,
   type GridRow,
 } from "@githost/repo/projects";
-import { bodies } from "../repo/collab";
+import * as IssuesClient from "@githost/repo/issues-client";
+import { bodies, onRepo, people } from "../repo/collab";
+import { repoIssueWrites } from "../repo/collab-writes";
+import { titleAndBody } from "../edit-conflict";
 import type { Services } from "../services/request";
+import { listed, ownOf, postedOf, saveItemFields } from "./item-fields";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
@@ -60,11 +64,27 @@ export interface Pane extends FramedItem {
   readonly text: string | undefined;
   /** That as HTML; undefined when there's none, or it couldn't be rendered (the text is shown). */
   readonly html: string | undefined;
+  /** Its last comments, oldest first; undefined for a draft, or when they can't be read. */
+  readonly comments: readonly PaneComment[] | undefined;
 }
 
+/** One of an issue's comments, as the panel shows it. */
+export interface PaneComment {
+  readonly id: number;
+  readonly login: string;
+  readonly kind: "Bot" | "User" | "Organization";
+  readonly at: number;
+  readonly text: string;
+  readonly html: string | undefined;
+}
+
+/** How many of its last comments the panel shows: the rest are on its own page. */
+export const PANE_COMMENTS = 10;
+
 /**
- * An issue's text as its own page shows it, its references read as its repository's. The panel
- * opens without it: someone may read a repository's issues and not its code, which renders them.
+ * An issue's texts (its description, then its comments) as its own page shows them, references read
+ * as its repository's, in one render. The panel opens without them: someone may read a repository's
+ * issues and not its code, which renders them.
  */
 async function rendered(
   s: Services,
@@ -73,14 +93,18 @@ async function rendered(
     readonly owner: string;
     readonly repo: string;
   },
-  text: string | undefined,
-): Promise<string | undefined> {
-  if (text === undefined || text.trim() === "") return undefined;
+  texts: readonly (string | undefined)[],
+): Promise<readonly (string | undefined)[]> {
+  if (texts.every((t) => t === undefined || t.trim() === "")) return [];
   try {
     const full = `${at.owner}/${at.repo}`;
-    return (await bodies(s, { repoId: at.repoId, full }, [text]))[0];
+    return await bodies(
+      s,
+      { repoId: at.repoId, full },
+      texts.map((t) => (t === undefined || t.trim() === "" ? undefined : t)),
+    );
   } catch {
-    return undefined;
+    return [];
   }
 }
 
@@ -96,12 +120,51 @@ export async function readPane(
     );
     const facts = contentFacts(got.item.content);
     if (facts === undefined)
-      return { ...got, text: undefined, html: undefined };
-    const texts = await onProject(s, "project item text", (a) =>
-      ProjectsClient.texts(a, projectId, [got.item]),
-    );
+      return { ...got, text: undefined, html: undefined, comments: undefined };
+    // Its text from the Project, and its last comments from its repository, together; a comment
+    // the viewer can't read leaves the panel without them, not without the rest.
+    const [texts, last] = await Promise.all([
+      onProject(s, "project item text", (a) =>
+        ProjectsClient.texts(a, projectId, [got.item]),
+      ),
+      onRepo(s, "repo issue comments", (a) =>
+        IssuesClient.listLastComments(
+          a,
+          facts.repoId,
+          facts.number,
+          PANE_COMMENTS,
+        ),
+      ).catch((e: unknown) => {
+        if (e instanceof HttpError && e.status < 500) return undefined;
+        throw e;
+      }),
+    ]);
     const text = texts.get(itemId);
-    return { ...got, text, html: await rendered(s, facts, text) };
+    const listed = last?.items ?? [];
+    const who =
+      listed.length === 0
+        ? undefined
+        : await people(
+            s,
+            listed.map((c) => c.author.accountId),
+          );
+    const html = await rendered(s, facts, [text, ...listed.map((c) => c.body)]);
+    return {
+      ...got,
+      text,
+      html: html[0],
+      comments:
+        last === undefined
+          ? undefined
+          : listed.map((c, i) => ({
+              id: c.commentId,
+              login: who?.(c.author.accountId).login ?? "ghost",
+              kind: who?.(c.author.accountId).type ?? "User",
+              at: c.createdAt,
+              text: c.body,
+              html: html[i + 1],
+            })),
+    };
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) return undefined;
     throw e;
@@ -165,6 +228,8 @@ export interface PaneRefused {
   readonly back: URL;
   readonly itemId: number;
   readonly typed: Typed;
+  /** The form it came from: `draft`, `convert`, `comment`, `edit` or `fields`. */
+  readonly op: string;
   readonly why: string;
   /** Someone else changed the draft's title or body: the panel shows theirs beside what was typed. */
   readonly conflict: boolean;
@@ -263,7 +328,16 @@ export async function paneWrite(
     why: string,
     conflict = false,
   ): PaneOutcome => ({
-    refused: { status, view, back, itemId, typed, why, conflict },
+    refused: {
+      status,
+      view,
+      back,
+      itemId,
+      typed,
+      op: get("op"),
+      why,
+      conflict,
+    },
   });
   const op = get("op");
   let saved = false;
@@ -271,6 +345,107 @@ export async function paneWrite(
   const kept = () =>
     saved ? "Your draft is saved, but not converted." : "Nothing was changed.";
   try {
+    // The item's own fields, set together (components/projects/ItemFields.astro).
+    if (op === "fields") {
+      const got = await onProject(s, "project item", (a) =>
+        ProjectsClient.item(a, found.id, itemId),
+      );
+      const { posted, was: shown } = postedOf(form);
+      const done = await saveItemFields(s, ownOf(got), posted, shown);
+      if ("bad" in done) return refused(422, `Nothing was saved: ${done.bad}`);
+      return {
+        to: said(
+          back,
+          "done",
+          done.changed.length === 0
+            ? "Nothing changed."
+            : `Set ${listed(done.changed)}.`,
+        ),
+      };
+    }
+    // A comment on the item's issue or pull request, as the viewer: its repository decides who may.
+    if (op === "comment") {
+      if (typed.body.trim() === "")
+        return refused(422, "A comment needs some text. Nothing was posted.");
+      if (typed.body.length > MAX_BODY)
+        return refused(
+          422,
+          `A comment is at most ${MAX_BODY.toLocaleString("en-US")} characters, and this is ${typed.body.length.toLocaleString("en-US")}. Nothing was posted.`,
+        );
+      const got = await onProject(s, "project item", (a) =>
+        ProjectsClient.item(a, found.id, itemId),
+      );
+      const facts = contentFacts(got.item.content);
+      if (facts === undefined)
+        return refused(
+          422,
+          "Only an issue or pull request takes comments. Nothing was posted.",
+        );
+      try {
+        await repoIssueWrites(
+          s,
+          { repoId: facts.repoId, full: `${facts.owner}/${facts.repo}` },
+          facts.number,
+        ).comment(typed.body);
+      } catch (e) {
+        if (!(e instanceof HttpError) || e.status >= 500) throw e;
+        return refused(
+          e.status,
+          e.status === 403 || e.status === 404
+            ? "You can't comment there. Nothing was posted."
+            : `Nothing was posted: ${e.message}.`,
+        );
+      }
+      return { to: said(back, "done", "Commented.") };
+    }
+    // The issue's or pull request's own title and text, as its page edits them: only what was
+    // changed is sent, with what the panel showed, and the repository refuses (409) a text someone
+    // changed since.
+    if (op === "edit") {
+      if (typed.title === "")
+        return refused(422, "It needs a title. Nothing was changed.");
+      if (typed.title.length > MAX_TITLE)
+        return refused(
+          422,
+          `A title is at most ${String(MAX_TITLE)} characters. Nothing was changed.`,
+        );
+      if (typed.body.length > MAX_BODY)
+        return refused(
+          422,
+          `Its text is at most ${MAX_BODY.toLocaleString("en-US")} characters, and this is ${typed.body.length.toLocaleString("en-US")}. Nothing was changed.`,
+        );
+      const changes = titleAndBody(form);
+      if (changes.title === undefined && changes.body === undefined)
+        return { to: said(back, "done", "Nothing changed.") };
+      const got = await onProject(s, "project item", (a) =>
+        ProjectsClient.item(a, found.id, itemId),
+      );
+      const facts = contentFacts(got.item.content);
+      if (facts === undefined)
+        return refused(
+          422,
+          "Only an issue or pull request is edited here. Nothing was changed.",
+        );
+      try {
+        await repoIssueWrites(
+          s,
+          { repoId: facts.repoId, full: `${facts.owner}/${facts.repo}` },
+          facts.number,
+        ).update(changes);
+      } catch (e) {
+        if (!(e instanceof HttpError) || e.status >= 500) throw e;
+        return refused(
+          e.status,
+          e.status === 409
+            ? "Someone changed it since you opened it. What it says now is above, and what you typed is in the form. Nothing was changed."
+            : e.status === 403 || e.status === 404
+              ? "You can't edit it. Nothing was changed."
+              : `Nothing was changed: ${e.message}.`,
+          e.status === 409,
+        );
+      }
+      return { to: said(back, "done", "Saved.") };
+    }
     if (op !== "draft" && op !== "convert")
       return refused(422, "Nothing was changed.");
     if (typed.title === "")

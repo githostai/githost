@@ -1,0 +1,31 @@
+---
+/**
+ * The menu the sidebar's Projects opens in place: the field's page's form alone, fetched when it's
+ * pressed (components/collab/SideProjects.astro). It posts to the field's page, which comes back to
+ * `back`. Anything it can't show is a 404, and the sidebar then goes to the page instead.
+ *
+ * Subrequests: the repository (1), the Project's fields and the issue's place in it (2).
+ */
+import FieldChoice from "../../../../../../../../../components/collab/FieldChoice.astro";
+import { fieldChoicePath, issuePath, repoParam, repoPath } from "../../../../../../../../../lib/format";
+import { fieldChoice } from "../../../../../../../../../lib/projects/side-field";
+import { readRepo } from "../../../../../../../../../lib/repo/read";
+
+export const partial = true;
+
+const nothing = (status: number): Response => new Response(null, { status, headers: { "cache-control": "no-store" } });
+const name = repoParam(Astro.params);
+const num = Number(Astro.params.n);
+const projectId = Number(Astro.params.project);
+const field = Astro.params.field ?? "";
+if (!Number.isSafeInteger(num) || num <= 0 || !Number.isSafeInteger(projectId) || projectId <= 0) return nothing(404);
+if (Astro.locals.me === null) return nothing(401);
+const repo = await readRepo(Astro.locals.services, name);
+if (repo.moved) return nothing(404);
+const choice = await fieldChoice(Astro.locals.services, repo.repoId, num, projectId, field);
+if (choice === undefined) return nothing(404);
+const wanted = Astro.url.searchParams.get("back");
+const back = wanted === `${repoPath(name)}/pull/${String(num)}` ? wanted : issuePath(name, num);
+Astro.response.headers.set("cache-control", "private, no-store");
+---
+<FieldChoice choice={choice} action={fieldChoicePath(name, num, projectId, field)} back={back} />

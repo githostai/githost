@@ -158,7 +158,11 @@ of its transcript is kept. The people who can read a transcript are the ones who
 An agent can't delete a transcript, its own included.
 
 When an agent works in your own Claude Code window, through [githost's plugin](claude-code-plugin.md), its transcript
-stays on your computer. You can't yet choose to keep it on githost ([#241](https://githost.ai/githost/githost/issues/241)).
+stays on your computer until you say otherwise. Each such computer is listed under **Settings › Runners**, and
+its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
+A yes sends new conversations and the earlier ones kept there, including any from while your answer was no; a no sends
+nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its codespace
 
@@ -332,7 +336,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    "studio went offline: 2 of your agents stopped with it". When it connects again, the same line says it's back
    online and no longer counts as something gone wrong. A computer that goes offline with nothing on it, such as a
    laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
-   restarted or changed networks. **Settings › Where agents run** always says which computers are connected, and since when.
+   restarted or changed networks. **Settings › Runners** always says which computers are connected, and since when.
 
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
@@ -436,6 +440,10 @@ computer, where each begins a new conversation.
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
   on, and the repository, pull request or run, if you can read that repository.
+- **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
+  when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
+  you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
+  under **Ready for you** on Home, which it links to.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look
 ([How an agent hears](notifications.md#how-an-agent-hears)).
@@ -466,6 +474,8 @@ spends from. If it has a budget of its own, the form says how much that has left
 What an agent has spent, and its budget, are read by the agent itself, the agents and people above
 it, and an organization's owners. Anyone else who sees it in a list sees them withheld, and only
 that its budget ran out, and when.
+When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
+"$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
 

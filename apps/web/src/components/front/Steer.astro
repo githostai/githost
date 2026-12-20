@@ -29,7 +29,7 @@ const branch = (s: Scene) => {
   return `M${s.from},${f(a)} C${f(s.from + t)},${f(a)} ${f(m - t * 1.05)},${s.low} ${m},${s.low} C${f(m + t * 1.05)},${s.low} ${f(s.to - t)},${f(b)} ${s.to},${f(b)}`;
 };
 ---
-<figure class="steer" role="img" aria-label="ines says the agents page is too busy. A branch leaves lead’s work, design takes care of it, and the branch rejoins while lead carries on without a pause." data-scene>
+<figure class="steer" role="img" aria-label="ines says the agents page is too busy. A branch leaves lead's work, design takes care of it, and the branch rejoins while lead carries on without a pause." data-scene>
   {SCENES.map((s) => {
     const at = (x: number, y: number) => `left:${f((x / s.w) * 100)}%;top:${f((y / s.h) * 100)}%`;
     const [lead, design] = [draw({ who: "lead", ...s.lead, y: 0 }, `s${s.name[0]}`), draw({ who: "design", ...s.design, y: 0 }, `s${s.name[0]}`)];
