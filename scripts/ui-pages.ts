@@ -326,18 +326,18 @@ export function shots(s: Seed): Shot[] {
         "Repository settings: a branch rule's required checks and their sources",
       path: "/geo/atlas/settings/branches/stable",
     },
-    { id: "log", title: "Ref log", path: "/geo/atlas/log" },
+    { id: "log", title: "Ref log", path: "/geo/atlas/activity" },
     {
       id: "log-branch",
       title: "Ref log of one branch, a force-pushed tip kept to restore",
-      path: "/geo/atlas/log?ref=refs%2Fheads%2Fspike%2Ftile-shapes",
+      path: "/geo/atlas/activity?ref=refs%2Fheads%2Fspike%2Ftile-shapes",
     },
     ...(s.kept !== undefined
       ? [
           {
             id: "log-restore",
             title: "Restoring a kept tip: the confirmation",
-            path: `/geo/atlas/log?ref=refs%2Fheads%2Fspike%2Ftile-shapes&confirm=restore&archive=${encodeURIComponent(s.kept.tip)}#restore`,
+            path: `/geo/atlas/activity?ref=refs%2Fheads%2Fspike%2Ftile-shapes&confirm=restore&archive=${encodeURIComponent(s.kept.tip)}#restore`,
           },
           {
             id: "branches-restore",
@@ -349,7 +349,7 @@ export function shots(s: Seed): Shot[] {
     {
       id: "log-many",
       title: "Ref log, many updates (orbit's week)",
-      path: "/geo/orbit/log",
+      path: "/geo/orbit/activity",
     },
     {
       id: "commits",

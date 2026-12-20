@@ -33,7 +33,7 @@ leave an organization with nobody to run it. A site administrator's part, on the
 
 - `GET /api/admin/accounts/:login/owns-alone` → `{"organizations": [{"id", "login"}], "more",
   "complete"}`: what revoking this person would leave without an owner. The revoke's own answer
-  ([`DELETE /api/principals/:name/token`](auth.md#delete-apiprincipalsnametoken-admin)) says it too.
+  ([`POST /api/admin/accounts/:name/revoke`](auth.md#post-apiadminaccountsnamerevoke-admin)) says it too.
 - `GET /api/admin/orgs/without-owner?cursor=` → `{"organizations": [{"id", "login"}], "next",
   "complete"}`: every organization that has none, newest first, 100 a page.
 - `PUT /api/v3/orgs/:org/memberships/:username` `{"role": "admin"}` names an owner. They own it at
@@ -194,8 +194,7 @@ grants' lists at their home, and stays when the grant is set again, while it say
 agent of its chain that belongs to another account couldn't reach what it made, so that's `403` too,
 in words. An organization's agent creates only while the person who made it is
 one of its owners, since an agent does at most what its creator can: after that, `403`, until an owner
-adopts it. Agents an administrator makes (`/acceptance/agents`,
-`/api/principals`) keep a bare login, with or without `owner`, unless the name is given in full as
+adopts it. Agents an administrator makes for tests (`/acceptance/agents`) keep a bare login, with or without `owner`, unless the name is given in full as
 `owner/name` (its owner part matching `owner`). A retired agent's name stays
 taken.
 
