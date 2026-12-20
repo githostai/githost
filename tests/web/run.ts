@@ -12593,7 +12593,7 @@ jobs:
           plain(giving.html).includes(
             "It comes out of your own budget, which has $21.00 left.",
           ) &&
-          !giving.html.includes("Take it away…"),
+          !giving.html.includes("Remove its budget…"),
         `${helper}&fund=1, as the agent that made it: ${giving.status} ${v.join("\n    ")}`,
       );
       const gave = await maker.post(helper, { action: "fund", amount: "1" });
@@ -12608,7 +12608,7 @@ jobs:
           ),
         "what an agent gave didn't come out of its own budget",
       );
-      // Take it away: the question says what it spends from then. A budget that changed since moves
+      // Remove its budget: the question says what it spends from then. A budget that changed since moves
       // nothing; confirmed, it's gone, and the tab says so with who did it.
       const question = await b.get(`${tab}&confirm=unbudget`);
       v = await audit(`${tab}&confirm=unbudget`, question.html);

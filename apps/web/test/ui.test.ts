@@ -7,6 +7,7 @@
 // browser ($PROGRAM_BROWSER) when set, else a local Chrome ($CHROME_PATH or the usual install
 // locations); without either they skip. UI_TEST_AXE_OFF=rule,rule turns named axe rules off.
 import type { RolesHere } from "../src/lib/roles.ts";
+import { stamp } from "../src/lib/flash.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -1287,11 +1288,29 @@ void describe("server rendering", () => {
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
     assert.equal(res.status, 200);
     const html = await res.text();
-    // The panel at the top, and the label beside its name.
-    assert.match(html, /You retired it <time/);
+    // One quiet line at the top, and the label beside its name.
+    assert.match(html, /Retired by you <time/);
+    assert.doesNotMatch(html, /It does nothing now/);
     assert.match(
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,
+    );
+    // Right after retiring it, only the Done note, which carries where its budget's left went.
+    const done = "ada/old-scribe is retired.";
+    const just = await (
+      await fetch(
+        `${base}/agents/ada/old-scribe?done=${encodeURIComponent(done)}`,
+        {
+          headers: {
+            cookie: `${headers.cookie}; githost_flash=${await stamp(`done=${done}`)}`,
+          },
+        },
+      )
+    ).text();
+    assert.doesNotMatch(just, /Retired by you <time/);
+    assert.match(
+      just,
+      /ada\/old-scribe is retired\. The \$3\.25 it hadn't spent went back to/,
     );
     // Nothing on it acts: no Start, Fund, Stop, Revoke or tokens to manage.
     assert.doesNotMatch(
