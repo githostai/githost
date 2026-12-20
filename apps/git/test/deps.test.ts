@@ -41,8 +41,12 @@ async function pair(kid: string): Promise<Pair> {
 
 const AUTH = await pair("k1");
 const GIT = await pair("k1");
+const REPO = await pair("k1");
 const PRINCIPAL_PUBLIC_KEYS = JSON.stringify({ k1: AUTH.publicJwk });
-const SERVICE_PUBLIC_KEYS = JSON.stringify({ git: { k1: GIT.publicJwk } });
+const SERVICE_PUBLIC_KEYS = JSON.stringify({
+  git: { k1: GIT.publicJwk },
+  repo: { k1: REPO.publicJwk },
+});
 const KEYS = await importIssuerKeys(PRINCIPAL_PUBLIC_KEYS, SERVICE_PUBLIC_KEYS);
 
 const ANA: Claims.Principal = {
@@ -67,6 +71,24 @@ async function sealFor(
     ring: "principal",
   });
   return signClaims(key, { sub: ANA, aud: [...aud], exp, rid: "r-seal" });
+}
+
+/** A CI job's token as repo mints it (mint.ts mintJobClaims), expiring at `exp`, signed with `ring`. */
+async function jobSealFor(exp: number, ring = REPO.ring): Promise<string> {
+  const key = await importSigningKey(ring, { iss: "repo", ring: "service" });
+  return signClaims(key, {
+    sub: {
+      kind: "job",
+      repoId: 501,
+      run: 1,
+      job: 2,
+      attempt: 1,
+      perms: { contents: "read" },
+    },
+    aud: ["api", "repo"],
+    exp,
+    rid: "r-job",
+  });
 }
 
 interface Seen {
@@ -247,6 +269,27 @@ describe("git's verify", () => {
       NO_PACKS,
     );
     expect(await deps.verify("ghp_z", "r6")).toEqual({ refused: "credential" });
+  });
+});
+
+describe("a CI job's token", () => {
+  it("is one repo signed, still good; nothing else passes for it, and no one is asked", async () => {
+    const seen: Seen[] = [];
+    const deps = gitDeps(env(fakeAuth(seen, 500, {})), NO_PACKS);
+    const soon = Date.now() + 60_000;
+    const good = await jobSealFor(soon);
+    expect(await deps.isJobSeal(good)).toBe(true);
+    const other = (await pair("k1")).ring;
+    const [prefix, payload] = good.split(".");
+    for (const [what, seal] of [
+      ["signed with another key", await jobSealFor(soon, other)],
+      ["unsigned", `${prefix}.${payload}.c2ln`],
+      ["expired", await jobSealFor(Date.now() - 3_600_000)],
+      ["a person's", await sealFor(soon)],
+      ["unreadable", "v2.!!!.x"],
+    ] as const)
+      expect(await deps.isJobSeal(seal), what).toBe(false);
+    expect(seen).toEqual([]);
   });
 });
 

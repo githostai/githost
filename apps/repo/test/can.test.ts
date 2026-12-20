@@ -1105,7 +1105,7 @@ describe("can: branch protection", () => {
       }),
     ).toEqual({ ok: true, role: "write", bypass: "refs/heads/main" });
     // A force push past the rule is the admin's alone, as on GitHub: the named bypass covers pull
-    // requests only (rev-git's G-git-41).
+    // requests only.
     const force = { ...push("main"), force: true };
     expect(
       await decide({

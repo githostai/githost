@@ -187,7 +187,7 @@ async function mergeUpstream(
   ): Forks.MergedUpstream => ({ mergeType, branch, parentId });
   if (theirs === ours) return done("none");
 
-  // What the fork takes of its parent (rev-git's G-fork-23). A public fork's parent is public too
+  // What the fork takes of its parent. A public fork's parent is public too
   // (a loan is never more widely read than its lender), so its packs are listed here for good: no
   // reader of the fork lacks them. Any other fork borrows them for this call's grants only, and the
   // engine carries into the merge's own pack just what the parent's branch reaches and the fork

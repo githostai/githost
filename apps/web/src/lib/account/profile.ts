@@ -1373,8 +1373,8 @@ export async function agentProfile(
       n: shownRepos.length,
       more: repos === null ? false : repos.next !== null,
     },
-    // Its home lists its repositories to the agent, its chain and its home's owners only
-    // (authority.ts A-721): anyone else sees its activity, not its repositories.
+    // Its home lists its repositories to the agent, its chain and its home's owners only:
+    // anyone else sees its activity, not its repositories.
     repos: repos === null ? null : { rows: shownRepos, next: repos.next },
     feed:
       feedRead === null

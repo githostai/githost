@@ -55,6 +55,7 @@ import * as RateLimitSql from "../ratelimit/ratelimit-sql.ts";
 import * as RunnerDomain from "../runner/runner-domain.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as SessionDomain from "../session/session-domain.ts";
+import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as JoinDomain from "../join/join-domain.ts";
 import * as JoinSql from "../join/join-sql.ts";
@@ -64,7 +65,6 @@ import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
-import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
@@ -494,6 +494,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.deleteSession(access, request);
       case "PUT /stop":
         return await SessionDomain.putStop(access, request);
+      case "GET /stop/standing":
+        return Response.json(StopOps.keyStanding(access));
       case "DELETE /stop":
         return await SessionDomain.deleteStop(access);
       case "GET /goal":
