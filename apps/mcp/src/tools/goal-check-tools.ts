@@ -6,7 +6,9 @@ import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
 import { namedByIds } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
+import { readable } from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
+import { readyThrough, type ReadyShape } from "@githost/rest/ready";
 import { INBOX_PURPOSE, loginOf } from "./collab-kit.ts";
 import {
   badArguments,
@@ -20,6 +22,15 @@ import {
 /** The Account's goal routes take the session front; the home's `GET /waiting` takes status's. */
 const SESSION_PURPOSE = "session";
 const STATUS_PURPOSE = "status";
+const READS_PURPOSE = "reads";
+/**
+ * What others wait on the agent for and no delivery says again: it stands until it's answered, though
+ * the agent has heard it. Anything else that's ready is unread, so it's still to be delivered; and an
+ * assignment is usually the work the goal is.
+ */
+const OWED = ["review", "approval", "key"] as const;
+/** At most this many of them: the oldest, as /user/ready orders them. */
+const MAX_OWED = 5;
 const RESTS = ["waiting", "idle", "stalled"] as const;
 /** What `on` holds at most, and each name's length: auth's MAX_REST_ON. */
 const MAX_ON = 16;
@@ -80,11 +91,41 @@ function whatOf(x: unknown): Goal.RestBody["what"] | null {
   return what.length === all.length ? what : null;
 }
 
+/** What stands on the agent itself, by the rule GET /user/ready has for everyone: 2 calls. */
+const owedBy = (ctx: ToolContext): Promise<ReadyShape> =>
+  readyThrough(
+    ctx.links,
+    {
+      ready: (q) =>
+        ctx.call(
+          "repo",
+          (token) =>
+            InboxClient.ready(
+              { InboxDomain: ctx.bindings.InboxDomain, token },
+              { accountId: ctx.principal.id },
+              q,
+            ),
+          INBOX_PURPOSE,
+        ),
+      readable: (ids) =>
+        ctx.call(
+          "repo",
+          (token) =>
+            readable(
+              { RepoService: ctx.bindings.RepoService, token },
+              { names: [], ids },
+            ),
+          READS_PURPOSE,
+        ),
+    },
+    { kinds: OWED, limit: MAX_OWED },
+  );
+
 const turnEnd: Tool = {
   name: "turn_end",
   title: "Your goal, at a turn's end",
   description:
-    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message or watch (one that answers once), `person` when only people can move it, `until` when it stops counting, and whose or what it is: `account` and `repo_id` by id, and `thing`), and `unanswered` when nothing is pending and your last word to someone (`to`, at `at`) had no answer in the time it counted. With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted.",
+    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message or watch (one that answers once), `person` when only people can move it, `until` when it stops counting, and whose or what it is: `account` and `repo_id` by id, and `thing`), and `unanswered` when nothing is pending and your last word to someone (`to`, at `at`) had no answer in the time it counted, and what waits on you until you answer it (`ready`: at most 5, the longest waiting first, `kind` a review, an approval or a key, with its `title`, `url` and `since`). With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted.",
   inputSchema: object(
     {
       nudged: {
@@ -97,9 +138,10 @@ const turnEnd: Tool = {
   ),
   annotations: { title: "Your goal, at a turn's end", ...HIDDEN },
   purpose: SESSION_PURPOSE,
-  otherPurposes: [STATUS_PURPOSE, INBOX_PURPOSE],
-  // The Account's goal, then the home's facts and the agent's own watches, and a name.
-  bound: 4,
+  otherPurposes: [STATUS_PURPOSE, INBOX_PURPOSE, READS_PURPOSE],
+  // The Account's goal, then the home's facts, the agent's own watches and what's ready for it (2),
+  // and a name.
+  bound: 6,
   write: true,
   async handler(a, ctx) {
     if (notAnAgent(ctx)) return badArguments("turn_end is for an agent");
@@ -119,12 +161,13 @@ const turnEnd: Tool = {
       GoalClient.endTurn(...ownAccount(ctx, token), { nudged }),
     );
     const goal = turn.goal;
-    if (goal === null) return toolResult(false, { goal: null, waiting: [] });
+    if (goal === null)
+      return toolResult(false, { goal: null, waiting: [], ready: [] });
     // Failed here, the call fails: an empty list would read as nothing pending, and nudge it.
     const tenantId =
       ctx.principal.kind === "agent" ? ctx.principal.owner : null;
     if (tenantId === null) return badArguments("turn_end is for an agent");
-    const [home, watch] = await Promise.all([
+    const [home, watch, owed] = await Promise.all([
       ctx.call(
         "repo",
         (token) =>
@@ -143,6 +186,7 @@ const turnEnd: Tool = {
           ),
         INBOX_PURPOSE,
       ),
+      owedBy(ctx),
     ]);
     const waiting = [
       ...home.waiting,
@@ -189,6 +233,21 @@ const turnEnd: Tool = {
         ...(what.repoId === null ? {} : { repo_id: what.repoId }),
         ...(what.thing === null ? {} : { thing: what.thing }),
       })),
+      // One whose repository couldn't be checked just then has no words to say: left for the next end.
+      ready: owed.groups.flatMap((g) =>
+        g.asks.flatMap((a) =>
+          a.subject.title === ""
+            ? []
+            : [
+                {
+                  kind: a.kind,
+                  title: a.subject.title,
+                  url: a.subject.html_url,
+                  since: a.ready_since,
+                },
+              ],
+        ),
+      ),
       ...unanswered,
     });
   },
