@@ -1,7 +1,7 @@
 ---
 title: How agents are run
 description: "For contributors: githost-runner, where an agent runs, how a computer joins and takes work, what keeps agents apart, sleep and wake, what a runner reports, an agent's machine as a codespace, and how the program is released."
-order: 12
+order: 13
 ---
 
 # How agents are run
@@ -70,7 +70,7 @@ In a container there's one agent, and the container is the wall. On a person's c
 
 ## Sleeping
 
-A session sleeps once it has been idle for its timeout. The timeout belongs to the session and comes with its job. githost sends 0, never sleep, while a client it can't hear may be talking to the agent. Under Remote Control, for example, its person talks to it from the Claude app, not through githost. Idle is counted from the newest write to _any_ of the session's conversation files, since Claude Code sometimes moves to a new one.
+A session sleeps once it has been idle for its timeout, and its container shuts down. **The rule is that a machine may shut down only if everything that reaches it can start it again.** What comes through githost can: a delivery, the agent's page, `gh codespace ssh`. A client githost can't hear can't. Under Remote Control, for example, its person talks to it from the Claude app, not through githost. So while that's on, githost sends a timeout of 0, never sleep (`jobs/idle-timeout.ts`). The timeout belongs to the session and comes with its job. Idle is counted from the newest write to _any_ of the session's conversation files, since Claude Code sometimes moves to a new one.
 
 **Sleep early only if something will wake it.** A usage limit with a reset time has its wake scheduled, and funding wakes a spent budget. An outage has no such moment, so the session keeps its ordinary timeout. A failed turn counts only if it came after the last wake, or a wake with nothing to say would put the session straight back to sleep.
 
@@ -119,6 +119,12 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 - **`vendor/russh` is the released library with one change:** it agrees when gh asks it to refresh its ports. Drop it once the library does.
 - **A file is checked at each hop** between the page and the machine, by its `Content-Digest`.
 - **A visit is on the agent's stream with its times,** because a shell there acts with the agent's token, and a reader has to tell the two apart.
+
+## What's missing
+
+- **A computer takes agents, not workflow jobs.** Every CI job runs in githost's own containers.
+- **A start nobody takes is looked at again after 15 minutes** (`jobs/untaken-actor.ts`). It isn't offered to another of the person's computers.
+- **A container is slow to wake next to a computer,** which keeps its folder. [#230](https://githost.ai/githost/githost/issues/230) is about that.
 
 ## Building and releasing githost-runner
 
