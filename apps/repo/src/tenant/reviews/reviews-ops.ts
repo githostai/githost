@@ -318,20 +318,6 @@ function list(
     narrow,
     closed,
   };
-  // Counted on a first page only: a later page's reader already has it.
-  const total =
-    narrow.count === true && q.cursor === null
-      ? totalOf(
-          ReviewsSql.reviewsCount(context.sql, {
-            ...filters,
-            order,
-            rank,
-            granted,
-            cap: Reviews.MAX_COUNT,
-          }),
-        )
-      : undefined;
-  const out: Reviews.Listed[] = [];
   // One person's open pull requests, newest update first: their keys read once and sorted, then
   // the page's rows by key.
   const person =
@@ -342,6 +328,61 @@ function list(
           after,
           cap: Reviews.MAX_COUNT,
         });
+  // A search whose words (or type, across repositories) name few entries: read from those alone, in
+  // the page's order (#489).
+  const named =
+    person === null
+      ? ReviewsSql.namedKeys(context.sql, {
+          ...filters,
+          order,
+          after,
+          rank,
+          granted,
+        })
+      : undefined;
+  // Counted on a first page only: a later page's reader already has it.
+  const total =
+    narrow.count === true && q.cursor === null
+      ? totalOf(
+          named !== undefined
+            ? { n: named.length, cut: false }
+            : ReviewsSql.reviewsCount(context.sql, {
+                ...filters,
+                order,
+                rank,
+                granted,
+                cap: Reviews.MAX_COUNT,
+              }),
+        )
+      : undefined;
+  const out: Reviews.Listed[] = [];
+  if (named !== undefined) {
+    let i = 0;
+    while (out.length < q.limit && i < named.length) {
+      const keys = named.slice(i, i + Math.min(STEP, q.limit - out.length));
+      const rows = ReviewsSql.reviewsByKeys(context.sql, { self, rank, keys });
+      for (const r of rows) {
+        i++;
+        after = {
+          key:
+            order === "created-asc" || order === "created-desc"
+              ? r.number
+              : r.updatedAt,
+          repoId: r.repoId,
+          number: r.number,
+        };
+        if (DirectoryOps.readerSees(r, granted)) out.push(entryOf(reader, r));
+        if (out.length === q.limit) break;
+      }
+    }
+    return {
+      reviews: out,
+      cursor:
+        i < named.length && after !== null ? cursorOf(after, order) : null,
+      ...(total === undefined ? {} : { total }),
+      ...withheld,
+    };
+  }
   if (person !== null) {
     let i = 0;
     while (out.length < q.limit && i < person.keys.length) {

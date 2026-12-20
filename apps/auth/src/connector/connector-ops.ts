@@ -28,6 +28,10 @@ const GRANT_MS = 365 * 86_400_000;
 const REFRESH_GRACE_MS = 60_000;
 /** Most connections a person holds at once: Settings → Connections lists them all. */
 const MAX_CONNECTIONS = 100;
+/** Most tokens one prune step deletes. */
+const PRUNE_TOKENS = 1_000;
+/** Most ended connections one prune step looks at. */
+const PRUNE_GRANTS = 20;
 /** The scopes githost grants: mcp's tools, and a refresh token. */
 const SCOPES: readonly string[] = ["mcp", "offline_access"];
 /**
@@ -276,6 +280,9 @@ function exchangeCode(
     revokedAt: null,
   });
   ConnectorSql.useCode(sql, code.hash, grant.id);
+  // Those that ended by time, idle or past their end, say so to nobody: a new one is the moment to
+  // look for them.
+  ConnectorSql.ensurePrune(sql);
   return keepPair(context, fresh, grant, now).tokens;
 }
 
@@ -322,6 +329,26 @@ function refresh(
   );
   ConnectorSql.touchGrant(sql, grant.id, now);
   return next.tokens;
+}
+
+/**
+ * One step of removing ended connections: up to PRUNE_TOKENS of their tokens, then each connection
+ * whose tokens are all gone. Only a connection that no longer stands is touched, and none comes back,
+ * so what a reused refresh token is checked against (a standing connection's rotated tokens) stays:
+ * an ended connection's tokens are refused already, and a reuse could only end what has ended. Nobody
+ * sees an ended connection: Settings → Connections lists the standing ones. Whether there's more.
+ */
+function prune(context: Account.Context, now: number): boolean {
+  const { sql } = context;
+  let left = PRUNE_TOKENS;
+  const ended = ConnectorSql.selectEnded(sql, now, now - IDLE_MS, PRUNE_GRANTS);
+  for (const id of ended) {
+    left -= ConnectorSql.deleteTokensOf(sql, id, left);
+    // Its tokens may not all be gone: the next step finishes them, then it.
+    if (left === 0) return true;
+    ConnectorSql.deleteGrant(sql, id);
+  }
+  return ended.length === PRUNE_GRANTS;
 }
 
 /**
@@ -510,6 +537,8 @@ export {
   GRANT_MS,
   IDLE_MS,
   MAX_CONNECTIONS,
+  PRUNE_GRANTS,
+  PRUNE_TOKENS,
   REFRESH_GRACE_MS,
   SCOPES,
   exchange,
@@ -521,6 +550,7 @@ export {
   parseCodeBody,
   parseRevokeBody,
   parseTokenBody,
+  prune,
   revoke,
   s256,
   standing,

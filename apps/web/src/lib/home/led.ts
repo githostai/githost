@@ -58,15 +58,21 @@ function goalOf({ held: h }: Listing.Listed): LedGoal | null {
       };
 }
 
-function stoppedOf(a: Listing.Listed): LedAgent["stopped"] {
-  const c = conditionOf(a);
+function stoppedOf(
+  a: Listing.Listed,
+  viewer: string | null,
+): LedAgent["stopped"] {
+  const c = conditionOf(a, viewer);
   return c.why === null || c.state === "unheard"
     ? null
     : { why: c.why, chosen: c.chosen, since: c.since };
 }
 
 /** Each owner's, as one list: whoever spoke last first, at most LED_SHOWN, and whether there are more. */
-export function ledOf(pages: readonly Listing.Led[]): {
+export function ledOf(
+  pages: readonly Listing.Led[],
+  viewer: string | null,
+): {
   readonly agents: readonly LedAgent[];
   readonly more: boolean;
 } {
@@ -82,7 +88,7 @@ export function ledOf(pages: readonly Listing.Led[]): {
             : { text: st.text, at: st.at, issue: st.issue },
         saidAt: a.saidAt,
         goal: goalOf(a),
-        stopped: stoppedOf(a),
+        stopped: stoppedOf(a, viewer),
       };
     })
     .sort((a, b) =>

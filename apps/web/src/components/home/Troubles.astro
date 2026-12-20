@@ -43,7 +43,7 @@ const actOf = (t: Trouble) =>
   t.act === null ? null
   : t.act.kind === "fund" ? { text: `Fund ${nameOf(t.act.agent)}`, verb: "Fund", href: sessionsPath(t.act.agent, { fund: "1" }) }
   : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: sessionsPath(t.act.agent, { start: "1" }) }
-  : t.agent !== null ? { text: `Open ${nameOf(t.agent)}`, verb: "Open", href: agentPath(t.agent) }
+  : t.agent !== null ? { text: `See ${nameOf(t.agent)}`, verb: "See", href: agentPath(t.agent) }
   : { text: t.incident.agents_count === 1 ? "See it on Agents" : "See them on Agents", verb: "See", href: "/agents" };
 /**
  * One trouble is the page's opening line word for word: its entry says the rest, its title only to a

@@ -45,7 +45,7 @@ const viewer = services.viewerId;
 const under = below !== null ? below.id : org === null && viewer !== null && isAgentId(viewer) ? viewer : null;
 // The tree's cursor is a path of names; a list's trail separates keys with commas.
 const at = keyAt(Astro.url, (k) => k.length > 0 && k.length <= 2000 && !k.includes(","));
-const page = await readMembers(services, owner, { under, after: at.after });
+const page = await readMembers(services, owner, { under, after: at.after }, Astro.locals.me?.name ?? null);
 const spent = (page?.agents ?? []).reduce((n, a) => n + (a.spent ?? 0), 0);
 // What an agent spends goes with its words: a total that leaves some out says whose it counts.
 const seen = (page?.agents ?? []).filter((a) => !a.withheld).length;

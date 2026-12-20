@@ -580,7 +580,12 @@ function settleRun(
   return states.length;
 }
 
-/** A job's new state (putJob) and its run's (settleRun), in its caller's transaction. */
+/**
+ * A job's new state (putJob) and its run's (settleRun), in its caller's transaction. A run's state
+ * moves only when a job of a queued run leaves the queue, or a job completes (rollup), so a report of
+ * steps, or a start in a run already going, doesn't read the run's jobs again: a 256-job run's
+ * reports would each read all 256.
+ */
 function writeJob(
   access: Repo.ContextAccess,
   before: Ci.CheckVal,
@@ -589,7 +594,11 @@ function writeJob(
   now: number,
 ): void {
   putJob(access, before, run, report, now);
-  settleRun(access, run, now);
+  if (
+    report.status !== before.status &&
+    (run.status === "queued" || report.status === "completed")
+  )
+    settleRun(access, run, now);
 }
 
 /**
@@ -759,8 +768,10 @@ function reportJob(
       return { cancel: true };
     }
     const outputs = report.status === "completed" ? report.outputs : undefined;
+    // The run's other outputs are summed only when this job has some: most jobs have none.
     if (
       outputs !== undefined &&
+      Object.keys(outputs).length > 0 &&
       JSON.stringify(outputs).length +
         CiPlansSql.outputsBesides(sql, runId, jobId, run.attempt) >
         MAX_RUN_OUTPUTS

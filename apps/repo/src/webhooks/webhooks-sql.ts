@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Audit from "@githost/lib/audit";
 import type { Migration } from "@githost/lib/migrate";
 import migration0003 from "../../migrations/webhooks/0003-tables.sql";
+import migration0004 from "../../migrations/webhooks/0004-logged.sql";
 import type * as Repo from "../repo/repo.ts";
 import type * as Webhooks from "./webhooks.ts";
 import {
@@ -19,7 +20,14 @@ import {
 
 const webhooksMigrations: readonly Migration[] = [
   { aspect: "webhooks", version: 3, name: "tables", sql: migration0003 },
+  { aspect: "webhooks", version: 4, name: "logged", sql: migration0004 },
 ];
+
+/**
+ * The most of a hook's oldest deliveries one recorded looks at for being past DELIVERY_KEEP_MS: a
+ * log left quiet for a month clears over its next few, and no read shows them meanwhile.
+ */
+const TRIM_AGED = 8;
 
 type WebhookRow = {
   readonly webhookId: number;
@@ -315,7 +323,8 @@ function cutBody(
 
 /**
  * Record one attempt, set the hook's last response, and prune its log: what's past
- * KEEP_DELIVERIES or DELIVERY_KEEP_MS goes (each a range on the hook's index). Its id.
+ * KEEP_DELIVERIES goes, and what's past DELIVERY_KEEP_MS among its TRIM_AGED oldest, read from the
+ * start of the hook's index. Its id.
  */
 function insertDelivery(
   sql: SqlStorage,
@@ -343,11 +352,37 @@ function insertDelivery(
       JSON.stringify(cutBody(r.response.headers, r.response.payload)),
     )
     .one().id;
+  // `logged` stays true because this is the one write that changes a log and keeps its hook (a hook's
+  // delete takes its log with it): a write that clears a hook's log sets it too.
+  // Ids rise with time, so the oldest are first on the hook's index, both those past
+  // KEEP_DELIVERIES (the `over` oldest) and those past DELIVERY_KEEP_MS.
+  const logged =
+    sql
+      .exec<{ logged: number }>(
+        "SELECT logged FROM webhooks WHERE webhook_id = ?",
+        m.webhookId,
+      )
+      .toArray()[0]?.logged ?? 0;
+  const over = Math.max(logged + 1 - KEEP_DELIVERIES, 0);
+  const gone = sql
+    .exec(
+      "DELETE FROM webhook_deliveries WHERE delivery_id IN (" +
+        "SELECT delivery_id FROM webhook_deliveries WHERE webhook_id = ?1 ORDER BY delivery_id LIMIT ?2) " +
+        "AND (delivered_at < ?3 OR delivery_id IN (" +
+        "SELECT delivery_id FROM webhook_deliveries WHERE webhook_id = ?1 ORDER BY delivery_id LIMIT ?4)) " +
+        "RETURNING delivery_id",
+      m.webhookId,
+      over + TRIM_AGED,
+      now - DELIVERY_KEEP_MS,
+      over,
+    )
+    .toArray().length;
   const ok = r.statusCode >= 200 && r.statusCode < 300;
   sql.exec(
-    "UPDATE webhooks SET last_code = ?, last_status = ?, last_message = ?, " +
+    "UPDATE webhooks SET logged = ?, last_code = ?, last_status = ?, last_message = ?, " +
       "failures = CASE WHEN ? THEN 0 ELSE failures + 1 END, " +
       "failing_since = CASE WHEN ? THEN NULL ELSE COALESCE(failing_since, ?) END WHERE webhook_id = ?",
+    logged + 1 - gone,
     r.statusCode === 0 ? null : r.statusCode,
     ok ? "active" : "failed",
     r.status,
@@ -364,16 +399,6 @@ function insertDelivery(
     m.webhookId,
     OFF_AFTER_FAILURES,
     now - FAILING_FOR_MS,
-  );
-  // The hook's own KEEP_DELIVERIES newest: ids are shared by every hook of the repository, so
-  // the cut is the hook's own row past them, never `id - KEEP_DELIVERIES`.
-  sql.exec(
-    "DELETE FROM webhook_deliveries WHERE webhook_id = ? AND (delivered_at < ? OR delivery_id <= COALESCE(" +
-      "(SELECT delivery_id FROM webhook_deliveries WHERE webhook_id = ? ORDER BY delivery_id DESC LIMIT 1 OFFSET ?), 0))",
-    m.webhookId,
-    now - DELIVERY_KEEP_MS,
-    m.webhookId,
-    KEEP_DELIVERIES,
   );
   return id;
 }
