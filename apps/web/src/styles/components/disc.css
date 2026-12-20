@@ -1,4 +1,23 @@
-/* ---- Disc sizes and tones. The shape is components.css's .disc (1.75rem, a 14px icon; --tone is
+/* ---- Disc: a status icon on a tinted circle (merge requirements, checks). Set --tone and --tint. */
+.disc {
+  --tone: var(--fg-muted);
+  --tint: var(--bg-neutral);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-full);
+  color: var(--tone);
+  background: var(--tint);
+  flex-shrink: 0;
+}
+.disc .octicon {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---- Disc sizes and tones. The shape is .disc, above (1.75rem, a 14px icon; --tone is
    the ink, --tint the fill). lg is a row's lead: 2rem with a 16px icon. Tones are the tokens'
    roles. */
 .disc.lg {

@@ -507,8 +507,11 @@ lighter surface and a border more than a shadow. `--z-sticky`, `--z-header`, `--
 (literal in media queries): sm 34rem (544), md 48rem (768), lg 63.25rem (1012), xl 80rem (1280).
 
 Stylesheets, in cascade order: `tokens.css`, `base.css` (reset, type, links, focus, utilities),
-`shell.css` (header, menus, drawer, repo header, page frame), `components.css`, `content.css`
-(feeds, diffs, timeline, phone cards). `global.css` only imports them.
+`shell.css` (header, menus, drawer, repo header, page frame), one file per component in
+`components/` (`button.css`, `label.css`, `box.css`, `identity.css`…), `components.css` (only what
+has no component of its own: lists, forms and their controls, disclosure, facts, the corners every
+sheet shares), `content.css` (feeds, diffs, timeline, phone cards), then the component library's
+variants. `global.css` only imports them. A new component's styles go in a file of its own.
 
 ## Components (`apps/web/src/components`)
 
@@ -560,6 +563,15 @@ Each has typed `Props` and a doc comment with an example; `/-/ui` renders them a
 with variants instead of overrides: a page that needs to reach into one is a sign it's missing
 a variant. They load after `content.css`, and their link rules carry the same specificity as
 base.css's, so they win wherever they're used. `/-/ui` shows each one under "Lists".
+
+**A page doesn't restyle a component.** A page's scoped `<style>` that writes `:global(…)` styles
+markup it doesn't own, and breaks unseen when that component changes. Where a page needs a
+component to look different, give the component a variant (a prop, and its specimen on `/-/ui`):
+Icon's `inline`, Who's `truncate`, Button's `size="xl"`, StateLabel's `pill={false}`, ChecksSummary's `plain`. A
+`:global(` that stays in a page or layout says why in a `/* global: … */` comment on its line or
+before its rule (an icon the page draws, a class it gives a component to place it, markup its own
+script makes), and `apps/web/test/global-reach.test.ts` holds their number to a ceiling that only
+goes down.
 
 | class                | use it for                                                                                                                                                                                                                                                      | variants                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |

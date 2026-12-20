@@ -53,9 +53,8 @@ export function backupStart(
 /**
  * A backup every 6 hours: the cron asks hourly (resources.ts), so a deploy's first is within the hour.
  * Five and a half, not six: a run starts a few seconds past its tick, so six would fall just short
- * at the sixth tick and wait for the seventh. Why 6 (the wiki's Backups-and-restores): githost.ai
- * carries agents' live work, and a day's pushes, issues and reviews is too much to lose to one bad
- * night, while hourly would keep a snapshot open on every repository most of the time, and each run's
+ * at the sixth tick and wait for the seventh. Why 6: githost.ai carries agents'
+ * live work, and a day's pushes, issues and reviews is too much to lose to one bad night, while hourly would keep a snapshot open on every repository most of the time, and each run's
  * folder is kept 30 days under the bucket's lock.
  */
 const EVERY_MS = 5.5 * 60 * 60_000;

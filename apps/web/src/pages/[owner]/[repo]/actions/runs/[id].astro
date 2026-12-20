@@ -316,14 +316,14 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
 <style>
   .failing { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
   .failing li { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
-  .failing :global(svg) { color: var(--fg-danger); flex: none; }
+  .failing :global(svg) { color: var(--fg-danger); flex: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
   /* The page is asking by itself: no need to reload it by hand. */
   [data-asking] .run-reload { display: none; }
   .run-actions form { display: inline; }
   .artifacts { list-style: none; margin-bottom: 0; padding: 0 var(--card-pad); }
   .artifacts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); padding-block: var(--space-3); }
   .artifacts li + li { border-top: 1px solid var(--border-muted); }
-  .artifacts li > :global(svg) { align-self: center; color: var(--fg-muted); }
+  .artifacts li > :global(svg) { align-self: center; color: var(--fg-muted); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .artifacts .num { font-variant-numeric: tabular-nums; }
   .art-name { flex: 1 1 10rem; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .job-sum { color: var(--fg-muted); }
@@ -332,9 +332,9 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
   /* The run at a glance: one row of facts, small labels over values, as GitHub's run summary. */
   .sum { padding: var(--space-4) var(--card-pad); }
   /* After a banner (an earlier attempt, a run waiting for approval), the stack's room, which margin 0 took. */
-  :global(.flash) + .sum { margin-top: var(--space-4); }
+  :global(.flash) + .sum { margin-top: var(--space-4); } /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (space after a Flash) */
   /* A long branch name wraps: cut short, a phone has no way to read the rest. */
-  .sum :global(.ref-t) { white-space: normal; overflow-wrap: anywhere; }
+  .sum :global(.ref-t) { white-space: normal; overflow-wrap: anywhere; } /* global: reaches into Ref's words, to let a long ref wrap; waits for a variant (#392) */
   .sum .num { font-variant-numeric: tabular-nums; }
   .run-workflow { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration-line: underline; text-decoration-color: var(--border-default); }
   .run-workflow:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration-color: currentColor; }
@@ -384,8 +384,8 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
   /* On a phone the re-run buttons take a line of their own: after the workflow's file, which says
      what the run is, not between it and the title. */
   @media (max-width: 47.99rem) {
-    .run-head :global(.page-header-desc) { order: 1; }
-    .run-head :global(.page-header-actions) { order: 2; margin-left: 0; }
+    .run-head :global(.page-header-desc) { order: 1; } /* global: reaches into PageHeader's parts, to reorder them on a phone; waits for a variant (#392) */
+    .run-head :global(.page-header-actions) { order: 2; margin-left: 0; } /* global: reaches into PageHeader's parts, to reorder them on a phone; waits for a variant (#392) */
   }
   .agent-ids .input-group { display: flex; align-items: center; gap: var(--space-2); max-width: 40rem; }
   .run-api { flex: 1 1 auto; min-width: 0; }
@@ -401,7 +401,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
     border-radius: var(--radius-container);
     box-shadow: var(--shadow-card);
   }
-  .job-card > :global(.jc-state) { align-self: center; } /* a box among words: centered on them */
+  .job-card > :global(.jc-state) { align-self: center; } /* a box among words: centered on them */ /* global: a class this page gives a component, placing it in the page's own layout (a component's root carries no scope) (a state centered on its words) */
   .job-name { font-weight: var(--fw-medium); overflow-wrap: anywhere; flex: 1 1 8rem; color: var(--fg-default); text-decoration: none; }
   .job-name:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
   /* Where it failed, on the name's edge: past the 16px state icon and the row's gap. */

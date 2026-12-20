@@ -1,0 +1,23 @@
+/* ---- Counter */
+.counter,
+.count {
+  display: inline-block;
+  min-width: 1.25rem;
+  padding: 0 0.375rem;
+  margin-left: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--bg-neutral);
+  color: var(--fg-default);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1.125rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  /* A count is a number in the line: its figures sit on the line's baseline, like every inline
+     thing with text (docs/contributing/ui.md "Baselines"). */
+  vertical-align: baseline;
+}
+.counter-primary {
+  background: var(--bg-accent-emphasis);
+  color: var(--fg-on-emphasis);
+}
