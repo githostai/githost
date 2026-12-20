@@ -100,7 +100,7 @@ const LAYOUTS: readonly { readonly layout: string; readonly name: string; readon
   .np-form :is(.input, .np-err) + label { margin-top: var(--space-parts); }
   .np-form :is(.input, select) { width: 100%; }
   .np-err { color: var(--fg-danger); }
-  .np-form select + .np-layouts, .np-form .input + .np-layouts { margin-top: var(--space-parts); }
+  .np-form :is(.np-own-views, .input) + .np-layouts { margin-top: var(--space-parts); }
   .np-layouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-inline); margin: 0; padding: 0; border: 0; min-width: 0; }
   .np-layouts legend { padding: 0; margin-bottom: var(--space-pair); font-weight: var(--fw-semibold); font-size: var(--text-sm); }
   .np-layout { position: relative; display: grid; justify-items: center; gap: var(--space-pair); padding: var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); cursor: pointer; }
