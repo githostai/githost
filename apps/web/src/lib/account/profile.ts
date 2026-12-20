@@ -78,6 +78,7 @@ import {
 } from "./page-parts";
 import { viewerRef } from "./read";
 import { needsYou, spokeOfListed } from "./spoke";
+import { outranOf, workSeen, type Outran } from "./spend-since";
 import type { Spoke } from "./spoke-words";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
@@ -582,6 +583,11 @@ export interface AgentProfile {
   readonly needsYou: readonly Spoke[];
   /** More agents are below it than the page read (BELOW_READ), so `needsYou` may not be all of them. */
   readonly belowMore: boolean;
+  /**
+   * What it has spent since its work last showed, where that has outrun the work (spend-since.ts):
+   * overview only, from its own budget, and never for one with agents below it, whose work is theirs.
+   */
+  readonly outran: Outran | null;
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
   readonly uses: AgentKeys;
   /** What it may do, in sentences (may-do.ts); null off the overview, or where auth refuses the viewer. */
@@ -1504,6 +1510,23 @@ async function profileOf(
         : { ...spoke, said: { ...said, issue: null } };
     }),
     belowMore: belowRead !== null && belowRead.next !== null,
+    outran:
+      tab !== "overview" ||
+      budget === null ||
+      budget.spendsFrom !== agent.id ||
+      below.length > 0 ||
+      feedRead === null ||
+      !feedRead.home
+        ? null
+        : outranOf(
+            budget.slots,
+            workSeen(
+              feedRead.events,
+              feedRead.cursor === null,
+              account.createdAt,
+            ),
+            Date.now(),
+          ),
     started: made.map((m): StartedAgent => ({
       login: `${agent.owner}/${m.login}`,
       name: m.login,
