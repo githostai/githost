@@ -1611,6 +1611,12 @@ describe("the Inbox's edge", () => {
         expect(ThreadsSql.visit(sql, t1 + 20 * MIN)).toBe(t0);
         // Away again: from the start of the visit before, not from its last look.
         expect(ThreadsSql.visit(sql, t1 + 90 * MIN)).toBe(t1);
+        // Someone who had pressed "I'm caught up" keeps that place on their first visit, and through it.
+        sql.exec("DELETE FROM marks WHERE thing LIKE 'visit:%'");
+        ThreadsSql.moveMark(sql, "caught-up", t0);
+        expect(ThreadsSql.visit(sql, t1)).toBe(t0);
+        expect(ThreadsSql.visit(sql, t1 + 10 * MIN)).toBe(t0);
+        expect(ThreadsSql.visit(sql, t1 + 90 * MIN)).toBe(t1);
         // A load within the minute writes nothing.
         const before = sql
           .exec<{ at: number }>(

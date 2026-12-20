@@ -24,7 +24,6 @@ import type { EgressProps } from "./egress.ts";
 import {
   type EngineSecrets,
   engineInbound,
-  engineProxyKey,
   containerKey,
   type ContainerKey,
   kidOf,
@@ -2515,7 +2514,6 @@ export class EngineDomain extends DurableObject<EngineEnv> {
           // packs (egress-auth.ts). Its calls out carry each call's egress token instead.
           env: {
             GITHOST_ENGINE_SECRET: await engineInbound(secrets),
-            GITHOST_PROXY_KEY: await engineProxyKey(secrets),
             ...this.containerEnv(),
           },
         };

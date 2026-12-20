@@ -1,4 +1,4 @@
-// The action table (MODEL.md §2), copied as is from the gateway (auth/actions.ts): what each action
+// The action table, copied as is from the gateway (auth/actions.ts): what each action
 // needs, as a role and as a token's fine-grained permissions. Streams add rows through platform-lead.
 
 export type Role = "read" | "triage" | "write" | "maintain" | "admin";

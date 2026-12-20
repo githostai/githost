@@ -9,14 +9,19 @@ const loaded: RequiredRow[] = [{ context: "build", source: "runner" }];
 const stored: RequiredRow[] = [...loaded, { context: "lint", source: "any" }];
 
 void test("adding from an old form keeps a check added since", () => {
-  assert.deepEqual(checksAfter(stored, { kind: "add", row: { context: "test", source: "any" } }), [
-    ...stored,
-    { context: "test", source: "any" },
-  ]);
+  assert.deepEqual(
+    checksAfter(stored, {
+      kind: "add",
+      row: { context: "test", source: "any" },
+    }),
+    [...stored, { context: "test", source: "any" }],
+  );
 });
 
 void test("removing from an old form removes only that check", () => {
-  assert.deepEqual(checksAfter(stored, { kind: "remove", context: "build" }), [{ context: "lint", source: "any" }]);
+  assert.deepEqual(checksAfter(stored, { kind: "remove", context: "build" }), [
+    { context: "lint", source: "any" },
+  ]);
 });
 
 void test("saving an old form changes who may answer what it showed, and keeps the rest as stored", () => {
@@ -28,10 +33,21 @@ void test("saving an old form changes who may answer what it showed, and keeps t
 });
 
 void test("a check removed since isn't brought back by an old form's save", () => {
-  const sources = new Map([...loaded, { context: "gone", source: "any" as const }].map((r) => [r.context, r.source]));
+  const sources = new Map(
+    [...loaded, { context: "gone", source: "any" as const }].map((r) => [
+      r.context,
+      r.source,
+    ]),
+  );
   assert.deepEqual(checksAfter(loaded, { kind: "sources", sources }), loaded);
 });
 
 void test("adding a check already stored leaves the list as it is", () => {
-  assert.deepEqual(checksAfter(stored, { kind: "add", row: { context: "lint", source: "runner" } }), stored);
+  assert.deepEqual(
+    checksAfter(stored, {
+      kind: "add",
+      row: { context: "lint", source: "runner" },
+    }),
+    stored,
+  );
 });

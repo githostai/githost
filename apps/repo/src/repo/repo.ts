@@ -1,5 +1,5 @@
 // The Repo Domain's composing aspect: the repository entity, and the shapes every aspect's routes
-// share (principals, pages, errors). Program design: projects/platform/notebooks/design/repo.md.
+// share (principals, pages, errors). See ARCHITECTURE.md, "Who owns which data".
 //
 // Principals are account ids, never logins. A login is display only, kept in one place
 // (directory.accounts), so a rename never rewrites a repository's rows. A front that shows

@@ -25,7 +25,7 @@ RUN useradd --system --home /data engine && mkdir -p /data && chown engine /data
 COPY --from=build /src/target/release/githost-engine /usr/local/bin/githost-engine
 USER engine
 EXPOSE 8080
-# GITHOST_ENGINE_SECRET and GITHOST_PROXY_KEY come from the Engine Durable Object (container start
-# env), derived from the gateway's INTERNAL_SECRET; the engine never holds the secret itself.
+# GITHOST_ENGINE_SECRET comes from EngineDomain (container start env), derived from the engine
+# Worker's SERVICE_KEYS; the engine never holds the ring itself.
 # The pack cache on /data is disposable: it refills from R2 through the gateway.
 ENTRYPOINT ["/usr/local/bin/githost-engine", "--listen", "0.0.0.0:8080", "--data", "/data", "--gateway", "http://gateway.internal"]
