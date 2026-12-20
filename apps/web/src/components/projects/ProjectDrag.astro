@@ -27,11 +27,12 @@
  * `[data-pj-flash]` above holds the outcome; forms to post in place are `form[data-pj-op]`.
  */
 import Flash from "../Flash.astro";
+import Icon from "../Icon.astro";
 ---
 <div id="pj-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 {/* A write whose answer wasn't the view, where ProjectFlash says what one did: why, and the step that
      helps (lib/lost-save.ts). pj-live says it aloud. */}
-<template id="pj-unsaved"><Flash variant="danger"><span data-why></span><button slot="actions" type="button" class="btn btn-sm" data-again>Try again</button><a slot="actions" class="btn btn-sm" data-step></a></Flash></template>
+<template id="pj-unsaved"><Flash variant="danger"><span data-why></span><button slot="actions" type="button" class="btn btn-sm" data-again>Try again</button><a slot="actions" class="btn btn-sm" data-step></a><button slot="actions" type="button" class="btn btn-sm btn-invisible pj-dismiss" data-pj-dismiss aria-label="Dismiss"><Icon name="x" /></button></Flash></template>
 <script>
   import { lostSave } from "../../lib/lost-save";
   import { OUTCOME_KEY } from "../../lib/projects/moves";
@@ -484,8 +485,8 @@ import Flash from "../Flash.astro";
       second.set("again", "1");
       commit(second, { ...then, undo: null });
     });
+    place.setAttribute("data-float", "");
     place.replaceChildren(made);
-    place.scrollIntoView({ block: "nearest" });
   }
 
   /** The view, its count of items, and the outcome above it, as the answer drew them; focus where the person was. */
@@ -501,12 +502,23 @@ import Flash from "../Flash.astro";
     const drawn = boxes();
     if (drawn.length === at.length) drawn.forEach((b, i) => { b.scrollLeft = at[i]?.[0] ?? 0; b.scrollTop = at[i]?.[1] ?? 0; });
     // The answer's flash was drawn to take focus on load: here, focus stays with the person's work.
+    // It floats (ProjectFlash), so the view doesn't move under them.
     document.querySelector("[data-pj-flash] [data-focus-on-load]")?.removeAttribute("data-focus-on-load");
+    document.querySelector("[data-pj-flash]")?.setAttribute("data-float", "");
     unmark(url);
     // A table that edits like a spreadsheet (TableKeys) takes its keys back on the new cells.
     document.dispatchEvent(new CustomEvent("pj:swapped"));
     focus?.();
   }
+
+  document.addEventListener("click", (e) => {
+    const gone = e.target instanceof Element ? e.target.closest("[data-pj-dismiss]") : null;
+    if (gone === null) return;
+    gone.closest("[data-pj-flash]")?.replaceChildren();
+    // The keys go back to the table's cell, or to the view.
+    document.dispatchEvent(new CustomEvent("pj:swapped"));
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-pj-board]")?.focus({ preventScroll: true });
+  });
 
   // The Move menu's, Undo's, Add item's and a cell's select's forms: posted in place.
   document.addEventListener("submit", (e) => {

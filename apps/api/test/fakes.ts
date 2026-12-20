@@ -3126,6 +3126,7 @@ const CHECKED: Omit<Extract<CheckState, { objects: number }>, "id"> = {
   missing: [{ id: "9".repeat(40), root: "1".repeat(40), is_root: false }],
   set_apart_total: 0,
   set_apart: [],
+  names: { dot_git: 0, linked_gitmodules: 0, too_long: 0, other: 0 },
 };
 
 /** Reclaim's state as repo's GET /packs/reclaim answers it (Packs.ReclaimState). */
@@ -3292,6 +3293,8 @@ async function fakeRepo(
           removed: null,
         } satisfies Said.Val,
       };
+    if (s.method === "POST" && s.path === "/statuses/names")
+      return { status: 200, body: { named: 1 } };
     if (s.method === "POST")
       return {
         status: 201,
@@ -5188,7 +5191,7 @@ function directoryRows(
   }
   // The accounts export (exportAccounts): accounts and live owned agents ("owner/name") by login
   // after the first param, up to the second. Before the agents' lookup by id, which it also matches.
-  if (sql.includes("FROM accounts WHERE login_lc > ?1 UNION ALL")) {
+  if (sql.includes("FROM accounts WHERE login_lc > ?1 AND (id != 1 OR")) {
     const [after, n] = params;
     const agents = DIRECTORY.agents.map((g) => {
       const owner = DIRECTORY.accounts.find((a) => a.id === g.owner_id);

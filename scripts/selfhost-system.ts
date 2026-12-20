@@ -83,11 +83,12 @@ import {
   type RunOptions,
 } from "./selfhost/cf.ts";
 import { loadConfig, validHost } from "./selfhost/config.ts";
-import { takenHosts, type DnsRecord } from "./selfhost/dns.ts";
+import { addressProblemsNow } from "./selfhost/dns.ts";
 import { deployInOrder } from "./selfhost/deploy-in-order.ts";
 import {
   askSignIn,
   checkSignedIn,
+  pickRepo,
   gitToken,
   type Checked,
 } from "./selfhost/sign-in.ts";
@@ -258,7 +259,7 @@ if (flags.remove) {
   }
   if (removal.others.length > 0)
     say(
-      `  left in place, another instance's (its prefix starts with ${prefix}-):\n    ${removal.others.join("\n    ")}`,
+      `  left in place, no names a deploy with prefix ${prefix} makes:\n    ${removal.others.join("\n    ")}`,
     );
   if (removal.unread.length > 0)
     say(
@@ -376,6 +377,20 @@ if (cfg.accountId !== undefined && cfg.accountId !== accountId)
 cf.setAccount(accountId);
 say(`  the account holding ${zoneName}; instance ${host}, prefix ${prefix}`);
 
+// The address, before anything is made or changed, on every deploy (scripts/selfhost/dns.ts).
+{
+  const problems = await addressProblemsNow(
+    run,
+    zoneName,
+    [host, `www.${host}`, `api.${host}`, `mcp.${host}`],
+    { web: workerName("web"), all: WORKERS.map((w) => workerName(w.role)) },
+  ).catch((e: unknown) => fail((e as Error).message));
+  if (problems.length > 0)
+    fail(
+      `prefix ${prefix} can't have ${host}:\n  ${problems.join("\n  ")}\nCheck --host and --prefix. If a DNS record is in the way and nothing needs it, delete it in the Cloudflare dashboard (${zoneName} › DNS › Records) and rerun.`,
+    );
+}
+
 // Scripted clients (scripts/selfhost/scripted.ts): the zone's Browser Integrity Check refuses some of
 // them before githost sees the request, so it's turned off, every deploy, so nothing undoes it.
 {
@@ -455,7 +470,7 @@ for (const w of WORKERS)
       name: rn(d.name),
       migrations: resolve(roleDir(w.role), d.migrationsDir),
     });
-// The first deploy (no database yet) must not take over a name something else answers at.
+// A first deploy has no database yet.
 const anyD1 = d1s[0]?.name ?? fail("no Worker declares a database");
 const first = !(
   await mustJson<{ name: string }[]>(["d1", "list", "--name", anyD1])
@@ -464,25 +479,6 @@ if (first && keepLive)
   fail(
     `--keep-live: ${host} has no database ${anyD1}, so there's nothing live to keep.`,
   );
-if (first) {
-  const taken = await takenHosts(
-    [host, `www.${host}`, `api.${host}`, `mcp.${host}`],
-    (name) =>
-      mustJson<DnsRecord[]>([
-        "dns",
-        "records",
-        "list",
-        "--zone",
-        zoneName,
-        "--name-exact",
-        name,
-      ]),
-  );
-  if (taken.length > 0)
-    fail(
-      `these names already have DNS records, and a deploy would replace them:\n  ${taken.join("\n  ")}\nChoose another --host, or, if nothing needs them, delete them in the Cloudflare dashboard (${zoneName} › DNS › Records) and rerun.`,
-    );
-}
 for (const d of d1s) {
   const have = (
     await mustJson<{ uuid: string; name: string }[]>([
@@ -523,7 +519,7 @@ if (packsName !== undefined) {
   const day = 86400;
   const want: LifecycleRule[] = [
     // Archives the engine builds (apps/engine/src/packstore.ts), a cache it rebuilds, and an import's
-    // object whose delete failed. A fetch's pack is streamed and never stored here.
+    // object whose delete failed.
     expire("expire-fetch-tmp", "tmp/", 1 * day),
     // A clone's pack in parts (crates/engine flight.rs), deleted once its
     // followers are done, at most about 20 minutes on; a flight its engine's restart cut is never
@@ -552,7 +548,7 @@ if (packsName !== undefined) {
       ])
     ).rules ?? [];
   // Imports, restores, artifacts, caches and the engine upload in parts. Each upload's owner aborts
-  // it once it fails or is abandoned (docs/selfhost/deploy.md); this rule is the backstop for an
+  // it once it fails or is abandoned (docs/contributing/storage.md); this rule is the backstop for an
   // abort R2 refused. Put one back if it's gone.
   if (
     !rules.some(
@@ -1039,8 +1035,8 @@ step("Build every Worker for the instance");
 // Each version carries the commit it's from (its tag, and COMMIT_VAR, which a secret's change keeps),
 // so what serves afterwards can be checked against it. Taken before the build, which bakes in the var.
 const commit = headCommit();
-// The wasm git and repo load is staged output that `cf build` bundles as it finds it: left from an
-// earlier checkout, its answers don't fit this one's TypeScript, and every push is refused.
+// The wasm git and repo load is staged output that `cf build` bundles as it finds it: left from
+// another commit, its answers don't fit this one's TypeScript, and every push is refused.
 const unlock = await lock();
 try {
   await buildWasm();
@@ -1085,8 +1081,8 @@ for (const d of d1s) {
 // The deploying agent's token, to ask for sign-in with (scripts/selfhost/sign-in.ts). It has to work before the
 // upload: one already refused (an account suspended, a token revoked) would read as the deploy breaking sign-in.
 const tokenFound = gitToken(host);
-const askWith = (token: string) =>
-  askSignIn({ probe: () => checkSignedIn(host, token), say });
+const askWith = (token: string, repo?: string) =>
+  askSignIn({ probe: () => checkSignedIn(host, token, repo), say });
 const refusedBefore =
   tokenFound === undefined ? undefined : await askWith(tokenFound);
 const token = refusedBefore === undefined ? tokenFound : undefined;
@@ -1097,6 +1093,16 @@ say(
       ? `  !! git has no credential for https://${host}: nothing checks sign-in`
       : `  !! the deploying agent's token is refused before anything is uploaded (${refusedBefore.name}, ${refusedBefore.detail}): nothing checks sign-in. If nobody can sign in now, that isn't this deploy's doing.`,
 );
+// A repository that token reads now, to read again after each upload.
+const picked = token === undefined ? undefined : await pickRepo(host, token);
+const askRepo =
+  picked !== undefined && "repo" in picked ? picked.repo : undefined;
+if (picked !== undefined)
+  say(
+    "repo" in picked
+      ? `  after each upload it also reads ${picked.repo}`
+      : `  !! no repository to read with that token (${picked.why}): after each upload only sign-in and MCP's whoami are asked, so clone one yourself at the end`,
+  );
 
 step("Deploy");
 const deployStart = new Date().toISOString();
@@ -1159,7 +1165,7 @@ const deployed = await deployInOrder(afterFirst(order, firsts).map(deployOf), {
   ...(token !== undefined
     ? {
         uploaded: async (worker: string) => {
-          failing = await askWith(token);
+          failing = await askWith(token, askRepo);
           say(
             failing === undefined
               ? `  ${worker}: sign-in held after its upload`

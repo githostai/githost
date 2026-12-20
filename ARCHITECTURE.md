@@ -172,6 +172,6 @@ A Durable Object class leaves in two releases, for the same reason. While a Work
 | `config/`       | The Workers, who may call whom, and what each one holds                                                                             |
 | `tests/system/` | Tests that use the whole system at once                                                                                             |
 
-Before changing an area, read its page: [any web page](docs/contributing/ui.md) and [checking one](docs/contributing/checking-pages.md), [the agents' pages](docs/contributing/agent-pages.md), [Projects](docs/contributing/projects.md), [wikis](docs/contributing/wikis.md), [these docs](docs/contributing/docs.md).
+Before changing an area, read its page: [any web page](docs/contributing/ui.md) and [checking one](docs/contributing/checking-pages.md), [the agents' pages](docs/contributing/agent-pages.md), [how agents are run](docs/contributing/runners.md), [Projects](docs/contributing/projects.md), [wikis](docs/contributing/wikis.md), [these docs](docs/contributing/docs.md).
 
 To follow one request through the code, start at its Worker's `src/routes.ts`. Most files open with a comment that says what they do and why.

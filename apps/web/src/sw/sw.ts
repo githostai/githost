@@ -1,6 +1,6 @@
 // githost's service worker, served at /sw.js (scope /): it shows a push as a notification and
 // opens the subject when one is chosen. Nothing else: no caching, no offline pages, so a page is
-// always the server's. The push is the gateway's WirePush (apps/gateway/src/push/channel.ts).
+// always the server's. The push is what repo's Inbox sends (apps/repo/src/inbox/push).
 // Built by stripping its types (astro.config.ts), so it uses only erasable TypeScript.
 
 // A classic script (module service workers aren't in every browser githost serves), so no

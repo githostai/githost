@@ -80,7 +80,7 @@ export interface TranscriptChunk {
   readonly end: number;
 }
 
-/** How many of the agent's latest shown acts a session page reads, as main's did. */
+/** How many of the agent's latest shown acts a session page reads. */
 const ACTS_SHOWN = 50;
 
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
@@ -518,7 +518,7 @@ export async function agentActivity(
   cursor: string | null,
   limit: number,
 ): Promise<AgentActivity> {
-  // Its home shows it to whoever auth shows its sessions (plat-git aligns the readers).
+  // Its home shows it to whoever auth shows its sessions.
   const answer = await s.withSeal(async (on) => {
     s.budget.spend("tenant agent activity");
     return Tenant.agentActivity(
