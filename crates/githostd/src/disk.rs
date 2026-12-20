@@ -1,6 +1,7 @@
 //! Disk: how much is free, how much each agent's folder holds, and removing a folder whose work is
 //! kept (handover §9: 23 idle agents held 62 GB until the lead retired them).
 
+use crate::util::Real;
 use std::path::Path;
 
 /// Bytes free to this user on the filesystem holding `path`.
@@ -88,8 +89,8 @@ pub fn size(path: &Path) -> u64 {
 
 /// Remove a folder, making sure it's inside `root` first. Returns the bytes it held.
 pub fn remove(root: &Path, folder: &Path) -> Result<u64, String> {
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
-    let f = folder.canonicalize().map_err(|e| e.to_string())?;
+    let root = root.real().map_err(|e| e.to_string())?;
+    let f = folder.real().map_err(|e| e.to_string())?;
     if !f.starts_with(&root) || f == root {
         return Err(format!(
             "{} isn't an agent's folder under {}",

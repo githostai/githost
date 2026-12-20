@@ -29,7 +29,12 @@
 //!   name that leads to the computer it's on. The made-up githost listens at that port on every
 //!   address, and something elsewhere that answers to the name has to relay to it.
 
+// On Windows, where Claude Code has no sandbox, only the test of agents working without it runs, and
+// what the others share goes unused.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
+
 mod support;
+use githostd::util::Real;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -395,7 +400,12 @@ struct Computer {
 impl Drop for Computer {
     fn drop(&mut self) {
         if let Some(c) = &mut self.githostd {
-            unsafe { libc::kill(c.id() as i32, libc::SIGTERM) };
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(c.id() as i32, libc::SIGTERM)
+            };
+            #[cfg(windows)]
+            let _ = c.kill();
             let _ = c.wait();
         }
         for c in &mut self.others {
@@ -462,6 +472,7 @@ fn answer(fake: &Fake, job: &str, ask: impl FnOnce()) -> Value {
         .unwrap_or_default()
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "needs Claude Code, outside any sandbox"]
 fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
@@ -492,7 +503,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     fake.hold("slow");
 
     // Short: a Unix socket's path has about 100 bytes.
-    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
+    let base = std::env::temp_dir().real().unwrap().join(format!(
         "walls-{}",
         githostd::util::hex(&githostd::util::rand_bytes::<3>())
     ));
@@ -556,7 +567,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     };
     let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../plugins/githost")
-        .canonicalize()
+        .real()
         .expect("githost's plugin, in the repository");
     // githost's tools, from the plugin's own stand-in: it holds a session until githost answers.
     let port = std::net::TcpListener::bind("127.0.0.1:0")
@@ -1262,6 +1273,7 @@ fn claude_code_says_whether_anyone_is_signed_in() {
 /// as Ubuntu 24.04 comes, and both have to say so. `WALLS_SANDBOX=shadowed` is one where the bubblewrap first
 /// on PATH works and the system's doesn't: `srt` uses the first, but an agent's shell can reach the other, so
 /// the check has to say no where `srt` runs.
+#[cfg(unix)]
 #[test]
 #[ignore = "needs Claude Code"]
 fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
@@ -1317,8 +1329,10 @@ fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
 #[test]
 #[ignore = "needs Claude Code"]
 fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
+    #[cfg(unix)]
     assert_ne!(unsafe { libc::geteuid() }, 0, "not as root");
-    let restricted = std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted");
+    // Windows has no sandbox of Claude Code's at all.
+    let restricted = cfg!(windows) || std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted");
     let claude = std::env::var("WALLS_CLAUDE").unwrap_or_else(|_| "claude".into());
     let fake = match std::env::var("WALLS_GITHOST") {
         Ok(url) => {
@@ -1328,7 +1342,7 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
         Err(_) => Fake::start(),
     };
     fake.agent("works", "unused-until-minted");
-    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
+    let base = std::env::temp_dir().real().unwrap().join(format!(
         "bare-{}",
         githostd::util::hex(&githostd::util::rand_bytes::<3>())
     ));
@@ -1341,6 +1355,16 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
         .iter()
         .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
         .collect();
+    // What Windows' own programs need to start, and its name for the person's home.
+    if cfg!(windows) {
+        env.extend(
+            githostd::runner::WINDOWS_ENV
+                .iter()
+                .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))),
+        );
+        env.retain(|(k, _)| k != "USERPROFILE");
+        env.push(("USERPROFILE".into(), person.display().to_string()));
+    }
     for (k, v) in [
         ("HOME", person.display().to_string()),
         ("CLAUDE_CONFIG_DIR", config.display().to_string()),
@@ -1364,7 +1388,7 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
     );
     let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../plugins/githost")
-        .canonicalize()
+        .real()
         .expect("githost's plugin, in the repository");
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
@@ -1432,7 +1456,7 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
         ];
         m.answers = vec![None; 3];
     }
-    start(&fake, "works", TRIES, json!([]));
+    let native = start(&fake, "works", TRIES, json!([]));
     let finished = within(180, || seen.lock().unwrap().done);
     let m = seen.lock().unwrap();
     for (n, said) in m.answers.iter().enumerate() {
@@ -1475,6 +1499,30 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
     });
     assert_eq!(says, restricted, "what the computer's page says of it");
     drop(m);
+
+    // Stopped, resumed with a word, and stopped again: its conversation goes on where it was.
+    let stop = |job: &str, session: &str| {
+        let a = answer(&fake, job, || {
+            fake.push_job(json!({ "id": job, "kind": "stop", "agent": { "login": "works" }, "session": session, "by": "owner" }));
+        });
+        assert_eq!(a["ok"], true, "stopping it ({job}): {a}");
+    };
+    stop("stop-1", "s-works");
+    let asked = seen.lock().unwrap().seen.len();
+    let a = answer(&fake, "resume-1", || {
+        fake.push_job(json!({
+            "id": "resume-1", "kind": "resume", "session": "s-works-2", "resumes": "s-works", "native_id": native,
+            "message": "Carry on.", "by": "owner", "repos": [],
+            "agent": { "login": "works", "name": "works", "email": "1+works@noreply.githost.test" }
+        }));
+    });
+    assert_eq!(a["ok"], true, "resuming it: {a}");
+    assert_eq!(a["resumed"], true, "the conversation went on: {a}");
+    assert!(
+        within(120, || seen.lock().unwrap().seen.len() > asked),
+        "the resumed session never asked the model"
+    );
+    stop("stop-2", "s-works-2");
     drop(c);
 }
 
@@ -1516,6 +1564,7 @@ const CLAUDES: &[&str] = &[
 /// `claude` is the same after agents' sessions as before them, their own sessions still update it, and
 /// nothing of an agent's is in those. Once with Claude Code's background service started by a session of
 /// theirs, and once by the runner's.
+#[cfg(unix)]
 #[test]
 #[ignore = "installs Claude Code in a made-up home folder, and needs to be outside any sandbox"]
 fn a_persons_claude_stays_theirs() {
@@ -1537,7 +1586,7 @@ fn a_persons_claude_stays_theirs() {
 /// was wrong.
 fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     println!("== the person's own session comes {login} the agent's");
-    let base = std::env::temp_dir().canonicalize().unwrap().join(format!(
+    let base = std::env::temp_dir().real().unwrap().join(format!(
         "own-{}",
         githostd::util::hex(&githostd::util::rand_bytes::<3>())
     ));

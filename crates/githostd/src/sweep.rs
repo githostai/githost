@@ -10,6 +10,7 @@
 //! the nonce alone (a person's shell in the folder is theirs). Each gets SIGTERM, then SIGKILL after
 //! a grace period.
 
+use crate::util::Real;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -42,9 +43,7 @@ struct Proc {
 pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<Swept> {
     let me = std::process::id() as i32;
     let marker = format!("GITHOST_SESSION={nonce}");
-    let folder = folder
-        .canonicalize()
-        .unwrap_or_else(|_| folder.to_path_buf());
+    let folder = folder.real().unwrap_or_else(|_| folder.to_path_buf());
     let mut found: Vec<Swept> = Vec::new();
     for p in processes() {
         if p.pid == me || p.pid <= 1 || keep.contains(&p.pid) {
@@ -296,10 +295,11 @@ fn processes() -> Vec<Proc> {
 
 #[cfg(test)]
 mod tests {
+    use crate::util::Real;
     fn folder(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("githostd-sweep-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        d.canonicalize().unwrap()
+        d.real().unwrap()
     }
 
     #[cfg(unix)]

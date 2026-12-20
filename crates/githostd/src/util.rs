@@ -262,7 +262,7 @@ impl Write for Bounded {
 /// `name` is `argv[0]`, which whoever runs a program chooses, so a path is taken only when it leads
 /// to this very program.
 pub fn run_as(exe: PathBuf, name: &OsStr, cwd: &Path, path: &OsStr) -> PathBuf {
-    let Ok(real) = exe.canonicalize() else {
+    let Ok(real) = exe.real() else {
         return exe;
     };
     let name = Path::new(name);
@@ -274,8 +274,34 @@ pub fn run_as(exe: PathBuf, name: &OsStr, cwd: &Path, path: &OsStr) -> PathBuf {
             .find(|p| p.is_file())
     };
     found
-        .filter(|p| p.canonicalize().is_ok_and(|r| r == real))
+        .filter(|p| p.real().is_ok_and(|r| r == real))
         .unwrap_or(exe)
+}
+
+/// A path's real form, every link followed, as `canonicalize` gives it. On Windows without its
+/// `\\?\` prefix where the path is an ordinary one (`C:\...` or `\\server\share\...`): Claude Code
+/// names folders, and Git Bash takes paths, in that form.
+pub trait Real {
+    fn real(&self) -> std::io::Result<PathBuf>;
+}
+
+impl<P: AsRef<Path> + ?Sized> Real for P {
+    fn real(&self) -> std::io::Result<PathBuf> {
+        let p = std::fs::canonicalize(self)?;
+        #[cfg(windows)]
+        {
+            let s = p.to_string_lossy();
+            if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+                return Ok(PathBuf::from(format!(r"\\{rest}")));
+            }
+            if let Some(rest) = s.strip_prefix(r"\\?\")
+                && rest.as_bytes().get(1) == Some(&b':')
+            {
+                return Ok(PathBuf::from(rest));
+            }
+        }
+        Ok(p)
+    }
 }
 
 /// The person's home folder: `$HOME` on a Mac and Linux, their profile (`%USERPROFILE%`) on Windows.

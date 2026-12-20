@@ -8,6 +8,7 @@ use crate::config::Config;
 use crate::harness::{Begun, Claude, Launch, Native, RemoteSeen};
 use crate::memory::Memory;
 use crate::socket::Reach;
+use crate::util::Real;
 use crate::util::{now, record, stamp};
 use crate::{disk, ended, sweep};
 use serde::{Deserialize, Serialize};
@@ -2534,7 +2535,7 @@ impl Runner {
             // shell both ways, so no agent plants there for another (walls.rs `shared_tmp`).
             // Not one that holds githostd's folder or the session's own, as it might where someone
             // keeps githostd under /tmp: that would hide the agent's folder from it.
-            let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+            let real = |p: &Path| p.real().unwrap_or_else(|_| p.to_path_buf());
             let ours = [real(&self.home), real(&s.workdir), real(&tmp)];
             let shared_tmp: Vec<String> = crate::walls::shared_tmp()
                 .into_iter()
@@ -2796,7 +2797,7 @@ impl Runner {
         // worktree.
         if let Err(e) = std::fs::create_dir_all(&s.workdir)
             .map_err(|e| e.to_string())
-            .and_then(|()| s.workdir.canonicalize().map_err(|e| e.to_string()))
+            .and_then(|()| s.workdir.real().map_err(|e| e.to_string()))
             .and_then(|dir| {
                 if dir.join(".git").symlink_metadata().is_ok() {
                     crate::trust::trust(&crate::trust::state_file(), &dir).map(|_| ())
@@ -3793,7 +3794,7 @@ impl Runner {
         self.check_disk()?;
         let workdir = folder_for(&self.root(), &job.agent.login)?;
         std::fs::create_dir_all(&workdir).map_err(|e| format!("{}: {e}", workdir.display()))?;
-        let workdir = workdir.canonicalize().map_err(|e| e.to_string())?;
+        let workdir = workdir.real().map_err(|e| e.to_string())?;
         let s = Session {
             session: session.clone(),
             agent: job.agent.clone(),
@@ -4661,7 +4662,7 @@ impl Runner {
             return fresh("no native id on the job".into());
         };
         let folder = folder_for(&self.root(), &job.agent.login)?;
-        let Ok(workdir) = folder.canonicalize() else {
+        let Ok(workdir) = folder.real() else {
             return fresh("its folder was reclaimed".into());
         };
         self.check_budget(job)?;
@@ -5793,7 +5794,7 @@ impl Runner {
             }
             *at = now();
         }
-        let root = self.root().canonicalize().unwrap_or_else(|_| self.root());
+        let root = self.root().real().unwrap_or_else(|_| self.root());
         if crate::trust::trusted(&crate::trust::state_file(), &root) {
             self.conditions
                 .lock()
@@ -6283,7 +6284,7 @@ impl Runner {
                 continue;
             };
             let Ok(workdir) = folder_for(&self.root(), &k.agent)
-                .and_then(|p| p.canonicalize().map_err(|e| e.to_string()))
+                .and_then(|p| p.real().map_err(|e| e.to_string()))
             else {
                 self.unresumable(
                     &k.session,
@@ -6547,7 +6548,7 @@ impl Runner {
             &self.home,
             json!({ "started": self.cfg.host(), "capacity": self.cfg.capacity, "sessions": self.sessions().len() }),
         );
-        let root = self.root().canonicalize().unwrap_or_else(|_| self.root());
+        let root = self.root().real().unwrap_or_else(|_| self.root());
         if !crate::trust::trusted(&crate::trust::state_file(), &root) {
             let w = format!(
                 "{NOT_TRUSTED} {} yet, so `claude --bg` will refuse to start sessions there: run `githost-runner trust`",

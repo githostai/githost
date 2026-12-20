@@ -26,6 +26,7 @@
 //!
 //! In a container there's one agent, and the container is the wall (runner.rs `files`).
 
+use crate::util::Real;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
@@ -300,7 +301,7 @@ const KEPT_FILES: [&str; 5] = [
 /// githostd's, or in the temporary folder Claude Code lets every session's shell write
 /// (`/tmp/claude`, or `/tmp/claude-<uid>`). By the path's own words, or where its folder leads.
 pub fn agents_can_write(path: &Path, home: &Path, root: &Path) -> bool {
-    let real = path.parent().and_then(|d| d.canonicalize().ok());
+    let real = path.parent().and_then(|d| d.real().ok());
     [Some(path), real.as_deref()]
         .into_iter()
         .flatten()
@@ -315,7 +316,7 @@ pub fn agents_can_write(path: &Path, home: &Path, root: &Path) -> bool {
             shared
                 || [home, root]
                     .iter()
-                    .any(|d| p.starts_with(d) || d.canonicalize().is_ok_and(|d| p.starts_with(d)))
+                    .any(|d| p.starts_with(d) || d.real().is_ok_and(|d| p.starts_with(d)))
         })
 }
 
@@ -612,7 +613,7 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     for dir in dirs {
         let p = dir.join("bwrap");
-        if let Ok(real) = p.canonicalize()
+        if let Ok(real) = p.real()
             && real.is_file()
             && !found.contains(&real)
         {
@@ -684,7 +685,7 @@ fn resolve(cwd: &Path, p: &Path) -> Option<PathBuf> {
     let mut at = cwd.join(p);
     let mut rest = Vec::new();
     loop {
-        match at.canonicalize() {
+        match at.real() {
             Ok(real) => return Some(rest.iter().rev().fold(real, |a, c| a.join(c))),
             // There, but not followed: a link to nowhere, or a folder that can't be entered.
             Err(_) if at.symlink_metadata().is_ok() => return None,
@@ -823,7 +824,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("githostd-walls-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        let d = d.canonicalize().unwrap();
+        let d = d.real().unwrap();
         for x in [
             "g/agents/o/me/work/.git",
             "g/agents/o/sib",

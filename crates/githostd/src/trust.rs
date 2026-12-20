@@ -11,6 +11,7 @@
 //! wrong. `leave` takes back what the agents' folders brought into the file (the trust, and what
 //! Claude Code kept there about each agent's sessions), then deletes the copy.
 
+use crate::util::Real;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -100,7 +101,7 @@ pub fn forget(file: &Path, root: &Path, ours: bool) -> Result<Outcome, String> {
     if !file.exists() {
         return Ok(Outcome::Already);
     }
-    let resolved = root.canonicalize().ok();
+    let resolved = root.real().ok();
     let within = |key: &str| {
         let key = Path::new(key);
         key.starts_with(root) || resolved.as_deref().is_some_and(|r| key.starts_with(r))
@@ -232,7 +233,7 @@ pub fn drop_backup(file: &Path) -> Result<bool, String> {
 /// `trust` for the runner's agents' root, told to the person on stdout.
 pub fn trust_root(root: &Path) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let root = root.real().map_err(|e| e.to_string())?;
     let file = state_file();
     match trust(&file, &root)? {
         Outcome::Already => println!(
@@ -313,7 +314,7 @@ mod tests {
         // record either form.
         std::os::unix::fs::symlink(d.join("real"), d.join("home")).unwrap();
         let root = d.join("home/agents");
-        let resolved = root.canonicalize().unwrap();
+        let resolved = root.real().unwrap();
         assert!(
             matches!(forget(&f, &root, true).unwrap(), Outcome::Already),
             "no file: nothing to take back, nothing written"

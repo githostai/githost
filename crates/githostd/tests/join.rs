@@ -1,6 +1,10 @@
 //! `githost-runner join <code>` as a person has it: at a terminal (a pseudo-terminal here), with githost
 //! made up. What matters most is when it doesn't join.
 
+// These drive githostd with stand-ins for Claude Code and its tools written as shell scripts, and
+// signal it as Unix does: on Windows, tests/walls.rs runs it with the real Claude Code instead.
+#![cfg(unix)]
+
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::os::fd::{FromRawFd, OwnedFd};
