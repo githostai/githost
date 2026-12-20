@@ -753,7 +753,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 120, written: 12 },
     summary:
-      "A code for adding one computer, {id, code, expiresAt}: shown this once and good for 15 minutes. Whoever may add a computer, signed in themselves (403 for any token, or a browser one opened). Only its hash is kept, and whose it is in signin D1. At most 5 wait at a time.",
+      "A code for adding one computer, {id, code, expiresAt}: shown this once and good for 15 minutes. Whoever may add a computer, signed in themselves or on their own full-access token (403 for a fine-grained token, an agent's, a connector's, or a browser a token opened). Only its hash is kept, and whose it is in signin D1. At most 5 wait at a time.",
   },
   {
     aspect: "join",
@@ -763,7 +763,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 10, written: 0 },
     summary:
-      "How a code stands, for whoever may say yes to it: its state, and the computer that answered, as it says it is, from where, with the three words it shows. 404 once it has run out.",
+      "How a code stands, for whoever may say yes to it: its state, and the computer that answered, as it says it is, from where, with the three words it shows; to a token, never the words (null), which its yes must bring from the computer. 404 once it has run out.",
   },
   {
     aspect: "join",
@@ -773,7 +773,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 120, written: 2 },
     summary:
-      "{words, others}: the page's yes, to the computer that showed those words and whose person has said yes there, and who else may start agents on it (at most 10 account ids; none: only whoever says yes). Again, it's as it was. 404 for anything else.",
+      "{words, others}: the page's yes, to the computer that showed those words and whose person has said yes there, and who else may start agents on it (at most 10 account ids; none: only whoever says yes). On a token, the yes records the token's id (`addedThrough`), and a wrong word ends the code. Again, it's as it was. 404 for anything else.",
   },
   {
     aspect: "join",

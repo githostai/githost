@@ -288,22 +288,20 @@ describe("adding a computer with a code", () => {
     expect(await runners("stranger")).toEqual([]);
   });
 
-  it("is made and said yes to only by whoever may add a computer, signed in", async () => {
+  it("is made and said yes to only by whoever may add a computer, signed in or on their own full-access token", async () => {
     await world();
     expect(
       (await atObject("person", await page("stranger"), "POST", "/joins"))
         .status,
     ).toBe(403);
-    expect(
-      (
-        await atObject(
-          "person",
-          await principalSeal("person", "full"),
-          "POST",
-          "/joins",
-        )
-      ).status,
-    ).toBe(403);
+    for (const seal of [
+      await principalSeal("person", "fine-grained"),
+      await principalSeal("person", "session", true),
+      await principalSeal("stranger", "full"),
+    ])
+      expect((await atObject("person", seal, "POST", "/joins")).status).toBe(
+        403,
+      );
     expect(
       (await atObject("person", await page("agent"), "POST", "/joins")).status,
     ).toBe(403);
@@ -337,6 +335,89 @@ describe("adding a computer with a code", () => {
         )
       ).status,
     ).toBe(403);
+  });
+
+  it("on a person's own full-access token: never shows the words, takes them from the computer, and records the token", async () => {
+    await world();
+    const token = await principalSeal("person", "full");
+    const onToken = async (method: string, path: string, body?: unknown) =>
+      await atObject("person", token, method, path, body);
+    const made = await onToken("POST", "/joins");
+    expect(made.status).toBe(201);
+    const join = String(field(made.body, "id"));
+    const answered = await answer("person", String(field(made.body, "code")));
+    const words = (field(answered.body, "words") as string[]).join(" ");
+    expect((await said("person", join, true)).status).toBe(204);
+    // The page signed in sees the words; the token never does.
+    const seen = await onToken("GET", "/joins/" + join);
+    expect(field(field(seen.body, "computer"), "words")).toBeNull();
+    expect(field(field(seen.body, "computer"), "name")).toBe("laptop [2K");
+    expect(
+      field(field((await look("person", join)).body, "computer"), "words"),
+    ).toEqual(words.split(" "));
+    // The words as the computer's terminal shows them, typed any way.
+    const yes = await onToken("POST", "/joins/" + join + "/add", {
+      words: "  " + words.toUpperCase().split(" ").join("   ") + " ",
+    });
+    expect(yes.status).toBe(200);
+    expect(field(yes.body, "state")).toBe("adding");
+    const addedThrough = await runInDurableObject(
+      stubOf("person"),
+      (_i, state) =>
+        state.storage.sql
+          .exec<{ addedThrough: string | null }>(
+            "SELECT addedThrough FROM ComputerJoin WHERE id = ?",
+            join,
+          )
+          .one().addedThrough,
+    );
+    expect(addedThrough).toBe("t-full");
+    const collected = await collect("person", join);
+    expect(field(collected.body, "state")).toBe("joined");
+    expect(
+      await verifies("person", String(field(collected.body, "token"))),
+    ).toBe(200);
+  });
+
+  it("on a token, a wrong word ends the code for good; signed in, it doesn't", async () => {
+    await world();
+    const token = await principalSeal("person", "full");
+    const asked = async () => {
+      const m = await make();
+      const a = await answer("person", m.code);
+      await said("person", m.join, true);
+      return {
+        join: m.join,
+        words: (field(a.body, "words") as string[]).join(" "),
+      };
+    };
+    const guessed = await asked();
+    const wrong = await atObject(
+      "person",
+      token,
+      "POST",
+      "/joins/" + guessed.join + "/add",
+      { words: "not the words" },
+    );
+    expect(wrong.status).toBe(404);
+    expect(field((await look("person", guessed.join)).body, "state")).toBe(
+      "refused",
+    );
+    const after = await atObject(
+      "person",
+      token,
+      "POST",
+      "/joins/" + guessed.join + "/add",
+      { words: guessed.words },
+    );
+    expect(after.status).toBe(404);
+    expect(field((await collect("person", guessed.join)).body, "state")).toBe(
+      "refused",
+    );
+    // A person signed in, who sees the words, may mistype them and try again.
+    const typo = await asked();
+    expect((await add("person", typo.join, "not the words")).status).toBe(404);
+    expect((await add("person", typo.join, typo.words)).status).toBe(200);
   });
 
   it("keeps no more than five codes waiting at once", async () => {
@@ -401,10 +482,10 @@ describe("adding a computer with a code", () => {
     for (const wrong of ["all", [0], ["mona"], Array(11).fill(1)])
       expect((await yes(wrong)).status).toBe(422);
     expect(field((await look("org", join)).body, "state")).toBe("ready");
-    // Nor on a token, whoever's: the list says each was added by someone signed in.
+    // Nor on a fine-grained token, whoever's.
     const onToken = await atObject(
       "org",
-      await principalSeal("person", "full"),
+      await principalSeal("person", "fine-grained"),
       "POST",
       "/joins/" + join + "/add",
       { words, others: [ACCOUNTS.stranger] },
