@@ -2912,6 +2912,22 @@ function selectLabelIdsAfter(
     .map((r) => r.labelId);
 }
 
+/** Milestones past number `after`, deleted ones too: at most `limit` numbers. */
+function selectMilestoneNumbersAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM milestones WHERE number > ? ORDER BY number LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.number);
+}
+
 /** One person an issue has had, and where a page of them goes on: its number, then `id`. */
 interface PersonRow {
   readonly [column: string]: number;
@@ -4314,6 +4330,7 @@ export {
   selectAuthorHistory,
   selectCommenters,
   selectLabelIdsAfter,
+  selectMilestoneNumbersAfter,
   selectNumbersAfter,
   selectCommentersAfter,
   selectMentionedAfter,

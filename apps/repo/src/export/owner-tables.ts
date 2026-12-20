@@ -122,6 +122,7 @@ const TENANT_TABLES: OwnerTables = {
     review_labels: "derived, with reviews",
     review_queue: "derived, with reviews",
     repo_labels: "derived, with reviews",
+    repo_milestones: "derived, with reviews",
     facts_out: "facts in flight to the directory",
     refused_replay:
       "which code this object last woke with, and a replay's place: the target's starts its own",

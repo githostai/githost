@@ -3,6 +3,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0011 from "../../../migrations/reviews/0011-tables.sql";
 import migration0012 from "../../../migrations/reviews/0012-people-waiting.sql";
 import migration0013 from "../../../migrations/reviews/0013-repo-updated.sql";
+import migration0014 from "../../../migrations/reviews/0014-milestones.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type * as Reviews from "./reviews.ts";
@@ -16,6 +17,7 @@ const reviewsMigrations: readonly Migration[] = [
     sql: migration0012,
   },
   { aspect: "reviews", version: 13, name: "repo-updated", sql: migration0013 },
+  { aspect: "reviews", version: 14, name: "milestones", sql: migration0014 },
 ];
 
 /** An entry's waiting key as its people's rows hold it: its own while an open pull, else null. */
@@ -102,6 +104,23 @@ function putLabel(sql: SqlStorage, repoId: number, l: Reviews.Label): void {
   );
 }
 
+function putMilestone(
+  sql: SqlStorage,
+  repoId: number,
+  m: Reviews.Milestone,
+): void {
+  sql.exec(
+    "INSERT INTO repo_milestones (repo_id, number, title, title_lc, deleted) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT (repo_id, number) DO UPDATE SET title = excluded.title, title_lc = excluded.title_lc, " +
+      "deleted = excluded.deleted",
+    repoId,
+    m.number,
+    m.title,
+    m.title.toLowerCase(),
+    m.deleted ? 1 : 0,
+  );
+}
+
 /** An entry's columns in `reviews` beside its key, as they're stored. */
 type EntryColumns = Readonly<Record<string, string | number | null>>;
 
@@ -131,6 +150,7 @@ function putEntry(
     merged_at: e.mergedAt,
     parent: e.parent,
     type_id: e.typeId,
+    milestone: e.milestone,
   };
   const names = Object.keys(next);
   const held = sql
@@ -342,6 +362,7 @@ function removeRepoReviews(sql: SqlStorage, repoId: number): void {
     "review_labels",
     "review_queue",
     "repo_labels",
+    "repo_milestones",
   ])
     sql.exec("DELETE FROM " + table + " WHERE repo_id = ?", repoId);
   sql.exec("DELETE FROM review_verdicts WHERE repo_id = ?", repoId);
@@ -439,6 +460,10 @@ const PERSON =
 const LIVE_LABELS =
   "review_labels rl JOIN repo_labels l ON l.repo_id = rl.repo_id AND l.label_id = rl.label_id " +
   "WHERE rl.repo_id = v.repo_id AND rl.number = v.number AND l.deleted = 0";
+
+/** An entry's milestone that isn't deleted, found by its number. */
+const LIVE_MILESTONE =
+  "repo_milestones m WHERE m.repo_id = v.repo_id AND m.number = v.milestone AND m.deleted = 0";
 
 /** An entry's rolled-up checks, by status:'s words for them. */
 const CHECKS = {
@@ -546,6 +571,14 @@ function reviewsWhere(q: ReviewFilters): {
   }
   if (n.noLabel === true)
     where.push("NOT EXISTS (SELECT 1 FROM " + LIVE_LABELS + ")");
+  if (n.milestone !== undefined) {
+    where.push(
+      "EXISTS (SELECT 1 FROM " + LIVE_MILESTONE + " AND m.title_lc = ?)",
+    );
+    args.push(n.milestone.toLowerCase());
+  }
+  if (n.noMilestone === true)
+    where.push("NOT EXISTS (SELECT 1 FROM " + LIVE_MILESTONE + ")");
   if (n.parent !== undefined) {
     where.push("v.parent = ?");
     args.push(n.parent);
@@ -1042,6 +1075,7 @@ export {
   addedPeople,
   keptPeople,
   putLabel,
+  putMilestone,
   reviewsMigrations as migrations,
   anyClosed,
   matchOf,
