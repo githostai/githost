@@ -1609,6 +1609,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "budget",
     method: "GET",
+    path: "/budget/above",
+    accepts: [principal, service(FRONTS, "budget")],
+    subrequests: 2,
+    summary:
+      "The budget this agent spends from with none of its own, its maker's or the nearest above that has one, and what's left of it; null where nothing above limits it. Only for a person who may set its budget (requireFunder, 1), and asked of its maker (GET /budget/spare, 1): what taking its budget away would do, before they do it.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "budget",
+    method: "GET",
     path: "/budget/used",
     accepts: [service(["auth"], "budget")],
     subrequests: 0,

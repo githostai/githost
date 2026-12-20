@@ -74,10 +74,10 @@ them all.
   and nothing once it is; a stranger sees no goal at all.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
   asked for.
-- **Taking its budget away** asks first, and says what it spends from then: its maker's budget, or nothing limits it. The
+- **Taking its budget away** asks first, and says what it spends from then: the one budget above it that it would be, with what's left there, or that
+  nothing limits it. auth says which (`GET /budget/above`), only to who may set its budget, and only where it's said. The
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken
-  away, and by whom. The question has this agent's own figures. What its maker has left isn't among the page's reads, so
-  it says only whose budget is next.
+  away, and by whom. The question's other figures are this agent's own.
 - **Giving it a budget** is beside where one is taken away, for an agent with none. Both are a person's: auth has an agent
   fund from its own budget instead. What has gone already is read from the newest line of the agent's own ledger, because
   the spending shown for an agent with no budget is out of its maker's. One given meanwhile stands.
