@@ -1,0 +1,30 @@
+---
+// A computer joining an organization with a code, for its owners (components/runners/JoinComputer.astro).
+// Calls: the org (3), auth's join (1), and the press's (1).
+import JoinComputer from "../../../../../../components/runners/JoinComputer.astro";
+import SettingsLayout from "../../../../../../layouts/SettingsLayout.astro";
+import { runnersPath } from "../../../../../../lib/format";
+import { readOrg } from "../../../../../../lib/account/orgs";
+import { joinPage } from "../../../../../../lib/account/join";
+
+const { services } = Astro.locals;
+const o = await readOrg(services, Astro.params.org!);
+if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
+Astro.response.headers.set("cache-control", "no-store");
+const id = Astro.params.id!;
+const list = runnersPath(o.login);
+const here = `${list}/join/${encodeURIComponent(id)}`;
+const page = await joinPage(services, o.id, id, Astro.request, Astro.url);
+if ("response" in page) return page.response;
+Astro.response.status = page.status;
+---
+<SettingsLayout org={{ login: o.login, name: o.name }} title="Add a computer · Runners" current="runners">
+  <div class="stack-lg">
+    <nav aria-label="Runners" class="small"><a href={list}>← Runners</a></nav>
+    <h1 class="jo-h">Add a computer to {o.login}</h1>
+    <JoinComputer view={page.view} said={page.said} here={here} list={list} whose={o.login} />
+  </div>
+</SettingsLayout>
+<style>
+  .jo-h { margin: 0; font-size: var(--text-lg); }
+</style>
