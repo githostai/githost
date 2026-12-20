@@ -23,15 +23,17 @@ import Who from "../components/Who.astro";
 import IdentityMark from "../components/IdentityMark.astro";
 import Layout from "../layouts/Layout.astro";
 import Spend from "../components/home/Spend.astro";
+import SubNav from "../components/SubNav.astro";
 import Troubles from "../components/home/Troubles.astro";
 import { momentWords } from "../lib/account/cause-words";
 import { answerOf, troublesOf } from "../lib/home/answer";
+import { backOf, sinceWhen } from "../lib/home/back";
 import { firstRunOf, HOME_PULLS, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { onCard, type OrderCard } from "../lib/home/order";
 import type { HomeRow } from "../lib/home/row";
 import type { Listed as ReadyEntry } from "../lib/reviews/read";
-import { accountPath, agentShown, issuePath, ownerObvious, plural, pullPath, pullsPath, refName, repoPath } from "../lib/format";
+import { accountPath, agentShown, currentZone, issuePath, ownerObvious, plural, pullPath, pullsPath, refName, repoPath } from "../lib/format";
 import { projectsPath } from "../lib/record";
 import { flash } from "../lib/page";
 import { leftOut } from "../lib/reviews/read";
@@ -60,9 +62,17 @@ const itemHref = (e: ReadyEntry) => (e.pull !== null ? pullPath(home.repoOf(e.re
 const ownerOfLogin = (login: string): string | undefined => (login.includes("/") ? login.slice(0, login.indexOf("/")) : undefined);
 
 // Since you last looked: the start of their visit before this one, kept in their Inbox so a phone and
-// a laptop share it (githost#157). With none, the page is simply where things stand.
+// a laptop share it (githost#157). With none, the page is simply where things stand. Or further back,
+// in one press: ?since=today or week (lib/home/back.ts).
 const seenRead = home.seen !== UNREAD;
-const seen = home.seen === UNREAD ? undefined : home.seen;
+const far = backOf(Astro.url.searchParams.get("since"));
+const lastVisit = home.seen === UNREAD ? undefined : home.seen;
+const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
+const views = [
+  { label: lastVisit === undefined ? "Latest" : "Since last visit", href: "/", current: far === null },
+  { label: "Today", href: "/?since=today", current: far === "today" },
+  { label: "Last 7 days", href: "/?since=week", current: far === "week" },
+];
 const since = (at: number) => seen === undefined || at > seen;
 
 /** An agent's session beside its name, quietly, where it's worth saying: why it stopped (as /agents says it), or waiting for its limit. */
@@ -136,13 +146,14 @@ const filling = totals?.stops.filling ?? [];
     {firstRun || answer === null ? <h1>Home</h1> : (
       <h1 class="hm-answer">{answer.lead}{answer.rest !== "" && <>{" "}<span class="hm-rest">{answer.rest}</span></>}</h1>
     )}
-    {!firstRun && (seen !== undefined || newsWords !== "") && (
+    {!firstRun && (newsWords !== "" || (seen !== undefined && (far === null || !home.agentsUnread))) && (
       <p class="hm-lede">
         {seen !== undefined
-          ? <>Since you last looked, <Time at={seen} format="words" />{newsWords !== "" ? <>, {newsWords}.</> : home.agentsUnread ? "." : <>, nothing is new.</>}</>
+          ? <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : home.agentsUnread ? "." : <>, nothing is new.</>}</>
           : <>In the last hour, {newsWords}.</>}
       </p>
     )}
+    {!firstRun && anyAgents && <SubNav label="How far back" items={views} />}
     {!firstRun && home.totals === UNREAD && <CouldntRead what="what has stopped, or what your agents spent" />}
     {!firstRun && !seenRead && <CouldntRead what="when you last looked" />}
     {!firstRun && home.failing === UNREAD && <CouldntRead what="whether your repositories’ default branches pass" />}
@@ -261,7 +272,7 @@ const filling = totals?.stops.filling ?? [];
       {totals !== null && <Spend spend={totals.spend} />}
 
       <section aria-labelledby="agents-h" class="hm-sec">
-        <div class="sec-head"><h2 id="agents-h">{seen !== undefined ? "What your agents said since" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
+        <div class="sec-head"><h2 id="agents-h">{far === "today" ? "What your agents said today" : far === "week" ? "What your agents said in the last 7 days" : seen !== undefined ? "What your agents said since" : "What your agents say"}</h2><a class="see-all" href="/agents">All agents</a></div>
         {home.agentsUnread && <CouldntRead what={shown.length === 0 ? "your agents" : "some of your agents"} />}
         {shown.length > 0 ? (
           <ul class="sheet">
@@ -281,7 +292,7 @@ const filling = totals?.stops.filling ?? [];
             ); })}
           </ul>
         ) : home.agentsUnread ? null : anyAgents ? (
-          <p class="hm-empty ink-links">{seen !== undefined ? "Nothing new from your agents since you last looked." : "None of your agents has said anything yet."} <a href="/agents">Agents</a> has each one's newest words, and how it stands.</p>
+          <p class="hm-empty ink-links">{seen !== undefined ? far === "today" ? "Nothing from your agents yet today." : far === "week" ? "Nothing from your agents in the last 7 days." : "Nothing new from your agents since you last looked." : "None of your agents has said anything yet."} <a href="/agents">Agents</a> has each one's newest words, and how it stands.</p>
         ) : (
           <Blankslate icon="pulse" title="No agents at work yet">When an agent says what it's on, it shows here. <a href="/settings/agents">Make an agent</a> and give it a token.</Blankslate>
         )}
