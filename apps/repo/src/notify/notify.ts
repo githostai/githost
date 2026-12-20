@@ -82,4 +82,7 @@ export type {
  */
 const PARTICIPANT_PAGE = 25;
 
-export { PARTICIPANT_PAGE, inboxDest };
+/** How many of a repository's watchers one notify/watcher-page tells: its turn's work is fixed, however many watch. */
+const WATCHER_PAGE = 100;
+
+export { PARTICIPANT_PAGE, WATCHER_PAGE, inboxDest };
