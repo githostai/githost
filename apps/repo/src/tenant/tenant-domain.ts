@@ -178,7 +178,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...StatusSql.migrations,
   ...WaitingSql.migrations,
   ...TimelineSql.migrations,
-  ...TimelineSql.causesMigrations,
   ...ListingSql.migrations,
   ...RefusedReplaySql.migrations,
 ];

@@ -36,7 +36,6 @@ import { expectFixtureAnswer } from "./domain-replay.ts";
 import { ACCOUNTS, type Caller } from "./fixtures/fixture.ts";
 import { RUNNER_QUEUE_FIXTURES } from "./fixtures/runner-queue.ts";
 import { TEST_KEYS } from "./keys.ts";
-import FAILED_CAUSES from "../migrations/runner-queue/causes/0001-failed-causes.sql";
 import { testSeal } from "./seal.ts";
 
 const A = ACCOUNTS;
@@ -1313,64 +1312,6 @@ describe("what a session really ran on", () => {
       ["a-1", "running", null],
       ["a-1", "running", opus],
       ["a-1", "running", haiku],
-    ]);
-  });
-});
-
-describe("a RunnerQueue made before the Remote Control link", () => {
-  it("migrates before it reads, so its first ack and report after the upgrade carry the link", async () => {
-    const f = await fresh(RN1);
-    await register(RN1, 2);
-    await ok(
-      RN1,
-      "POST",
-      "/jobs",
-      session("session"),
-      start("a-1", 901, "ann"),
-    );
-    const job = await take();
-    // Back to the schema before sessions v4 and outbox v3, as a queue last run by older code holds it,
-    // and a new isolate (no context yet).
-    await runInDurableObject(
-      env.RunnerQueueDomain.getByName(RN1),
-      (instance: RunnerQueueDomain, state: DurableObjectState) => {
-        const sql = state.storage.sql;
-        sql.exec("ALTER TABLE sessions DROP COLUMN remote_control_url");
-        sql.exec("ALTER TABLE outbox DROP COLUMN remote_control_url");
-        sql.exec(
-          "DELETE FROM _migrations WHERE (aspect = 'sessions' AND version = 4) " +
-            "OR (aspect = 'outbox' AND version = 3)",
-        );
-        // Older code recorded no version of this list (lib/migrate.ts Schema); a new isolate
-        // remembers nothing.
-        sql.exec("DELETE FROM _schema");
-        instance.context = undefined;
-        instance.schema.forget();
-      },
-    );
-    const link = "https://claude.ai/code/session_upgraded";
-    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
-      ok: true,
-      native_id: "n-a",
-      remote_control_url: link,
-    });
-    await ok(RN1, "POST", "/report", runnerSeal, {
-      sessions: [
-        {
-          session: "a-1",
-          agent: "ann",
-          state: "asleep",
-          remote_control_url: link,
-        },
-      ],
-      folders: [],
-    });
-    await drain();
-    expect(
-      f.sent.map((m) => [m.session, m.state, m.remoteControlUrl ?? null]),
-    ).toEqual([
-      ["a-1", "running", link],
-      ["a-1", "asleep", link],
     ]);
   });
 });
@@ -3775,81 +3716,6 @@ describe("a container runner", () => {
       f.sent.filter((m) => m.state === "asleep").map((m) => m.why),
     ).toEqual(cases.map(([, cause]) => "failed: " + turn + cause));
     expect(JSON.stringify(f.sent)).not.toContain("words-of-the-run");
-  });
-
-  it("makes causes of the raw words it stored, in its sessions and the moves still on their way (queue-causes 1)", async () => {
-    await fresh(CN);
-    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
-    const turn = "failed: its last turn failed: ";
-    const gaveUp =
-      "failed: still on its owner's Claude usage limit after 24 waits in a row, so it isn't woken again until someone does";
-    const cases: readonly (readonly [string | null, string | null])[] = [
-      [
-        turn + "API Error: 400 words-of-the-run",
-        turn + "Claude's API refused the turn (400)",
-      ],
-      [
-        turn + "You've hit your weekly limit",
-        turn + "Claude's usage limit was reached",
-      ],
-      [
-        turn + "You've hit your context limit words-of-the-run",
-        turn + "Claude's API refused the turn",
-      ],
-      [turn + "words-of-the-run", turn + "Claude's API refused the turn"],
-      [
-        turn + "Claude was unavailable (503)",
-        turn + "Claude was unavailable (503)",
-      ],
-      [gaveUp + " (words-of-the-run)", gaveUp],
-      [
-        "failed: every container is in use",
-        "failed: every container is in use",
-      ],
-      ["stopped", "stopped"],
-      [null, null],
-    ];
-    const rows = await runInDurableObject(
-      env.RunnerQueueDomain.getByName(CN),
-      (_instance: RunnerQueueDomain, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        cases.forEach(([raw], i) => {
-          sql.exec(
-            "INSERT INTO sessions (session_id, agent_id, agent_login, state, since, why) VALUES (?, 1, 'a', 'asleep', 7, ?)",
-            "raw-" + String(i),
-            raw,
-          );
-          sql.exec(
-            "INSERT INTO outbox (session, agent_id, state, why) VALUES (?, 1, 'asleep', ?)",
-            "raw-" + String(i),
-            raw,
-          );
-        });
-        const read = () => [
-          sql
-            .exec(
-              "SELECT * FROM sessions WHERE session_id LIKE 'raw-%' ORDER BY session_id",
-            )
-            .toArray(),
-          sql
-            .exec(
-              "SELECT * FROM outbox WHERE session LIKE 'raw-%' ORDER BY seq",
-            )
-            .toArray(),
-        ];
-        const before = read();
-        sql.exec(FAILED_CAUSES);
-        const once = read();
-        sql.exec(FAILED_CAUSES);
-        return { before, once, twice: read() };
-      },
-    );
-    expect(rows.once).toEqual(
-      rows.before.map((table) =>
-        table.map((r, i) => ({ ...r, why: cases[i]?.[1] })),
-      ),
-    );
-    expect(rows.twice).toEqual(rows.once);
   });
 
   it("takes a stop as done when the engine won't run a container for it", async () => {

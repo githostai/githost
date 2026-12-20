@@ -8,26 +8,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ExportSql from "../export/export-sql.ts";
 import type * as Repo from "../repo/repo.ts";
-import migration0001 from "../../migrations/packs/0001-packs.sql";
-import migration0002 from "../../migrations/packs/0002-pack-jobs.sql";
-import migration0003 from "../../migrations/packs/0003-receive-seal.sql";
-import migration0004 from "../../migrations/packs/0004-reclaim.sql";
-import migration0005 from "../../migrations/packs/0005-receive-reserved.sql";
-import migration0006 from "../../migrations/packs/0006-receive-listed.sql";
-import migration0007 from "../../migrations/packs/0007-stray.sql";
-import migration0008 from "../../migrations/packs/0008-hidden.sql";
-import migration0009 from "../../migrations/packs/0009-commit-removals.sql";
-import migration0010 from "../../migrations/packs/0010-covers.sql";
-import migration0011 from "../../migrations/packs/0011-reach.sql";
-import migration0012 from "../../migrations/packs/0012-receive-upload.sql";
-import migration0013 from "../../migrations/packs/0013-cover-base.sql";
-import migration0014 from "../../migrations/packs/0014-cover-floor.sql";
-import migration0015 from "../../migrations/packs/0015-cover-reach.sql";
-import migration0016 from "../../migrations/packs/0016-cover-flight.sql";
-import migration0017 from "../../migrations/packs/0017-cover-rehead.sql";
-import migration0018 from "../../migrations/packs/0018-jobs-started.sql";
-import migration0019 from "../../migrations/packs/0019-job-roots-kept.sql";
-import migration0020 from "../../migrations/packs/0020-receive-staged.sql";
+import migration0020 from "../../migrations/packs/0020-tables.sql";
 import migration0021 from "../../migrations/packs/0021-roots-log.sql";
 import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
@@ -35,36 +16,7 @@ import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
 
 const packsMigrations: readonly Migration[] = [
-  { aspect: "packs", version: 1, name: "packs", sql: migration0001 },
-  { aspect: "packs", version: 2, name: "pack-jobs", sql: migration0002 },
-  { aspect: "packs", version: 3, name: "receive-seal", sql: migration0003 },
-  { aspect: "packs", version: 4, name: "reclaim", sql: migration0004 },
-  { aspect: "packs", version: 5, name: "receive-reserved", sql: migration0005 },
-  {
-    aspect: "packs",
-    version: 6,
-    name: "receive-listed",
-    sql: migration0006,
-  },
-  { aspect: "packs", version: 7, name: "stray", sql: migration0007 },
-  { aspect: "packs", version: 8, name: "hidden", sql: migration0008 },
-  { aspect: "packs", version: 9, name: "commit-removals", sql: migration0009 },
-  { aspect: "packs", version: 10, name: "covers", sql: migration0010 },
-  { aspect: "packs", version: 11, name: "reach", sql: migration0011 },
-  {
-    aspect: "packs",
-    version: 12,
-    name: "receive-upload",
-    sql: migration0012,
-  },
-  { aspect: "packs", version: 13, name: "cover-base", sql: migration0013 },
-  { aspect: "packs", version: 14, name: "cover-floor", sql: migration0014 },
-  { aspect: "packs", version: 15, name: "cover-reach", sql: migration0015 },
-  { aspect: "packs", version: 16, name: "cover-flight", sql: migration0016 },
-  { aspect: "packs", version: 17, name: "cover-rehead", sql: migration0017 },
-  { aspect: "packs", version: 18, name: "jobs-started", sql: migration0018 },
-  { aspect: "packs", version: 19, name: "job-roots-kept", sql: migration0019 },
-  { aspect: "packs", version: 20, name: "receive-staged", sql: migration0020 },
+  { aspect: "packs", version: 20, name: "tables", sql: migration0020 },
   { aspect: "packs", version: 21, name: "roots-log", sql: migration0021 },
   { aspect: "packs", version: 22, name: "roots-by-index", sql: migration0022 },
 ];
@@ -191,7 +143,7 @@ interface ReceiveVal {
   readonly listed?: readonly string[] | undefined;
   /** The multipart upload of its pack that it owns (push-via-r2.md); absent or null: none. */
   readonly uploadId?: string | null | undefined;
-  /** A file staged from a page (0020-receive-staged.sql): the account whose commit may name it. */
+  /** A file staged from a page: the account whose commit may name it. */
   readonly stagedBy?: number | null | undefined;
 }
 
@@ -546,7 +498,7 @@ function insertReceive(sql: SqlStorage, r: ReceiveVal): void {
   );
 }
 
-/** A staged file's receive, as its commit reads it (0020-receive-staged.sql). */
+/** A staged file's receive, as its commit reads it. */
 interface StagedVal {
   readonly id: string;
   readonly packKey: string;
@@ -2151,7 +2103,7 @@ function selectWork(sql: SqlStorage, name: string): number | undefined {
   return row?.due_at ?? undefined;
 }
 
-/** A removal's state as its row has it (migrations/packs/0009). */
+/** A removal's state as its row has it (migrations/packs). */
 type RemovalRowState =
   | "looking"
   | "shown"

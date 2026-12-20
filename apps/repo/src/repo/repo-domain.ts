@@ -29,8 +29,6 @@ import { routeCodespaces } from "../codespaces/codespaces-repo-http.ts";
 import { routeKeys } from "../keys/keys-http.ts";
 import { routeMirror } from "../mirror/mirror-http.ts";
 import * as MirrorSql from "../mirror/mirror-sql.ts";
-import { REPO_RETIRED } from "../retired-migrations.ts";
-import decisionsGone0001 from "../../migrations/decisions-gone/0001-dropped.sql";
 import { routeProtection } from "../protection/protection-http.ts";
 import { routePushHooks } from "../pushhooks/pushhooks-http.ts";
 import { routeSpend } from "../spend/spend-http.ts";
@@ -46,7 +44,6 @@ import { routeWatches } from "../watches/watches-http.ts";
 import { routeForks } from "../forks/forks-http.ts";
 import { routeWiki } from "../wiki/wiki-http.ts";
 import * as WikiOps from "../wiki/wiki-ops.ts";
-import * as WikiSql from "../wiki/wiki-sql.ts";
 import * as WikiIndexSql from "../wiki/wiki-index-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { routeExport } from "../export/export-http.ts";
@@ -136,8 +133,6 @@ const MIGRATIONS: readonly Migration[] = [
   // Before every aspect whose triggers write to it.
   ...AuditSql.migrations,
   ...RepoSql.migrations,
-  // On the repository's row: after the repo aspect's.
-  ...WikiSql.migrations,
   ...WikiIndexSql.migrations,
   ...ActsSql.migrations,
   ...EventsSql.migrations,
@@ -149,14 +144,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...PullsSql.migrations,
   ...MergeSql.migrations,
   ...MergeQueueSql.migrations,
-  // Aspects that are gone, their lists kept and ending in a drop (retired-migrations.ts).
-  ...REPO_RETIRED,
-  {
-    aspect: "decisions-gone",
-    version: 1,
-    name: "dropped",
-    sql: decisionsGone0001,
-  },
   ...SaidSql.migrations,
   ...RecordSql.migrations,
   ...CiSql.migrations,

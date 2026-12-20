@@ -31,11 +31,9 @@ import * as IssuesAssignStart from "../src/issues/issues-assign-start.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import {
   checkReactions,
   checkRegistered,
-  registrationProblem,
 } from "../src/pushhooks/pushhooks-check.ts";
 import * as PushHooksEffects from "../src/pushhooks/pushhooks-effects.ts";
 import * as PushHooksEvents from "../src/pushhooks/pushhooks-events.ts";
@@ -1379,80 +1377,6 @@ describe("everything a webhook is told", () => {
       modLine("create", "create", "wren", "ada"),
     ]);
     expect(got.after).toBe(0);
-  });
-});
-
-describe("a file registered before `push` was the webhook's", () => {
-  it("keeps working: a refusing `push` is `pre-receive`, and a `pushed` reaction is `push`", async () => {
-    const got = await inWorld(
-      () => undefined,
-      (w) => {
-        const { storage, sql } = w.access.context;
-        sql.exec("DROP TABLE push_hook_spent");
-        sql.exec("ALTER TABLE push_hook_runs DROP COLUMN draft");
-        sql.exec(
-          "DELETE FROM _migrations WHERE aspect = 'pushhooks' AND version = 4",
-        );
-        PushHooksSql.writeRegistration(
-          sql,
-          {
-            ref: "refs/heads/main",
-            registration: {
-              tree: OLD,
-              bundle: NEW,
-              permissions: null,
-              hooks: [
-                {
-                  module: "register.ts",
-                  name: "freeze",
-                  event: "push",
-                  ref: null,
-                  paths: null,
-                  content: false,
-                  partial: false,
-                  work: false,
-                  catches: false,
-                  from: null,
-                },
-                {
-                  module: "register.ts",
-                  name: "tell",
-                  // Gone since: only an old registration has it.
-                  event: "pushed" as "push",
-                  ref: null,
-                  paths: null,
-                  content: false,
-                  partial: false,
-                  work: false,
-                  catches: false,
-                  from: null,
-                },
-              ],
-            },
-            code: "export function register() {}",
-          },
-          landedBy(OWNER),
-          1,
-        );
-        applyAspectMigrations(storage, PushHooksSql.migrations);
-        const stored = PushHooksSql.selectRegistration(sql);
-        return Promise.resolve(
-          stored === null
-            ? null
-            : {
-                problem: registrationProblem(stored),
-                events: stored.hooks.map((h) => [h.name, h.event]),
-              },
-        );
-      },
-    );
-    expect(got).toEqual({
-      problem: null,
-      events: [
-        ["freeze", "pre-receive"],
-        ["tell", "push"],
-      ],
-    });
   });
 });
 

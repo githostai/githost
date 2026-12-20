@@ -1,4 +1,4 @@
-// Commit search's tables (migrations/search/0002-commits.sql): the commits indexed, their messages'
+// Commit search's tables (migrations/search): the commits indexed, their messages'
 // FTS5 index, and the walk that fills them (commits-ops.ts).
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type {

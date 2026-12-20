@@ -348,13 +348,18 @@ of your agents runs, from its next start. An organization's owners use
   any of them again.
 - `"runs_on": null` takes the choice back.
 
-The answer is `{"login", "runs_on", "runs_on_now"}`: what's chosen for the agent, and what a start goes by
-once the agents above it are counted. An agent runs only where the one that made it may, so a choice
+The answer is `{"login", "runs_on", "runs_on_now"}`: what's chosen for the agent, and where its next start
+goes, chosen or not. `runs_on_now` is null when the agent runs on a computer and its owner has none now: a start is
+refused, 422 `no-computer`, until a person chooses. An agent runs only where the one that made it may, so a choice
 holds for every agent below. Only a person makes it, with a session or a full-access token.
 
 A person may still name another `runner` for one start. An agent that names one outside the choice is
-refused: 422 `not-there`. An agent a person makes for themselves runs on `computer` from the start if
-they have one. An organization's has no choice until an owner makes one.
+refused: 422 `not-there`. So is one that names `githost` for an agent nobody chose for that would start on a
+computer, because githost spends its owner's money.
+
+While nobody has chosen, an agent starts where it last ran, and one that has never run starts on its owner's
+computers if there are any, and on githost if there are none. An organization's agent uses the organization's
+computers. A session in somebody's own Claude Code doesn't count as having run.
 
 Only a computer that's offline or full, or none at all, sends a `computer-or-githost` start to githost. Where
 the computer doesn't take agents from whoever starts it, the start is refused, 422 `not-allowed`, saying whom to
