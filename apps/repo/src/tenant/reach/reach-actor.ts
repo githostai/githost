@@ -51,7 +51,8 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     cost: 1,
     rows: {
       read: 18,
-      written: 8,
+      // 4 of them queue the day's check of the audit log's names (audit-names.ts), when none waits.
+      written: 12,
       each: { read: 6, written: 3, most: ReachLoginsOps.LOGINS_STEP },
     },
   },
