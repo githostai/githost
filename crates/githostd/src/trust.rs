@@ -409,7 +409,7 @@ mod tests {
             v["projects"][super::key(&agent)],
             json!({"lastSessionId": "e00a819e"})
         );
-        assert_eq!(v["projects"][root.display().to_string()], json!({}));
+        assert_eq!(v["projects"][super::key(&root)], json!({}));
         assert!(!trusted(&f, &root));
         assert!(matches!(
             forget(&f, &root, false).unwrap(),
