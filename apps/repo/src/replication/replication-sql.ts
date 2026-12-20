@@ -2,16 +2,9 @@
 // behind with what they haven't taken. A destination that answers has no row here. Every statement
 // is by key or a seq range bounded by MAX_DELIVER_EVENTS, and every write is called inside the
 // caller's transaction.
-import type {
-  DurableObjectStorage,
-  SqlStorage,
-} from "@cloudflare/workers-types";
-import * as Queue from "@githost/lib/queue";
-import * as QueueSql from "@githost/lib/queue-sql";
-import migration0001 from "../../migrations/replication/0001-replication.sql";
+import type { SqlStorage } from "@cloudflare/workers-types";
+import migration0004 from "../../migrations/replication/0004-tables.sql";
 import type { Migration } from "@githost/lib/migrate";
-import migration0002 from "../../migrations/replication/0002-inbox.sql";
-import migration0003 from "../../migrations/replication/0003-fanout.sql";
 import {
   MAX_DELIVER_BYTES,
   MAX_DELIVER_EVENTS,
@@ -19,47 +12,7 @@ import {
 } from "./replication.ts";
 
 const replicationMigrations: readonly Migration[] = [
-  {
-    aspect: "replication",
-    version: 1,
-    name: "replication",
-    sql: migration0001,
-  },
-  {
-    aspect: "replication",
-    version: 2,
-    name: "inbox",
-    sql: migration0002,
-  },
-  {
-    aspect: "replication",
-    version: 3,
-    name: "fanout",
-    sql: migration0003,
-  },
-  {
-    // What 0003 carried over from the old outbox is held for destinations behind: each gets its
-    // retry, as a send that failed would have (replication-ops.ts holdBehind). The queue's tables
-    // are migrated first (repo-domain.ts MIGRATIONS). One ensure per destination behind, which the
-    // old outbox bounded: its rows were pruned on ack.
-    aspect: "replication",
-    version: 4,
-    name: "resume-behind",
-    run: (storage: DurableObjectStorage) => {
-      const sql = storage.sql;
-      // The old outbox's own deliveries: nothing receives them now, and a type without a receiver
-      // holds its lane with backoff (queue-ops.ts), which is the fan-out's and the retries' too.
-      sql.exec("DELETE FROM actor_queue WHERE type = 'replication/deliver'");
-      for (const { dest } of sql
-        .exec<{ dest: string }>("SELECT dest FROM stream_behind")
-        .toArray())
-        QueueSql.ensure(
-          sql,
-          { type: "replication/retry", dest },
-          { priority: Queue.PRIORITY_BACKGROUND },
-        );
-    },
-  },
+  { aspect: "replication", version: 4, name: "tables", sql: migration0004 },
 ];
 
 /** The last log seq the fan-out has sent or held for every destination; 0 before the first. */

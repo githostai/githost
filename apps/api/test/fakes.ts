@@ -5323,10 +5323,7 @@ interface FakeOptions {
 interface FakeReach {
   readonly session: {
     readonly state: "starting" | "running" | "asleep" | "stopping";
-    readonly goal:
-      | { readonly repo: string; readonly number: number }
-      | { readonly repo: string; readonly path: string }
-      | null;
+    readonly goal: { readonly repo: string; readonly number: number } | null;
     readonly machine: boolean;
   } | null;
   readonly exhausted: boolean;

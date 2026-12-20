@@ -3,7 +3,7 @@
 // have (restore-sql.ts versionRefusal), so a migration that leaves the list or changes its number makes
 // every backup taken before that unrestorable. recorded-migrations.json lists the versions a deployed
 // githost may have recorded: anything on main may be deployed. A key is added when its migration lands
-// and is never taken out; an aspect whose code goes keeps its list in retired-migrations.ts.
+// and stays. It starts from v0.11.0's, which replaced every one before.
 import { describe, expect, it } from "vitest";
 import { versionRefusal } from "../src/export/restore-sql.ts";
 import { MIGRATIONS } from "../src/repo/repo-domain.ts";

@@ -840,20 +840,20 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/places/:agentId",
     accepts: [principal],
-    subrequests: 1,
-    rows: { read: 40, written: 0 },
+    subrequests: 2,
+    rows: { read: 60, written: 0 },
     summary:
-      "Where an owned agent runs: {chosen, holds}, each {place, runner} or null. `chosen` is its own; `holds` is what a start goes by, its own within what the agents above it have. The runners' readers (whichMembers, 1).",
+      "Where an owned agent runs: {chosen, holds, next}, each {place, runner}, the first two null while nobody chose. `chosen` is its own; `holds` is its own within what the agents above it have; `next` is where its next start goes, or `no-computer` where it runs on a computer and its owner has none now. The runners' readers (whichMembers, 1); where it last ran is its own record's (GET /session/ran, 1).",
   },
   {
     aspect: "place",
     method: "PUT",
     path: "/places/:agentId",
     accepts: [principal],
-    subrequests: 1,
-    rows: { read: 50, written: 1 },
+    subrequests: 2,
+    rows: { read: 70, written: 1 },
     summary:
-      "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start.",
+      "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
   },
   {
     aspect: "runner",
@@ -862,7 +862,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "session")],
     subrequests: 1,
     summary:
-      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, or the owner's pick (its container when the owner's keys object, 1, keeps a Claude credential for the agent), and a computer only for whoever registered it or its list (`not-allowed` with whose it is). Where the agent runs, chosen by a person (GET /places/:agentId), comes before that pick and binds an agent that names a runner (`not-there`).",
+      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`).",
     // The agent's makers are walked up to its owner, a few rows each.
     rows: { read: 40, written: 0 },
   },
@@ -1015,6 +1015,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "What the agent runs on, for an agent it made whose start chose no model or effort (session/prepare); null where githost doesn't know.",
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "session",
+    method: "GET",
+    path: "/session/ran",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    rows: { read: 20, written: 0 },
+    summary:
+      "The runner the agent's last session that ran was on, {ran: {runner, place} | null}, for its owner to say where its next start goes. One on somebody's own machine doesn't count.",
   },
   {
     aspect: "session",

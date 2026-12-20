@@ -138,7 +138,7 @@ const PROGRAM = /^[^/\s]+\/[^/\s]+$/;
 
 function parseGoal(value: unknown): Session.Goal | null {
   if (value === null) return null;
-  const goal = Session.readNewGoal(value);
+  const goal = Session.readGoal(value);
   if (goal === undefined)
     throw invalid(
       'goal: an issue {"repo": "owner/name", "number"}, words {"text"}, or null',
@@ -1915,6 +1915,20 @@ function runsOn(access: Account.ContextAccess): ModelChoice {
   return SessionSql.selectModelChoice(context.sql, accountId);
 }
 
+/**
+ * GET /session/ran, at an agent: the runner its last session that ran was on, for its owner to say where
+ * its next goes (Place.nextOf). One in somebody's own Claude Code doesn't count: no start goes back there.
+ */
+function lastRan(access: Pick<Account.ContextAccess, "context">): {
+  readonly ran: Runner.LastRan | null;
+} {
+  const { sql, entity } = access.context;
+  const last = SessionSql.selectLastRan(sql, entity.accountId);
+  return {
+    ran: last === undefined ? null : { runner: last.runner, place: last.place },
+  };
+}
+
 /** GET /session/model: what's chosen for its next session, for whoever may read its sessions. */
 async function chosen(access: Account.ContextAccess): Promise<ModelChoice> {
   await requireReader(access);
@@ -2674,15 +2688,34 @@ async function pickRunner(
   const picked = await RunnerClient.pickRunner(
     owner,
     { accountId: agent.ownerId },
-    { agentId: agent.accountId, by: by.id, ...ask },
+    {
+      agentId: agent.accountId,
+      by: by.id,
+      ...ask,
+      ran: lastRan(access).ran,
+    },
   );
   if (!picked.picked && picked.why === "not-there")
     throw new HttpError({
       status: 422,
       type: "not-there",
       message:
-        `${agent.login} runs on ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
-        "can't start it anywhere else. Leave the runner out, and it starts there",
+        picked.chosen && picked.place !== null
+          ? `${agent.login} runs on ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
+            "can't start it anywhere else. Leave the runner out, and it starts there"
+          : `Nobody has chosen githost for ${agent.login}. Ask whoever it answers to to choose it on its page` +
+            (picked.place === null
+              ? ""
+              : ", or leave the runner out, and it starts on its owner's computers"),
+    });
+  if (!picked.picked && picked.why === "no-computer")
+    throw new HttpError({
+      status: 422,
+      type: "no-computer",
+      message:
+        (picked.chosen
+          ? `${agent.login} runs on a computer, and its owner has none now`
+          : "The computer it ran on was removed") + ". Choose where it runs",
     });
   if (!picked.picked && picked.why === "not-allowed") {
     // Said so it can be passed on in a sentence: whose computer, who adds, and whom.
@@ -6546,6 +6579,7 @@ export {
   parseHeardBody,
   parseListedBody,
   parseModelBody,
+  lastRan,
   runsOn,
   setModel,
   parseRoleBody,

@@ -22,7 +22,6 @@ import type {
 import { describe, expect, it } from "vitest";
 import { hubSignature } from "@githost/github-shapes/webhooks";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { applyAspectMigrations } from "@githost/lib/migrate";
 import type { Principal, Sub } from "@githost/lib/claims";
 import * as RecordEvent from "../src/events/record.ts";
 import { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -681,35 +680,6 @@ describe("a hook's fields (G-500..G-507)", () => {
     const text = JSON.stringify(entries);
     expect(text).not.toContain("path");
     expect(text).not.toContain(SECRET);
-  });
-
-  it("says which hooks stood when the audit log began, by nobody", async () => {
-    const { stub } = await repository();
-    const id = await hookId(stub, { url: HOOK_URL, events: ["push"] });
-    const entries = await inObject(
-      stub,
-      (_i: RepoDomain, state: DurableObjectState) => {
-        const { storage } = state;
-        storage.sql.exec(
-          "DELETE FROM _migrations WHERE aspect = 'webhooks' AND version = 3",
-        );
-        applyAspectMigrations(storage, WebhooksSql.migrations);
-        applyAspectMigrations(storage, WebhooksSql.migrations);
-        // The repository's own making, then the hook's, then what stood.
-        return AuditSql.selectAfter(storage.sql, 0, 10)
-          .map((r) => r.entry)
-          .filter((e) => e.what === "webhook")
-          .slice(1);
-      },
-    );
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({
-      by: null,
-      from: { act: null, why: "already-there" },
-      what: "webhook",
-      before: null,
-      after: { webhookId: id, host: "hooks.example.com" },
-    });
   });
 
   it("holds at most MAX_HOOKS hooks (G-508)", async () => {
@@ -1828,7 +1798,8 @@ describe("delivery bodies are GitHub's", () => {
 });
 
 /** Now: what's deleted at a time long past is cleaned up before its delivery is prepared. */
-const T = Date.now();
+/** Past, so that what's queued a few seconds after it is due already. */
+const T = Date.now() - 60_000;
 
 describe("a repository's own settings", () => {
   it("label: created, edited with what it replaced, and deleted, named as each left it", async () => {

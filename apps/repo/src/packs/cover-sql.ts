@@ -1,4 +1,4 @@
-// A clone's covers (migrations/packs/0010 and 0013; packs/cover-ops.ts): their rows and heads. The packs
+// A clone's covers (migrations/packs; packs/cover-ops.ts): their rows and heads. The packs
 // aspect's own tables; cover-ops is their only writer.
 import type { SqlStorage } from "@cloudflare/workers-types";
 
