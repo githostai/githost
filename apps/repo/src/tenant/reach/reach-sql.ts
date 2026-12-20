@@ -64,13 +64,18 @@ function roleRank(column: string): string {
  * One point read, and the marks live only while the rows go.
  */
 function stands(x: string): string {
+  // An agent's row (its id past AGENT_IDS) is never a person's, so it reads nothing here.
   return (
-    "NOT EXISTS (SELECT 1 FROM withdrawals pw WHERE pw.repo_id = 0 AND pw.path = " +
+    "(CASE WHEN " +
+    x +
+    ".account_id >= " +
+    String(AGENT_IDS) +
+    " THEN 1 WHEN EXISTS (SELECT 1 FROM withdrawals pw WHERE pw.repo_id = 0 AND pw.path = " +
     "printf('%016x', " +
     x +
     ".account_id) AND pw.excepts = 1 AND pw.at >= " +
     x +
-    ".given_at)"
+    ".given_at) THEN 0 ELSE 1 END) = 1"
   );
 }
 

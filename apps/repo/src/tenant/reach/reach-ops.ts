@@ -1748,24 +1748,19 @@ function writeAccess(
         null;
       // GitHub's `member` is about the direct grant alone.
       const from = stood?.role ?? null;
+      const givenAt = AccessSetSql.timeAfterMarks(sql, now);
       ReachSql.putAccess(
         sql,
         repoId,
         accountId,
         grant,
-        AccessSetSql.timeAfterMarks(sql, now),
+        givenAt,
         root !== undefined ? root : giverRoot(access),
       );
       // An agent's row carries its path and when it was given (MECHANISMS.md §2); lowered, what it
       // gave the agents below goes down with it, in this act.
       if (isAgentId(accountId)) {
-        AccessSetSql.stampAccess(
-          sql,
-          repoId,
-          accountId,
-          path,
-          AccessSetSql.timeAfterMarks(sql, now),
-        );
+        AccessSetSql.stampAccess(sql, repoId, accountId, path, givenAt);
         if (ReachSql.rankOf(before) > ReachSql.rankOf(grant.role))
           AccessSetOps.cascadeFrom(
             context,

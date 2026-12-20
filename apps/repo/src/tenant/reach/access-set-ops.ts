@@ -961,21 +961,16 @@ function giveRow(
   ]);
   const held =
     differ && ReachSql.rankOf(role) >= ReachSql.rankOf("write") ? "read" : role;
+  const givenAt = as?.givenAt ?? AccessSetSql.timeAfterMarks(context.sql, now);
   ReachSql.putAccess(
     context.sql,
     repoId,
     accountId,
     { role: held, refs, paths },
-    AccessSetSql.timeAfterMarks(context.sql, now),
+    givenAt,
     as === undefined ? AccessSetSql.treeRoot(path) : as.giverRoot,
   );
-  AccessSetSql.stampAccess(
-    context.sql,
-    repoId,
-    accountId,
-    path,
-    as?.givenAt ?? AccessSetSql.timeAfterMarks(context.sql, now),
-  );
+  AccessSetSql.stampAccess(context.sql, repoId, accountId, path, givenAt);
   ViewsOps.grantChanged(context, repoId, accountId, held, now);
   return held;
 }
