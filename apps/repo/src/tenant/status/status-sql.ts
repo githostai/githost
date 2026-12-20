@@ -3,10 +3,12 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0007 from "../../../migrations/status/0007-tables.sql";
+import migration0008 from "../../../migrations/status/0008-said-at.sql";
 import type * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
   { aspect: "status", version: 7, name: "tables", sql: migration0007 },
+  { aspect: "status", version: 8, name: "said-at", sql: migration0008 },
 ];
 
 type StatusRow = {
@@ -157,7 +159,7 @@ function selectStatus(sql: SqlStorage, id: number): Status.Val | undefined {
   return row === undefined ? undefined : fromRow(row);
 }
 
-/** The number of what an agent said at one moment; undefined for nothing. One range of status_agent. */
+/** The number of what an agent said at one moment; undefined for nothing. One seek of status_said_at. */
 const selectSaidAt = (
   sql: SqlStorage,
   said: { readonly agentId: number; readonly at: number },
