@@ -7016,7 +7016,7 @@ void describe("server rendering", () => {
     assert.equal(kept.status, 303);
     assert.match(
       said(kept),
-      /done=Nothing more of builder-1.s from Ada.s laptop is sent, whatever you choose for the computer\./,
+      /done=builder-1.s transcripts from Ada.s laptop, now stay on that computer, whatever you choose for it\. What was sent already stays on githost until it.s deleted\./,
     );
     const after = await (await fetch(page, { headers: { cookie } })).text();
     assert.match(after, /kept only on the computer, for builder-1 alone\./);
@@ -7030,7 +7030,7 @@ void describe("server rendering", () => {
       machine: "laptop-0001",
       transcripts: "follow",
     });
-    assert.match(said(back), /follow what you chose for that computer again/);
+    assert.match(said(back), /now follow what you choose for that computer\./);
     // A choice it doesn't know is refused without a call.
     const odd = await post({
       action: "transcripts",

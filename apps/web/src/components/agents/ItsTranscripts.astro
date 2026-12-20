@@ -47,8 +47,8 @@ const where = (m: Machine.Choice) =>
         <input type="hidden" name="machine" value={m.machineId} />
         <div class="set-body">
           <fieldset class="tr-choices">
-            <legend>Where {short}'s transcripts from {m.name} go</legend>
-            <label class="tr-choice"><input type="radio" name="transcripts" value="follow" checked={m.choice === null} /><span>As the computer: what you choose on <a href={computerPage(m)}>its page</a></span></label>
+            <legend>Where {short}'s transcripts go from {m.name}</legend>
+            <label class="tr-choice"><input type="radio" name="transcripts" value="follow" checked={m.choice === null} /><span>Follow the computer: what you choose on <a href={computerPage(m)}>its page</a></span></label>
             <label class="tr-choice"><input type="radio" name="transcripts" value="githost" checked={m.choice === "githost"} /><span>Keep them on githost</span></label>
             <label class="tr-choice"><input type="radio" name="transcripts" value="machine" checked={m.choice === "machine"} /><span>Only on {m.name}</span></label>
           </fieldset>
