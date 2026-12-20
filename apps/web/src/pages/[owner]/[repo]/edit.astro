@@ -46,7 +46,8 @@ const repo = found.detail;
 if (!posted && !viewerCan(repo, "contents:write")) return Astro.rewrite("/404");
 // Nothing pushed yet: the first commit makes the default branch, whatever the link says.
 const first = creating && found.view.empty;
-const branch = first ? refName(found.view.repo.defaultBranch) : (q.get("ref") ?? "").replace(/^refs\/heads\//, "") || (repo.defaultBranch ?? "");
+// Without one in the link, the default branch: its name, as the pages read it as a full ref.
+const branch = first ? refName(found.view.repo.defaultBranch) : (q.get("ref") ?? "").replace(/^refs\/heads\//, "") || refName(repo.defaultBranch ?? "");
 // The folder a new file goes in, or the file being edited.
 const asked = (q.get("path") ?? "").replace(/^\/+|\/+$/g, "");
 if (!creating && asked === "") return Astro.redirect(treePath(name, branch), 303);
