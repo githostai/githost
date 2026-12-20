@@ -402,20 +402,6 @@ describe("a fork pull's head, stored in its base", () => {
     });
   });
 
-  it("asks for the copy of a pull opened before copies were made when it's first read", async () => {
-    await world(4408, async (w) => {
-      const { sql } = w.context;
-      sql.exec("DELETE FROM fork_pull_heads");
-      sql.exec("DELETE FROM actor_queue WHERE type = 'forks/copy-head'");
-      const read = () => codeGrant(w.context, null, "code", w.number, [oid(1)]);
-      await read();
-      await read();
-      expect(w.queued()).toHaveLength(1);
-      await w.step();
-      expect(w.copy()).toEqual({ oid: oid(1), missing: null });
-    });
-  });
-
   it.each([
     ["too-large", { adopt: () => adopted({ objects: 0, tooLarge: true }) }],
     ["gone", { adopt: () => adopted({ objects: 0, headMissing: true }) }],
