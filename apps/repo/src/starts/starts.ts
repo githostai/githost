@@ -28,4 +28,21 @@ interface Transcripts {
   readonly error: string | null;
 }
 
-export type { Front, Guide, Transcripts };
+/** A role a start could name, and what its file gives whoever is started in it. */
+interface RoleHere extends ModelChoice {
+  readonly role: string;
+  readonly path: string;
+  /** Why a start in it would be refused; null when its file reads. */
+  readonly wrong: string | null;
+}
+
+/** GET /starts/roles: the roles folder's files at `commit`; null before the first commit. */
+interface Roles {
+  readonly folder: string;
+  readonly commit: string | null;
+  readonly roles: readonly RoleHere[];
+  /** There are more files than it lists. */
+  readonly more: boolean;
+}
+
+export type { Front, Guide, RoleHere, Roles, Transcripts };

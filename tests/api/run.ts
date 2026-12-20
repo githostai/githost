@@ -1774,12 +1774,12 @@ async function main() {
         );
         eq(
           (
-            await call("PUT", `/api/v3/admin/accounts/${enc(pla.name)}/plan`, {
+            await call("PUT", `/api/admin/accounts/${enc(pla.name)}/plan`, {
               body: { plan: "free" },
             })
           ).status,
           404,
-          "PUT /admin/accounts/:login/plan",
+          "PUT /api/admin/accounts/:login/plan",
         );
         const made = await call("POST", "/api/v3/user/repos", {
           auth: bearer(pla),

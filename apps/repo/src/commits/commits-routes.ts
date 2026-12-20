@@ -48,7 +48,8 @@ const COMMITS_ROUTES: readonly Route[] = [
   {
     aspect: "commits",
     method: "POST",
-    path: "/commits/staged/:id([0-9a-f-]{36})",
+    // A receive's id: ownsCommitsPath checks its shape (PacksSql.RECEIVE_ID).
+    path: "/commits/staged/:id",
     accepts: [UPLOADS],
     subrequests: 1,
     summary:

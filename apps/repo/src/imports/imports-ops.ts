@@ -436,6 +436,8 @@ async function commit(
   if (over)
     for (const c of wanted)
       refused.push({ ref: c.ref, error: TOO_MANY_IMPORT_UPDATES });
+  // Once for every ref, not once for each (CanParams.rules).
+  const rules = over ? [] : ProtectionSql.list(sql).map(Protection.summary);
   for (const c of over ? [] : wanted) {
     const checked = !isRefName(c.ref)
       ? { error: "funny refname" }
@@ -443,7 +445,7 @@ async function commit(
         ? { error: "duplicate ref" }
         : c.ref.startsWith("refs/for/")
           ? { error: REVIEWS_NOT_YET }
-          : await refCheck(once, c);
+          : await refCheck(once, c, rules);
     seen.add(c.ref);
     if ("error" in checked) refused.push({ ref: c.ref, error: checked.error });
     else {

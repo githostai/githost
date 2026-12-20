@@ -84,6 +84,10 @@ async function routeStarts(
   requireAccepted(route, openedOf(access));
   if (route.path === "/starts/transcripts")
     return json(await transcripts(access));
+  if (route.path === "/starts/roles")
+    return json(
+      await StartsGuide.roles(access, await can(access, "contents:read")),
+    );
   const reader =
     route.path === "/starts/guide/check"
       ? await can(access, "contents:read")

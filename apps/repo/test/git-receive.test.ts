@@ -60,6 +60,7 @@ import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReceivesOps from "../src/packs/receives-ops.ts";
 import * as Protection from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
+import { rowsOf } from "./rows-of.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -1837,6 +1838,42 @@ describe("RepoService POST /git/receive", () => {
     });
     expect(r.tenant.reserved).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  it("reads the branch rules once for a push, however many refs it updates", async () => {
+    // The same push of 40 tags into a repository with 30 rules and one with none: what the rules cost
+    // is the difference, and it doesn't grow with the refs.
+    const tags = Array.from({ length: 40 }, (_, i) => ({
+      ref: "refs/tags/v" + String(i),
+      old: ZERO_OID,
+      new: A,
+    }));
+    const readOf = async (rules: number): Promise<number> => {
+      const r = await repository("private");
+      await sql(r.repoId, (s) => {
+        for (let i = 0; i < rules; i++)
+          Rules.put(
+            s,
+            "release/" + String(i) + "/*",
+            { ...Protection.MIGRATED, reviews: null },
+            null,
+            1,
+          );
+      });
+      const { engine } = fakeEngine((h) => stored(h));
+      const claim = await pushClaim(OWNER);
+      return (
+        await rowsOf(domain(r.repoId), async () => {
+          expect(await push(claim, r.name, tags, engine)).toMatchObject({
+            report: { unpack: "ok" },
+          });
+        })
+      ).read;
+    };
+    const none = await readOf(0);
+    const thirty = await readOf(30);
+    // The start's read and the commit's: a few times 30, never 30 for each of the 40 tags.
+    expect(thirty - none).toBeLessThan(4 * 30);
   });
 
   it("creates a branch: the engine is granted the push, the ref and the pack are recorded, and the usage settles", async () => {

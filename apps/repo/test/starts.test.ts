@@ -181,6 +181,129 @@ describe("a role's guide (GET /starts/guide)", () => {
     });
   });
 
+  it("lists the roles a start could name, each as a start would read it (GET /starts/roles)", async () => {
+    const files: Readonly<Record<string, string | null>> = {
+      "program-lead.md": "# Lead\n",
+      "worker.md": "---\nmodel: claude-sonnet-5-5\neffort: high\n---\n# Work\n",
+      "broken.md": "---\neffort: very high\n---\n",
+      "huge.md": null,
+      "README.md": "# What's here\n",
+      "notes.txt": "x",
+      "a b.md": "x",
+    };
+    const calls: string[] = [];
+    const holding = (
+      access: Repo.ContextAccess,
+      there: boolean,
+      config: CodeConfig | null = null,
+    ): Repo.ContextAccess => {
+      const engine: Engine.Port = {
+        ...noEngine,
+        code<T>(_g: Granted, action: CodeAction, params: Engine.Params) {
+          calls.push(action);
+          const p = params as { paths?: string[] };
+          return Promise.resolve(
+            (action === "config"
+              ? { ok: true, value: { config } }
+              : action === "tree"
+                ? there
+                  ? {
+                      ok: true,
+                      value: {
+                        entries: [
+                          ...Object.keys(files).map((name) => ({
+                            name,
+                            path: "roles/" + name,
+                            type: "blob",
+                          })),
+                          {
+                            name: "old.md",
+                            path: "roles/old.md",
+                            type: "tree",
+                          },
+                        ],
+                        truncated: false,
+                      },
+                    }
+                  : { ok: false, status: 404, message: "directory not found" }
+                : {
+                    ok: true,
+                    value: {
+                      files: (p.paths ?? []).map((path) => ({
+                        path,
+                        oid: "e".repeat(40),
+                        text: files[path.slice("roles/".length)] ?? null,
+                      })),
+                    },
+                  }) as Engine.Answer<T>,
+          );
+        },
+      };
+      return {
+        ...access,
+        context: {
+          ...access.context,
+          ports: { ...access.context.ports, engine },
+        },
+      };
+    };
+    const out = await withCollab(async (access) => {
+      const list = (there: boolean) =>
+        StartsGuide.roles(holding(access, there), READER);
+      const empty = await list(true);
+      push(access, ZERO, A, T0);
+      const none = await list(false);
+      const listed = await list(true);
+      let broken = "";
+      try {
+        await StartsGuide.roles(
+          holding(access, true, { error: "line 1: x" }),
+          READER,
+        );
+      } catch (error) {
+        broken = error instanceof HttpError ? error.message : String(error);
+      }
+      return { empty, none, listed, broken };
+    });
+    expect(out.empty).toEqual({
+      folder: "roles",
+      commit: null,
+      roles: [],
+      more: false,
+    });
+    expect(out.none).toMatchObject({ commit: A, roles: [] });
+    expect(out.broken).toBe(".githost/config doesn't parse: line 1: x");
+    const role = (name: string, rest: object = {}) => ({
+      role: name,
+      path: "roles/" + name + ".md",
+      model: null,
+      effort: null,
+      wrong: null,
+      ...rest,
+    });
+    expect(out.listed.roles).toEqual([
+      role("broken", {
+        wrong: expect.stringContaining(
+          'roles/broken.md asks for "very high" effort, which isn\'t a level',
+        ) as string,
+      }),
+      role("huge", {
+        wrong: "roles/huge.md isn't text githost can read",
+      }),
+      role("program-lead"),
+      role("worker", { model: "claude-sonnet-5-5", effort: "high" }),
+    ]);
+    // None before a commit; then the config and the folder, and one more call for any number of roles.
+    expect(calls).toEqual([
+      "config",
+      "tree",
+      "config",
+      "tree",
+      "blobs",
+      "config",
+    ]);
+  });
+
   it("reads roles: as a plain relative folder, else the convention's", () => {
     const folder = (roles: unknown): string | null =>
       StartsConfig.rolesOf({ keys: { roles }, warnings: [] });

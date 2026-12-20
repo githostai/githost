@@ -189,7 +189,7 @@ const allowed = (c: RowCeiling, runs = 1, items = 0): RowCeiling => {
 const over = (r: RowCeiling, c: RowCeiling): boolean =>
   r.read > c.read || r.written > c.written;
 
-/** What a wake may read and write where its class declares no more (MECHANISMS.md §0). */
+/** What a wake may read and write where its class declares no more (the wiki's What-githost-may-cost, rule 2). */
 const WAKE: RowCeiling = { read: 5, written: 0 };
 const NONE: RowCeiling = { read: 0, written: 0 };
 
@@ -234,7 +234,7 @@ const costliestFirst = (a: RowCeiling, b: RowCeiling): number =>
   b.written !== a.written ? b.written - a.written : b.read - a.read;
 
 /**
- * Each use held to its declared rows (MECHANISMS.md rule 1): one finding per key, its costliest
+ * Each use held to its declared rows (the wiki's What-githost-may-cost, rule 1): one finding per key, its costliest
  * use, for each use over its ceiling or reached with none. A request: its class's `request` rows
  * plus its route's own. An alarm, outside its messages: its class's `alarm` rows. Each queued
  * message: its type's `rows`, per message. Any other entry point (WebSocket handlers, RPC, rows
@@ -364,7 +364,7 @@ const past = (now: number, was: number): boolean =>
   now > was * (1 + GROWTH.fraction) + GROWTH.rows;
 
 /**
- * Growth the gate doesn't fail on, listed every time it runs (MECHANISMS.md rule 1), so the list
+ * Growth the gate doesn't fail on, listed every time it runs (the wiki's What-githost-may-cost, rule 1), so the list
  * shrinks where people can see it as fixes land, and an entry added to rows.json shows in the diff.
  * `why` is rows.json's reason, or pack upkeep's. `was` and `now` are its mean rows per use on the
  * fresh and grown repositories, where both rounds reached it. `grows` says whether it still grows
@@ -517,7 +517,7 @@ function withinListed(
 
 /**
  * One action of the round, whole: every request it made, on every object, and every alarm that ran
- * before the serve went quiet after it (MECHANISMS.md rule 1, "a use that reaches several objects
+ * before the serve went quiet after it (the wiki's What-githost-may-cost, rule 1, "a use that reaches several objects
  * is also held as a whole"). Each object's ceiling allows for all its callers, so their sum is
  * looser than the action; this holds the action itself.
  */

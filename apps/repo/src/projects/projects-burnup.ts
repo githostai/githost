@@ -19,7 +19,7 @@ const DAYS: Readonly<
  * custom range, read every change: where their items' past begins is only known from it.
  */
 function askedSpan(
-  q: Projects.BurnupQuery,
+  q: Pick<Projects.TimeChart, "range" | "from" | "to">,
   now: number,
 ): { readonly since: number; readonly from: number; readonly to: number } {
   if (q.range !== "max" && q.range !== "custom") {
@@ -59,11 +59,16 @@ function addsRead(
 interface BurnupInput {
   /** The items counted: live, readable to the caller, and kept by the filter. */
   readonly items: readonly Projects.ItemVal[];
+  /** What each adds to its state: 1, or a number field's value now, which is all that's kept of it. */
+  readonly amountOf: (i: Projects.ItemVal) => number;
   /** The changes after `from`, through now, newest first (selectStates): any item's, the rest skipped. */
   readonly states: readonly StateRow[];
   readonly from: number;
   readonly to: number;
 }
+
+/** Without what adding and taking away decimals leaves behind: 0.1 and 0.2 less both is 0. */
+const even = (n: number): number => Math.round(n * 1e6) / 1e6;
 
 type Counts = Record<Projects.ItemState, number>;
 
@@ -94,20 +99,22 @@ function burnupPoints(input: BurnupInput): {
   const start = zero();
   const deltas: {
     at: number;
+    amount: number;
     add: Projects.ItemState | null;
     drop: Projects.ItemState | null;
   }[] = [];
   for (const i of input.items) {
     if (i.content.type === "Redacted") continue;
+    const amount = input.amountOf(i);
     let now: Projects.ItemState | null = Projects.itemStateOf(i.content);
     const rows = byItem.get(i.itemId) ?? [];
     for (const r of rows) {
       // Newest first: before this change the item was `r.was` (null: not yet added).
       if (r.at <= from) break;
-      deltas.push({ at: r.at, add: now, drop: r.was });
+      deltas.push({ at: r.at, amount, add: now, drop: r.was });
       now = r.was;
     }
-    if (now !== null) start[now] += 1;
+    if (now !== null) start[now] += amount;
   }
   deltas.sort((a, b) => a.at - b.at);
   const step = to - from > Projects.BURNUP_DAILY_DAYS * DAY ? "week" : "day";
@@ -121,15 +128,15 @@ function burnupPoints(input: BurnupInput): {
     for (; d < deltas.length && (deltas[d]?.at ?? Infinity) <= at; d += 1) {
       const change = deltas[d];
       if (change === undefined) break;
-      if (change.add !== null) counts[change.add] += 1;
-      if (change.drop !== null) counts[change.drop] -= 1;
+      if (change.add !== null) counts[change.add] += change.amount;
+      if (change.drop !== null) counts[change.drop] -= change.amount;
     }
     points.push({
       at,
-      open: counts.open,
-      completed: counts.completed,
-      notPlanned: counts.not_planned,
-      closed: counts.closed,
+      open: even(counts.open),
+      completed: even(counts.completed),
+      notPlanned: even(counts.not_planned),
+      closed: even(counts.closed),
     });
   }
   return { step, points };

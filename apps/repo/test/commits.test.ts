@@ -12,7 +12,7 @@ import type {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { credentialHash } from "@githost/lib/claims-cache";
-import { parseCommit } from "../src/commits/commits-http.ts";
+import { ownsCommitsPath, parseCommit } from "../src/commits/commits-http.ts";
 import * as CommitsOps from "../src/commits/commits-ops.ts";
 import * as CommitsSave from "../src/commits/commits-save.ts";
 import * as CommitsStage from "../src/commits/commits-stage.ts";
@@ -1583,6 +1583,21 @@ describe("POST /commits", () => {
     expect(() => parseCommit({ branch: "", edits: [] }, () => "trunk")).toThrow(
       /branch must be/,
     );
+  });
+
+  it("takes the id a staged file is given, in the upload's path and in a commit's edit", () => {
+    const id = PacksSql.receiveId(Date.now() + 86_400_000);
+    expect(ownsCommitsPath("POST", "/commits/staged/" + id)).toBe(true);
+    expect(
+      parseCommit({ edits: [{ path: "a", staged: id }] }, () => "trunk")
+        .edits[0]?.staged,
+    ).toBe(id);
+    for (const other of [crypto.randomUUID(), id + "0", "x" + id.slice(1)]) {
+      expect(ownsCommitsPath("POST", "/commits/staged/" + other)).toBe(false);
+      expect(() =>
+        parseCommit({ edits: [{ path: "a", staged: other }] }, () => "trunk"),
+      ).toThrow(/an uploaded file's id/);
+    }
   });
 });
 

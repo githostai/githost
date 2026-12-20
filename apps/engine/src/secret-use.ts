@@ -1,4 +1,4 @@
-// A held-back codespace secret at the key door (MECHANISMS.md §9; program projects/keys/notebooks/secrets-held.md):
+// A held-back codespace secret at the key door (the wiki's How-an-agent-uses-a-key-it-never-sees; program projects/keys/notebooks/secrets-held.md):
 // the machine holds only a stand-in, and a request carrying it toward one of the secret's hosts gets the value
 // here, if githost says so now.
 //

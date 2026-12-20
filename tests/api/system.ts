@@ -217,7 +217,7 @@ export async function startSystem(o: {
       async cap(login, caps) {
         await send(
           "PATCH",
-          `/api/v3/admin/users/${encodeURIComponent(login)}/rate_limit`,
+          `/api/admin/users/${encodeURIComponent(login)}/rate_limit`,
           admin.token,
           { rate_limit: caps },
         );

@@ -55,8 +55,8 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     author_owner_id: "account",
     closed_by_id: "account",
     closed_by_owner_id: "account",
-    // ? type_id is the owner org's issue type id, which IdKind doesn't cover: types are the org's,
-    //   matched by name on the target (issue_types_held names them at the moment of the export).
+    // type_id is the owner org's issue type's number, kept as it is: the org's types come back under
+    // the numbers they had (tenant/settings/settings-backup-ops.ts).
   },
   labels: {},
   issue_labels: {},

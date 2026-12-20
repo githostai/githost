@@ -26,7 +26,7 @@
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then one write (1); for
 // `op=set` the fields and the write (2); for `op=add` the draft and its values (2), or the repository, the item and its values (3); for `op=field`
-// the field (1); for `op=archive` and `op=restore` the write (1), whatever the count; for `op=paste` the fields and the write (2), whatever the cells; for a view's write at most 3 (the view, then a create and its settings, or a delete
+// the field (1); for `op=archive` and `op=restore` the write (1), whatever the count; for `op=paste` the fields and the write (2), whatever the cells, and the title of one it left (1); for a view's write at most 3 (the view, then a create and its settings, or a delete
 // and the views left). The page the redirect lands on is a request of its own.
 
 import { HttpError } from "@githost/lib/http-error";
@@ -351,6 +351,8 @@ function setOf(
         : { bad: `${f.name} takes a date, YYYY-MM-DD` };
     case "SINGLE_SELECT":
       return { optionId: raw };
+    case "MULTI_SELECT":
+      return { optionIds: raw.split(",") };
     case "ITERATION":
       return { iterationId: raw };
     default:
@@ -363,6 +365,7 @@ const CUSTOM: ReadonlySet<FieldVal["dataType"]> = new Set([
   "NUMBER",
   "DATE",
   "SINGLE_SELECT",
+  "MULTI_SELECT",
   "ITERATION",
 ]);
 
@@ -407,11 +410,13 @@ async function set(
   };
 }
 
-/** A value as `op=set` and `op=paste` post it: an option's or iteration's id, a date, a number, text; null for none. */
+/** A value as `op=set` and `op=paste` post it: an option's or iteration's id, several options' with commas between, a date, a number, text; null for none. */
 function rawOf(v: ValueSet["value"]): string | null {
   if (v === null) return null;
   if ("raw" in v) return String(v.raw);
   if ("optionId" in v) return v.optionId;
+  if ("optionIds" in v)
+    return v.optionIds.length === 0 ? null : v.optionIds.join(",");
   if ("iterationId" in v) return v.iterationId;
   if ("text" in v) return v.text;
   if ("date" in v) return v.date;
@@ -429,6 +434,8 @@ function rawOfItem(v: ItemVal["values"][number]): string {
       return v.date;
     case "option":
       return v.optionId;
+    case "options":
+      return v.optionIds.join(",");
     case "iteration":
       return v.iterationId;
   }
@@ -440,6 +447,30 @@ const count = (n: number, one: string): string =>
 
 /** How long an outcome's address may grow with what a paste's Undo carries; past it there's no Undo. */
 const MAX_UNDO_ADDRESS = 12_000;
+
+/** The items a paste left because someone changed them since: one by its title, which is one read more. */
+async function leftSaid(
+  s: Services,
+  projectId: number,
+  form: PasteForm,
+  changed: readonly number[],
+): Promise<string> {
+  const [id] = changed;
+  let who = count(changed.length, "item");
+  if (changed.length === 1 && id !== undefined)
+    try {
+      const { item } = await onProject(s, "project item", (a) =>
+        ProjectsClient.item(a, projectId, id),
+      );
+      who = `“${itemTitle(item)}”`;
+    } catch {
+      // Gone since, or not answering: what the paste did is said all the same.
+    }
+  const one = changed.length === 1;
+  return form.undo
+    ? `${who} ${one ? "wasn't" : "weren't"} put back: someone changed ${one ? "it" : "them"} since.`
+    : `${who} ${one ? "wasn't" : "weren't"} changed: someone changed ${one ? "it" : "them"} after you opened this page.`;
+}
 
 /**
  * A table's paste or clear: one field's value on many items, in one write, whatever their number
@@ -507,9 +538,7 @@ async function paste(
       `${count(unsure, "issue")} may not have been ${closed("failed") > 0 ? "closed" : "reopened"}: the repository didn't answer.`,
     );
   if (w.changed.length > 0)
-    said.push(
-      `${count(w.changed.length, "item")} left as ${w.changed.length === 1 ? "it is" : "they are"}: changed since you saw ${w.changed.length === 1 ? "it" : "them"}.`,
-    );
+    said.push(await leftSaid(s, projectId, form, w.changed));
   if (w.waiting.length > 0)
     said.push(
       `${count(w.waiting.length, "item")} not set yet: ${name} is set in ${String(MAX_PASTE_REPOS)} repositories at a time. Paste again for the rest.`,

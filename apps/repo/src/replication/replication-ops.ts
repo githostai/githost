@@ -391,7 +391,8 @@ function recordReview(context: Recording, number: number, now: number): void {
 
 /**
  * In the caller's transaction: tell the payer's Tenant every label, milestone, issue and pull as they stand, from
- * the queue. For a restored repository, whose log says them but never sends them. It tells only the
+ * the queue: for a restored repository, whose log says them but never sends them, and for a
+ * transferred one, whose new owner has none of them. It tells only the
  * lists and search that the Tenant keeps: no event is recorded, so nobody is notified, and no hook,
  * webhook or run hears of it. A wiki's Tenant keeps none of them.
  */
@@ -406,6 +407,16 @@ function retell(context: Recording): void {
   QueueSql.replace(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
   });
+}
+
+/**
+ * In the caller's transaction: the payer's Tenant lists the repository no more, as after its deletion,
+ * which isn't an event here: a restore brought it back deleted, and its log already says who deleted it.
+ */
+function recordDeleted(context: Recording, now: number): void {
+  const { repoId } = RepoSql.select(context.sql) ?? {};
+  if (repoId !== undefined)
+    put(context, { to: "tenant", item: { type: "repo/deleted", repoId } }, now);
 }
 
 /** One retell page: what it puts on the log, a row each, and the last row read. */
@@ -1072,6 +1083,7 @@ export {
   inboxOutbox,
   pending,
   recordChecks,
+  recordDeleted,
   recordFacts,
   recordMakers,
   recordReview,

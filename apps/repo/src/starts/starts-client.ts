@@ -68,4 +68,14 @@ async function checkGuide(
   );
 }
 
-export { readTranscripts, readGuide, readDevcontainer, checkGuide };
+/** `GET /starts/roles`: the roles a start could name here (the web's start form, on the viewer's seal). */
+async function listRoles(
+  access: CollabAccess,
+  repoId: number,
+): Promise<Starts.Roles> {
+  return (
+    await callRepo(access, repoId, "GET", "/starts/roles")
+  ).json<Starts.Roles>();
+}
+
+export { readTranscripts, readGuide, readDevcontainer, checkGuide, listRoles };

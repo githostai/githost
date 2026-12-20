@@ -5,7 +5,7 @@
 // (ci-path.ts).
 //
 //   POST /ci/:repoId/running/:jobId/caches/lookup            Repo 1
-//   GET  /ci/:repoId/running/:jobId/caches/:cacheId          Repo 1 + R2 1 (streamed)
+//   GET  /ci/:repoId/running/:jobId/caches/:cacheId          Repo 1 + R2 1 (streamed; a part of it by Range)
 //   POST /ci/:repoId/running/:jobId/caches                   Repo 1 (+ its Tenant 1) + R2 1 + Repo 1
 //   PUT  /ci/:repoId/running/:jobId/caches/:cacheId/parts/:n Repo 1 + R2 1
 //   POST /ci/:repoId/running/:jobId/caches/:cacheId/complete R2 1 + Repo 1 (+ R2 1 to delete a refused one)
@@ -20,7 +20,7 @@ import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { callRepo } from "../issues/issues-client.ts";
 import type * as Ci from "./ci.ts";
-import { CACHE_PART } from "./ci-caches-ops.ts";
+import { CACHE_PART, hashesOf } from "./ci-caches-ops.ts";
 import { type JobPath, jobBase, jobPath } from "./ci-path.ts";
 
 /** What follows `caches` in a runner's path, or undefined when it isn't a cache path. */
@@ -61,6 +61,19 @@ const json = (v: unknown, status = 200): Response =>
     status,
     headers: { "Content-Type": "application/json" },
   });
+
+/** What `bytes=<first>-<last>` asks of `size` bytes, or null for what can't be answered (416). */
+function rangeOf(
+  header: string,
+  size: number,
+): { readonly offset: number; readonly length: number } | null {
+  const m = /^bytes=(\d{1,15})-(\d{1,15})$/.exec(header);
+  const first = Number(m?.[1]);
+  const last = Math.min(Number(m?.[2]), size - 1);
+  return m === null || first > last
+    ? null
+    : { offset: first, length: last - first + 1 };
+}
 
 /** Parts as the runner sends them to complete an upload: `[{partNumber, etag}]`. */
 function partsOf(
@@ -157,12 +170,30 @@ async function routeCacheService(
   const id = "/" + first;
   if (second === undefined && method === "GET") {
     const obj = await repo<Ci.CacheObject>("GET", id);
-    const got = await env.packs.get(obj.key);
+    const asked = request.headers.get("range");
+    const range = asked === null ? undefined : rangeOf(asked, obj.size);
+    if (range === null)
+      return new Response(null, {
+        status: 416,
+        headers: { "Content-Range": "bytes */" + String(obj.size) },
+      });
+    const got = await env.packs.get(
+      obj.key,
+      range === undefined ? undefined : { range },
+    );
     if (got === null) return bad(404, "the cache entry's archive is missing");
+    const type = { "Content-Type": "application/octet-stream" };
+    if (range === undefined)
+      return new Response(got.body, {
+        headers: { ...type, "Content-Length": String(got.size) },
+      });
+    const { offset, length } = range;
     return new Response(got.body, {
+      status: 206,
       headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Length": String(got.size),
+        ...type,
+        "Content-Length": String(length),
+        "Content-Range": `bytes ${String(offset)}-${String(offset + length - 1)}/${String(obj.size)}`,
       },
     });
   }
@@ -204,12 +235,17 @@ async function routeCacheService(
     }
     const key = "ci/r" + String(at.repoId) + "/caches/" + first;
     const parts = partsOf(v["parts"], Math.ceil((10 * 2 ** 30) / CACHE_PART));
+    // Read before R2 has the whole, so a list that can't be kept leaves the upload as it was.
+    const hashes = hashesOf(v["parts"]);
+    if (hashes !== null && parts.some((p, i) => p.partNumber !== i + 1))
+      return bad(400, "parts that say what they hash to are listed in order");
     const stored = await env.packs
       .resumeMultipartUpload(key, uploadId)
       .complete(parts);
     const done = await repo<Ci.CacheDone>("POST", id + "/complete", {
       uploadId,
       size: stored.size,
+      ...(hashes === null ? {} : { parts: hashes }),
     });
     if ("remove" in done) {
       await env.packs.delete(key);

@@ -14,6 +14,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0015 from "../../migrations/pulls/0015-tables.sql";
 import migration0016 from "../../migrations/pulls/0016-roots-log.sql";
 import migration0017 from "../../migrations/pulls/0017-review-counts.sql";
+import migration0018 from "../../migrations/pulls/0018-gone-heads.sql";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -27,6 +28,7 @@ const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 15, name: "tables", sql: migration0015 },
   { aspect: "pulls", version: 16, name: "roots-log", sql: migration0016 },
   { aspect: "pulls", version: 17, name: "review-counts", sql: migration0017 },
+  { aspect: "pulls", version: 18, name: "gone-heads", sql: migration0018 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -801,7 +803,7 @@ function clearHeadKept(sql: SqlStorage, number: number): void {
  * The first pull after `after` (by number) whose head repository `headRepoId` was deleted, and whose
  * commits weren't let go of: the next a base adopts a head for (forks/adopt). Merged ones too: a
  * squash or rebase never brought the head's own commits here, and refs/pull/<n>/head keeps them,
- * as GitHub does. One indexed read.
+ * as GitHub does. One row of pulls_gone_head, however many pull requests the head had here.
  */
 function selectGoneHeadedIn(
   sql: SqlStorage,
