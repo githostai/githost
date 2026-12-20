@@ -1,12 +1,16 @@
 // What making a personal token reads and writes: no more beside the ended ones an account keeps for
 // 90 days.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { runInDurableObject } from "cloudflare:test";
+import { reads } from "@githost/directory/d1";
+import { env, runInDurableObject } from "cloudflare:test";
 import { expect, it } from "vitest";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as CredentialActor from "../../src/credential/credential-actor.ts";
+import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import * as EndingSql from "../../src/credential/ending-sql.ts";
 import { RATELIMIT_FIXTURES } from "../fixtures/ratelimit.ts";
 import { makeWorld, principalSeal, stubOf } from "./replay.ts";
+import { expectWithin, spentBy } from "./rows-spent.ts";
 
 interface Rows {
   readonly read: number;
@@ -80,11 +84,11 @@ async function makeToken(): Promise<void> {
   expect(response.status, await response.text()).toBe(201);
 }
 
-/** Give the agent `count` tokens revoked 30 days ago: still kept, and each ended. */
-async function keepEnded(count: number): Promise<void> {
+/** Give the agent `count` tokens revoked `ago` (30 days: still kept), and each ended. */
+async function keepEnded(count: number, ago = 30 * 86_400_000): Promise<void> {
   await runInDurableObject(stubOf("agent"), (_instance, state) => {
     const { sql } = state.storage;
-    const at = Date.now() - 30 * 86_400_000;
+    const at = Date.now() - ago;
     sql.exec("INSERT INTO audit_act (id, head, homes) VALUES (1, '{}', '[]')");
     for (let i = 0; i < count; i++) {
       const id = crypto.randomUUID();
@@ -192,4 +196,38 @@ it("finds when a live token was last used, whatever ended ones are kept", async 
   rows();
   await used();
   expect(rows()).toEqual(few);
+});
+
+it("deletes a full page of ended tokens within what credential/retention declares", async () => {
+  await makeWorld(RATELIMIT_FIXTURES.anAgentLeasesFromItsOwnerSSharedBucket);
+  await makeToken();
+  // Ended long enough ago to be due.
+  await keepEnded(CredentialSql.RETENTION_PAGE + 50, 100 * 86_400_000);
+  const step = async (): Promise<{ read: number; written: number }> =>
+    await runInDurableObject(stubOf("agent"), async (instance) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      const { accountId } = context.entity;
+      const generation =
+        (CredentialSql.selectRetention(context.sql, accountId)?.generation ??
+          0) + 1;
+      CredentialSql.upsertRetention(context.sql, {
+        accountId,
+        dueAt: Date.now(),
+        generation,
+      });
+      return await spentBy(context, (c) =>
+        CredentialActor.receive(
+          { context: c },
+          { type: "credential/retention", generation },
+        ),
+      );
+    });
+  expectWithin("credential/retention", await step());
+  expectWithin("credential/retention", await step());
 });

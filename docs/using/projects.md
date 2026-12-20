@@ -49,6 +49,12 @@ The form has the title filled in, this Project already ticked and the column or 
 **Open issue** opens it there, as you, and brings you back to the Project with the issue added and
 given the column's or group's value it was made from.
 
+In a filtered view, whatever you add takes the values the filter names, so it shows where you added it:
+under `status:Todo iteration:@current` a new item starts in Todo and the current iteration. Only a
+qualifier naming one value of one of the Project's own fields fills it. A negation (`-status:Done`), a
+list (`status:Todo,Done`), a range or a comparison says what an item may be, not what it is, and fills
+nothing. A field the column or group already gives keeps the column's value.
+
 Click a draft to edit its title and text beside the view. When it's ready to be worked on,
 **Convert to issue** opens it as an issue in the repository you choose. Someone who can only read the Project sees a draft's
 text formatted, its lists, tables and links as written.

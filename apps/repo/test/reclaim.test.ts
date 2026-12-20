@@ -36,7 +36,7 @@ import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
-import { listPack } from "./fixtures/packs.ts";
+import { listPack, writePacksByHand } from "./fixtures/packs.ts";
 import { moveRef } from "./fixtures/ref-moves.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -383,7 +383,11 @@ describe("reclaim and repack", () => {
         hidden: false,
       });
       // A visible pack's rewrite marks nothing.
-      c.sql.exec("UPDATE packs SET duplicates = 0 WHERE key = ?", later);
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET duplicates = 0 WHERE key = ?",
+        later,
+      );
       PacksSql.replaceInPlace(c.sql, p1, {
         key: "r9268/1700000000008-p1.pack",
         objects: 9,
@@ -526,7 +530,11 @@ describe("reclaim", () => {
         reach: null,
         fresh: [p0, p1],
       });
-      c.sql.exec("UPDATE packs SET stray = 'unknown' WHERE key = ?", p1);
+      writePacksByHand(
+        c.sql,
+        "UPDATE packs SET stray = 'unknown' WHERE key = ?",
+        p1,
+      );
       expect(PacksSql.selectReadable(c.sql)).toEqual({
         reach: null,
         fresh: [p0],
@@ -1071,7 +1079,8 @@ describe("reclaim", () => {
     });
     // Both hold a refused ref's commits, as far as anyone knew: p2's are reached after all.
     await inRepo(9201, (c) => {
-      c.sql.exec(
+      writePacksByHand(
+        c.sql,
         "UPDATE packs SET stray = 'unknown' WHERE key IN (?, ?)",
         p1,
         p2,
@@ -1483,7 +1492,7 @@ describe("reclaim", () => {
     });
     const visible = { ...row(1000, 0), key: p0 };
     await inRepo(9290, (c) => {
-      c.sql.exec("UPDATE packs SET hidden = 1 WHERE key = ?", p1);
+      writePacksByHand(c.sql, "UPDATE packs SET hidden = 1 WHERE key = ?", p1);
       const stray = () => PacksSql.select(c.sql).map((p) => p.stray ?? null);
       // Listed unmarked, yet a visible root reaches 400 bytes of it: marked, even by a scan that
       // may clear marks, so a fetch's grant lists the hidden packs again.
@@ -2207,8 +2216,9 @@ describe("reclaim", () => {
     await inRepo(9205, (c) => {
       c.storage.transactionSync(() => {
         ForksSql.setNetwork(c.sql, 7);
-        c.sql.exec("UPDATE packs SET seq = seq + 1");
-        c.sql.exec(
+        writePacksByHand(c.sql, "UPDATE packs SET seq = seq + 1");
+        writePacksByHand(
+          c.sql,
           "INSERT INTO packs (seq, key, objects, bytes, duplicates, agent, at) VALUES (1, ?, 10, 1000, 0, 'acme', 1)",
           borrowed,
         );
@@ -2247,7 +2257,8 @@ describe("reclaim", () => {
     await inRepo(9207, (c) => {
       c.storage.transactionSync(() => {
         ForksSql.setNetwork(c.sql, 8);
-        c.sql.exec(
+        writePacksByHand(
+          c.sql,
           "INSERT INTO packs (key, objects, bytes, duplicates, agent, at) VALUES ('r9105/old.pack', 10, 1000, 0, 'acme', 1)",
         );
         PacksSql.replaceLive(
