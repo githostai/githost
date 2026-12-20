@@ -1123,6 +1123,91 @@ describe("jobs", () => {
     ]);
   });
 
+  it("writes few rows for a job, and reads only those still open to find the next, however many are done", async () => {
+    await fresh(RN1);
+    await register(RN1, 2);
+    const rows = await runInDurableObject(
+      env.RunnerQueueDomain.getByName(RN1),
+      (_instance: RunnerQueueDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const exec = sql.exec.bind(sql);
+        const counted = (
+          run: () => void,
+        ): { read: number; written: number } => {
+          const cursors: { rowsRead: number; rowsWritten: number }[] = [];
+          Object.defineProperty(sql, "exec", {
+            configurable: true,
+            value: (query: string, ...bindings: unknown[]) => {
+              const cursor = exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            },
+          });
+          try {
+            run();
+          } finally {
+            Reflect.deleteProperty(sql, "exec");
+          }
+          return {
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+            written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+          };
+        };
+        const add = (id: string): void => {
+          JobsSql.insertJob(
+            sql,
+            {
+              id,
+              agentId: A.agent,
+              spec: { kind: "wake", agent, session: id },
+            },
+            0,
+          );
+        };
+        const answer = (id: string): void => {
+          JobsSql.markDone(sql, id, { ok: true }, 1);
+        };
+        for (let i = 0; i < 230; i++) {
+          add("done-" + String(i));
+          answer("done-" + String(i));
+        }
+        const asked = counted(() => {
+          add("next");
+        });
+        let found: JobsSql.JobRow | undefined;
+        const looked = counted(() => {
+          found = JobsSql.selectNext(sql, 2, 1);
+        });
+        if (found === undefined) throw new Error("no job to take");
+        const { seq } = found;
+        const taken = counted(() => {
+          JobsSql.lease(sql, seq, 100);
+        });
+        const answered = counted(() => {
+          answer("next");
+        });
+        JobsSql.pruneDone(sql, seq);
+        JobsSql.pruneDone(sql, seq);
+        return {
+          found: found.id,
+          asked: asked.written,
+          looked: looked.read <= 4,
+          taken: taken.written,
+          answered: answered.written,
+          kept: JobsSql.selectRecent(sql, 1_000).length,
+        };
+      },
+    );
+    expect(rows).toEqual({
+      found: "next",
+      asked: 4,
+      looked: true,
+      taken: 1,
+      answered: 2,
+      kept: 200,
+    });
+  });
+
   it("answers a retried ack as the first, and 404 for a job that isn't this runner's", async () => {
     await buildWorld();
     await take();
