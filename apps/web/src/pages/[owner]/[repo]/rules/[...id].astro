@@ -33,20 +33,26 @@ if (asked !== undefined && rules.length === 0) return Astro.rewrite("/404");
 const canEdit = viewerCan(found.detail, "rules:admin");
 // Settings holds branches' rules; a rule on tags is the API's alone.
 const isBranch = (p: string) => p.startsWith("refs/heads/");
+// One rule is headed with what it covers ("release/*"), its Edit beside it.
+const one = asked === undefined ? undefined : rules[0];
+const editOf = (pattern: string) => (canEdit && isBranch(pattern) ? rulePath(name, refName(pattern)) : undefined);
 ---
-<Layout title={`Rules · ${name}`} repo={{ name, tab: null, detail: found.detail, openPulls: found.openPulls }}>
+<Layout title={`${one === undefined ? "Rules" : `Rule for ${refName(one.pattern)}`} · ${name}`} repo={{ name, tab: "code", code: "branches", detail: found.detail, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PageHeader title={asked === undefined ? "Rules" : "Rule"}>
+    <PageHeader title={one === undefined ? "Rules" : refName(one.pattern)}>
+      {one !== undefined && editOf(one.pattern) !== undefined && <Button slot="actions" size="sm" href={editOf(one.pattern)} aria-label={`Edit the rule for ${refName(one.pattern)}`}>Edit</Button>}
       <Fragment slot="description">What a change has to pass before it's merged here.{asked !== undefined && all.length > 1 && <> <a href={rulesPath(name)}>Every rule in {name}</a></>}</Fragment>
     </PageHeader>
     {rules.length === 0 ? (
       <Blankslate icon="shield-lock" level={2} title="No rules">Anyone who may write here can push straight to any branch.{canEdit && <Button slot="action" href={repoSettingsPath(name, "branches")}>Add a rule</Button>}</Blankslate>
     ) : rules.map((r) => (
-      <section class="box rule" aria-labelledby={`rule-${String(rulesetId(found.repoId, r))}`}>
-        <div class="rule-head">
-          <h2 id={`rule-${String(rulesetId(found.repoId, r))}`}><Ref name={r.pattern} max={60} /></h2>
-          {canEdit && isBranch(r.pattern) && <Button size="sm" href={rulePath(name, refName(r.pattern))} aria-label={`Edit the rule for ${refName(r.pattern)}`}>Edit</Button>}
-        </div>
+      <section class="box rule" aria-labelledby={one === undefined ? `rule-${String(rulesetId(found.repoId, r))}` : undefined} aria-label={one === undefined ? undefined : "What it asks"}>
+        {one === undefined && (
+          <div class="rule-head">
+            <h2 id={`rule-${String(rulesetId(found.repoId, r))}`}><Ref name={r.pattern} max={60} /></h2>
+            {editOf(r.pattern) !== undefined && <Button size="sm" href={editOf(r.pattern)} aria-label={`Edit the rule for ${refName(r.pattern)}`}>Edit</Button>}
+          </div>
+        )}
         <ul class="rule-lines">
           {ruleWords(r.rule).map((line) => (
             <li>{line}{beforeChecks(line) && <ul class="rule-checks">{(r.rule.checks?.contexts ?? []).map((c) => <li><code>{c}</code></li>)}</ul>}</li>
