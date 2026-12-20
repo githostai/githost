@@ -12,7 +12,12 @@ export function landOnTab(
   { edge, clear }: { edge: number; clear: number },
 ): number {
   const list = nav.querySelector("ul");
-  if (list !== null) list.style.paddingInlineEnd = "";
+  // The list is only as wide as the row, its tabs overflowing it, so padding counts toward the
+  // scrolled width only once the list is as wide as its tabs.
+  if (list !== null) {
+    list.style.paddingInlineEnd = "";
+    list.style.width = "";
+  }
   const room = nav.clientWidth;
   const most = nav.scrollWidth - room;
   if (most <= 1) return nav.scrollLeft;
@@ -26,16 +31,19 @@ export function landOnTab(
   const middle = from - (room - (to - from)) / 2;
   // Where the row may stop: at its start, or with a tab beginning where the fade ends. A stop past
   // the row's end pads the list by the difference, so the end shows blank rather than a cut word;
-  // at its end the row doesn't fade, so the current tab only has to fit.
-  const stops = [
+  // at its end the row doesn't fade. The current tab is kept clear of the fades where it can be,
+  // and only out from under what they hide where it can't.
+  const starts = [
     0,
     ...[...nav.querySelectorAll("li")].map((li) => at(li) - edge),
-  ].filter(
-    (x) =>
-      x >= 0 &&
-      (x === 0 ? from >= 0 : from >= x + clear) &&
-      to <= x + room - (x >= most - 1 ? 0 : clear),
-  );
+  ];
+  const fits = (x: number, inset: number): boolean =>
+    x >= 0 &&
+    (x === 0 ? from >= 0 : from >= x + inset) &&
+    to <= x + room - (x >= most - 1 ? 0 : inset);
+  const clearOf = starts.filter((x) => fits(x, clear));
+  const stops =
+    clearOf.length > 0 ? clearOf : starts.filter((x) => fits(x, edge));
   // Nearest the middle among the stops inside the row; failing those, the least padding past its end.
   const inside = stops.filter((x) => x <= most);
   const best =
@@ -46,8 +54,10 @@ export function landOnTab(
       : stops.length > 0
         ? Math.min(...stops)
         : Math.min(most, Math.max(0, from - clear));
-  if (best > most && list !== null)
+  if (best > most && list !== null) {
+    list.style.width = "max-content";
     list.style.paddingInlineEnd = `${String(best - most)}px`;
+  }
   nav.scrollLeft = best;
   return nav.scrollLeft;
 }
