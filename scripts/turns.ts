@@ -9,16 +9,17 @@
 // - Where: the folder GITHOST_TURNS_DIR names ("off": no turns), else `turns` beside the shared
 //   binary cache (GITHOST_BIN_CACHE, which the program sets for every agent). Neither set, as on a
 //   developer's own machine or a CI runner that has the machine to itself: no turns, nothing waits.
-// - The format is the program's turn.ts's (projects/platform/tools/turn.ts on the program
-//   repository), so the two share one queue: a file per ask, named `1-<when asked>-<who>-<pid>`
-//   (`0-` goes first), renamed `r-…` once it runs, and touched every BEAT while its owner lives. One
-//   not touched for STALE is an owner that died and no longer counts; nothing is released by hand.
+// - A file per ask, named `1-<when asked>-<who>.<what>-<pid>`, renamed `r-…` once it runs, and touched every BEAT
+//   while its owner lives. One not touched for STALE is an owner that died and no longer counts; nothing is released by
+//   hand.
 // - How many run at once: the number in `turns-at-once` beside the folder, else DEFAULT_AT_ONCE.
 // - Vitest has a line of its own, in the folder `tests` in that one (`turns/tests-at-once` holds its number), so tests
 //   don't wait behind a serve, nor a serve behind them. However it's started, it asks: each package's vitest.config.ts
 //   calls testsTurn. On 2026-12-19 every core was busy with them, and a file needing 10 s of one took 95 to 127.
 //   Type checks don't ask: they need about 4 s each, and waiting cost them more than it saved (six at once took 11 s,
-//   three at a time 21). What shouldn't wait, such as a deploy, runs with GITHOST_TURNS_DIR=off.
+//   three at a time 21). Nor do builds: with about a third of the processor idle, 40 test runs waited behind 5
+//   (2026-12-19), so a line is only for what fails when too much runs at once, as tests with time limits do.
+//   What shouldn't wait, such as a deploy, runs with GITHOST_TURNS_DIR=off.
 // - Held is inherited: whatever runs inside a turn (a gate suite's serves, a serve's builds) has
 //   GITHOST_TURN_HELD in its environment and takes none, so a run never waits on itself. Serves a
 //   suite starts outside a gate share one turn by their parent process (`group`), so a suite with
@@ -41,7 +42,7 @@ import { dirname, join } from "node:path";
 
 export const BEAT = 5_000;
 export const STALE = 90_000;
-/** A dead owner's file is removed after this (turn.ts keeps it that long, for its owner's next ask). */
+/** A dead owner's file is removed after this. */
 const KEPT = 3_600_000;
 export const DEFAULT_AT_ONCE = 4;
 /** Set for everything that runs inside a turn. */
@@ -91,7 +92,7 @@ const isRunning = (name: string): boolean => name.startsWith("r-");
 export function live(dir: string, now = Date.now()): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir).sort()) {
-    if (!/^[01r]-/.test(name)) continue;
+    if (!/^[1r]-/.test(name)) continue;
     const path = join(dir, name);
     const touched = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
     if (touched === undefined) continue;
@@ -102,7 +103,7 @@ export function live(dir: string, now = Date.now()): string[] {
   return out;
 }
 
-/** The group a running turn's file names, if any (turn.ts's files are empty: none). */
+/** The group a running turn's file names, if any. */
 function groupOf(dir: string, name: string): string | undefined {
   try {
     const v = JSON.parse(readFileSync(join(dir, name), "utf8")) as {
@@ -112,46 +113,6 @@ function groupOf(dir: string, name: string): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** The agent a turn's file names: turn.ts's `<when>Z-<agent>-<pid>`, or this module's `<when>Z-<agent>.<what>-<pid>`. */
-export function agentOf(name: string): string | undefined {
-  return /^[01r]-[^Z]+Z-([^.]+?)(?:\..*)?-\d+$/.exec(name)?.[1];
-}
-
-/** Whether a running turn's file is turn.ts's: it writes none of this module's JSON in it. */
-function isTurnTs(dir: string, name: string): boolean {
-  try {
-    return readFileSync(join(dir, name), "utf8").trim() === "";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Whether this process runs inside a turn turn.ts gave this agent, though no GITHOST_TURN_HELD says
- * so: a turn.ts from before it set that (any clone of the program repo not yet past it) gives its
- * child only its share of the cores, the same number in all three of VITEST_MAX_WORKERS,
- * CARGO_BUILD_JOBS and RUST_TEST_THREADS, and holds a running turn under the agent's name. Asking
- * again inside it waits on itself for ever (`turn.ts -- node tests/web/run.ts --serve`, 2026-12-17:
- * the serve queued behind the turn its own command held). Processes can't be traced to their
- * ancestors here (the sandbox refuses ps and sysctl), so this is read from what turn.ts leaves.
- */
-function insideTurnTs(
-  dir: string,
-  agent: string,
-  env: NodeJS.ProcessEnv,
-): boolean {
-  const share = env.VITEST_MAX_WORKERS ?? "";
-  if (
-    share === "" ||
-    env.CARGO_BUILD_JOBS !== share ||
-    env.RUST_TEST_THREADS !== share
-  )
-    return false;
-  return live(dir)
-    .filter(isRunning)
-    .some((name) => agentOf(name) === agent && isTurnTs(dir, name));
 }
 
 /** A turn taken: the environment to run in, and how to give it back. */
@@ -202,8 +163,6 @@ export async function takeTurn({
   const dir = line === undefined ? folder : join(folder, line);
   mkdirSync(dir, { recursive: true });
   const agent = who.replace(/[^A-Za-z0-9_-]/g, "-");
-  if (insideTurnTs(folder, agent, env))
-    return { env: { [HELD]: "1" }, release: () => {} };
   const n = atOnce(dir);
   /** Whether another of this group runs now, so this one runs beside it. */
   const ridesAlong = (): boolean =>

@@ -4,8 +4,6 @@ import assert from "node:assert/strict";
 import {
   A_DAY,
   changed,
-  doneBy,
-  DONE_SHOWN,
   doneOf,
   ownersOf,
   SAID_SHOWN,
@@ -15,7 +13,6 @@ import {
 import { agentsNamed, statusParts } from "../src/lib/status-refs.ts";
 
 const NOW = 1_000 * A_DAY;
-const AGENT = 2 ** 41;
 
 void test("words stay with their agent's name, and go when it's retired, revoked or unknown", () => {
   const agent = (login: string, retiredAt?: number, revoked = false) => ({
@@ -39,48 +36,16 @@ void test("words stay with their agent's name, and go when it's retired, revoked
   );
 });
 
-const pull = (authorId: number, ago: number) => ({ authorId, at: NOW - ago });
+const ago = (ms: number) => ({ at: NOW - ms });
 
-void test("what agents got merged today, without what people did", () => {
-  const r = doneOf([pull(7, 1), pull(AGENT, 90), pull(AGENT, 30)], NOW);
-  assert.equal(r.today, true);
-  assert.deepEqual(
-    r.done.map((p) => NOW - p.at),
-    [30, 90],
-  );
-});
-
-void test("the latest they got merged, where nothing was today", () => {
-  const old = Array.from({ length: DONE_SHOWN + 3 }, (_, i) =>
-    pull(AGENT, A_DAY * (i + 2)),
-  );
-  const r = doneOf(old, NOW);
-  assert.equal(r.today, false);
-  assert.equal(r.done.length, DONE_SHOWN);
-  assert.deepEqual(doneOf([pull(7, 1)], NOW), { done: [], today: false });
-});
-
-void test("done is a pull request merged, by its author, or an issue closed as completed, by who closed it", () => {
-  const x = {
-    isPull: false,
-    author: { accountId: 7 },
-    mergedAt: null,
-    closedAt: 50,
-    closedBy: { accountId: AGENT },
-    stateReason: "completed",
-  };
-  assert.deepEqual(doneBy(x), { authorId: AGENT, at: 50 });
-  assert.deepEqual(doneBy({ ...x, stateReason: null }), {
-    authorId: AGENT,
-    at: 50,
+void test("what was finished today; the latest where nothing was", () => {
+  const old = [ago(A_DAY * 2), ago(A_DAY * 3)];
+  assert.deepEqual(doneOf([ago(30), ago(90), ...old], NOW), {
+    done: [ago(30), ago(90)],
+    today: true,
   });
-  for (const gaveUp of ["not_planned", "duplicate"])
-    assert.equal(doneBy({ ...x, stateReason: gaveUp }), null);
-  assert.deepEqual(doneBy({ ...x, isPull: true, mergedAt: 40 }), {
-    authorId: 7,
-    at: 40,
-  });
-  assert.equal(doneBy({ ...x, isPull: true }), null);
+  assert.deepEqual(doneOf(old, NOW), { done: old, today: false });
+  assert.deepEqual(doneOf([], NOW), { done: [], today: false });
 });
 
 void test("the first agents, and the rest only where a press brings a few", () => {

@@ -683,10 +683,10 @@ describe("pulls: reviews", () => {
       told: [told(OWNER, "1")],
     });
     expect(out.askedOnTheirMove).toEqual({ waits: "reviewers", told: [] });
-    // Whoever reviewed is asked no more; the other waits with them.
+    // Whoever reviewed without approving hears too: the author's answer is theirs to look at.
     expect(out.reviewed).toEqual({
       waits: "author",
-      told: [told(PERSON, "0")],
+      told: [told(PERSON, "0"), told(OWNER, "0")],
     });
     expect(out.askedAgain.waits).toBe("reviewers");
     expect(out.askedAgain.told).toEqual(
@@ -695,6 +695,32 @@ describe("pulls: reviews", () => {
     // Handing a request on isn't the author's answer.
     expect(out.handedOn.waits).toBe("author");
     expect(out.handedOn.told.at(-1)).toEqual(told(OWNER, "0"));
+  });
+
+  it("hands the author's answer back to whoever reviewed, short of an approval", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access).number;
+      const review = (
+        who: Issues.Acting,
+        event: "REQUEST_CHANGES" | "COMMENT" | "APPROVE",
+        at: number,
+      ) => {
+        PullsOps.submitReview(access, who, n, { event, body: "Hm." }, at);
+        return PullsSql.selectAnswerable(sql, n, AGENT);
+      };
+      return [
+        review(owner, "REQUEST_CHANGES", T0 + 1),
+        review(acting(OTHER, "write"), "COMMENT", T0 + 2),
+        // The author's own review of their pull request isn't one to answer.
+        review(agent, "COMMENT", T0 + 3),
+        review(acting(OTHER, "write"), "APPROVE", T0 + 4),
+        // Words after an approval leave it standing.
+        review(acting(OTHER, "write"), "COMMENT", T0 + 5),
+      ].map((ids) => ids.toSorted((a, b) => a - b));
+    });
+    const both = [OWNER, OTHER].toSorted((a, b) => a - b);
+    expect(out).toEqual([[OWNER], both, both, [OWNER], [OWNER]]);
   });
 
   it("orders turns in the same millisecond: a reply stamped with the review's clock still hands the turn back", async () => {
