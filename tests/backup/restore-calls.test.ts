@@ -19,9 +19,6 @@ const R = "/api/repos/acme/web";
 
 void test("every request restoreAll and restore-run.ts make is a restore's", () => {
   for (const [m, p] of [
-    ["PUT", "/api/admin/accounts/ada"],
-    ["PUT", "/api/admin/accounts/acme%2Fbot"],
-    ["POST", "/api/admin/accounts/ada/revoke"],
     ["POST", "/api/principals"],
     ["DELETE", "/api/principals/ada/token"],
     ["POST", "/api/admin/orgs"],
@@ -73,6 +70,11 @@ void test("anything else is refused, however good the claim", () => {
     ["POST", "/api/v3/agents/acme/bot/token"],
     ["POST", "/api/admin/signin/links"],
     ["PUT", "/api/admin/accounts/ada/site-admin"],
+    // Routes a restore never calls: making an account by name, and revoking one (it revokes by the
+    // principal's token, and only one it made).
+    ["PUT", "/api/admin/accounts/ada"],
+    ["PUT", "/api/admin/accounts/acme%2Fbot"],
+    ["POST", "/api/admin/accounts/ada/revoke"],
     ["GET", "/api/v3/user"],
     ["POST", `${R}/restore/r1/../../export`],
     ["POST", "/api/repos/acme/../restore"],

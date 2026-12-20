@@ -206,6 +206,96 @@ async function wikiCopied(
   return problems;
 }
 
+/** hal's repository for the cases a real backup has and the rest of the round trip doesn't. */
+const CASES = "restore-cases";
+/** Over scripts/backup.ts's 64 MiB a single PUT takes: the restore sends it in parts. */
+const BIG = (64 << 20) + 1;
+
+/**
+ * What a real backup has that the restore must bring back through its own routes, on hal's
+ * (the acceptance interface's are left out of a restore, so its revoked agent and saved key never
+ * reach one): an agent of hal's, revoked; hal's rate limit and plan, set by an administrator; a
+ * saved key on a repository of hal's; and a release asset too big for one request.
+ */
+async function seedRestoreCases(
+  admin: ReturnType<typeof client>,
+  hal: ReturnType<typeof client>,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const agent = await hal.json<{ login?: string }>(
+    "POST",
+    "/api/v3/user/agents",
+    { body: { name: "bot-revoked" } },
+  );
+  const login = agent.login ?? "hal/bot-revoked";
+  const revoked = await admin.req(
+    "DELETE",
+    `/api/principals/${encodeURIComponent(login)}/token`,
+    { ok: [200] },
+  );
+  await revoked.arrayBuffer();
+  await admin.json("PATCH", "/api/v3/admin/users/hal/rate_limit", {
+    body: { rate_limit: { core: 4321, writes_per_minute: 77 } },
+  });
+  await admin.json("PUT", "/api/v3/admin/accounts/hal/plan", {
+    body: { plan: "team", reason: "the round trip's" },
+  });
+  await hal.json("POST", "/api/v3/user/repos", {
+    body: { name: CASES, private: true },
+  });
+  await hal.json("PUT", `/api/v3/repos/hal/${CASES}/contents/README.md`, {
+    body: {
+      message: "A first commit, for a release",
+      content: Buffer.from("restore cases\n").toString("base64"),
+    },
+  });
+  const key = await hal.req(
+    "PUT",
+    `/api/repos/hal/${CASES}/keys/ROUND_TRIP_KEY`,
+    {
+      body: {
+        value: "made-up-round-trip-" + "k".repeat(24),
+        about: "The round trip's key",
+        where: {
+          hosts: ["api.example.com"],
+          headers: [{ header: "authorization", how: "bearer" }],
+          calls: [{ name: "me", method: "GET", path: "/v1/me" }],
+        },
+      },
+      ok: [201],
+    },
+  );
+  await key.arrayBuffer();
+  const rel = await hal.json<{ id: number }>(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/releases`,
+    { body: { tag_name: "v1", name: "One" } },
+  );
+  const asset = await hal.req(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/releases/${String(rel.id)}/assets?name=big.bin`,
+    {
+      raw: Buffer.alloc(BIG, 7),
+      headers: { "content-type": "application/octet-stream" },
+      ok: [201],
+    },
+  );
+  await asset.arrayBuffer();
+  return problems;
+}
+
+/** The release asset over 64 MiB, back whole on the other instance (its rows and its bytes). */
+async function bigAssetBack(o: ReturnType<typeof client>): Promise<string[]> {
+  const rels = await o.json<{ assets: { name: string; size: number }[] }[]>(
+    "GET",
+    `/api/v3/repos/hal/${CASES}/releases`,
+  );
+  const big = rels.flatMap((r) => r.assets).find((a) => a.name === "big.bin");
+  return big?.size === BIG
+    ? []
+    : [`restore: ${CASES}'s big.bin came back as ${JSON.stringify(big)}`];
+}
+
 /** hal's repositories with a wiki each (program#395), and what's set on each once its page is in. */
 const WIKIS: Readonly<Record<string, Record<string, unknown>>> = {
   "wiki-public": { private: false },
@@ -830,6 +920,8 @@ export async function exportRestoreCheck({
   if (takenId === undefined) throw new Error(`status: no id in ${taken}`);
   await callTool(base, lead.token, "remove_status", { id: Number(takenId) });
 
+  problems.push(...(await seedRestoreCases(c, halC)));
+
   // The instance backup: every repository and Project, one bounded request at a time, each export whole.
   const all = join(work, "backup");
   const b = await backupAll(c, all);
@@ -908,9 +1000,10 @@ export async function exportRestoreCheck({
     const leftOut = new Set(r.leftOut);
     for (const x of r.refused) problems.push(`restore: api refused ${x}`);
     // Every route a restore may call, called: a route this backup never reaches is one whose refusal
-    // nothing here would see. Reported, to give the seed what reaches it.
+    // nothing here would see (seedRestoreCases has what reaches the rarer ones).
     for (const x of r.unreached)
-      console.log(`restore: no request reached ${x}`);
+      problems.push(`restore: no request reached ${x}`);
+    problems.push(...(await bigAssetBack(o)));
     if (!r.stopped) problems.push("restore: it was never stopped partway");
     if (r.run.ended === undefined)
       problems.push(`restore: it never ended (exit ${String(r.exit)})`);
