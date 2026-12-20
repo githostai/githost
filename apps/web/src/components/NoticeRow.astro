@@ -218,9 +218,9 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
   .nt-row {
     display: grid;
     grid-template-columns: 1.25rem minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--space-pair) var(--space-parts);
     align-items: start;
-    padding: var(--space-3) var(--card-pad);
+    padding: var(--pad-row);
   }
   /* Any line after another, a line Notifications draws itself (a pull request waiting) included. */
   .nt-row:not(:first-child) {
@@ -229,7 +229,7 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
   /* Unread: the title at full weight and a clay icon; read ones are quieter. */
   .n-kind {
     color: var(--fg-subtle);
-    padding-top: 3px;
+    padding-top: 3px; /* spacing: sets it on the line beside it by eye */
   }
   .unread .n-kind {
     color: var(--fg-accent);
@@ -238,7 +238,7 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-line);
   }
   .n-title {
     font-size: var(--text-body);
@@ -266,8 +266,8 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
   }
   .n-said-by .n-title,
   .n-said-by :global(.who a) {
-    padding-block: 3px;
-    margin-block: -3px;
+    padding-block: 3px; /* spacing: a target or a chip around one line, without a taller line */
+    margin-block: -3px; /* spacing: gives back the room its target's padding takes */
   }
   /* A title inside the sentence is told from the words around it by more than color (WCAG 1.4.1): a quiet
      underline, which hover turns to the accent. */
@@ -281,8 +281,8 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
   .n-title,
   .n-said-by :global(.who a),
   .n-said summary {
-    padding-block: 2px;
-    margin-block: -2px;
+    padding-block: 2px; /* spacing: a target or a chip around one line, without a taller line */
+    margin-block: -2px; /* spacing: gives back the room its target's padding takes */
   }
   .n-title:is(:hover, :focus-visible) {
     color: var(--fg-accent);
@@ -306,10 +306,10 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
   .n-said summary {
     display: flex;
     align-items: baseline;
-    gap: var(--space-2);
+    gap: var(--space-inline);
     list-style: none;
     cursor: pointer;
-    border-radius: var(--radius-sm, 4px);
+    border-radius: var(--radius-sm, 4px); /* spacing: a corner on one line of text or a mark, too small for a control's */
   }
   /* "Show all" says it opens: no marker of its own. */
   .n-said summary::-webkit-details-marker {
@@ -342,7 +342,7 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
     display: inline;
   }
   .n-whole {
-    margin: var(--space-1) 0 0;
+    margin: var(--space-pair) 0 0;
     font-size: var(--text-sm);
     color: var(--fg-default);
     white-space: pre-line;
@@ -356,7 +356,7 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 0 var(--dot-gap);
+    gap: 0 var(--dot-gap); /* spacing: the separator's own measure, shared with its dot */
     clip-path: inset(-3px);
     min-height: 24px;
     margin: 0;
@@ -392,7 +392,7 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
   }
   .n-actions {
     display: flex;
-    gap: var(--space-1);
+    gap: var(--space-pair);
   }
   .n-actions :global(.n-ask) {
     white-space: nowrap;
@@ -411,8 +411,8 @@ const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready
      screen reader by its label), so it isn't a line taller for them. */
   @media (max-width: 599.98px) {
     .nt-row {
-      padding: var(--space-3) var(--space-4);
-      gap: var(--space-1) var(--space-2);
+      padding: var(--pad-row);
+      gap: var(--space-pair) var(--space-inline);
     }
     .nt-row:has(:global(.n-ask)) > :is(.n-body, .n-actions) {
       grid-column: 2 / -1;

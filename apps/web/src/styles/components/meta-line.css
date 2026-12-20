@@ -13,7 +13,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 var(--space-1);
+  gap: 0 var(--space-pair);
   min-height: 24px;
   font-size: var(--text-meta);
   color: var(--fg-muted);

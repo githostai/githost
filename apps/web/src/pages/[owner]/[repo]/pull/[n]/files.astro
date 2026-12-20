@@ -210,7 +210,7 @@ const total = listed.total ?? 0;
 </Layout>
 <style>
   /* The files beside a tree of them (FileTree), as GitHub sets it today. */
-  .files-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+  .files-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-columns); align-items: start; }
   @media (min-width: 64rem) { .files-layout { grid-template-columns: 17rem minmax(0, 1fr); } }
-  .files { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+  .files { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
 </style>
