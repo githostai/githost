@@ -91,6 +91,6 @@ const tabs = [
 <style>
   .ags { display: flex; flex-direction: column; gap: var(--space-5); }
   /* On the title's baseline, and tall enough to tap. */
-  :global(.page-header:has(.ags-tree)) { align-items: baseline; }
+  :global(.page-header:has(.ags-tree)) { align-items: baseline; } /* global: reaches into PageHeader, to set its words on the tree's baseline; waits for a variant (#392) */
   .ags-tree { display: inline-block; padding-block: var(--space-1); font-size: var(--text-sm); }
 </style>

@@ -1,10 +1,10 @@
-// A Worker's exported route table, as one shape for every Worker (system-design.md, "Each route
-// declares what it accepts"): each route says what claims it accepts beside how many subrequests it
-// makes at most, a fixed number and never one that grows with anything (the charter). The root
-// check reads every Worker's table and the DAG, and fails when a route accepts an issuer that can't
-// reach it, or a client calls a route that doesn't accept its Worker. auth's and repo's tables
-// (apps/auth/src/routes.ts, apps/repo/src/route-types.ts) have this shape already; this is its one
-// copy. A route's handler passes the same `service(...)` value's Accept to requireService.
+// A Worker's exported route table, as one shape for every Worker: each route says what claims it
+// accepts beside how many subrequests it makes at most, a fixed number and never one that grows
+// with anything (the charter). The root check reads every Worker's table and the DAG, and fails
+// when a route accepts an issuer that can't reach it, or a client calls a route that doesn't accept
+// its Worker. auth's and repo's tables (apps/auth/src/routes.ts, apps/repo/src/route-types.ts) have
+// this shape already; this is its one copy. A route's handler passes the same `service(...)`
+// value's Accept to requireService.
 import type { Accept, IssuerName } from "./claims.ts";
 
 /** What a route accepts. A route lists every caller it serves; anything else is refused. */

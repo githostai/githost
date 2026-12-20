@@ -1,4 +1,4 @@
-// The engine Worker (config/workers.ts; program design/repo-packs.md): EngineDomain, which fronts
+// The engine Worker (config/workers.ts): EngineDomain, which fronts
 // each repository's Container; JobDomain, each CI job's Container; ContainerDomain, each agent's;
 // EngineEgress, JobEgress, ContainerEgress and KeyDoor, what those Containers' calls out reach; and the default entry,
 // EngineService, which repo calls for streams and storage. It binds nothing in the platform.

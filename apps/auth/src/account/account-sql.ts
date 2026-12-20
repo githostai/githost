@@ -52,7 +52,7 @@ function insertAccount(
 
 /**
  * Change the account's mutable fields. The id, login, type and owner are fixed (a rename is out of
- * scope, account-domain.md §6), so those fields of `update` are not read.
+ * scope), so those fields of `update` are not read.
  */
 function updateAccount(
   sql: SqlStorage,
