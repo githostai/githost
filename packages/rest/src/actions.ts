@@ -19,6 +19,7 @@ import type { Account } from "@githost/github-shapes/users";
 import {
   approveRun as repoApproveRun,
   cancelRun as repoCancelRun,
+  deleteRun as repoDeleteRun,
   getRun as repoRun,
   getWorkflow as repoWorkflow,
   listJobs,
@@ -42,6 +43,7 @@ export const BOUNDS = {
   rerunRun: 2,
   rerunJob: 2,
   cancelRun: 2,
+  deleteRun: 2,
   approveRun: 2,
 } as const;
 
@@ -359,6 +361,21 @@ export async function cancelRun(
   const id = idOf(runId);
   const d = await repoNamed(deps, owner, name);
   await repoCancelRun(deps.collab, d.id, id);
+}
+
+/**
+ * `DELETE /repos/:owner/:repo/actions/runs/:run_id`: a finished run, its logs and its artifacts; 403
+ * for one still going. Calls: the repository (1), the Repo's (1; actions:write).
+ */
+export async function deleteRun(
+  deps: Deps,
+  owner: string,
+  name: string,
+  runId: string,
+): Promise<void> {
+  const id = idOf(runId);
+  const d = await repoNamed(deps, owner, name);
+  await repoDeleteRun(deps.collab, d.id, id);
 }
 
 /**

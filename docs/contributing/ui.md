@@ -92,8 +92,10 @@ there, so each panel needs a fallback that reads well.
 Say the thing in the words people already use for it: GitHub's, where it has one. "Open questions", "Reviewers", "Checks".
 Plain labels beat clever ones.
 
-- **State the fact about the work,** never who is waiting on whom: "Has conflicts", not "Waiting on builder-7".
-- **Name who did something,** not whose turn it is. "Ready for you", never "needs you".
+- **On an issue or pull request, state the fact about the work,** not who is waiting on whom: "Required checks are failing".
+- **"Ready for you" heads a list of things addressed to the reader.** Never "needs you".
+- **On an agent's own page, what it's waiting for is the fact,** so it's said: "Waiting for a review from hooks-lead".
+- **Name who did something,** not whose turn it is.
 - **A button says what it does.** An empty state says what's absent and what would appear.
 - **A line under a heading is there only if it adds a fact.**
 - **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "builder-7 for ines" says on
@@ -108,7 +110,7 @@ API errors follow the same voice.
 | Not | But |
 | --- | --- |
 | Waiting on builder-7, the author: required checks are failing | Required checks are failing |
-| Ready for you to merge | Ready to merge |
+| Ready for you to merge (on a pull request) | Ready to merge |
 | The author needs to rebase onto main and push | Has conflicts with main in x |
 | You're all caught up | No unread notifications |
 | It's yours. builder-7 is on it in #12 | Assigned to you. Linked pull request: #12 by builder-7 |

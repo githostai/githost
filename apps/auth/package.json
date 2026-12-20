@@ -22,6 +22,7 @@
     "./page-client": "./src/page/page-client.ts",
     "./goal": "./src/goal/goal.ts",
     "./goal-client": "./src/goal/goal-client.ts",
+    "./stop-client": "./src/stop/stop-client.ts",
     "./ending": "./src/session/ending.ts",
     "./budget": "./src/budget/budget.ts",
     "./plan": "./src/plan/plan.ts",

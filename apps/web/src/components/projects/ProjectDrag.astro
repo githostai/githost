@@ -399,9 +399,10 @@ import Flash from "../Flash.astro";
     /** Puts back what was typed, when the answer drew the view anew and refused it. */
     refill: (() => void) | null;
     /**
-     * Whether Try again is offered. The first write may have landed with its answer lost, so only a
-     * write that names the item's time (`expect`) is sent again: if the first one did land, the second
-     * is refused, and the view drawn as it stands. Adding names none, and would add it twice.
+     * Whether Try again is offered: for every write but adding an item, which would add it twice. The
+     * first write may have landed with its answer lost. A second of a write that names the item's time
+     * (`expect`), or what its cells held (`was`), then changes nothing; archiving or restoring twice does
+     * no more than once.
      */
     again: boolean;
   };
@@ -502,6 +503,8 @@ import Flash from "../Flash.astro";
     // The answer's flash was drawn to take focus on load: here, focus stays with the person's work.
     document.querySelector("[data-pj-flash] [data-focus-on-load]")?.removeAttribute("data-focus-on-load");
     unmark(url);
+    // A table that edits like a spreadsheet (TableKeys) takes its keys back on the new cells.
+    document.dispatchEvent(new CustomEvent("pj:swapped"));
     focus?.();
   }
 
@@ -543,13 +546,20 @@ import Flash from "../Flash.astro";
       say("Adding…");
     } else if (op === "set") {
       const key = form.dataset.pjSet ?? "";
-      focus = () => document.querySelector<HTMLElement>(`[data-pj-set="${CSS.escape(key)}"] :is(select, input:not([type=hidden]))`)?.focus();
+      // Back on the cell: its control, or in a table with keys (TableKeys), the cell itself.
+      focus = () => {
+        const control = document.querySelector<HTMLElement>(`[data-pj-set="${CSS.escape(key)}"] :is(select, input:not([type=hidden]))`);
+        (control?.closest<HTMLElement>("table[data-grid] td") ?? control)?.focus();
+      };
       undo = () => {
         form.reset();
         const select = form.querySelector("select");
         if (select !== null) paint(select);
       };
       say("Saving…");
+    } else if (op === "paste") {
+      // The cells are where they were: TableKeys puts the keys back on them (pj:swapped).
+      say(form.querySelector("input[name=undo]") === null ? "Pasting…" : "Putting back…");
     } else if (op === "archive") {
       // The row or rows are gone from the view: the next thing to reach is Undo.
       focus = () => document.querySelector<HTMLElement>("[data-pj-flash] button")?.focus();

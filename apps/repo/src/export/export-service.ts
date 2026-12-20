@@ -7,9 +7,9 @@
 // - `GET …/:id/keys/:part?after=` → the directory, RepoDomain (its directory read and the keys object
 //   are the Domain's, export-keys.ts). 2.
 // - `GET …/:id/objects?prefix=i&cursor=` → ObjectsPage: the directory, RepoDomain (the manifest), one
-//   R2 list of at most OBJECTS_PAGE (B-4). 3.
+//   R2 list of at most OBJECTS_PAGE. 3.
 // - `GET …/:id/object?path=` → the bytes: the directory, RepoDomain (the manifest), one R2 get, a
-//   listed pack or under a listed prefix only (B-5). 3.
+//   listed pack or under a listed prefix only. 3.
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
@@ -76,7 +76,7 @@ async function routeExportService(routing: Routing<Env>): Promise<Response> {
   return await forward("/" + id + afterId);
 }
 
-/** A page of the objects under the manifest's prefix `prefix` (its index), as manifest paths (B-4). */
+/** A page of the objects under the manifest's prefix `prefix` (its index), as manifest paths. */
 async function listObjects(
   env: Env,
   m: Manifest,
@@ -103,7 +103,7 @@ async function listObjects(
   };
 }
 
-/** One object the export holds, streamed from R2 (B-5: no path outside it). */
+/** One object the export holds, streamed from R2: no path outside it. */
 async function getObject(
   env: Env,
   m: Manifest,

@@ -1,6 +1,5 @@
-// A site administrator restores a repository's direct grant from a backup (the gateway's
-// `PUT /api/admin/repos/:r/grants/:login`; scripts/backup.ts's regrant; program tests/parity/engine.ts
-// E-9..E-12):
+// A site administrator restores a repository's direct grant from a backup (scripts/backup.ts's
+// regrant):
 //
 //   PUT /api/admin/repos/<owner%2Fname>/grants/<login> {role, refs?, paths?}
 //     → 200 {name, role, permission, refs, paths, restore: true}

@@ -40,6 +40,10 @@ times that way, its rows will read "just now".
 Home's spend is added up every few minutes, so a picture taken right after seeding can show none. And a page that has
 moved still makes a picture, of whatever is at its old address, so look at each one.
 
+**Two variables name a browser to connect to,** for a machine where the scripts can't start one. `$PROGRAM_BROWSER` is the
+DevTools address of a running Chrome, such as one started with `--remote-debugging-port`. `$PROGRAM_WEBKIT` is the address of
+a Playwright WebKit server.
+
 ## What the checks are for
 
 How a page looks is its designer's call, made by looking at it whole. The checks catch what a reader would call broken
@@ -48,8 +52,8 @@ name that has dropped off its line. A check that holds a preference about shape,
 
 ### The UI gate
 
-`pnpm test:ui` opens every page in `scripts/ui-pages.ts` at 1440 and 390 and measures it in the DOM, in Chromium and, where
-`$PROGRAM_WEBKIT` is set, in WebKit. It compares no pixels, so a change you meant costs nothing to retake. It runs on `main`.
+`pnpm test:ui` opens every page in `scripts/ui-pages.ts` at 1440 and 390 and measures it in the DOM, in Chromium and,
+where `$PROGRAM_WEBKIT` is set, in WebKit. It compares no pixels, so a change you meant costs nothing to retake. It runs on `main`.
 On your branch, `pnpm ui:rule` takes `--paths` or `--only`, `--rule` for one rule, and `--debug` to list every measurement.
 
 | Rule (`tests/ui/rule.ts`) | Fails when |

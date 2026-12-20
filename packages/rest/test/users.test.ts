@@ -99,7 +99,7 @@ void describe("getUser", () => {
           childrenMoved: 2,
           itemsHanded: 1,
         },
-        stopped: { reason: "creator_left", orgId: ORG },
+        stopped: { reason: "creator_left", orgId: ORG, stop: null },
         grant: {
           grant: {
             scopes: { contents: "write" },

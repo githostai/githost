@@ -2022,7 +2022,7 @@ function messageState(
       (above.chain.includes(askerId) || above.owner === askerId));
   if (!may) return undefined;
   // When a person reads is theirs: anyone may message a person, and a read time told to anyone
-  // would say when they're online (rev-authority). Told to them, and to their own agents.
+  // would say when they're online. Told to them, and to their own agents.
   if (!isAgentId(own) && askerId !== own && !ownAgent)
     return { messageId, sentAt: slot.firstAt ?? slot.at };
   const thread = ThreadsSql.selectRead(context.sql, key);
