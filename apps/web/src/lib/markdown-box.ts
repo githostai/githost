@@ -45,7 +45,8 @@ function previewBox(box: HTMLElement): void {
     const body = new FormData();
     body.set("text", text.value);
     const { original } = box.dataset;
-    if (original !== undefined) body.set("original", original);
+    if (original !== undefined)
+      body.set("original", decodeURIComponent(original));
     shown.textContent = "Loading the preview…";
     try {
       const res = await fetch(at, { method: "POST", body });
