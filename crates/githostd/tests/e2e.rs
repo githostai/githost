@@ -775,6 +775,46 @@ fn a_wake_that_loses_the_mcp_is_reported_and_a_copy_is_followed() {
     );
 }
 
+/// Stopped and started again at once, with Claude Code still taking the session for running: it makes
+/// a copy, which is ended, and the resume asked again goes on with the conversation.
+#[test]
+fn a_session_started_again_before_claude_code_sees_it_stopped_keeps_its_conversation() {
+    let fake = Fake::start();
+    fake.agent("gail", "x");
+    let r = start_runner(&fake, json!({}), json!({ "stopLags": 2 }));
+    fake.push_job(
+        json!({ "id": "g1", "kind": "start", "agent": { "login": "gail" }, "session": "s-gail-1" }),
+    );
+    let first = ack_of(&fake, "g1", 60);
+    assert_eq!(first["ok"], true, "{first}");
+    fake.push_job(
+        json!({ "id": "g2", "kind": "stop", "agent": { "login": "gail" }, "session": "s-gail-1" }),
+    );
+    assert_eq!(ack_of(&fake, "g2", 60)["ok"], true);
+    fake.push_job(json!({
+        "id": "g3", "kind": "resume", "agent": { "login": "gail" }, "session": "s-gail-2",
+        "native_id": first["native_id"], "resumes": "s-gail-1"
+    }));
+    let again = ack_of(&fake, "g3", 60);
+    assert_eq!(
+        (&again["ok"], &again["resumed"], &again["native_id"]),
+        (&json!(true), &json!(true), &first["native_id"]),
+        "{again}"
+    );
+    // Two copies, neither left running.
+    let rows: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(r.home.join("claude/fake/roster.json")).unwrap())
+            .unwrap();
+    let copies: Vec<_> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["sessionId"] != first["native_id"])
+        .collect();
+    assert_eq!(copies.len(), 2, "{rows}");
+    assert!(copies.iter().all(|x| x["state"] == "stopped"), "{rows}");
+}
+
 #[test]
 fn a_finished_session_sleeps_once_idle_but_not_during_a_long_tool_call() {
     // Claude Code keeps a finished background session's process for about an hour; githostd

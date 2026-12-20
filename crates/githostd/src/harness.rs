@@ -43,6 +43,19 @@ pub struct Native {
     pub session_id: String,
 }
 
+/// What a resume came to.
+enum Woke {
+    /// The conversation goes on.
+    Itself(Native),
+    /// Claude Code made a copy nobody asked for, which has been stopped.
+    Copy {
+        id: String,
+        said: String,
+        /// It made one because it takes the session for running.
+        running: bool,
+    },
+}
+
 /// One row of `claude agents --json --all`.
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -438,7 +451,29 @@ impl Claude {
     /// resume makes a copy with a new one (agent-programs' E36). It takes no prompt, and it needs
     /// the session's record in `~/.claude/jobs`; failing (a new container whose saved memory lacks
     /// it), it's a resume, and a new link.
+    ///
+    /// Just after a stop, Claude Code can still take the session for running and go on in a copy (3 of
+    /// 160 on Linux with 2.1.348, each within 0.3 s of the stop). That copy is ended and the resume
+    /// asked again, a few times: the conversation is there as soon as Claude Code has caught up.
     pub fn wake(&self, n: &Native, l: &Launch) -> Res<Native> {
+        let mut tries = 5;
+        loop {
+            tries -= 1;
+            match self.wake_once(n, l)? {
+                Woke::Itself(next) => return Ok(next),
+                Woke::Copy { id, said, running } => {
+                    if !running || tries == 0 {
+                        return Err(format!(
+                            "Claude Code opened a copy of the conversation ({id}) instead of going on with it: {said}"
+                        ));
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    fn wake_once(&self, n: &Native, l: &Launch) -> Res<Woke> {
         if l.remote_control {
             self.no_caps
                 .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -455,7 +490,7 @@ impl Claude {
                     true,
                 )
             {
-                return Ok(n.clone());
+                return Ok(Woke::Itself(n.clone()));
             }
         }
         self.stop_the_dead(n, &l.env);
@@ -520,13 +555,14 @@ impl Claude {
         }
         if !next.id.is_empty() && !next.session_id.starts_with(&next.id) {
             let _ = self.stop(&next, &l.env);
-            return Err(format!(
-                "Claude Code opened a copy of the conversation ({}) instead of going on with it: {}",
-                next.id,
-                last_lines(&out, &err)
-            ));
+            return Ok(Woke::Copy {
+                running: all.contains("already running"),
+                // Why, where it says so: its note goes to stderr.
+                said: last_lines(&err, &out),
+                id: next.id,
+            });
         }
-        Ok(next)
+        Ok(Woke::Itself(next))
     }
 
     /// Claude Code's background sessions are started by its daemon, not by the command that asks
