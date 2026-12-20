@@ -100,6 +100,8 @@ async function step(
     if (plan === undefined) return undefined;
     const run = CiRunsSql.selectRun(sql, repoId, runId);
     if (run === undefined || run.status === "completed") {
+      // Its job plans are cleared, each of them read: at most a run's jobs.
+      countItems(Math.ceil(CiJobsOps.MAX_JOBS / JOBS_AN_ITEM));
       CiPlansSql.dropRun(sql, runId);
       return undefined;
     }

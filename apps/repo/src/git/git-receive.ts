@@ -58,6 +58,9 @@ import type * as Refs from "../refs/refs.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PushHooksJudge from "../pushhooks/pushhooks-judge.ts";
 import * as PushHooksOps from "../pushhooks/pushhooks-ops.ts";
+import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
+import * as PushHooksStartable from "../pushhooks/pushhooks-startable.ts";
+import type { Registration } from "@githost/hooks/types";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
 import { pusherOf } from "../repo/acting.ts";
@@ -189,6 +192,7 @@ function roleOnce(access: Repo.ContextAccess): Repo.ContextAccess {
 async function refCheck(
   access: Repo.ContextAccess,
   c: Command,
+  rules: readonly Protection.Summary[],
 ): Promise<
   { error: string; code?: RefusalCode | undefined } | { bypass: boolean }
 > {
@@ -197,6 +201,7 @@ async function refCheck(
       ref: c.ref,
       delete: c.new === ZERO_OID,
       create: c.old === ZERO_OID,
+      rules,
     });
     return { bypass: answer.bypass !== null };
   } catch (error) {
@@ -264,7 +269,7 @@ async function leakedSent(
 ): Promise<boolean> {
   return o.kind !== "received" || o.tokens.length === 0
     ? true
-    : await Leaked.send(access, o.tokens, "a push");
+    : await Leaked.send(access, o.tokens, "a push", o.error !== null);
 }
 
 /** A ref's status when push protection declines its push: GitHub's words, for a githost token. */
@@ -423,6 +428,8 @@ async function openReceive(
   // The default branch is what HEAD names and a clone checks out: deleting it would leave HEAD
   // naming nothing. Choose another default first (settings), then delete it.
   const current = "refs/heads/" + access.context.entity.defaultBranch;
+  // Once for every ref, not once for each (CanParams.rules).
+  const rules = ProtectionSql.list(access.context.sql).map(Protection.summary);
   for (const c of req.commands) {
     const checked = !isRefName(c.ref)
       ? { error: "funny refname" }
@@ -434,7 +441,7 @@ async function openReceive(
             ? { error: BAD_PROPOSAL }
             : c.ref.startsWith(FOR) && c.new === ZERO_OID
               ? { error: NOTHING_TO_DELETE }
-              : await refCheck(once, c);
+              : await refCheck(once, c, rules);
     seen.add(c.ref);
     if ("error" in checked) refused.push({ ref: c.ref, ...checked });
     else {
@@ -604,6 +611,7 @@ async function commitReceive(
   const { context } = access;
   const o = req.outcome;
   const sent = await leakedSent(access, o);
+  const before = PushHooksSql.selectRegistration(context.sql);
   const reserved = PacksSql.receiveReserved(context.sql, req.id);
   if (
     reserved === null ||
@@ -612,7 +620,7 @@ async function commitReceive(
     !o.stored ||
     o.bytes <= reserved
   )
-    return applyReceive(access, req, sent);
+    return withStarts(access, before, applyReceive(access, req, sent));
   const repo = context.entity;
   const more = await context.ports.tenant.reserve(repo.tenantId, {
     repoId: repo.repoId,
@@ -620,8 +628,17 @@ async function commitReceive(
     use: "push",
     counted: ReplicationOps.streams(repo),
   });
-  if (!more.ok) return applyReceive(access, req, sent, overLimitWords(more));
-  const report = applyReceive(access, req, sent);
+  if (!more.ok)
+    return withStarts(
+      access,
+      before,
+      applyReceive(access, req, sent, overLimitWords(more)),
+    );
+  const report = await withStarts(
+    access,
+    before,
+    applyReceive(access, req, sent),
+  );
   if (more.reservationId !== "")
     PacksActor.enqueueSettleOf(
       context.sql,
@@ -630,6 +647,31 @@ async function commitReceive(
       0,
     );
   return report;
+}
+
+/**
+ * The report, with a line for each start of a named agent that the register.ts this push put in place
+ * would have refused now (PushHooksStartable.landingLines: none when it put none in place; else the
+ * directory 1 and each owner's home ≤ 3). The push has landed whatever they say.
+ */
+async function withStarts(
+  access: Repo.ContextAccess,
+  before: Registration | null,
+  report: Report,
+): Promise<Report> {
+  const { sql } = access.context;
+  const lines = await PushHooksStartable.landingLines(
+    access,
+    before,
+    () => ({
+      registration: PushHooksSql.selectRegistration(sql),
+      landing: PushHooksSql.selectLanding(sql)?.act ?? null,
+    }),
+    PushHooksStartable.readerOf(access),
+  );
+  return lines.length === 0
+    ? report
+    : { ...report, messages: [...(report.messages ?? []), ...lines] };
 }
 
 /**

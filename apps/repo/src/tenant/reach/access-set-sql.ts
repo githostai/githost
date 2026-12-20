@@ -1,5 +1,5 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
-// The access set's rows in the repository owner's Tenant (MECHANISMS.md §2; migrations/access-set): an agent's
+// The access set's rows in the repository owner's Tenant (docs/contributing/access.md; migrations/access-set): an agent's
 // creator path on its collaborator rows, its "all of <owner>'s repositories" row, and withdrawal
 // marks with the cascade's cursor. The rank that reads them is reach-sql.ts's agentRank.
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
@@ -44,18 +44,19 @@ const ALL_COLUMNS =
   "account_id AS accountId, role, creator_path AS creatorPath, given_at AS givenAt, giver_root AS giverRoot";
 
 /**
- * The time an act at `now` writes on a row it gives, or on a mark: past every live mark's. A mark takes
- * what was given at its own time or before, and one act can withdraw and then give (a grant replaced), or
- * two fall in one millisecond: so what's given after a mark is always later than it, and a mark after
- * that takes it. One read of the live marks, usually none.
+ * The time an act at `now` writes on a row it gives, or on a mark: past every mark's so far, live or
+ * finished (mark_clock). A mark takes what was given at its own time or before, and one act can withdraw
+ * and then give (a grant replaced), or two fall in one millisecond: so what's given after a mark is
+ * always later than it, and a mark after that takes it, since neither `now` nor the clock goes back.
+ * One read: the clock's row and the live marks, usually none.
  */
 function timeAfterMarks(sql: SqlStorage, now: number): number {
   const { last } = sql
-    .exec<{ readonly last: number | null }>(
-      "SELECT MAX(at) AS last FROM withdrawals",
+    .exec<{ readonly last: number }>(
+      "SELECT MAX((SELECT last FROM mark_clock WHERE id = 0), COALESCE((SELECT MAX(at) FROM withdrawals), 0)) AS last",
     )
     .one();
-  return last === null ? now : Math.max(now, last + 1);
+  return Math.max(now, last + 1);
 }
 
 function selectAgentAll(
@@ -235,12 +236,14 @@ function insertWithdrawal(
   cause: AuditCause | null,
   excepts = false,
 ): void {
+  const stamp = timeAfterMarks(sql, at);
+  sql.exec("UPDATE mark_clock SET last = ? WHERE id = 0", stamp);
   sql.exec(
     "INSERT INTO withdrawals (repo_id, path, at, role, cause, excepts, cursor_path, cursor_repo) " +
       "VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)",
     repoId,
     path,
-    timeAfterMarks(sql, at),
+    stamp,
     role,
     cause === null ? null : JSON.stringify(cause),
     excepts ? 1 : 0,
@@ -330,6 +333,59 @@ function accessBelow(
     )
     .toArray();
 }
+
+/** A person's own collaborator rows here given by `at`, at most `limit`, in repository order. */
+function accessOf(
+  sql: SqlStorage,
+  accountId: number,
+  at: number,
+  limit: number,
+): BelowRow[] {
+  return sql
+    .exec<BelowRow>(
+      "SELECT repo_id AS repoId, account_id AS accountId, role, creator_path AS creatorPath, " +
+        "given_at AS givenAt FROM access WHERE account_id = ? AND given_at <= ? ORDER BY repo_id LIMIT ?",
+      accountId,
+      at,
+      limit,
+    )
+    .toArray();
+}
+
+/** The repositories here a person was given by name, by their order, counted to `limit`: the count, and the first names. */
+function givenTo(
+  sql: SqlStorage,
+  accountId: number,
+  limit: number,
+  named: number,
+): { readonly n: number; readonly names: readonly string[] } {
+  const rows = sql
+    .exec<{ readonly name: string }>(
+      "SELECT r.name FROM access a JOIN repos r ON r.repo_id = a.repo_id WHERE a.account_id = ? " +
+        "ORDER BY a.repo_id LIMIT ?",
+      accountId,
+      limit,
+    )
+    .toArray();
+  return { n: rows.length, names: rows.slice(0, named).map((r) => r.name) };
+}
+
+/** Whether a mark of `accountId`'s leaving takes what they were given here by `at` (reach-sql.ts stands). */
+function leftSince(sql: SqlStorage, accountId: number, at: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM withdrawals WHERE repo_id = 0 AND path = ? AND excepts = 1 AND at >= ? LIMIT 1",
+        segment(accountId),
+        at,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** The person a path names alone, or null for an agent's. */
+const personAt = (path: string): number | null =>
+  path.length === SEGMENT ? (idsOf(path)[0] ?? null) : null;
 
 /** The next "all of" rows strictly below `path` after `cursorPath`, in path order, at most `limit`. */
 function allBelow(
@@ -636,15 +692,19 @@ function countHoldersBelow(
 }
 
 export {
+  accessOf,
   accessUnder,
   allUnder,
   countHoldersBelow,
   fillPaths,
+  givenTo,
   hasOtherPath,
+  leftSince,
   ownerPath,
   pathIds,
   pathTo,
   pathless,
+  personAt,
   setPaths,
   tenantsOf,
   treeRoot,

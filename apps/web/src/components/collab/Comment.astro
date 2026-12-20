@@ -7,14 +7,16 @@
  *
  * @example <Comment id="issuecomment-4" user={c.user} at={c.created_at} body={c.body} html={c.body_html} reactions={c.reactions} target="comment:4" canReact />
  */
+import MarkdownBox from "../MarkdownBox.astro";
 import type { Mentioned, Reactions as R, User } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
 import IdentityMark from "../IdentityMark.astro";
-import { agentPath, moment, sessionPath } from "../../lib/format";
+import { moment, sessionPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import { markWords, type ReachMark } from "../../lib/reach";
 import Label from "../Label.astro";
 import Time from "../Time.astro";
+import AgentName from "../AgentName.astro";
 import Who from "../Who.astro";
 import Confirm from "../Confirm.astro";
 import Menu from "../Menu.astro";
@@ -68,8 +70,7 @@ const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " :
 const editedAt = edited !== null ? ms(edited) : NaN;
 // A review that is only its verdict (no body, nothing below it) is a row, not a card with an empty
 // body: it gets a row's padding and centers its line, whether or not it has a border.
-// Who has heard it, and who hasn't yet (program#393, journeys 2 and 8): an agent by its own name.
-const shortName = (login: string) => login.slice(login.indexOf("/") + 1);
+// Who has heard it, and who hasn't yet (program#393, journeys 2 and 8), each agent named as Who names it here.
 const heardYet = heard.filter((m) => m.at !== null);
 const notYet = heard.filter((m) => m.at === null);
 const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !target;
@@ -78,7 +79,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
   <span class="comment-avatar"><IdentityMark name={user.login} kind={kindOf(user)} size={32} /></span>
   <article class="comment" id={id} aria-labelledby={`${id}-h`}>
     <header class="comment-head">
-      <p class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<a class="comment-reached" href={agentPath(a)}>{a}</a></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}</span></p>
+      <p class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<AgentName class="comment-reached" login={a} /></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}</span></p>
       {/* A review's verb says its verdict ("requested changes at 62409087") and its card's edge
           carries the tone: a "changes requested" badge beside the verb said it again. */}
       {isAuthor && <Label size="sm">Author</Label>}
@@ -93,7 +94,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
       )}
     </header>
     {deleting !== undefined && (
-      <Confirm id={`${id}-delete`} title="Delete this comment?" action={deleting.action} value="delete-comment" confirm="Yes, delete the comment" cancel={deleting.cancel}>
+      <Confirm id={`${id}-delete`} title="Delete this comment?" action={deleting.action} value="delete-comment" confirm="Delete this comment" cancel={deleting.cancel}>
         {deleting.consequence}
         <input slot="fields" type="hidden" name="entry" value={deleting.entry} />
       </Confirm>
@@ -103,7 +104,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
         <input type="hidden" name="entry" value={editing.entry} />
         <input type="hidden" name="markdown_was" value={body ?? ""} />
         <label for={`${id}-text`} class="sr-only">Comment text</label>
-        <textarea id={`${id}-text`} name="markdown" data-keep={`edit:${id}`} rows="6" required data-focus-on-load>{body ?? ""}</textarea>
+        <MarkdownBox><textarea id={`${id}-text`} name="markdown" data-keep={`edit:${id}`} rows="6" required data-focus-on-load>{body ?? ""}</textarea></MarkdownBox>
         <div class="comment-edit-acts">
           <a class="btn" href={editing.cancel} data-keep-cancel>Cancel</a>
           <button class="btn btn-primary" type="submit" name="action" value={editing.value ?? "edit-comment"}>Update comment</button>
@@ -117,10 +118,10 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
     {heard.length > 0 && editing === undefined && (
       <ul class="comment-heard" aria-label="Who has heard it">
         {heardYet.map((m) => (
-          <li class="heard-yes"><Icon name="check" /><a class="heard-who" href={agentPath(m.agent)}>{shortName(m.agent)}</a> heard it {m.session !== null ? <a href={sessionPath(m.agent, m.session)}><Time at={ms(m.at ?? "")} /></a> : <Time at={ms(m.at ?? "")} />}</li>
+          <li class="heard-yes"><Icon name="check" /><AgentName class="heard-who" login={m.agent} /> heard it {m.session !== null ? <a href={sessionPath(m.agent, m.session)}><Time at={ms(m.at ?? "")} /></a> : <Time at={ms(m.at ?? "")} />}</li>
         ))}
         {notYet.map((m) => (
-          <li class="heard-not"><span class="heard-dot" aria-hidden="true"></span><a class="heard-who" href={agentPath(m.agent)}>{shortName(m.agent)}</a> hasn't heard it yet</li>
+          <li class="heard-not"><span class="heard-dot" aria-hidden="true"></span><AgentName class="heard-who" login={m.agent} /> hasn't heard it yet</li>
         ))}
       </ul>
     )}

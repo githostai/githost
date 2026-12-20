@@ -25,7 +25,7 @@ import CouldntRead from "../../components/CouldntRead.astro";
 import { asksWhenArchived, readyOrder, readyTier, threadKind } from "../../lib/ready-list";
 import { READY_WORDS } from "../../lib/ready";
 import { notificationsPath, ownerObvious, repoPath } from "../../lib/format";
-import { flash, load } from "../../lib/page";
+import { flash, loadFound } from "../../lib/page";
 
 const s = Astro.locals.services;
 const sp = Astro.url.searchParams;
@@ -87,7 +87,7 @@ if (Astro.request.method === "POST") {
 // counts. Messages (from anyone, an agent or a person) and account notices (a plan's
 // warnings, billing) are the threads with no repository, in the same list; account notices aren't
 // "participating".
-const data = await load(Astro, () =>
+const data = await loadFound(Astro, "Your notifications", () =>
   Promise.all([
     Inbox.threads(s, { all: view === "all", participating: view === "participating", repo, ready: view === "ready", cursor, limit: PER_PAGE }),
     Inbox.threads(s, { all: true, participating: false, repo: null, cursor: undefined, limit: RECENT }),
@@ -169,17 +169,13 @@ const orgs = inbox.filter(isOrg);
 if (repo !== null && !repos.includes(repo) && !orgs.includes(repo)) repos.unshift(repo);
 
 /**
- * Whom an agent acts for, said only for someone else's agent: never for the reader's own, an
- * agent's fellow agents of its owner, or an org's the reader is in. A team's lines read "lead", not
- * "lead for githost" on every one.
+ * The reader and their organizations go without saying on their own notifications: their agents read
+ * by their short names ("lead", not "githost/lead" on every line), anyone else's by its login
+ * (lib/format.ts agentNamed).
  */
 const mine = new Set([me?.name ?? "", ...myOrgList.map((o) => o.org)].map((x) => x.toLowerCase()));
-const whose = (actor: { readonly login: string; readonly owner?: string | undefined }): { forWhom?: string; saidFor?: string } => {
-  const owner = actor.owner ?? (actor.login.includes("/") ? actor.login.split("/")[0] : undefined);
-  if (owner === undefined) return {};
-  const obvious = mine.has(owner.toLowerCase()) || ownerObvious(owner, undefined, me);
-  return obvious ? { saidFor: owner } : { forWhom: owner };
-};
+const mineNames: ReadonlySet<string> = new Set([...(me !== null ? [me.name] : []), ...myOrgList.map((o) => o.org)]);
+const whose = (actor: { readonly login: string; readonly owner?: string | undefined }): { forWhom: string | undefined; obvious: ReadonlySet<string> } => ({ forWhom: actor.owner, obvious: mineNames });
 
 /**
  * The reader's own agents by their short names in what githost wrote ("scout used up its budget",
@@ -333,7 +329,7 @@ const self = here();
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
                   <div class="n-body">
                     <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {others === 0 ? "has" : `and ${String(others)} more of your agents have`} {waitingFull ? `${String(more + 1)} or more` : more + 1} pull requests {w.kind === "merge" ? "ready to merge" : "ready for your review"} in <a class="n-title" href={`${repoPath(w.repo)}/pulls`}>{handle(w.repo)}</a></p>
-                    <p class="n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span class="n-dot"><Time at={w.since} /></span></p>
+                    <p class="facts-line n-meta"><span class="n-where">The longest waiting, #{w.number}: {w.title}</span><span><Time at={w.since} /></span></p>
                   </div>
                   <div class="n-actions"><Button href={`${repoPath(w.repo)}/pulls`} size="sm" class="n-ask" aria-label={`Open the pull requests in ${handle(w.repo)}`}>Open them</Button></div>
                 </li>
@@ -342,7 +338,7 @@ const self = here();
                   <span class="n-kind" aria-hidden="true"><Icon name="git-pull-request" /></span>
                   <div class="n-body">
                     <p class="n-said-by"><Who name={w.author} kind="Bot" size={16} {...whose({ login: w.author })} /> {w.kind === "merge" ? READY_WORDS.merge : "has this ready for your review:"} <a class="n-title" href={w.href}>{w.title}</a></p>
-                    <p class="n-meta"><span class="n-where">{handle(w.repo)} #{w.number}</span><span class="n-dot"><Time at={w.since} /></span></p>
+                    <p class="facts-line n-meta"><span class="n-where">{handle(w.repo)} #{w.number}</span><span><Time at={w.since} /></span></p>
                   </div>
                   <div class="n-actions"><Button href={w.href} size="sm" class="n-ask" aria-label={`${w.kind === "merge" ? `Open #${String(w.number)}` : "Review"}: ${w.title}`}>{w.kind === "merge" ? `Open #${String(w.number)}` : "Review"}</Button></div>
                 </li>

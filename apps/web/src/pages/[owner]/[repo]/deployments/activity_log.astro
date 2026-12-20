@@ -5,6 +5,7 @@
  * first, each with its newest status's state and words, its commit and ref, who made it and when.
  * Subrequests, at most: the repository (2), the page (1), the people (1): 4.
  */
+import Blankslate from "../../../../components/Blankslate.astro";
 import DataTable from "../../../../components/DataTable.astro";
 import Oid from "../../../../components/Oid.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
@@ -14,7 +15,7 @@ import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { commitPath, deploymentsPath, environmentPath, repoParam } from "../../../../lib/format";
-import { load } from "../../../../lib/page";
+import { loadFound } from "../../../../lib/page";
 import { readActivity, servedAt, webLink } from "../../../../lib/repo/deployments";
 import { repoPage } from "../../../../lib/repo/page";
 
@@ -24,7 +25,7 @@ const environment = filter !== null && filter !== "" ? filter : undefined;
 const before = Astro.url.searchParams.get("before");
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
-const data = await load(Astro, () => readActivity(Astro.locals.services, found, environment, before));
+const data = await loadFound(Astro, "This repository's deployments", () => readActivity(Astro.locals.services, found, environment, before));
 if (data instanceof Response) return data;
 const { items, next } = data;
 const here = environment === undefined ? `${deploymentsPath(name)}/activity_log` : environmentPath(name, environment);
@@ -34,7 +35,7 @@ const title = environment === undefined ? "All deployments" : environment;
 <Layout title={`${title} · Deployments · ${name}`} repo={{ name, tab: "code", code: "deployments", detail: found.detail, openPulls: found.openPulls }}>
   <PageHeader title={title}><Fragment slot="description">Newest first · <a href={deploymentsPath(name)}>Environments</a></Fragment></PageHeader>
   {items.length === 0 ? (
-    <div class="empty stack"><p>{environment === undefined ? "No deployments yet." : `No deployments to ${environment}.`}</p></div>
+    <Blankslate icon="rocket" level={2} title={environment === undefined ? "No deployments yet" : `No deployments to ${environment} yet`}>Each one shows here with its commit, who deployed it and how it went.</Blankslate>
   ) : (
     <div class="stack">
       <Pagination label="Deployment pages" newest={before !== null ? here : undefined} older={older}>

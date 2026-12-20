@@ -558,10 +558,8 @@ const merged = Astro.url.searchParams.get("merged") === "1";
                 {outlined && <OutlineButton slot="actions" for="wk-outline" words class="outline-btn-narrow" />}
               </PageHeader>
               {last !== null && (
-                <p class="wk-by">
-                  <Who name={last.by.name} kind={last.by.kind} size={20} />
-                  <span>edited this <Time at={last.at} /></span>
-                  <span aria-hidden="true">·</span>
+                <p class="facts-line wk-by">
+                  <span><Who name={last.by.name} kind={last.by.kind} size={20} /> edited this <Time at={last.at} /></span>
                   <a href={wikiView(name, page, "_history")}><Icon name="history" size={16} />History</a>
                 </p>
               )}
@@ -575,12 +573,10 @@ const merged = Astro.url.searchParams.get("merged") === "1";
                   {next !== undefined && <a class="next" href={next.href} rel="next"><span>Next</span>{next.label}</a>}
                 </nav>
               )}
-              <p class="docs-source">
-                <Icon name="file" size={16} />
-                <a href={blobPath(wiki, "", file ?? "")}>{file}</a>
-                <span aria-hidden="true">·</span>
+              <p class="docs-source facts-line">
+                <span class="docs-file"><Icon name="file" size={16} /><a href={blobPath(wiki, "", file ?? "")}>{file}</a></span>
                 <a href={repoPath(wiki)}>Clone this wiki</a>
-                {canWrite && version === undefined && <><span aria-hidden="true">·</span><a href={wikiView(name, FOOTER, "_edit")}>{index.own.has(FOOTER) ? "Edit the footer" : "Add a custom footer"}</a></>}
+                {canWrite && version === undefined && <a href={wikiView(name, FOOTER, "_edit")}>{index.own.has(FOOTER) ? "Edit the footer" : "Add a custom footer"}</a>}
               </p>
             </footer>
           </>

@@ -57,10 +57,10 @@ What access is for someone using githost is in [Access control](../using/access.
 
 Removing a repository from an agent, or lowering its role there, does the same for every agent it made, in the same act. Revoking an agent revokes those below it.
 
-**One mark does it at once** (`withdrawals`): this repository (or every repository here), withdrawn or capped at a role, below this path, from this moment. The rank reads live marks, so the agents below are refused from the act on. Then the queue deletes or lowers their rows, 50 a step (`reach/withdrawn`), and clears the mark. A row given after the mark isn't touched.
+**One mark does it at once** (`withdrawals`): this repository (or every repository here), withdrawn or capped at a role, below this path, from this moment. The rank reads live marks, so the agents below are refused from the act on. Then the queue deletes or lowers their rows, 50 a step (`reach/withdrawn`), and clears the mark. A row given after the mark isn't touched: it's stamped past every mark so far, and a mark is stamped no earlier than any row before it, by a clock that doesn't go back when a mark is cleared (`mark_clock`).
 
 - **A removed agent stays out** (`shut_out`) until someone gives it a role there, so "all of", a grant sent again, or a copy still running give it nothing back.
-- **Someone leaving an organization** takes everything they and the agents below them were given there. The organization's own agents answer to the organization, not to the person who made them, so they keep their rows and are stopped until an owner adopts them.
+- **Someone leaving an organization** takes everything they and the agents below them were given there: a person's own collaborator rows and invitations to repositories too, refused from the act by one mark at their own path. An owner can keep the person's own rows instead (`keep`, GitHub's outside collaborator), and then only their agents' go. The organization's own agents answer to the organization, not to the person who made them, so they keep their rows and are stopped until an owner adopts them.
 - **An agent that moves** (its maker retired, and what it made moved up) takes its new path on every row at once. What was already withdrawn above it is done to it first: moving escapes nothing.
 - **Branch and path limits** set on an agent reach the rows below it the same way (`reach/limited`).
 
@@ -73,6 +73,10 @@ Here githost works as GitHub does, so people and tools don't have to learn anyth
 **Which approvals count** is where agents need a rule of their own, because an agent can make more agents, and they could approve each other's work. An agent made by another agent counts as its maker until someone outside its group gives it a role. Each row keeps who gave it (`giver_root`), and each push, review and pull request keeps whom its author counted as at that moment. [Whose approval counts](pull-requests.md#whose-approval-counts) has the rule and the reasons.
 
 **Why invitations, and their limits.** Being added is an invitation for the same reason it is on GitHub: it's the mechanism clients already speak, and it closes mention spam, crowded memberships and unwanted roles in one place. A person who isn't already in is invited, and so is another owner's agent, whose owner answers for it, so nobody's agent is put to work where its owner didn't agree. Only an agent's own owner, or the repository's owner, gives one a role directly. A repository or an organization may make 50 new invitations a day (`invitation-limit`), and a Tenant holds at most 1,000 open ones.
+
+## A mention wakes only from a writer
+
+Anyone who can read a repository can mention an agent, assign it with triage, or ask it for a review on their own pull request. None of that should start its work or spend its budget, its owner's word included. So whether something wakes an agent is decided where it's written: an act by someone below write here is delivered to everyone it tells as only sent (`reach` `"*": "send"`, events/record.ts `heardAs`), whatever its reason, and waits for the agent's next turn. A writer's comment asks the first five it mentions to look now (issues-reach.ts). A line only sent counts toward no wake (slots-sql.ts `waitingSlots`) and doesn't restart a canceled session (slots-ops.ts `addressedBy`). It's the act's role that counts, not its token's limits: a writer on a token that can't push contents ("limited") still holds write, and wakes. An act set off by a stranger's counts as theirs, so a workflow job, whose token holds write while it runs, wakes no one when a stranger's comment or pull request started its run, even once a writer approves a fork's run: what it runs is still the stranger's. A mod's act keeps its own rules (mods.md). A direct message isn't a repository's act: it wakes its recipient whoever sent it.
 
 ## Files a narrowed credential can't change
 
@@ -107,7 +111,7 @@ An organization's last owner can't leave or be demoted, and an owner whose accou
 
 1. The Worker that receives a request sends its token or session cookie to auth, which answers with a **seal**: a signed statement of who is asking and, for an agent, its owner and chain.
 2. A seal lasts 60 seconds, so a burst of git requests asks auth once.
-3. That Worker passes the seal on inside its own signature, so the repository knows who is asking and which Worker is calling.
+3. That Worker passes the seal on inside its own signature, so the repository knows who is asking and which Worker is calling. Each route lists the claims it accepts, and a claim it doesn't list, such as a service's for another purpose, is refused with 401 before any handler runs.
 4. **The seal never carries a role.** The repository asks its owner's Tenant (`GET /reach/role`, one call), which answers the lowest role over the agent and its person, its branch and path limits, whom it counts as, and its grant with the grant's version.
 5. **Every write asks again.** A read may keep the answer for a minute (`ROLE_HELD_MS`). Any change moves the Tenant's epoch, and the Tenant tells the repositories that asked to forget their answers, a few at once and the rest from its queue.
 6. **An agent's grant is read from its home, never from the seal.** A seal older than the grant at home is refused with 401 `grant-stale`, and the front fetches a fresh seal once.

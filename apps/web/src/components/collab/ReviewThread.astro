@@ -18,9 +18,10 @@
  *
  * @example <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} context here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
+import MarkdownBox from "../MarkdownBox.astro";
 import type { Can } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
-import { agentPath, moment, plural } from "../../lib/format";
+import { moment, plural } from "../../lib/format";
 import type { ReachHere } from "../../lib/reach";
 import Reach from "./Reach.astro";
 import { hasSuggestion } from "../../lib/markdown";
@@ -32,6 +33,7 @@ import Icon from "../Icon.astro";
 import Menu from "../Menu.astro";
 import Label from "../Label.astro";
 import Time from "../Time.astro";
+import AgentName from "../AgentName.astro";
 import Who from "../Who.astro";
 import Body from "./Body.astro";
 import Reactions from "./Reactions.astro";
@@ -112,7 +114,7 @@ const replyId = `reply-${t.id}`;
         {(!(rootNamed && i === 0) || isDraft(c) || mayChange(c)) && (
           <div class:list={["tc-head", { "tc-menu-only": rootNamed && i === 0 && !isDraft(c) }]}>
             <p class="tc-who">
-              {!(rootNamed && i === 0) && <><Who name={c.user.login} kind={kindOf(c.user)} showKind forWhom={owners?.get(c.user.login)} via={c.via ?? undefined} />{askedOf(c).length > 0 && <span class="tc-asked"> asked {askedOf(c).map((a, j, all) => <>{joinOf(j, all.length)}<a href={agentPath(a)}>{a}</a></>)} to look now</span>}{!isDraft(c) && <>{askedOf(c).length > 0 ? " · " : " "}<a class="muted" href={`#discussion_r${c.id}`}><Time at={ms(c.created_at)} /></a></>}</>}
+              {!(rootNamed && i === 0) && <><Who name={c.user.login} kind={kindOf(c.user)} showKind forWhom={owners?.get(c.user.login)} via={c.via ?? undefined} />{askedOf(c).length > 0 && <span class="tc-asked"> asked {askedOf(c).map((a, j, all) => <>{joinOf(j, all.length)}<AgentName login={a} /></>)} to look now</span>}{!isDraft(c) && <>{askedOf(c).length > 0 ? " · " : " "}<a class="muted" href={`#discussion_r${c.id}`}><Time at={ms(c.created_at)} /></a></>}</>}
               {edited(c) && !(rootNamed && i === 0) && <span class="tc-edited muted" title={`Edited ${moment(ms(c.updated_at ?? c.created_at))}`}> · edited</span>}
               {author === c.user.login && !(rootNamed && i === 0) && <> <Label size="sm">Author</Label></>}{isDraft(c) && <> <Label size="sm" variant="attention">Pending</Label></>}
             </p>
@@ -127,7 +129,7 @@ const replyId = `reply-${t.id}`;
           </div>
         )}
         {mayChange(c) && change !== undefined && change.deleting === String(c.id) && (
-          <Confirm id={`discussion_r${c.id}-delete`} title="Delete this comment?" action={change.here} value="line-delete" confirm="Yes, delete the comment" cancel={`${change.here}#discussion_r${c.id}`}>
+          <Confirm id={`discussion_r${c.id}-delete`} title="Delete this comment?" action={change.here} value="line-delete" confirm="Delete this comment" cancel={`${change.here}#discussion_r${c.id}`}>
             It's gone for everyone, with its reactions{c.id === t.root.id && t.comments.length > 1 ? "; the replies stay" : ""}.
             <input slot="fields" type="hidden" name="comment" value={String(c.id)} />
           </Confirm>
@@ -137,7 +139,7 @@ const replyId = `reply-${t.id}`;
             <input type="hidden" name="comment" value={String(c.id)} />
             <input type="hidden" name="body_was" value={c.body} />
             <label for={`line-text-${c.id}`} class="sr-only">Comment text</label>
-            <textarea id={`line-text-${c.id}`} name="body" data-keep={`line-edit:${c.id}`} rows="4" required data-focus-on-load>{c.body}</textarea>
+            <MarkdownBox original={lines.join("\n")}><textarea id={`line-text-${c.id}`} name="body" data-keep={`line-edit:${c.id}`} rows="4" required data-focus-on-load>{c.body}</textarea></MarkdownBox>
             <div class="tc-change-acts">
               <a class="btn" href={`${change.here}#discussion_r${c.id}`} data-keep-cancel>Cancel</a>
               <button class="btn btn-primary" type="submit" name="action" value="line-edit">Update comment</button>
@@ -153,7 +155,7 @@ const replyId = `reply-${t.id}`;
                 <input type="hidden" name="comment" value={String(c.id)} />
                 <input type="hidden" name="body_was" value={c.body} />
                 <label for={`edit-${c.id}`} class="sr-only">Edit your pending comment on {t.path}{t.line ? ` line ${t.line}` : ""}</label>
-                <textarea id={`edit-${c.id}`} name="body" data-keep={`pending-edit:${c.id}`} rows="3" required>{c.body}</textarea>
+                <MarkdownBox original={lines.join("\n")}><textarea id={`edit-${c.id}`} name="body" data-keep={`pending-edit:${c.id}`} rows="3" required>{c.body}</textarea></MarkdownBox>
                 <div class="btn-group"><button type="submit" class="btn btn-sm">Save</button></div>
               </form>
             </details>
@@ -187,7 +189,7 @@ const replyId = `reply-${t.id}`;
         <input type="hidden" name="action" value="reply" />
         <input type="hidden" name="comment" value={String(t.id)} />
         <label for={replyId} class="sr-only">Reply to the thread on {t.path}{t.line ? ` line ${t.line}` : ""}</label>
-        <textarea id={replyId} name="body" data-keep={`reply:${t.id}`} rows="3" required></textarea>
+        <MarkdownBox original={lines.join("\n")}><textarea id={replyId} name="body" data-keep={`reply:${t.id}`} rows="3" required></textarea></MarkdownBox>
         {here !== undefined && <Reach repo={here.repo} here={here} />}
         <div class="btn-group"><button type="submit" class="btn btn-sm">Reply</button></div>
       </form>

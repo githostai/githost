@@ -1255,6 +1255,60 @@ fn claude_code_says_whether_anyone_is_signed_in() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// What `join` and `start` say of Claude Code's sandbox, beside the sandbox itself running one command, by
+/// `srt` (@anthropic-ai/sandbox-runtime, which Claude Code's is). They have to agree: a check that passes where
+/// every command then fails lets an agent spend its turn on nothing. Without `srt` there's nothing to
+/// compare, and it only says what the check said. `WALLS_SANDBOX=restricted` is a computer where it can't run,
+/// as Ubuntu 24.04 comes, and both have to say so. `WALLS_SANDBOX=shadowed` is one where the bubblewrap first
+/// on PATH works and the system's doesn't: `srt` uses the first, but an agent's shell can reach the other, so
+/// the check has to say no where `srt` runs.
+#[test]
+#[ignore = "needs Claude Code"]
+fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
+    let claude = std::env::var("CLAUDE").unwrap_or_else(|_| "claude".into());
+    let env: Vec<(String, String)> = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR"]
+        .iter()
+        .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
+        .collect();
+    let said = githostd::walls::agents_can_start(&claude, &env);
+    println!("githost-runner's check: {said:?}");
+    let ran = Command::new("srt")
+        .args(["-c", "echo inside"])
+        .stdin(Stdio::null())
+        .output();
+    let Ok(ran) = ran else {
+        println!("no srt here, so nothing to compare");
+        return;
+    };
+    let works = ran.status.success() && String::from_utf8_lossy(&ran.stdout).contains("inside");
+    println!(
+        "srt: {} {}",
+        ran.status,
+        String::from_utf8_lossy(&ran.stderr)
+            .lines()
+            .last()
+            .unwrap_or("")
+    );
+    if std::env::var("WALLS_SANDBOX").as_deref() == Ok("shadowed") {
+        assert!(
+            works,
+            "the bubblewrap first on PATH didn't run, so nothing was tried"
+        );
+        assert!(
+            said.is_err(),
+            "the system's bubblewrap can't run it, and the check didn't say so"
+        );
+        return;
+    }
+    assert_eq!(said.is_ok(), works, "the check and the sandbox disagree");
+    if std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted") {
+        assert!(
+            !works,
+            "the sandbox ran where it was meant not to, so nothing was tried"
+        );
+    }
+}
+
 /// Every file, link and folder under `at`, with what would show it changed.
 fn all_in(at: &Path, but: &[&Path], found: &mut BTreeMap<PathBuf, String>) {
     for e in std::fs::read_dir(at).into_iter().flatten().flatten() {

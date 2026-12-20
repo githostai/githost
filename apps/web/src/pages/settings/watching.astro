@@ -1,7 +1,6 @@
 ---
-import Count from "../../components/Count.astro";
 import Pagination from "../../components/Pagination.astro";
-import { atLeast, exactly, keyAt, keyLinks } from "../../lib/paging";
+import { keyAt, keyLinks } from "../../lib/paging";
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
@@ -65,11 +64,6 @@ const ended = Date.now() - Number(Astro.url.searchParams.get("at") ?? 0);
 const gone = ended >= 0 && ended < 60_000 ? Astro.url.searchParams.get("gone") : null;
 const list = watchPage.items.filter((w) => `${w.repoId}:${w.id}` !== gone);
 const whole = watchPage.repos.filter((r) => `repo:${r.repoId}` !== gone);
-// The Inbox gives no total: the first page counts exactly when it's the only one, else at least
-// what it holds and one more; a later page counts only its own (the trail is the browser's to send).
-const n = list.length;
-const total = at.after === null ? (watchPage.next === null ? exactly(n) : atLeast(n + 1)) : atLeast(n);
-const why = at.after === null ? "Counted to this page: the rest are on the pages after it" : "Counted on this page: the ones before it aren't counted again";
 const note = flash(Astro.url);
 // By repository, as the Inbox lists them; watches whose repository is gone last, unlinked, so
 // they can still be ended.
@@ -101,16 +95,16 @@ const endable = (repo: string | null): boolean => repo !== null;
 <SettingsLayout title="Watching" current="watching">
   <PageHeader title="Watching">
     <Fragment slot="description">
-      What you hear about beyond what you take part in: everything said and released in a repository, or changes to a file or folder. Choose Watch at the top of a repository, or on a file or folder in it. Agents watch through githost's MCP server, and can also wait for one thing, such as a build finishing.
+      What you hear about beyond what you take part in: everything said and released in a repository, or changes to a file or folder. Agents watch through githost's MCP server, and can also wait for one thing, such as a build finishing.
     </Fragment>
   </PageHeader>
 
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
-    {whole.length > 0 && <>
-      <div class="set-head watch-head"><h2 id="w-repos">Repositories</h2></div>
-      <section aria-labelledby="w-repos" class="set-sec">
+    {whole.length > 0 && (
+      <section aria-labelledby="w-repos" class="watch-kind">
+        <div class="set-head watch-head"><h2 id="w-repos">Repositories</h2></div>
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby="w-repos">
             {whole.map((r) => (
@@ -138,8 +132,7 @@ const endable = (repo: string | null): boolean => repo !== null;
         </div>
         {watchPage.moreRepos && <p class="muted small">These are the first {whole.length}. <code>GET /user/subscriptions</code> lists them all.</p>}
       </section>
-    </>}
-    {list.length > 0 && <div class="set-head watch-head">{whole.length > 0 && <h2>Files and folders</h2>}<p class="set-count"><Count n={total} one="watch" many="watches" why={why} /></p></div>}
+    )}
     <Pagination label="Watch pages" previous={links.previous} following={links.next}>
       {list.length === 0 ? whole.length === 0 && (
         <section class="set-sec" aria-label="Watching">
@@ -147,7 +140,10 @@ const endable = (repo: string | null): boolean => repo !== null;
             <p class="set-empty"><Icon name="eye" /> You aren't watching anything. Choose Watch at the top of a repository to hear what's said in it, or on a file or folder to hear when someone else changes it.</p>
           </div>
         </section>
-      ) : repos.map((repo, i) => (
+      ) : (
+        <section class="watch-kind" aria-label="Files and folders">
+          {whole.length > 0 && <div class="set-head watch-head"><h2>Files and folders</h2></div>}
+          {repos.map((repo, i) => (
         <section aria-labelledby={`w-${i}`} class="set-sec">
           <div class="set-head">
             <RepoHeading id={`w-${i}`}>{repo !== null ? <a href={repoPath(repo)}>{repo}</a> : "Deleted repositories"}</RepoHeading>
@@ -201,11 +197,15 @@ const endable = (repo: string | null): boolean => repo !== null;
             </ul>
           </div>
         </section>
-      ))}
+          ))}
+        </section>
+      )}
     </Pagination>
   </div>
 </SettingsLayout>
 <style>
+  /* One kind of watch: its head, then its sheets, closer to each other than the two kinds are. */
+  .watch-kind { display: flex; flex-direction: column; gap: var(--gap-rows); }
   /* A head over several sheets, in line with the words in them as each sheet's own head is. */
   .watch-head { padding-inline: var(--head-inset); }
   .watch-paths { overflow-wrap: anywhere; }

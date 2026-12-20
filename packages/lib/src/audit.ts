@@ -53,11 +53,11 @@ type AuditWhy =
   /** Roles an agent held through its grant or its maker, written as its own rows (reach 0022). */
   | "access-set"
   /**
-   * A repository withdrawn from an agent above (MECHANISMS.md §2's cascade), or lowered there; `act`
+   * A repository withdrawn from an agent above (docs/contributing/access.md cascade), or lowered there; `act`
    * is the withdrawal's.
    */
   | "withdrawn-above"
-  /** What an agent another agent made was given of its maker's roles, at its making (MECHANISMS.md §2). */
+  /** What an agent another agent made was given of its maker's roles, at its making (docs/contributing/access.md). */
   | "made-by-agent"
   /** The rows an organization's agent's grant names, as it was made or its grant replaced. */
   | "granted"
@@ -338,6 +338,8 @@ interface AuditListed {
   readonly names: readonly AuditNamedAccount[];
   /** The teams it names (as `who` or `on`), by slug: as they were then where that's known, else as now. */
   readonly teams: readonly AuditNamedAccount[];
+  /** The Project it's `on`, by its title as now: the Tenant reads it from the directory (none when it's gone). */
+  readonly projects: readonly AuditNamedAccount[];
   readonly repository: string | null;
 }
 
@@ -419,4 +421,18 @@ export type {
   AuditListed as Listed,
   AuditPage as Page,
 };
-export { NOBODY, actorOf, actorOfClaims, causeOf, parseActor, parseCause };
+/**
+ * The origin of an entry a restore of the instance put back from its backup (repo's audit-backup-ops.ts):
+ * no object's copies can have it, since theirs are a letter and a number.
+ */
+const RESTORED_ORIGIN = "restored";
+
+export {
+  NOBODY,
+  RESTORED_ORIGIN,
+  actorOf,
+  actorOfClaims,
+  causeOf,
+  parseActor,
+  parseCause,
+};

@@ -9,7 +9,6 @@ import * as Queue from "@githost/lib/queue";
 import type * as AgentWork from "../agent-work/agent-work.ts";
 import * as AuditActor from "../audit/audit-actor.ts";
 import * as CiActor from "../ci/ci-actor.ts";
-import * as RecordActor from "../record/record-actor.ts";
 import * as IssuesActor from "../issues/issues-actor.ts";
 import * as ProjectItemsOps from "../project-items/project-items-ops.ts";
 import * as MergeActor from "../merge/merge-actor.ts";
@@ -20,6 +19,7 @@ import * as ProtectionActor from "../protection/protection-actor.ts";
 import * as ProvenanceActor from "../provenance/provenance-actor.ts";
 import * as PullsActor from "../pulls/pulls-actor.ts";
 import * as ReleasesActor from "../releases/releases-actor.ts";
+import * as ImagesActor from "../images/images-actor.ts";
 import * as RefsActor from "../refs/refs-actor.ts";
 import * as ObjectsActor from "../objects/objects-actor.ts";
 import * as ReplicationActor from "../replication/replication-actor.ts";
@@ -55,9 +55,9 @@ type RepoDomainMessage =
   | PacksActor.Message
   | MergeActor.Message
   | MergeQueueActor.Message
-  | RecordActor.Message
   | ProtectionActor.Message
   | ReleasesActor.Message
+  | ImagesActor.Message
   | WatchesActor.Message
   | OverlapsActor.Message
   | ProvenanceActor.Message
@@ -119,8 +119,6 @@ async function receiveRepoDomainMessage(
         access,
         message as MergeQueueActor.Message,
       );
-    case "record":
-      return RecordActor.receive(access, message as RecordActor.Message);
     case "protection":
       return ProtectionActor.receive(
         access,
@@ -134,6 +132,8 @@ async function receiveRepoDomainMessage(
       return CiActor.receive(access, message as CiActor.Message);
     case "releases":
       return ReleasesActor.receive(access, message as ReleasesActor.Message);
+    case "images":
+      return ImagesActor.receive(access, message as ImagesActor.Message);
     case "forks":
       return ForksActor.receive(access, message as ForksActor.Message);
     case "wiki":
@@ -171,10 +171,10 @@ const repoDomainPolicies: Queue.Policies<RepoDomainMessage> = {
   ...ReplicationActor.policies,
   ...MergeActor.policies,
   ...MergeQueueActor.policies,
-  ...RecordActor.policies,
   ...PacksActor.policies,
   ...ProtectionActor.policies,
   ...ReleasesActor.policies,
+  ...ImagesActor.policies,
   ...WatchesActor.policies,
   ...OverlapsActor.policies,
   ...ProvenanceActor.policies,

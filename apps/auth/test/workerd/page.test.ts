@@ -328,6 +328,7 @@ describe("GET /page", () => {
       give: false,
       revoke: true,
       restore: true,
+      grant: true,
     };
     const none = {
       goal: false,
@@ -339,6 +340,7 @@ describe("GET /page", () => {
       give: false,
       revoke: false,
       restore: false,
+      grant: false,
     };
     const callers: readonly (readonly [string, string, Page.May])[] = [
       [
@@ -352,10 +354,23 @@ describe("GET /page", () => {
       [
         "a deputy",
         await sealOf(deputy),
-        { ...all, fund: false, give: true, revoke: false, restore: false },
+        {
+          ...all,
+          fund: false,
+          give: true,
+          revoke: false,
+          restore: false,
+          // It may set the grant within what a person chose, and the choice itself is a person's.
+          grant: false,
+        },
       ],
       ["an agent beside it", await sealOf(sibling), none],
-      ["an administrator", await principalSeal("admin", "session"), all],
+      // An administrator stops and revokes any agent, and what it may do stays its owner's to choose.
+      [
+        "an administrator",
+        await principalSeal("admin", "session"),
+        { ...all, grant: false },
+      ],
       ["a stranger", await principalSeal("stranger", "session"), none],
     ];
     for (const [who, seal, may] of callers)

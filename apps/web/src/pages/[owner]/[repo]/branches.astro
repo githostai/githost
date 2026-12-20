@@ -13,6 +13,7 @@
  * Delete (1 call). One with an open pull request asks first (`?confirm=delete&branch=`). A deleted
  * branch's tip is kept, to restore below.
  */
+import Blankslate from "../../../components/Blankslate.astro";
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
 import Flash from "../../../components/Flash.astro";
@@ -29,7 +30,7 @@ import Who from "../../../components/Who.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { branchesPath, cloneUrl, commitPath, commitsPath, comparePath, plural, pullPath, repoActivityPath, refName, repoParam, treePath } from "../../../lib/format";
 import { viewerCan } from "../../../lib/can";
-import { flash, load } from "../../../lib/page";
+import { flash, loadFound } from "../../../lib/page";
 import { keptTip, restoreAction, RESTORE_WINDOW_DAYS, type Refusal } from "../../../lib/restore";
 import { readDeleted, repoRestore } from "../../../lib/repo/kept";
 import { createBranch, deleteBranch } from "../../../lib/repo/branch-writes";
@@ -47,7 +48,7 @@ const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
 const code = await Astro.locals.services.code();
-const list = await load(Astro, () => code.branches(name, { page: pageNo, q: filter !== "" ? filter : undefined }));
+const list = await loadFound(Astro, "This repository's branches", () => code.branches(name, { page: pageNo, q: filter !== "" ? filter : undefined }));
 if (list instanceof Response) return list;
 const canWrite = viewerCan(repo, "contents:write");
 const here = (extra: Record<string, string> = {}) => {
@@ -101,7 +102,7 @@ if (Astro.request.method === "POST") {
   }
 }
 // Who can write sees what was deleted: a deletion may be someone taking something back.
-const deleted = canWrite ? await load(Astro, () => readDeleted(Astro.locals.services, found.repoId, deletedBefore)) : { items: [], next: null };
+const deleted = canWrite ? await loadFound(Astro, "Its deleted branches", () => readDeleted(Astro.locals.services, found.repoId, deletedBefore)) : { items: [], next: null };
 if (deleted instanceof Response) return deleted;
 const kindOf = (a: ArchivedRef): Kind => (a.archived_by?.type === "Bot" ? "agent" : "user");
 const now = Date.now();
@@ -179,9 +180,9 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
   </div>
   )}
   {total === 0 && filter !== "" ? (
-    <p class="blankslate inline">No branch name contains “{filter}”. <a href={branchesPath(name)}>See all branches</a></p>
+    <Blankslate icon="search" level={2} title="No branches match">No branch name contains “{filter}”. <a href={branchesPath(name)}>See all branches</a></Blankslate>
   ) : total === 0 ? (
-    <div class="empty stack"><p>No branches yet. A writer creates the first one by pushing:</p><pre class="cmd"><code>git push {url} HEAD:main</code></pre></div>
+    <Blankslate icon="git-branch" level={2} title="No branches yet">{canWrite ? "Push to make the first one." : "Branches show here once something is pushed."}{canWrite && <pre class="cmd" slot="action"><code>git push {url} HEAD:main</code></pre>}</Blankslate>
   ) : (
     <>
       <Pagination label="Branch pages" page={pageNo} last={pages} href={at}>
@@ -253,7 +254,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
       <p class="sec-sub">Kept for {RESTORE_WINDOW_DAYS} days after they're deleted; restore one to bring it back as it was.</p>
       <Pagination label="Deleted branch pages" newest={deletedBefore ? here({ deleted_before: "" }) : undefined} older={deleted.next ? here({ deleted_before: deleted.next }) : undefined}>
         {deletedRows.length === 0 ? (
-          <p class="blankslate inline">No more deleted branches.</p>
+          <p class="empty">No more deleted branches.</p>
         ) : (
           <div class="sheet">
             <ul class="sheet-rows">
@@ -264,7 +265,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
                     <span class="disc lg" aria-hidden="true"><Icon name="git-branch" /></span>
                     <div class="item-main">
                       <a class="item-title ref-title" href={repoActivityPath(name, a.ref)} title={`Updates to ${refName(a.ref)}`}><span class="ref"><span class="ref-t">{refName(a.ref)}</span></span></a>
-                      <p class="meta-line ink-links dmeta">
+                      <p class="meta-line facts-line ink-links">
                         <span>Deleted{a.archived_by && <> by <Who name={a.archived_by.login} kind={kindOf(a)} size={16} /></>} <Time at={k?.at ?? Date.parse(a.archived_at)} /></span>
                         <span>was <Oid oid={a.sha} href={commitPath(name, a.sha)} /></span>
                         <span>kept until <Time at={Date.parse(a.expires_at)} format="long" /></span>
@@ -284,18 +285,13 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
   ) : canWrite && (
     <section class="deleted" aria-labelledby="deleted-h">
       <div class="sec-head"><h2 id="deleted-h">Deleted branches</h2></div>
-      <p class="blankslate inline">No branches deleted in the last {RESTORE_WINDOW_DAYS} days.</p>
+      <p class="empty">No branches deleted in the last {RESTORE_WINDOW_DAYS} days.</p>
     </section>
   )}
 </Layout>
 <style>
   /* Home's section rhythm (.ov-sec): the head, its line, then the sheet, 12px apart. */
   .deleted { margin-block-start: var(--gap-section); display: flex; flex-direction: column; gap: var(--space-parts); }
-  /* The meta line's parts wrap whole; each "·" belongs to the part after it and is clipped where that
-     part starts a line (CommitWho's pattern: clip-path, never overflow, for Safari's baseline). */
-  .dmeta { --dm-gap: calc(var(--space-2) * 2 + 0.35em); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dm-gap); clip-path: inset(-3px); } /* spacing: the separator's own measure, shared with its dot */
-  .dmeta > * { position: relative; }
-  .dmeta > *::before { content: "·"; position: absolute; right: 100%; width: var(--dm-gap); text-align: center; color: var(--fg-subtle); }
   .ref-title { align-self: start; }
   .ab { font-variant-numeric: tabular-nums; }
   /* The tip, its author and age on one line: a long author name ends in an ellipsis, the age stays. */

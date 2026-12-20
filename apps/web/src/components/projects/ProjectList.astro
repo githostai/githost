@@ -88,11 +88,10 @@ const sortId = `${path.replace(/[^a-z0-9]+/gi, "-")}-sort`;
                 {(!p.public || p.template) && <Fragment slot="labels">{!p.public && <Label size="sm">Private</Label>}{p.template && <Label size="sm">Template</Label>}</Fragment>}
                 {p.shortDescription !== undefined && p.shortDescription !== "" && <Fragment slot="desc">{p.shortDescription}</Fragment>}
                 <Fragment slot="meta">
-                  {p.status !== undefined && <><StatusBadge status={p.status} /><span class="sep" aria-hidden="true">·</span></>}
-                  {p.targetDate !== undefined && <><span>Target {dayWords(p.targetDate)}</span><span class="sep" aria-hidden="true">·</span></>}
-                  {owners && <><span><Who name={p.ownerLogin} kind={p.ownerType} size={16} /></span><span class="sep" aria-hidden="true">·</span></>}
+                  {p.status !== undefined && <StatusBadge status={p.status} />}
+                  {p.targetDate !== undefined && <span>Target {dayWords(p.targetDate)}</span>}
+                  {owners && <span><Who name={p.ownerLogin} kind={p.ownerType} size={16} /></span>}
                   <span>#{p.number}</span>
-                  <span class="sep" aria-hidden="true">·</span>
                   {q.sort.startsWith("created") ? <span>created <Time at={p.createdAt} /></span> : <span>updated <Time at={p.updatedAt} /></span>}
                 </Fragment>
               </ListRow>

@@ -39,6 +39,7 @@ import * as Queue from "@githost/lib/queue";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "./audit-acts.ts";
+import * as AuditBackupOps from "./audit-backup-ops.ts";
 import * as AuditCopies from "./audit-copies.ts";
 import * as AuditRead from "./audit-read.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -102,11 +103,13 @@ import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
+import * as StartableOps from "./listing/startable-ops.ts";
 import * as StatusSql from "./status/status-sql.ts";
 import * as Status from "./status/status.ts";
 import * as TenantAuth from "./tenant-auth.ts";
 import {
   contract,
+  deletedParam,
   idSegment,
   intParam,
   isIds,
@@ -129,6 +132,8 @@ import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
+import * as WaitingBackupOps from "./reach/waiting-backup-ops.ts";
+import * as SettingsBackupOps from "./settings/settings-backup-ops.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as MachineTimeOps from "./machine-time/machine-time-ops.ts";
 import * as MachineTimeSql from "./machine-time/machine-time-sql.ts";
@@ -485,6 +490,8 @@ function reserveOf(body: Json): Usage.ReserveBody {
     return contract("counted must be a boolean");
   if (body.creator !== undefined && !isInt(body.creator))
     return contract("creator must be an id");
+  if (body.restored !== undefined && typeof body.restored !== "boolean")
+    return contract("restored must be a boolean");
   return {
     repoId: body.repoId,
     bytes: body.bytes,
@@ -492,6 +499,7 @@ function reserveOf(body: Json): Usage.ReserveBody {
     repo: body.repo,
     deletes: body.deletes,
     counted: body.counted,
+    restored: body.restored,
     creator: body.creator,
     agent: body.agent === undefined ? undefined : makingAgentOf(body.agent),
   };
@@ -825,6 +833,28 @@ class TenantDomain extends DurableObject<Env> {
           ? json(IngestOps.replay(context, await readObject(request)))
           : json(IngestOps.deliver(context, await readObject(request)));
       case "audit":
+        if (key === "GET /audit/backup")
+          return json(
+            await AuditBackupOps.entriesPage(access, {
+              after: url.searchParams.has("after")
+                ? requiredIntParam(url, "after")
+                : undefined,
+              through: url.searchParams.has("through")
+                ? requiredIntParam(url, "through")
+                : undefined,
+            }),
+          );
+        if (key === "GET /audit/backup/names")
+          return json(
+            await AuditBackupOps.namesPage(access, intParam(url, "after", 0)),
+          );
+        if (key === "POST /audit/backup")
+          return json(
+            await AuditBackupOps.restore(
+              access,
+              AuditBackupOps.parseRestore(await readObject(request)),
+            ),
+          );
         if (request.method === "GET")
           return json(await AuditRead.list(access, url));
         AuditCopies.keep(access, await readObject(request), Date.now());
@@ -849,6 +879,15 @@ class TenantDomain extends DurableObject<Env> {
         return this.places(access, key, request);
       case "issue-types":
         return this.issueTypes(access, key, params, request);
+      case "settings":
+        return json(
+          key === "GET /settings/backup"
+            ? SettingsBackupOps.read(context)
+            : SettingsBackupOps.restore(
+                access,
+                SettingsBackupOps.parse(await readObject(request)),
+              ),
+        );
       case "projects":
         if (key === "POST /projects/standing")
           return json(
@@ -869,6 +908,14 @@ class TenantDomain extends DurableObject<Env> {
       case "feed":
         return this.feed(access, key, url);
       case "listing":
+        if (key === "POST /agents/startable")
+          return json(
+            StartableOps.startable(
+              access,
+              StartableOps.bodyOf(await readObject(request)),
+              Date.now(),
+            ),
+          );
         return key === "GET /agents/listing/rows"
           ? json(ListingOps.rows(access, ListingOps.idsOf(url.searchParams)))
           : key === "GET /agents/home"
@@ -1279,10 +1326,10 @@ class TenantDomain extends DurableObject<Env> {
         };
         return json(answer);
       }
-      case "GET /reach/members/:accountId/below":
+      case "GET /reach/members/:accountId/leaving":
         TenantAuth.requireOwner(access, "read");
         return json(
-          await AccessSetOps.holdersBelow(context, param(params, "accountId")),
+          await AccessSetOps.leaving(context, param(params, "accountId")),
         );
       case "PUT /reach/members/:accountId": {
         const body = await readObject(request);
@@ -1328,6 +1375,7 @@ class TenantDomain extends DurableObject<Env> {
           access,
           param(params, "accountId"),
           now,
+          url.searchParams.get("keep") === "1",
         );
         // The removed account's home hears it before this answers (one call; the queue retries a
         // failure), so a cached page can't outlive the membership.
@@ -1566,12 +1614,15 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "GET /reach/repos/:repoId/teams": {
         const repoId = param(params, "repoId");
-        if (DirectorySql.selectRepo(context.sql, repoId) === undefined)
-          return notFound();
         // Its maintainers read which teams it has (they manage its people's page), as admins do; and
-        // a site administrator's backup.
-        if (!TenantAuth.isSiteAdmin(access))
-          TenantAuth.requireRepoMaintainer(access, repoId);
+        // a site administrator's backup, of a deleted one too (ReachOps.grants).
+        const backup = TenantAuth.isSiteAdmin(access);
+        if (
+          !(backup && deletedParam(url)) &&
+          DirectorySql.selectRepo(context.sql, repoId) === undefined
+        )
+          return notFound();
+        if (!backup) TenantAuth.requireRepoMaintainer(access, repoId);
         const limit = limitParam(url, PAGE);
         const teams = ReachSql.repoTeams(
           context.sql,
@@ -1595,6 +1646,7 @@ class TenantDomain extends DurableObject<Env> {
             param(params, "repoId"),
             intParam(url, "after", 0),
             limitParam(url, PAGE),
+            deletedParam(url),
           ),
         );
       case "GET /reach/repos/:repoId/shut-out":
@@ -1604,8 +1656,48 @@ class TenantDomain extends DurableObject<Env> {
             param(params, "repoId"),
             intParam(url, "after", 0),
             limitParam(url, PAGE),
+            deletedParam(url),
           ),
         );
+      case "GET /reach/waiting":
+        return json(
+          WaitingBackupOps.waiting(
+            access,
+            {
+              repoId: url.searchParams.has("repoId")
+                ? requiredIntParam(url, "repoId")
+                : null,
+              after: intParam(url, "after", 0),
+              limit: limitParam(url, PAGE),
+              deleted: deletedParam(url),
+            },
+            now,
+          ),
+        );
+      case "POST /reach/waiting":
+        return json(
+          await WaitingBackupOps.restoreWaiting(
+            access,
+            WaitingBackupOps.parse(await readObject(request)),
+            now,
+          ),
+        );
+      case "GET /reach/repos/:repoId/makers":
+        return json(
+          WaitingBackupOps.makers(
+            access,
+            param(params, "repoId"),
+            deletedParam(url),
+          ),
+        );
+      case "POST /reach/repos/:repoId/makers":
+        WaitingBackupOps.restoreMakers(
+          access,
+          param(params, "repoId"),
+          WaitingBackupOps.parseMakers(await readObject(request)),
+          now,
+        );
+        return noContent();
       case "POST /reach/access/:repoId": {
         const repoId = param(params, "repoId");
         const body = await readObject(request);

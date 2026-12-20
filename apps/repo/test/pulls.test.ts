@@ -777,6 +777,57 @@ describe("pulls: reviews", () => {
     expect(out.back).toEqual({ kind: "author", accounts: [AGENT] });
   });
 
+  it("reads a pull's conversation once for when a turn happens and once for whose move it is, however long it is", async () => {
+    /** Rows a reply's turn and the waiting-on after it read, beside `said` line comments by a reviewer. */
+    const replyBeside = (said: number) =>
+      withCollab((access) => {
+        const { sql } = access.context;
+        const n = open(access).number;
+        for (let i = 0; i < said; i++)
+          PullsOps.commentOnLine(
+            access,
+            owner,
+            n,
+            { path: "a.ts", line: 1, body: "Why?" },
+            T0 + 1 + i,
+          );
+        const cursors: { readonly rowsRead: number }[] = [];
+        const counting = new Proxy(sql, {
+          get: (target, key): unknown =>
+            key === "exec"
+              ? (query: string, ...values: unknown[]) => {
+                  const cursor = target.exec(query, ...values);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, key, target),
+        });
+        const counted = {
+          ...access,
+          context: { ...access.context, sql: counting },
+        };
+        const at = PullsOps.turnAt(counted, n, T0 + 1);
+        IssuesOps.commentOn(
+          access,
+          agent,
+          { number: n, body: "Answered.", mentions: [] },
+          at,
+        );
+        PullsOps.refreshWaiting(counted, n);
+        return {
+          rows: cursors.reduce((sum, c) => sum + c.rowsRead, 0),
+          waiting: PullsSql.select(sql, 1001, n)?.waitingOn,
+        };
+      });
+    const few = await replyBeside(10);
+    const many = await replyBeside(210);
+    // The author answered the reviewer's round, so the turn is theirs again.
+    expect(few.waiting).toEqual({ kind: "reviewers", accounts: [OWNER] });
+    expect(many.waiting).toEqual(few.waiting);
+    // Two reads of the conversation, a row a comment each (it was six).
+    expect((many.rows - few.rows) / 200).toBeLessThan(2.5);
+  });
+
   it("says how an author stands when they rewrite their own words, and leaves it when someone else does", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
@@ -2687,7 +2738,7 @@ describe("pulls: linked pull requests on an issue page", () => {
 });
 
 describe("pulls: who's asked to look now, on reviews and line comments", () => {
-  it("asks a line comment's and a review's mentioned to look now as a comment does, and a pending review's at submit", async () => {
+  it("asks a writer's line comment's and review's mentioned to look now as a comment does, a pending review's at submit, and no one for a reader", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
       const n = open(access).number;
@@ -2769,13 +2820,13 @@ describe("pulls: who's asked to look now, on reviews and line comments", () => {
       { accountId: 21, act: "now" },
       { accountId: 22, act: "now" },
     ]);
-    expect(out.reader).toEqual(out.writer);
+    expect(out.reader).toBeUndefined();
     expect(out.review).toEqual([{ accountId: 21, act: "now" }]);
     expect(out.pending).toEqual([{ accountId: 22, act: "now" }]);
     expect(out.reread).toEqual(out.writer);
     expect(out.comments).toEqual([
       { "21": "now", "22": "now" },
-      { "21": "now", "22": "now" },
+      { "*": "send" },
       // The pending review's draft comment: its mentions are told with the review, at submit.
       undefined,
     ]);

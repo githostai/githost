@@ -29,7 +29,7 @@ type RouteAccepts =
 type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /**
- * Rows a use may read and write in its object's storage, at most (MECHANISMS.md rule 1): what Durable
+ * Rows a use may read and write in its object's storage, at most (the wiki's What-githost-may-cost, rule 1): what Durable
  * Objects bill, counted as the runtime counts it (lib/row-meter.ts; an index entry is a row, and so
  * is each setAlarm). A constant: a use that touches a list is budgeted per page of fixed size, never
  * per item in history. tests/system/rows.test.ts holds each use to it.
@@ -38,7 +38,7 @@ interface RowCeiling {
   readonly read: number;
   readonly written: number;
   /**
-   * What each item of a batch may take besides, for `most` items at most (MECHANISMS.md rule 1, "A
+   * What each item of a batch may take besides, for `most` items at most (the wiki's What-githost-may-cost, rule 1, "A
    * batch is held per item"): one figure for the largest batch would let a small one cost as much.
    * The handler counts the items with row-meter-part's `countItems`: what its caller sent, its message
    * carried, or the page of fixed size it takes, never the rows it found.
@@ -52,15 +52,15 @@ interface RowCeiling {
 
 /**
  * A Domain class's own rows, apart from any route's or message's: what every request pays before
- * its route's work (the schema's version row once a wake, and the queue's look at what's due; MECHANISMS.md
- * rule 2 takes it to at most 2 read and none written), what an alarm reads and writes outside the messages
+ * its route's work (the schema's version row once a wake, and the queue's look at what's due; the wiki's
+ * What-githost-may-cost, rule 2, takes it to at most 2 read and none written), what an alarm reads and writes outside the messages
  * it runs, and, where the class has them, its WebSocket handlers and RPC methods. A route's `rows`
  * is its own work on top of `request`.
  */
 interface ObjectRows {
   /**
    * What an object's first invocation after it wakes may read and write besides: the schema check and
-   * its entity row (MECHANISMS.md §0: 5 read, none written; what a class without one may), and what its
+   * its entity row (the wiki's What-githost-may-cost, rule 2: 5 read, none written; what a class without one may), and what its
    * aspects fill to keep in memory. Objects sleep and wake all day, so work moved into a wake is still
    * paid, and held here. Migrations, run once per object, are held to nothing.
    */

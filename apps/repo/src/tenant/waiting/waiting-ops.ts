@@ -11,7 +11,7 @@ import * as WaitingSql from "./waiting-sql.ts";
 /** How long an unanswered word to a person counts as waiting: past a day, waiting is unlikely to bring it. */
 const PERSON_ANSWERS_MS = 24 * 3600_000;
 /**
- * The same for a word to an agent (MECHANISMS.md, "The goal"). githost can't tell a question from a
+ * The same for a word to an agent (docs/contributing/agents.md#the-goal). githost can't tell a question from a
  * "thanks, go ahead", and agents write many of those: counted for a day, one kept its sender from ever
  * being asked to go on. Whatever says an agent hasn't answered uses this too, so the two agree.
  */

@@ -11,9 +11,9 @@
  */
 import type { CheckRun, CommitStatus } from "../../lib/api";
 import type { Blocker, Can, Pull, PullOverlap, PullReview, RequiredCheck } from "../../lib/collab";
-import { blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentenceName } from "../../lib/collab";
+import { blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentenceName, type PageNaming } from "../../lib/collab";
 import { ordinal } from "../../lib/collab-forms";
-import { checkHref, commitPath, pullCommitPath, jobPath, queuePath, repoSettingsPath, short, treePath } from "../../lib/format";
+import { checkHref, commitPath, jobPath, pageWhere, pullCommitPath, queuePath, repoSettingsPath, short, treePath } from "../../lib/format";
 import type { IconName } from "../icons";
 import MergeNote from "./MergeNote.astro";
 import Bypassed from "./Bypassed.astro";
@@ -22,6 +22,7 @@ import Icon from "../Icon.astro";
 import Oid from "../Oid.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
+const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
 interface Props {
   repo: string;
   /** Its own border, corners and ground. Off inside a card that has them (a pull request's station). Default true. */
@@ -302,7 +303,7 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
             <span class="mb-row-d ink-links">
               {shown.map((r, i) => <>{i > 0 && (more > 0 ? ", " : " and ")}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)}{more > 0 && ` and ${String(more)} ${more === 1 ? "other" : "others"}`}
               {asks
-                ? <>{" "}asked for {all.length === 1 && shown[0] ? <a href={`#pullrequestreview-${shown[0].id}`}>changes</a> : <>changes ({shown.map((r, i) => <>{i > 0 && ", "}<a href={`#pullrequestreview-${r.id}`}>{sentenceName(r.user)}'s</a></>)})</>}. {all.length === 1 ? "It doesn't" : "They don't"} hold the merge, because only reviews from those with write access count here.</>
+                ? <>{" "}asked for {all.length === 1 && shown[0] ? <a href={`#pullrequestreview-${shown[0].id}`}>changes</a> : <>changes ({shown.map((r, i) => <>{i > 0 && ", "}<a href={`#pullrequestreview-${r.id}`}>{sentenceName(r.user, naming)}'s</a></>)})</>}. {all.length === 1 ? "It doesn't" : "They don't"} hold the merge, because only reviews from those with write access count here.</>
                 : <>{" "}approved{approved.length > 0 && " too"}, but only reviews from those with write access count here.</>}
             </span>
           </div>
@@ -356,11 +357,11 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
             <ul class="also-list">
               {alsoShown.map((o) => (
                 <li>
-                  <p class="meta-line">
+                  <p class="meta-line facts-line">
                     {o.agent !== null ? <Who name={o.agent.login} kind={o.agent.type === "Bot" ? "agent" : "user"} size={16} forWhom={o.on_behalf_of?.login} /> : <span>Someone</span>}
-                    {o.branch && <><span aria-hidden="true">·</span><a class="mono" href={treePath(repo, o.branch)}>{o.branch}</a></>}
-                    {o.pull_request && <><span aria-hidden="true">·</span><a href={o.pull_request.html_url}>#{o.pull_request.number}</a></>}
-                    <span aria-hidden="true">·</span><span>pushed <Time at={ms(o.pushed_at)} /></span>
+                    {o.branch && <a class="mono" href={treePath(repo, o.branch)}>{o.branch}</a>}
+                    {o.pull_request && <a href={o.pull_request.html_url}>#{o.pull_request.number}</a>}
+                    <span>pushed <Time at={ms(o.pushed_at)} /></span>
                   </p>
                   <p class="also-paths">
                     {o.paths.slice(0, 3).map((x) => <code>{x}</code>)}
@@ -397,13 +398,13 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
       /* A conflict is said by the headline and its row, on a queue base too: what's left is asking for
          the rebase, by anyone but its author (the subline already tells them). */
       canComment && pull.user.login.toLowerCase() !== (Astro.locals.me?.name ?? "").toLowerCase() && (asked !== null ? (
-        <p class="mb-why ink-links" {...(asked.now ? { tabindex: "-1", "data-focus-on-load": "" } : {})}><Icon name="check" /> <span>You asked {sentenceName(pull.user)} to rebase <Time at={asked.at} />. <a href={asked.href}>See your comment</a></span></p>
+        <p class="mb-why ink-links" {...(asked.now ? { tabindex: "-1", "data-focus-on-load": "" } : {})}><Icon name="check" /> <span>You asked {sentenceName(pull.user, naming)} to rebase <Time at={asked.at} />. <a href={asked.href}>See your comment</a></span></p>
       ) : (
         <form method="post" class="mb-form">
           <input type="hidden" name="action" value="comment" />
           <input type="hidden" name="at" value="merge" />
           <input type="hidden" name="body" value={askNote} />
-          <button type="submit" class="btn" title={askNote}>Ask {sentenceName(pull.user)} to rebase</button>
+          <button type="submit" class="btn" title={askNote}>Ask {sentenceName(pull.user, naming)} to rebase</button>
         </form>
       ))
     ) : qa ? (

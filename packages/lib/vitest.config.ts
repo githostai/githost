@@ -58,6 +58,7 @@ export default defineConfig({
         compatibilityFlags: ["nodejs_compat"],
         durableObjects: {
           LIB_TEST_OBJECT: { className: "LibTestObject", useSQLite: true },
+          QUIET_TEST_OBJECT: { className: "QuietTestObject", useSQLite: true },
         },
       },
     }),

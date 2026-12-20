@@ -81,6 +81,43 @@ describe("creating an account", () => {
     ).toMatchObject({ kind: "User", firstOwner: null });
   });
 
+  it("keeps when a person was made only on an instance restore's word (#197)", async () => {
+    await makeWorld(SERVICE_FIXTURES.createOrg);
+    const at = Date.UTC(2026, 0, 2);
+    const body = { login: "restored2", type: "User", name: "", createdAt: at };
+    // An administrator's own seal: the backup's word isn't theirs to give.
+    const admin = await serviceSeal("api", "create", {
+      on: await principalSeal("admin", "full"),
+    });
+    expect((await create(admin, body)).status).toBe(403);
+    const restore = await serviceSeal("api", "create", {
+      on: await principalSeal("admin", "restore"),
+    });
+    expect(
+      (await create(restore, { ...body, createdAt: Date.now() + 60_000 }))
+        .status,
+    ).toBe(422);
+    const made = await create(restore, body);
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const id = idOf(made.body);
+    await runInDurableObject(
+      env.AccountDomain.getByName(Account.objectName({ accountId: id })),
+      (_instance, state) => {
+        expect(
+          state.storage.sql
+            .exec("SELECT createdAt FROM Account WHERE accountId = ?", id)
+            .toArray(),
+        ).toEqual([{ createdAt: at }]);
+      },
+    );
+    expect(
+      await env.directory
+        .prepare("SELECT created_at FROM accounts WHERE id = ?")
+        .bind(id)
+        .first("created_at"),
+    ).toBe(at);
+  });
+
   it("makes nothing on a fine-grained token, a person's or an administrator's", async () => {
     await makeWorld(SERVICE_FIXTURES.createOrg);
     const narrow = await serviceSeal("api", "create", {

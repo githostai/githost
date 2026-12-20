@@ -33,7 +33,7 @@ if (Astro.request.method === "POST") {
 }
 const asked = Astro.url.searchParams.get("before");
 const before = asked === null || asked === "" ? null : asked;
-const read = await load(Astro, () => exchange(services, name, viewer, before));
+const read = await load(Astro, () => exchange(services, name, viewer, before, Astro.locals.me !== null));
 if (read instanceof Response) return read;
 const { about, said, older } = read;
 // An agent has no messages with itself.
@@ -48,7 +48,7 @@ const note = flash(Astro.url);
     <h1 class="ex-title" id="ex-h">Your messages with {short}</h1>
     {older !== null && <p class="ex-page"><a href={`${here}?${new URLSearchParams({ before: older })}`}>Older messages</a></p>}
     {said.length === 0 ? (
-      <p class="ex-empty">{before !== null ? "Nothing older than this." : `You and ${short} haven't written to each other yet.`}</p>
+      <p class="empty">{before !== null ? "Nothing older than this." : `You and ${short} haven't written to each other yet.`}</p>
     ) : (
       <ol class="ex-list" aria-labelledby="ex-h">
         {said.map((m) => (
@@ -81,7 +81,6 @@ const note = flash(Astro.url);
   .ex { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; max-width: 52rem; }
   .ex-title { margin: 0; font-size: var(--text-xl); line-height: var(--lh-tight); overflow-wrap: anywhere; }
   .ex-page { margin: 0; font-size: var(--text-sm); }
-  .ex-empty { margin: 0; color: var(--fg-muted); }
   .ex-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap-rows); }
   .ex-item { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--space-parts); align-items: start; scroll-margin-block: var(--space-8); }
   .ex-mark { padding-top: var(--space-inline); display: flex; justify-content: center; }

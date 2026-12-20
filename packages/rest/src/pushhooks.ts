@@ -59,6 +59,9 @@ export async function listPushHooks(
                       by: named(got.landed.by),
                       pull_request: got.landed.pull,
                       start_problem: got.landed.startProblem,
+                      // Each hook that starts a named agent, and whether that start would be refused now,
+                      // as the reader may know: nothing of an agent they couldn't start by hand.
+                      starts: got.landed.starts,
                     },
             },
       // New register.ts files registered today (UTC), of the day's limit.

@@ -142,6 +142,7 @@ describe("deleting a run", () => {
           { runId: undefined, name: undefined },
           30,
           1,
+          undefined,
         ),
       ).toMatchObject({ total: 0 });
       // The lists' totals no longer count it.

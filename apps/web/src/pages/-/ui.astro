@@ -98,7 +98,7 @@ const feedEvents: GitEvent[] = [
   { ...feedBase, id: 3, at: now - 7_200_000, agent: "rhea", kind: "user", type: "pull_request_review", action: "submitted", number: 4, title: "Implement reverse geocoding", pull: true, state: "APPROVED", body: "Thanks: the fixture with ocean coordinates covers it." },
   { ...feedBase, id: 4, at: now - 7_200_000, agent: "rhea", kind: "user", type: "pull_request", action: "closed", number: 4, title: "Implement reverse geocoding", pull: true, merged: true, merge_commit_sha: oid("3c4d"), merge_method: "merge", pull_request: { base: { ref: "main" } } },
 ];
-const detail: RepoDetail = { name: repo, url: "http://example.invalid/atlas.git", archived: false, role: "admin", permissions: { admin: true, maintain: true, push: true, triage: true, pull: true }, visibility: "private", defaultBranch: "refs/heads/main", createdAt: now - 96 * H, protected: ["refs/heads/main"], inside: true };
+const detail: RepoDetail = { name: repo, url: "http://example.invalid/atlas.git", archived: false, archivedAt: null, role: "admin", permissions: { admin: true, maintain: true, push: true, triage: true, pull: true }, visibility: "private", defaultBranch: "refs/heads/main", createdAt: now - 96 * H, protected: ["refs/heads/main"], inside: true };
 const log: LogEntry[] = [
   { seq: 4, agent: "rhea", kind: "user", ref: "refs/heads/main", old: oid("1a2b"), new: oid("3c4d"), at: now - 2 * H, reason: "merge" },
   { seq: 3, agent: "migration-planner-for-legacy-billing-v2", kind: "agent", ref: "refs/heads/agents/migration/billing-regions", old: ZERO, new: oid("5e6f"), at: now - 7 * H, reason: "push" },
@@ -208,7 +208,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
       <Specimen title="Button" note="variant default, primary (the view's one), merge (the one green), danger, outline-danger, invisible, link; size sm, md, lg, and xl for a public page's one way in; icon; disabled; href" wide>
         {(["default", "primary", "danger", "outline-danger", "invisible", "link"] as const).map((v) => (
           <div class="row">
-            {(["sm", "md", "lg"] as const).map((s) => <Button variant={v} size={s}>{v === "default" ? "Comment" : v === "primary" ? "Create" : v === "danger" ? "Yes, revoke access" : v === "outline-danger" ? "Revoke…" : v === "invisible" ? "Edit" : "Sign out"}</Button>)}
+            {(["sm", "md", "lg"] as const).map((s) => <Button variant={v} size={s}>{v === "default" ? "Comment" : v === "primary" ? "Create" : v === "danger" ? "Revoke access" : v === "outline-danger" ? "Revoke…" : v === "invisible" ? "Edit" : "Sign out"}</Button>)}
             <Button variant={v} icon="git-merge">With icon</Button>
             <Button variant={v} disabled>Disabled</Button>
             <code class="muted">variant="{v}"</code>
@@ -329,6 +329,12 @@ const iconNames = Object.keys(ICONS) as IconName[];
           <div class="sec-head" role="figure" aria-label="Section head with actions"><p class="h2-like">Agent activity</p><div class="sec-acts"><a class="see-all" href="#lists">Full activity</a><Button size="sm">Mark all as seen</Button></div></div>
         </div>
       </Specimen>
+      <Specimen title="FactsLine" note=".facts-line: facts about one thing, each in an element of its own; the · between them is drawn, and no line starts or ends with one, as the narrow one shows">
+        <div class="stack">
+          <p class="meta-line facts-line"><span>Closed <Time at={now - 2 * H} /></span><span>by ines</span><span>2 comments</span></p>
+          <p class="meta-line facts-line" style="max-width:10rem"><span>Closed <Time at={now - 2 * H} /></span><span>by ines</span><span>2 comments</span></p>
+        </div>
+      </Specimen>
       <Specimen title="Sheet, ItemRow, MetaLine" note=".sheet of .sheet-rows, or of .sheet-group under a small head; .item-row: a 2rem lead, .item-main (.item-title, .meta-line, a why in .ink-links), one .item-act or a time; roomy when the item is the subject; on a phone the act drops under the title. .sheet-stack of .sheet.padded cards; tone-success for one whose state is the point" wide>
         <div class="sheet">
           <section class="sheet-group" aria-label="Has conflicts">
@@ -361,7 +367,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
                 <span><IdentityMark name={rhea.login} kind="user" size={32} /></span>
                 <div class="item-main">
                   <a class="item-title" href="#lists">roomy: Tighten the README</a>
-                  <p class="meta-line"><span>2 comments in <a href="#lists">atlas</a></span><span aria-hidden="true">·</span><span>also read, as a member of acme</span></p>
+                  <p class="meta-line facts-line"><span>2 comments in <a href="#lists">atlas</a></span><span>also read, as a member of acme</span></p>
                 </div>
                 <span class="small muted"><Time at={now - 26 * H} /></span>
               </li>
@@ -427,15 +433,15 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <Flash variant="attention" title="Copy this token now.">It won't be shown again.<Button slot="actions" size="sm">Dismiss</Button></Flash>
         <Flash variant="danger" title="Not done.">The target branch moved while merging. Try again.</Flash>
       </Specimen>
-      <Specimen title="Blankslate" note="what would be here and how it gets here; bare without its frame; inline: one dashed line where a section's sheet would be">
+      <Specimen title="Blankslate" note="where a page's own list is empty: what would be here and how it gets here; bare without its frame. .empty: one line, where one part of a page is empty">
         <Blankslate icon="git-pull-request" title="No open pull requests">Agents open one with <code>git push origin HEAD:refs/for/main</code>.<Button slot="action">Read how</Button></Blankslate>
         <Blankslate title="Nothing new since your last visit" />
-        <p class="blankslate inline">inline: none right now.</p>
+        <p class="empty">No branches deleted in the last 90 days.</p>
       </Specimen>
       <Specimen title="Confirm" note="the dialog-less confirmation at ?confirm=: danger, neutral, with fields" scope="c">
-        <Confirm id="ui-confirm" title="Revoke builder-7's access?" action="#feedback" value="revoke" confirm="Yes, revoke access" cancel="#feedback" focus={false}>Its token stops working at once, for git and the API. Its history stays.</Confirm>
-        <Confirm id="ui-confirm-2" title="Rotate the token?" action="#feedback" value="rotate" confirm="Yes, rotate the token" cancel="#feedback" neutral focus={false}>The old token stops working; the new one is shown once.</Confirm>
-        <Confirm id="ui-confirm-3" title="Delete acme/atlas?" action="#feedback" value="delete" confirm="Delete this repository" cancel="#feedback" focus={false}>
+        <Confirm id="ui-confirm" title="Revoke builder-7's access?" action="#feedback" value="revoke" confirm="Revoke builder-7's access" cancel="#feedback" focus={false}>Its token stops working at once, for git and the API. Its history stays.</Confirm>
+        <Confirm id="ui-confirm-2" title="Rotate the token?" action="#feedback" value="rotate" confirm="Rotate the token" cancel="#feedback" neutral focus={false}>The old token stops working; the new one is shown once.</Confirm>
+        <Confirm id="ui-confirm-3" title="Delete acme/atlas?" action="#feedback" value="delete" confirm="Delete acme/atlas" cancel="#feedback" focus={false}>
           Nothing is deleted unless the name matches.
           <div class="field" slot="fields"><label for="ui-verify">To confirm, type <strong class="mono">acme/atlas</strong></label><input id="ui-verify" name="verify" type="text" class="mono" autocomplete="off" spellcheck="false" /></div>
         </Confirm>
@@ -534,7 +540,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <ReviewForm pull={pull()} can={writer} me="rhea" id="review-folded" approved={{ at: Date.now() - 120_000, href: "#review-folded" }} />
       </Specimen>
       <Specimen title="Composer" note="the comment box at the end; quiet when another act leads the view" wide scope="cm">
-        <Composer noun="pull request" state="open" can={writer} quiet />
+        <Composer noun="pull request" state="open" can={writer} quiet gutter={false} />
       </Specimen>
     </section>
 

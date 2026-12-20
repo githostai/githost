@@ -7,7 +7,6 @@
  */
 import Who from "../Who.astro";
 import { kindOf, type User } from "../../lib/collab";
-import { ownerObvious } from "../../lib/format";
 import { isBuiltinLogin } from "@githost/directory/read";
 interface Props {
   /** Everyone who wrote here, in order, repeats included: each is shown once. */
@@ -19,11 +18,6 @@ interface Props {
 }
 const { people, author, owners } = Astro.props;
 const participants = [...new Map(people.map((u) => [u.login, u])).values()];
-// Whom an agent acts for, said only where it isn't obvious: not in its owner's own repository (program#392).
-const said = (login: string): string | undefined => {
-  const o = owners.get(login);
-  return o === undefined || ownerObvious(o, Astro.params.owner, Astro.locals.me) ? undefined : o;
-};
 // githost's, a workflow job's and the mods' own bots are nobody's agent: they're named as bots.
 const kindName = (u: User): string =>
   isBuiltinLogin(u.login) ? "bot" : kindOf(u) === "agent" ? "agent" : kindOf(u) === "unknown" ? "" : "user";
@@ -31,6 +25,6 @@ const kindName = (u: User): string =>
 <section class="side-sec" aria-labelledby="side-people">
   <h2 id="side-people" class="side-h">Participants <span class="count-quiet">{participants.length}</span></h2>
   <ul class="people-list">
-    {participants.map((u) => <li><span class="people-who"><Who name={u.login} kind={kindOf(u)} size={24} saidFor={owners.get(u.login)} />{said(u.login) !== undefined && <span class="people-for">for {said(u.login)}</span>}</span><span class:list={["people-kind", kindOf(u) === "agent" ? "is-agent" : "is-human"]}>{[kindName(u), u.login === author ? "author" : ""].filter(Boolean).join(" · ")}</span></li>)}
+    {participants.map((u) => <li><span class="people-who"><Who name={u.login} kind={kindOf(u)} size={24} forWhom={owners.get(u.login)} /></span><span class="people-kind">{[kindName(u), u.login === author ? "author" : ""].filter(Boolean).join(" · ")}</span></li>)}
   </ul>
 </section>

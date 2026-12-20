@@ -27,6 +27,43 @@ const asleep = (why: AsleepWhy | null) =>
     gone: null,
   });
 
+void test("waiting for a place among its owner's agents, it says so, and that it starts by itself", () => {
+  const waiting = Object.assign(session(null), { queued: true });
+  for (const state of ["starting", "asleep"] as const) {
+    const s = agentState({
+      compact: { state, since: 5, session: "s1" },
+      newest: waiting,
+      budget: null,
+      gone: null,
+    });
+    assert.equal(s.state, "starting");
+    assert.equal(s.label, "Waiting");
+    assert.equal(s.at, 5);
+    assert.match(
+      s.why ?? "",
+      /running as may at once.*starts by itself when one finishes or is stopped/,
+    );
+    assert.equal(s.waiting, true);
+    assert.equal(s.next, "none");
+  }
+  // Out of budget is what's said first: funding is the one thing that starts it.
+  const out = agentState({
+    compact: { state: "starting", since: 5, session: "s1" },
+    newest: waiting,
+    budget: {
+      budget: 1,
+      spent: 1,
+      allotted: 0,
+      headroom: 0,
+      exhausted: true,
+      exhaustedAt: 4,
+      unpriced: [],
+    },
+    gone: null,
+  });
+  assert.equal(out.state, "exhausted");
+});
+
 void test("asleep with nothing against it is done for now", () => {
   const s = asleep(null);
   assert.equal(s.state, "done");
@@ -48,6 +85,7 @@ void test("asleep on a person's own machine, it says githost can't start it ther
 
 void test("asleep after a refused turn has failed, says why, and can be started again", () => {
   const s = asleep({
+    cause: "turn-refused",
     why: "Claude refused its last turn",
     until: null,
     next: "restart",
@@ -59,8 +97,33 @@ void test("asleep after a refused turn has failed, says why, and can be started 
   assert.equal(s.live, true);
 });
 
+void test("Claude Code that kept crashing has failed, says so, and is started by a press, not by a look", () => {
+  const s = asleep({
+    cause: "harness-failed",
+    why: "Claude Code kept crashing in the middle of its turn",
+    until: null,
+    next: "restart",
+  });
+  assert.equal(s.state, "failed");
+  assert.equal(s.label, "Failed");
+  assert.equal(s.why, "Claude Code kept crashing in the middle of its turn");
+  assert.equal(s.next, "restart");
+  assert.equal(s.keptFailing, true);
+  // A refused turn is started again by opening its page, as before.
+  assert.equal(
+    asleep({
+      cause: "turn-refused",
+      why: "Claude refused its last turn",
+      until: null,
+      next: "restart",
+    }).keptFailing,
+    undefined,
+  );
+});
+
 void test("asleep on its owner's Claude limit says so, and when it starts again by itself", () => {
   const s = asleep({
+    cause: "limit",
     why: "out of Claude usage",
     until: RESET,
     next: "wait",
@@ -72,6 +135,7 @@ void test("asleep on its owner's Claude limit says so, and when it starts again 
 
 void test("asleep for want of funds, it's out of budget", () => {
   const s = asleep({
+    cause: "budget",
     why: "ran out of budget",
     until: null,
     next: "fund",
@@ -85,6 +149,7 @@ void test("what's against another session of its isn't said of this one", () => 
   const s = agentState({
     compact: { state: "asleep", since: 5, session: "s2" },
     newest: session({
+      cause: "turn-refused",
       why: "Claude refused its last turn",
       until: null,
       next: "restart",

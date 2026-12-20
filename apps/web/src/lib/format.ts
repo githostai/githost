@@ -351,6 +351,10 @@ export const sessionPath = (login: string, id: string) =>
 /** Runners in settings: yours (`/settings/runners`) or an organization's (`/orgs/<org>/settings/runners`); one runner with `id`. */
 export const runnersPath = (org?: string | null, id?: string | null) =>
   `${org !== undefined && org !== null && org !== "" ? `/orgs/${seg(org)}/settings/runners` : "/settings/runners"}${id !== undefined && id !== null && id !== "" ? `/${seg(id)}` : ""}`;
+/** The agents `login`, a person, made, and those those made: a site administrator's list. */
+export const agentsMadeByPath = (login: string): string =>
+  `/agents?${new URLSearchParams({ everyone: "1", by: login })}`;
+
 /** An account's page when its kind is known: an agent's at agentPath, anyone else's at profilePath. */
 export const accountPath = (login: string, kind?: string | null) =>
   kind === "agent" || kind === "Bot" ? agentPath(login) : profilePath(login);
@@ -895,6 +899,57 @@ export function ownerObvious(
   if (me === null) return false;
   if (me.name === owner) return true;
   return me.kind === "agent" && me.name.startsWith(`${owner}/`);
+}
+
+/**
+ * The owner a page stands under, for naming agents on it (agentNamed's `where`): a repository's
+ * owner, or on an agent's own pages (/agents/ines/builder-7/…) the agent's owner. Pure.
+ */
+export const pageWhere = (
+  params: Readonly<Record<string, string | undefined>>,
+  pathname: string,
+): string | undefined => {
+  if (params.owner !== undefined) return params.owner;
+  const name = params.name;
+  if (!pathname.startsWith("/agents/") || name === undefined) return undefined;
+  const slash = name.indexOf("/");
+  return slash > 0 ? name.slice(0, slash) : undefined;
+};
+
+/** How an agent is named on one page: its name, and whom it acts for where that's a fact of its own. */
+export interface AgentNamed {
+  shown: string;
+  forWhom: string | undefined;
+}
+
+/**
+ * An agent named the same way everywhere on a page (docs/contributing/ui.md, Names): its short
+ * name ("builder-7") where the page makes its owner unmistakable (ownerObvious, from the page's
+ * `where` and the viewer, so the same for every mention on the page), its login ("ines/builder-7")
+ * anywhere else. Whom it acts for is a different fact from its name: it's said only when it isn't
+ * the owner the login already names, nor obvious. A name with no "/" is nobody's agent and reads
+ * as it is. `also`: more owners the whole page makes unmistakable (the reader's organizations on
+ * their notifications). Pure.
+ */
+export function agentNamed(
+  login: string,
+  forWhom: string | undefined,
+  where: string | undefined,
+  me: { readonly name: string; readonly kind: string } | null,
+  also: ReadonlySet<string> = new Set(),
+): AgentNamed {
+  const slash = login.indexOf("/");
+  if (slash < 0) return { shown: login, forWhom: undefined };
+  const owner = login.slice(0, slash);
+  const obvious = (o: string): boolean =>
+    also.has(o) || ownerObvious(o, where, me);
+  return {
+    shown: obvious(owner) ? login.slice(slash + 1) : login,
+    forWhom:
+      forWhom !== undefined && forWhom !== owner && !obvious(forWhom)
+        ? forWhom
+        : undefined,
+  };
 }
 
 /** A Project's page: GitHub's, under its owner's kind. */

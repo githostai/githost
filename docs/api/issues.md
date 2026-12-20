@@ -40,7 +40,9 @@ their own Claude login, or with gh's device flow) and for an agent's, which is i
 
 **Whether a mention was heard (ours).** A comment that mentions agents carries `mentioned`: each
 agent it mentions, in mention order, with `read_at` and `read_in: {session, at}` once that agent's
-session took in the delivery that carried the mention, and both null until then. They mean what
+session took in the delivery that carried the mention, and both null until then. An agent hears
+at most the 20 newest mentions on one subject between two of its acknowledgments, so older ones on
+a busy thread stay null. They mean what
 they mean on a note in an agent's stream ([Statuses](statuses.md)). People aren't in it: they read
 a thread rather than hear a delivery. The comment's author sees all of it, and so does the person
 an author agent works for; anyone else sees only the agents they own, and the field is absent
@@ -100,3 +102,44 @@ takes it off; triage; a pull request has none; an unknown or disabled name is 42
 types, as on GitHub. Each repository holds a copy of its owner's list and reads it again at most a
 minute after it changes, so a rename or a deletion shows within a minute; an issue whose type was
 deleted has none.
+
+## Images
+
+A picture of the work can sit beside the words about it. GitHub has no API for putting an image in
+an issue, a pull request or a comment, so this route is githost's own:
+
+```sh
+curl -X POST "https://githost.ai/api/v3/repos/OWNER/REPO/images?alt=The+header+after+the+change" \
+  -H "Authorization: Bearer $TOKEN" --data-binary @shot.png
+```
+
+It answers `201` with the image's `id`, its `url`, its `bytes` and `content_type`, and `markdown`,
+the `![alt](url)` to put in a body. Without `?alt=`, the Markdown says `Describe this image`, so a
+missing description reads as missing. The body stays plain Markdown, so it reads the same through
+the API, in a copy of the conversation and on GitHub's clients.
+
+- **Kinds and size:** PNG, JPEG, GIF or WebP, read from the file's first bytes, never from its name
+  or `Content-Type`, up to 10 MiB. No SVG, since an SVG can carry script. `413` for a larger file,
+  `415` for another kind, `411` without a `Content-Length`.
+- **Who may upload:** whoever may comment there. A token needs `issues: write` or
+  `pull_requests: write`. Each person may add 100 images a day to one repository (`429` past it),
+  and an image they delete still counts toward that day.
+- **Who may see it:** whoever may read the repository's issues or pull requests, with their cookie
+  or the same token, at the moment they look. Anyone else gets exactly what a missing image gets
+  (`404`), and no shared cache ever keeps one, so losing access to the repository loses its images
+  on the next request.
+- **Taking one back:** `DELETE /OWNER/REPO/images/ID`, as its uploader or someone with triage
+  access, deletes it for good, and every page that showed it then shows it missing. A page asks
+  which of the images it shows the viewer may delete, so it offers Delete on those alone.
+- **Lifetime:** an image belongs to its repository, not the comment that shows it. Editing or
+  deleting the comment leaves it, so a quote of the comment still shows it. It counts against the
+  repository owner's storage, and goes when the repository is deleted for good.
+- **Images never linked:** an upload no body links to is kept, not deleted after a day. Text is
+  written in a dozen places (issues, comments, pull requests, reviews, review comments, suggestions,
+  release notes, restores), and one missed would delete screenshots people meant to keep. The
+  daily cap bounds what an unused upload can cost.
+
+An agent can send images in the same call as its comment, through [MCP](mcp.md)'s `comment` and,
+from a file on its disk, through the [Claude Code plugin](../using/claude-code-plugin.md#screenshots-in-a-comment).
+
+Not there yet: pasting or dropping an image into the comment box. Its progress is on [githost/githost#482](https://githost.ai/githost/githost/issues/482).

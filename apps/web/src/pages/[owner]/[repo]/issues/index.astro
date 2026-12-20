@@ -22,7 +22,7 @@ import Layout from "../../../../layouts/Layout.astro";
 import { kindOf, ms } from "../../../../lib/collab";
 import { viewerCan } from "../../../../lib/can";
 import { issuePath, newIssuePath, repoIssuesPath, type ListFilter, repoParam } from "../../../../lib/format";
-import { flash, load } from "../../../../lib/page";
+import { flash, load, loadFound } from "../../../../lib/page";
 import { menuQuery, menusOf } from "../../../../lib/paging";
 import { cursorAt, cursorLinks, withCursor } from "../../../../lib/cursor-trail";
 import type { User } from "../../../../lib/collab";
@@ -69,7 +69,7 @@ const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
 const someone = (x: string | undefined) => (x !== undefined && x !== "none" && x !== "*" ? [x] : []);
-const data = await load(Astro, async () => {
+const data = await loadFound(Astro, "This repository's issues", async () => {
   const ids = await accountIds(s, [...someone(f.author), ...someone(f.assignee)]);
   const idOf = (login: string) => ids.get(login.toLowerCase());
   // A filter naming no one matches nothing: no list call.
@@ -146,11 +146,14 @@ const desc = [
 // reading as no work. The same whether or not an account has the name, which isn't the reader's to learn.
 const bare = [...new Set([...someone(f.assignee), ...someone(f.author)])].filter((l) => !l.includes("/"));
 const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Closed"} issues${desc ? ` ${desc}` : ""}, ${order.caption}`;
+// New issue is offered once: in the empty list when nothing has been opened, else at the top.
+const canOpen = Astro.locals.me !== null && viewerCan(repo, "issues:write");
+const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !== "closed";
 ---
 <Layout title={`Issues · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
     <PageHeader title="Issues" named>
-      {Astro.locals.me !== null && viewerCan(repo, "issues:write") && <Button slot="actions" variant="primary" href={newIssuePath(name)} icon="issue-opened">New issue</Button>}
+      {canOpen && !startsHere && <Button slot="actions" variant="primary" href={newIssuePath(name)} icon="issue-opened">New issue</Button>}
     </PageHeader>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
@@ -199,7 +202,7 @@ const caption = `${f.state === "all" ? "All" : f.state === "open" ? "Open" : "Cl
         </div>
         <Blankslate slot="empty" level={2} icon="issue-opened" title={filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
           {bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
-          {!filtered && Astro.locals.me !== null && viewerCan(repo, "issues:write") && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
+          {startsHere && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
         </Blankslate>
         {list.rows.map((i) => (
           <ListRow kind="issue" class="issue-row" state={i.state} href={hrefOf(i)} title={i.title}>

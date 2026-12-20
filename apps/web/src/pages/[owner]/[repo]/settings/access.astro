@@ -256,7 +256,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                     )}
                   </div>
                   {removing === c && (
-                    <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm="Yes, remove access" cancel={back}>
+                    <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm={`Remove ${c.login}`} cancel={back}>
                       {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git and the API alike. What a public repository shows everyone stays.` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
                       <input slot="fields" type="hidden" name="login" value={c.login} />
                     </Confirm>
@@ -345,7 +345,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                     {ownsOrg && removingTeam !== t && <div class="set-row-side"><Button size="sm" href={`${withQ({ confirm: "remove-team", team: t.slug })}#remove-team`} aria-label={`Remove the ${t.name} team`}>Remove…</Button></div>}
                   </div>
                   {removingTeam === t && (
-                    <Confirm id="remove-team" title={`Remove the ${t.name} team?`} action={back} value="remove-team" confirm="Yes, remove the team" cancel={back}>
+                    <Confirm id="remove-team" title={`Remove the ${t.name} team?`} action={back} value="remove-team" confirm={`Remove the ${t.name} team`} cancel={back}>
                       The people on it lose what the team gave them here at once; their other access stays. Agents on it keep what they were given themselves, and can do no more than the person they act for.
                       <input slot="fields" type="hidden" name="team" value={t.slug} />
                     </Confirm>

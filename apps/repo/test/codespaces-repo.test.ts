@@ -314,7 +314,7 @@ describe("Repo's /codespaces", () => {
       "/secrets/MY_TOKEN",
       await sealed(r, owner, "another-value"),
     );
-    // A value in clear is never taken, as GitHub never takes one (MECHANISMS.md §9).
+    // A value in clear is never taken, as GitHub never takes one (the wiki's How-an-agent-uses-a-key-it-never-sees).
     expect(
       (await call(r, owner, "PUT", "/secrets/MY_TOKEN", { value: "x" })).status,
     ).toBe(422);

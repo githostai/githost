@@ -3,6 +3,7 @@
 // that's running is told to stop, so its `always()` steps still run: it hears so in its next report's
 // answer, and sooner from the pump (ci-pump-ops.ts), which ends it itself if it doesn't.
 // Every function runs in its caller's transaction and makes no subrequest.
+import { countItems } from "@githost/lib/row-meter-part";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
@@ -52,7 +53,13 @@ function stopJob(
   return true;
 }
 
-/** Bring up to date the runs whose jobs were ended, each once, after the last of them. */
+/** The jobs settling reads for one item of its caller's rows (countItems). */
+const SETTLED_JOBS_AN_ITEM = 4;
+
+/**
+ * Bring up to date the runs whose jobs were ended, each once, after the last of them. Each run's jobs
+ * are read, and counted: one may be another push's, of any size.
+ */
 function settleRuns(
   access: Repo.ContextAccess,
   runIds: ReadonlySet<number>,
@@ -61,7 +68,10 @@ function settleRuns(
   const { sql, entity } = access.context;
   for (const runId of runIds) {
     const run = CiRunsSql.selectRun(sql, entity.repoId, runId);
-    if (run !== undefined) CiJobsOps.settleRun(access, run, now);
+    if (run !== undefined)
+      countItems(
+        Math.ceil(CiJobsOps.settleRun(access, run, now) / SETTLED_JOBS_AN_ITEM),
+      );
   }
 }
 

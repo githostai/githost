@@ -6,7 +6,7 @@
 //   its runner alone reads, and never for a fork's pull (its run gets no secrets).
 // - A value arrives only sealed to the repository's public key, as `gh secret set` sends it (GitHub's
 //   sealed box, secret-seal.ts), and is opened here with the private key, itself kept sealed. A value in
-//   clear is refused, as GitHub refuses it (MECHANISMS.md §9).
+//   clear is refused, as GitHub refuses it (the wiki's How-an-agent-uses-a-key-it-never-sees).
 // - A variable is configuration, readable by readers and not masked: every dispatch sends them all
 //   (`vars`), at most MAX_VARIABLES and MAX_VARIABLES_TOTAL bytes, so a dispatch's size is bounded. The
 //   organization's that apply here go under them, in the room they leave.
@@ -131,7 +131,7 @@ function parseSecretPut(body: unknown): Ci.SecretPut {
       invalid("a secret is at most " + String(MAX_SECRET_BYTES) + " bytes");
     return { encrypted, keyId };
   }
-  // GitHub's PUT only: a value in clear is never taken (MECHANISMS.md §9). githost's own pages seal first.
+  // GitHub's PUT only: a value in clear is never taken (the wiki's How-an-agent-uses-a-key-it-never-sees). githost's own pages seal first.
   return invalid(
     "send encrypted_value and key_id: the value sealed to actions/secrets/public-key, as gh secret set does",
   );

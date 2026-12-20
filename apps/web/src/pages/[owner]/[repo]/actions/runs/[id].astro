@@ -72,7 +72,7 @@ const attemptQ = Number(Astro.url.searchParams.get("attempt")) || undefined;
 // A run's jobs, 100 a page: a run with more pages them by cursor (jobs_cursor), each page's
 // stages drawn from its jobs.
 const jobsCursor = Astro.url.searchParams.get("jobs_cursor") ?? undefined;
-const data = await load(Astro, () => runPage(Astro.locals.services, found.repoId, runId, attemptQ !== undefined && attemptQ >= 1 ? attemptQ : undefined, jobsCursor));
+const data = await load(Astro, () => runPage(Astro.locals.services, found.repoId, runId, attemptQ !== undefined && attemptQ >= 1 ? attemptQ : undefined, jobsCursor, Astro.locals.me !== null));
 if (data instanceof Response) return data;
 const { run, jobs, heldFor } = data;
 const attempt = attemptQ && attemptQ >= 1 && attemptQ < run.run_attempt ? attemptQ : undefined;

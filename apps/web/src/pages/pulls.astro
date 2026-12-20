@@ -11,8 +11,8 @@ import ListState from "../components/ListState.astro";
 import ListSheet from "../components/collab/ListSheet.astro";
 import PullRow from "../components/collab/PullRow.astro";
 import Layout from "../layouts/Layout.astro";
-import { agentShown, pullPath, pullsPath } from "../lib/format";
-import { load } from "../lib/page";
+import { agentNamed, pageWhere, pullPath, pullsPath } from "../lib/format";
+import { loadFound } from "../lib/page";
 import { waitOf } from "../lib/pull-row";
 import { leftOut, reviewsPage } from "../lib/reviews/read";
 
@@ -21,7 +21,7 @@ const { me } = Astro.locals;
 const sp = Astro.url.searchParams;
 const view = sp.get("state") === "closed" ? "closed" : sp.get("state") === "all" ? "all" : "open";
 const after = sp.get("after");
-const page = await load(Astro, () => reviewsPage(s, { filter: "all", state: view, kind: "pull", repoId: null, q: null, cursor: after, limit: 50 }));
+const page = await loadFound(Astro, "Your pull requests", () => reviewsPage(s, { filter: "all", state: view, kind: "pull", repoId: null, q: null, cursor: after, limit: 50 }));
 if (page instanceof Response) return page;
 const list = page.rows;
 const at = (cursor?: string) => {
@@ -67,7 +67,7 @@ const caption = `${view === "all" ? "All" : view === "open" ? "Open" : "Closed"}
               revision={r.pull?.revision ?? 1}
               review={open ? review : null}
               conflict={conflict}
-              wait={waitOf({ open, author: author.name, authorShown: agentShown(author.name, author.forWhom), base, waitingOn, draft, conflict, queued: r.queue?.position ?? null, failing: (r.pull?.failingRequired ?? []).map((name) => ({ name, required: true, url: null })), me: me?.name, canReview })}
+              wait={waitOf({ open, author: author.name, authorShown: agentNamed(author.name, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown, base, waitingOn, draft, conflict, queued: r.queue?.position ?? null, failing: (r.pull?.failingRequired ?? []).map((name) => ({ name, required: true, url: null })), me: me?.name, canReview })}
               comments={r.comments}
             />
           );
