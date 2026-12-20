@@ -73,7 +73,7 @@ function walkSlots(context: Ctx.Context, now: number): number | null {
   }
   if (gone.length > 0) {
     SlotsSql.dropAll(sql, gone);
-    AsksSql.sweep(sql);
+    AsksSql.forgetAll(sql, gone);
   }
   const last = rows.at(-1);
   if (last !== undefined && rows.length === PRUNE_PAGE) {

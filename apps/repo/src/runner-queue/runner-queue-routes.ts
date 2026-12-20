@@ -121,7 +121,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [runner],
     subrequests: 0,
     summary:
-      "A self-hosted runner's own socket (MECHANISMS.md §8): a Hibernatable WebSocket its jobs are pushed down, held while it's connected; open is online, and its close or silence past the watch is how a silent death is seen. Connecting writes nothing but a lease per job handed. 409 for a container.",
+      "A self-hosted runner's own socket (docs/contributing/runners.md): a Hibernatable WebSocket its jobs are pushed down, held while it's connected; open is online, and its close or silence past the watch is how a silent death is seen. Connecting writes nothing but a lease per job handed. 409 for a container.",
   },
   {
     aspect: "jobs",

@@ -1,4 +1,4 @@
-// The log's window (MECHANISMS.md §6, rule 5): 90 days in rows, GitHub's events API's, and never a
+// The log's window (docs/contributing/events.md, rule 5): 90 days in rows, GitHub's events API's, and never a
 // row the fan-out hasn't gone through. Older rows go to R2 as one immutable segment a page, indexed
 // in event_segments, and leave the table, so the log's rows grow with its last 90 days and not with
 // the repository's age. One page per retention step: a step that moved a full page is followed by

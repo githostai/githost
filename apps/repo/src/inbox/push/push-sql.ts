@@ -260,7 +260,7 @@ function dropStale(sql: SqlStorage, now: number): void {
         "(m.until IS NULL OR m.until > ?) AND ((m.kind = 'repo' AND m.target = CAST(push_queue.repo_id AS TEXT)) " +
         "OR (m.kind IN ('thread', 'subject') AND m.target = push_queue.key))) " +
         "OR thread_id IN (SELECT thread_id FROM viewing WHERE until > ?) " +
-        "OR (thread_id > 0 AND thread_id IN (SELECT thread_id FROM threads WHERE unread = 0 OR done = 1)) " +
+        "OR EXISTS (SELECT 1 FROM threads t WHERE t.thread_id = push_queue.thread_id AND (t.unread = 0 OR t.done = 1)) " +
         "RETURNING key",
       now,
       now,

@@ -21,6 +21,7 @@ import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as CreatorPath from "@githost/lib/creator-path";
+import { countItems } from "@githost/lib/row-meter-part";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
 import { reads } from "@githost/directory/d1";
@@ -2320,19 +2321,8 @@ async function listAgents(
     skip,
   );
   const page = rows.slice(0, limit);
-  const listings = AgentsSql.selectListings(
-    context.sql,
-    page.map((a) => a.accountId),
-  );
   return {
-    agents: await listedOf(
-      access,
-      reader,
-      page.flatMap((a) => {
-        const one = listings.get(a.accountId);
-        return one === undefined ? [] : [one];
-      }),
-    ),
+    agents: await listedOf(access, reader, page),
     next: rows.length > limit ? (page.at(-1)?.name ?? null) : null,
     total:
       creatorId === null
@@ -2341,12 +2331,13 @@ async function listAgents(
   };
 }
 
-/** A page's size from ?limit=: DEFAULT_PAGE, at most MAX_PAGE. */
+/** A page's size from ?limit=: DEFAULT_PAGE, at most MAX_PAGE. What it reads is held to it (the route's `each`). */
 function limitOf(params: URLSearchParams): number {
   const limitText = params.get("limit");
   const limit = limitText === null ? DEFAULT_PAGE : Number(limitText);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PAGE)
     throw invalid("limit: 1 to " + MAX_PAGE);
+  countItems(limit);
   return limit;
 }
 
@@ -2457,11 +2448,22 @@ async function listTree(
     (me !== under && !AgentsSql.isBelow(context.sql, under, me))
       ? await requireOwnerReader(access)
       : null;
+  // Whether the caller made an agent, or one above it: its maker comes before it on the page, so this is
+  // read once for each maker that isn't on it.
+  const mine = new Map<number, boolean>();
+  const isMine = (r: AgentsSql.InTree, caller: number): boolean => {
+    let made = r.creatorId === caller || mine.get(r.creatorId);
+    if (made === undefined) {
+      made = AgentsSql.isBelow(context.sql, r.creatorId, caller);
+      mine.set(r.creatorId, made);
+    }
+    mine.set(r.accountId, made);
+    return made;
+  };
   // Whether the caller may start one, as StopOps.standingOf would judge it, from what's read here.
   const mayStart = (r: AgentsSql.InTree): boolean => {
     if (principal === undefined) return false;
-    if (principal.kind === "agent")
-      return AgentsSql.isBelow(context.sql, r.accountId, principal.id);
+    if (principal.kind === "agent") return isMine(r, principal.id);
     if (reader === "self") return true;
     if (reader === null) return false;
     // A connector acts for a person, never as an organization's owner.
@@ -2483,17 +2485,10 @@ async function listTree(
     limit,
   );
   const page = rows.slice(0, limit);
-  const listings = AgentsSql.selectListings(
-    context.sql,
-    page.map((r) => r.accountId),
-  );
   const listed = await listedOf(
     access,
     reader,
-    page.flatMap((r) => {
-      const one = listings.get(r.accountId);
-      return one === undefined ? [] : [one];
-    }),
+    page.map((r) => ({ ...r, created: r.children })),
   );
   const byId = new Map(listed.map((l) => [l.key.accountId, l]));
   return {

@@ -5,7 +5,7 @@
 // - Each value goes in env under its name, and the name in GITHOST_SECRET_ENV (space-separated, as
 //   GITHOST_PASS_ENV), never in GITHOST_PASS_ENV: githostd gives these to processes only and never writes them
 //   to a settings file (runner-cloud). Nothing else of a value leaves this module, and no log names one: names only.
-// - A held-back secret (MECHANISMS.md §9) comes with no box: its stand-in goes in env, made here as a saved key's is
+// - A held-back secret (the wiki's How-an-agent-uses-a-key-it-never-sees) comes with no box: its stand-in goes in env, made here as a saved key's is
 //   (agent-keys.ts keysFor), and its hosts go on the key door, which asks secret-use.ts per request. One that
 //   can't be made a stand-in fails closed: neither a value nor a stand-in.
 // - Under Remote Control, ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN are left out (Remote Control won't start

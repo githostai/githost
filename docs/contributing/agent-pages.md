@@ -74,6 +74,8 @@ them all.
   when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
   who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
   and nothing once it is; a stranger sees no goal at all.
+- **Its role** shows only to someone who reads the repository it comes from, and to anyone else the page says nothing of
+  it. It links the file at the commit it was read at, so one renamed or deleted since still opens.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
   asked for.
 - **Taking its budget away** asks first, and says what it spends from then: the one budget above it that it would be, with what's left there, or that

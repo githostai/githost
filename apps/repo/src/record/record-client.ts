@@ -84,6 +84,16 @@ async function checkGuide(
   );
 }
 
+/** `GET /record/roles`: the roles a start could name here, as the caller may read them. */
+async function listRoles(
+  access: CollabAccess,
+  repoId: number,
+): Promise<Record_.Roles> {
+  return (
+    await callRepo(access, repoId, "GET", "/record/roles")
+  ).json<Record_.Roles>();
+}
+
 /** `GET /record/projects`: the projects at and below `under`, a page after `after`. */
 async function listProjects(
   access: CollabAccess,
@@ -118,6 +128,7 @@ export {
   readGuide,
   readDevcontainer,
   checkGuide,
+  listRoles,
   listProjects,
   createProject,
 };

@@ -4,7 +4,7 @@
 // action rows-world.ts lists, once each. The round runs on a fresh repository, then again after the
 // repository's history, issues, branches, pull requests and wiki have grown, and each use is held two ways:
 //
-// - **Within its ceiling** (projects/architecture MECHANISMS.md, rule 1). A route declares its
+// - **Within its ceiling** (the wiki's What-githost-may-cost, rule 1). A route declares its
 //   rows (`rows`, beside `subrequests`), a queued message type its policy's `rows` per message,
 //   and a Domain class its own (OBJECT_ROWS in its Worker's routes.ts): what each request pays
 //   before its route's share, and an alarm's rows outside its messages. On the fresh repository,
@@ -14,7 +14,7 @@
 //   where a reviewer reads it. ROWS_CEILINGS=1 prints what each use reached would declare, from
 //   the run. What the round doesn't reach isn't held, and most routes declare nothing yet: the
 //   suite prints how many do.
-// - **Whole, where an action declares `rows`** (rows-world.ts's Action; MECHANISMS.md rule 1, "a use
+// - **Whole, where an action declares `rows`** (rows-world.ts's Action; the wiki's What-githost-may-cost, rule 1, "a use
 //   that reaches several objects is also held as a whole"). Each object's ceiling allows for all
 //   its callers, so their sum is looser than the action. Each such action runs alone on the grown
 //   repository, once to warm and then WHOLE_RUNS times with the serve quiet (no alarm for rows.ts's QUIET_MS)
@@ -23,7 +23,7 @@
 //   background that lands in its window is printed, not counted. Its costliest run is held to its
 //   `rows`, and every use any run reached to its own ceiling. Where it costs more than the design's figure today, `rows` is today's cost and a
 //   margin, and its `design` is listed every run.
-// - **Read through an index** (MECHANISMS.md rule 4). The meter reads each statement's plan the
+// - **Read through an index** (the wiki's What-githost-may-cost, rule 4). The meter reads each statement's plan the
 //   first time its class runs it (lib query-plan.ts). One that sorts or groups with no index giving
 //   the order (billed about twice what it reads) or scans a table whole fails, unless
 //   rows-plans.json lists it, a list that only shrinks; a table with a fixed handful of rows stays
@@ -91,7 +91,7 @@ const BRANCHES = 3;
 const PROJECT_ITEMS = 12;
 /** How long the receiver's long-poll waits for nothing, in the round (the plugin's waits 25 s). */
 const LONG_POLL_S = 2;
-/** The idle listens held to 0 written (MECHANISMS.md §6), each a long-poll of LONG_POLL_S. */
+/** The idle listens held to 0 written (docs/contributing/events.md), each a long-poll of LONG_POLL_S. */
 const LISTENS = 3;
 
 /**
@@ -249,7 +249,7 @@ void describe("rows read and written per use", () => {
       );
     ok(
       added.length === 0,
-      `statements whose plans sort, group or scan a table without an index (MECHANISMS.md rule 4: an ORDER BY comes from an index or is done in memory; read through an index). Give it an index, sort in TypeScript, or, for a table with a fixed handful of rows, list it in rows-plans.json with why:\n${added.join("\n")}\n\nAs rows-plans.json lines:\n${JSON.stringify(Object.fromEntries(added.map((k) => [k, ""])), null, 2)}`,
+      `statements whose plans sort, group or scan a table without an index (the wiki's What-githost-may-cost, rule 4: an ORDER BY comes from an index or is done in memory; read through an index). Give it an index, sort in TypeScript, or, for a table with a fixed handful of rows, list it in rows-plans.json with why:\n${added.join("\n")}\n\nAs rows-plans.json lines:\n${JSON.stringify(Object.fromEntries(added.map((k) => [k, ""])), null, 2)}`,
     );
   });
 
@@ -333,7 +333,7 @@ void describe("rows read and written per use", () => {
     );
     const above = actionsAboveDesign(costs);
     console.log(
-      `actions over the design's figure, held to today's cost (MECHANISMS.md):\n${above.length === 0 ? "none" : above.join("\n")}`,
+      `actions over the design's figure, held to today's cost (each action's design figure):\n${above.length === 0 ? "none" : above.join("\n")}`,
     );
     const over = actionsOver(costs);
     // What an action's total leaves out (work some runs do, a first of the day, a shared pass) is
