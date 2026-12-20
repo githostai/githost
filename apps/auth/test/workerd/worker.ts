@@ -350,6 +350,11 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           (await this.ctx.storage.get<boolean>("unreached")) === true
             ? 1
             : 0,
+        // What the person above its creator took instead, when a test says so (`above`).
+        above:
+          left > 0 && (await this.ctx.storage.get<boolean>("above")) === true
+            ? 1
+            : 0,
         more: left > 1,
       });
     }

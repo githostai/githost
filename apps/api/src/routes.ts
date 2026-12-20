@@ -340,6 +340,24 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "GET",
+    path: "/api/admin/accounts/:login/agents-all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "A page of an owner's agents given \"all of\" its repositories, as each holds it now, for a backup (?after=, the last page's next): {agents: [{login, role, giverRoot}], unnamed: [id], next}; giverRoot the first agent of the agent's own tree that gave it, or null. After the caller and auth's site-admin (1): the owner from the directory's primary (1), its Tenant (1), the names (1), whose givers are of the agent's own tree (1). 400 a bad after; 404 for no such owner.",
+  },
+  {
+    aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/accounts/:login/agents/:agent/all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{role, giverRoot?}: \"all of <owner>'s repositories\" restored to one of the owner's agents from a backup (the agent as `owner%2Fname`); giverRoot (owner/name) the first agent of its own tree that gave it, 422 when it isn't the agent or one above it, or the agent isn't the owner's own. After the caller and auth's site-admin (1): the owner, agent and giver from the directory's primary (1), whether the giver is of its tree (1), the Tenant's PUT /reach/restore/agents/:accountId/all (1). 200 {name, role, restore: true}; 400 for a malformed body; 404 for no such owner or agent.",
+  },
+  {
+    aspect: "admin",
     method: "PUT",
     path: "/api/admin/repos/:repo/grants/:login",
     accepts: [raw],
@@ -5142,6 +5160,87 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "An organization's Actions secrets, which its repositories' jobs get (as its Codespaces secrets' route, in a keys object of their own, `o<id>`): Remove one. 204: the org's id from the directory (1), auth's claim (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/actions/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "GitHub's {total_count, variables}, each with its value and visibility, a page by page/per_page with Link (an org owner, on a full credential): the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/actions/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{name, value, visibility, selected_repository_ids?}: create one. 201; 409 when it exists; 422 for GitHub's name rules, past 48 KB or 1,000 variables: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the repositories checked in the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/actions/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "One variable: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PATCH",
+    path: "/api/v3/orgs/:org/actions/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{name?, value?, visibility?, selected_repository_ids?}: what's given changes. 204; 404, 409 onto another, 422 as a create's: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the repositories checked in the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/actions/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Forget it. 204; 404 when there's none: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/actions/variables/:name/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GitHub's {total_count, repositories} it's selected for; 409 when its visibility isn't selected, here and below: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1), the directory's repositories (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/actions/variables/:name/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{selected_repository_ids}: exactly these. 204: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/actions/variables/:name/repositories/:repository_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "Add one. 204: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the directory (1), the keys object (1).",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/actions/variables/:name/repositories/:repository_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Remove one. 204: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1).",
   },
   {
     aspect: "rest",

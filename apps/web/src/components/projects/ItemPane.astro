@@ -144,20 +144,20 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
   .pj-pane {
     position: fixed; inset-block: 0; inset-inline-end: 0; z-index: 30;
     width: min(36rem, 100vw); overflow-y: auto;
-    display: grid; align-content: start; gap: var(--space-3);
-    padding: var(--space-4) var(--space-5) var(--space-6);
+    display: grid; align-content: start; gap: var(--space-parts);
+    padding: var(--gap-rows) var(--pad-inline) var(--gap-section);
     background: var(--bg-canvas); border-inline-start: 1px solid var(--border-default);
     box-shadow: var(--shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.2));
   }
   .pj-pane:focus { outline: none; }
-  .pj-pane-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-  .pj-pane-kind { display: inline-flex; align-items: center; gap: var(--space-1); margin: 0; overflow-wrap: anywhere; }
+  .pj-pane-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-inline); }
+  .pj-pane-kind { display: inline-flex; align-items: center; gap: var(--space-pair); margin: 0; overflow-wrap: anywhere; }
   .pj-pane-close { display: inline-grid; place-items: center; inline-size: var(--control-md); block-size: var(--control-md); border-radius: var(--radius-control); color: var(--fg-muted); }
   .pj-pane-close:hover { background: var(--bg-hover); color: var(--fg-default); }
   .pj-pane-h { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
   .pj-pane-flash { margin: 0; }
   .pj-pane-form textarea { min-height: 10rem; resize: vertical; }
-  .pj-pane-sec { display: grid; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--border-muted); }
+  .pj-pane-sec { display: grid; gap: var(--space-inline); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
   .pj-pane-sub { margin: 0; font-size: var(--text-md); }
   .pj-pane-sec p { margin: 0; }
   .pj-pane-theirs-t { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
@@ -170,5 +170,5 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
   .pj-pane-state { font-weight: var(--fw-medium); }
   .pj-pane-state.open { color: var(--fg-open, var(--fg-success)); }
   .pj-pane-state.closed { color: var(--fg-done); }
-  @media (max-width: 767px) { .pj-pane { width: 100vw; border-inline-start: 0; padding-inline: var(--space-4); } }
+  @media (max-width: 767px) { .pj-pane { width: 100vw; border-inline-start: 0; padding-inline: var(--gap-rows); } }
 </style>

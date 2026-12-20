@@ -24,6 +24,8 @@
     "./issues": "./src/issues/issues.ts",
     "./issues-client": "./src/issues/issues-client.ts",
     "./codespaces": "./src/codespaces/codespaces.ts",
+    "./org-variables": "./src/org-variables/org-variables.ts",
+    "./org-variables-client": "./src/org-variables/org-variables-client.ts",
     "./codespaces-client": "./src/codespaces/codespaces-client.ts",
     "./codespaces-claude": "./src/codespaces/codespaces-claude.ts",
     "./codespaces-claude-client": "./src/codespaces/codespaces-claude-client.ts",

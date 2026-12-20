@@ -2,7 +2,11 @@
 // a deputy that can't restate a grant shouldn't have to).
 import { describe, expect, it } from "vitest";
 import type * as Agents from "@githost/auth/agents";
-import { applyChange, parseChange } from "../src/tools/supervisor-tools.ts";
+import {
+  applyChange,
+  belowLose,
+  parseChange,
+} from "../src/tools/supervisor-tools.ts";
 
 const HELD: Agents.Grant = {
   scopes: { contents: "write", issues: "read" },
@@ -56,5 +60,22 @@ describe("set_grant's change", () => {
       /read or write/,
     );
     expect(parseChange({ make_repositories: "yes" })).toMatch(/true or false/);
+  });
+});
+
+describe("set_grant from every repository to some", () => {
+  const all = { covers: { ...HELD, repos: "all" as const } };
+
+  it("says the agents it made lose access too, for an organization's agent", () => {
+    expect(belowLose({ ofOrg: true }, all, ["octo/a"])).toMatch(
+      /Agents it made lose access too/,
+    );
+  });
+
+  it("says nothing where that takes nothing from them", () => {
+    expect(belowLose({ ofOrg: true }, all, "all")).toBe("");
+    expect(belowLose({ ofOrg: true }, { covers: HELD }, ["octo/a"])).toBe("");
+    expect(belowLose({ ofOrg: true }, { covers: null }, ["octo/a"])).toBe("");
+    expect(belowLose({ ofOrg: false }, all, ["octo/a"])).toBe("");
   });
 });

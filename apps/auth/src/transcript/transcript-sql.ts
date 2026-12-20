@@ -15,6 +15,15 @@ const transcriptMigrations: readonly Migration[] = [
 const COLUMNS =
   "accountId, session, bytes, keptFrom, parts, finalAt, keepDays, runFrom, deletedAt";
 const PART_COLUMNS = "start, length, objectKey";
+/**
+ * The parts from the one holding a byte on, given the account (?1), the session (?2) and the byte (?3).
+ * Parts follow one another, so the one holding it is the last to start at or before it: found by the
+ * key, where its end alone would read every part before it.
+ */
+const PARTS_FROM =
+  " FROM TranscriptPart WHERE accountId = ?1 AND session = ?2 AND start >= coalesce(" +
+  "(SELECT max(start) FROM TranscriptPart WHERE accountId = ?1 AND session = ?2 AND start <= ?3), 0) " +
+  "AND start + length > ?3 ";
 
 function selectTranscript(
   sql: SqlStorage,
@@ -138,10 +147,7 @@ function selectPartAt(
 ): Transcript.Part | undefined {
   return sql
     .exec<Transcript.Part>(
-      "SELECT " +
-        PART_COLUMNS +
-        " FROM TranscriptPart WHERE accountId = ? AND session = ? AND start + length > ? " +
-        "ORDER BY start LIMIT 1",
+      "SELECT " + PART_COLUMNS + PARTS_FROM + "ORDER BY start LIMIT 1",
       ref.accountId,
       ref.session,
       from,
@@ -461,12 +467,12 @@ function selectPartsIn(
     .exec<Transcript.Part>(
       "SELECT " +
         PART_COLUMNS +
-        " FROM TranscriptPart WHERE accountId = ? AND session = ? AND start < ? " +
-        "AND start + length > ? ORDER BY start LIMIT ?",
+        PARTS_FROM +
+        "AND start < ?4 ORDER BY start LIMIT ?5",
       ref.accountId,
       ref.session,
-      to,
       from,
+      to,
       limit,
     )
     .toArray();

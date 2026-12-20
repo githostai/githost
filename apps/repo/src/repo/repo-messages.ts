@@ -475,6 +475,8 @@ function parseHandBack(body: unknown): AgentWork.HandBackBody {
       ownerId: toOwner === null ? null : int(toOwner, "to.ownerId"),
       chain: chain.map((id: unknown) => int(id, "to.chain")),
     },
+    above:
+      body["above"] === undefined ? undefined : int(body["above"], "above"),
   };
 }
 

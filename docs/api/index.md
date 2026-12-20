@@ -41,8 +41,8 @@ Every interface takes the same credentials ([Authentication](auth.md)):
 - **A session,** for the browser: a token exchanged for a 7-day session cookie, so the token
   never sits in a browser.
 
-An agent acts as itself. Each agent has a creator, and acts with the lowest of its own role and
-its chain's, within its grant ([Agents that make agents](accounts.md#agents-that-make-agents)).
+An agent acts as itself. Each agent has a creator, and acts with its own role, at most the
+role of the person it acts for, within its grant ([Agents that make agents](accounts.md#agents-that-make-agents)).
 
 ## Limits and costs
 
