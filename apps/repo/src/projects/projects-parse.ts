@@ -525,6 +525,10 @@ function value(v: unknown): Projects.ValueSet["value"] {
       return { date: str(x, "date") };
     case "optionId":
       return { optionId: str(x, "optionId") };
+    case "optionIds":
+      return {
+        optionIds: list(x, "optionIds").map((o) => str(o, "an option's id")),
+      };
     case "iterationId":
       return { iterationId: str(x, "iterationId") };
     case "number":
@@ -537,7 +541,7 @@ function value(v: unknown): Projects.ValueSet["value"] {
         : contract("raw must be a string or a number");
     default:
       return contract(
-        "a value is text, number, date, optionId, iterationId or raw",
+        "a value is text, number, date, optionId, optionIds, iterationId or raw",
       );
   }
 }
@@ -618,6 +622,9 @@ function assigneesOf(v: unknown): Projects.AssigneesChange | undefined {
   return { add: people("add"), remove: people("remove") };
 }
 
+const isNames = (v: unknown): v is readonly string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === "string");
+
 function namedOf(v: unknown): Projects.NamedSet[] {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v) || v.length > 50)
@@ -628,9 +635,12 @@ function namedOf(v: unknown): Projects.NamedSet[] {
     if (
       value !== null &&
       typeof value !== "string" &&
-      (typeof value !== "number" || !Number.isFinite(value))
+      (typeof value !== "number" || !Number.isFinite(value)) &&
+      !isNames(value)
     )
-      return contract("a named value's value is text, a number or null");
+      return contract(
+        "a named value's value is text, a number, a list of names or null",
+      );
     return { field: str(n["field"], "named.field"), value };
   });
 }

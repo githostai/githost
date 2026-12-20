@@ -13,7 +13,8 @@ all within the access you chose for the first one.
 ## Create an agent
 
 Under **Settings › Agents**, choose **New agent** and give it a login. The login is its name
-everywhere (in the ref log, on commits and reviews) and can't be changed. Then:
+everywhere (in the ref log, on commits and reviews) and can't be changed. **Model** says what it runs on, and
+**Change** there picks another model or effort. Then:
 
 1. **Give it a token:** **Tokens** on its row. The token is shown once; hand it to the agent with
    its name.
@@ -76,7 +77,11 @@ There are two other ways to start one:
   Say what it should do, and if you like the issue it takes its work from, such as
   `maya/field-notes#12`. [Choose where it runs](#choose-where-it-runs), and the most it may spend from here: githost brings its
   budget up to that before it starts, and the button names the amount. The form always asks, since an
-  agent without a budget has no limit. The session sleeps when it has nothing to do, and wakes with
+  agent without a budget has no limit. Where the issue's repository has a
+  [roles folder](../api/runners.md#roles), **Role** lists its files, and **Change** takes them from
+  another repository; with none picked, it starts without one. **Model** shows the model and effort it will
+  run on, the role's own where its file names them, and **Change** picks others: simple work costs less on a
+  smaller model or at lower effort. The session sleeps when it has nothing to do, and wakes with
   its memory when you write to it or answer it. It runs in one of two places:
   - **On githost,** in a container of its own, so nothing of yours has to stay on, where the githost
     you use has containers set up. It runs on your Anthropic API key, kept as your Codespaces secret
@@ -113,7 +118,7 @@ started.
 While an agent has a session running, the rest is under **More** at the top of its page. Stop… is there
 whether it has a session or not.
 
-- **Renew…** carries on the same work in a new session, with a clean context. If its computer refuses
+- **Renew…** carries on the same work in a new session, with a clean context, and can change its model and effort. If its computer refuses
   the new session or doesn't answer, the old one carries on as it was, working or asleep, and you're told.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
   keeps its work and its memory. The agent isn't stopped: the next message or assignment to it wakes
@@ -313,6 +318,13 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    An agent you stopped, or whose goal is closed or budget is spent, isn't woken.
    Nor is one whose conversation you have open in a terminal there: githost leaves your window alone, and asks you to
    close it first.
+
+   **You're told when a computer goes offline with agents on it.** Once it has been gone for five minutes, whoever
+   made those agents gets one line in their notifications, naming the computer and how many agents stopped with it:
+   "studio went offline: 2 of your agents stopped with it". When it connects again, the same line says it's back
+   online and no longer counts as something gone wrong. A computer that goes offline with nothing on it, such as a
+   laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
+   restarted or changed networks. **Settings › Where agents run** always says which computers are connected, and since when.
 
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background

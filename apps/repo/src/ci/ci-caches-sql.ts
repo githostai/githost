@@ -39,6 +39,11 @@ function select(sql: SqlStorage, id: number): CacheRow | undefined {
   )[0];
 }
 
+/** An entry found for a job, with its parts' hashes as they're kept (JSON, or null). */
+type CacheHitRow = CacheRow & { readonly parts: string | null };
+
+const HIT_COLUMNS = COLUMNS + ", parts";
+
 /** The newest ready entry in `scope` with `version` whose key is `key` (`exact`) or starts with it. */
 function selectHit(
   sql: SqlStorage,
@@ -46,23 +51,23 @@ function selectHit(
   version: string,
   key: string,
   exact: boolean,
-): CacheRow | undefined {
-  return rowsOf(
+): CacheHitRow | undefined {
+  return (
     exact
-      ? sql.exec<CacheRow>(
-          `SELECT ${COLUMNS} FROM ci_caches WHERE scope = ? AND version = ? AND key = ? AND status = 'ready' ORDER BY id DESC LIMIT 1`,
+      ? sql.exec<CacheHitRow>(
+          `SELECT ${HIT_COLUMNS} FROM ci_caches WHERE scope = ? AND version = ? AND key = ? AND status = 'ready' ORDER BY id DESC LIMIT 1`,
           scope,
           version,
           key,
         )
-      : sql.exec<CacheRow>(
-          `SELECT ${COLUMNS} FROM ci_caches WHERE scope = ? AND version = ? AND key >= ? AND key < ? AND status = 'ready' ORDER BY created_at DESC, id DESC LIMIT 1`,
+      : sql.exec<CacheHitRow>(
+          `SELECT ${HIT_COLUMNS} FROM ci_caches WHERE scope = ? AND version = ? AND key >= ? AND key < ? AND status = 'ready' ORDER BY created_at DESC, id DESC LIMIT 1`,
           scope,
           version,
           key,
           key + "\u{10ffff}",
-        ),
-  )[0];
+        )
+  ).toArray()[0];
 }
 
 function touch(sql: SqlStorage, id: number, now: number): void {
@@ -151,6 +156,15 @@ function insert(
 
 function setStatus(sql: SqlStorage, id: number, status: Status): void {
   sql.exec("UPDATE ci_caches SET status = ? WHERE id = ?", status, id);
+}
+
+/** The entry is whole: what its parts hash to is kept with it, as JSON, or null when its runner didn't say. */
+function setReady(sql: SqlStorage, id: number, parts: string | null): void {
+  sql.exec(
+    "UPDATE ci_caches SET status = 'ready', parts = ? WHERE id = ?",
+    parts,
+    id,
+  );
 }
 
 function setUpload(sql: SqlStorage, id: number, uploadId: string): void {
@@ -267,6 +281,7 @@ export {
   selectPage,
   selectPolicy,
   setPolicy,
+  setReady,
   setStatus,
   setUpload,
   taken,

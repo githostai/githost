@@ -192,6 +192,38 @@ function usage(
 }
 
 /**
+ * Who hears what's said to the account, a page at a time: a person, themself; an agent (a credential of
+ * its found leaked), itself and its person; an organization, its owners after `after`, OWNERS_PAGE of
+ * them (the Tenant's page, 1). `next`: where the next page starts, null when there's none.
+ */
+async function peoplePage(
+  context: Account.Context,
+  after: number,
+): Promise<{
+  readonly recipients: readonly number[];
+  readonly next: number | null;
+}> {
+  const { entity, env } = context;
+  if (entity.type === "User")
+    return { recipients: [entity.accountId], next: null };
+  if (entity.type === "Bot")
+    return { recipients: [entity.accountId, entity.ownerId], next: null };
+  const token = await signService({
+    keys: env.SERVICE_KEYS,
+    purpose: "members",
+    aud: ["repo"],
+    acting: { for: entity.accountId },
+    rid: crypto.randomUUID(),
+  });
+  const page = await TenantClient.members(
+    { TenantDomain: env.TenantDomain, token },
+    { tenantId: entity.accountId },
+    { after, limit: OWNERS_PAGE, role: "owner" },
+  );
+  return { recipients: page.members.map((m) => m.accountId), next: page.next };
+}
+
+/**
  * Deliver notice `key` into its people's Inboxes: a person's own (1); an organization's owners
  * after `after`, OWNERS_PAGE of them (the Tenant's page, 1, and a delivery each), queueing the next
  * page while more follow. A notice pruned meanwhile is dropped. Throws when a call fails, and the
@@ -205,28 +237,7 @@ async function deliverPage(
   const { sql, entity, env } = context;
   const notice = NoticeSql.selectNotice(sql, key);
   if (notice === undefined) return;
-  let recipients: readonly number[];
-  let next: number | null = null;
-  if (entity.type === "User") recipients = [entity.accountId];
-  // An agent's notice (a credential of its found leaked) reaches it and its person.
-  else if (entity.type === "Bot")
-    recipients = [entity.accountId, entity.ownerId];
-  else {
-    const token = await signService({
-      keys: env.SERVICE_KEYS,
-      purpose: "members",
-      aud: ["repo"],
-      acting: { for: entity.accountId },
-      rid: crypto.randomUUID(),
-    });
-    const page = await TenantClient.members(
-      { TenantDomain: env.TenantDomain, token },
-      { tenantId: entity.accountId },
-      { after, limit: OWNERS_PAGE, role: "owner" },
-    );
-    recipients = page.members.map((m) => m.accountId);
-    next = page.next;
-  }
+  const { recipients, next } = await peoplePage(context, after);
   for (const recipient of recipients) {
     const token = await signService({
       keys: env.SERVICE_KEYS,
@@ -361,6 +372,7 @@ export {
   current,
   deliverPage,
   list,
+  peoplePage,
   planPage,
   record,
   usage,

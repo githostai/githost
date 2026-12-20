@@ -74,6 +74,8 @@ them all.
   when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
   who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
   and nothing once it is; a stranger sees no goal at all.
+- **Its role** shows only to someone who reads the repository it comes from, and to anyone else the page says nothing of
+  it. It links the file at the commit it was read at, so one renamed or deleted since still opens.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
   asked for. It leads with the two things a person decides, where it works and whether it starts agents, each with its
   limits; everything else it can and can't do is behind a disclosure, so the page never reads as a list of permissions.

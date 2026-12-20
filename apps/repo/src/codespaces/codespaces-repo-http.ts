@@ -29,7 +29,7 @@ const invalid = (message: string): never => {
 
 /**
  * A PUT's value as GitHub sends it, sealed (`encrypted_value`, `key_id`); absent: none. A value in clear is
- * refused, as GitHub refuses it (MECHANISMS.md §9).
+ * refused, as GitHub refuses it (the wiki's How-an-agent-uses-a-key-it-never-sees).
  */
 function valueOf(
   body: Record<string, unknown>,
