@@ -56,6 +56,10 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with the press that marked the agents (EndingAgent's until), which nothing else carries on. The receiver never throws, and queues its own successor while any is marked.",
     cost: EndingOps.CARRY_COST,
+    // A page of CARRY_PAGE (8): measured at 18 read and 10 written where each refused
+    // (token-rows.test.ts), a row marked each and the next page queued. One carried on deletes its row
+    // with its two index entries instead, so a page of those writes about 3 each.
+    rows: { read: 40, written: 32 },
   },
   "credential/ending": {
     kind: "must-not-be-lost",

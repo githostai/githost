@@ -291,3 +291,44 @@ it("tells a person of many agents' tokens ending together in one notice, a page 
   expectWithin("credential/ending-notice", await step(true));
   expect(await notices()).toBe(0);
 });
+
+it("carries on a page of agents within what credential/carry declares, however many were pressed for", async () => {
+  await makeWorld(RATELIMIT_FIXTURES.anAgentLeasesFromItsOwnerSSharedBucket);
+  const until = Date.now() + 30 * 86_400_000;
+  const inPerson = async <R>(
+    run: (context: Account.Context) => R | Promise<R>,
+  ): Promise<R> =>
+    await runInDurableObject(stubOf("person"), async (instance) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      return await run(context);
+    });
+  // Agents that aren't there: each refuses, and keeps its place in the list with what it said.
+  await inPerson((context) => {
+    for (let i = 0; i < 40; i++)
+      context.sql.exec(
+        "INSERT INTO EndingAgent (agentId, login, chain, endsAt, warning, madeAt, usedAt, told, until) VALUES (?, ?, '[]', ?, 'week', 0, NULL, 1, ?)",
+        1_073_950_000 + i,
+        "person/c" + String(i),
+        until - 20 * 86_400_000,
+        until,
+      );
+  });
+  const step = async (after: number) =>
+    await inPerson(
+      async (context) =>
+        await spentBy(context, (c) =>
+          CredentialActor.receive(
+            { context: c },
+            { type: "credential/carry", after },
+          ),
+        ),
+    );
+  expectWithin("credential/carry", await step(0));
+  expectWithin("credential/carry", await step(1_073_950_000 + 7));
+});
