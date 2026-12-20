@@ -1018,7 +1018,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "GitHub's org audit log, newest first (`?per_page=≤100&before=&what=&why=`), Link-paged: for its owners and site administrators, 404 outside, 403 for a member (rest-org-people getAuditLog: the org from the directory 1, the caller's standing 1, auth's site-admin 1 for someone not an owner, the Tenant's GET /audit 1).",
+      "GitHub's org audit log, newest first (`?per_page=≤100&after=&what=&why=`), Link-paged: for its owners and site administrators, 404 outside, 403 for a member (rest-org-people getAuditLog: the org from the directory 1, the caller's standing 1, auth's site-admin 1 for someone not an owner, the Tenant's GET /audit 1).",
   },
   {
     aspect: "rest",
