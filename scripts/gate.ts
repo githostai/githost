@@ -63,13 +63,13 @@ import { takeTurn, type Turn } from "./turns.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const node = process.execPath;
-// test:api in three shards, each on its own host (and in --plan its own machine): the parts API_FIRST names,
-// those API_WAITS names, and --skip for every other part of tests/api/run.ts's PARTS, including any added later.
-// A part prints how long it took ("INFO part ci: ..."), which is what they're balanced by: ci and wakes
-// take over half of what used to be one shard of 23 minutes, most of it waiting. On one machine, hosts side by
-// side slow each other's CPU-bound parts 3-7x, so there api/3 starts when api/1 ends. `--no-api-shards` runs
-// test:api whole instead.
-// limits (tests/api/limits.ts) and plans (tests/api/plans.ts) serve their own hosts; they run while search's queue wait leaves the CPU idle.
+// test:api in three shards, each on its own host (and in --plan its own machine): the parts API_FIRST names, those
+// API_WAITS names, and --skip for every other part of tests/api/run.ts's PARTS, including any added later. A part
+// prints how long it took ("INFO part ci: ..."), which is what they're balanced by: ci and wakes take over half of
+// the suite's 23 minutes, most of it waiting. On one machine, hosts side by side slow each other's CPU-bound parts
+// 3-7x, so there api/3 starts when api/1 ends. `--no-api-shards` runs test:api whole instead. limits
+// (tests/api/limits.ts) and plans (tests/api/plans.ts) serve their own hosts; they run while search's queue wait
+// leaves the CPU idle.
 const API_FIRST = "accounts,search,limits,plans";
 const API_WAITS = "ci,wakes";
 
@@ -126,8 +126,8 @@ const apiSuites: Suite[] = process.argv.includes("--no-api-shards")
 /**
  * unit, split for CI jobs that each run one part beside the others (`--only unit/1`, … `--only unit/6`), each on a
  * machine of its own, after one shared build. Run on one machine, the parts would only contend: `unit` stays the
- * default here, and the parts run only when named. The split is by measured time (plat-d1, 2026-12-17, 4 CPUs, each
- * package alone):
+ * default here, and the parts run only when named. The split is by measured time (2026-12-17, 4 CPUs, each package
+ * alone):
  * - apps/repo, 843 s: three parts, by vitest's own --shard;
  * - apps/auth, 602 s: two parts the same way, with its node --test part (2 s) in each;
  * - apps/web, 253 s, and apps/api, 170 s: a part each (a shard of one runs it whole);
@@ -357,9 +357,8 @@ const SUITES: Suite[] = [
     after: "unit",
     env: () => ({ GITHOST_BIN_CACHE: "off" }),
   },
-  // `pnpm selfhost` short of an account (tests/selfhost/run.ts): its refusals before the first `cf`
-  // call, its modules' unit tests, and the images' tags. It needs nothing built, so it starts
-  // beside the build rather than after unit, as the old dry run (which built the web UI) had to.
+  // `pnpm selfhost` short of an account (tests/selfhost/run.ts): its refusals before the first `cf` call, its
+  // modules' unit tests, and the images' tags. It needs nothing built, so it starts beside the build.
   {
     name: "selfhost",
     cmd: [node, "tests/selfhost/run.ts", "--no-build"],
@@ -775,11 +774,11 @@ if (chosen.some((s) => s.prebuilt === true)) {
     join(bin, "web/.cloudflare/output"),
     { recursive: true },
   );
-  // The split system beside them, for serve:system. After that copy: both build apps/web. In a
-  // process of its own, since its Worker builds block the one they run in.
+  // Every Worker beside them, for serve:system. After that copy: both build apps/web. In a process
+  // of its own, since its Worker builds block the one they run in.
   const tb = performance.now();
   const log = join(run, "prebuild.log");
-  say(`prebuild: the split system (log ${log})`);
+  say(`prebuild: every Worker (log ${log})`);
   const ok = await new Promise<boolean>((resolve) => {
     const out = createWriteStream(log);
     const c = spawn(node, ["scripts/prebuild.ts", bin], {

@@ -1,6 +1,6 @@
-// The runner protocol at api, `/api/runner/…` (docs/api/runners.md; the gateway's
-// runners/runner-api.ts), called by a registered runner with its credential (`Authorization: Bearer
-// ghn_…`). Pull, never listen. The wire is main's exactly, snake_case included, because githostd
+// The runner protocol at api, `/api/runner/…` (docs/api/runners.md), called
+// by a registered runner with its credential (`Authorization: Bearer
+// ghn_…`). Pull, never listen. The wire is snake_case, as githostd
 // speaks it (crates/githostd/src/api.rs):
 //
 //   GET  /api/runner                         → the runner, as githost has it

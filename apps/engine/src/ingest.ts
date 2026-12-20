@@ -1,14 +1,12 @@
 // The push bytes a Container has taken in since it started (engine-size.ts `restartAfter`), kept so
 // that no push's body touches the Engine DO's storage while it streams.
 //
-// Why: when a Durable Object shuts down (a deploy's code update reaching its max_delay, which the
-// Engine object, never idle, always does), Cloudflare lets in-flight requests finish only if they
-// don't access its storage; one that does "will be stopped immediately"
-// (durable-objects/concepts/durable-object-lifecycle, "Shutdown behavior"). The count used to be
-// read and written at every MiB of a push, so every push over 1 MiB in flight at a deploy was cut
-// ("unpacker error"). Now a stream only adds to memory, and the count is read and written at a
-// call's start, before any body streams, and only as it crosses each sixteenth of the restart:
-// losing what a reset cuts short costs only a later restart.
+// Why: when a Durable Object shuts down (a deploy's code update reaching its max_delay, which the Engine object,
+// never idle, always does), Cloudflare lets in-flight requests finish only if they don't access its storage; one that
+// does "will be stopped immediately" (durable-objects/concepts/durable-object-lifecycle, "Shutdown behavior"). Were
+// the count read and written as a push streams, every push in flight at a deploy would be cut ("unpacker error"). So
+// a stream only adds to memory, and the count is read and written at a call's start, before any body streams, and
+// only as it crosses each sixteenth of the restart: losing what a reset cuts short costs only a later restart.
 //
 // Kept apart from engine-domain.ts, which needs the Workers runtime, so node's tests can reach it.
 

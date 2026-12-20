@@ -1,5 +1,4 @@
-// Bytes as text: base64url without padding, as tokens and claims carry it (apps/gateway's
-// auth/jobtoken.ts, ci/dispatchtoken.ts, engine-auth.ts; claims.ts), and a string's length in UTF-8
+// Bytes as text: base64url without padding, as tokens and claims carry it (claims.ts), and a string's length in UTF-8
 // bytes. No imports, so any module of any Worker can use it.
 
 /** Bytes per String.fromCharCode call: spreading a whole claims seal (up to ~86 KiB) overflows the stack. */
@@ -32,8 +31,8 @@ export function unb64url(s: string): Uint8Array<ArrayBuffer> | undefined {
 /**
  * `text`'s length in UTF-8 bytes, as TextEncoder would encode it (half a surrogate pair as
  * U+FFFD, 3 bytes), without allocating the encoding. Caps on what a claims seal carries (a token's
- * paths and ref patterns) are counted in bytes, the unit the seal's size is in: creation
- * (apps/gateway's auth/paths.ts, patterns.ts), signing (claims-sign.ts) and the bound (claims.ts
+ * paths and ref patterns) are counted in bytes, the unit the seal's size is in: creation,
+ * signing (claims-sign.ts) and the bound (claims.ts
  * MAX_SEAL_BYTES) all count with this one function, so they can't disagree.
  */
 export function utf8Length(text: string): number {

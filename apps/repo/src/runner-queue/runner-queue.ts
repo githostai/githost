@@ -3,8 +3,7 @@
 // sessions on it, the folders it last reported, and the outbox of session moves for Account.
 //
 // Two kinds of shape live here. What the runner itself speaks (Job, JobResult, Report,
-// ReportAnswer, KeptWork) is the gateway's wire exactly (apps/gateway/src/runners/runners.ts),
-// snake_case included, because crates/runner speaks it and changing it is runner-server's call.
+// ReportAnswer, KeptWork) is snake_case, because githostd speaks it.
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
 import type { AgentImage } from "@githost/lib/agent-image";

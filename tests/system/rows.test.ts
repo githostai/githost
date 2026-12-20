@@ -47,7 +47,8 @@ import {
   type ActionCost,
   actionsAboveDesign,
   actionsOver,
-  actionsQuiet,
+  actionsDrained,
+  DRAIN_MS,
   declaredRoutes,
   findGrowth,
   formatFinding,
@@ -89,6 +90,8 @@ const WORKS = 2;
 const BRANCHES = 3;
 /** Drafts with values added to the Project each step of history: 288 open items by the grown round. */
 const PROJECT_ITEMS = 12;
+/** Private wikis whose pages the round's search doesn't match, each step of history: 48 by the grown round. */
+const WIKIS = 2;
 /** How long the receiver's long-poll waits for nothing, in the round (the plugin's waits 25 s). */
 const LONG_POLL_S = 2;
 /** The idle listens held to 0 written (docs/contributing/events.md), each a long-poll of LONG_POLL_S. */
@@ -176,12 +179,13 @@ void describe("rows read and written per use", () => {
       await w.saveWiki();
       for (let k = 0; k < WORKS; k++) await w.growWork(BRANCHES);
       await w.growProject(PROJECT_ITEMS);
+      await w.growWikis(WIKIS, "Nothing the round searches for.");
     }
     await alarmsQuiet(w.base);
     grownUses = (await measure(w, 3)).held;
     grown = summarize(ownCost(grownUses));
     console.log(
-      `fresh repository:\n${table(fresh)}\n\nafter ${String(HISTORY)} pushes, issues, comments and wiki saves, ${String(HISTORY * WORKS)} pull requests, ${String(HISTORY * WORKS * BRANCHES)} branches and ${String(HISTORY * PROJECT_ITEMS)} Project items:\n${table(grown)}`,
+      `fresh repository:\n${table(fresh)}\n\nafter ${String(HISTORY)} pushes, issues, comments and wiki saves, ${String(HISTORY * WORKS)} pull requests, ${String(HISTORY * WORKS * BRANCHES)} branches, ${String(HISTORY * PROJECT_ITEMS)} Project items and ${String(HISTORY * WIKIS)} other wikis:\n${table(grown)}`,
     );
     console.log(`routes declaring rows:\n${declaredRoutes().join("\n")}`);
     if (process.env.ROWS_CEILINGS === "1")
@@ -262,6 +266,8 @@ void describe("rows read and written per use", () => {
     const actionUses: Use[] = [];
     // What each action left queued past its window, run by run (formatLeft).
     const leftBy = new Map<string, Record<string, number>[]>();
+    // What was still due within a minute when actionsDrained gave up waiting for it.
+    const stillDue: string[] = [];
     for (const { name, act, rows, design, apart } of w.actions(LONG_POLL_S)) {
       if (rows === undefined) continue;
       // Warm first, as rows-actions.ts does: the design's figure is a use's, not a machine's start.
@@ -270,11 +276,15 @@ void describe("rows read and written per use", () => {
       const lefts: Record<string, number>[] = [];
       const background: Share[] = [];
       for (let i = 0; i < WHOLE_RUNS; i++) {
-        await actionsQuiet(w.base);
+        stillDue.push(
+          ...(await actionsDrained(w.base)).map((d) => `${name}, before: ${d}`),
+        );
         const since = await traceNow(w.base);
         const before = await waitingBefore(w.base, since);
         await act();
-        await actionsQuiet(w.base);
+        stillDue.push(
+          ...(await actionsDrained(w.base)).map((d) => `${name}, after: ${d}`),
+        );
         const uses = await readWindow(w.base, since);
         actionUses.push(...uses);
         const caused = causedUses(uses);
@@ -291,6 +301,9 @@ void describe("rows read and written per use", () => {
     }
     console.log(
       `actions held whole (${String(costs.length)}):\n${costs.map((c) => `${c.name}: ${String(c.read)} R ${String(c.written)} W, may ${String(c.rows.read)} R ${String(c.rows.written)} W`).join("\n")}`,
+    );
+    console.log(
+      `due within a minute after ${String(DRAIN_MS / 1000)} s of waiting, so measured anyway:\n${stillDue.length === 0 ? "none" : stillDue.join("\n")}`,
     );
     console.log(
       `in an action's window but not caused by it (background), so not counted:\n${notEvery.length === 0 ? "none" : notEvery.join("\n")}`,

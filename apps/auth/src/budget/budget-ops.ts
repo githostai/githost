@@ -2,6 +2,7 @@
 // budget, what its page says, and what its Inbox hears of it. What a budget is and how it adds up is
 // ledger.ts's; asking it before a call and writing what the call cost, budget-spend-ops.ts; moving money,
 // budget-money-ops.ts; saying it's running low or spent, budget-low-ops.ts.
+import { countItems } from "@githost/lib/row-meter-part";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -182,6 +183,7 @@ async function readersOf(
   params: URLSearchParams,
 ): Promise<Budget.Readers> {
   const ids = readerIds(params);
+  countItems(ids.length);
   const { context } = access;
   const { entity } = context;
   const principal = AccountOps.principalOf(access);
@@ -390,11 +392,13 @@ function waitsOnBudget(context: Account.Context): boolean {
 
 /** Whether the agent's session is up (starting or running): spending, or held by its plugin. */
 function isUp(context: Account.Context): boolean {
-  const state = SessionSql.selectState(
-    context.sql,
-    context.entity.accountId,
-  )?.state;
-  return state === "running" || state === "starting";
+  // As its compact state says it: a running session nothing takes for is unheard, not up.
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+  return (
+    live !== undefined &&
+    (live.state === "starting" ||
+      (live.state === "running" && live.unheardAt === null))
+  );
 }
 
 /** Queue a budget's news for its Inbox (budget/tell), in the caller's transaction. */

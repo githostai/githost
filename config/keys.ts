@@ -163,8 +163,8 @@ export function withSavedKeysOf(keys: KeySet, other: KeySet): KeySet {
 }
 
 /**
- * The keys kept in `file`, made there the first time (readable by its owner alone). Refuses a file
- * from before a key was added: what it's missing can't be told from what was lost.
+ * The keys kept in `file`, made there the first time (readable by its owner alone). Refuses a file that
+ * lacks a key this githost needs: one it was made without can't be told from one that was lost.
  */
 export function keysIn(file: string): KeySet {
   const fresh = makeKeys();
@@ -179,7 +179,7 @@ export function keysIn(file: string): KeySet {
   ];
   if (missing.length > 0)
     throw new Error(
-      `${file} has no ${missing.join(", ")}: this state is from an older githost. Start with an empty state directory.`,
+      `${file} has no ${missing.join(", ")}: the file was made before githost needed them. Start with an empty state directory.`,
     );
   return kept;
 }

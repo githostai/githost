@@ -1,6 +1,8 @@
 // POST /commits (commits-ops.ts): file edits made into one commit by commit.wasm, its pack stored
 // through the engine, and the branch moved through RefsOps.apply in one transaction. Each refusal
 // ends what it held (the reservation released, a stored pack garbage). The world is collab-world's.
+import { COMMITS_ROUTES } from "../src/commits/commits-routes.ts";
+import { declared, rowsIn } from "./rows-of.ts";
 import * as Acts from "../src/acts/acts.ts";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actOf } from "./fixtures/acts.ts";
@@ -1650,16 +1652,22 @@ describe("POST /commits/file: two people with one file open", () => {
     const out = await withCollab(async (base) => {
       const { w, blob, two, now } = await opened(base, "# web\ntheirs\n");
       w.merges.push({ merged: b64("mine\n# web\ntheirs\n") });
-      const saved = await CommitsSave.saveFile(
-        w.access,
-        owner(),
-        save("mine\n# web\n", blob),
-      );
+      // Its costliest: read, merged with the edit that landed since, and committed.
+      let saved: Commits.Saved | undefined;
+      const used = await rowsIn(base.context.sql, async () => {
+        saved = await CommitsSave.saveFile(
+          w.access,
+          owner(),
+          save("mine\n# web\n", blob),
+        );
+      });
+      if (saved === undefined) throw new Error("not saved");
       const puts = w.calls
         .filter((c) => c.startsWith("put "))
         .map((c) => c.slice(4));
       return {
         saved,
+        used,
         blob,
         now,
         puts,
@@ -1669,6 +1677,9 @@ describe("POST /commits/file: two people with one file open", () => {
       };
     });
     expect(out.saved).toMatchObject({ saved: true, merged: true });
+    const rows = declared(COMMITS_ROUTES, "POST", "/commits/file");
+    expect(out.used.read).toBeLessThanOrEqual(rows.read);
+    expect(out.used.written).toBeLessThanOrEqual(rows.written);
     if (!out.saved.saved) throw new Error("not saved");
     expect(out.tip).toBe(out.saved.commit);
     expect(out.saved.blob).toBe(

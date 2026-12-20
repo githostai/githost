@@ -1,6 +1,5 @@
-// The Repo Domain's ports as the Worker wires them: the payer's Tenant through plat-git's
-// tenant-client, and the D1 directory through repo's write module (interim until plat-fetch's
-// directory/repos-d1 moves into this Worker; the Port interface stays as it is).
+// The Repo Domain's ports as the Worker wires them: the payer's Tenant through the
+// tenant-client, and the D1 directory through repo's write module.
 import * as WebhooksPort from "../webhooks/webhooks-port.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import type * as Forks from "../forks/forks.ts";
@@ -614,7 +613,7 @@ function engineAnswer<T>(
   status: number,
   value: unknown,
 ): Engine.Answer<T> {
-  // The engine's JSON, as the caller types it (the gateway's codeJson<T>): unchecked here.
+  // The engine's JSON, as the caller types it: unchecked here.
   if (status >= 200 && status < 300) return { ok: true, value: value as T };
   const detail =
     typeof value === "object" && value !== null && !Array.isArray(value)

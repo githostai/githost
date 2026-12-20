@@ -1,14 +1,12 @@
-// GET /api/v3/search/code and /search/commits, GitHub's "Search code" and "Search commits" (main's
-// search/api.ts, metaapi.ts and scoped.ts), over each named repository's own index: repo's code
-// reads (RepoService /code/search and /code/searchCommits), one call a repository, each deciding
-// the caller's access and reading the index in the same call.
+// GET /api/v3/search/code and /search/commits, GitHub's "Search code" and "Search commits", over each named
+// repository's own index: repo's code reads (RepoService /code/search and /code/searchCommits), one call a
+// repository, each deciding the caller's access and reading the index in the same call.
 //
-// A search names its repositories with repo: (at most MAX_REPO_QUALIFIERS), as main's did. A
-// stranger naming one they can't read is told what its pages tell them, 404; a signed-in caller,
-// GitHub's 422. Each repository answers its own first results and they're merged by score. With one
-// repository that's exactly its page; with several, main asked the engine once over all their
-// segments, and here each is asked for the merged page's end, so a page past the first
-// MAX_PER_PAGE results across several repositories is refused (422) rather than guessed.
+// A search names its repositories with repo: (at most MAX_REPO_QUALIFIERS). A stranger naming one they can't read is
+// told what its pages tell them, 404; a signed-in caller, GitHub's 422. Each repository answers its own first results
+// and they're merged by score. With one repository that's exactly its page; with several, each is asked for the
+// merged page's end, so a page past the first MAX_PER_PAGE results across several repositories is refused (422)
+// rather than guessed.
 import type { CodeActions } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { codeClient } from "@githost/repo/code-client";
@@ -38,6 +36,7 @@ import {
   readOrder,
   repoQuery,
   type IssueQuery,
+  wikiQuery,
 } from "./search-query.ts";
 
 /** repo: qualifiers one search takes, at most (main's MAX_REPO_QUALIFIERS). */
@@ -65,6 +64,7 @@ export const BOUNDS = {
   searchIssues: 1 + 2 * MAX_ISSUE_REPOS + 2 + 2,
   // The search and its owners, and, with no words to rank, the kept page read and the next one kept.
   searchRepositories: 2 + 2,
+  searchWikis: 1,
   searchIndex: 1,
 } as const;
 
@@ -565,7 +565,7 @@ function answered<T>(
   return r.value;
 }
 
-/** One match as GitHub's code search item (main's search/api.ts, and web's code reads). */
+/** One match as GitHub's code search item (for web's code reads too). */
 function itemShape(
   origin: string,
   full: string,
@@ -616,7 +616,7 @@ function itemShape(
   };
 }
 
-// ---- issues and repositories (main's search/metaapi.ts), on repo's merged reads ----
+// ---- issues and repositories, on repo's merged reads ----
 
 /** GET /search/issues and /search/repositories as given: `q`, and the paging and order params. */
 export interface MetaSearchQuery {
@@ -1400,5 +1400,73 @@ async function repositoriesBody(
       };
     }),
     ...(found.next === undefined ? {} : { [NEXT]: found.next }),
+  };
+}
+
+/** A wiki page as GET /search/wikis answers it. */
+function wikiShape(
+  origin: string,
+  p: ReadsClient.WikiPage,
+): Readonly<Record<string, unknown>> {
+  const full = p.ownerLogin + "/" + p.repoName;
+  const html = origin + "/" + full;
+  return {
+    name: p.name,
+    path: p.path,
+    title: p.title,
+    title_ranges: p.titleRanges,
+    html_url: html + "/wiki/" + encodeURIComponent(p.name),
+    repository: {
+      id: p.repoId,
+      name: p.repoName,
+      full_name: full,
+      private: p.visibility !== "public",
+      visibility: p.visibility,
+      html_url: html,
+    },
+    lines: p.lines,
+  };
+}
+
+/**
+ * GET /search/wikis, githost's own: the pages that say `q` in every wiki the caller reads (repo's merged
+ * reads, which decide it), best first, to the first 100. There's no count, since one would tell of
+ * pages the caller can't read. Calls: the search (1).
+ */
+export async function searchWikis(
+  deps: Pick<Deps, "origin" | "reads">,
+  query: Pick<MetaSearchQuery, "q" | "page" | "perPage">,
+): Promise<{
+  readonly body: Readonly<Record<string, unknown>>;
+  readonly page: number;
+  readonly perPage: number;
+  readonly more: boolean;
+}> {
+  const page = positive(query.page, 1);
+  const perPage = positive(query.perPage, PER_PAGE);
+  if (page === null || perPage === null)
+    return invalid("page and per_page must be positive integers");
+  if (query.q.trim() === "") return failed("missing", "q is missing.");
+  const q = wikiQuery(query.q);
+  applied(q.ignored);
+  const per = Math.min(perPage, MAX_PER_PAGE);
+  const answer = await ReadsClient.searchWikis(deps.reads, {
+    q: q.words,
+    in: q.in,
+    ...(q.owner === null ? {} : { owner: q.owner }),
+    page,
+    perPage: per,
+  });
+  return {
+    page,
+    perPage: per,
+    more: answer.more,
+    body: {
+      // An owner not asked, or one that didn't answer: never that a page was left out.
+      incomplete_results:
+        answer.incomplete === true || answer.omitted !== undefined,
+      ...(answer.withheld === undefined ? {} : { withheld: answer.withheld }),
+      items: answer.pages.map((p) => wikiShape(deps.origin, p)),
+    },
   };
 }

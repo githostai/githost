@@ -1,7 +1,7 @@
 // The code tools (read_file, list_tree, log, compare, pull_files and search): repo's code surface
 // (RepoService `POST /code/:action`) on S(mcp, code) for the caller's seal. RepoService resolves
 // the repository by name and the Repo object authorizes the caller to read it (contents:read;
-// others not found), as the gateway's REST routes did for the tool, so each tool's check is the
+// others not found), as the REST routes do, so each tool's check is the
 // route's.
 //
 // Each tool is one code read, a subrequest, but pull_files: the pull's head and base from the
@@ -15,6 +15,8 @@ import * as PullsClient from "@githost/repo/pulls-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as WikiClient from "@githost/repo/wiki-client";
 import type * as Wiki from "@githost/repo/wiki";
+import { MAX_WIKI_PAGES, searchWikis } from "@githost/repo/reads";
+import { wikiQuery } from "@githost/rest/search-query";
 import { repoAndLogins } from "@githost/directory/read";
 import { headIn } from "@githost/rest/commits";
 import type {
@@ -48,6 +50,7 @@ import {
 } from "./tool.ts";
 
 const CODE_PURPOSE = "code";
+const READS_PURPOSE = "reads";
 
 /** A patch longer than this is cut, saying so (main's MAX_PATCH). */
 const MAX_PATCH = 8_000;
@@ -855,29 +858,97 @@ async function searchWiki(
   }
 }
 
+/** Pages search answers at once across wikis, unless told. */
+const WIKIS_PER_PAGE = 10;
+
+/** search with no repository: the pages of every wiki the caller reads, as GET /search/wikis. */
+async function searchEveryWiki(
+  ctx: ToolContext,
+  q: string,
+  page: number,
+  per: number,
+): Promise<ToolResult> {
+  const asked = wikiQuery(q);
+  if (asked.ignored.length > 0)
+    return badArguments(
+      "a search across wikis can't apply " +
+        asked.ignored.join(", ") +
+        ": name a repository in `repo` to search its files, or put it in quotes to search for the words",
+    );
+  if (page * per > MAX_WIKI_PAGES)
+    return badArguments(
+      "only the first " +
+        String(MAX_WIKI_PAGES) +
+        " pages of a search across wikis are answered: say more of what the page says",
+    );
+  try {
+    const found = await ctx.call(
+      "repo",
+      (token) =>
+        searchWikis(
+          { RepoService: ctx.bindings.RepoService, token },
+          {
+            q: asked.words,
+            in: asked.in,
+            owner: asked.owner ?? undefined,
+            page,
+            perPage: per,
+          },
+        ),
+      READS_PURPOSE,
+    );
+    return toolResult(false, {
+      incomplete_results:
+        found.incomplete === true || found.omitted !== undefined,
+      ...(found.withheld === undefined ? {} : { withheld: found.withheld }),
+      pages: found.pages.map((p) => {
+        const r = { owner: p.ownerLogin, name: p.repoName };
+        return {
+          repo: r.owner + "/" + r.name + ".wiki",
+          name: p.name,
+          path: p.path,
+          title: p.title,
+          matches: p.lines.map((l) => ({
+            fragment: l.text.slice(0, MAX_FRAGMENT),
+            ranges: l.ranges.filter(([, end]) => end <= MAX_FRAGMENT),
+          })),
+          page: repoPage(ctx, r) + "/wiki/" + encodeURIComponent(p.name),
+        };
+      }),
+      next_page: found.more ? page + 1 : null,
+    });
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 422)
+      return badArguments("there's no word in the query to look for");
+    throw e;
+  }
+}
+
 const search: Tool = {
   name: "search",
   title: "Search code and wiki",
   description:
-    'Search a repository\'s files, and its wiki\'s pages with them, with each match\'s line and text (at most 5 a file, 100 in all; matches_truncated says when more matched): words match anywhere (case-insensitive), "an exact phrase", /a regex/, NOT term, a OR b, path:dir/, language:ts, extension:md. The first page\'s `wiki` has the best 5 wiki pages that match, beside the files in `items`: there a word matches in any of its forms ("deploying" finds "deploy"), "phrases", NOT and OR work, word* is a word\'s start, and path: and /regex/ are left out. Read one with read_file on `wiki.repo` at its `path`. For more of them, search the wiki\'s own repository, owner/name.wiki: there `pages` answers from its index alone, with `page` and `per_page` (at most 50).',
+    'Search a repository\'s files, and its wiki\'s pages with them, with each match\'s line and text (at most 5 a file, 100 in all; matches_truncated says when more matched): words match anywhere (case-insensitive), "an exact phrase", /a regex/, NOT term, a OR b, path:dir/, language:ts, extension:md. The first page\'s `wiki` has the best 5 wiki pages that match, beside the files in `items`: there a word matches in any of its forms ("deploying" finds "deploy"), "phrases", NOT and OR work, word* is a word\'s start, and path: and /regex/ are left out. Read one with read_file on `wiki.repo` at its `path`. For more of them, search the wiki\'s own repository, owner/name.wiki: there `pages` answers from its index alone, with `page` and `per_page` (at most 50).\n\nLeave `repo` out to find a page in every wiki you can read: `pages` has the best matches, 10 unless `per_page` says, to the first 100, each with its wiki as `repo`. There words match exactly as typed, and in:title, in:body and user:owner narrow them.',
   inputSchema: object(
     {
-      repo: S.repo,
+      repo: {
+        ...S.repo,
+        description:
+          'The repository, "owner/name"; left out, every wiki you can read.',
+      },
       query: { type: "string" },
       page: { type: "integer", minimum: 1, maximum: 100 },
       per_page: { type: "integer", minimum: 1, maximum: 100 },
     },
-    ["repo", "query"],
+    ["query"],
   ),
   annotations: { title: "Search code and wiki", ...READ },
   purpose: CODE_PURPOSE,
-  otherPurposes: [COLLAB_PURPOSE],
+  otherPurposes: [COLLAB_PURPOSE, READS_PURPOSE],
   // The repository's search; the wiki's name in the directory, then its index.
   bound: 3,
   write: false,
   async handler(a, ctx) {
-    const r = repoName(a);
-    if (typeof r === "string") return badArguments(r);
     const q = str(a, "query");
     if (q === undefined) return badArguments("query is required");
     // The repository is the tool's argument: a query naming its own can't widen past it.
@@ -887,6 +958,10 @@ const search: Tool = {
     if (typeof page === "string") return badArguments(page);
     const per = int(a, "per_page", 1, 100);
     if (typeof per === "string") return badArguments(per);
+    if (str(a, "repo") === undefined)
+      return searchEveryWiki(ctx, q, page ?? 1, per ?? WIKIS_PER_PAGE);
+    const r = repoName(a);
+    if (typeof r === "string") return badArguments(r);
     // A wiki's own repository: its index answers, as the wiki's search does.
     if (/\.wiki$/i.test(r.name))
       return searchWiki(ctx, r, q, page ?? 1, per ?? 30);

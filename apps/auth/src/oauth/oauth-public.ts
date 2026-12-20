@@ -1,5 +1,5 @@
-// githost as its own OAuth 2.1 authorization server for mcp (routes.ts PUBLIC_ROUTES; ported from the
-// gateway's oauth/oauth.ts): the authorization server's metadata (RFC 8414), GET /oauth/authorize,
+// githost as its own OAuth 2.1 authorization server for mcp (routes.ts PUBLIC_ROUTES):
+// the authorization server's metadata (RFC 8414), GET /oauth/authorize,
 // POST /oauth/token, and POST /oauth/revoke (RFC 7009), where a client gives back its own token.
 // Clients register only by a client ID metadata document (client-document.ts).
 // Authorize checks the request against that document and sends the browser to web's consent page,

@@ -23,6 +23,7 @@ import * as TreeSql from "../../src/tree/tree-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import {
   construct,
   makeWorld,
@@ -1408,6 +1409,81 @@ describe("handing an agent on", () => {
     });
   });
 
+  it("reads a page of readers at the owner within its rows: one agent, and a hundred eight deep", async () => {
+    await world();
+    const person = await principalSeal("person", "session");
+    // A hundred agents, each with a chain as long as a claim carries (MAX_CLAIMS_CHAIN, 8): below
+    // seven agents they share, and below seven of their own each, the most a reader's walk reads.
+    const first = 1_073_900_000;
+    const made = (id: number, creatorId: number) =>
+      within(ACCOUNTS.person, (context) => {
+        context.sql.exec(
+          "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made, path) " +
+            "VALUES (?, ?, ?, ?, ?, 0, 1, ?)",
+          id,
+          "deep" + String(id - first),
+          "deep" + String(id - first),
+          "deep" + String(id - first),
+          creatorId,
+          id.toString(16).padStart(16, "0"),
+        );
+      });
+    const shared = Array.from({ length: 100 }, (_, i) => first + 7 + i);
+    for (let i = 0; i < 7; i++)
+      await made(first + i, i === 0 ? ACCOUNTS.person : first + i - 1);
+    for (const id of shared) await made(id, first + 6);
+    const apart = Array.from(
+      { length: 100 },
+      (_, i) => first + 1_000 + i * 8 + 7,
+    );
+    for (const leaf of apart)
+      for (let i = 7; i >= 0; i--)
+        await made(leaf - i, i === 7 ? ACCOUNTS.person : leaf - i - 1);
+    const read: number[] = [];
+    for (const ids of [shared.slice(0, 1), shared, apart]) {
+      const count = await countRowsAt("person");
+      const answer = await send(
+        ACCOUNTS.person,
+        person,
+        "GET",
+        "/budget/readers?ids=" + ids.join(","),
+      );
+      expect(answer.status).toBe(200);
+      expect(field(answer.body, "readers")).toEqual(ids);
+      const rows = count();
+      expectWithinRoute("GET /budget/readers", rows, ids.length);
+      read.push(rows.read);
+    }
+    // Agents above many are read once.
+    expect(read[1]).toBeLessThan(read[2] ?? 0);
+    // Asked together, agents above others asked too, each chain is what it is asked alone.
+    const mixed = [
+      first,
+      first + 3,
+      first + 6,
+      shared[0] ?? 0,
+      apart[0] ?? 0,
+      (apart[0] ?? 0) - 4,
+    ];
+    await within(ACCOUNTS.person, (context) => {
+      const together = AgentsSql.selectChains(context.sql, mixed);
+      for (const id of mixed)
+        expect(together.get(id), String(id)).toEqual(
+          AgentsSql.selectChains(context.sql, [id]).get(id),
+        );
+      expect(together.get(shared[0] ?? 0)).toEqual([
+        first + 6,
+        first + 5,
+        first + 4,
+        first + 3,
+        first + 2,
+        first + 1,
+        first,
+        ACCOUNTS.person,
+      ]);
+    });
+  });
+
   it("hands one with a budget to one with none: each goes on from its own (#105)", async () => {
     await world();
     const lead = madeOf(
@@ -1743,7 +1819,7 @@ describe("handing an agent on", () => {
     expect(await grantOf(worker.id)).toEqual({ version: 0, grant: WRITER });
   });
 
-  it("tells a report why it moved and who moved it, for a reassign and a pass up a stop wrote before suspending moved no one, not for a retirement", async () => {
+  it("tells a report why it moved and who moved it, for a reassign and not for a retirement", async () => {
     await world();
     const lead = madeOf(
       await send(
@@ -1761,20 +1837,10 @@ describe("handing an agent on", () => {
     const sent = await within(lead.id, (c) => {
       const pending = TreeSql.selectMove(c.sql, worker.id);
       if (pending === undefined) throw new Error("no move");
-      const passed: TreeSql.Move = {
-        ...pending,
-        toId: ACCOUNTS.person,
-        chain: [ACCOUNTS.person],
-        kind: "passed",
-        byId: ACCOUNTS.person,
-        grant: null,
-        cause: null,
-      };
       const tree = AgentsSql.selectTree(c.sql, lead.id);
       if (tree === undefined) throw new Error("no tree");
       return {
         reassigned: TreeOps.rechainBodyOf(TreeOps.pendingMove(c, pending)),
-        passed: TreeOps.rechainBodyOf(TreeOps.pendingMove(c, passed)),
         retired: TreeOps.rechainBodyOf(TreeOps.retireMove(tree, worker.id)),
       };
     });
@@ -1802,16 +1868,6 @@ describe("handing an agent on", () => {
           cause,
         },
       },
-      passed: {
-        to: ACCOUNTS.person,
-        chain: [ACCOUNTS.person],
-        move: {
-          kind: "passed",
-          byId: ACCOUNTS.person,
-          from: lead.id,
-          cause: null,
-        },
-      },
       retired: { to: ACCOUNTS.person, chain: [ACCOUNTS.person] },
     });
     expect(TreeOps.parseRechain(sent.reassigned)).toEqual(sent.reassigned);
@@ -1819,11 +1875,10 @@ describe("handing an agent on", () => {
     expect(() =>
       TreeOps.parseRechain({ ...sent.retired, move: { kind: "retired" } }),
     ).toThrow();
-    expect(TreeOps.parseRechain(sent.passed)).toEqual(sent.passed);
     expect(() =>
       TreeOps.parseRechain({
-        ...sent.passed,
-        move: { ...sent.passed.move, from: -1 },
+        ...sent.reassigned,
+        move: { ...sent.reassigned.move, from: -1 },
       }),
     ).toThrow();
     // The child takes it: the move is carried out with it.
@@ -2214,35 +2269,5 @@ describe("a subtree's move, a page at a time (agents/repath)", () => {
           .one(),
       ),
     ).toEqual({ n: 120 });
-  });
-});
-
-describe("an owner asking its agents to tell their homes again (agents/retell)", () => {
-  it("costs a page no more than its type declares, those that can't answer queued again", async () => {
-    await world();
-    await within(ACCOUNTS.person, (context) => {
-      for (let i = 0; i < 20; i++)
-        context.sql.exec(
-          "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made) VALUES (?, ?, ?, ?, ?, 0, 1)",
-          1_073_820_000 + i,
-          "told" + String(i),
-          "told" + String(i),
-          "told" + String(i),
-          ACCOUNTS.person,
-        );
-      context.sql.exec(
-        "INSERT OR REPLACE INTO AgentsRetell (id, after, queued) VALUES (1, 0, 1)",
-      );
-    });
-    const step = async (): Promise<{ read: number; written: number }> =>
-      await within(
-        ACCOUNTS.person,
-        async (context) =>
-          await spentBy(context, (c) =>
-            AgentsActor.receive({ context: c }, { type: "agents/retell" }),
-          ),
-      );
-    expectWithin("agents/retell", await step());
-    expectWithin("agents/retell", await step());
   });
 });

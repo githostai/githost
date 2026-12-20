@@ -244,8 +244,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
     writers: [alice.name, walt.name],
     readers: [rita.name],
   });
-  // The pull requests need a base: main starts as a commit of its own (the old gateway let the first
-  // pull request seed an empty repository; main exists before its rule here).
+  // The pull requests need a base: main starts as a commit of its own, and exists before its rule.
   const work = join(tmp, "collab");
   await git(tmp, "init", "-q", "-b", "main", work);
   writeFileSync(join(work, "base.txt"), "base\n");
@@ -253,7 +252,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
   await git(work, "commit", "-qm", "base");
   await git(work, "push", "-q", remote(R, alice), "main");
   // main's rule: a pull request, one approval of the current head, stale approvals dismissed, and
-  // admins held to it (what a plain protected branch asked for on the old gateway).
+  // admins held to it.
   const rule = (reviews: object) => ({
     required_status_checks: null,
     enforce_admins: true,
@@ -390,8 +389,8 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         ["open", 2, "reviewers"],
         "after re-push",
       );
-      // main's rule is the migrated one (an approval of the current head): the stale approval
-      // was dismissed, so the merge is blocked.
+      // main's rule wants an approval of the current head: the stale approval was dismissed, so the
+      // merge is blocked.
       const m = await call<Pull>("PUT", api(`/pulls/${n1}/merge`), {
         auth: bearer(walt),
         body: {},
@@ -412,13 +411,6 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       );
       const o = await call("GET", api(`/pulls/${n1}`), { auth: bearer(olga) });
       eq(o.status, 404, "outsider");
-      // The old review routes were removed in v0.3.0.
-      for (const path of ["/reviews", `/reviews/${n1}`])
-        eq(
-          (await call("GET", api(path), { auth: bearer(rita) })).status,
-          404,
-          `GET ${path}`,
-        );
     },
   );
 
@@ -867,9 +859,8 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         "issues.comment_edited",
       );
       // Labels, milestones and reactions are left out of the feed on purpose (docs/api/events.md);
-      // their changes are in the issue's own events, checked above.
-      // The old gateway counted each handler's subrequests (x-githost-subrequests); serve:system has
-      // no such counter, so these keep only that the expensive calls answer.
+      // their changes are in the issue's own events, checked above. The calls that read or write
+      // the most at once answer.
       for (const [m, path, b] of [
         ["GET", api("/issues?state=all&per_page=100")],
         [
@@ -1043,16 +1034,6 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         got.source,
         `refs/pull/${pr.number}/head`,
         "source: the ref git fetches",
-      );
-      // The old review view (removed in v0.3.0) answers 404.
-      eq(
-        (
-          await call("GET", api(`/reviews/${pr.number}`), {
-            auth: bearer(rita),
-          })
-        ).status,
-        404,
-        "no review view",
       );
       const files = await ok<PullFile[]>(
         "GET",
@@ -1351,7 +1332,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         )
         .pop()?.payload.pull_request;
       eq(sync?.number, n, "pull_request payload");
-      // The request reaches walt's inbox (the old feed row named its participants).
+      // The request reaches walt's inbox.
       await until(
         () =>
           ok<{ reason: string; subject: { title: string } }[]>(
@@ -1527,9 +1508,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
     async () => {
       const n = pr.number;
       // main is protected: it needs an approval of this head, so its author is refused until then.
-      // What blocks each caller's merge, and why, is merge_blockers. (The old `viewer` block's other
-      // verdicts, can_review/can_edit/can_label, were page affordances that GitHub's shapes have no
-      // field for: who may do each is checked where it's done, by the 403s and 422s above and below.)
+      // What blocks each caller's merge, and why, is merge_blockers.
       const blocked = async (who: Principal) =>
         (await ok<Pull>("GET", api(`/pulls/${n}`), { auth: bearer(who) }))
           .merge_blockers ?? [];
@@ -1819,7 +1798,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         404,
         "commit pulls: an outsider",
       );
-      // The expensive ones still answer (their subrequest ceilings read the gateway's counter).
+      // The reads that take the most at once answer.
       const expensive: [method: string, path: string][] = [
         ["GET", api(`/pulls/${o.number}`)],
         ["GET", api(`/pulls/${o.number}/files`)],
@@ -2893,9 +2872,9 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         0,
         "fork commit on main",
       );
-      // Deleting the fork: its open pull requests keep their head, as "unknown repository". The
-      // deletion marks every pull it heads (a page of 100 at a time), each head_ref_deleted by the
-      // deleter (port-backup-auth on githost#18); reading the pulls afterwards finds them gone too.
+      // Deleting the fork: its open pull requests keep their head, as "unknown repository". The deletion marks every
+      // pull it heads (a page of 100 at a time), each head_ref_deleted by the deleter; reading the pulls afterwards
+      // finds them gone too.
       const heads: string[] = [];
       for (let k = 0; k < 8; k++) {
         await git(fw, "checkout", "-q", "-B", `fy${k}`, f2);
@@ -2988,8 +2967,6 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         (await deletedBy(fy(6))) !== null,
         "head_ref_deleted once v3 found it",
       );
-      // (The gateway's `…/pulls/:n/page` bundle was a public route; on the system it's the web's
-      // own read inside apps/repo, not an API, so it isn't checked here: the reads above cover it.)
       // The base adopts the gone fork's heads one pull a step after it hears (forks/adopt), and only
       // then advertises a head it hadn't stored: retried until it serves, as at the open.
       for (let tries = 0; ; tries++) {
@@ -3097,7 +3074,6 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
         const settled = await poll(V + path, first.headers.get("etag"));
         eq(settled.r.status, 304, `${path}: an unchanged poll is 304`);
         eq(settled.r.text, "", `${path}: no body`);
-        // (The gateway also held a 304 to cost no more subrequests than the 200; there is no counter here.)
         tags[path] = settled.tag!;
       }
       // The tag is the body's hash, and this pull reads alike to everyone who may merge it.
@@ -3457,7 +3433,7 @@ export async function collab(t: Helpers): Promise<CollabRepo> {
       await synced(x3, "walt's pull request has V's third push");
       eq(await headNow(), x2, "after, V's pushes don't");
       // The list is either without x3 or refused outright, because the pull's author can no longer
-      // read its head (the system's choice); what it must never do is serve x3.
+      // read its head; what it must never do is serve x3.
       const commits = await call<{ sha: string }[]>(
         "GET",
         `${P}/${n}/commits`,

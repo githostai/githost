@@ -2,10 +2,10 @@
 // make each: what a write records (issues-xref.ts), what a commit closes, and the sentence a timeline
 // quotes, read from the text as it stands. Pure: text in, references out.
 
-/** The most other repositories' issues one body tells (the gateway's MAX_FOREIGN_REFS). */
+/** The most other repositories' issues one body tells. */
 const MAX_CROSS_REFS = 3;
 
-/** The most of this repository's issues one body is recorded on (the gateway's MAX_REFS). */
+/** The most of this repository's issues one body is recorded on. */
 const MAX_OWN_REFS = 20;
 
 /** `#n` standing alone: not inside a word, a path, a URL or an HTML entity. */

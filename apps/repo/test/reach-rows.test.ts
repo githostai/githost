@@ -7,12 +7,14 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
+import { reads } from "@githost/directory/d1";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import { segment } from "@githost/lib/creator-path";
 import { expect, it } from "vitest";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
+import * as Messages from "../src/tenant/tenant-messages.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -103,6 +105,14 @@ async function call(
   if (res.status >= 300)
     throw new Error(`${method} ${path} → ${String(res.status)} ${text}`);
   return text === "" ? null : JSON.parse(text);
+}
+/** A call signed out, as a stranger reads what anyone may. */
+async function anonymous(method: string, path: string): Promise<unknown> {
+  const res = await stub().fetch("https://tenant.local" + path, { method });
+  const text = await res.text();
+  if (res.status >= 300)
+    throw new Error(`${method} ${path} → ${String(res.status)} ${text}`);
+  return JSON.parse(text);
 }
 const ok = (
   seal: string,
@@ -220,6 +230,8 @@ async function world(n: number): Promise<void> {
     `INSERT INTO members (account_id, role) VALUES ${values(
       [...members, ...agents].map((id) => [id, "member"]),
     )}`,
+    // Every member past the first two has made theirs public, so the public list reads a full page.
+    `UPDATE members SET public = 1 WHERE account_id >= ${String(MEMBER + 2)} AND account_id < ${String(MEMBER + n)}`,
     `INSERT INTO teams (team_id, slug, name) VALUES ${values(
       // And one more with no members and no grants.
       [...teams, n + 1].map((id) => [
@@ -375,6 +387,13 @@ async function routes(n: number): Promise<void> {
       ),
     ),
     use("GET", "/reach/members", get("/reach/members")),
+    // GitHub's public members, to a stranger signed out.
+    use("GET", "/reach/public-members", () =>
+      anonymous("GET", "/reach/public-members"),
+    ),
+    use("GET", "/reach/public-members/:accountId", () =>
+      anonymous("GET", `/reach/public-members/${String(MEMBER + 2)}`),
+    ),
     use(
       "GET",
       "/reach/mentioned",
@@ -618,6 +637,26 @@ async function routes(n: number): Promise<void> {
       ),
     ],
     [
+      "",
+      use("DELETE", "/reach/public-members/:accountId", async () =>
+        ok(
+          await signedIn(MEMBER + 2),
+          "DELETE",
+          `/reach/public-members/${String(MEMBER + 2)}`,
+        ),
+      ),
+    ],
+    [
+      "",
+      use("PUT", "/reach/public-members/:accountId", async () =>
+        ok(
+          await signedIn(MEMBER + 2),
+          "PUT",
+          `/reach/public-members/${String(MEMBER + 2)}`,
+        ),
+      ),
+    ],
+    [
       ", a member on every team",
       use("DELETE", "/reach/members/:accountId", () =>
         ok(seal, "DELETE", `/reach/members/${String(MEMBER)}`),
@@ -652,12 +691,70 @@ async function routes(n: number): Promise<void> {
     await measure(n, u, u.method + " " + u.path + what);
 }
 
+/**
+ * The queued steps that finish what the removals began, the costliest of each type at size `n`: a removed
+ * team's members and grants (reach/team-gone), and a leaving member's places on teams with the rest of
+ * their cascade (reach/withdrawn). Each a page, whatever the size.
+ */
+const STEPS = ["reach/team-gone", "reach/withdrawn"] as const;
+const steps = new Map<string, Map<number, Rows>>();
+
+async function stepsAfter(n: number): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    let type: string | undefined;
+    const rows = await ownRowsOf(stub(), () =>
+      runInDurableObject(
+        stub(),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          const next = state.storage.sql
+            .exec<{ type: string; payload: string }>(
+              "DELETE FROM actor_queue WHERE messageId = (SELECT messageId FROM actor_queue WHERE type IN (" +
+                STEPS.map((t) => `'${t}'`).join(", ") +
+                ") ORDER BY messageId LIMIT 1) RETURNING type, payload",
+            )
+            .toArray()[0];
+          const context = instance.initContext(reads(env.directory));
+          if (next === undefined || context === undefined) return;
+          type = next.type;
+          await Messages.receive(
+            { context },
+            JSON.parse(next.payload) as Messages.Message,
+          );
+        },
+      ),
+    );
+    if (type === undefined) return;
+    const at = steps.get(type) ?? new Map<number, Rows>();
+    const had = at.get(n);
+    at.set(n, {
+      read: Math.max(rows.read, had?.read ?? 0),
+      written: Math.max(rows.written, had?.written ?? 0),
+    });
+    steps.set(type, at);
+  }
+  throw new Error("the queue never emptied");
+}
+
 const SIZES = [5, 120] as const;
 
 for (const n of SIZES)
   it(`each reach route, with ${String(n)} of everything`, async () => {
     await world(n);
     await routes(n);
+    await stepsAfter(n);
+    // What the removals left is gone once the steps ran: the team's rows, and the member's places.
+    const left = await runInDurableObject(
+      stub(),
+      (_: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "SELECT (SELECT COUNT(*) FROM team_members WHERE team_id = 1 OR account_id = ?1) + " +
+              "(SELECT COUNT(*) FROM team_grants WHERE team_id = 1) + (SELECT COUNT(*) FROM teams_gone) AS n",
+            MEMBER,
+          )
+          .one().n,
+    );
+    expect(left).toBe(0);
   });
 
 /**
@@ -769,18 +866,17 @@ function within(name: string, rows: Rows | undefined, most: Rows): void {
  * the small size where it's true, or not at all where a use beside it, with none of what it grows
  * with, is held instead.
  */
-const GROWS: ReadonlyMap<string, "small" | "beside"> = new Map([
-  ["GET /reach/agent-keys/:accountId", "small"],
-  ["DELETE /reach/members/:accountId, a member on every team", "beside"],
-  ["DELETE /reach/teams/:teamId, the team every member is on", "beside"],
-]);
+const GROWS: ReadonlyMap<string, "small" | "beside"> = new Map();
 /** The uses that grow, by design, to a page or a cap: held to their route's rows at each size. */
 const PAGED: ReadonlySet<string> = new Set([
+  // Its own repositories, to a page (MAX_AGENT_KEYS + 1); whether an agent below it has a key is a seek.
+  "GET /reach/agent-keys/:accountId",
   "GET /reach/agent-keys/:accountId/uses",
   "GET /reach/assignable",
   "GET /reach/invitations",
   "GET /reach/invitations, a member",
   "GET /reach/members",
+  "GET /reach/public-members",
   "GET /reach/repos/:repoId/grants",
   "GET /reach/repos/:repoId/shut-out",
   "GET /reach/repos/:repoId/teams",
@@ -818,6 +914,19 @@ it("each stays inside what its route declares, at both sizes and at its cap", ()
       `${name}, ${CAPPED}: ${String(rows.read)}/${String(rows.written)}, held to ${String(most.read)}/${String(most.written)}`,
     );
     within(`${name}, ${CAPPED}`, rows, most);
+  }
+  for (const type of STEPS) {
+    const at = steps.get(type);
+    const { rows: most } = Messages.policies[type];
+    if (most === undefined) throw new Error(type + " declares no rows");
+    for (const n of SIZES) {
+      const rows = at?.get(n);
+      lines.push(
+        `message ${type}, ${String(n)}: ${String(rows?.read)}/${String(rows?.written)}, held to ${String(most.read)}/${String(most.written)}`,
+      );
+      expect.soft(rows, `${type} ran at ${String(n)}`).toBeDefined();
+      within(`message ${type}, ${String(n)}`, rows, most);
+    }
   }
   console.log(lines.join("\n"));
   expect(measured.size).toBeGreaterThan(30);

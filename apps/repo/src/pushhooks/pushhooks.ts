@@ -2,7 +2,7 @@
 // `.githost/register.ts` registers hooks that run in the hooks leaf (apps/hooks) and can refuse a
 // ref update. Named `pushhooks` apart from webhooks. The registration and its runs are this
 // aspect's tables (migrations/pushhooks); the shapes the hooks leaf, the engine and repo share are
-// @githost/hooks/types, main's own.
+// @githost/hooks/types.
 //
 // Where it runs: RepoDomain's push start hands RepoService the registration (`Start`); RepoService
 // calls the leaf between the engine's answer and commit (≤ 1 register and 1 judge call), and

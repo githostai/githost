@@ -53,9 +53,9 @@ const MAX_DAYS = 92;
 type SessionState = Inbound.SessionState;
 
 /**
- * A goal: an issue (a number in a repository) or words alone, and an issue's can carry words too. A person handing work on often has a sentence, not an issue,
- * and filing one first is a step GitHub wouldn't ask; when there is an issue it's the better goal,
- * since its comments and subscribers carry corrections (product-head, 2026-12-16).
+ * A goal: an issue (a number in a repository) or words alone, and an issue's can carry words too. A person handing
+ * work on often has a sentence, not an issue, and filing one first is a step GitHub wouldn't ask; when there is an
+ * issue it's the better goal, since its comments and subscribers carry corrections.
  */
 type SessionGoal =
   | {
@@ -275,7 +275,7 @@ interface SessionView {
   readonly overflowed: SessionShort | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
-  /** Where it runs: githost's own container or a person's computer; null for one from before it was kept. */
+  /** Where it runs: githost's own container or a person's computer; null where it isn't known. */
   readonly place: Place | null;
 }
 
@@ -492,7 +492,7 @@ interface SessionReach {
 }
 
 /**
- * A line the agent hears in its Inbox (the gateway's events/goal.ts and sessions-routes.ts setRole):
+ * A line the agent hears in its Inbox:
  * its live session's goal or role set anew by someone else. One delivery, reason `goal`, subject the
  * session; its event id makes a retried send land once.
  */
@@ -1335,12 +1335,12 @@ const COMPACT_STATES: readonly SessionCompact["state"][] = [
 const isCompactState = (value: unknown): value is SessionCompact["state"] =>
   COMPACT_STATES.some((s) => s === value);
 
-/** The agent's SessionState row (one per agent): its compact state and its marks. */
+/**
+ * The agent's SessionState row (one per agent): its marks. Its compact state isn't kept here: it's
+ * read from its sessions (session-ops.ts compactNow), so a move writes the session's row alone.
+ */
 type SessionStateRow = {
   readonly accountId: number;
-  readonly state: string;
-  readonly since: number | null;
-  readonly session: string | null;
   readonly heardAt: number;
   readonly prunedBefore: number | null;
   readonly listedGeneration: number;
@@ -1350,19 +1350,6 @@ type SessionStateRow = {
   /** Since when a spent budget keeps it from waking for what waits for it. */
   readonly heldAt: number | null;
 };
-
-/** A compact state's columns, as SessionState and SessionListed keep them. */
-type SessionCompactRow = {
-  readonly state: string;
-  readonly since: number | null;
-  readonly session: string | null;
-};
-
-/** A compact state as a row keeps it. */
-function compactOfRow(row: SessionCompactRow): SessionCompact {
-  if (!isCompactState(row.state)) throw new Error("session: bad compact state");
-  return { state: row.state, since: row.since, session: row.session };
-}
 
 /**
  * May a token stand for `session` of `agent` at `now`? While the session isn't ended: stopping still
@@ -1450,7 +1437,6 @@ export type {
   SessionVal as Val,
   SessionRow as Row,
   SessionStateRow as StateRow,
-  SessionCompactRow as CompactRow,
   SessionState as State,
   SessionGoal as Goal,
   SessionCause as Cause,
@@ -1531,7 +1517,6 @@ export {
 export {
   MAX_REST_ON,
   NO_SESSION,
-  compactOfRow,
   fromSessionRow as fromRow,
   goalKey,
   goalRepo,

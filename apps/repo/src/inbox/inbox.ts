@@ -1,8 +1,7 @@
 // The Inbox Domain's contract: one per principal,
 // named `i<accountId>`, holding its notification threads, the slots that settle them, the wake,
-// watches, involvement search, mutes and push devices. The shapes are the
-// gateway's (apps/gateway/src/events/inbox.ts, slots.ts, emit.ts), keyed by account and
-// repository ids instead of logins. A front shows names by resolving the ids in one directory read.
+// watches, involvement search, mutes and push devices. The shapes are
+// keyed by account and repository ids. A front shows names by resolving the ids in one directory read.
 
 import type * as Shapes from "@githost/github-shapes/notifications";
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
@@ -68,7 +67,12 @@ type SubjectType =
   | "OrganizationInvitation"
   | "Hook"
   /** An agent's ask for a key, at its repository (`id` is the ask's): answered on its own page. */
-  | "KeyAsk";
+  | "KeyAsk"
+  /**
+   * A computer of the person's asking whether its agents' transcripts come to githost (`id` is the
+   * computer's): no repository, answered on the computer's own page (githost#481).
+   */
+  | "TranscriptAsk";
 
 interface Subject {
   readonly type: SubjectType;
@@ -532,7 +536,7 @@ interface Subscription {
   readonly keys: { readonly p256dh: string; readonly auth: string };
 }
 
-/** At most this many push devices per account (the gateway's cap). */
+/** At most this many push devices per account. */
 const MAX_DEVICES = 10;
 
 /** 422 `full`: the sentence the PUT answers past MAX_DEVICES. */
@@ -790,6 +794,7 @@ type AskKind =
   | "review"
   | "approval"
   | "key"
+  | "transcripts"
   | "invitation"
   | "assigned"
   | "mention"
@@ -802,6 +807,7 @@ const ASK_KIND_NAMES: readonly AskKind[] = [
   "review",
   "approval",
   "key",
+  "transcripts",
   "invitation",
   "assigned",
   "mention",

@@ -4,8 +4,11 @@ import { HttpError } from "@githost/lib/http-error";
 import {
   BOUNDS,
   getOrg,
+  orgMember,
   orgMembers,
   orgMembership,
+  orgPublicMember,
+  orgPublicMembers,
   orgRepos,
   orgTeams,
   userOrgs,
@@ -139,13 +142,80 @@ void describe("orgMembers", () => {
       [HUBOT],
     );
   });
-  void it("answers a non-member an empty page, reading no members", async () => {
+  void it("answers a non-member, signed in or not, the public members alone", async () => {
     const { deps, counts } = world(stranger);
-    assert.deepEqual(await orgMembers(deps, "octo-org", {}), {
-      items: [],
-      next: null,
-    });
-    within(counts, BOUNDS.orgMembers, 2);
+    const page = await orgMembers(deps, "octo-org", {});
+    assert.deepEqual(
+      page.items.map((u) => [u.id, u.login]),
+      [[HUBOT, "hubot"]],
+    );
+    // The Tenant's count of the public ones, never everyone's.
+    assert.equal(page.total, 1);
+    within(counts, BOUNDS.orgMembers, 4);
+    const anonymous = world();
+    const signedOut = await orgMembers(anonymous.deps, "octo-org", {});
+    assert.deepEqual(signedOut, page);
+    // No standing to ask of the Tenant for someone signed out.
+    within(anonymous.counts, BOUNDS.orgMembers, 3);
+    // The role filter is the Tenant's, of the public ones too: no owner shows.
+    assert.deepEqual(
+      (await orgMembers(world(stranger).deps, "octo-org", { role: "admin" }))
+        .items,
+      [],
+    );
+  });
+});
+
+void describe("an org's public members", () => {
+  void it("lists them to anyone, a member too, paged as /members", async () => {
+    for (const viewer of [undefined, stranger, mona]) {
+      const { deps, counts } = world(viewer);
+      const page = await orgPublicMembers(deps, "octo-org", {});
+      assert.deepEqual(
+        page.items.map((u) => u.id),
+        [HUBOT],
+      );
+      assert.equal(page.total, 1);
+      within(counts, BOUNDS.orgPublicMembers, 3);
+    }
+  });
+  void it("answers one public member to anyone, and 404 for a private one, an agent or no one", async () => {
+    const { deps, counts } = world();
+    assert.equal(await orgPublicMember(deps, "octo-org", "hubot"), true);
+    within(counts, BOUNDS.orgPublicMember, 2);
+    for (const login of ["mona", "nobody"])
+      await assert.rejects(
+        orgPublicMember(world(stranger).deps, "octo-org", login),
+        isNotFound,
+        login,
+      );
+    // An agent's membership is never public: the Tenant isn't asked.
+    const agent = world(stranger);
+    await assert.rejects(
+      orgPublicMember(agent.deps, "octo-org", "mona/helper"),
+      isNotFound,
+    );
+    assert.equal(agent.counts.tenant, 0);
+  });
+  void it("answers a non-member's /members/:username by whether it's public, as GitHub does", async () => {
+    for (const viewer of [undefined, stranger]) {
+      const { deps, counts } = world(viewer);
+      assert.equal(await orgMember(deps, "octo-org", "hubot"), true);
+      within(counts, BOUNDS.orgMember, viewer === undefined ? 2 : 3);
+      // Mona is a member, but not publicly: to those outside, as for no member at all.
+      await assert.rejects(
+        orgMember(world(viewer).deps, "octo-org", "mona"),
+        isNotFound,
+      );
+    }
+    // A member is answered by the member rows, public or not.
+    const { deps, counts } = world(mona);
+    assert.equal(await orgMember(deps, "octo-org", "mona"), true);
+    within(counts, BOUNDS.orgMember, 2);
+    await assert.rejects(
+      orgMember(world(mona).deps, "octo-org", "nobody"),
+      isNotFound,
+    );
   });
 });
 
@@ -203,7 +273,7 @@ void describe("an agent reading an org's people (#64)", () => {
 });
 
 void describe("orgTeams", () => {
-  void it("lists the teams to a member, with the gateway's ids", async () => {
+  void it("lists the teams to a member, with their ids", async () => {
     const { deps, counts } = world(mona);
     const p = await orgTeams(deps, "octo-org", { limit: 1 });
     assert.deepEqual(

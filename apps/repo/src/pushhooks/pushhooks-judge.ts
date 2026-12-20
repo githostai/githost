@@ -1,4 +1,4 @@
-// Judging ref updates by the push hooks: main's gateway pushhooks/push.ts, with its Loader calls
+// Judging ref updates by the push hooks, with the Loader calls
 // made through the hooks leaf's client (apps/hooks), and the day's registrations admitted from the
 // count start read (commit counts them). Runs in RepoService on a push, between the engine's answer
 // and commit, and in RepoDomain on its own writes (pushhooks-write.ts). Pure but for the leaf.

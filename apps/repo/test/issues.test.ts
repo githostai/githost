@@ -25,6 +25,7 @@ import {
 } from "./fixtures/collab-world.ts";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
 import migration0025 from "../migrations/issues/0025-no-paths.sql";
+import milestoneCounts from "../migrations/issues/0028-milestone-counts.sql";
 
 const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "read");
@@ -778,7 +779,9 @@ describe("issues: every change can be undone", () => {
     expect(out.refused).toBe(403);
     expect(out.a).toEqual(["bug"]);
     expect(out.b).toEqual(["bug"]);
-    expect(out.bumped).toBe(true);
+    // Brought back without touching the issues carrying it: their answers show it again, so their
+    // ETags (the answer's digest) change, at a cost that doesn't grow with them.
+    expect(out.bumped).toBe(false);
   });
 
   it("restores a removed set of labels and a deleted milestone", async () => {
@@ -1494,5 +1497,141 @@ describe("issues: a comment's reach", () => {
       { text: "@a @b look", truncated: false },
       { text: "🙂".repeat(280), truncated: true },
     ]);
+  });
+});
+
+describe("a milestone's counts (migrations/issues/0028)", () => {
+  it("counts every milestone's issues as they stand when it's applied, then keeps them", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const ms = [1, 2, 3].map(
+        (i) =>
+          IssuesOps.saveMilestone(access, owner, { title: "M" + String(i) }, T0)
+            .number,
+      );
+      for (let i = 0; i < 12; i++)
+        IssuesOps.openIssue(
+          access,
+          owner,
+          {
+            // Milestones 1 and 2, and every third with none; milestone 3 none at all.
+            create: {
+              title: "I" + String(i),
+              ...(i % 3 === 2 ? {} : { milestone: ms[i % 3] ?? 0 }),
+            },
+            mentions: [],
+          },
+          T0,
+        );
+      // As it stood at 0027: no counts kept, and issues moved and closed meanwhile.
+      sql.exec("DROP TRIGGER milestone_counts_ai");
+      sql.exec("DROP TRIGGER milestone_counts_ad");
+      sql.exec("DROP TRIGGER milestone_counts_au");
+      sql.exec("DROP TRIGGER milestone_counts_milestone_ad");
+      sql.exec("DROP TABLE milestone_counts");
+      sql.exec("UPDATE issues SET state = 'closed' WHERE number % 4 = 0");
+      sql.exec("UPDATE issues SET milestone = ? WHERE number = 3", ms[2] ?? 0);
+      sql.exec(milestoneCounts);
+      /** Each milestone's open and closed, as its row answers and as its issues are. */
+      const both = () =>
+        ms.map((m) => {
+          const kept = IssuesSql.selectMilestone(sql, 1001, m);
+          const [open = 0, closed = 0] = (["open", "closed"] as const).map(
+            (state) =>
+              sql
+                .exec<{ n: number }>(
+                  "SELECT COUNT(*) AS n FROM issues WHERE milestone = ? AND state = ?",
+                  m,
+                  state,
+                )
+                .one().n,
+          );
+          return {
+            kept: [kept?.openIssues, kept?.closedIssues],
+            counted: [open, closed],
+          };
+        });
+      const filled = both();
+      // One opened with a milestone, one closed, one moved to another: each counted as it happens.
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "New", milestone: ms[0] ?? 0 }, mentions: [] },
+        T0 + 1,
+      ).number;
+      sql.exec("UPDATE issues SET state = 'closed' WHERE number = ?", n);
+      sql.exec("UPDATE issues SET milestone = ? WHERE number = 1", ms[1] ?? 0);
+      // A milestone with no row of counts (made since, so the fill had nothing for it) reads 0 and
+      // gets one with its first issue, opened in it or moved to it.
+      const empty = IssuesOps.saveMilestone(
+        access,
+        owner,
+        { title: "Empty" },
+        T0 + 1,
+      ).number;
+      ms.push(empty);
+      const none = both().at(-1);
+      IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "First", milestone: empty }, mentions: [] },
+        T0 + 2,
+      );
+      sql.exec("UPDATE issues SET milestone = ? WHERE number = 2", empty);
+      return { filled, none, kept: both() };
+    });
+    for (const m of [...out.filled, ...out.kept])
+      expect(m.kept).toEqual(m.counted);
+    expect(out.none).toEqual({ kept: [0, 0], counted: [0, 0] });
+    expect(out.kept.at(-1)?.counted).toEqual([2, 0]);
+    expect(out.filled.map((m) => m.counted)).not.toEqual([
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ]);
+  });
+});
+
+describe("the milestone picker", () => {
+  it("puts open before closed, then the soonest due, those with none last, and counts every match", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const made: [string, "open" | "closed", number | null][] = [
+        ["Later", "open", 300],
+        ["Undated", "open", null],
+        ["Soon", "open", 100],
+        ["Shipped", "closed", 50],
+        ["Also soon", "open", 100],
+        ["Other", "open", 1],
+      ];
+      for (const [title, state, due] of made) {
+        const n = IssuesOps.saveMilestone(access, owner, { title }, T0).number;
+        sql.exec(
+          "UPDATE milestones SET state = ?, due_on = ? WHERE number = ?",
+          state,
+          due,
+          n,
+        );
+      }
+      const titles = (
+        q: string,
+        state: "open" | "closed" | "all",
+        limit: number,
+      ) => {
+        const p = IssuesSql.selectMilestonePicker(sql, 1001, q, state, limit);
+        return { titles: p.items.map((m) => m.title), total: p.total };
+      };
+      return {
+        all: titles("", "all", 10),
+        first: titles("", "all", 2),
+        named: titles("SOON", "open", 10),
+      };
+    });
+    expect(out.all).toEqual({
+      titles: ["Other", "Soon", "Also soon", "Later", "Undated", "Shipped"],
+      total: 6,
+    });
+    expect(out.first).toEqual({ titles: ["Other", "Soon"], total: 6 });
+    expect(out.named).toEqual({ titles: ["Soon", "Also soon"], total: 2 });
   });
 });

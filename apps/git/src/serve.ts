@@ -194,7 +194,7 @@ export function failedResponse(e: unknown): Response {
 }
 
 /**
- * The credential a request presents, as main's credentials.ts reads one: `Authorization: Basic`'s
+ * The credential a request presents: `Authorization: Basic`'s
  * password (or the username when it's empty: a token alone), `Bearer <t>` or `token <t>`. null:
  * none, a signed-out caller. "malformed": a header nothing reads (another scheme, bad base64, a
  * blank token, MALFORMED), challenged rather than taken as signed out.

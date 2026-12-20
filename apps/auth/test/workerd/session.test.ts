@@ -33,7 +33,6 @@ import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import * as AgentsOps from "../../src/agents/agents-ops.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
-import * as AgentsRetellOps from "../../src/agents/agents-retell-ops.ts";
 import * as StreamOps from "../../src/stream/stream-ops.ts";
 import * as StreamSql from "../../src/stream/stream-sql.ts";
 import * as Ledger from "../../src/budget/ledger.ts";
@@ -1686,6 +1685,52 @@ describe("starting", () => {
     expect(old).toMatchObject({ state: "stopping" });
   });
 
+  it("its person's wake, for an agent asleep on a computer that's gone, starts it on another; with nowhere else, it's woken there (githost#237)", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    const before = (await jobs()).length;
+    const calls = await counted(await seal("person"), (a) =>
+      SessionOps.wakeSession(a, Date.now()),
+    );
+    // The gone computer's queue asked, and the owner's pick (with the starter's login from the
+    // directory, not counted here); no wake. A starter in an organization, or an agent, adds their
+    // standing (1 or 2), and one that may run on githost its container (1): within the route's ceiling.
+    expect(calls).toEqual(["rr1", "a" + String(ACCOUNTS.person)]);
+    expect(await newest()).toMatchObject({
+      runner: "r3",
+      overflowed: "offline",
+      startedBy: ACCOUNTS.person,
+      wokenBy: ACCOUNTS.person,
+    });
+    const old = await inAccount(AGENT, (c) =>
+      SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
+    );
+    expect(old).toMatchObject({ state: "stopping" });
+    // No wake of the old one on the gone computer: only its stop.
+    expect(
+      (await jobs())
+        .slice(before)
+        .filter((j) => JSON.stringify(j).includes('"kind":"wake"')),
+    ).toEqual([]);
+  });
+
+  it("its person's wake, for an agent asleep on a computer that's gone with nowhere else, wakes it there", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(false);
+    const woke = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/session/wake",
+      null,
+    );
+    expect(woke.status, JSON.stringify(woke.body)).toBeLessThan(300);
+    expect(await newest()).toMatchObject({ id: lost, state: "asleep" });
+    expect(JSON.stringify((await jobs()).at(-1))).toContain(lost);
+  });
+
   it("a message to an agent asleep on a computer that's gone, with nowhere else, wakes it there", async () => {
     await world();
     const lost = await lostOnLaptop();
@@ -3040,7 +3085,7 @@ describe("goal and role", () => {
       });
     });
 
-    it("tells its home each change of what's chosen, and again when its owner asks", async () => {
+    it("tells its home each change of what's chosen", async () => {
       await world();
       const told = async (): Promise<unknown[]> => {
         await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
@@ -3065,15 +3110,6 @@ describe("goal and role", () => {
       await started({ model: "claude-sonnet-5-5" });
       const both = { ...said, model: "claude-sonnet-5-5" };
       expect(await told()).toMatchObject([said, both]);
-      const asked = await call(
-        AGENT,
-        await serviceSeal("auth", "retell", { for: ACCOUNTS.person }),
-        "POST",
-        "/session/retell",
-        null,
-      );
-      expect(asked.status).toBe(204);
-      expect(await told()).toMatchObject([said, both, both]);
     });
 
     it("keeps what it really ran on beside what was chosen, its last turn's included", async () => {
@@ -4989,23 +5025,23 @@ describe("what a move writes (#373)", () => {
     const running = await rowsOf(moveOf(id, 3, "running"));
     await delivered();
     const first = await rowsOf(moveOf(id, 4, "asleep"));
-    // Measured for #373: the session's row, the agent's compact state, and the event for its home; and,
-    // when no delivery waits already, the queue's message (its row and index). Before session-open/0002
-    // and stream/0004, the session's row cost 3 and the event 2 (5 with the queue's): 6 and 9.
+    // Measured for #373: the session's row and the event for its home; and, when no delivery waits
+    // already, the queue's message (its row and index). The agent's compact state is read from its
+    // sessions (session-state/0001), so nothing else is written. Before session-open/0002, stream/0004
+    // and that, the session's row cost 3, the compact state 1 and the event 2 (5 with the queue's): 6
+    // and 9.
     const session = "1 UPDATE Session SET";
-    const state = "1 UPDATE SessionState SET";
     const event = "1 INSERT INTO StreamEvent";
     const starts = (by: string[]): string[] =>
       by.map((b) => b.split(" ").slice(0, 4).join(" "));
-    expect(starts(asleep.by)).toEqual([session, state, event]);
-    expect(starts(running.by)).toEqual([session, state, event]);
+    expect(starts(asleep.by)).toEqual([session, event]);
+    expect(starts(running.by)).toEqual([session, event]);
     expect(starts(first.by)).toEqual([
       session,
-      state,
       event,
       "2 INSERT INTO actor_queue",
     ]);
-    expect(first.written).toBe(5);
+    expect(first.written).toBe(4);
   });
 });
 
@@ -6687,159 +6723,6 @@ describe("the owner's list", () => {
     expect(await lastRun()).toMatchObject({ state: "none", stopped: null });
   });
 
-  it("has each agent it already had tell its home its run and spend, once, from the owner's next wake", async () => {
-    await world();
-    const id = await started();
-    await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
-    const told = async (): Promise<unknown[]> =>
-      (await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person))).flatMap(
-        (s) => {
-          const events = field(s.body, "events");
-          const list: readonly unknown[] = Array.isArray(events) ? events : [];
-          return list.filter((e) => field(e, "type") === "account/run");
-        },
-      );
-    const before = (await told()).length;
-    // As an owner migrated with agents: agents/0012 left its row.
-    const asks = await inAccount(ACCOUNTS.person, async (c) => {
-      c.sql.exec("INSERT INTO AgentsRetell (id, after) VALUES (1, 0)");
-      const queued = (): number =>
-        c.sql
-          .exec<{ n: number }>(
-            "SELECT count(*) AS n FROM actor_queue WHERE type = 'agents/retell'",
-          )
-          .one().n;
-      AgentsRetellOps.resume(c);
-      AgentsRetellOps.resume(c);
-      const once = queued();
-      const { due } = c.sql
-        .exec<{ due: number }>(
-          "SELECT scheduled AS due FROM actor_queue WHERE type = 'agents/retell'",
-        )
-        .one();
-      await AgentsRetellOps.retell(c, { type: "agents/retell" });
-      const left = AgentsSql.selectRetell(c.sql);
-      return { once, left, wait: due - Date.now() };
-    });
-    expect(asks).toMatchObject({ once: 1, left: undefined });
-    // Not before its agents' home runs the code that reads what they say.
-    expect(asks.wait).toBeGreaterThan(AgentsRetellOps.FIRST_MS - 60_000);
-    await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
-    const after = await told();
-    expect(after).toHaveLength(before + 1);
-    expect(after.at(-1)).toMatchObject({
-      accountId: AGENT,
-      state: "starting",
-      session: id,
-    });
-    // Only its owner asks.
-    const stranger = await call(
-      AGENT,
-      await serviceSeal("auth", "retell", { for: ACCOUNTS.stranger }),
-      "POST",
-      "/session/retell",
-      null,
-    );
-    expect(stranger.status).toBe(403);
-  });
-
-  it("has an agent retired long ago say so when it's asked, with the day it was", async () => {
-    await world();
-    await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
-    // Retired while its home still ignored that: the home never took it off its list.
-    await inAccount(AGENT, (c) => {
-      c.sql.exec("UPDATE Account SET retiredAt = 1234");
-      c.entity = { ...c.entity, retiredAt: 1234 };
-    });
-    const sent = async (): Promise<unknown[]> =>
-      (await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person))).flatMap(
-        (s) => {
-          const events = field(s.body, "events");
-          const list: unknown[] = Array.isArray(events) ? events : [];
-          return list;
-        },
-      );
-    const before = (await sent()).length;
-    await inAccount(ACCOUNTS.person, async (c) => {
-      c.sql.exec(
-        "UPDATE OwnedAgent SET retiredAt = 1234 WHERE accountId = ?",
-        AGENT,
-      );
-      c.sql.exec("INSERT INTO AgentsRetell (id, after) VALUES (1, 0)");
-      await AgentsRetellOps.retell(c, { type: "agents/retell" });
-    });
-    await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
-    expect((await sent()).slice(before)).toMatchObject([
-      { type: "account/retired", accountId: AGENT, at: 1234 },
-    ]);
-  });
-
-  it("asks hundreds of agents a page a message, and one that can't answer holds up none after it", async () => {
-    await world();
-    const total = 300;
-    const seen = await inAccount(ACCOUNTS.person, async (c) => {
-      const first = AGENT + 10_000;
-      c.sql.exec(
-        "WITH RECURSIVE n (i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?) " +
-          "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made, retiredAt) " +
-          "SELECT ? + i, 'old' || i, 'old' || i, '', ?, 1, 1, 2 FROM n",
-        total,
-        first,
-        ACCOUNTS.person,
-      );
-      c.sql.exec("INSERT INTO AgentsRetell (id, after) VALUES (1, 0)");
-      const asked: number[] = [];
-      const down = first + 3;
-      const namespace = new Proxy(c.env.AccountDomain, {
-        get(target, key) {
-          if (key !== "getByName")
-            return Reflect.get(target, key, target) as unknown;
-          return (name: string) => ({
-            fetch: (): Promise<Response> => {
-              const id = Number(name.replace(/^\D+/, ""));
-              asked.push(id);
-              return Promise.resolve(
-                new Response(null, { status: id === down ? 503 : 204 }),
-              );
-            },
-          });
-        },
-      });
-      const env = { ...c.env, AccountDomain: namespace };
-      const context = { ...c, env };
-      const calls: number[] = [];
-      let messages = 0;
-      while (AgentsSql.selectRetell(c.sql) !== undefined) {
-        const before = asked.length;
-        await AgentsRetellOps.retell(context, { type: "agents/retell" });
-        calls.push(asked.length - before);
-        messages += 1;
-      }
-      const page = c.sql.exec(
-        "SELECT accountId FROM OwnedAgent WHERE accountId > ? AND made = 1 ORDER BY accountId LIMIT ?",
-        first + 100,
-        AgentsRetellOps.RETELL_PAGE,
-      );
-      page.toArray();
-      const again = c.sql
-        .exec<{ payload: string }>(
-          "SELECT payload FROM actor_queue WHERE type = 'agents/retell' AND payload LIKE '%agentId%'",
-        )
-        .toArray()
-        .map((r) => JSON.parse(r.payload) as unknown);
-      return { asked, calls, messages, read: page.rowsRead, again, down };
-    });
-    // The fixture's own agents are asked with them.
-    expect(new Set(seen.asked).size).toBe(seen.asked.length);
-    expect(seen.asked.length).toBeGreaterThanOrEqual(total);
-    expect(Math.max(...seen.calls)).toBe(AgentsRetellOps.RETELL_PAGE);
-    expect(seen.messages).toBeLessThanOrEqual(
-      Math.ceil(seen.asked.length / AgentsRetellOps.RETELL_PAGE) + 1,
-    );
-    expect(seen.read).toBeLessThanOrEqual(AgentsRetellOps.RETELL_PAGE + 1);
-    expect(seen.again).toEqual([{ type: "agents/retell", agentId: seen.down }]);
-  });
-
   it("hears the agent's compact state and where it runs, a stale generation changing nothing", async () => {
     await world();
     const id = await started();
@@ -7220,11 +7103,17 @@ describe("retention", () => {
     ]);
     expect((await report("nope")).status).toBe(404);
     await inAccount(AGENT, (c) => {
-      SessionSql.move(c.sql, { accountId: AGENT, id: "old" }, "ended", 1, {
-        why: "stopped",
-      });
+      SessionSql.move(
+        c.sql,
+        { accountId: AGENT, id: "old" },
+        "ended",
+        Date.now(),
+        {
+          why: "stopped",
+        },
+      );
     });
-    // Ended, it still takes what it used and couldn't report before: the same turn counts once.
+    // Ended (up to a week ago), it still takes what it used and couldn't report before: the same turn counts once.
     const counted = () => inAccount(AGENT, (c) => Money.stateOf(c).spent);
     expect(await counted()).toBe(200);
     expect((await report("old")).status).toBe(200);
@@ -7766,7 +7655,10 @@ describe("each route's calls, within its row", () => {
       const d1 =
         {
           "POST /session": 2 + 7 + 2,
-          "POST /session/wake": 7,
+          // A move in the wake's place, for one asleep on a computer that's gone (githost#237): the
+          // starter's login (the directory 1), their standing (2), the owner's pick, the gone
+          // computer's queue and githost's container (1 each), less the wake: 5 more.
+          "POST /session/wake": 7 + 5,
           "PUT /session/role": 1 + 1,
         }[key] ?? 0;
       expect(calls.length + d1, key).toBe(ceiling(key));

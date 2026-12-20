@@ -1,11 +1,9 @@
-// EngineDomain: one per repository storage key (getByName(repo)), which starts and fronts its
-// Container (apps/gateway/src/container.ts's Engine, copied).
-// Every call carries a pack grant from repo, verified before anything else
-// (grants.ts); then the Domain mints the Container's egress token for that call (egress-auth.ts),
-// sizes and starts the Container (engine-size.ts), and forwards the call in the native engine's
-// terms. Answers pass back as the engine gives them; engine-client.ts reads them into the contract's
-// types. Where no Container runs (local development, tests), the native engine at ENGINE_URL
-// stands in, sized the same way.
+// EngineDomain: one per repository storage key (getByName(repo)), which starts and fronts its Container. Every call
+// carries a pack grant from repo, verified before anything else (grants.ts); then the Domain mints the Container's
+// egress token for that call (egress-auth.ts), sizes and starts the Container (engine-size.ts), and forwards the call
+// in the native engine's terms. Answers pass back as the engine gives them; engine-client.ts reads them into the
+// contract's types. Where no Container runs (local development, tests), the native engine at ENGINE_URL stands in,
+// sized the same way.
 //
 // Calls: 1, the Container (2 when the grant names packs to forget: the engine retires them first).
 
@@ -136,7 +134,7 @@ export function engineSecrets(serviceKeys: string): EngineSecrets {
   );
 }
 
-/** ctx.exports' loopback entrypoint, read with a check (as the gateway's loopback.ts). */
+/** ctx.exports' loopback entrypoint, read with a check. */
 function isFetcher(v: unknown): v is Fetcher {
   return (
     (typeof v === "object" || typeof v === "function") &&
@@ -312,13 +310,9 @@ function jobOf(raw: unknown, v: Verified): Job {
       ? key
       : bad("rootsKey isn't a job's roots in this repository");
   };
-  // A scan's, rewrite's or check's roots (engine.ts JobRoots): `roots`, the object and the change
-  // from it, from a Repo that sends them so; `rootsKey`, the whole list, from one before it.
+  // A scan's, rewrite's or check's roots (engine.ts JobRoots): the object and the change from it.
   const jobRoots = (): JobRoots => {
     const r = get("roots");
-    if (r === undefined) return { key: rootsKey() };
-    if (get("rootsKey") !== undefined)
-      return bad("A job names its roots once: roots or rootsKey");
     if (typeof r !== "object" || r === null)
       return bad("A job's roots are an object");
     const key: unknown = Reflect.get(r, "key");
@@ -598,6 +592,9 @@ const MAX_MIRROR_REFS = 1000;
 const isObject = (v: unknown): v is object =>
   typeof v === "object" && v !== null;
 
+/** A job's roots object, and for a scan, rewrite or check its count and delta (JobRoots). */
+type RootsFrom = Pick<JobRoots, "key"> & Partial<JobRoots>;
+
 /**
  * The engine's JSON body for a reclaim job: `body`'s fields and `roots`, the object ids stored at
  * `roots.key` with its delta applied and its count checked (roots-body.ts), streamed from R2 into
@@ -607,7 +604,7 @@ const isObject = (v: unknown): v is object =>
 async function withRoots(
   packs: R2Bucket,
   body: Record<string, unknown>,
-  roots: JobRoots,
+  roots: RootsFrom,
   fault: (e: Error) => void,
 ): Promise<ReadableStream<Uint8Array>> {
   const stored = await packs.get(packKey(roots.key));
@@ -1269,10 +1266,9 @@ export class EngineDomain extends DurableObject<EngineEnv> {
   /**
    * POST /code/archive {commit, format, prefix, head?}: the Container builds the archive into R2
    * under `tmp/` (or names the one it built for this tree and prefix), and this streams it back,
-   * with its length (the gateway's archive.ts). Its object gone (tmp/ expired), it is built once
-   * more (`force`). With `head`, only its size: no body. At most 2 forwarded Container calls (each
-   * with its packs to forget, and a start: routes.ts FORWARD) and 3 R2 calls (a head each, and the
-   * get).
+   * with its length. Its object gone (tmp/ expired), it is built once more (`force`). With `head`,
+   * only its size: no body. At most 2 forwarded Container calls (each with its packs to forget, and
+   * a start: routes.ts FORWARD) and 3 R2 calls (a head each, and the get).
    */
   private async archive(
     v: Verified,
@@ -1463,7 +1459,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
           ? {
               roots: {
                 key: native.roots.key,
-                count: native.roots.count ?? null,
+                count: native.roots.count,
                 digest: await rootsDigest(native.roots),
               } satisfies RootsRead,
             }
@@ -1501,7 +1497,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const fault = (e: Error): void =>
       this.ctx.storage.kv.put(jobFaultKey(record.jobId), e.message);
     try {
-      const roots =
+      const roots: RootsFrom | undefined =
         native.roots ??
         (native.rootsKey === undefined ? undefined : { key: native.rootsKey });
       const body =
@@ -2293,9 +2289,6 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     // Past the running class's limits (its disk, by bytes): stop it once no call is using it, and
     // this call starts the class that holds the repository.
     const key = this.containerKey();
-    // A Container started before EngineDomain kept its kid: the ring's first (containerKey).
-    if (c.running && key.keep && key.kid !== undefined)
-      this.ctx.storage.kv.put("container-kid", key.kid);
     if (c.running && outgrown(this.running(), size)) this.stop(c);
     // Started on a key a rotation has since switched from: start it again on the ring's first at the
     // first moment no call is open, which cuts nothing, long before retire (6 h on). One still on the
@@ -2572,7 +2565,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
 
   /**
    * How many requests the engine process is serving, by its own count (`/busy`), or undefined where
-   * it can't say: not running, or an engine from before `/busy`.
+   * it can't say: not running, or no count in its answer.
    */
   private async busy(c: Container): Promise<number | undefined> {
     if (!c.running) return undefined;

@@ -1881,7 +1881,7 @@ describe("forks", () => {
           base: { ref: "main", repoId: parentId },
         }),
       });
-    // The head's branch as the fork has it (main's check): none there is 422, an oid it has moved
+    // The head's branch as the fork has it: none there is 422, an oid it has moved
     // off is 409.
     const askedHead = (ref: string, at: string): Promise<Response> =>
       domain(parentId).fetch("https://repo/pulls", {

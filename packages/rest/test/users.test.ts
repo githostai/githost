@@ -68,7 +68,7 @@ void describe("getUser", () => {
     assert.equal("narrowed_truncated" in a, false);
     within(counts, BOUNDS.getUser, 4);
   });
-  void it("shows its owner the near tree: the grant in the gateway's wire names", async () => {
+  void it("shows its owner the near tree: the grant in its wire names", async () => {
     const { deps, counts } = world(mona);
     const a = await getUser(deps, "mona/helper");
     assert.deepEqual("grant" in a ? a.grant : undefined, {
@@ -139,7 +139,7 @@ void describe("getUser", () => {
       reason: "creator_left",
       org: "octo-org",
     });
-    // A repository the directory no longer names is `#id`, as the gateway's grantJson wrote it.
+    // A repository the directory no longer names is `#id`.
     assert.deepEqual("grant" in a ? a.grant : undefined, {
       permissions: { contents: "write" },
       repositories: ["hubber/web", "#1998"],

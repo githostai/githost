@@ -12,6 +12,7 @@ import migration0024 from "../../migrations/issues/0024-tables.sql";
 import migration0025 from "../../migrations/issues/0025-no-paths.sql";
 import migration0026 from "../../migrations/issues/0026-no-imports.sql";
 import migration0027 from "../../migrations/issues/0027-by-time.sql";
+import migration0028 from "../../migrations/issues/0028-milestone-counts.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
@@ -24,6 +25,12 @@ const issuesMigrations: readonly Migration[] = [
   { aspect: "issues", version: 25, name: "no-paths", sql: migration0025 },
   { aspect: "issues", version: 26, name: "no-imports", sql: migration0026 },
   { aspect: "issues", version: 27, name: "by-time", sql: migration0027 },
+  {
+    aspect: "issues",
+    version: 28,
+    name: "milestone-counts",
+    sql: migration0028,
+  },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -124,8 +131,9 @@ const MILESTONE_COLUMNS =
   "m.number, m.title, m.description, m.state, m.due_on AS dueOn, m.creator_id AS creatorId, " +
   "m.creator_owner_id AS creatorOwnerId, m.created_at AS createdAt, m.updated_at AS updatedAt, " +
   "m.closed_at AS closedAt, m.deleted_at AS deletedAt, " +
-  "(SELECT COUNT(*) FROM issues i WHERE i.milestone = m.number AND i.state = 'open') AS openIssues, " +
-  "(SELECT COUNT(*) FROM issues i WHERE i.milestone = m.number AND i.state = 'closed') AS closedIssues";
+  // Kept by triggers (migrations/issues/0028), so a milestone reads its count's row, not its issues.
+  "COALESCE((SELECT c.open FROM milestone_counts c WHERE c.number = m.number), 0) AS openIssues, " +
+  "COALESCE((SELECT c.closed FROM milestone_counts c WHERE c.number = m.number), 0) AS closedIssues";
 
 type CommentRow = {
   readonly commentId: number;
@@ -2133,37 +2141,6 @@ function markLabelDeleted(
     .toArray();
 }
 
-/**
- * Bump the version of every issue a label or milestone is on: one statement, so every ETag that
- * showed it changes. Its cost grows with the issues carrying it, but it's local SQL in this Domain
- * (no subrequests) and indexed (issue_labels_label, issues_milestone): a deliberate choice, since
- * a stale ETag would serve a deleted label. If a repository's label ever carries enough issues for
- * this to stall the object, move it to a bounded actor message that bumps a page at a time.
- */
-function touchIssuesWith(
-  sql: SqlStorage,
-  on: { readonly labelId: number } | { readonly milestone: number },
-  now: Repo.Millis,
-): void {
-  if ("labelId" in on)
-    sql
-      .exec(
-        "UPDATE issues SET version = version + 1, updated_at = MAX(updated_at, ?) " +
-          "WHERE number IN (SELECT number FROM issue_labels WHERE label_id = ?) RETURNING number",
-        now,
-        on.labelId,
-      )
-      .toArray();
-  else
-    sql
-      .exec(
-        "UPDATE issues SET version = version + 1, updated_at = MAX(updated_at, ?) WHERE milestone = ? RETURNING number",
-        now,
-        on.milestone,
-      )
-      .toArray();
-}
-
 /** The live labels on an issue, by name. */
 function selectIssueLabels(
   sql: SqlStorage,
@@ -2410,6 +2387,12 @@ function purgeMilestones(
   const now = numbers.slice(0, page);
   if (now.length > 0) {
     const list = JSON.stringify(now);
+    // Their counts first: past the restore window nothing reads them, and with no row the count's
+    // trigger (migrations/issues/0028) writes nothing for each issue cleared below.
+    sql.exec(
+      "DELETE FROM milestone_counts WHERE number IN (SELECT value FROM json_each(?))",
+      list,
+    );
     const cleared = sql
       .exec(
         "UPDATE issues SET milestone = NULL WHERE number IN (SELECT number FROM issues " +
@@ -3842,20 +3825,56 @@ function selectMilestonePicker(
     " FROM milestones m WHERE m.deleted_at IS NULL" +
     (state === "all" ? "" : " AND m.state = '" + state + "'") +
     " AND instr(lower(m.title), lower(?)) > 0";
-  return {
-    items: sql
+  // Every match's order, sorted here rather than in a temporary b-tree; then the first `limit` whole.
+  const matched = sql
+    .exec<{ number: number; state: string; dueOn: number | null }>(
+      "SELECT m.number, m.state, m.due_on AS dueOn" + filter,
+      q,
+    )
+    .toArray()
+    .sort(pickerOrder);
+  const first = matched.slice(0, limit).map((m) => m.number);
+  const rows = new Map(
+    sql
       .exec<MilestoneRow>(
         "SELECT " +
           MILESTONE_COLUMNS +
-          filter +
-          " ORDER BY m.state <> 'open', m.due_on IS NULL, m.due_on, m.number LIMIT ?",
-        q,
-        limit,
+          " FROM milestones m WHERE m.number IN (SELECT value FROM json_each(?))",
+        JSON.stringify(first),
       )
       .toArray()
-      .map((row) => fromMilestoneRow(repoId, row)),
-    total: sql.exec<{ n: number }>("SELECT COUNT(*) AS n" + filter, q).one().n,
+      .map((row) => [row.number, row]),
+  );
+  return {
+    items: first.flatMap((n) => {
+      const row = rows.get(n);
+      return row === undefined ? [] : [fromMilestoneRow(repoId, row)];
+    }),
+    total: matched.length,
   };
+}
+
+/** The picker's order: open before closed, then soonest due first, those with no due date last. */
+function pickerOrder(
+  a: {
+    readonly number: number;
+    readonly state: string;
+    readonly dueOn: number | null;
+  },
+  b: {
+    readonly number: number;
+    readonly state: string;
+    readonly dueOn: number | null;
+  },
+): number {
+  const open = Number(a.state !== "open") - Number(b.state !== "open");
+  if (open !== 0) return open;
+  if (a.dueOn !== b.dueOn) {
+    if (a.dueOn === null) return 1;
+    if (b.dueOn === null) return -1;
+    return a.dueOn - b.dueOn;
+  }
+  return a.number - b.number;
 }
 
 // ---- the retention sweep's mark ----
@@ -4337,7 +4356,6 @@ export {
   insertLabel,
   updateLabel,
   markLabelDeleted,
-  touchIssuesWith,
   selectIssueLabels,
   insertIssueLabel,
   deleteIssueLabel,

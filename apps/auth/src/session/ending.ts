@@ -49,8 +49,8 @@ const NO_MODEL =
   /(?:^|: )(?:There's no model named (\S+) that it can use|Its model wasn't found)\.$/;
 
 /**
- * The runner's text read for a cause, first match wins: the fallback for a runner that reports
- * none. Each pattern is what githost or githostd says today (plat-actors' survey, 2026-12-17).
+ * The text of an end or a failure read for a cause, first match wins: for a session whose runner reported none, for
+ * an end githost made itself, and for a moment, which keeps only text. Each pattern is what githost or githostd says.
  */
 const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   // session-ops.ts ENDED_THERE: its person closed it on their own machine.

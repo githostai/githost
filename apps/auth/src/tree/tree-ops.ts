@@ -1,6 +1,5 @@
 // The tree aspect's ops: revocation and its cascade, an agent's restore, and the creator's child
-// records (ported from the gateway's accounts/cascade.ts and Account's
-// revokeAll, revokeTree and restore).
+// records.
 //
 // A retirement (POST /retire, an agent only) ends its credentials for good and runs the same saga:
 // its listing (the owner frees the name, after the directory's mark), then its children move up to
@@ -9,9 +8,7 @@
 //
 // A reassign (POST /tree/children/:id/reassign) hands one of this account's agents to another of
 // them: a move of the child's creator, as a retirement's, written first as a TreeMove, then carried
-// out from the same saga (movePage). A suspension moves no one (githost#71). A "passed" move, which a
-// stop wrote before then, is still carried out the same way, so one written before that deploy
-// finishes: that kind goes once a deploy without it has outlived the queue's retries.
+// out from the same saga (movePage). A suspension moves no one (githost#71).
 //
 // Whose budget a moved agent spends from is its own record, written as it's rechained
 // (budget-money-ops.ts moveTo): money of its own goes with it, and with none it spends from its new
@@ -492,16 +489,12 @@ function auditMove(context: Account.Context, from: number, to: number): void {
   });
 }
 
-/** Why a move followed, as the child's audit log says it: its creator's reassign, or its stop. */
-const moveWhy = (move: Agents.RechainMove): Audit.Why =>
-  move.kind === "reassigned" ? "reassigned" : "supervisor-stopped";
-
 /**
- * POST /tree/rechain, at a child: its creator (auth acting for it) retired, handed it on or was
- * stopped (`move`), and the child moves to `to` with `chain`. Applied only while its creator is still
+ * POST /tree/rechain, at a child: its creator (auth acting for it) retired or handed it on
+ * (`move`), and the child moves to `to` with `chain`. Applied only while its creator is still
  * the caller; a repeat, once it's moved, changes nothing. Its owner's list learns the new creator from
  * the child's own saga. A `move` is written to its audit log in the same transaction, as part of the
- * act that moved it (the reassign's or the stop's, begun at its creator, which sent it). Moving up
+ * act that moved it (the reassign's, begun at its creator, which sent it). Moving up
  * to a person, it first asks whether the budget it spends from has a limit (1 call, and 1 for each
  * it's passed on to), since it never goes on without one for having moved.
  */
@@ -574,7 +567,7 @@ async function rechain(
   };
   // A retirement's move writes nothing here: the retirement's own entries are at the retired agent.
   if (move === undefined) context.storage.transactionSync(change);
-  else AuditActs.following(context, now, moveWhy(move), change, move.cause);
+  else AuditActs.following(context, now, "reassigned", change, move.cause);
   // One above it was adopted: a stop its old head's leaving put is lifted with that one's, under an
   // act of its own, since the stop's audit entry needs one. Its home hears from the delivery queued above.
   if (before !== undefined && StopOps.isCreatorLeft(context))
@@ -850,8 +843,7 @@ function samePending(
   pending: TreeSql.Move,
   answer: Agents.Reassigned,
 ): Agents.Reassigned {
-  if (pending.kind === "reassigned" && pending.toId === answer.to)
-    return answer;
+  if (pending.toId === answer.to) return answer;
   throw conflict(
     "moving",
     "That agent is moving to another creator already; ask again once it has",
@@ -947,13 +939,9 @@ function parseRechain(body: unknown): Agents.RechainBody {
   const kind = AccountOps.isRecord(move) ? move["kind"] : undefined;
   const byId = AccountOps.isRecord(move) ? move["byId"] : undefined;
   const from = AccountOps.isRecord(move) ? move["from"] : undefined;
-  if (
-    (kind !== "reassigned" && kind !== "passed") ||
-    !(byId === null || isId(byId)) ||
-    !isId(from)
-  )
+  if (kind !== "reassigned" || !(byId === null || isId(byId)) || !isId(from))
     throw invalid(
-      'move: {kind: "reassigned" or "passed", byId: an id or null, from: an id, cause}, or absent',
+      'move: {kind: "reassigned", byId: an id or null, from: an id, cause}, or absent',
     );
   const cause = AccountOps.isRecord(move)
     ? Audit.parseCause(move["cause"])
@@ -1076,8 +1064,8 @@ function parseMaking(body: unknown): Agents.MakingBody {
 
 /**
  * POST /tree/making, at the agent making another: everything the child takes from it, judged on its
- * own rows in one transaction before the child's Account exists. The maker is live, its
- * grant hasn't ended and has agents: write, and the chain has room. Then a budget for the child, if
+ * own rows in one transaction before the child's Account exists. The maker is live and not stopped, the
+ * token it's on still works, its grant hasn't ended and has agents: write, and the chain has room. Then a budget for the child, if
  * one is asked, is written out of the one the maker spends from (1 call, and 1 for each it's passed on
  * to), so two creations at once can't spend the same dollar; with none, the child spends from that
  * one too. Grants don't nest (#105): the child
@@ -1102,6 +1090,14 @@ async function startMaking(
       throw forbidden("Only an agent makes an agent here");
     if (entity.revokedAt !== null || entity.retiredAt !== null)
       throw forbidden("A revoked or retired agent makes no agents");
+    // Its caller's seal may be from just before either: here is where both are known as they stand.
+    if (StopOps.markOf(context) !== undefined)
+      throw forbidden("A stopped agent makes no agents");
+    if (
+      body.tokenId !== null &&
+      CredentialOps.isEnded(context, body.tokenId, now)
+    )
+      throw forbidden("The token it's making this with has ended");
     // What its grant covers: an organization's agent with none makes only what reads (coverOf).
     const own = AgentsOps.coverOf(context, held.grant);
     AgentsOps.requireAgentsWrite(entity.login, own, now);

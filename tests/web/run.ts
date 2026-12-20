@@ -660,10 +660,10 @@ async function until<T>(
 }
 
 /**
- * A person or an agent, made the system's way (main's POST /api/principals is gone): a person by
- * ada, the site administrator (POST /api/v3/admin/users, then her one-time sign-in link, through
- * the IdP, and a full token from their own session; `admin` makes them a site administrator too); an agent by its owner, with the
- * owner's token (POST /api/v3/user/agents). Answers main's {name, token}.
+ * A person or an agent, made by the routes anyone would use: a person by ada, the site administrator (POST
+ * /api/v3/admin/users, then her one-time sign-in link, through the IdP, and a full token from their own session;
+ * `admin` makes them a site administrator too); an agent by its owner, with the owner's token (POST
+ * /api/v3/user/agents). Answers {name, token}.
  */
 async function principal(
   /** The administrator's signed-in session: a sign-in link is never made on a token. */
@@ -1066,21 +1066,14 @@ jobs:
       expect(pv.length === 0, pv.join("\n    "));
       const r = await b.get("/features");
       expect(r.status === 200, `got ${r.status} ${r.location ?? ""}`);
-      // Every line is a link into the docs, but what nobody can do yet and has no page.
+      // Every line is a link into the docs.
       const { FEATURES } = await import("../../apps/web/src/lib/features.ts");
       const lines = FEATURES.flatMap((s) => s.lines);
-      const linked = lines.filter((l) => l.docs !== undefined).length;
+      const linked = lines.length;
       const links = r.html.match(/<li[^>]*><a href="\/docs\/[^"]*"/g) ?? [];
       expect(
         links.length === linked,
         `${links.length} lines link to the docs; ${linked} should`,
-      );
-      const soon = (
-        r.html.match(/class="[^"]*\bfl-soon\b[^"]*"[^>]*>Soon</g) ?? []
-      ).length;
-      expect(
-        soon === lines.filter((l) => l.soon).length,
-        `${soon} lines say Soon`,
       );
       // Each docs page a line opens is there.
       for (const href of new Set(
@@ -5057,7 +5050,7 @@ jobs:
     });
   });
   await check(
-    "accounts: an org lists its members to members only; Your organizations is in the avatar menu",
+    "accounts: an org lists its members to members, and to anyone else only those who made it public; Your organizations is in the avatar menu",
     async () => {
       await guild();
       const people = await b.get("/orgs/guild/people");
@@ -5095,8 +5088,8 @@ jobs:
       expect(
         out.status === 200 &&
           !out.html.includes("ada-bot") &&
-          out.html.includes("Members only"),
-        `an outsider sees guild's members (${out.status})`,
+          out.html.includes("No public members"),
+        `an outsider sees more than guild's public members (${out.status})`,
       );
       expect(
         !out.html.includes('href="/orgs/guild/teams"'),

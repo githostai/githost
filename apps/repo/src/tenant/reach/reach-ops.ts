@@ -25,6 +25,7 @@ import * as TenantClient from "../tenant-client.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit-acts.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import {
@@ -74,6 +75,8 @@ import {
   type InvitationListed,
   type Member,
   type MemberRole,
+  type MembersAnswer,
+  type PublicAnswer,
   type PeopleAnswer,
   type PeopleByRoleAnswer,
   type PeopleByRoleQuery,
@@ -384,7 +387,7 @@ function putGrant(
     endedAt: ended ? now : null,
     inTurn: next.inTurn ?? null,
   });
-  // An organization's agent's rows follow its grants in turn, until grants go (docs/contributing/access.md). One
+  // An organization's agent's rows follow its grants in turn, until grants go (githost#609). One
   // heard early is only a cap, so what it adds is given in its turn, at the same version.
   if (
     next.inTurn === undefined &&
@@ -825,15 +828,13 @@ function grantWhole(
 }
 
 /**
- * A repository here was just made by an owned agent (`makers`: the agent, then its chain, creator
- * first, up to the person): the maker becomes its admin (an organization's own agent, what its grant
- * gives: AccessSetOps.madeRole), in the transaction that lists it (ingest's
- * `repo/made`, right behind `repo/created`), when it's this account's own agent, since ownership
- * gives an agent no role. It alone: a chain answers for an agent, it doesn't own what the agent
- * makes (product-head). The agents above it reach the repository only through their own roles and
- * grants; in the lowest-over-chain rule they neither raise nor lower the maker's rank there
- * (ReachSql's linkRank, made below). Part of the act that made the repository (`cause`), with its
- * maker and chain as `makers` says.
+ * A repository here was just made by an owned agent (`makers`: the agent, then its chain, creator first, up to the
+ * person): the maker becomes its admin (an organization's own agent, what its grant gives: AccessSetOps.madeRole), in
+ * the transaction that lists it (ingest's `repo/made`, right behind `repo/created`), when it's this account's own
+ * agent, since ownership gives an agent no role. It alone: a chain answers for an agent, it doesn't own what the
+ * agent makes. The agents above it reach the repository only through their own roles and grants; in the
+ * lowest-over-chain rule they neither raise nor lower the maker's rank there (ReachSql's linkRank, made below). Part
+ * of the act that made the repository (`cause`), with its maker and chain as `makers` says.
  */
 function made(
   context: Tenant.Context,
@@ -948,11 +949,10 @@ const NOT_A_MEMBER =
   "Only a person or an agent can be an organization's member";
 
 /**
- * An agent made a member, at once, as main did for one the organization or the inviter owns: its
- * owner is the one asking, so there's no one to invite. It holds what a member holds (the base role,
- * and its teams'), capped as ever by its chain and its own grant. Never an owner: an organization
- * comes back to a person, and an agent that could remove its people or be its last owner wouldn't.
- * Another account's agent is refused: its owner isn't here to agree.
+ * An agent made a member, at once: the organization or the inviter owns it, so its owner is the one asking, so
+ * there's no one to invite. It holds what a member holds (the base role, and its teams'), capped as ever by its chain
+ * and its own grant. Never an owner: an organization comes back to a person, and an agent that could remove its
+ * people or be its last owner wouldn't. Another account's agent is refused: its owner isn't here to agree.
  */
 async function putAgentMember(
   access: Tenant.ContextAccess,
@@ -1293,12 +1293,19 @@ async function removeMember(
         : null;
     if (current.role === "owner")
       OwnersOps.requireAnother(context, accountId, others);
-    ReachSql.removeMember(context.sql, accountId);
+    // A person's team places stay for the mark of their leaving (AccessSetOps.left, below) to refuse
+    // and its cascade to delete; an agent's, which no such mark reaches, go now.
+    ReachSql.removeMember(
+      context.sql,
+      accountId,
+      isAgentId(accountId) ? "now" : "marked",
+    );
     OwnersOps.queueAt(context, now);
     // Their agents joined as theirs, so they leave with them. Their home is this person's, which the
-    // route delivers to before it answers.
+    // route delivers to before it answers. This grows with the person's own agents that are members,
+    // and their places on teams (tests/system/rows.json says why it isn't paged yet).
     for (const agentId of ReachSql.memberAgentsOf(context.sql, accountId)) {
-      ReachSql.removeMember(context.sql, agentId);
+      ReachSql.removeMember(context.sql, agentId, "now");
       ViewsOps.standingChanged(context, agentId, now);
     }
     // What they were given here goes with them, refused from this act on.
@@ -1312,6 +1319,110 @@ async function removeMember(
     ReachAskersOps.changed(context);
     return ViewsOps.standingChanged(context, accountId, now);
   });
+}
+
+/** A page of an org's members, as the route parsed it: by id after `after`, or by login from `cursor`. */
+interface MembersPage {
+  /** Only owners or only members; null for both. */
+  readonly role: MemberRole | null;
+  /** 1–100. */
+  readonly limit: number;
+  /** Only those whose membership is public (GitHub's public members). */
+  readonly publicOnly: boolean;
+  readonly from:
+    | { readonly by: "id"; readonly after: number; readonly skip: number }
+    | {
+        readonly by: "login";
+        readonly cursor: {
+          readonly login: string;
+          readonly accountId: number;
+        } | null;
+      };
+}
+
+/**
+ * `GET /reach/members` and `GET /reach/public-members`: a page of the org's members, each saying
+ * whether its membership is public, and the total of the role asked (trigger-kept counts, of the
+ * public ones for a public read). Who may ask is the route's to decide. One read of a page and one of a
+ * count; no calls.
+ */
+function members(context: Tenant.Context, q: MembersPage): MembersAnswer {
+  const { sql } = context;
+  const read = { limit: q.limit + 1, role: q.role, publicOnly: q.publicOnly };
+  // One past the page, so the last page names no next.
+  const found =
+    q.from.by === "login"
+      ? ReachSql.listMembersByLogin(sql, q.from.cursor, read)
+      : ReachSql.listMembers(sql, q.from.after, { ...read, skip: q.from.skip });
+  const rows = found.slice(0, q.limit);
+  const last = rows.at(-1);
+  const more = found.length > q.limit && last !== undefined;
+  const counts = q.publicOnly
+    ? ReachSql.selectPublicCounts(sql)
+    : ReachSql.selectCounts(sql);
+  return {
+    members: rows.map((r) => ({
+      accountId: r.accountId,
+      role: r.role,
+      state: "active",
+      public: r.public === 1,
+    })),
+    next: more && q.from.by === "id" ? last.accountId : null,
+    cursor:
+      more && "loginLc" in last
+        ? String(last.accountId) + ":" + last.loginLc
+        : null,
+    total:
+      q.role === "owner"
+        ? counts.owner
+        : q.role === "member"
+          ? counts.member
+          : counts.owner + counts.member,
+  };
+}
+
+/**
+ * `PUT` and `DELETE /reach/public-members/:accountId`: a member makes their own membership public or
+ * private (GitHub's publicize and conceal). Only that member, on their own seal: anyone else is refused
+ * 403, an owner too, as GitHub refuses them. An agent's is never public, since an organization's members
+ * who show are people (422 not-a-user); one who isn't a member is refused 403 not-a-member. No calls.
+ */
+function setPublic(
+  access: Tenant.ContextAccess,
+  accountId: number,
+  shown: boolean,
+): void {
+  const context = access.context;
+  requireOrg(context);
+  const p = TenantAuth.principalOf(access);
+  if (isAgentId(accountId))
+    return refuse(
+      422,
+      "not-a-user",
+      "An agent's membership is never public: an organization's members who show are people",
+    );
+  if (p.id !== accountId)
+    return refuse(
+      403,
+      "forbidden",
+      "Only that member makes their membership public or private",
+    );
+  if (!ReachSql.setMemberPublic(context.sql, accountId, shown))
+    refuse(403, "not-a-member", "Only a member's membership is made public");
+}
+
+/**
+ * `GET /reach/public-members/:accountId`: whether that account's membership is public, to anyone, a
+ * stranger too: its row by its key. An agent's never is. No calls.
+ */
+function publicMember(
+  context: Tenant.Context,
+  accountId: number,
+): PublicAnswer {
+  return {
+    public:
+      !isAgentId(accountId) && ReachSql.isPublicMember(context.sql, accountId),
+  };
 }
 
 function putBase(access: Tenant.ContextAccess, base: Role | null): void {
@@ -1426,15 +1537,69 @@ async function putTeam(
   });
 }
 
-/** `DELETE /reach/teams/:teamId`: an owner's alone; a team's maintainer doesn't delete it, as on GitHub. */
+/** The queued step that deletes what removed teams left: one page of rows a message. */
+interface TeamGoneMessage {
+  readonly type: "reach/team-gone";
+}
+
+/** A removed team's memberships and grants one step deletes. */
+const TEAM_GONE_PAGE = 50;
+
+/**
+ * `DELETE /reach/teams/:teamId`: an owner's alone; a team's maintainer doesn't delete it, as on GitHub.
+ * The team's row goes, and nobody holds anything through it from this act on (ReachSql.placeStands);
+ * its memberships and grants go from the queue, a page at a time (reach/team-gone), so the request costs
+ * the same however big the team is.
+ */
 function removeTeam(access: Tenant.ContextAccess, teamId: number): void {
   const context = access.context;
   requireOrg(context);
   TenantAuth.requireOwner(access, "write");
-  AuditActs.byCaller(access, Date.now(), () => {
-    if (ReachSql.removeTeam(context.sql, teamId) !== undefined)
-      ReachAskersOps.changed(context);
+  const now = Date.now();
+  AuditActs.byCaller(access, now, () => {
+    const { sql } = context;
+    if (
+      ReachSql.removeTeam(sql, teamId, AuditSql.currentCause(sql)) === undefined
+    )
+      return;
+    QueueSql.ensure(
+      sql,
+      { type: "reach/team-gone" } satisfies TeamGoneMessage,
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: now,
+      },
+    );
+    ReachAskersOps.changed(context);
   });
+}
+
+/**
+ * `reach/team-gone`: one page of what the removed team with the smallest id left, memberships then
+ * grants, audited as following from the act that removed it; the team's note goes once a page comes up
+ * short. Queued again while any removed team has rows left. Nothing is told: nobody held anything
+ * through these rows since the team went.
+ */
+function teamGone(context: Tenant.Context, now: number): void {
+  const { sql } = context;
+  const gone = ReachSql.oldestTeamGone(sql);
+  if (gone === undefined) return;
+  AuditActs.following(
+    context,
+    now,
+    "team-deleted",
+    () => {
+      const n = ReachSql.removeGoneTeamRows(sql, gone.teamId, TEAM_GONE_PAGE);
+      if (n < TEAM_GONE_PAGE) ReachSql.deleteTeamGone(sql, gone.teamId);
+    },
+    gone.cause,
+  );
+  if (ReachSql.teamsGoing(sql))
+    QueueSql.enqueue(
+      sql,
+      { type: "reach/team-gone" } satisfies TeamGoneMessage,
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+    );
 }
 
 /**
@@ -1461,11 +1626,19 @@ function putTeamMember(
       "validation",
       "An agent can't be a team's maintainer: it manages a team as far as the people it answers to do",
     );
-  return AuditActs.byCaller(access, Date.now(), () => {
+  const at = Date.now();
+  return AuditActs.byCaller(access, at, () => {
     if (ReachSql.selectTeam(context.sql, teamId) === undefined)
       refuse(404, "not-found", "No such team");
     const now =
-      ReachSql.putTeamMember(context.sql, teamId, accountId, role) ??
+      ReachSql.putTeamMember(
+        context.sql,
+        teamId,
+        accountId,
+        role,
+        // Past every withdrawal mark so far: a place given just after someone's leaving stands.
+        AccessSetSql.timeAfterMarks(context.sql, at),
+      ) ??
       refuse(
         422,
         "not-a-member",
@@ -1585,15 +1758,13 @@ function removeTeamGrant(
 // ---- direct grants ----
 
 /**
- * `PUT /reach/access/:repoId/:accountId`: a direct grant, written at once. A person gains access
- * only by accepting, as on GitHub: a grant to a person who holds no direct grant here yet and isn't
- * a member of the owning org is refused (422 `invite-them`), so it goes through an invitation.
- * Changing a person's existing grant and granting an org member stay direct. An agent is granted
- * directly only when its owner is the caller or the repository's owner (main's rule, threat review
- * H6): anyone else's agent is invited, and its owner answers for it, so nobody's agent is put to
- * work in a repository its owner didn't agree to. A token that manages this organization's agents
- * gives roles by requireAgentsRole instead of a repository admin's authority. A limit the change
- * leaves out stays as it is. Answers the grant in force.
+ * `PUT /reach/access/:repoId/:accountId`: a direct grant, written at once. A person gains access only by accepting,
+ * as on GitHub: a grant to a person who holds no direct grant here yet and isn't a member of the owning org is
+ * refused (422 `invite-them`), so it goes through an invitation. Changing a person's existing grant and granting an
+ * org member stay direct. An agent is granted directly only when its owner is the caller or the repository's owner:
+ * anyone else's agent is invited, and its owner answers for it, so nobody's agent is put to work in a repository its
+ * owner didn't agree to. A token that manages this organization's agents gives roles by requireAgentsRole instead of
+ * a repository admin's authority. A limit the change leaves out stays as it is. Answers the grant in force.
  */
 async function putAccess(
   access: Tenant.ContextAccess,
@@ -2995,10 +3166,9 @@ function assignable(
 }
 
 /**
- * Whether `accountId` may create (or fork) a repository owned by this Tenant's account: the
- * account itself, or an org's owner. Main's rule, which reports members_can_create_repositories
- * false: a member or the org's agent asks an owner. A person's agent
- * creates under its own account, never another's.
+ * Whether `accountId` may create (or fork) a repository owned by this Tenant's account: the account itself, or an
+ * org's owner. GitHub's members_can_create_repositories reads false: a member or the org's agent asks an owner. A
+ * person's agent creates under its own account, never another's.
  */
 function mayCreate(context: Tenant.Context, accountId: number): boolean {
   if (accountId === context.entity.tenantId) return true;
@@ -3544,6 +3714,7 @@ async function accept(
 }
 
 export { agentAll, agentsAll, putAgentAll, removeAgentAll, restoreAgentAll };
+export type { MembersPage };
 export {
   judgedRank,
   narrowTo,
@@ -3553,6 +3724,9 @@ export {
   revoked,
   answersFor,
   restoreMember,
+  members,
+  publicMember,
+  setPublic,
   approvers,
   assignable,
   bulkAccess,
@@ -3596,5 +3770,7 @@ export {
   removeTeamGrant,
   removeTeamMember,
   role,
+  teamGone,
   which,
 };
+export type { TeamGoneMessage };

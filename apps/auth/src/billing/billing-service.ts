@@ -1,5 +1,5 @@
-// Stripe's webhook, POST /billing/webhook on the apex (routes.ts PUBLIC_ROUTES), ported from
-// gateway's billing-service.ts. The signature is checked before anything reads the body; the
+// Stripe's webhook, POST /billing/webhook on the apex (routes.ts PUBLIC_ROUTES).
+// The signature is checked before anything reads the body; the
 // event then points at its account by the id githost put in its metadata (or Checkout's
 // client_reference_id), and that Account checks the customer against the one it recorded, records
 // the event and queues it (POST /billing/stripe, 1). 404 unless Stripe is configured.

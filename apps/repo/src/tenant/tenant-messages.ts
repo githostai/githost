@@ -33,7 +33,6 @@ async function receiveTenantMessage(
     case "ingest/replay":
       IngestActor.receive(access, message);
       return;
-    case "listing/fill":
     case "listing/spend":
       ListingActor.receive(access, message);
       return;
@@ -51,6 +50,7 @@ async function receiveTenantMessage(
     case "reach/made-copy":
     case "reach/moved":
     case "reach/retired":
+    case "reach/team-gone":
     case "reach/owners":
     case "told/invited":
     case "told/role":

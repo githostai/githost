@@ -168,7 +168,7 @@ describe("cross-references: what a body names", () => {
       { length: 15 },
       (_, i) => `acme/r${String(i)}#1`,
     ).join(" ");
-    // The gateway's MAX_FOREIGN_REFS: 3 other repositories per write.
+    // MAX_CROSS_REFS: 3 other repositories per write.
     expect(IssuesRefs.crossRefsOf(text)).toHaveLength(3);
   });
 });

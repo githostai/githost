@@ -1,10 +1,10 @@
-// `pnpm demo:team <workdir>`: the split system, seeded with mara's team of agents at work
-// (scripts/seed-team.ts), for the agents pages. tests/signin's mock IdP stands in for sign-in;
-// serve:system starts with it and a fresh claim code, seed-team claims the instance as mara and seeds
-// her org, harbor. Then serve stops, scripts/seed-team-clock.ts moves what the host recorded onto the
-// story's day (the system has no dev clock), and serve starts again on the same state. It serves until
-// stopped (TERM or Ctrl-C), reporting as the team's runner every minute so the runner reads as up and
-// its sessions keep their states. Sign in with Harbor SSO as mara.
+// `pnpm demo:team <workdir>`: githost, seeded with mara's team of agents at work (scripts/seed-team.ts), for the
+// agents pages. tests/signin's mock IdP stands in for sign-in; serve:system starts with it and a fresh claim
+// code, seed-team claims the instance as mara and seeds her org, harbor. Then serve stops,
+// scripts/seed-team-clock.ts moves what the host recorded onto the story's day (githost has no clock of its own
+// to set), and serve starts again on the same state. It serves until stopped (TERM or Ctrl-C), reporting as the
+// team's runner every minute so the runner reads as up and its sessions keep their states. Sign in with Harbor
+// SSO as mara.
 //
 // The instance's state is <workdir>/state (or GITHOST_STATE_DIR). Run again on a workdir that has a
 // seed.json and its state, it serves that team again instead of seeding; SEED_AGAIN=1 seeds afresh.

@@ -196,9 +196,9 @@ updating" and reloads itself (`lib/changeover.ts`). A form sent then is told it 
 ### Saves
 
 - **A refused save answers the POST with the page:** status 422, the reason in a `Flash`, and the fields filled from what was
-  sent. A redirect would lose the words. Redirect only when the save worked. For a page that still redirects, the middleware
-  shows the words on a page of their own (`lib/kept-words.ts`), so a new text area's name goes in `PROSE` there, or in
-  `NOT_PROSE`.
+  sent. A redirect would lose the words. Redirect only when the save worked. For a page that redirects a refused save, the
+  middleware shows the words on a page of their own (`lib/kept-words.ts`), so a new text area's name goes in `PROSE` there,
+  or in `NOT_PROSE`.
 - **Text not yet sent stays in its box.** Give the box `data-keep="<its name on the page>"` and it's kept in the browser tab
   (`lib/box-keep.ts`) until it's sent, canceled (`data-keep-cancel`) or the person signs out.
 - **Markdown has Write and Preview.** Put a conversation's text area in `components/MarkdownBox.astro`: its preview is drawn by

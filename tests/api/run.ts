@@ -245,9 +245,7 @@ const PARTS = [
   "own-hosts",
   "repo-hooks",
 ];
-// No part reads what an earlier one left: v3 makes its own repository's events.
-// search needs accounts no more: its old checks read accounts' 60 repositories (rita past search's
-// cap of 50) and its signed-in page fetch; on the system it makes what it reads.
+// No part reads what an earlier one left: v3 makes its own repository's events, and search what it reads.
 const NEEDS: Record<string, string[]> = {};
 // --skip a,b: every part but these (so a part added later lands in the shard that runs "the rest").
 const argOf = (k: string): string | undefined =>
@@ -345,12 +343,11 @@ const git: Helpers["git"] = async (cwd, ...args) => {
 };
 
 /**
- * v3 git/trees as the Worker wrote it before the engine did (gateway treeAt up to d84ed77): the
- * engine's walk (a stack of trees, every entry counted, stop at 100,000 and say truncated), sorted
- * by path bytes when recursive, mapped with URLs under `api` and JSON.stringify'd. Each tree's
- * entries come from `git ls-tree -z -l`, so this is git's reading, not the engine's.
+ * The v3 git/trees body, made here to compare with the engine's: its walk (a stack of trees, every entry counted,
+ * stop at 100,000 and say truncated), sorted by path bytes when recursive, mapped with URLs under `api` and
+ * JSON.stringify'd. Each tree's entries come from `git ls-tree -z -l`, so this is git's reading, not the engine's.
  */
-async function oldTreeBody(
+async function treeBody(
   cwd: string,
   rev: string,
   recursive: boolean,
@@ -440,7 +437,6 @@ async function main() {
   // CI: a fake runner at RUNNER_URL (serve-system takes it instead of starting its own); ci.ts plays its side.
   const runner = await startFakeRunner();
   process.env.RUNNER_URL = runner.url;
-  process.env.INTERNAL_SECRET = runner.secret;
   // A push service standing in for the browser vendors' (tests/push/service.ts): edits.ts plays its phone.
   const push = await listenPushService();
   const system = await startSystem({
@@ -538,14 +534,13 @@ async function main() {
     const full = `acceptance/${R}`;
     const V = `/api/v3/repos/${full}`;
     const enc = encodeURIComponent;
-    // hana, the person, is R's admin (on the old host she was the site's, which counted there; a
-    // site administrator holds no role on acceptance's repositories here).
+    // hana, the person, is R's admin: a site administrator holds no role on acceptance's repositories.
     await ok("PUT", `/api/admin/repos/${enc(full)}/grants/${enc(hana.name)}`, {
       body: { role: "admin" },
     });
     // R is made empty with main protected, and a refs/for push needs its base, as on GitHub. So
     // main starts at an empty root commit, c0, under the setup's c1, pushed while hana lifts the
-    // rule; the rule comes back as the old host's: one approval of the head, stale ones dismissed.
+    // rule; the rule comes back as it was: one approval of the head, stale ones dismissed.
     await ok("DELETE", `${V}/branches/main/protection`, { auth: bearer(hana) });
     const emptyTree = await git(
       work,
@@ -607,18 +602,6 @@ async function main() {
         `expected refusal, got ${r.code} ${r.stderr}`,
       );
     });
-    if (process.env.GITHOST_DEV_CLOCK !== "1")
-      await check(
-        "the dev hooks (demo clock, R2 listing) are off unless serve was asked for them",
-        async () => {
-          const r = await call("PUT", "/api/dev/clock", {
-            body: { at: "2020-01-01T00:00:00Z" },
-          });
-          expect(r.status === 404, `PUT /api/dev/clock: ${r.status} ${r.text}`);
-          const l = await call("GET", "/api/dev/r2?prefix=ci/");
-          expect(l.status === 404, `GET /api/dev/r2: ${l.status} ${l.text}`);
-        },
-      );
     let rid = 0;
     await check(
       "push to refs/for/main opens a pull request, says so, and creates no ref clients see",
@@ -662,10 +645,9 @@ async function main() {
             !ls.includes("refs/for/"),
           `ls-remote: ${ls}`,
         );
-        // The old check also found the head as a ref/log row, refs/pull/<n>/head with reason
-        // pull_request. Here a pull request's head is the pull request's (head.sha, user, both
-        // checked above), not a ref update: the ref log (/acceptance/repos/:name/log, GitHub's
-        // /activity) holds branch and tag updates only, as GitHub's activity does.
+        // A pull request's head is the pull request's (head.sha, user, both checked above), not a
+        // ref update: the ref log (/acceptance/repos/:name/log, GitHub's /activity) holds branch
+        // and tag updates only, as GitHub's activity does.
         eq(
           (await log()).map((x) => x.ref),
           ["refs/heads/main"],
@@ -935,8 +917,7 @@ async function main() {
         );
       },
     );
-    // The old check also read each ref's viewerCanPush from /api/repos/:repo/refs. No route on the
-    // system carries a per-ref push permission (GitHub's REST has none, and GraphQL's
+    // No route carries a per-ref push permission (GitHub's REST has none, and GraphQL's
     // Ref.refUpdateRule isn't served); who may push where is checked over git, by the protected
     // branch's refusal and the scoped writer's check above.
     await check("the UI's can() fields: permissions on the repo", async () => {
@@ -1178,7 +1159,7 @@ async function main() {
         const open = await openPulls();
         const o0 = must(open[0], "the open pull request");
         eq([open.length, o0.review_state], [1, "open"], "updated pull request");
-        // GitHub's review names the head it judged (commit_id), where the old one had a revision.
+        // GitHub's review names the head it judged (commit_id).
         const rs = await ok<(Review & { commit_id: string })[]>(
           "GET",
           `${V}/pulls/${o0.number}/reviews`,
@@ -1503,8 +1484,7 @@ async function main() {
         );
       },
     );
-    // The old /api/repos and /api/agents lists are GitHub's here: the caller's repositories, and a
-    // repository's collaborators (who the old agents list showed a reader: those sharing one).
+    // GitHub's lists: the caller's repositories, and a repository's collaborators.
     await check("repositories and collaborators listings", async () => {
       const rs = await ok<
         {
@@ -1665,8 +1645,7 @@ async function main() {
           "the second open pull request",
         ).number;
         // A rebase of a pull request already on its base fast-forwards (docs/api/pulls.md): main
-        // takes the head itself, nothing replayed. (The old host named the method "fast-forward";
-        // here merge_method is the one asked for, rebase.)
+        // takes the head itself, nothing replayed. merge_method is the one asked for, rebase.
         const t5head = (await pullOf(t5)).head.sha;
         const ff = await mergeAs(t5, { merge_method: "rebase" });
         eq(
@@ -2206,7 +2185,7 @@ async function main() {
           "others' tokens unseen",
         );
         // Another account's tokens are its owner's (docs/api/auth.md, GET /users/:agent/tokens):
-        // anyone else is refused. The old host hid them as 404; here auth decides, and says 403.
+        // anyone else is refused, 403.
         const theirs = await call(
           "GET",
           `/api/v3/users/${enc(tess.name)}/tokens`,
@@ -2743,8 +2722,6 @@ async function main() {
         failures++;
         console.log(`FAIL mergeable setup: ${(e as Error).message}`);
       });
-    // collab-audit.ts (worst cases for the subrequest audit) is retired: it only drove routes for the
-    // gateway's x-githost-subrequests counter, which serve:system doesn't have.
   } // part "collab"
   // /api/graphql: gh's operations end to end and their subrequest audit (tests/api/graphql.ts).
   if (part("graphql")) await (await import("./graphql.ts")).graphqlChecks(t);
@@ -2879,8 +2856,7 @@ async function main() {
           "graphql",
         );
         // The secondary limit: 80 content-creating writes a minute, the 81st refused. The writes are
-        // issues in a repository of its own (made by the interface, so no mk() principal touches
-        // it): the old check edited its profile, and an agent's profile is its owner's here (422).
+        // issues in a repository of its own (made by the interface, so no mk() principal touches it).
         const plainRepo = `plain-${R}`;
         await ok("POST", "/acceptance/repos", {
           body: { name: plainRepo, writers: [`plain-${R}`] },
@@ -3712,8 +3688,8 @@ async function main() {
           );
           return r.json?.total_count === 1;
         }, "merged pull request indexed");
-        // A comment's words find its issue. (The old query said in:comments; issue search here
-        // refuses in: qualifiers by name, rather than answer more than was asked: search.ts applied.)
+        // A comment's words find its issue. (Issue search refuses in: qualifiers by name, rather than answer more
+        // than was asked: search.ts applied.)
         await eventually(
           async () =>
             (await isearch<Polled<Search>>(`zc${R} repo:${IF}`, alice)).json
@@ -4384,10 +4360,9 @@ async function codeReads({
         .map((l) => l.slice(8));
       eq(lines, want, "blame by line");
       eq(b.lines, 5, "lines");
-      // The old check read `cached: true` off the second answer. That field is the engine's own,
-      // not the API's (docs/api/code.md doesn't name it): the Repo keeps the engine's first answer
-      // in its code cache and replays it whole (apps/repo/src/code/code-cache.ts cachedRead), so
-      // a cached answer says what the first did. What a reader can see is the same answer again.
+      // The Repo keeps the engine's first answer in its code cache and replays it whole
+      // (apps/repo/src/code/code-cache.ts cachedRead), so a cached answer says what the first did.
+      // What a reader can see is the same answer again.
       eq(
         (await call("GET", `${V}/blame/a.txt?ref=main`, as)).text,
         r.text,
@@ -4563,7 +4538,7 @@ async function codeReads({
       );
       eq(t.sha, await git(w, "rev-parse", "main^{tree}"), "tree sha");
       // The engine writes the body and the Worker streams it: byte for byte what the Worker's own
-      // JSON.stringify wrote before (oldTreeBody), flat and recursive.
+      // JSON.stringify writes (treeBody), flat and recursive.
       for (const q of ["", "?recursive=1"]) {
         const r = await call("GET", `${V}/git/trees/main${q}`, as);
         eq(
@@ -4572,8 +4547,8 @@ async function codeReads({
           `git/trees${q}`,
         );
         expect(
-          r.text === (await oldTreeBody(w, "main", q !== "", `${BASE}${V}`)),
-          `git/trees${q}: not the old bytes: ${r.text.slice(0, 300)}`,
+          r.text === (await treeBody(w, "main", q !== "", `${BASE}${V}`)),
+          `git/trees${q}: not JSON.stringify's bytes: ${r.text.slice(0, 300)}`,
         );
       }
       eq(
@@ -4598,11 +4573,10 @@ async function codeReads({
         404,
         "a blob is not a tree",
       );
-      // At the cap: 100,002 entries (one blob shared; a path with quotes, a backslash, a tab, a
-      // control character and non-ASCII, which serde_json must escape as JSON.stringify does)
-      // truncate in the engine's walk order. GitHub's caps are 100,000 entries or 7 MB of them, and
-      // here 7 MB comes first: every entry with its URL is over 70 bytes, so 100,000 can't fit
-      // (the old gateway kept only the count). oldTreeBody keeps both, as the engine does.
+      // At the cap: 100,002 entries (one blob shared; a path with quotes, a backslash, a tab, a control character and
+      // non-ASCII, which serde_json must escape as JSON.stringify does) truncate in the engine's walk order. GitHub's
+      // caps are 100,000 entries or 7 MB of them, and here 7 MB comes first: every entry with its URL is over 70
+      // bytes, so 100,000 can't fit. treeBody keeps both, as the engine does.
       const big = `${R}-big`;
       await mkRepo(big, { writers: [alice.name], readers: [rita.name] });
       const bw = join(tmp, "big-tree");
@@ -4648,8 +4622,8 @@ async function codeReads({
         `recursive tree at the cap: entries take ${entryBytes} bytes (longest ${longest}), want at most 7,000,000 and within one entry of it`,
       );
       expect(
-        bt.text === (await oldTreeBody(bw, "main", true, `${BASE}${BV}`)),
-        "truncated git/trees: not the old bytes",
+        bt.text === (await treeBody(bw, "main", true, `${BASE}${BV}`)),
+        "truncated git/trees: not JSON.stringify's bytes",
       );
       rmSync(bw, { recursive: true, force: true });
       const blob = await ok<V3Blob>(
@@ -5061,9 +5035,9 @@ async function codeReads({
         },
       });
       eq(raw.status, 200, "raw with the JSON ETag");
-      // Authorization comes first (docs/api/v3.md, "Conditional requests"): the tag is checked
-      // against the body the caller would get. The old host tagged per caller; here it's the body's
-      // hash, so another reader of the same body gets 304, and one who may not read it gets no 304.
+      // Authorization comes first (docs/api/v3.md, "Conditional requests"): the tag is checked against the body the
+      // caller would get. It's the body's hash, so another reader of the same body gets 304, and one who may not read
+      // it gets no 304.
       eq(
         (
           await call("GET", `${V}/contents/a.txt?ref=main`, {

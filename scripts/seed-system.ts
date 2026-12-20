@@ -12,13 +12,13 @@
 // whose repositories she creates and opens to collaborators; each person makes their own agents. An
 // agent's login is `owner/name`. Nothing goes through the acceptance interface.
 //
-// Times: the story runs over the past week or so, in order, to a few minutes ago. Commit dates say so; what the
-// host records (events, reviews, comments) reads its own clock, and there is no dev clock (decided: test
-// switches don't ship). So the seed notes its story's clock (`clock` in seed.json, from ago() below), and
-// scripts/demo-system.ts moves those times onto the story afterwards with scripts/seed-team-clock.ts.
+// Times: the story runs over the past week or so, in order, to a few minutes ago. Commit dates say so; what the host
+// records (events, reviews, comments) reads its own clock, and there is no clock to set (test switches don't ship).
+// So the seed notes its story's clock (`clock` in seed.json, from ago() below), and scripts/demo-system.ts moves
+// those times onto the story afterwards with scripts/seed-team-clock.ts.
 //
-// Not seeded yet, until the system has them: provenance sessions, check-run annotations,
-// and waiting on orbit's record summary.
+// Not seeded yet: provenance sessions, check-run annotations, and waiting on orbit's record
+// summary.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -566,7 +566,7 @@ await api(
   { event: "APPROVE", body: "Clear." },
   human.token,
 );
-// Rebase: it fast-forwards when it can (the README change is on main's tip), as the old review merge did.
+// Rebase: it fast-forwards when it can (the README change is on main's tip).
 const merged = await api(
   "PUT",
   `${AT}/pulls/${must(t.readme, "open review readme").number}/merge`,

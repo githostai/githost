@@ -1,6 +1,5 @@
 // The issues aspect's ops: opening, editing, closing and locking issues, their comments, labels,
-// milestones, assignees and reactions, and undo (restoring a prior version). Ported from the
-// gateway's issues/store.ts and issues/routes.ts; the behavior, not the structure.
+// milestones, assignees and reactions, and undo (restoring a prior version).
 //
 // Each op is one transactionSync: the change, its timeline event, its Repo event and the prior
 // version it destroys all land together or not at all.
@@ -151,7 +150,7 @@ function mustIssue(access: Repo.ContextAccess, number: number): Issues.Val {
 
 /**
  * Keep `prior` as `thingId`'s next version, in the caller's transaction. Its bytes count in the
- * payer's usage: the shell's usage hand-off takes them (open with plat-actors; see repo-port.md).
+ * payer's usage: the shell's usage hand-off takes them.
  */
 function keep(
   access: Repo.ContextAccess,
@@ -1530,7 +1529,6 @@ function saveLabel(
       labelId: current.labelId,
       ...next,
     });
-    IssuesSql.touchIssuesWith(sql, { labelId: current.labelId }, now);
     emit(
       access,
       acting,
@@ -1583,7 +1581,6 @@ function deleteLabel(
       now,
     );
     IssuesSql.markLabelDeleted(context.sql, label.labelId, now);
-    IssuesSql.touchIssuesWith(context.sql, { labelId: label.labelId }, now);
     emit(
       access,
       acting,
@@ -1677,7 +1674,6 @@ function saveMilestone(
       },
       now,
     );
-    IssuesSql.touchIssuesWith(sql, { milestone: current.number }, now);
     emit(
       access,
       acting,
@@ -1747,7 +1743,6 @@ function deleteMilestone(
       now,
     );
     IssuesSql.markMilestoneDeleted(context.sql, number, now);
-    IssuesSql.touchIssuesWith(context.sql, { milestone: number }, now);
     emit(
       access,
       acting,
@@ -2012,7 +2007,6 @@ function restoreVersion(
         description: typeof description === "string" ? description : null,
       });
       if (row.deletedAt !== null) IssuesSql.markLabelDeleted(sql, id, null);
-      IssuesSql.touchIssuesWith(sql, { labelId: id }, now);
       emit(
         access,
         acting,
@@ -2062,7 +2056,6 @@ function restoreVersion(
         now,
       );
       if (row.deletedAt !== null) IssuesSql.markMilestoneDeleted(sql, id, null);
-      IssuesSql.touchIssuesWith(sql, { milestone: id }, now);
       emit(
         access,
         acting,
@@ -2291,7 +2284,7 @@ function withholdPage<T extends { readonly timeline: Issues.TimelineWindow }>(
   };
 }
 
-/** The window's slice a page asks for: after a cursor, at an offset (the older form), or none. */
+/** The window's slice a page asks for: after a cursor, at an offset, or none. */
 function sliceOf(params: Issues.PageParams): IssuesSql.SliceFrom | undefined {
   const after =
     params.timelineAfter === undefined

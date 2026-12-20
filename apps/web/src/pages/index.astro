@@ -109,8 +109,7 @@ const latest = newsExact ? undefined : news[0];
 
 // First run: nothing ready, no agents, and no repository you can push to. Home is then the steps to
 // get started, in order. Asked only then (tests/web/budget.ts).
-const computers = home.computers;
-const quiet = me !== null && !home.readyUnread && ready.length === 0 && computers.shown.length === 0 && !anyAgents && !home.agentsUnread;
+const quiet = me !== null && !home.readyUnread && ready.length === 0 && !anyAgents && !home.agentsUnread;
 const firstRun = quiet && (await firstRunOf(services)) === true;
 const cloneCommand = `git clone ${Astro.url.protocol}//${Astro.url.host}/${me?.name ?? "<you>"}/<repository>.git`;
 
@@ -125,7 +124,6 @@ const answer = home.totals === null ? null : answerOf({ stops: totals?.stops ?? 
 const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, statusWords(r.said.text)] as const])));
 /** Owners past the last one Home reads: their agents are on their own pages, so this says which. */
 const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the-last").map((l) => l.owner);
-const filling = totals?.stops.filling ?? [];
 ---
 <Layout title="Home" section="home">
   <div class="hm">
@@ -145,7 +143,6 @@ const filling = totals?.stops.filling ?? [];
     {!firstRun && !seenRead && <CouldntRead what="when you last looked" />}
     {!firstRun && home.failing === UNREAD && <CouldntRead what="whether your repositories' default branches pass" />}
     {past.length > 0 && <p class="hint ink-links">Not counted here: {past.map((o, i) => <>{i > 0 && ", "}<a href={`/agents/tree?org=${encodeURIComponent(o)}`}>{o}'s agents</a></>)}.</p>}
-    {filling.length > 0 && <p class="hint">Still adding up {filling.join(", ")}'s agents, so there may be more here soon.</p>}
   </header>
   {note && <div class:list={["notice", note.kind, "flash"]} role={note.kind === "bad" ? "alert" : "status"} tabindex="-1" data-focus-on-load><strong>{note.kind === "ok" ? "Done." : "Not done."}</strong> {note.text}</div>}
   {firstRun ? (
@@ -234,11 +231,11 @@ const filling = totals?.stops.filling ?? [];
         </section>
       ); })}
 
-      {(home.readyUnread || home.readyMore || ready.length + computers.shown.length + computers.more > 0) && (
+      {(home.readyUnread || home.readyMore || ready.length > 0) && (
       <section aria-labelledby="ready-h" class="hm-sec">
         <div class="sec-head"><h2 id="ready-h">Ready for you</h2>{home.readyMore && <a class="see-all" href="/notifications#g-ready">Everything ready for you</a>}</div>
         {home.readyUnread && <CouldntRead what="everything that's ready for you" />}
-        {ready.length + computers.shown.length > 0 ? (
+        {ready.length > 0 ? (
           <ul class="sheet hm-ready">
             {ready.map((it) => (
               <li class="item-row hm-ask">
@@ -250,18 +247,8 @@ const filling = totals?.stops.filling ?? [];
                 <a class="btn btn-sm item-act" href={it.href}>{it.act}<span class="sr-only"> {it.title}</span></a>
               </li>
             ))}
-            {computers.shown.map((c) => (
-              <li class="item-row hm-ask">
-                <div class="item-main">
-                  <a class="item-title" href={c.href}>Transcripts from {c.name}</a>
-                  <p class="meta-line">Its agents' transcripts stay on it until you choose whether they come to githost</p>
-                </div>
-                <a class="btn btn-sm item-act" href={c.href}>Choose<span class="sr-only"> for {c.name}</span></a>
-              </li>
-            ))}
           </ul>
         ) : null}
-        {computers.more > 0 && <p class="hint ink-links">And {plural(computers.more, "more computer")} on <a href="/settings/runners">Runners</a>.</p>}
       </section>
       )}
 

@@ -1,4 +1,4 @@
-// "Closes #n" (the gateway's issues/refs.ts and pulls consumer's commitRefs, ported): when the
+// "Closes #n" in a commit's message: when the
 // default branch moves, the commits it gained close the issues their messages name with a closing
 // keyword ("Fixes #3, closes #4"), and a merged pull whose merge commit is among them closes what
 // its body names, and, squashed, what its own commits name (issues/pull-closes: they never reach

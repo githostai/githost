@@ -1,10 +1,8 @@
-// Watches (apps/repo/src/watches/, docs/api/overlaps.md "Watches"), end to end through
-// real git pushes and server-side commits on a real serve: an agent watches AGENTS.md, another
-// agent's push rings it once (reason `watch`, one thread per watch), later pushes only widen that
-// thread, its own push never rings it, reading the thread re-arms it, a watch on a branch hears
-// only that branch, and a reader can watch too. Read markers (PUT /user/marks) only move forward.
-// (The gateway's bounds on the notify queues' subrequests read its audit log; serve:system has none, so
-// they're retired.)
+// Watches (apps/repo/src/watches/, docs/api/overlaps.md "Watches"), end to end through real git
+// pushes and server-side commits on a real serve: an agent watches AGENTS.md, another agent's push
+// rings it once (reason `watch`, one thread per watch), later pushes only widen that thread, its
+// own push never rings it, reading the thread re-arms it, a watch on a branch hears only that
+// branch, and a reader can watch too. Read markers (PUT /user/marks) only move forward.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Helpers } from "./types.ts";

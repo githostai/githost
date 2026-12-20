@@ -19,6 +19,12 @@ import type {
  * - **Append only.** An entry that has shipped is never edited, renumbered or removed: objects
  *   that applied it never run it again, so an edit reaches only new objects and the two drift
  *   apart. A change is a new entry, with the aspect's next version.
+ * - **A name is fixed once it has run anywhere.** An object that recorded an (aspect, version)
+ *   under one name and is given another throws rather than skip it (applyAspectMigrations), since
+ *   the other is a different migration it never ran. So renaming a shipped file, however tidy,
+ *   stops every object of that aspect at its next wake. The one exception is an aspect's first
+ *   entry, its `NNNN-tables` file: it folds in every migration before it and takes the last one's
+ *   number, so an object that ran those has that number under the last one's name, as it should.
  * - **One release at a time.** A release reads what its own entries made; githost keeps no
  *   compatibility with the release before it, and the way back from an upgrade is a backup taken
  *   before it, not `wrangler rollback`. So a rename or a drop lands with the code that stops
@@ -27,7 +33,7 @@ import type {
  *   object's own rows. Anything reaching other objects, D1 or R2 goes through the alarm or a
  *   queue, in pages.
  *
- * Where an entry lives (apps/repo's practice, which platform-lead approved): each aspect keeps its
+ * Where an entry lives: each aspect keeps its
  * SQL in `migrations/<aspect>/NNNN-<name>.sql`, one file per entry and numbered as its version,
  * imported as text (the Workers' Text rule for .sql files, config/wrangler-config.ts) and listed in
  * its `<aspect>-sql.ts` as `{ aspect, version, name, sql }`. A file is an entry, so it is never
@@ -52,6 +58,33 @@ export function appliedMigrations(sql: SqlStorage): Set<string> {
       )
       .toArray()
       .map((r) => r.aspect + "/" + r.version),
+  );
+}
+
+/**
+ * An object recorded a migration under another name than the code's at the same aspect and version:
+ * a different migration it never ran. Nothing a retry or a dropped snapshot changes puts it right;
+ * the recorded name is set by a one-time statement, or the file's old name comes back.
+ */
+export class MigrationNameError extends Error {
+  constructor(m: MigrationRef, recorded: string) {
+    super(
+      `migrations: ${m.aspect} version ${String(m.version)} is recorded here as ${recorded}, and this code has ${m.name}`,
+    );
+    this.name = "MigrationNameError";
+  }
+}
+
+/** The name each (aspect, version) this object has applied was recorded under, by "aspect/version". */
+function recordedNames(sql: SqlStorage): Map<string, string> {
+  sql.exec(TABLE);
+  return new Map(
+    sql
+      .exec<{ aspect: string; version: number; name: string }>(
+        "SELECT aspect, version, name FROM _migrations",
+      )
+      .toArray()
+      .map((r) => [r.aspect + "/" + String(r.version), r.name]),
   );
 }
 
@@ -104,8 +137,8 @@ const checked = new WeakSet<readonly Migration[]>();
  * Bring this object's storage up to `list`: apply each entry not yet recorded, in order, each in
  * one transaction with its record. Idempotent and cheap when there is nothing new (one SELECT).
  * Recorded entries this code doesn't know (state from a newer githost) are left alone: nothing
- * promises this code can serve that state, and refusing to start wouldn't make it so. Returns the
- * entries applied.
+ * promises this code can serve that state, and refusing to start wouldn't make it so. An entry
+ * recorded under another name throws: see "A name is fixed", above. Returns the entries applied.
  */
 export function applyAspectMigrations(
   storage: DurableObjectStorage,
@@ -116,10 +149,21 @@ export function applyAspectMigrations(
     checked.add(list);
   }
   const sql = storage.sql;
-  const done = appliedMigrations(sql);
+  const done = recordedNames(sql);
   const applied: Migration[] = [];
+  const begun = new Set<string>();
   for (const m of list) {
-    if (done.has(m.aspect + "/" + m.version)) continue;
+    const recorded = done.get(m.aspect + "/" + m.version);
+    // An aspect's first entry folds in the migrations before it, under the last one's number, so
+    // an object that ran them recorded that number under another name: it already has the tables.
+    const folds = !begun.has(m.aspect);
+    begun.add(m.aspect);
+    // Recorded under another name past that, it's a different migration this object never ran:
+    // skipping it would leave its tables missing with nothing to say so, as two branches' same
+    // number would.
+    if (recorded !== undefined && recorded !== m.name && !folds)
+      throw new MigrationNameError(m, recorded);
+    if (recorded !== undefined) continue;
     storage.transactionSync(() => {
       if ("sql" in m) sql.exec(m.sql);
       else m.run(storage);
@@ -232,9 +276,9 @@ export type Apply = (
  * An object nobody constructed has no version row and no `_migrations` of the list's aspects:
  * `built()` says false and writes nothing, so a stray request (an id that names nothing) leaves no
  * storage behind (backend-domain: construction is an explicit POST). Construction calls `build()`.
- * An object with the list's aspects in `_migrations` but no version row (one an older githost
- * made, or a test that applied its migrations directly) is built: its new entries apply and the row
- * is written.
+ * An object with the list's aspects in `_migrations` but no version row (one whose construction
+ * failed partway, since each entry is its own transaction, or a test that applied its migrations
+ * directly) is built: the entries it lacks apply and the row is written.
  *
  * The row is keyed by `name`, so one object may hold more than one schema (a keys object holds a
  * repository's keys, a level's codespace secrets, or both), each checked and built on its own.

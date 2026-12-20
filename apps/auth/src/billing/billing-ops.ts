@@ -1,5 +1,4 @@
-// The billing aspect's ops, inside the payer's Account. Ported from gateway's billing-ops.ts with
-// behavior kept.
+// The billing aspect's ops, inside the payer's Account.
 //
 // Order and repetition: Stripe delivers events at least once and in no particular order, and its
 // `created` is in whole seconds. So an event is only a pointer. POST /billing/stripe accepts it

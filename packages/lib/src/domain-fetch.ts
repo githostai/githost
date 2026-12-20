@@ -4,7 +4,7 @@
 // formatAuthorization(access.token) into its headers, checks `response.ok` and throws
 // fromHttpErrorResponse, as the skill has it; it fetches through fetchDomain.
 //
-// Typed structurally, not with the runtime's Request and Response (platform-lead): a
+// Typed structurally, not with the runtime's Request and Response: a
 // client module compiles under the DOM lib (web's pages) as under Workers' types, and its import
 // graph never reaches a Response constructor (test/client-types.test.ts holds both). So bodies here
 // are strings: a binary or streamed body goes through the server-only domain-fetch-stream.

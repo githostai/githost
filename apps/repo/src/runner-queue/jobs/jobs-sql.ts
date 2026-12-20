@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../../migrations/runner-queue/jobs/0001-tables.sql";
 import migration0002 from "../../../migrations/runner-queue/jobs/0002-one-index.sql";
 import migration0003 from "../../../migrations/runner-queue/jobs/0003-waiting.sql";
+import migration0004 from "../../../migrations/runner-queue/jobs/0004-taking.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as RunnerQueue from "../runner-queue.ts";
 import { readResult, readSpec } from "../stored.ts";
@@ -12,6 +13,7 @@ const jobsMigrations: readonly Migration[] = [
   { aspect: "jobs", version: 1, name: "tables", sql: migration0001 },
   { aspect: "jobs", version: 2, name: "one-index", sql: migration0002 },
   { aspect: "jobs", version: 3, name: "waiting", sql: migration0003 },
+  { aspect: "jobs", version: 4, name: "taking", sql: migration0004 },
 ];
 
 /** How long a taken job is the runner's before it's offered again. */
@@ -59,6 +61,8 @@ const COLUMNS =
  * looked for among these.
  */
 const OPEN = "jobs INDEXED BY jobs_open WHERE state != 'done'";
+/** One session's open jobs: a few rows of jobs_session, however many are open. */
+const BY_SESSION = "jobs INDEXED BY jobs_session WHERE state != 'done'";
 
 /** A job as the contract shows it. */
 function stored(r: JobRow): RunnerQueue.StoredJob {
@@ -114,7 +118,7 @@ function selectAgent(
     .exec<JobRow>(
       "SELECT " +
         COLUMNS +
-        " FROM jobs WHERE session = ? ORDER BY seq DESC LIMIT 1",
+        " FROM jobs INDEXED BY jobs_session WHERE session = ? ORDER BY seq DESC LIMIT 1",
       session,
     )
     .toArray()[0];
@@ -130,7 +134,7 @@ function selectWaiting(
   return sql
     .exec<{ readonly id: string }>(
       "SELECT job_id AS id FROM " +
-        OPEN +
+        BY_SESSION +
         " AND session = ? AND kind = ? LIMIT 1",
       session,
       kind,
@@ -142,7 +146,7 @@ function selectWaiting(
 function selectOpening(sql: SqlStorage, session: string): string | undefined {
   return sql
     .exec<{ readonly id: string }>(
-      "SELECT job_id AS id FROM jobs WHERE session = ? AND kind IN ('start', 'resume', 'fresh') ORDER BY seq LIMIT 1",
+      "SELECT job_id AS id FROM jobs INDEXED BY jobs_session WHERE session = ? AND kind IN ('start', 'resume', 'fresh') ORDER BY seq LIMIT 1",
       session,
     )
     .toArray()[0]?.id;
@@ -155,7 +159,7 @@ function selectUntaken(sql: SqlStorage, session: string): JobRow | undefined {
       "SELECT " +
         COLUMNS +
         " FROM " +
-        OPEN +
+        BY_SESSION +
         " AND session = ? AND kind IN ('start', 'resume', 'fresh', 'wake') AND state = 'queued' ORDER BY seq LIMIT 1",
       session,
     )
@@ -167,7 +171,7 @@ function inFlight(sql: SqlStorage, session: string): boolean {
   return (
     sql
       .exec<{ readonly one: number }>(
-        "SELECT 1 AS one FROM " + OPEN + " AND session = ? LIMIT 1",
+        "SELECT 1 AS one FROM " + BY_SESSION + " AND session = ? LIMIT 1",
         session,
       )
       .toArray().length > 0
@@ -178,7 +182,7 @@ function inFlight(sql: SqlStorage, session: string): boolean {
 function countOpenFor(sql: SqlStorage, session: string): number {
   return sql
     .exec<{ readonly n: number }>(
-      "SELECT count(*) AS n FROM " + OPEN + " AND session = ?",
+      "SELECT count(*) AS n FROM " + BY_SESSION + " AND session = ?",
       session,
     )
     .one().n;
@@ -217,20 +221,18 @@ function busy(sql: SqlStorage): number {
   return sql
     .exec<{ readonly n: number }>(
       "SELECT (SELECT count(*) FROM sessions WHERE state != 'ended' AND state = 'running') + " +
-        "(SELECT count(*) FROM " +
-        OPEN +
-        " AND state = 'leased' AND kind IN ('start', 'resume')) AS n",
+        "(SELECT count(*) FROM jobs INDEXED BY jobs_leased WHERE state = 'leased' AND kind IN ('start', 'resume')) AS n",
     )
     .one().n;
 }
 
-/** Starts queued for a place, not taken yet. */
-function countWaiting(sql: SqlStorage): number {
+/** Starts queued for a place, not taken yet, counted up to `most`: past that the answer is the same. */
+function countWaiting(sql: SqlStorage, most: number): number {
   return sql
     .exec<{ readonly n: number }>(
-      "SELECT count(*) AS n FROM " +
-        OPEN +
-        " AND state = 'queued' AND kind IN ('start', 'resume')",
+      "SELECT count(*) AS n FROM (SELECT 1 FROM jobs INDEXED BY jobs_waiting " +
+        "WHERE state = 'queued' AND kind IN ('start', 'resume') LIMIT ?)",
+      most,
     )
     .one().n;
 }
@@ -244,35 +246,36 @@ function selectNext(
   now: number,
   room: number,
 ): JobRow | undefined {
-  type Open = Pick<JobRow, "seq" | "kind" | "agentId" | "state" | "leaseUntil">;
-  const open = sql
-    .exec<Open>(
-      "SELECT seq, kind, agent_id AS agentId, state, lease_until AS leaseUntil FROM " +
-        OPEN +
-        " ORDER BY seq",
+  const takeable =
+    " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))" +
+    " AND NOT EXISTS (SELECT 1 FROM jobs AS earlier INDEXED BY jobs_open_agent" +
+    " WHERE earlier.state != 'done' AND earlier.agent_id = jobs.agent_id AND earlier.seq < jobs.seq)" +
+    " ORDER BY seq LIMIT 1";
+  // An end first: what's waiting to end a session is a few rows of its own index.
+  const end = sql
+    .exec<JobRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM jobs INDEXED BY jobs_ends WHERE state != 'done' AND kind IN ('stop', 'retire')" +
+        takeable,
+      now,
     )
-    .toArray();
-  const agents = new Set<number>();
-  const ready = open.filter((j) => {
-    const first = !agents.has(j.agentId);
-    agents.add(j.agentId);
-    return (
-      first &&
-      (j.state === "queued" ||
-        (j.leaseUntil !== null && j.leaseUntil <= now)) &&
-      (room > 0 || !NEEDS_ROOM.includes(j.kind))
-    );
-  });
-  const next =
-    ready.find((j) => j.kind === "stop" || j.kind === "retire") ?? ready[0];
-  return next === undefined
-    ? undefined
-    : sql
-        .exec<JobRow>(
-          "SELECT " + COLUMNS + " FROM jobs WHERE seq = ?",
-          next.seq,
-        )
-        .one();
+    .toArray()[0];
+  if (end !== undefined) return end;
+  // Then the oldest; with no room, the oldest that needs none (NEEDS_ROOM, as jobs_roomless).
+  return sql
+    .exec<JobRow>(
+      "SELECT " +
+        COLUMNS +
+        (room > 0
+          ? " FROM " + OPEN
+          : " FROM jobs INDEXED BY jobs_roomless WHERE state != 'done' AND kind NOT IN (" +
+            NEEDS_ROOM.map((k) => "'" + k + "'").join(", ") +
+            ")") +
+        takeable,
+      now,
+    )
+    .toArray()[0];
 }
 
 function lease(sql: SqlStorage, seq: number, until: number): JobRow {
@@ -294,7 +297,7 @@ function lease(sql: SqlStorage, seq: number, until: number): JobRow {
 function releaseHeld(sql: SqlStorage): JobRow[] {
   return sql
     .exec<JobRow>(
-      "UPDATE jobs INDEXED BY jobs_open SET state = 'queued', lease_until = NULL WHERE state != 'done' AND state = 'leased' RETURNING " +
+      "UPDATE jobs INDEXED BY jobs_leased SET state = 'queued', lease_until = NULL WHERE state = 'leased' RETURNING " +
         COLUMNS,
     )
     .toArray();
@@ -306,9 +309,8 @@ function selectDead(sql: SqlStorage, now: number): JobRow[] {
     .exec<JobRow>(
       "SELECT " +
         COLUMNS +
-        " FROM " +
-        OPEN +
-        " AND state = 'leased' AND (lease_until <= ? AND tries >= ? OR lease_until <= ?) LIMIT 20",
+        " FROM jobs INDEXED BY jobs_leased WHERE state = 'leased' AND lease_until <= ?" +
+        " AND (tries >= ? OR lease_until <= ?) ORDER BY lease_until LIMIT 20",
       now,
       MAX_TRIES,
       now - SILENT_MS,
@@ -322,9 +324,7 @@ function holdsAnything(sql: SqlStorage): boolean {
     sql
       .exec<{ readonly n: number }>(
         "SELECT EXISTS (SELECT 1 FROM sessions WHERE state != 'ended' AND state = 'running') OR " +
-          "EXISTS (SELECT 1 FROM " +
-          OPEN +
-          " AND state = 'leased') AS n",
+          "EXISTS (SELECT 1 FROM jobs INDEXED BY jobs_leased WHERE state = 'leased') AS n",
       )
       .one().n === 1
   );
@@ -336,9 +336,8 @@ function selectLapsed(sql: SqlStorage, now: number): JobRow[] {
     .exec<JobRow>(
       "SELECT " +
         COLUMNS +
-        " FROM " +
-        OPEN +
-        " AND state = 'leased' AND lease_until <= ? ORDER BY seq LIMIT 20",
+        " FROM jobs INDEXED BY jobs_leased WHERE state = 'leased' AND lease_until <= ?" +
+        " ORDER BY lease_until LIMIT 20",
       now,
     )
     .toArray();
@@ -353,7 +352,7 @@ function selectLapsed(sql: SqlStorage, now: number): JobRow[] {
 function renewHeld(sql: SqlStorage, until: number): JobRow[] {
   return sql
     .exec<JobRow>(
-      "UPDATE jobs INDEXED BY jobs_open SET lease_until = ? WHERE state != 'done' AND state = 'leased' RETURNING " +
+      "UPDATE jobs INDEXED BY jobs_leased SET lease_until = ? WHERE state = 'leased' RETURNING " +
         COLUMNS,
       until,
     )
@@ -502,6 +501,7 @@ export {
   KEEP_DONE,
   LEASE_MS,
   MAX_OPEN_JOBS,
+  NEEDS_ROOM,
   MAX_TRIES,
   SILENT_MS,
   jobsMigrations as migrations,

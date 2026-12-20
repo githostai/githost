@@ -1,4 +1,4 @@
-// The webhooks aspect's work. Writes check what main's hooks/api.ts and store.ts checked (an http(s)
+// The webhooks aspect's work. Writes check what a hook says (an http(s)
 // URL to a public address or name, json or form, a secret of at most MAX_SECRET characters, at most
 // MAX_EVENTS event names, at most MAX_HOOKS hooks), each in one transaction with its event. A
 // delivery goes out through githost-hook-deliveries: an event's fan-out (webhooks/fanout, one
@@ -293,7 +293,7 @@ function delivery(
 
 /**
  * POST /webhooks/:id/deliveries/:delivery_id/attempts: send it again, under its guid. 422 when its
- * body was cut and its event has gone (main's api.ts:349). 1 send.
+ * body was cut and its event has gone. 1 send.
  */
 async function redeliver(
   access: Repo.ContextAccess,
@@ -353,7 +353,7 @@ function githubEvents(ev: Events.Def): readonly WebhookEvent[] {
   const kind = ev.subject.kind;
   if (!isDeliveredKind(kind)) return [];
   const ref = ev.payload["ref"];
-  // A pull's review refs are githost's own, never a branch anyone subscribes to (main's deliver.ts).
+  // A pull's review refs are githost's own, never a branch anyone subscribes to.
   if (typeof ref === "string" && ref.startsWith("refs/reviews/")) return [];
   return webhookEvents({
     type: ev.type,

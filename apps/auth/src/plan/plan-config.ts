@@ -1,5 +1,5 @@
-// Plans: named sets of limits an operator configures, ported from gateway's plans-config.ts with its
-// behavior kept (docs/selfhost/deploy.md, "Plans and limits").
+// Plans: named sets of limits an operator configures
+// (docs/selfhost/deploy.md, "Plans and limits").
 //
 // Off unless the operator sets PLANS. With it unset, nothing in the plan aspect makes a call,
 // stores a row or refuses anything. Nothing names a particular host: githost.ai's plans are

@@ -202,7 +202,7 @@ const EMPTY_GRANT: AgentsGrant = {
  * (reach-sql GRANT_RANK: read, where the organization's base gives its members read). Repo's base
  * condition needn't be judged here: whatever such an agent makes or steers has it in its chain,
  * which caps it to the same. A person's agent with no grant is limited by the person's role instead,
- * so null keeps that meaning there (product-head; one meaning, AgentsOps.coverOf).
+ * so null keeps that meaning there (one meaning, AgentsOps.coverOf).
  */
 const ORG_NO_GRANT: AgentsGrant = {
   scopes: { metadata: "read", contents: "read" },
@@ -381,7 +381,7 @@ interface TreeRetireBody {
   readonly reason: string | null;
 }
 
-/** POST /tree/rechain, at a child whose creator retired: it moves up to `to`, heading `chain`. */
+/** POST /tree/rechain, at a child whose creator retired or handed it on: it moves to `to`, heading `chain`. */
 interface TreeRechainBody {
   readonly to: number;
   /** The new creator first, up to the root: the retired creator's own chain. */
@@ -393,7 +393,7 @@ interface TreeRechainBody {
 /** A child's move other than by its creator's retirement, as the child records it (TreeRechainBody). */
 interface TreeRechainMove {
   readonly kind: TreeMoveKind;
-  /** Who moved it: who reassigned it, or who stopped its creator; null: not known. */
+  /** Who reassigned it; null: not known. */
   readonly byId: number | null;
   /** Its creator until now. */
   readonly from: number;
@@ -425,9 +425,9 @@ interface TreeWorkingToken {
 
 /**
  * Why a child moves to another creator: absent, its creator retired and it moves up; "reassigned", its
- * creator handed it to another of its own agents; "passed", its creator was stopped and it moves up.
+ * creator handed it to another of its own agents.
  */
-type TreeMoveKind = "reassigned" | "passed";
+type TreeMoveKind = "reassigned";
 
 /** POST /tree/children/:id/reassign, at a creator: the child is to answer to `to`, another of its own. */
 interface TreeReassignBody {
@@ -519,7 +519,7 @@ interface TreeRevoked {
 
 /** A grant's ref pattern or path entry, at most this many characters (lib's byte caps are larger). */
 const MAX_GRANT_ENTRY = 256;
-/** A path entry, in UTF-8 bytes, at most (lib's MAX_PATH; main's paths.ts). */
+/** A path entry, in UTF-8 bytes, at most (lib's MAX_PATH). */
 const MAX_PATH = 400;
 
 const TOKEN_NAMES: ReadonlySet<string> = new Set(TOKEN_PERMISSIONS);
@@ -557,7 +557,7 @@ function readRefs(value: unknown, field: string): string[] | string {
 /**
  * A grant's or token's paths, or the refusal's words: 1 to MAX_GRANT_PATHS folders ("docs/") or
  * files ("AGENTS.md"), each 1 to MAX_PATH bytes, relative, with no wildcard and no empty, . or ..
- * segment, as main's paths.ts. Repo's path matching assumes this shape.
+ * segment. Repo's path matching assumes this shape.
  */
 function readPaths(value: unknown, field: string): string[] | string {
   const bad =
@@ -686,7 +686,7 @@ function readGrant(value: unknown): AgentsGrant | string {
     paths: pathList,
     expiresAt,
     // Left out, it's what such a grant could always do: make them with every repository and
-    // administration: write (a stored grant from before it was a choice says so too).
+    // administration: write.
     makesRepos:
       makesRepos ?? tokenMakesRepos({ repos: repositories, scopes: levels }),
     // Kept only where set, so a grant without a limit reads and stores as before.
@@ -744,6 +744,19 @@ interface AgentsMemberLeftBody {
   readonly at: number;
 }
 
+/**
+ * At the organization: `agentId` was being made while the walk for `memberId`'s change of standing at
+ * `at` ran, so it's asked by itself; `tell`: the owners were told what stopped without it.
+ */
+interface AgentsMadeMessage {
+  readonly type: "agents/made";
+  readonly agentId: number;
+  readonly lost: AgentsStandingLost;
+  readonly memberId: number;
+  readonly at: number;
+  readonly tell: boolean;
+}
+
 export type {
   AgentsMemberLeftBody as MemberLeftBody,
   AgentsStandingLost as StandingLost,
@@ -773,6 +786,7 @@ export type {
   TreeRetireBody as RetireBody,
   TreeCreatorBody as CreatorBody,
   TreeAdopted as Adopted,
+  AgentsMadeMessage as MadeMessage,
   TreeWorkingToken as WorkingToken,
   TreeChildBody as ChildBody,
   TreeMoveKind as MoveKind,

@@ -1,4 +1,4 @@
-// The push aspect's ops (the gateway's events/channels.ts, push/devices.ts and push/presence.ts):
+// The push aspect's ops:
 // devices, the push queue settle fills, push/drain which sends it, presence and the test push.
 //
 // Subrequests: push/drain sends at most PUSH_PER_TURN pushes a message, one subrequest each, whatever

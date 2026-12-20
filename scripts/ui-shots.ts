@@ -15,18 +15,16 @@
 // around its elements, so it ends on their edges, into apps/web/public/changelog/ as WebP; their
 // sizes are printed for the entries' front matter. No caption band; times read at the seed's end.
 //
-// It serves the demo (scripts/demo-served.ts: the split system, seeded with scripts/seed-system.ts),
-// takes the session of the story's first administrator from the seed file, and drives Chrome through
-// playwright-core: the platform browser at $PROGRAM_BROWSER (CDP) when set, else the installed Google Chrome, or any Chromium with --executable.
-// With --base and --seed it uses a host that is already running and seeded.
-// --check does everything except shooting: it fetches every URL with the session cookie and
-// checks its status. With neither flag it prints the shot list.
-// --states crops every interaction state (STATE_TARGETS: rest, hover, focus, active, at 2x) into
-// states/; with --shoot, after the pages, else alone.
-// --rows crops dense text rows (ROW_TARGETS: Agent activity, a pull request's timeline, a table) into rows/, one
-// page load per page, the first rows of each cut out of screencast frames at 2x (--scales 1,2 for
-// 1x as well), light and dark, 1440 and 390. Alone, it shoots nothing else: for checking text on
-// its baseline, a mark beside a name, a row's rhythm, up close.
+// It serves the demo (scripts/demo-served.ts: githost, seeded with scripts/seed-system.ts), takes the session of the
+// story's first administrator from the seed file, and drives Chrome through playwright-core: the platform browser at
+// $PROGRAM_BROWSER (CDP) when set, else the installed Google Chrome, or any Chromium with --executable. With --base
+// and --seed it uses a host that is already running and seeded. --check does everything except shooting: it fetches
+// every URL with the session cookie and checks its status. With neither flag it prints the shot list. --states crops
+// every interaction state (STATE_TARGETS: rest, hover, focus, active, at 2x) into states/; with --shoot, after the
+// pages, else alone. --rows crops dense text rows (ROW_TARGETS: Agent activity, a pull request's timeline, a table)
+// into rows/, one page load per page, the first rows of each cut out of screencast frames at 2x (--scales 1,2 for 1x
+// as well), light and dark, 1440 and 390. Alone, it shoots nothing else: for checking text on its baseline, a mark
+// beside a name, a row's rhythm, up close.
 import { type ChildProcess, execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,

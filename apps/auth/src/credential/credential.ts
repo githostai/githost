@@ -9,13 +9,10 @@
 // parsed id with its own before the lookup, and the hash covers the tail, so a token whose tail was
 // changed to another account's id matches nothing there.
 //
-// Shapes verify refuses on sight, before any lookup, with the one 401 (`refusalOf`): the format
-// before phase 2 (login-tailed), a job token (`ghs_`, repo's; it never reaches auth), a runner
-// credential (`ghn_`, which /runner/verify takes), and the connector's refresh tokens and codes
-// (which only /connector/token takes).
-//
-// The format before phase 2 ended in the account's login instead. It is refused on its shape alone,
-// so the refusal says nothing about whether a login exists.
+// Shapes verify refuses on sight, before any lookup, with the one 401 (`refusalOf`): anything
+// not in this format, a job token (`ghs_`, repo's; it never reaches auth), a runner credential
+// (`ghn_`, which /runner/verify takes), and the connector's refresh tokens and codes (which only
+// /connector/token takes).
 
 import type * as Account from "../account/account.ts";
 import type * as Claims from "@githost/lib/claims";
@@ -79,8 +76,6 @@ const KIND_OF_LETTER: Readonly<Record<string, TokenKind>> = {
 };
 const TOKEN_FORMAT =
   /^gh([pourcanwb])_([A-Za-z0-9_-]{43})\.([1-9][0-9]{0,5})\.([1-9][0-9]{0,15})$/;
-/** The format before phase 2: the secret, then a login (an owned agent's included). */
-const LOGIN_TAILED_FORMAT = /^gh[pourcanwb]_[A-Za-z0-9_-]{43}.+$/;
 
 /** What a token names, read from its text alone. */
 interface ParsedToken {
@@ -98,7 +93,7 @@ interface TokenRef {
 /** A fine-grained token's narrowing; a full token has none. */
 interface TokenLimits {
   readonly permissions: Readonly<Record<string, "read" | "write">>;
-  /** Repository ids (the gateway resolves names before it asks). */
+  /** Repository ids (the front resolves names before it asks). */
   readonly repositories: "all" | readonly number[];
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;
@@ -121,7 +116,7 @@ interface TokenDef extends TokenRef, TokenLimits {
   readonly openedBy: string | null;
   /** Who made it: null for a session, or with no principal. */
   readonly madeBy: number | null;
-  /** What its maker presented: null with no maker, or for a token from before it was kept. */
+  /** What its maker presented: null with no maker, or where it isn't known. */
   readonly madeWith: MadeWith | null;
   /**
    * Its person's own hands (gh's device flow): what they do with it is shown as theirs alone. Any
@@ -334,8 +329,8 @@ function endedAgentMessage(error: unknown): string | undefined {
 
 /**
  * What a bearer for POST /verify names, or null when its shape alone refuses it: not this format
- * (login-tailed, a job token, a runner credential, anything else), a version this release doesn't
- * mint, or a kind verify doesn't take.
+ * (a job token, a runner credential, anything else), a version this release doesn't mint, or a kind
+ * verify doesn't take.
  * Refused with BAD_CREDENTIALS before any lookup, so a refusal looks the same however it came.
  * The client calls it before choosing the object; the object calls it again, and then checks that
  * the id is its own.
@@ -349,11 +344,6 @@ function verifiable(token: string): ParsedToken | null {
   )
     return null;
   return parsed;
-}
-
-/** Is `token` in the format before phase 2 (login-tailed)? Decided on its shape alone. */
-function isLoginTailed(token: string): boolean {
-  return !TOKEN_FORMAT.test(token) && LOGIN_TAILED_FORMAT.test(token);
 }
 
 /** Is `token` live at `now`: not revoked and not expired? */
@@ -513,6 +503,31 @@ interface CredentialTokenCreateBody {
    */
   readonly agentsOrg: number | null;
   readonly expires: TokenExpiry;
+}
+
+/**
+ * PATCH /tokens/:tokenId (githost#548): what changes, each field absent where it stays. Permissions
+ * and repositories, a person's token's only (an agent's reach is its role in each repository,
+ * access-4), each replace the old where given. Refs and paths aren't changed: they're going
+ * (rulesets and CODEOWNERS hold them). `expiresAt` only brings the end earlier, since a later one
+ * comes by rotating (a new value), which keeps an end a leaked copy's bound.
+ */
+interface CredentialTokenChangeBody {
+  readonly name?: string | undefined;
+  readonly permissions?: Readonly<Record<string, "read" | "write">> | undefined;
+  readonly repositories?: "all" | readonly number[] | undefined;
+  readonly expiresAt?: number | undefined;
+}
+
+/** A token's name, limits and end as a change leaves them: what the row is set to. */
+interface CredentialChanged extends TokenLimits {
+  readonly name: string;
+  readonly expiresAt: number | null;
+}
+
+/** POST /tokens/:tokenId/rotate's body: a new end, or none to keep its lifetime as it was. */
+interface CredentialRotateBody {
+  readonly expires: TokenExpiry | null;
 }
 
 /** POST /tokens/full: a person's full-access token; `never` is refused (422). */
@@ -739,6 +754,9 @@ export type {
   CredentialSessionOpened as SessionOpened,
   CredentialFullTokenBody as FullTokenBody,
   CredentialTokenCreateBody as TokenCreateBody,
+  CredentialTokenChangeBody as TokenChangeBody,
+  CredentialChanged as Changed,
+  CredentialRotateBody as RotateBody,
   CredentialIssueBody as IssueBody,
   TokenOrigin as Origin,
   MadeWith,
@@ -785,7 +803,6 @@ export {
   endedAgentMessage,
   mintToken as mint,
   parseToken as parse,
-  isLoginTailed,
   isTokenLive as isLive,
   TOKEN_VERSION as VERSION,
   MAX_ENDING,

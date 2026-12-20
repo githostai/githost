@@ -1,8 +1,8 @@
-// One member and one team of an organization (rest orgs.ts): each read is the org's members' only,
-// as the gateway's v3-orgs.ts needMember had it. Anonymous 401, a signed-in non-member 404 (as
-// for no such org), a member the answer; and no route makes more calls than routes.ts says. The
-// fake acceptance org (fakes.ts fakeOrgReach) has mona (admin) as its one member, an owner, on
-// its team core as its maintainer; hubot (person) is outside it.
+// One member and one team of an organization (rest orgs.ts): each read is the org's members' only.
+// Anonymous 401, a signed-in non-member 404 (as for no such org), a member the answer; and no route
+// makes more calls than routes.ts says. Whether someone is a member answers anyone outside by whether
+// it's public (org-public-members.test.ts). The fake acceptance org (fakes.ts fakeOrgReach) has mona
+// (admin) as its one member, an owner, on its team core as its maintainer; hubot (person) is outside it.
 import { FOUND_RETRIES } from "@githost/directory/read";
 import { describe, expect, it } from "vitest";
 import { API_ROUTES } from "../src/routes.ts";
@@ -13,7 +13,6 @@ const O = "/api/v3/orgs/acceptance";
 
 /** Each read: its route, a path a member gets an answer from, and that answer's status. */
 const READS = [
-  ["/api/v3/orgs/:org/members/:username", O + "/members/mona", 204],
   ["/api/v3/orgs/:org/memberships/:username", O + "/memberships/mona", 200],
   ["/api/v3/orgs/:org/teams/:team_slug", O + "/teams/core", 200],
   [

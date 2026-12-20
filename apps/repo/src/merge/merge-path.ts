@@ -1,5 +1,5 @@
-// MergePath: the one merge that PUT /pulls/:n/merge and merge/auto share, so they can't drift
-// (ported from the gateway's pulls/merge.ts mergePullNow). In order:
+// MergePath: the one merge that PUT /pulls/:n/merge and merge/auto share, so they can't drift.
+// In order:
 // 1. prepare: the pull, the method the repository allows, the head the caller saw (`sha`), and the
 //    gate over the Domain's own rows;
 // 2. when the gate's mergeability isn't for this head and base tip, compute it now (merge-compute.ts),

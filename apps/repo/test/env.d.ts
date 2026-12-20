@@ -1,5 +1,5 @@
 // The test pool's `env` (cloudflare:test) is the repo Worker's own Env: merged into
-// @cloudflare/workers-types' Cloudflare.Env, as the gateway's tests do (apps/gateway/test/env.d.ts),
+// @cloudflare/workers-types' Cloudflare.Env,
 // with test/vitest-globals.d.ts making the pool's names global for cloudflare:test.
 import type { Env as RepoEnv } from "../src/cloudflare.ts";
 

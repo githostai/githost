@@ -2,8 +2,7 @@
 // delivery body (an event's payload with `repository` and `sender`), the ping, the conversation's
 // payload envelopes, and the request headers with their HMAC signatures. Pure: repo's delivery
 // consumer builds the request with these from Repo's values (apps/repo's Webhooks and Events
-// types). Ported from the gateway's hooks/store.ts, hooks/api.ts, hooks/conversation.ts,
-// hooks/deliver.ts and the ping in repo.ts prepareDelivery.
+// types).
 import { orgListShape } from "./orgs.ts";
 import type { Role } from "./permissions.ts";
 import { isBranchOrTag, isZeroOid } from "./push.ts";

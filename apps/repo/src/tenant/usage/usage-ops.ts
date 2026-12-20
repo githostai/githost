@@ -1,5 +1,5 @@
-// The usage aspect's logic, run inside the payer's Tenant (ported from the gateway's plans aspect,
-// re-keyed by ids). Every function is synchronous SQL with no await, so each call is atomic in the
+// The usage aspect's logic, run inside the payer's Tenant.
+// Every function is synchronous SQL with no await, so each call is atomic in the
 // object: two pushes reserving at once are handled one after the other, never interleaved.
 //
 // What a plan limits:

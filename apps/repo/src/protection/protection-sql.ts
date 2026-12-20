@@ -1,5 +1,5 @@
 // The protection table: the protected patterns and their rules, in the order they were protected
-// (their numbers, migration 3), which breaks ties between equally specific patterns as the gateway's list order did.
+// (their numbers, migration 3), which breaks ties between equally specific patterns.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0004 from "../../migrations/protection/0004-tables.sql";
 import type { Migration } from "@githost/lib/migrate";

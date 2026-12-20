@@ -42,7 +42,7 @@ function typeRefOf(v: unknown): Issues.TypeRef | null | undefined {
   return nullableStr(v, "type");
 }
 
-/** Main's caps on collab strings (gateway issues/http.ts str): past one, 422 before anything is stored. */
+/** Caps on what people write here: past one, 422 before anything is stored. */
 const MAX_TEXT = 65_536;
 const MAX_PATH = 4096;
 const MAX_NAME = 100;

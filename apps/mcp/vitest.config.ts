@@ -12,8 +12,7 @@ import {
 import { buildView, VIEWS } from "./src/views/build.ts";
 import { testsTurn } from "../../scripts/turns.ts";
 
-// The views' pages are generated, never committed, and the Worker imports them: built before any
-// test loads them (as the gateway's vitest config does).
+// The views' pages are generated, never committed, and the Worker imports them: built before any test loads them.
 for (const v of VIEWS) await buildView(v);
 
 await testsTurn();

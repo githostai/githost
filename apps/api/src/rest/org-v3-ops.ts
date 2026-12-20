@@ -1,11 +1,12 @@
 // An organization's writes and owner reads at GitHub's paths (docs/api/v3.md "Organizations",
-// billing.md, rate-limits.md), as main's gateway answered them (api/v3-orgs.ts), so gh and Octokit
-// callers keep working:
+// billing.md, rate-limits.md), so gh and Octokit callers work:
 //
 //   PATCH  /orgs/:org {name, description, default_repository_permission, …} → the org (owners)
 //   PUT    /orgs/:org/memberships/:username {role}          → the membership     (owners; a site
 //          administrator, to name an owner where none can act)
 //   DELETE /orgs/:org/members/:username, /memberships/:u    → 204                (owners; self)
+//   PUT    /orgs/:org/public_members/:username              → 204                (self alone)
+//   DELETE /orgs/:org/public_members/:username              → 204                (self alone)
 //   PUT    /orgs/:org/outside_collaborators/:username       → 204                (owners)
 //   POST   /orgs/:org/teams {name}                          → 201 the team       (owners)
 //   DELETE /orgs/:org/teams/:team_slug                      → 204                (owners)
@@ -68,6 +69,7 @@ const BOUNDS = {
   patchOrg: 3 + Orgs.BOUNDS.getOrg,
   putMembership: 4,
   deleteMember: 2,
+  setPublicMember: 2,
   putOutsideCollaborator: 2,
   postTeam: 2,
   deleteTeam: 3,
@@ -350,6 +352,44 @@ async function deleteMember(
     person.id,
     { keep: false },
   );
+  return new Response(null, { status: 204 });
+}
+
+/**
+ * @route PUT /api/v3/orgs/:org/public_members/:username
+ * @route DELETE /api/v3/orgs/:org/public_members/:username
+ *
+ * A member makes their own membership public (PUT) or private again (DELETE). Only that member: the
+ * Tenant refuses anyone else 403, as GitHub does, and so an agent, whose membership is never public
+ * (organization members who show are people), though the Tenant says why with 422. Calls: one
+ * directory batch, the Tenant's PUT or DELETE /reach/public-members/:id (2).
+ */
+async function setPublicMember(
+  call: RestCall,
+  orgLogin: string,
+  login: string,
+  shown: boolean,
+): Promise<Response> {
+  const deps = await depsOf(call, WRITE_METER);
+  const { org, person } = await orgAndPerson(deps, orgLogin, login);
+  if (person === undefined) return notFound();
+  try {
+    await TenantClient.setPublicMember(
+      deps.tenant,
+      { tenantId: org.id },
+      person.id,
+      shown,
+    );
+  } catch (error) {
+    // GitHub answers 403 for anyone it isn't theirs to change.
+    if (error instanceof HttpError && error.type === "not-a-user")
+      throw new HttpError({
+        status: 403,
+        type: "not-a-user",
+        message: error.message,
+      });
+    throw error;
+  }
   return new Response(null, { status: 204 });
 }
 
@@ -950,6 +990,7 @@ export {
   getUserMemberships,
   userMembership,
   deleteMember,
+  setPublicMember,
   putOutsideCollaborator,
   deleteTeam,
   patchTeam,

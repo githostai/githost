@@ -399,6 +399,7 @@ function byName(
       .map((r) => ({
         ...entryWithin(reader, r, granted),
         archived: r.archived === 1,
+        hasWiki: r.hasWiki === 1,
         // Its check, and the issue or pull request that's on it, title and all.
         // A public repository shows any credential what it shows a visitor.
         ...(seesChecks || r.visibility === "public"
@@ -453,10 +454,9 @@ const chainOf = (
   MadeOps.of(context, accountId)?.chain;
 
 /**
- * `GET /directory/repos/:repoId/agents`: which of `?ids=` have a role there, judged as their requests
- * are (reach-ops.ts judgedRank): no more than anyone in its chain has, so an agent whose person has
- * lost the repository goes with them. Being public gives none. One whose chain isn't known here is
- * ranked by its own role, as it was before chains were judged.
+ * `GET /directory/repos/:repoId/agents`: which of `?ids=` have a role there, judged as their requests are
+ * (reach-ops.ts judgedRank): no more than anyone in its chain has, so an agent whose person has lost the repository
+ * goes with them. Being public gives none. One whose chain isn't known here is ranked by its own role.
  */
 function agentsWithRole(
   context: Tenant.Context,

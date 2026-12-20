@@ -22,7 +22,7 @@ import {
 } from "./pushhooks.ts";
 
 /**
- * A push's `-o githost.hooks=<v>` (main's git.ts): `skip`, an admin's only; any other value, or a
+ * A push's `-o githost.hooks=<v>`: `skip`, an admin's only; any other value, or a
  * non-admin's skip, refuses the whole push with this. Null: allowed (or not given).
  */
 function optionRefusal(value: string | null, admin: boolean): string | null {

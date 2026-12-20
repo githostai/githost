@@ -139,7 +139,7 @@ const TEXT_MATCH = "application/vnd.github.text-match+json";
 async function searchCode(call: RestCall): Promise<Response> {
   const p = call.url.searchParams;
   const q = p.get("q") ?? "";
-  // Each repository searched is charged, as main's did.
+  // Each repository searched is charged.
   const deps = await depsOf(call, { ...READ_METER, cost: Search.chargeOf(q) });
   return searched(
     call,
@@ -161,7 +161,7 @@ async function searchCode(call: RestCall): Promise<Response> {
 async function searchCommits(call: RestCall): Promise<Response> {
   const p = call.url.searchParams;
   const q = p.get("q") ?? "";
-  // Each repository searched is charged, as main's did.
+  // Each repository searched is charged.
   const deps = await depsOf(call, { ...READ_METER, cost: Search.chargeOf(q) });
   return searched(
     call,
@@ -247,6 +247,14 @@ async function searchRepositories(call: RestCall): Promise<Response> {
     Search.rankedOrder(query) ? "ranked" : "meta",
     query.q,
   );
+}
+
+/** @route GET /api/v3/search/wikis */
+async function searchWikis(call: RestCall): Promise<Response> {
+  const deps = await depsOf(call, READ_METER);
+  const found = await Search.searchWikis(deps, metaQuery(call));
+  const link = linkHeader(call.url, deps.origin, found, found.more);
+  return json(found.body, 200, link === undefined ? {} : { link });
 }
 
 /** The Accept header asks for GitHub's raw media type (`application/vnd.github.raw`). */
@@ -573,4 +581,5 @@ export {
   searchCommits,
   searchIssues,
   searchRepositories,
+  searchWikis,
 };

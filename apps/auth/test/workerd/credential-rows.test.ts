@@ -27,6 +27,8 @@ import {
 const MANY = {
   live: 200,
   ended: 200,
+  /** Values renewals replaced (a token renewed hourly for days): the list reads none of them. */
+  replaced: 200,
   sessions: 40,
   /** Agents a token made: past a page of them (GET /tokens/:tokenId/agents, ≤100 a page). */
   agents: 150,
@@ -80,6 +82,18 @@ async function fill(account: FixtureAccount, openedBy: string): Promise<void> {
           { accountId, tokenId: "ended-" + String(i) },
           now - 1_000,
         );
+      }
+      for (let i = 0; i < MANY.replaced; i++) {
+        token("replaced-" + String(i), "p", null);
+        CredentialSql.revoke(
+          sql,
+          { accountId, tokenId: "replaced-" + String(i) },
+          now - 500,
+        );
+        CredentialSql.markReplaced(sql, {
+          accountId,
+          tokenId: "replaced-" + String(i),
+        });
       }
       for (let i = 0; i < MANY.sessions; i++)
         token("s-" + String(i), "s", i % 2 === 0 ? openedBy : null);
@@ -219,6 +233,10 @@ const MEASURED: readonly {
   { f: CREDENTIAL_FIXTURES.aPersonSignsOutEverywhere, token: "t1" },
   {
     f: CREDENTIAL_FIXTURES.anAgentSPersonOwnerRevokesTheAgentSToken,
+    token: "t1",
+  },
+  {
+    f: CREDENTIAL_FIXTURES.anAgentSPersonOwnerRenamesTheAgentSToken,
     token: "t1",
   },
   { f: CREDENTIAL_FIXTURES.aPersonForgetsAnAgentsEnd, token: "t1" },

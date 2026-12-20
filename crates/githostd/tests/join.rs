@@ -230,33 +230,46 @@ fn mode(f: &Path) -> u32 {
     std::fs::metadata(f).unwrap().permissions().mode() & 0o777
 }
 
-#[test]
-fn nobody_there_to_ask_is_a_no_and_the_code_isnt_used() {
-    if no_terminals_here() {
-        return;
-    }
-    let (g, c) = (Githost::start(Page::Adds), Computer::new("nobody"));
-    let mut piped = c
-        .join(&g.url, "7QK2-M4XD-9TWH")
+/// join, run with what it's given rather than at a terminal: no input is a no, and a "y" is a yes,
+/// from a script or the person's own Claude Code alike.
+fn given(c: Command, input: &[u8]) -> (bool, String) {
+    let mut c = c;
+    let mut run = c
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let _ = piped.stdin.take().unwrap().write_all(b"y\ny\n");
-    let o = piped.wait_with_output().unwrap();
-    assert!(!o.status.success());
-    let said = String::from_utf8_lossy(&o.stderr);
-    assert!(said.contains("type this in a terminal yourself"), "{said}");
+    let _ = run.stdin.take().unwrap().write_all(input);
+    let o = run.wait_with_output().unwrap();
+    let said =
+        String::from_utf8_lossy(&o.stderr).into_owned() + &String::from_utf8_lossy(&o.stdout);
+    (o.status.success(), said)
+}
 
-    // Claude Code can have a terminal under it. Whoever's there isn't the person.
-    let mut agents = c.join(&g.url, "7QK2-M4XD-9TWH");
-    agents.env("CLAUDECODE", "1");
-    let (ok, said) = at_a_terminal(agents, "y");
-    assert!(!ok && !said.contains("[y/N]"), "{said}");
-
-    assert!(g.calls.lock().unwrap().is_empty());
+#[test]
+fn its_answer_comes_from_its_input_however_its_run() {
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("given"));
+    let (ok, said) = given(c.join(&g.url, "7QK2-M4XD-9TWH"), b"");
+    assert!(!ok && said.contains("[y/N]"), "{said}");
+    assert!(
+        said.contains("nothing on this computer has changed"),
+        "{said}"
+    );
     nothing_changed(&c);
+
+    // A "y" from a script, under the person's own Claude Code: a yes. Nothing answers the question
+    // after it, which is a no.
+    let mut theirs = c.join(&g.url, "7QK2-M4XD-9TWH");
+    theirs.env("CLAUDECODE", "1");
+    let (ok, said) = given(theirs, b"y\n");
+    assert!(ok, "{said}");
+    assert!(c.home().join("runner-token").exists(), "{said}");
+    let answers = g.calls("/api/runner/join/answer");
+    assert_eq!(
+        answers.iter().map(|a| a["yes"] == true).collect::<Vec<_>>(),
+        [false, true]
+    );
 }
 
 #[test]

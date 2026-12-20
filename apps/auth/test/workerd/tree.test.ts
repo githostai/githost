@@ -1433,7 +1433,7 @@ describe("an organization's agent's tokens", () => {
       expires: { kind: "default" },
     });
     expect(token.status).toBe(201);
-    // An agent's token may last until it's revoked, as main's did; its first one does.
+    // An agent's token may last until it's revoked; its first one does.
     const lasting = await call(agentStub(id), "person", "POST", "/tokens", {
       name: "supervisor",
       full: false,
@@ -1574,8 +1574,9 @@ describe("a member who left an organization", () => {
       await runInDurableObject(
         stubOf("org"),
         (_instance, state) =>
-          state.storage.sql.exec("SELECT memberId FROM MemberLeft").toArray()
-            .length,
+          state.storage.sql
+            .exec("SELECT memberId FROM MemberLeft WHERE doneAt IS NULL")
+            .toArray().length,
       ),
     ).toBe(0);
   });

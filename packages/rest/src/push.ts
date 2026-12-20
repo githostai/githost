@@ -1,5 +1,5 @@
-// Push devices and read marks over the caller's own Inbox (docs/api/push.md), in the shapes main's
-// gateway answered (api/v3-push.ts, events/notifications.ts putMark), for api's /v3/user/push and
+// Push devices and read marks over the caller's own Inbox (docs/api/push.md), in the shapes
+// the docs give, for api's /v3/user/push and
 // /v3/user/marks routes and the web's settings and home pages alike. Each is one Inbox call, but
 // pushInfo, which is none: the VAPID public key is the front's own setting. A device's id is its
 // endpoint's digest, so subscribing again is the same device and the endpoint, a credential, is
@@ -149,7 +149,7 @@ export async function deviceIdOf(endpoint: string): Promise<string> {
 }
 
 /**
- * A browser's PushSubscription (`PushSubscription.toJSON()`), checked for shape as the gateway did.
+ * A browser's PushSubscription (`PushSubscription.toJSON()`), checked for shape.
  * Whether githost may post to the endpoint (a vendor's push service) is the Inbox's to check.
  */
 function subscriptionOf(v: unknown): Inbox.Subscription {

@@ -330,7 +330,7 @@ type AccountEvent =
   | AccountRetiredEvent
   | AccountGrantEvent;
 
-// A repository's facts (plat-actors' Repo stream; the types Tenant applies).
+// A repository's facts (the Repo's stream; the types Tenant applies).
 
 interface RepoCreatedEvent extends StreamEventBase {
   readonly type: "repo/created";
@@ -418,6 +418,8 @@ interface RepoFactsEvent extends StreamEventBase {
    * repository shows a status that names this one only then. Absent as `archived` is.
    */
   readonly publicStatuses?: boolean;
+  /** Whether its wiki is on: a search across wikis leaves one that's off out. Absent as `archived` is. */
+  readonly hasWiki?: boolean;
 }
 
 /** Whether the default branch passes its checks, as it stands after a change. Each replaces the last. */

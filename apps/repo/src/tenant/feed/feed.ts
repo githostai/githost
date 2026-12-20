@@ -6,6 +6,7 @@
 import type * as Directory from "../directory/directory.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import type * as Reviews from "../reviews/reviews.ts";
+import type * as WikiText from "../wiki-text/wiki-text.ts";
 import type * as Status from "../status/status.ts";
 
 /** An event as a feed shows it. */
@@ -24,9 +25,10 @@ interface FeedItem {
 
 /**
  * `repos`: repositories in `order`.
+ * `wikis`: wiki pages of repositories that aren't public, best first.
  * `waiting`: open pull requests, the longest waiting first (reviews' filters apply).
  */
-type PullKind = "repos" | "reviews" | "waiting" | "events" | "search";
+type PullKind = "repos" | "reviews" | "waiting" | "events" | "search" | "wikis";
 
 /** A repository list's order, as the Tenant's directory pages it. */
 interface RepoOrder {
@@ -62,6 +64,8 @@ interface PullQuery {
   readonly narrow: Reviews.Narrow | null;
   /** Search only: its qualifiers. */
   readonly search?: Directory.SearchNarrow | undefined;
+  /** Wikis only: its qualifiers. */
+  readonly wikis?: WikiText.Narrow | undefined;
 }
 
 /**
@@ -80,6 +84,7 @@ interface PullAnswer {
   /** Reviews and search: the matches, when the narrowing asked to count and this was a first page. */
   readonly total?: Reviews.Total | undefined;
   readonly events?: readonly FeedItem[] | undefined;
+  readonly wikis?: readonly WikiText.Found[] | undefined;
   readonly cursor: string | null;
   /**
    * Events only: the seq a tail resumes after. A page gives the feed's newest; a tail, the last row
@@ -87,7 +92,7 @@ interface PullAnswer {
    */
   readonly head?: number | undefined;
   /**
-   * Events and reviews: the permissions the reader's token or grant lacks, whose items aren't here
+   * Events, reviews and wikis: the permissions the reader's token or grant lacks, whose items aren't here
    * (event-permissions.ts), by GitHub's names. Absent when it lacks none, or asked of one repository
    * a visitor reads whole.
    */

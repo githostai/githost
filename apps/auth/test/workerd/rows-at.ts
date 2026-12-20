@@ -92,9 +92,9 @@ async function plansAt(
 
 /**
  * Hold `rows`, one request's at the Account it called, to what `route` ("METHOD /path" as routes.ts
- * has it) declares past the class's request rows.
+ * has it) declares past the class's request rows, for a run of `items` where it declares each.
  */
-function expectWithinRoute(route: string, rows: Rows): void {
+function expectWithinRoute(route: string, rows: Rows, items = 0): void {
   const declared = ACCOUNT_ROUTES.find(
     (r) => r.method + " " + r.path === route,
   )?.rows;
@@ -112,11 +112,12 @@ function expectWithinRoute(route: string, rows: Rows): void {
     read: 0,
     written: 0,
   };
+  const n = Math.min(items, declared.each?.most ?? 0);
   expect(rows.read, route + " read").toBeLessThanOrEqual(
-    declared.read + request.read,
+    declared.read + request.read + (declared.each?.read ?? 0) * n,
   );
   expect(rows.written, route + " written").toBeLessThanOrEqual(
-    declared.written + request.written,
+    declared.written + request.written + (declared.each?.written ?? 0) * n,
   );
 }
 

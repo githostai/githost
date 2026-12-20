@@ -78,7 +78,7 @@ interface AccountEntry {
 }
 
 /**
- * How a repository list orders (GitHub's orders, platform-lead 2026-12-14): `name`, which within one
+ * How a repository list orders (GitHub's orders): `name`, which within one
  * owner is GitHub's full_name (case-insensitive), `created`, `updated` or `pushed` (repo/facts). Each pages by a keyset on (key,
  * repoId) over its own index, never an offset.
  */
@@ -139,6 +139,8 @@ interface ByNameBody {
 interface NamedEntry extends RepoEntry {
   /** Whether it's archived: read-only to everyone, so nothing in it waits on anyone. */
   readonly archived: boolean;
+  /** Whether its wiki is on. */
+  readonly hasWiki: boolean;
   /**
    * Whether its default branch passes its checks, as its Repo last said. Null: not known yet, which
    * isn't "no checks" (`state: "none"`). Absent: the reader's token or grant may not read its

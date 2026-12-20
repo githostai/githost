@@ -7,8 +7,8 @@
 //   between the files and the rows, so there's no list to keep: a step that fails, or never ran,
 //   leaves the next one the same work.
 // - A search takes a step itself when the index is behind. So a page saved a moment ago is found, and
-//   so are the pages of a wiki from before the index, or just restored, with no backfill to run. A
-//   wiki with more to read than that says so (`state`), and the queue finishes it.
+//   so are the pages of a wiki just restored, with no backfill to run. A wiki with more to read than
+//   that says so (`state`), and the queue finishes it.
 // - A change to the branch queues a step INDEX_DELAY_MS on, so a burst takes one, and most searches
 //   find nothing to do.
 // - What a change took out of a page leaves the index before anything new is read for it.

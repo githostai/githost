@@ -1,6 +1,6 @@
 // The watches aspect's routes, within the repository's object `r<repoId>`. Each is can() once (one
 // subrequest), then local SQL; a write's Inbox copy follows on the outbox stream, in its transaction,
-// so nothing here calls out. Readers may watch (contents:read), as on the gateway; a watch is always
+// so nothing here calls out. Readers may watch (contents:read); a watch is always
 // the caller's own.
 import {
   FRONTS,

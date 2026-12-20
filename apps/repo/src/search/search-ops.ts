@@ -1,5 +1,4 @@
-// Code search's index (the gateway's search/consumer.ts indexRepo and search/repo.ts manifest, as a
-// pack job on the Repo's own queue): HEAD's branch, as segments the engine builds in R2.
+// Code search's index, a pack job on the Repo's own queue: HEAD's branch, as segments the engine builds in R2.
 //
 // - A build is wanted (pack_work's `index` mark) when a push moves HEAD's branch (noteTip, in the
 //   push's transaction, INDEX_DELAY_MS on, so a burst of pushes builds once), and when a query finds
@@ -11,7 +10,7 @@
 // - Its swap replaces the manifest (compare-and-swap on the commit it built from). Segments it
 //   superseded, or a dropped build's own, are pack garbage: packs/collect deletes them after its
 //   grace, so a query already reading them finishes.
-// - The engine refuses a second build of one repository ("indexing", the gateway's IndexFlight):
+// - The engine refuses a second build of one repository ("indexing"):
 //   tried again after BUSY_RETRY_MS. Any other failure: after RETRY_MS, so an engine that keeps
 //   failing isn't asked again at once.
 // - A segment that's gone from R2, or whose checksum doesn't match, is "index broken" (search.rs), to
