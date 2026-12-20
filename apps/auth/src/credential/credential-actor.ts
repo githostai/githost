@@ -45,6 +45,10 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
     kind: "may-be-dropped",
     why: "Scheduled for when ended tokens fall due. It clears its mark first, so a dropped message's work is redone by the next revocation or expiring token, which sets the mark again.",
     cost: 0,
+    // A full page of RETENTION_PAGE (2,000) ended tokens deleted, measured at 10,007 read and 2,004
+    // written (token-rows.test.ts): about 5 read a token, for the ended index and the indexes a delete
+    // touches, and 1 written. Every one is a token that's gone, and the page is fixed.
+    rows: { read: 12_000, written: 2_400 },
   },
   "credential/carry": {
     kind: "must-not-be-lost",

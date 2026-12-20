@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import {
+  log,
   pages,
   tablePages,
   verifyExport,
@@ -37,6 +38,15 @@ interface SavedStatus {
   readonly by: string | null;
   readonly issue: { readonly repository: NamedRepo } | null;
   readonly copies: readonly NamedRepo[];
+}
+
+/** A page put back, as the instance answers it (repo's status-backup.ts Restored). */
+interface Restored {
+  readonly restored: number;
+  readonly unfound: {
+    readonly speakers: number;
+    readonly repositories: number;
+  };
 }
 
 /** The most the instance takes back at once (repo's status-backup.ts RESTORE_PAGE). */
@@ -145,12 +155,14 @@ export async function restoreStatuses(
   const here = (r: NamedRepo): NamedRepo =>
     r.name !== null && back.has(r.name) ? r : { ...r, name: null };
   let restored = 0;
+  let speakers = 0;
+  let repositories = 0;
   for (const rows of tablePages(
     linesOf(dir, owner),
     undefined,
     RESTORE_PAGE,
   ) as Generator<SavedStatus[]>) {
-    const answer = await c.json<{ restored: number }>("POST", api(owner), {
+    const answer = await c.json<Restored>("POST", api(owner), {
       body: {
         statuses: rows.map((s) => ({
           ...s,
@@ -164,6 +176,13 @@ export async function restoreStatuses(
       again: true,
     });
     restored += answer.restored;
+    speakers += answer.unfound.speakers;
+    repositories += answer.unfound.repositories;
   }
+  // What it named that isn't here, though it should be: an account, or a repository this restore put back.
+  if (speakers > 0 || repositories > 0)
+    log(
+      `${owner}'s statuses: ${String(speakers)} by someone not here, so the ghost's, and ${String(repositories)} repositories it put back not found`,
+    );
   return restored;
 }

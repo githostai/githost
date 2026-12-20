@@ -309,8 +309,10 @@ export function redact(s: string): string {
   return out;
 }
 
-const log = (s: string) =>
+/** A line for the operator, with names hidden where the output is published. */
+export const log = (s: string): void => {
   process.stderr.write(`${published ? redact(s) : s}\n`);
+};
 const die: (s: string) => never = (s) => {
   log(`backup: ${s}`);
   process.exit(1);
@@ -1499,11 +1501,19 @@ export async function restoreRepo(
       .split("\n")
       .filter(Boolean);
     const { columns } = JSON.parse(lines.shift()!) as { columns: string[] };
-    for (const rows of tablePages(lines))
-      await c.json(
+    let unfound = 0;
+    for (const rows of tablePages(lines)) {
+      const r = await c.json<{ unfound?: number }>(
         "POST",
         `${api}/restore/${id}/tables/${encodeURIComponent(t.name)}`,
         { body: { columns, rows } },
+      );
+      unfound += r.unfound ?? 0;
+    }
+    // People the backup names by a login this instance has no account for: their part reads as the ghost.
+    if (unfound > 0)
+      log(
+        `${full}: ${String(unfound)} of the people it names aren't here, so what they did reads as the ghost's`,
       );
   }
   if (contents.keys !== undefined) await restoreKeys(c, api, id, dir);

@@ -1137,6 +1137,29 @@ describe("the default branch's events", () => {
     expect(await rows(w)).toMatchObject([{ state: "cancelled" }]);
   });
 
+  it("reads a restored repository's workflows when one is enabled, and starts its schedule", async () => {
+    const w = await withFiles([
+      { path: NIGHTLY, content: nightly("0 4 * * *") },
+    ]);
+    await drain(w, at("2031-03-01T00:00:00Z"));
+    // As a restore leaves it (export.test.ts): its workflows registered, none read, nothing queued.
+    await withAccess(w, ({ context: { sql } }) => {
+      sql.exec("DELETE FROM ci_schedules");
+      sql.exec(
+        "UPDATE ci_default_state SET learned = NULL, read_to = 0, armed = NULL WHERE id = 1",
+      );
+      sql.exec("DELETE FROM actor_queue WHERE type LIKE 'ci/%'");
+    });
+    await drain(w, at("2031-03-03T00:00:00Z"));
+    expect(await nextRuns(w)).toEqual([]);
+    expect(await made(w)).toEqual([]);
+    await set(w, "nightly.yml", true, at("2031-03-05T12:00:00Z"));
+    await drain(w, at("2031-03-05T12:00:00Z"));
+    expect((await nextRuns(w))[0]?.next).toBe("2031-03-06T04:00:00.000Z");
+    await drain(w, at("2031-03-06T04:00:00Z"));
+    expect(await made(w)).toHaveLength(1);
+  });
+
   it("disables a public repository's schedules after 60 days without activity, until someone changes or enables them", async () => {
     const w = await withFiles([
       { path: NIGHTLY, content: nightly("0 4 * * *") },

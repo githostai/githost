@@ -276,12 +276,20 @@ async function restore(
   { context }: Tenant.ContextAccess,
   statuses: readonly StatusBackup.SavedStatus[],
   now: number,
-): Promise<{ readonly restored: number }> {
+): Promise<StatusBackup.Restored> {
   const { account, speaker, repository } = await here(context, statuses);
   const { sql } = context;
   return context.storage.transactionSync(() => {
     const spoke = new Set<number>();
     let restored = 0;
+    let speakers = 0;
+    const repositories = new Set<string>();
+    // A repository by a name the page gives that isn't here: no repository, and counted once.
+    const found = (r: StatusBackup.NamedRepo): number | undefined => {
+      const id = repository(r);
+      if (id === undefined && r.name !== null) repositories.add(r.name);
+      return id;
+    };
     for (const s of statuses) {
       if (StatusBackupSql.selectAt(sql, s.id) === s.at) continue;
       if (StatusBackupSql.selectLast(sql) >= s.id)
@@ -292,6 +300,7 @@ async function restore(
             "This account has statuses of its own here, so the backup's can't go before them",
         });
       const by = speaker(s.by) ?? GHOST_ID;
+      if (s.by !== null && by === GHOST_ID) speakers++;
       StatusBackupSql.insert(sql, {
         seq: s.id,
         at: s.at,
@@ -307,14 +316,14 @@ async function restore(
         issue_repo_id:
           s.issue === null
             ? null
-            : (repository(s.issue.repository) ??
+            : (found(s.issue.repository) ??
               ELSEWHERE + s.issue.repository.repoId),
         issue_repo: s.issue?.repo ?? null,
         issue_number: s.issue?.number ?? null,
         issue_path: s.issue?.path ?? null,
         copies: JSON.stringify(
           s.copies.flatMap((c) => {
-            const id = repository(c);
+            const id = found(c);
             return id === undefined ? [] : [id];
           }),
         ),
@@ -345,7 +354,10 @@ async function restore(
       );
       RetiredSql.place(sql, agentId);
     }
-    return { restored };
+    return {
+      restored,
+      unfound: { speakers, repositories: repositories.size },
+    };
   });
 }
 
