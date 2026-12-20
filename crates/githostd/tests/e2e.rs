@@ -36,6 +36,14 @@ impl Drop for Runner {
     }
 }
 
+/// githostd stopped at once, as by its computer stopping, and the take it had open ended
+/// (`Fake::takes_ended`): a job queued from here is the next githostd's.
+fn killed(r: &mut Runner, fake: &Fake) {
+    unsafe { libc::kill(r.child.id() as i32, libc::SIGKILL) };
+    let _ = r.child.wait();
+    fake.takes_ended(15);
+}
+
 /// A short home: a Unix socket path must fit in about 100 bytes.
 fn home() -> PathBuf {
     let base = if Path::new("/tmp/claude").is_dir() {
@@ -1473,8 +1481,7 @@ fn a_lost_answer_is_given_again_before_any_more_work_is_asked_for() {
         json!({ "id": "d3", "kind": "fresh", "agent": { "login": "dana" }, "session": "s-dana-3", "ends": "s-dana-2" }),
     );
     fake.wait_call(60, |c| c.0 == "LOST" && c.1 == ack("d3"));
-    unsafe { libc::kill(r.child.id() as i32, libc::SIGKILL) };
-    let _ = r.child.wait();
+    killed(&mut r, &fake);
     let home = std::mem::replace(
         &mut r.home,
         PathBuf::from("/nonexistent-kept-for-the-restart"),
@@ -1551,8 +1558,7 @@ fn a_turn_its_computer_stopped_under_is_told_apart_from_an_agent_at_rest() {
     }
 
     // The computer stops: githostd and both sessions' processes go at once.
-    unsafe { libc::kill(r.child.id() as i32, libc::SIGKILL) };
-    let _ = r.child.wait();
+    killed(&mut r, &fake);
     for x in roster(&r.home).as_array().unwrap() {
         if let Some(pid) = x["pid"].as_i64() {
             unsafe { libc::kill(pid as i32, libc::SIGKILL) };
@@ -1662,8 +1668,7 @@ fn a_job_handed_again_as_the_socket_opens_is_answered_and_not_run_again() {
     });
     let mut r = start_runner_in(home, &fake, json!({}), json!({}));
     fake.wait_call(60, |c| c.0 == "LOST" && c.1 == ack("d1"));
-    unsafe { libc::kill(r.child.id() as i32, libc::SIGKILL) };
-    let _ = r.child.wait();
+    killed(&mut r, &fake);
 
     // Started again.
     set(&|g| {
@@ -2077,8 +2082,7 @@ fn a_clone_githostd_was_killed_in_is_cleared_when_it_starts_again() {
     let making = r.home.join("clones/s-ivy-1/slow");
     assert!(making.exists(), "{} isn't there", making.display());
 
-    unsafe { libc::kill(r.child.id() as i32, libc::SIGKILL) };
-    let _ = r.child.wait();
+    killed(&mut r, &fake);
     assert!(
         making.exists(),
         "it went with githostd, so this shows nothing"

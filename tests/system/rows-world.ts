@@ -635,7 +635,6 @@ export async function startWorld(): Promise<World> {
       },
       { name: "git ls-remote", act: () => git(copy, "ls-remote", "origin") },
       { name: "whoami", act: () => tool(writer, "whoami", {}) },
-      { name: "record", act: () => tool(writer, "record", { repo }) },
       {
         name: "read_file",
         act: () => tool(writer, "read_file", { repo, path: "README.md" }),

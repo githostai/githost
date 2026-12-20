@@ -13,10 +13,10 @@ const root = fileURLToPath(new URL("../../..", import.meta.url));
 const docs = defineCollection({
   loader: docsLoader({
     root,
-    // docs/API.md and docs/api/record.md list where old API sections went, for the file view only.
+    // docs/API.md lists where old API sections went, for the file view only.
     files: () => [
       ...markdownFiles(root, "docs", ["shots"]).filter(
-        (f) => f !== "docs/API.md" && f !== "docs/api/record.md",
+        (f) => f !== "docs/API.md",
       ),
       "ARCHITECTURE.md",
     ],
