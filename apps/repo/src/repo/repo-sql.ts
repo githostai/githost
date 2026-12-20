@@ -234,13 +234,14 @@ function selectPushedBytes(sql: SqlStorage): number {
 function updateRepoOwner(
   sql: SqlStorage,
   t: Repo.Transfer,
+  generation: number,
   now: number,
 ): Repo.Val {
   sql.exec(
     "UPDATE repo SET owner_id = ?, tenant_id = ?, generation = ?, version = version + 1, updated_at = ?",
     t.to,
     t.toTenant,
-    t.generation,
+    generation,
     now,
   );
   const after = selectRepo(sql);
@@ -267,7 +268,8 @@ function selectRepoWikiSynced(sql: SqlStorage): number | null {
  * In a wiki, what it follows of its parent's row (wiki/wiki-ops.ts sync), when `sync.version` is
  * newer than the last it applied; or, when the wiki `asked`, also when that's still the one it had
  * applied as it asked, whatever the version. Two asks can be out at once, so the older answer landing
- * first doesn't keep out the newer. Whether it changed.
+ * first doesn't keep out the newer. Its last change is its parent's (`sync.updatedAt`), or its own if
+ * later: a restored repository's wiki keeps the backup's time. Whether it changed.
  */
 function syncRepoWiki(
   sql: SqlStorage,
@@ -280,15 +282,15 @@ function syncRepoWiki(
     readonly state: Repo.State;
     readonly archived: boolean;
     readonly hasWiki: boolean;
+    readonly updatedAt: number;
   },
-  now: number,
   asked?: { readonly since: number | null },
 ): boolean {
   return (
     sql
       .exec(
         "UPDATE repo SET name = ?, owner_id = ?, tenant_id = ?, visibility = ?, state = ?, " +
-          "settings = json_set(settings, '$.archived', json(?), '$.hasWiki', json(?)), wiki_synced = ?, version = version + 1, updated_at = ? " +
+          "settings = json_set(settings, '$.archived', json(?), '$.hasWiki', json(?)), wiki_synced = ?, version = version + 1, updated_at = MAX(updated_at, ?) " +
           "WHERE wiki_of IS NOT NULL AND " +
           (asked === undefined
             ? "(wiki_synced IS NULL OR wiki_synced < ?)"
@@ -302,7 +304,7 @@ function syncRepoWiki(
         sync.archived ? "true" : "false",
         sync.hasWiki ? "true" : "false",
         sync.version,
-        now,
+        sync.updatedAt,
         ...(asked === undefined ? [] : [asked.since]),
         sync.version,
       )

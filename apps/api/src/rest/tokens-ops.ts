@@ -27,7 +27,6 @@ import {
   accountsByIds,
   agentsByLogins,
   namedByIds,
-  reads,
   reposByIds,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -80,7 +79,7 @@ async function resolve(
   const signed = { ...caller, seal };
   if (holder.kind === "self")
     return { caller: signed, accountId: caller.principal.id };
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const id = holder.login.includes("/")
     ? [...(await agentsByLogins(directory, [holder.login])).values()][0]?.id
     : await accountByLogin(directory, holder.login).then((a) =>
@@ -133,7 +132,7 @@ async function list(call: RestCall, holder: Holder): Promise<Response> {
     ),
   ];
   // A deleted repository the directory no longer names drops out of the list.
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const orgIds = page.tokens.flatMap((t) =>
     t.agentsOrg === null ? [] : [t.agentsOrg],
   );
@@ -214,9 +213,7 @@ async function create(call: RestCall, holder: Holder): Promise<Response> {
   const repositories =
     names === "all" ? "all" : await idsOf(names, readableBy(call, r.caller));
   const org =
-    login === null
-      ? undefined
-      : await accountByLogin(reads(call.env.directory), login);
+    login === null ? undefined : await accountByLogin(call.directory, login);
   if (login !== null && org?.type !== "Organization")
     throw fail(422, `No organization named ${login}`);
   const made = await CredentialClient.createToken(
@@ -308,7 +305,7 @@ async function getTokenAgents(call: RestCall, id: string): Promise<Response> {
     { after, limit },
   );
   const { agents } = await namedByIds(
-    reads(call.env.directory),
+    call.directory,
     page.agents.map((a) => a.agentId),
   );
   return json({

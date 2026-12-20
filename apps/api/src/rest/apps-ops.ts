@@ -10,7 +10,7 @@
 // Subrequests, past the caller's (CALLER_CALLS): auth's app at the person's account, under
 // S(api, apps) acting for no one (1), then the person's account from the directory (1).
 import * as CredentialClient from "@githost/auth/credential-client";
-import { accountsByIds, reads } from "@githost/directory/read";
+import { accountsByIds } from "@githost/directory/read";
 import { appSlug, parseAppSlug } from "@githost/github-shapes/ids";
 import { appShape } from "@githost/github-shapes/people";
 import { HttpError } from "@githost/lib/http-error";
@@ -46,9 +46,9 @@ async function getApp(call: RestCall, slug: string): Promise<Response> {
   });
   if (app === undefined || appSlug(app.name, ids.ownerId, app.appId) !== slug)
     throw notFound();
-  const owner = (
-    await accountsByIds(reads(call.env.directory), [ids.ownerId])
-  ).get(ids.ownerId);
+  const owner = (await accountsByIds(call.directory, [ids.ownerId])).get(
+    ids.ownerId,
+  );
   if (owner === undefined) throw notFound();
   return json(
     appShape(

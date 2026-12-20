@@ -73,7 +73,7 @@ export async function othersNamed(
   if (logins.length === 0) return { ids: [] };
   if (logins.length > MAX_OTHERS)
     return {
-      wrong: `Name at most ${String(MAX_OTHERS)} here. You can add more on the computer’s own page.`,
+      wrong: `Name at most ${String(MAX_OTHERS)} here. You can add more on the computer's own page.`,
     };
   const agents = logins.filter((l) => l.includes("/"));
   const people = logins.filter((l) => !l.includes("/"));
@@ -93,7 +93,7 @@ export async function othersNamed(
       };
     const found = person ?? byName.get(login);
     if (found === undefined)
-      return { wrong: `There’s no person or agent called ${login}.` };
+      return { wrong: `There's no person or agent called ${login}.` };
     ids.push(found.id);
   }
   return { ids };

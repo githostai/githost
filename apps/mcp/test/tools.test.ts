@@ -761,6 +761,7 @@ function accountAnswer(s: Sent): Answer {
       body: {
         state: FIVE_DOLLARS,
         pace: { perHour: 0, lastDay: 0 },
+        slots: [],
         lowAt: null,
         ledger: [
           {

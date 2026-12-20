@@ -25,7 +25,9 @@ async function routeMirror(
   const { subject } = await can(access, "members:admin");
   switch (route.method + " " + route.path) {
     case "GET /mirror":
-      return json(MirrorOps.view(context.sql, context.entity.defaultBranch));
+      return json(
+        MirrorOps.view(context.sql, context.entity.defaultBranch, Date.now()),
+      );
     case "PUT /mirror": {
       if (subject.accountId === null)
         throw new HttpError({

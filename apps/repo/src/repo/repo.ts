@@ -31,6 +31,7 @@ import type * as Inbox from "./inbox-port.ts";
 import type * as Tenant from "./tenant-port.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import type * as WebhooksPort from "../webhooks/webhooks-port.ts";
+import type { Reads } from "@githost/directory/d1";
 
 /** An account's id (directory.accounts): a user, an organization or an agent. */
 type AccountId = number;
@@ -213,13 +214,24 @@ interface RepoEdit {
   readonly settings?: Partial<RepoSettings> | undefined;
 }
 
-/** POST /transfer. Applied only while the owner is still `from` and `generation` is newer. */
+/** POST /transfer. Applied only while the owner is still `from`; the repository picks the next generation. */
 interface RepoTransfer {
   readonly from: AccountId;
   readonly to: AccountId;
   readonly toTenant: AccountId;
-  readonly generation: number;
   readonly reason: "user" | "retire";
+}
+
+/**
+ * GET /transfer: what a person's move would leave behind here, for the confirmation to name.
+ * People, teams and saved keys are counted where they're kept, the Tenant and the keys object.
+ */
+interface RepoLeftBehind {
+  readonly hooks: number;
+  readonly secrets: number;
+  readonly variables: number;
+  /** Branch rules that let someone skip them by name, which stops. */
+  readonly bypassRules: number;
 }
 
 /** Why a ref moved (the gateway's ref_log `reason`). */
@@ -307,8 +319,11 @@ interface RepoFieldError {
   readonly message?: string | undefined;
 }
 
-/** The Repo Domain's loaded state, cached on the object after the first load (backend-types). */
-interface RepoContext {
+/**
+ * The Repo Domain's loaded state, cached on the object after the first load (backend-types): what
+ * outlives a unit of work, so never a directory Reads.
+ */
+interface RepoKept {
   readonly env: Env;
   readonly state: DurableObjectState;
   readonly storage: DurableObjectStorage;
@@ -317,6 +332,16 @@ interface RepoContext {
   entity: RepoVal;
   /** Set while a queue message runs, for receivers that honor preemption. */
   activeStream: AbortController | undefined;
+}
+
+/**
+ * One unit of work's context (a fetch, or an actor-queue message): the kept state, and ports whose
+ * directory reads go through that unit's one Reads (packages/directory d1.ts). Made at the unit's
+ * start (RepoDomain.initContext), passed down, and never kept past it.
+ */
+interface RepoContext extends RepoKept {
+  /** The unit's one directory Reads: what its ports read the directory through, and its ops too. */
+  readonly directory: Reads;
   /** The other Domains and stores the Repo calls, each through its typed client. */
   readonly ports: RepoPorts;
 }
@@ -391,6 +416,7 @@ interface RepoDomainAccess {
 
 export type {
   RepoContext as Context,
+  RepoKept as Kept,
   RepoPorts as Ports,
   RepoStartsPort as StartsPort,
   RepoContextAccess as ContextAccess,
@@ -412,6 +438,7 @@ export type {
   RepoView as View,
   RepoEdit as Edit,
   RepoTransfer as Transfer,
+  RepoLeftBehind as LeftBehind,
   RepoRefUpdate as RefUpdate,
   RepoRefReason as RefReason,
   RepoErrorType as ErrorType,

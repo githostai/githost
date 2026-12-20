@@ -7,5 +7,6 @@
 export const DIRECTORY_MIGRATIONS = [
   "0020-no-project-folder.sql",
   "0021-project-status.sql",
+  "0022-former-ids.sql",
 ] as const;
 export const FACTS_MIGRATIONS = ["0004-entry.sql"] as const;

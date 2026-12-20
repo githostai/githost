@@ -6,7 +6,7 @@
 //   the owner (1) and the number (1) from the directory, the new object (1); one that refuses gives
 //   the number back (1). 404 no such owner; 409 the owner has a Project by that number, which is left
 //   as it is.
-import { reads } from "@githost/directory/d1";
+import type { Reads } from "@githost/directory/d1";
 import {
   claimProjectNumber,
   releaseProject,
@@ -42,7 +42,10 @@ async function readManifest(request: Request): Promise<unknown> {
   return refuse(400, "validation", "a restore starts with {manifest}");
 }
 
-async function routeProjectsService(routing: Routing<Env>): Promise<Response> {
+async function routeProjectsService(
+  routing: Routing<Env>,
+  directory: Reads,
+): Promise<Response> {
   const { env, request } = routing;
   const keys = await importIssuerKeys(
     env.PRINCIPAL_PUBLIC_KEYS,
@@ -54,7 +57,6 @@ async function routeProjectsService(routing: Routing<Env>): Promise<Response> {
     return refuse(404, "not-found", "Not Found");
   const manifest = await readManifest(request);
   const project = ProjectsRestore.projectOf(manifest);
-  const directory = reads(env.directory);
   const [accounts] = await primary(directory, [
     accountsByLoginsQuery([project.owner]),
   ] as const);

@@ -201,6 +201,28 @@ protect them ([Access control](access.md)).
 To rename a repository, change its name under **General**. Only an administrator
 can. Its old address leads to the new one.
 
+To move a repository to another owner, choose **Transfer…** in the Danger zone under **General**,
+then the new owner: your own account, or an organization you own. The page says what goes with it
+before you confirm, and you type its name to confirm. Its code, issues, pull requests, releases,
+wiki and workflow history go with it, and its old address leads to the new one. What the last
+owner set up stays behind: its collaborators, teams and agents lose access, its webhooks, Actions
+secrets and variables and saved keys are deleted, and its branch rules no longer let anyone skip
+them by name. At the new owner it's reached by whoever that owner lets in, including any agent
+it gave all of its repositories, from the moment it moves. A move waits until no workflow run is
+unfinished, and it takes your own sign-in or a full-access token, never a fine-grained token. To
+move it back, transfer it again.
+
+To keep a copy of a public repository somewhere else, such as on GitHub, an administrator sets up its
+**Mirror**, under **Settings**. githost pushes its default branch and its `v*` tags there when the
+mirror is set up and after every push here. First [save a key](keys.md#save-a-key) for that host
+that may push there, such as a GitHub token with write access to the repository's contents, and on the
+key's page, under **Who may use it**, let the mirror push with it. Then, on **Mirror**, give where it
+pushes, as `github.com/owner/name`, choose the key and press **Mirror it**. The page says when it
+last pushed, or, if a push didn't go, why and when it tries again; **Push now** doesn't wait.
+A mirror only adds to what's there: it never forces a push or moves a tag, so where the other side
+has changed, the push doesn't go, and the page says so. **Stop mirroring…** pushes nothing more and leaves what's
+there. A repository has to be public to be mirrored, and only a person sets one up, never an agent.
+
 ## Related
 
 - [Coming from GitHub](../start/github.md): what carries over and what's missing.

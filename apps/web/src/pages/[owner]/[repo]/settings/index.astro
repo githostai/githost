@@ -4,7 +4,9 @@
 // Shown only to who may change settings; the Danger zone only to who may administer it
 // (lib/can.ts). On the Repo object with the viewer's seal (lib/repo/settings.ts), which decides
 // who may. The acceptance org's repositories stay private and undeleted here: the
-// acceptance battery uses them. The Danger zone also changes visibility (?confirm=visibility).
+// acceptance battery uses them. The Danger zone also changes visibility (?confirm=visibility), and
+// moves it to the viewer's own account or an organization they own (?confirm=transfer, then &to=,
+// where the Repo judges both ends).
 import CloneUrl from "../../../../components/CloneUrl.astro";
 import BoxWas from "../../../../components/BoxWas.astro";
 import Button from "../../../../components/Button.astro";
@@ -16,15 +18,16 @@ import Ref from "../../../../components/Ref.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../lib/can";
-import { cloneUrl, repoPath, reposPath, repoSettingsPath, repoParam } from "../../../../lib/format";
+import { cloneUrl, plural, repoPath, reposPath, repoSettingsPath, repoParam } from "../../../../lib/format";
 import { box, unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
-import { deleteRepository, editAbout, nameRefused, renameRepository, setArchived, setMergeSettings, setPublicStatuses, setVisibility, setWiki, settingsBranches } from "../../../../lib/repo/settings";
+import { owners as ownersOf } from "../../../../lib/account/new-repo";
+import { deleteRepository, editAbout, nameRefused, renameRepository, setArchived, setMergeSettings, setPublicStatuses, setVisibility, setWiki, settingsBranches, staysBehind, transferRepository } from "../../../../lib/repo/settings";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
-const { services } = Astro.locals;
+const { services, me } = Astro.locals;
 const repo = found.detail;
 const name = repo.name;
 if (!viewerCan(repo, "settings:write")) return Astro.rewrite("/404");
@@ -75,7 +78,7 @@ if (Astro.request.method === "POST" && canDelete) {
         if (!(e instanceof HttpError) || (e.status >= 500 && e.status !== 503)) throw e;
         renameError =
           e.status === 503
-            ? "It couldn’t be renamed just now. Try again in a minute."
+            ? "It couldn't be renamed just now. Try again in a minute."
             : e.status === 422
               ? `${owner} already has a repository named ${newName}, or had one deleted in the last 90 days. Nothing was changed.`
               : `That didn't work: ${e.message}.`;
@@ -157,6 +160,28 @@ if (Astro.request.method === "POST" && canDelete) {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}#danger`, 303);
     }
   }
+  if (form.get("action") === "transfer" && deletable) {
+    const to = String(form.get("to") ?? "").trim();
+    if (String(form.get("verify") ?? "").trim() !== fullName) {
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "transfer", to, failed: `Type ${fullName} exactly to confirm. Nothing was moved.` })}#danger`, 303);
+    }
+    try {
+      const login = await transferRepository(services, { repoId: found.repoId, ownerId: found.view.repo.ownerId }, to);
+      const moved = `${login}/${shortName}`;
+      return Astro.redirect(`${repoSettingsPath(moved)}?${new URLSearchParams({ done: `${fullName} is now ${moved}. Its old address leads here.` })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || (e.status >= 500 && e.status !== 503)) throw e;
+      const why =
+        e.status === 503
+          ? "It couldn't be moved just now, and nothing changed. Try again in a minute."
+          : e.status === 403
+            ? `You can move it only to your own account or an organization you own. Nothing was moved.`
+            : e.status === 409 || e.status === 422
+              ? `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}. Nothing was moved.`
+              : `That didn't work: ${e.message}.`;
+      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "transfer", to, failed: why })}#danger`, 303);
+    }
+  }
   if (form.get("action") === "delete" && deletable) {
     if (String(form.get("verify") ?? "").trim() !== fullName) {
       return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "delete", failed: `Type ${fullName} exactly to confirm. Nothing was deleted.` })}#danger`, 303);
@@ -180,6 +205,16 @@ if (Astro.request.method === "POST" && canDelete) {
 const about = { description: found.view.repo.description, defaultBranch: found.view.empty ? null : found.view.repo.defaultBranch };
 const branches = canEdit && !found.view.empty ? await settingsBranches(services, found.repoId) : [];
 const confirm = Astro.url.searchParams.get("confirm");
+// Where it can move: the viewer's own account and the organizations they own, but not where it is.
+const moveTo = canDelete && deletable && confirm === "transfer" && me ? (await ownersOf(services, me.name)).filter((o) => o.toLowerCase() !== owner.toLowerCase()) : [];
+const askedTo = Astro.url.searchParams.get("to") ?? "";
+const to = moveTo.find((o) => o.toLowerCase() === askedTo.toLowerCase());
+// What the move leaves behind, counted on its confirmation only.
+const left = to === undefined ? undefined : await staysBehind(services, { repoId: found.repoId, tenantId: found.view.repo.tenantId });
+/** "a, b and c". */
+const andList = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
+const losing = left === undefined ? [] : [left.people > 0 || left.more ? `${left.more ? "more than " : ""}${plural(left.people, "collaborator")}` : "", left.teams > 0 ? plural(left.teams, "team") : "", left.agents > 0 ? plural(left.agents, "agent") : ""].filter((x) => x !== "");
+const deleted = left === undefined ? [] : [left.hooks > 0 ? plural(left.hooks, "webhook") : "", left.secrets > 0 ? plural(left.secrets, "Actions secret") : "", left.variables > 0 ? plural(left.variables, "Actions variable") : "", left.codespacesSecrets > 0 ? plural(left.codespacesSecrets, "Codespaces secret") : "", left.keys > 0 ? plural(left.keys, "saved key") : ""].filter((x) => x !== "");
 const note = flash(Astro.url);
 const url = cloneUrl(repo.url, Astro.url.origin);
 const merging = found.view.repo.settings;
@@ -338,13 +373,66 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                 )}
               </li>
             )}
+            {deletable && (
+              <li>
+                <div class="set-row">
+                  <div class="set-row-main">
+                    <p class="set-row-h">Transfer ownership</p>
+                    <p class="set-row-d">Move it to your own account or to an organization you own. Its code, issues and pull requests go with it, and the old address leads to the new one.</p>
+                  </div>
+                  {confirm !== "transfer" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=transfer#danger`}>Transfer…</Button></div>}
+                </div>
+                {confirm === "transfer" && to === undefined && (
+                  moveTo.length === 0 ? (
+                    <div class="set-body move-pick">
+                      <p class="set-row-d">There's nowhere else it can go: you own no organization besides {owner === me?.name ? "your account" : owner}. <a href="/organizations/new">Create an organization</a> first, or ask an owner of the one it should go to to make you an owner there.</p>
+                      <div><Button href={`${here}#danger`}>Cancel</Button></div>
+                    </div>
+                  ) : (
+                    <form method="get" action={`${here}#danger`} class="set-body move-pick">
+                      <input type="hidden" name="confirm" value="transfer" />
+                      <div class="field">
+                        <label for="move-to">New owner</label>
+                        <select id="move-to" name="to" data-focus-on-load>
+                          {moveTo.map((o) => <option value={o}>{o}</option>)}
+                        </select>
+                      </div>
+                      <div class="move-acts">
+                        <Button type="submit" variant="outline-danger">Continue…</Button>
+                        <Button href={`${here}#danger`}>Cancel</Button>
+                      </div>
+                    </form>
+                  )
+                )}
+                {confirm === "transfer" && to !== undefined && (
+                  <Confirm id="transfer" title={`Transfer ${fullName} to ${to}?`} action={here} value="transfer" confirm={`Transfer ${fullName}`} cancel={`${here}#danger`}>
+                    It becomes {to}/{shortName}, and its old address leads there. At {to}, it's reached by whoever {to} lets in.
+                    <Fragment slot="facts">
+                      <li><strong>Goes with it:</strong> its code, issues, pull requests, releases, wiki and workflow history.</li>
+                      {losing.length > 0 && <li><strong>Loses access:</strong> {andList(losing)}.</li>}
+                      {deleted.length > 0 && <li><strong>Deleted:</strong> {andList(deleted)}.</li>}
+                      {left !== undefined && left.bypassRules > 0 && <li><strong>No longer skipped:</strong> {left.bypassRules === 1 ? "its branch rule that let someone skip it by name doesn't any more." : `its ${String(left.bypassRules)} branch rules that let someone skip them by name don't any more.`}</li>}
+                      <li><strong>Projects:</strong> its issues stay in the Projects they're in, but only people who can read it see them there.</li>
+                      <li><strong>To move it back,</strong> transfer it again{deleted.length > 0 ? ": what was deleted doesn't come back" : ""}.</li>
+                    </Fragment>
+                    <Fragment slot="fields">
+                      <input type="hidden" name="to" value={to} />
+                      <div class="field">
+                        <label for="verify-move">To confirm, type <strong class="mono">{fullName}</strong></label>
+                        <input id="verify-move" name="verify" type="text" class="mono" required autocomplete="off" spellcheck="false" autocapitalize="off" />
+                      </div>
+                    </Fragment>
+                  </Confirm>
+                )}
+              </li>
+            )}
             <li>
               <div class="set-row">
                 <div class="set-row-main">
                   <p class="set-row-h">{archived ? "Unarchive this repository" : "Archive this repository"}</p>
                   <p class="set-row-d">{archived ? "It's archived: read-only for everyone. Unarchiving lets people push, open issues and pull requests, and run workflows again." : "Mark it archived and read-only: nobody can push, open or comment on issues and pull requests, or run workflows. Everyone who could read it still can, and you can unarchive it here."}</p>
                 </div>
-                {confirm !== "archive" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=archive#danger`}>{archived ? "Unarchive this repository…" : "Archive this repository…"}</Button></div>}
+                {confirm !== "archive" && <div class="set-row-side"><Button href={`${here}?confirm=archive#danger`}>{archived ? "Unarchive this repository…" : "Archive this repository…"}</Button></div>}
               </div>
               {confirm === "archive" && (
                 <Confirm id="archive" neutral title={archived ? `Unarchive ${fullName}?` : `Archive ${fullName}?`} action={here} value={archived ? "unarchive" : "archive"} confirm={`${archived ? "Unarchive" : "Archive"} ${fullName}`} cancel={`${here}#danger`}>
@@ -394,4 +482,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
   .gen-pulls fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }
   .gen-pulls legend { padding: 0; margin-bottom: var(--space-inline); font-size: var(--text-sm); font-weight: var(--fw-medium); }
   .gen-pulls .choice { font-size: var(--text-sm); }
+  .move-pick { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .move-pick select { max-width: 24rem; }
+  .move-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
 </style>

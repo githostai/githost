@@ -142,27 +142,28 @@ const and = (names: readonly string[]) => new Intl.ListFormat("en-US").format(na
     {past.length > 0 && <>{and(past)}'s agents aren't in this list: {past.length === 1 ? "open it" : "open each"} above.</>}
   </p>
 )}
-{page === null ? (
-  <div class="ags-failed" role="status">
-    <Icon name="alert" />
-    <div><h2>What the agents said couldn't be read just now</h2><p>Reload to try again.</p></div>
-    <a class="btn" href={Astro.url.pathname + Astro.url.search}>Reload</a>
-  </div>
-) : rows.length === 0 && before !== undefined ? (
-  <p class="ags-note">Nothing older. <a href={here({})}>Newest statuses</a></p>
-) : rows.length === 0 && unread.length === 0 ? (
-  <slot name="empty" />
-) : (
-  days.map((d, i) => (
-    <section aria-labelledby={`day-${String(i)}`}>
-      <h2 id={`day-${String(i)}`} class="ags-day">{d.name}</h2>
-      <ol class="said-list">
-        {d.rows.map((a) => <AgentStatus agent={a} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
-      </ol>
-    </section>
-  ))
-)}
-<Pagination label="Older statuses" newest={before !== undefined ? here({}) : undefined} older={page?.next != null ? here({ before: page.next }) : undefined} />
+<Pagination label="Older statuses" newest={before !== undefined ? here({}) : undefined} older={page?.next != null ? here({ before: page.next }) : undefined}>
+  {page === null ? (
+    <div class="ags-failed" role="status">
+      <Icon name="alert" />
+      <div><h2>What the agents said couldn't be read just now</h2><p>Reload to try again.</p></div>
+      <a class="btn" href={Astro.url.pathname + Astro.url.search}>Reload</a>
+    </div>
+  ) : rows.length === 0 && before !== undefined ? (
+    <p class="ags-note">Nothing older. <a href={here({})}>Newest statuses</a></p>
+  ) : rows.length === 0 && unread.length === 0 ? (
+    <slot name="empty" />
+  ) : (
+    days.map((d, i) => (
+      <section aria-labelledby={`day-${String(i)}`}>
+        <h2 id={`day-${String(i)}`} class="ags-day">{d.name}</h2>
+        <ol class="said-list">
+          {d.rows.map((a) => <AgentStatus agent={a} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
+        </ol>
+      </section>
+    ))
+  )}
+</Pagination>
 <script>
   import { steerInPlace } from "../../lib/steer-in-place";
   steerInPlace();

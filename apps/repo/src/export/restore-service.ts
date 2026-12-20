@@ -22,7 +22,7 @@ import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import { repoByName, restorableRepoByName } from "@githost/directory/read";
-import { reads } from "@githost/directory/d1";
+import type { Reads } from "@githost/directory/d1";
 import type { Env } from "../cloudflare.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import { EXPORT_ID } from "./export-http.ts";
@@ -79,7 +79,10 @@ async function bounded(
   return text;
 }
 
-async function routeRestoreService(routing: Routing<Env>): Promise<Response> {
+async function routeRestoreService(
+  routing: Routing<Env>,
+  directory: Reads,
+): Promise<Response> {
   const { env, request } = routing;
   const keys = await importIssuerKeys(
     env.PRINCIPAL_PUBLIC_KEYS,
@@ -96,7 +99,6 @@ async function routeRestoreService(routing: Routing<Env>): Promise<Response> {
   if (owner === "" || name === "") return notFound();
   // Marked deleted, the directory hides it: asked again, that call still has to find it.
   const marking = /^\/[^/]+\/deleted\/?$/.test(rest);
-  const directory = reads(env.directory);
   const repoId = marking
     ? (await restorableRepoByName(directory, owner, name))?.repo.id
     : (await repoByName(directory, owner, name))?.id;

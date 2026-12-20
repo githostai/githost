@@ -1,0 +1,55 @@
+---
+/**
+ * The bar of a list whose rows can be ticked (ListRow's `pick`): select all, how many are ticked, and
+ * what to do with them. It's a form of its own (the rows' checkboxes name it), sending their numbers
+ * and the list's address to `action`, so it works without script; script only selects all and counts.
+ *
+ * @example <PickBar slot="pick" id="pick" action={`${projectsPath(name)}/add`} back={Astro.url.pathname + Astro.url.search} noun="issues" />
+ */
+import Icon from "../Icon.astro";
+
+interface Props {
+  id: string;
+  action: string;
+  back: string;
+  /** What the rows are, plural: "issues", "pull requests". */
+  noun: string;
+}
+const { id, action, back, noun } = Astro.props;
+---
+<form id={id} class="pb" method="get" action={action} data-pick-bar>
+  <input type="hidden" name="back" value={back} />
+  <input class="pb-all" type="checkbox" aria-label={`Select all ${noun} on this page`} hidden data-pick-all />
+  <span class="pb-count small" aria-live="polite" data-pick-count></span>
+  <button class="btn btn-sm" type="submit" data-pick-go><Icon name="table" />Add to project…</button>
+</form>
+<style>
+  .pb { display: flex; align-items: center; gap: var(--space-inline); }
+  .pb-all { inline-size: 16px; block-size: 16px; margin: 0; cursor: pointer; } /* spacing: drawn by the browser, set in the bar's own gap */
+  .pb-count:empty { display: none; }
+  .pb-count { font-weight: var(--fw-medium); white-space: nowrap; }
+</style>
+<script>
+  // Select all and the count: the rows' checkboxes name the bar's form by id.
+  for (const bar of document.querySelectorAll<HTMLFormElement>("[data-pick-bar]")) {
+    const rows = [...document.querySelectorAll<HTMLInputElement>(`input[data-pick][form="${CSS.escape(bar.id)}"]`)];
+    const all = bar.querySelector<HTMLInputElement>("[data-pick-all]");
+    const count = bar.querySelector<HTMLElement>("[data-pick-count]");
+    const go = bar.querySelector<HTMLButtonElement>("[data-pick-go]");
+    if (all === null || count === null || go === null || rows.length === 0) continue;
+    all.hidden = false;
+    const show = () => {
+      const n = rows.filter((r) => r.checked).length;
+      all.checked = n === rows.length;
+      all.indeterminate = n > 0 && n < rows.length;
+      count.textContent = n === 0 ? "" : `${String(n)} selected`;
+      go.disabled = n === 0;
+    };
+    all.addEventListener("change", () => {
+      for (const r of rows) r.checked = all.checked;
+      show();
+    });
+    for (const r of rows) r.addEventListener("change", show);
+    show();
+  }
+</script>

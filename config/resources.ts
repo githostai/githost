@@ -13,6 +13,11 @@ export interface D1Resource {
   readonly id?: string | undefined;
   /** Its migration files, relative to the declaring Worker's package. */
   readonly migrationsDir: string;
+  /**
+   * Read replicas near readers, which `pnpm selfhost` turns on. Only for a database whose code reads the
+   * primary wherever a read must see an earlier request's write (docs/contributing/storage.md).
+   */
+  readonly replicated?: true | undefined;
 }
 
 export interface R2Resource {

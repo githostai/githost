@@ -4,6 +4,7 @@
 // (CredentialLimiter), or by address when none is presented. A shed request goes back to the
 // sign-in page with `busy`. A route whose body isn't ported answers 501.
 import { addressKey } from "@githost/lib/client-ip";
+import { reads } from "@githost/directory/d1";
 import { HttpError } from "@githost/lib/http-error";
 import { errorResponse } from "./error-response.ts";
 import type { RateLimit } from "@cloudflare/workers-types";
@@ -69,10 +70,13 @@ async function route(request: Request, env: Env): Promise<Response> {
     return route.path === "/billing/webhook" || route.path.startsWith("/login/")
       ? new Response(null, { status: 429, headers: { "Retry-After": "60" } })
       : SignInFlow.redirect("/signin?error=busy");
+  // The request is a unit of work: one Reads per database for all of it (packages/directory d1.ts).
   const access: SignInFlow.FlowAccess = {
     env,
     rid: request.headers.get("X-Request-Id") ?? crypto.randomUUID(),
     now: Date.now(),
+    directory: reads(env.directory),
+    signin: reads(env.signin),
   };
   const provider = (): ReturnType<typeof SignInFlow.providerOf> =>
     SignInFlow.providerOf(env, params["provider"] ?? "");

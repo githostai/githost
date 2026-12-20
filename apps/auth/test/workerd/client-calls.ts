@@ -1234,6 +1234,13 @@ const CALLS = {
     const access = service(f, sent);
     return ServiceClient.registerAccount(access, f.body);
   },
+  "POST /service/accounts/ids-above": (
+    f: Fixture<{ account: number; agent: number }, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = service(f, sent);
+    return ServiceClient.raiseIdsAbove(access, f.body);
+  },
   "GET /service/oauth/request": (f: AnyFixture, sent: Sent[]) => {
     const access = service(f, sent);
     const params = paramsOf(f);

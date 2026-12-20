@@ -1,17 +1,18 @@
 import type { APIRoute } from "astro";
 import { download } from "../../../../lib/code/download";
 import { repoParam } from "../../../../lib/format";
-import { deleteFrom, imageResponse } from "../../../../lib/repo/images";
+import { deleteFrom, imageOrMissing } from "../../../../lib/repo/images";
 
 /**
  * An image in what someone wrote here (githost/githost#482), for whoever may read the repository's
- * conversation, with their cookie or a token. Anyone else gets exactly what a missing image gets.
+ * conversation, with their cookie or a token. Anyone else gets exactly what a missing image gets:
+ * a 404 drawn as the "Image unavailable" box (missingImage).
  *
  * Calls: the repository (2), then RepoService's stream (1).
  */
 export const GET: APIRoute = ({ params, request, locals }) =>
   download(() =>
-    imageResponse(
+    imageOrMissing(
       locals.services,
       repoParam(params),
       params.id ?? "",

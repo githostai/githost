@@ -5,7 +5,6 @@
 // clears the mark.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { agentLineage, isAgentId } from "@githost/directory/read";
-import { reads } from "@githost/directory/d1";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { creatorPath, MAX_PATH_DEPTH } from "@githost/lib/creator-path";
 import * as Queue from "@githost/lib/queue";
@@ -43,11 +42,7 @@ async function pathOf(
   if (!isAgentId(accountId)) return null;
   const held =
     AccessSetSql.selectLineage(context.sql, accountId) ??
-    (await agentLineage(
-      reads(context.env.directory),
-      accountId,
-      MAX_PATH_DEPTH,
-    ));
+    (await agentLineage(context.directory, accountId, MAX_PATH_DEPTH));
   return held === undefined
     ? AccessSetSql.pathTo(context.sql, accountId, accountId)
     : creatorPath(held.ownerId, held.chain, accountId, isAgentId);

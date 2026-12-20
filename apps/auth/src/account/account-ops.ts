@@ -7,7 +7,6 @@ import {
   type Principal,
   type Token as ClaimsToken,
 } from "@githost/lib/claims";
-import { reads } from "@githost/directory/d1";
 import { setSiteAdmin } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type * as Audit from "@githost/lib/audit";
@@ -938,14 +937,14 @@ async function putSiteAdmin(
     siteAdmin: body.siteAdmin,
   });
   const { accountId } = context.entity;
-  await SignInD1.write(SignInD1.writer(reads(context.env.signin)), [
+  await SignInD1.write(SignInD1.writer(context.signin), [
     body.siteAdmin
       ? SignInD1.upsertAdminQuery(accountId, now)
       : SignInD1.deleteAdminQuery(accountId),
   ]);
   await setSiteAdmin(
     {
-      reads: reads(context.env.directory),
+      reads: context.directory,
       expected: DIRECTORY_MIGRATIONS,
     },
     accountId,

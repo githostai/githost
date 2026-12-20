@@ -10,9 +10,10 @@
 // - Each owner's audit log, entry by entry: when, who by name, what and why (auditKeys).
 //
 // What it doesn't compare, it says (`notCompared`), so finding nothing is never read as more than it is.
-// Ids aren't compared, since each instance gives its own. The acceptance interface's accounts and
-// repositories are left out, as a restore leaves them out. What the copy has besides is named apart from
-// what differs: whoever claimed the second instance is there.
+// Ids aren't compared, since each instance gives its own; nor is an account's `formerIds`, to which a
+// restore adds the backup's id. The acceptance interface's accounts and repositories are left out, as a
+// restore leaves them out. What the copy has besides is named apart from what differs: whoever claimed
+// the second instance is there.
 import { execFile } from "node:child_process";
 import {
   existsSync,
@@ -73,6 +74,9 @@ const ownerOf = (name: string): string =>
 const interfaces = (name: string): boolean =>
   INTERFACE_OWN.has(ownerOf(name).toLowerCase());
 
+/** The keys that hold ids, each instance's own. */
+const IDS: ReadonlySet<string> = new Set(["id", "formerIds"]);
+
 /** A value with its keys in order, a list in its members' order, and no ids: only what it says. */
 function plain(v: unknown): unknown {
   if (Array.isArray(v))
@@ -82,7 +86,7 @@ function plain(v: unknown): unknown {
   if (typeof v !== "object" || v === null) return v;
   return Object.fromEntries(
     Object.entries(v)
-      .filter(([k]) => k !== "id")
+      .filter(([k]) => !IDS.has(k))
       .sort(([x], [y]) => (x < y ? -1 : 1))
       .map(([k, x]) => [k, plain(x)]),
   );
@@ -95,7 +99,7 @@ const same = (a: unknown, b: unknown): boolean =>
 /** The fields `a` and `b` differ in. */
 const fieldsOf = (a: Line, b: Line): string[] =>
   [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
-    (k) => k !== "id" && !same(a[k], b[k]),
+    (k) => !IDS.has(k) && !same(a[k], b[k]),
   );
 
 /** accounts.jsonl: the instance's sign-in, then its accounts by login. */
@@ -387,7 +391,7 @@ async function compareBackups(
   differs.push(...audit.differs);
 
   const notCompared = [
-    "the ids each instance gives, and who may see a restored repository or Project: each is private until it's published",
+    "the ids each instance gives, the former ids a restore keeps beside an account, and who may see a restored repository or Project: each is private until it's published",
     ...[...skipped].map(
       ([t, n]) =>
         `${t}: ${String(n)} rows (${NOT_BY_ROW[t] ?? "a table githost doesn't know, which a restore leaves in the backup"})`,

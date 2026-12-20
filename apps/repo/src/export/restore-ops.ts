@@ -12,6 +12,7 @@
 //   uploads never completed aborted (at most MAX_OPEN_UPLOADS).
 // - drop, and export/restore-expire: the staging goes, its open uploads aborted (at most
 //   MAX_OPEN_UPLOADS).
+import { primaryReads } from "@githost/directory/d1";
 import { isBuiltinBot } from "@githost/directory/read";
 import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -53,6 +54,7 @@ import {
 import { GHOST_ID, remapRow, type Remap } from "./restore-remap.ts";
 import * as RestoreSegment from "./restore-segment.ts";
 import * as RestoreSql from "./restore-sql.ts";
+import { directoryPort } from "../repo/ports.ts";
 import { overLimit } from "../repo/over-limit.ts";
 import * as WikiIndexNote from "../wiki/wiki-index-note.ts";
 import * as PushHooksSchedule from "../pushhooks/pushhooks-schedule.ts";
@@ -148,7 +150,11 @@ async function rows(
     const ids =
       logins.length === 0
         ? new Map<string, number>()
-        : await context.ports.directory.ids(logins, "retired-too");
+        : // A restore resolves what its earlier requests made, which a replica may not have yet: the primary (#475).
+          await directoryPort(
+            context.env,
+            primaryReads(context.env.directory),
+          ).ids(logins, "retired-too");
     // Retired agents too: history names whoever acted. A login the target doesn't have is its ghost.
     RestoreSql.insertPeople(
       context.sql,
@@ -643,7 +649,8 @@ async function markDeleted(
           lastSeq: EventsSql.lastSeq(sql),
           restorableUntil: now + Math.min(deleted.left_ms, RESTORE_WINDOW_MS),
         },
-        now,
+        // Its last change is the backup's, its deletion, as the commit put it: not this restore's time.
+        RepoSql.select(sql)?.updatedAt ?? now,
       );
     },
   );

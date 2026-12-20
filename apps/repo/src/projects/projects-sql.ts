@@ -12,6 +12,7 @@ import migration0023 from "../../migrations/projects/0023-no-seeding.sql";
 import migration0024 from "../../migrations/projects/0024-charts-over-time.sql";
 import migration0025 from "../../migrations/projects/0025-multi-select.sql";
 import migration0026 from "../../migrations/projects/0026-state-log.sql";
+import migration0027 from "../../migrations/projects/0027-more-workflows.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -34,6 +35,12 @@ const projectsMigrations: readonly Migration[] = [
   },
   { aspect: "projects", version: 25, name: "multi-select", sql: migration0025 },
   { aspect: "projects", version: 26, name: "state-log", sql: migration0026 },
+  {
+    aspect: "projects",
+    version: 27,
+    name: "more-workflows",
+    sql: migration0027,
+  },
 ];
 
 // ---- the Project ----
@@ -406,11 +413,20 @@ function fieldsNaming(
   });
 }
 
+/** The most iteration fields a filter's far offsets are read for (fieldsTitled): a Project seldom has two. */
+const MAX_REACHED_FIELDS = 2;
+
 /**
- * `fields` with the iterations `filters` name by title that aren't in their field's kept window:
- * for each value of a qualifier naming an ITERATION field that isn't `@current` and the like and
- * matches no kept iteration's title (case aside), one point read on field_iterations_title. What's
- * found is put in its field in startDate order. No read when every title named is kept.
+ * `fields` with the iterations `filters` name that aren't in their field's kept window, so the filter
+ * reads them in order. For each qualifier naming an ITERATION field: each title it names (a value, or
+ * a side of a range or comparison) that no kept iteration has, case aside, one point read on
+ * field_iterations_title; and when a keyword's offset reaches past the kept window (`@current-5`
+ * when KEPT_COMPLETED are kept, ProjectsFilter.iterationReach), the iterations from today back or
+ * forward as far as it reaches, read on field_iterations_start with a LIMIT of at most
+ * MAX_ITERATION_OFFSET + 3 rows, one read each way for each of the first MAX_REACHED_FIELDS fields
+ * that need it (so at most 2 × 2 × 53 = 212 rows, whatever the filter); a further field's offsets count
+ * among the iterations in hand. What's found is put in its field in startDate order. No read when
+ * everything named is kept.
  */
 function fieldsTitled(
   sql: SqlStorage,
@@ -418,6 +434,8 @@ function fieldsTitled(
   filters: readonly (string | null)[],
 ): Projects.FieldVal[] {
   const missing = new Map<string, readonly [number, string]>();
+  const back = new Map<number, number>();
+  const ahead = new Map<number, number>();
   for (const filter of filters) {
     if (filter === null) continue;
     for (const t of ProjectsFilter.parse(filter)) {
@@ -427,29 +445,74 @@ function fieldsTitled(
       if (f === undefined || f.iteration === null) continue;
       const kept = f.iteration.iterations;
       for (const v of t.values) {
-        if (v.startsWith("@")) continue;
-        const want = v.toLowerCase();
-        if (kept.some((i) => i.title.toLowerCase() === want)) continue;
-        missing.set(String(f.fieldId) + ":" + want, [f.fieldId, v]);
+        const reach = ProjectsFilter.iterationReach(v);
+        back.set(f.fieldId, Math.max(back.get(f.fieldId) ?? 0, reach.back));
+        ahead.set(f.fieldId, Math.max(ahead.get(f.fieldId) ?? 0, reach.ahead));
+        for (const title of reach.titles) {
+          const want = title.toLowerCase();
+          if (kept.some((i) => i.title.toLowerCase() === want)) continue;
+          missing.set(String(f.fieldId) + ":" + want, [f.fieldId, title]);
+        }
       }
     }
   }
-  if (missing.size === 0) return [...fields];
-  const found = [...missing.values()].flatMap(([fieldId, title]) =>
-    sql
-      .exec<IterationRow>(
-        ITERATION_COLUMNS + "WHERE field_id = ? AND title = ? COLLATE NOCASE",
-        fieldId,
-        title,
-      )
-      .toArray()
-      .map((r) => [r.field_id, iterationOfRow(r)] as const),
-  );
+  const day = today();
+  const far = [
+    ...new Set([
+      ...[...back].filter(([, n]) => n > KEPT_COMPLETED).map(([id]) => id),
+      ...[...ahead].filter(([, n]) => n > KEPT_UPCOMING).map(([id]) => id),
+    ]),
+  ].slice(0, MAX_REACHED_FIELDS);
+  const reached = [
+    ...[...back]
+      .filter(([id, n]) => n > KEPT_COMPLETED && far.includes(id))
+      .flatMap(([fieldId, n]) =>
+        sql
+          .exec<IterationRow>(
+            ITERATION_COLUMNS +
+              "WHERE field_id = ? AND start_date <= ? ORDER BY start_date DESC, iteration_id DESC LIMIT ?",
+            fieldId,
+            day,
+            n + 2,
+          )
+          .toArray(),
+      ),
+    ...[...ahead]
+      .filter(([id, n]) => n > KEPT_UPCOMING && far.includes(id))
+      .flatMap(([fieldId, n]) =>
+        sql
+          .exec<IterationRow>(
+            ITERATION_COLUMNS +
+              "WHERE field_id = ? AND start_date > ? ORDER BY start_date, iteration_id LIMIT ?",
+            fieldId,
+            day,
+            n + 1,
+          )
+          .toArray(),
+      ),
+  ];
+  if (missing.size === 0 && reached.length === 0) return [...fields];
+  const found = [
+    ...reached,
+    ...[...missing.values()].flatMap(([fieldId, title]) =>
+      sql
+        .exec<IterationRow>(
+          ITERATION_COLUMNS + "WHERE field_id = ? AND title = ? COLLATE NOCASE",
+          fieldId,
+          title,
+        )
+        .toArray(),
+    ),
+  ].map((r) => [r.field_id, iterationOfRow(r)] as const);
   return fields.map((f) => {
     if (f.iteration === null) return f;
     const ids = new Set(f.iteration.iterations.map((i) => i.id));
     const more = found
-      .filter(([fieldId, i]) => fieldId === f.fieldId && !ids.has(i.id))
+      .filter(([fieldId, i]) => {
+        if (fieldId !== f.fieldId || ids.has(i.id)) return false;
+        ids.add(i.id);
+        return true;
+      })
       .map(([, i]) => i);
     return more.length === 0
       ? f
@@ -1738,6 +1801,26 @@ function selectStatesBefore(
     .toArray();
 }
 
+/**
+ * How many changes from before the log fall after `since`, `limit` at most: whether a chart of every
+ * item walks them all. Reads that many entries of item_states_at.
+ */
+function countStatesBefore(
+  sql: SqlStorage,
+  since: number,
+  before: number,
+  limit: number,
+): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM (SELECT 1 FROM item_states WHERE at > ? AND at < ? ORDER BY at DESC LIMIT ?)",
+      since,
+      before,
+      limit,
+    )
+    .one().n;
+}
+
 /** How much each state gained, or lost where it's less than 0. */
 type StateCounts = Record<Projects.ItemState, number>;
 
@@ -1827,23 +1910,24 @@ function logChange(
   was: Projects.ItemState | null,
   removed: boolean,
 ): number {
+  // The last row, by the key's max (a search: ORDER BY at DESC would plan as a scan).
   const [last] = sql
-    .exec<{ at: number }>("SELECT at FROM state_log ORDER BY at DESC LIMIT 1")
+    .exec<{ at: number } & StateCounts>(
+      "SELECT at, open, completed, not_planned, closed FROM state_log WHERE at = (SELECT max(at) FROM state_log)",
+    )
     .toArray();
   const loggedAt = Math.max(at, last?.at ?? 0, 0);
   const change = changeOf(state, was, 1);
   // On conflict the row there is the last, so what the insert would have written is the sum.
   sql.exec(
-    "INSERT INTO state_log (at, open, completed, not_planned, closed) " +
-      "SELECT ?, coalesce(sum(open), 0) + ?, coalesce(sum(completed), 0) + ?, coalesce(sum(not_planned), 0) + ?, " +
-      "coalesce(sum(closed), 0) + ? FROM (SELECT open, completed, not_planned, closed FROM state_log ORDER BY at DESC LIMIT 1) " +
-      "WHERE true ON CONFLICT (at) DO UPDATE SET open = excluded.open, completed = excluded.completed, " +
+    "INSERT INTO state_log (at, open, completed, not_planned, closed) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT (at) DO UPDATE SET open = excluded.open, completed = excluded.completed, " +
       "not_planned = excluded.not_planned, closed = excluded.closed",
     loggedAt,
-    change.open,
-    change.completed,
-    change.not_planned,
-    change.closed,
+    (last?.open ?? 0) + change.open,
+    (last?.completed ?? 0) + change.completed,
+    (last?.not_planned ?? 0) + change.not_planned,
+    (last?.closed ?? 0) + change.closed,
   );
   if (removed) addToTree(sql, [{ at: loggedAt, change }]);
   return loggedAt;
@@ -1873,9 +1957,10 @@ function loggedChanges(
 
 /** When the log begins: its first change's time; undefined before any change is logged. */
 function logFrom(sql: SqlStorage): number | undefined {
-  return sql
-    .exec<{ at: number }>("SELECT at FROM state_log ORDER BY at LIMIT 1")
-    .toArray()[0]?.at;
+  return (
+    sql.exec<{ at: number | null }>("SELECT min(at) AS at FROM state_log").one()
+      .at ?? undefined
+  );
 }
 
 /** The log's row for a time: the last at or before it; none before the log. */
@@ -3040,19 +3125,27 @@ type WorkflowRow = {
   enabled: number;
   option_id: string | null;
   updated_at: number;
+  by_id: number | null;
+  by_login: string | null;
+  by_type: Projects.ProjectPerson["type"] | null;
 };
+
+/** A workflow as someone changed it: on or off, its option, and who last changed it (none for a copy's). */
+interface WorkflowSet {
+  readonly enabled: boolean;
+  readonly optionId: string | null;
+  readonly updatedAt: number;
+  readonly by: Projects.ProjectPerson | undefined;
+}
 
 /** The workflows someone has changed, by kind; a kind not here runs as GitHub's default. */
 function selectWorkflows(
   sql: SqlStorage,
-): Map<
-  Projects.WorkflowKind,
-  { enabled: boolean; optionId: string | null; updatedAt: number }
-> {
+): Map<Projects.WorkflowKind, WorkflowSet> {
   return new Map(
     sql
       .exec<WorkflowRow>(
-        "SELECT kind, enabled, option_id, updated_at FROM workflows",
+        "SELECT kind, enabled, option_id, updated_at, by_id, by_login, by_type FROM workflows",
       )
       .toArray()
       .map((r) => [
@@ -3061,26 +3154,36 @@ function selectWorkflows(
           enabled: r.enabled === 1,
           optionId: r.option_id,
           updatedAt: r.updated_at,
+          by:
+            r.by_id === null || r.by_login === null || r.by_type === null
+              ? undefined
+              : { id: r.by_id, login: r.by_login, type: r.by_type },
         },
       ]),
   );
 }
 
+/** A workflow set; `by` undefined keeps whoever last changed it (a copy's, or Status's rename). */
 function setWorkflow(
   sql: SqlStorage,
   kind: Projects.WorkflowKind,
   enabled: boolean,
   optionId: string | null,
   at: number,
+  by?: Projects.ProjectPerson,
 ): void {
   sql.exec(
-    "INSERT INTO workflows (kind, enabled, option_id, updated_at) VALUES (?, ?, ?, ?) " +
+    "INSERT INTO workflows (kind, enabled, option_id, updated_at, by_id, by_login, by_type) VALUES (?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT (kind) DO UPDATE SET enabled = excluded.enabled, option_id = excluded.option_id, " +
-      "updated_at = excluded.updated_at",
+      "updated_at = excluded.updated_at, by_id = coalesce(excluded.by_id, by_id), " +
+      "by_login = coalesce(excluded.by_login, by_login), by_type = coalesce(excluded.by_type, by_type)",
     kind,
     enabled ? 1 : 0,
     optionId,
     at,
+    by?.id ?? null,
+    by?.login ?? null,
+    by?.type ?? null,
   );
 }
 
@@ -3259,6 +3362,7 @@ export {
   deleteItem,
   selectStates,
   selectStatesBefore,
+  countStatesBefore,
   changesAfter,
   addToTree,
   logFrom,
