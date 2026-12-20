@@ -7286,8 +7286,9 @@ jobs:
         body: "See #1 and ask @acceptance-agents/builder.",
       });
       expect(
+        // The new issue is the answer: a line above it only when its text named someone it didn't tell.
         r.status === 303 &&
-          /\/acceptance\/atlas\/issues\/\d+\?done=/.test(r.location ?? ""),
+          /\/acceptance\/atlas\/issues\/\d+(\?done=|$)/.test(r.location ?? ""),
         `create: ${r.status} ${r.location}`,
       );
       issueN = Number(/issues\/(\d+)/.exec(r.location!)![1]);
@@ -12994,6 +12995,31 @@ jobs:
       inBudget(`${base}/views/1/add`, adding);
       v = await audit(`${base}/views/1/add`, adding.html);
       expect(v.length === 0, v.join("\n    "));
+      // Create new issue: which repository (the Project, the viewer's recent ones and its links), then
+      // the repository's own New issue, carrying the title and the Project (one read of it).
+      const asking = await b.get(`${base}/views/1/new?choose=1&title=Fence`);
+      expect(
+        asking.status === 200 && shows(asking.html, "Create new issue"),
+        `${base}/views/1/new: ${asking.status}`,
+      );
+      inBudget(`${base}/views/1/new`, asking);
+      v = await audit(`${base}/views/1/new`, asking.html);
+      expect(v.length === 0, v.join("\n    "));
+      const handed = await b.get(
+        `${base}/views/1/new?in=pj-org%2Fsite&title=Fence`,
+      );
+      expect(
+        handed.status === 303 &&
+          (handed.location ?? "").startsWith("/pj-org/site/issues/new?"),
+        `${base}/views/1/new?in=…: ${handed.status} ${handed.location ?? ""}`,
+      );
+      inBudget(`${base}/views/1/new`, handed);
+      const opening = await b.get(handed.location ?? "");
+      expect(
+        opening.status === 200 && shows(opening.html, "for the project"),
+        `${handed.location ?? ""}: ${opening.status}`,
+      );
+      inBudget("/pj-org/site/issues/new", opening);
       // A heading's menu: sort by it, move it, hide it, each a link to the view with that change.
       const headings = (html: string): string[] =>
         [...html.matchAll(/class="hm-name"[^>]*>([^<]*)</g)].map(
@@ -13962,6 +13988,12 @@ jobs:
       const choose = await b.get(`${home}/views/1/add`);
       expect(choose.status === 200, `${home}/views/1/add: ${choose.status}`);
       inBudget(`${home}/views/1/add`, choose);
+      const askingMine = await b.get(`${home}/views/1/new?choose=1`);
+      expect(
+        askingMine.status === 200,
+        `${home}/views/1/new: ${askingMine.status}`,
+      );
+      inBudget(`${home}/views/1/new`, askingMine);
       // Its archive, with an item in it: the directory's number and one page of items, as an org's.
       const projectId = JSON.stringify(mine.createProjectV2.projectV2.id);
       const draft = await gql<{
@@ -14052,6 +14084,57 @@ jobs:
         })
       ).id;
       const base = `/orgs/pt-tools/projects/${n}`;
+
+      // The sidebar's Projects (components/collab/SideProjects.astro) at its worst case: the issue
+      // in 25 Projects, the most it lists, and one more linked to the repository to add it to, under
+      // Edit for someone who can triage.
+      {
+        for (let i = 2; i <= 25; i++) {
+          const more = await gql<{
+            createProjectV2: { projectV2: { number: number } };
+          }>(
+            `mutation{createProjectV2(input:{ownerId:${JSON.stringify(organization.id)},title:"Tools ${String(i)}"}){projectV2{number}}}`,
+          );
+          await api(
+            "POST",
+            `/api/v3/orgs/pt-tools/projectsV2/${more.createProjectV2.projectV2.number}/items`,
+            {
+              body: {
+                type: "Issue",
+                owner: "pt-tools",
+                repo: "work",
+                number: issue.number,
+              },
+            },
+          );
+        }
+        const { repository } = await gql<{ repository: { id: string } }>(
+          'query{repository(owner:"pt-tools",name:"work"){id}}',
+        );
+        const spare = await gql<{
+          createProjectV2: { projectV2: { id: string } };
+        }>(
+          `mutation{createProjectV2(input:{ownerId:${JSON.stringify(organization.id)},title:"Spare"}){projectV2{id}}}`,
+        );
+        await gql(
+          `mutation{linkProjectV2ToRepository(input:{projectId:${JSON.stringify(spare.createProjectV2.projectV2.id)},repositoryId:${JSON.stringify(repository.id)}}){repository{id}}}`,
+        );
+        const issuePage = await b.get(`/pt-tools/work/issues/${issue.number}`);
+        const islandAt = must(
+          /fetch\("(\/_server-islands\/SideProjects\?[^"]+)"/.exec(
+            issuePage.html,
+          )?.[1],
+          "the issue's SideProjects island",
+        );
+        const sideProjects = await b.get(islandAt);
+        expect(
+          sideProjects.status === 200 &&
+            shows(sideProjects.html, "Tools 25") &&
+            shows(sideProjects.html, "Spare") &&
+            shows(sideProjects.html, "Add to project"),
+          `SideProjects: ${sideProjects.status}, not the 25 Projects with Edit's one to add`,
+        );
+      }
 
       // Settings.
       const here = `${base}/settings`;

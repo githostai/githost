@@ -50,6 +50,28 @@ void test("a file runs the tests nearest by imports, and those named for its par
   );
 });
 
+void test("a test that names a file runs for it and for all it imports, however near other tests are", () => {
+  const named = tree({
+    "apps/a/package.json": `{"name":"@x/a"}`,
+    "packages/lib/package.json": `{"name":"@x/lib"}`,
+    "scripts/entry.ts": `import "./lib.ts";`,
+    "scripts/lib.ts": `import "./leaf.ts";`,
+    "scripts/leaf.ts": "",
+    "scripts/image.Dockerfile": "COPY scripts/entry.ts /",
+    "tests/backup/lib.test.ts": `import "../../scripts/lib.ts";`,
+    "tests/backup/image.test.ts": `const ENTRY = "scripts/entry.ts"; const FILE = "scripts/image.Dockerfile";`,
+  });
+  const runs = (...files: string[]): string[] => bearing(named, files).run;
+  // lib.ts has a nearer test, which still runs; the one that reads what entry.ts imports runs too.
+  assert.deepEqual(runs("scripts/leaf.ts"), [
+    "tests/backup/image.test.ts",
+    "tests/backup/lib.test.ts",
+  ]);
+  assert.deepEqual(runs("scripts/image.Dockerfile"), [
+    "tests/backup/image.test.ts",
+  ]);
+});
+
 void test("a test file runs itself; styles, words and a deleted file run none", () => {
   assert.deepEqual(ran("apps/a/test/w1.test.ts"), ["apps/a/test/w1.test.ts"]);
   assert.deepEqual(

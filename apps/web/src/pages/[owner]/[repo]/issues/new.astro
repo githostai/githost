@@ -82,7 +82,9 @@ if (posted !== undefined) {
       // Started from a Project, that one adds it in its place (unless unticked here), apart from the rest.
       const toFrom = from !== undefined && (!can.can_label.ok || values.projects.includes(from.back.projectId));
       // It's open now, whatever its Projects answer: a refusal is said on its page.
-      const refused = await addOpened(s, values.projects.filter((id) => !toFrom || id !== from?.back.projectId), { repoId: found.repoId, full: repo.full_name ?? repo.name, number });
+      // Without triage no Project was offered to tick, so the starting one is the only one.
+      const others = toFrom && !can.can_label.ok ? [] : values.projects.filter((id) => !toFrom || id !== from?.back.projectId);
+      const refused = await addOpened(s, others, { repoId: found.repoId, full: repo.full_name ?? repo.name, number });
       const full = repo.full_name ?? name;
       const back = toFrom && from !== undefined ? await addOpenedTo(s, from.back, { repoId: found.repoId, owner: full.split("/")[0] ?? "", repo: full.split("/")[1] ?? "", number }) : undefined;
       if (refused.length > 0)
@@ -157,7 +159,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
         {can.can_label.ok && (
           <aside class="side" aria-label="Details">
             <SideChoice id="new-assignees" heading="Assignees" chosen={people.items.filter((u) => values.assignees.includes(u.login)).map(shown)} none="No one assigned" edit={people.items.length > 0} find={people.items.length > 8 ? "Find a person or agent" : undefined}>
-              {people.items.map((u) => <label class="choice" data-name={`${u.login} ${shown(u)}`.toLowerCase()}><input type="checkbox" name="assignee" value={u.login} checked={values.assignees.includes(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind saidFor={owner} /></span></label>)}
+              {people.items.map((u) => <label class="choice" data-name={`${u.login} ${shown(u)}`.toLowerCase()}><input type="checkbox" name="assignee" value={u.login} checked={values.assignees.includes(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind /></span></label>)}
               {morePeople && (
                 <div class="field side-others">
                   <label for="assignees_text" class="small">Others</label>

@@ -17,6 +17,7 @@
  *
  * @example <FeatureList level={2} />
  */
+import Label from "./Label.astro";
 import { FEATURES, docsHref, pieces, type Feature } from "../lib/features";
 import Icon from "./Icon.astro";
 
@@ -58,7 +59,7 @@ function split(f: Feature): { head: string[]; tail: string[] } {
           const words = (
             <>
               {head.map((p, j) => (j % 2 === 1 ? <code>{p}</code> : p))}
-              {f.soon && <span class="fl-end">{tail[0]}<span class="fl-soon">Soon</span></span>}
+              {f.soon && <span class="fl-end">{tail[0]}<Label size="sm" class="fl-soon">Soon</Label></span>}
             </>
           );
           return (
@@ -212,17 +213,7 @@ function split(f: Feature): { head: string[]; tail: string[] } {
   .fl-lines code { font-size: 0.9em; }
   .fl-lines .soon > span { color: var(--fg-muted); }
   .fl-end { white-space: nowrap; }
-  .fl-soon {
-    display: inline-block;
-    margin-inline-start: 0.375em; /* spacing: a public page's own composition, scaled to the window */
-    padding: 0 0.5em; /* spacing: a public page's own composition, scaled to the window */
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-full);
-    font-size: var(--text-xs);
-    line-height: 1.5;
-    color: var(--fg-muted);
-    vertical-align: baseline;
-  }
+  .fl-end :global(.fl-soon) { margin-inline-start: 0.375em; } /* spacing: a public page's own composition, scaled to the window */
   @media (max-width: 47.99rem) {
     .fl-s { grid-template-columns: minmax(0, 1fr); }
     /* A line is a link: a finger's height each. */

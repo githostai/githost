@@ -1,7 +1,7 @@
 // The export aspect's ops: a snapshot started, read a page at a time, and dropped (or expired).
 // Every route is the repository's admins' (members:admin) on api's S(api, export). Each call
-// is one SQL transaction and at most one directory read: the owner's login at the start, or a
-// page of `people`'s logins.
+// is one SQL transaction and at most one directory read: the owner's login at the start, a
+// page of `people`'s logins, or those of the people a table page's JSON names.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { requireService } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -209,11 +209,20 @@ async function page(
       // An id the directory no longer has is a login of null: a restore maps it to its ghost.
       rows: ids.map((n) => [n, logins.get(n) ?? null]),
       next: ids.length === PEOPLE_PAGE ? (ids.at(-1) ?? null) : null,
+      people: [],
     };
   }
   const top = open.tops[table];
   if (top === undefined) return noSuchExport();
-  return ExportSql.selectPage(context.sql, t, top, after);
+  const { named, ...rows } = ExportSql.selectPage(context.sql, t, top, after);
+  const logins =
+    named.length === 0
+      ? new Map<number, string>()
+      : await context.ports.directory.logins(named);
+  return {
+    ...rows,
+    people: named.map((n) => [n, logins.get(n) ?? null] as const),
+  };
 }
 
 /** End the snapshot `id`, if it's the one open: its triggers, saved rows and pins go. */

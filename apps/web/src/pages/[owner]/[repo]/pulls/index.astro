@@ -15,9 +15,9 @@ import ListSheet from "../../../../components/collab/ListSheet.astro";
 import PullRow from "../../../../components/collab/PullRow.astro";
 import RecentPushes from "../../../../components/collab/RecentPushes.astro";
 import Layout from "../../../../layouts/Layout.astro";
-import { kindOf, ms, ownersOf, sentenceName } from "../../../../lib/collab";
+import { kindOf, ms, ownersOf, type PageNaming, sentenceName } from "../../../../lib/collab";
 import { waitOf } from "../../../../lib/pull-row";
-import { comparePath, pullPath, queuePath, repoIssuesPath, repoPullsPath, repoParam } from "../../../../lib/format";
+import { comparePath, pageWhere, pullPath, queuePath, repoIssuesPath, repoParam, repoPullsPath } from "../../../../lib/format";
 import { viewerCan } from "../../../../lib/can";
 import { cursorAt, cursorLinks, withCursor } from "../../../../lib/cursor-trail";
 import { OPEN_PULLS_LISTED } from "../../../../lib/code-home";
@@ -27,6 +27,7 @@ import { onRepo, people, pullIds, pullOf } from "../../../../lib/repo/collab";
 import { repoPage } from "../../../../lib/repo/page";
 import { logEntryOf, logIds, logTips, proposedTips, readLog } from "../../../../lib/repo/ref-log";
 import * as PullsClient from "@githost/repo/pulls-client";
+const naming: PageNaming = { where: pageWhere(Astro.params, Astro.url.pathname), me: Astro.locals.me };
 
 const name = repoParam(Astro.params);
 const s = Astro.locals.services;
@@ -132,7 +133,7 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
           revision={p.revision}
           review={p.review_state === "approved" ? "approved" : p.review_state === "rejected" ? "rejected" : null}
           conflict={p.mergeable === false}
-          wait={waitOf({ open: p.state === "open", author: p.user.login, authorShown: sentenceName(p.user), base: p.base.ref, waitingOn: p.waiting_on, draft: p.draft, conflict: p.mergeable === false, queued: data.places.get(p.number) ?? null, failing: p.checks?.failing ?? [], me: me?.name, canReview })}
+          wait={waitOf({ open: p.state === "open", author: p.user.login, authorShown: sentenceName(p.user, naming), base: p.base.ref, waitingOn: p.waiting_on, draft: p.draft, conflict: p.mergeable === false, queued: data.places.get(p.number) ?? null, failing: p.checks?.failing ?? [], me: me?.name, canReview })}
           requested={p.requested_reviewers.map((u) => ({ login: u.login, kind: kindOf(u) }))}
           comments={p.comments + p.review_comments}
         >

@@ -26,6 +26,7 @@
 // so a large repository is many small requests, never one large one. Node built-ins only.
 import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   createReadStream,
   createWriteStream,
   existsSync,
@@ -1120,6 +1121,8 @@ export async function exportRepo(
     const found = damaged.filter((d): d is string => d !== undefined);
     if (found.length > 0) contents.damaged = found;
     const tables: { rows: number; sha256: string }[] = [];
+    // Who the rows' JSON names that `people` doesn't list, each page's: added to it once all are read.
+    const named = new Map<number, string | null>();
     await pool([...m.tables.keys()], EXPORT_WIDTH, async (at) => {
       const t = m.tables[at]!;
       const file = join(dir, "tables", `${t.name}.jsonl`);
@@ -1128,11 +1131,16 @@ export async function exportRepo(
       let after = 0,
         rows = 0;
       for (;;) {
-        const page = await c.json<{ rows: unknown[]; next: number | null }>(
+        const page = await c.json<{
+          rows: unknown[];
+          next: number | null;
+          people: [number, string | null][];
+        }>(
           "GET",
           `${api}/export/${m.id}/tables/${encodeURIComponent(t.name)}?after=${after}`,
         );
         for (const r of page.rows) out.write(JSON.stringify(r) + "\n");
+        for (const [id, login] of page.people) named.set(id, login);
         rows += page.rows.length;
         if (page.next === null) break;
         after = page.next;
@@ -1148,6 +1156,23 @@ export async function exportRepo(
         );
       tables[at] = { rows, sha256: await sha256File(file) };
     });
+    const people = m.tables.findIndex((t) => t.name === "people");
+    if (named.size > 0 && people >= 0) {
+      const file = join(dir, "tables", "people.jsonl");
+      const listed = new Set(
+        readFileSync(file, "utf8")
+          .split("\n")
+          .slice(1)
+          .filter((l) => l !== "")
+          .map((l) => (JSON.parse(l) as [number, string | null])[0]),
+      );
+      const more = [...named].filter(([id]) => !listed.has(id));
+      appendFileSync(file, more.map((r) => JSON.stringify(r) + "\n").join(""));
+      tables[people] = {
+        rows: tables[people]!.rows + more.length,
+        sha256: await sha256File(file),
+      };
+    }
     m.tables.forEach((t, at) => (contents.tables[t.name] = tables[at]!));
     for (let i = 0; i < m.prefixes.length; i++) {
       let cursor = "";

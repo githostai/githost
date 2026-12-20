@@ -2,6 +2,7 @@
 // aspect's own ops, recorded against a fake outbox (piece A's writer stands in), and the rule's
 // edges in the pure recipients function.
 import { describe, expect, it } from "vitest";
+import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
@@ -21,6 +22,7 @@ import {
   T0,
   acting,
   queued,
+  withAct,
   withCollab,
 } from "./fixtures/collab-world.ts";
 
@@ -373,7 +375,7 @@ describe("notify at ingest: the recorder", () => {
     );
   });
 
-  it("asks each account a comment mentions to look now, a writer's and a reader's alike", async () => {
+  it("asks each account a writer's comment mentions to look now, and a reader's only sends it", async () => {
     const reaches = async (by: ReturnType<typeof acting>): Promise<unknown> => {
       const out = await withCollab((access) => {
         const n = IssuesOps.openIssue(
@@ -406,10 +408,68 @@ describe("notify at ingest: the recorder", () => {
       ["inbox:" + String(OTHER)]: "now",
       ["inbox:" + String(AGENT)]: "now",
     });
+    // Someone who can't write here wakes no one: what they wrote waits for each agent's next turn.
     expect(await reaches(person)).toEqual({
-      ["inbox:" + String(OTHER)]: "now",
-      ["inbox:" + String(AGENT)]: "now",
+      ["inbox:" + String(OTHER)]: "send",
+      ["inbox:" + String(AGENT)]: "send",
     });
+  });
+
+  it("only sends what a workflow job writes when a stranger's act set its run going", async () => {
+    const JOB = 9101;
+    const reach = async (
+      startedBy: ReturnType<typeof acting>,
+    ): Promise<unknown> => {
+      const out = await withCollab((access) => {
+        const { sql } = access.context;
+        const n = IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title: "Built" }, mentions: [] },
+          T0,
+        ).number;
+        // The job's token holds write; its run is whoever's act started it.
+        const job = withAct(acting(JOB, "write"), {
+          cause: ActsSql.put(sql, startedBy.act),
+        });
+        const after = EventsSql.lastSeq(sql);
+        IssuesOps.commentOn(
+          access,
+          job,
+          { number: n, body: "@agent look", mentions: [AGENT] },
+          T0 + 1,
+        );
+        return recordAll(access, after);
+      });
+      return out
+        .flatMap((e) => e.puts)
+        .find((p) => p.dest === "inbox:" + String(AGENT))?.item.delivery.reach;
+    };
+    expect(await reach(owner)).toBe("now");
+    expect(await reach(person)).toBe("send");
+  });
+
+  it("only sends an assignment by someone who can triage but not write, so it wakes no agent", async () => {
+    const assigned = async (
+      by: ReturnType<typeof acting>,
+    ): Promise<unknown> => {
+      const out = await withCollab((access) => {
+        const n = IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title: "Yours" }, mentions: [] },
+          T0,
+        ).number;
+        const after = EventsSql.lastSeq(access.context.sql);
+        IssuesOps.assignIssue(access, by, n, [AGENT], "add", T0 + 1);
+        return recordAll(access, after);
+      });
+      return out
+        .flatMap((e) => e.puts)
+        .find((p) => p.dest === "inbox:" + String(AGENT))?.item.delivery.reach;
+    };
+    expect(await assigned(acting(PERSON, "write"))).toBe(null);
+    expect(await assigned(acting(PERSON, "triage"))).toBe("send");
   });
 
   it("tells an issue's subscribers, a status's agent too, of a reference from another, with its sentence, until it closes", async () => {

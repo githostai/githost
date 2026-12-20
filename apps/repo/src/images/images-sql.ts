@@ -1,12 +1,14 @@
 // The images table (backend-sql): one row an image, keyed by its random id.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/images/0001-tables.sql";
+import migration0002 from "../../migrations/images/0002-gone.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Repo from "../repo/repo.ts";
 import type * as Images from "./images.ts";
 
 const imagesMigrations: readonly Migration[] = [
   { aspect: "images", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "images", version: 2, name: "gone", sql: migration0002 },
 ];
 
 type ImageRow = {
@@ -44,7 +46,9 @@ function fromRow(r: ImageRow): Images.Val {
 function selectImage(sql: SqlStorage, imageId: string): Images.Val | undefined {
   const row = sql
     .exec<ImageRow>(
-      "SELECT " + COLUMNS + " FROM images WHERE image_id = ?",
+      "SELECT " +
+        COLUMNS +
+        " FROM images WHERE image_id = ? AND gone_at IS NULL",
       imageId,
     )
     .toArray()[0];
@@ -108,13 +112,64 @@ function markUploaded(
 ): Images.Val | undefined {
   const row = sql
     .exec<ImageRow>(
-      "UPDATE images SET state = 'uploaded', updated_at = ? WHERE image_id = ? RETURNING " +
+      "UPDATE images SET state = 'uploaded', updated_at = ? WHERE image_id = ? AND gone_at IS NULL RETURNING " +
         COLUMNS,
       now,
       imageId,
     )
     .toArray()[0];
   return row === undefined ? undefined : fromRow(row);
+}
+
+/**
+ * An image gone from every read, its row kept until its uploader's day passes so the cap still
+ * counts it. False when there's no such image, or it's gone already.
+ */
+function markGone(sql: SqlStorage, imageId: string, now: number): boolean {
+  return (
+    sql.exec(
+      "UPDATE images SET gone_at = ? WHERE image_id = ? AND gone_at IS NULL",
+      now,
+      imageId,
+    ).rowsWritten > 0
+  );
+}
+
+/** A gone image's row deleted; one that isn't gone is left. */
+function forgetGone(sql: SqlStorage, imageId: string): void {
+  sql.exec(
+    "DELETE FROM images WHERE image_id = ? AND gone_at IS NOT NULL",
+    imageId,
+  );
+}
+
+/**
+ * Which of `ids` (at most MAX_DELETABLE) are here and not gone: all of them, or, given
+ * `uploaderId`, only that account's.
+ */
+function selectPresent(
+  sql: SqlStorage,
+  ids: readonly string[],
+  uploaderId: Repo.AccountId | undefined,
+): string[] {
+  if (ids.length === 0) return [];
+  const marks = ids.map(() => "?").join(", ");
+  const rows =
+    uploaderId === undefined
+      ? sql.exec<{ imageId: string }>(
+          "SELECT image_id AS imageId FROM images WHERE image_id IN (" +
+            marks +
+            ") AND gone_at IS NULL",
+          ...ids,
+        )
+      : sql.exec<{ imageId: string }>(
+          "SELECT image_id AS imageId FROM images WHERE image_id IN (" +
+            marks +
+            ") AND uploader_id = ? AND gone_at IS NULL",
+          ...ids,
+          uploaderId,
+        );
+  return rows.toArray().map((r) => r.imageId);
 }
 
 function deleteImage(sql: SqlStorage, imageId: string): Images.Val | undefined {
@@ -134,4 +189,7 @@ export {
   insertImage,
   markUploaded,
   deleteImage,
+  markGone,
+  forgetGone,
+  selectPresent,
 };

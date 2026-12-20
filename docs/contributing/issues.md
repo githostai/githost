@@ -12,7 +12,7 @@ Read this before you change issues, comments, reviews, statuses or the links bet
 
 ## Acts
 
-**An act keeps who did it, and for whom, as of that moment.** An agent's merge, review or comment carries its owner, so "builder-7 for ines" reads on each. Looked up when it's read, it would cost a call each time, and old acts would be credited to a new owner when an agent changed hands. Work done later in someone's name, such as an auto-merge, keeps their owner too.
+**An act keeps who did it, and for whom, as of that moment.** An agent's merge, review or comment carries its owner, so whom it acted for can be said on each. Looked up when it's read, it would cost a call each time, and old acts would be credited to a new owner when an agent changed hands. Work done later in someone's name, such as an auto-merge, keeps their owner too.
 
 **A draft review has tables of its own.** Reviews, comments and threads are read by lists, counts, the timeline, the merge gate, search and notifications. A "pending" mark in the shared rows would make each of those filter by reader, now and in whatever is added later, and one miss would show a draft to everyone. A draft's id is reserved when it starts, so it keeps it when it's submitted.
 
