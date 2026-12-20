@@ -137,10 +137,11 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1 + READABLE_CALLS,
     summary:
       "The thread list (?all=&participating=&since=&before=&repoId=&place=&reason=&ready=&cursor=&limit=), each repository it names one the owner reads now.",
-    // A row for each thread on the page, which it doesn't count as items yet: the api suite's list reads
-    // 27 with the object's own. Done with up to 10 threads its reader can't read now
+    // Its items are the page it asks for (?limit=): for each, it walks two threads at most
+    // (threads-sql.ts WALKED_EACH) with the slots of those it shows, and as many again to say where a
+    // short page goes on. Done with up to 10 threads its reader can't read now
     // (threads-named.ts FORGET_AT_ONCE), 8 rows each.
-    rows: { read: 20, written: 80 },
+    rows: { read: 20, written: 80, each: { read: 5, written: 0, most: 100 } },
   },
   {
     aspect: "threads",

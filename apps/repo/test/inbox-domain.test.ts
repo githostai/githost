@@ -2790,6 +2790,91 @@ describe("threads: settling, counts and reads", () => {
     expect(kept).toEqual([]);
   });
 
+  it("reads as many rows for a page of unread threads however many read ones are newer, and goes on to them", async () => {
+    const costOf = async (read: number) => {
+      const name = await fresh("stranger");
+      return runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        // Ten unread threads, and `read` read ones newer than all of them.
+        for (let i = 1; i <= 10 + read; i++) {
+          sql.exec(
+            "INSERT INTO threads (key, subject, reason, unread, updated_at) VALUES (?, ?, 'mention', ?, ?)",
+            "0|Issue|" + String(i),
+            JSON.stringify({ type: "Issue", title: String(i), url: "/" }),
+            i <= 10 ? 1 : 0,
+            i,
+          );
+          sql.exec(
+            "INSERT INTO slots (key, subject, reason, seen_facets, now_facets, at, updated_at) VALUES (?, '{}', 'mention', '{}', '{}', 1, 1)",
+            "0|Issue|" + String(i),
+          );
+        }
+        const cursors: { readonly rowsRead: number }[] = [];
+        const metered = new Proxy(sql, {
+          get: (target, p): unknown =>
+            p === "exec"
+              ? (...args: Parameters<SqlStorage["exec"]>) => {
+                  const cursor = target.exec(...args);
+                  cursors.push(cursor);
+                  return cursor;
+                }
+              : Reflect.get(target, p),
+        });
+        const page = (cursor: string | null) => {
+          cursors.length = 0;
+          const after =
+            cursor === null
+              ? null
+              : {
+                  updatedAt: Number(cursor.split(".")[0]),
+                  threadId: Number(cursor.split(".")[1]),
+                };
+          const answer = ThreadsSql.list(
+            metered,
+            {
+              all: false,
+              participating: false,
+              since: null,
+              before: null,
+              repoId: null,
+              cursor,
+              limit: 10,
+            },
+            after,
+            null,
+          );
+          return {
+            titles: answer.threads.map((t) => t.subject.title),
+            next: answer.next,
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+          };
+        };
+        const first = page(null);
+        // Followed to its end, the list reaches every unread thread.
+        const found: string[] = [...first.titles];
+        let next = first.next;
+        let pages = 1;
+        while (next !== null && pages < 1_000) {
+          const p = page(next);
+          found.push(...p.titles);
+          next = p.next;
+          pages++;
+        }
+        return { read: first.read, found: found.length };
+      });
+    };
+    const few = await costOf(100);
+    const many = await costOf(2_000);
+    expect(few.found).toBe(10);
+    expect(many.found).toBe(10);
+    expect(many.read).toBe(few.read);
+    // Within what the route declares for a page of ten.
+    const rows = INBOX_ROUTES.find((r) => r.path === "/threads")?.rows;
+    if (rows?.each === undefined)
+      throw new Error("the list declares nothing each");
+    expect(few.read).toBeLessThanOrEqual(rows.read + 10 * rows.each.read);
+  });
+
   it("skips to a page by number at a row a thread passed over, and lists what a cursor would", async () => {
     const name = await fresh("stranger");
     const got = await runInDurableObject(

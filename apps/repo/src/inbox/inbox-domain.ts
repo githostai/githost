@@ -23,6 +23,7 @@
 // - await testDevice's send: the device is re-read after it, by id, before its outcome is written.
 // - The alarm's receivers: see each (slots-ops.ts, wake-ops.ts, push-ops.ts).
 // - Every write is one transactionSync, so nothing interleaves inside a write.
+import { countItems } from "@githost/lib/row-meter-part";
 import { DurableObject } from "cloudflare:workers";
 import type {
   AlarmInvocationInfo,
@@ -881,6 +882,8 @@ class InboxDomain extends DurableObject<Env> {
           limit: threadsLimit(url),
           skip: skipParam(url),
         };
+        // Its items are the page it asked for: the threads it may walk are so many for each.
+        countItems(q.limit);
         const answer = await ThreadsNamed.namedPage(
           context,
           ThreadsSql.list(sql, q, threadsCursor(url), access.scope),

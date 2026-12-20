@@ -61,11 +61,20 @@ type ThreadRow = {
 
 // A thread's change is its slot's (null once read); a thread with no repository shows its slot's
 // message, which a read keeps.
-const COLUMNS =
+/** A thread's columns, and its slot's, without the FROM. */
+const SELECTED =
   "t.thread_id AS threadId, t.repo, t.subject, t.reason, t.unread, t.updated_at AS updatedAt, " +
   "t.last_read_at AS lastReadAt, t.actor, t.relation, t.role, t.retired_mention_id AS retiredMentionId, t.watch, " +
-  "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text " +
-  "FROM threads t LEFT JOIN slots s ON s.key = t.key";
+  "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text ";
+
+const COLUMNS = SELECTED + "FROM threads t LEFT JOIN slots s ON s.key = t.key";
+
+/**
+ * How many threads one page of the list walks, at most, for each it may show: a filter few threads
+ * match (unread, a reason, a repository) passes over the rest, and a page stops after this many
+ * whatever it found, its `next` going on from there.
+ */
+const WALKED_EACH = 2;
 
 const RELATIONS: readonly Inbox.Relation[] = [
   "person",
@@ -455,9 +464,14 @@ function listThreads(
   }
   if (q.place === "repository") where.push("t.repo_id IS NOT NULL");
   if (q.place === "account") where.push("t.repo_id IS NULL");
+  // Where the walk starts: past the cursor, and past what a numbered page skips.
+  const bounds: string[] = [];
+  const boundArgs: number[] = [];
   if (after !== null) {
     where.push("(t.updated_at, t.thread_id) < (?, ?)");
     args.push(after.updatedAt, after.threadId);
+    bounds.push("(updated_at, thread_id) < (?, ?)");
+    boundArgs.push(after.updatedAt, after.threadId);
   }
   if (q.skip !== undefined && q.skip > 0) {
     // The last thread skipped is found without its slot, and the page goes on from it: an OFFSET on
@@ -472,28 +486,63 @@ function listThreads(
       )
       .toArray()[0];
     if (passed === undefined) return { threads: [], next: null };
-    where.push("(t.updated_at, t.thread_id) < (?, ?)");
-    args.push(passed.updatedAt, passed.threadId);
+    bounds.push("(updated_at, thread_id) < (?, ?)");
+    boundArgs.push(passed.updatedAt, passed.threadId);
   }
+  // The walk: the threads past the cursor, newest first, at most `walk`. The filters keep what the
+  // page shows of them.
+  const walk = WALKED_EACH * q.limit;
+  const bound = bounds.length === 0 ? "" : " AND " + bounds.join(" AND ");
   const rows = sql
     .exec<ThreadRow>(
       "SELECT " +
-        COLUMNS +
-        " WHERE " +
+        SELECTED +
+        "FROM (SELECT * FROM threads INDEXED BY threads_list WHERE done = 0" +
+        bound +
+        " ORDER BY updated_at DESC, thread_id DESC LIMIT ?) t LEFT JOIN slots s ON s.key = t.key WHERE " +
         where.join(" AND ") +
-        " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT ?",
+        " LIMIT ?",
+      ...boundArgs,
+      walk,
       ...args,
       q.limit,
     )
-    .toArray();
+    .toArray()
+    .toSorted(newestFirst);
   const last = rows.at(-1);
+  if (rows.length === q.limit && last !== undefined)
+    return { threads: rows.map(threadOf).filter(keep), next: cursorOf(last) };
+  // A short page: the walk ended there, or went as far as it may, and the list goes on after it.
+  const end = sql
+    .exec<{ updatedAt: number; threadId: number }>(
+      "SELECT updated_at AS updatedAt, thread_id AS threadId FROM threads INDEXED BY threads_list WHERE done = 0" +
+        bound +
+        " ORDER BY updated_at DESC, thread_id DESC LIMIT 1 OFFSET ?",
+      ...boundArgs,
+      walk - 1,
+    )
+    .toArray()[0];
   return {
     threads: rows.map(threadOf).filter(keep),
-    next:
-      rows.length === q.limit && last !== undefined
-        ? String(last.updatedAt) + "." + String(last.threadId)
-        : null,
+    next: end === undefined ? null : cursorOf(end),
   };
+}
+
+/** A list's cursor at a thread: the page after it starts past it. */
+function cursorOf(t: {
+  readonly updatedAt: number;
+  readonly threadId: number;
+}): string {
+  return String(t.updatedAt) + "." + String(t.threadId);
+}
+
+/** The list's order, newest first: threads_list's, kept after the filters. */
+function newestFirst(
+  a: { readonly updatedAt: number; readonly threadId: number },
+  b: { readonly updatedAt: number; readonly threadId: number },
+): number {
+  if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
+  return b.threadId - a.threadId;
 }
 
 /** One thread, not done, within the scope. */
