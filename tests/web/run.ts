@@ -14530,6 +14530,35 @@ jobs:
         "a saved chart's new filter doesn't read as a change",
       );
       landed = await chartPost({
+        action: "new",
+        name: "Over a month",
+        xField: "time",
+        range: "1m",
+        filter: "is:issue",
+      });
+      expect(
+        shows(landed.html, "Saved Over a month.") &&
+          shows(landed.html, "Items by state, over 1 month") &&
+          !shows(landed.html, "This chart has changes"),
+        "a chart over time didn't open as it was saved",
+      );
+      for (const [q, want] of [
+        ["xField=time&range=2w", "Items by state, over 2 weeks"],
+        [`xField=${statusId}`, "Items by Status"],
+      ] as const) {
+        const at = `${charts}?chart=2&${q}`;
+        const other = await b.get(at);
+        expect(
+          other.status === 200 &&
+            shows(other.html, want) &&
+            shows(other.html, "This chart has changes"),
+          `${at}: ${other.status}`,
+        );
+        inBudget(at, other);
+        v = await audit(at, other.html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      landed = await chartPost({
         action: "rename",
         chart: "1",
         name: "Where it stands",
