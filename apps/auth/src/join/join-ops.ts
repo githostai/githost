@@ -10,7 +10,7 @@
 // Interleaving: each op asks who may first, across an await, and then reads and writes the join in one
 // synchronous stretch by one conditional statement, so two that race can't both change it.
 import { HttpError } from "@githost/lib/http-error";
-import { reads, write } from "@githost/directory/d1";
+import { write } from "@githost/directory/d1";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
@@ -36,8 +36,7 @@ const invalid = (message: string): HttpError =>
 const noJoin = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
 
-const signin = (context: Account.Context) =>
-  SignInD1.writer(reads(context.env.signin));
+const signin = (context: Account.Context) => SignInD1.writer(context.signin);
 
 /** This account's join by its id, while it lasts. */
 function find(

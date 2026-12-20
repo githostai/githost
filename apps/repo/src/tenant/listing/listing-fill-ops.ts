@@ -22,7 +22,7 @@ interface ListingFillMessage {
 }
 
 /** Fill the next `limit`, and queue the rest. */
-function step(context: Tenant.Context, limit: number): void {
+function step(context: Tenant.Kept, limit: number): void {
   const { sql, entity } = context;
   context.storage.transactionSync(() => {
     const after = ListingSql.fillAfter(sql);
@@ -49,7 +49,7 @@ function step(context: Tenant.Context, limit: number): void {
  * writes nothing and is tried again by message: the list is missing agents until then, and the
  * Tenant answers everything else.
  */
-function resume(context: Tenant.Context): void {
+function resume(context: Tenant.Kept): void {
   if (ListingSql.fillAfter(context.sql) !== 0) return;
   try {
     step(context, FIRST_PAGE);

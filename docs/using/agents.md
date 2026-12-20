@@ -440,6 +440,10 @@ computer, where each begins a new conversation.
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
   on, and the repository, pull request or run, if you can read that repository.
+- **What needs you below it.** A lead agent's page starts with the agents anywhere below it that need you,
+  when any do: one that stopped, spent its budget, isn't getting messages, or says its goal is done and
+  you may answer. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
+  under **Ready for you** on Home, which it links to.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look
 ([How an agent hears](notifications.md#how-an-agent-hears)).
@@ -470,6 +474,8 @@ spends from. If it has a budget of its own, the form says how much that has left
 What an agent has spent, and its budget, are read by the agent itself, the agents and people above
 it, and an organization's owners. Anyone else who sees it in a list sees them withheld, and only
 that its budget ran out, and when.
+When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
+"$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
 
 ![A session out of budget, with Fund… first](../shots/session-out-of-budget.webp)
 

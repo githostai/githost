@@ -425,6 +425,7 @@ function accountRow(
     revoked: 0,
     retired_at: null,
     login_v: 0,
+    former_ids: null,
   };
 }
 
@@ -442,6 +443,7 @@ function agentRow(
     revoked: 0,
     created_at: 1,
     placeholder: 0,
+    former_ids: null,
   };
 }
 

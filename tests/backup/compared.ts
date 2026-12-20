@@ -11,10 +11,7 @@ import { backupAll, type Client } from "../../scripts/backup.ts";
 /**
  * What a restore doesn't bring back yet, each with the issue it's on. A line goes when that's done.
  */
-const KNOWN = [
-  // #197: a deleted repository restored says it was last updated at the restore.
-  /^[^ ]+: repo: updated_at differs in 1 of 1 rows$/,
-];
+const KNOWN: readonly RegExp[] = [];
 
 /** The repository whose rows are tampered with. */
 const IN = "uporg/upa-whole";

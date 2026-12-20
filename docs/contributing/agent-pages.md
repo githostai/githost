@@ -107,6 +107,26 @@ them all.
 - **Giving it a budget** is beside where one is taken away, for an agent with none. Both are a person's: auth has an agent
   fund from its own budget instead. What has gone already is read from the newest line of the agent's own ledger, because
   the spending shown for an agent with no budget is out of its maker's. One given meanwhile stands.
+- **Spend that has outrun the work** is said under its spend, and only then: "$120 since its last push, 9 hours ago"
+  (`spend-since.ts`). That's at least $25 spent since its work last showed, three or more hours ago. Its work last
+  showed at its newest push, or at its start if it has never pushed. If the activity the page read holds no push,
+  it's as far back as that read goes ("since 7 hours ago, with no push in that time"). Past a day, it's the last
+  day's spend. For one that has never pushed, everything above is since it started, so the line says only "No push
+  yet. It started 20 hours ago."
+  - The figures come from reads the page makes already: its activity, and auth's `slots` on `GET /budget`, the
+    five-minute spend that makes its pace. So it's exact to five minutes.
+  - It's said only from its own budget, and never for an agent with any agent below it, retired ones included: their
+    spend from its budget is in the same slots, and their work is theirs.
+- **What needs you below it** leads a lead's overview, and shows only when something does: each agent at any depth below
+  it that has stopped (by itself, or because someone stopped it), spent its budget, stopped getting messages, or says its
+  goal is met where the reader may answer. Each is /agents' own row (`AgentStatus`, through `spoke.ts` `spokeOfListed`,
+  the same mapping /agents uses), with its one act, so the two lists say the same.
+  - It costs nothing more: the overview reads the subtree once (tree order, its first 100), and "Agents it started" is
+    the part of that read it made itself.
+  - With more than 100 below it, the section says what it read ("…the first 100 agents below it"), never a total it
+    doesn't know, and links to its whole team. So does "Agents it started".
+  - Pull requests waiting for a review come from the review index, not the listing, so the section links to Home's
+    "Ready for you" for them.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.

@@ -5,6 +5,7 @@ import { ELSEWHERE, remapRow } from "../src/export/restore-remap.ts";
 import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -109,7 +110,7 @@ async function repository(
 async function payer(repoId: number): Promise<number[]> {
   const reserved: number[] = [];
   await runInDurableObject(domain(repoId), (instance: RepoDomain) => {
-    const real = portsFromEnv(env);
+    const real = portsFromEnv(env, reads(env.directory));
     instance.ports = {
       ...real,
       tenant: {
@@ -337,7 +338,7 @@ describe("RepoService /export", () => {
     const r = await repository("private");
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       for (let i = 0; i < 1_000; i++) {
         context.sql.exec(
@@ -717,7 +718,7 @@ describe("RepoService /export", () => {
     const kept = await body<Manifest>(await call(r.name, "POST", ""), 201);
     await runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
       instance.context = undefined;
-      instance.initContext();
+      instance.initContext(reads(env.directory));
     });
     expect((await call(r.name, "GET", "/" + kept.id)).status).toBe(200);
   });
@@ -914,7 +915,7 @@ describe("RepoService /export", () => {
       );
     const expireNow = (): Promise<void> =>
       runInDurableObject(domain(r.repoId), (instance: RepoDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no repository");
         ExportOps.expire(context, m.id);
       });
@@ -1774,6 +1775,8 @@ describe("restore", () => {
   });
 
   it("makes a repository's wiki for an administrator's restore, archived or with its wiki off too, and the wiki keeps following its repository (program#395)", async () => {
+    const PARENT_CHANGED = 1_700_000_000_000;
+    const WIKI_CHANGED = PARENT_CHANGED + 5_000;
     const forAdmin = await testSeal({
       iss: "api",
       key: TEST_KEYS.apiPrivate,
@@ -1792,8 +1795,10 @@ describe("restore", () => {
     const parent = await repository("private");
     await payer(parent.repoId);
     await sql(parent.repoId, (s) => {
+      // Its last change as its backup had it, older than its wiki's (#197).
       s.exec(
-        "UPDATE repo SET settings = json_set(settings, '$.archived', json('true'), '$.hasWiki', json('false'))",
+        "UPDATE repo SET updated_at = ?, settings = json_set(settings, '$.archived', json('true'), '$.hasWiki', json('false'))",
+        PARENT_CHANGED,
       );
     });
     await runInDurableObject(domain(parent.repoId), (r: RepoDomain) => {
@@ -1859,7 +1864,10 @@ describe("restore", () => {
     // An export that says otherwise: public, not archived, its wiki on.
     const src = await repository("public");
     await sql(src.repoId, (s) => {
-      s.exec("UPDATE repo SET description = 'the wiki'");
+      s.exec(
+        "UPDATE repo SET description = 'the wiki', updated_at = ?",
+        WIKI_CHANGED,
+      );
       s.exec(
         "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
         A,
@@ -1910,6 +1918,14 @@ describe("restore", () => {
       ...follows,
       description: "the wiki",
     });
+    // Its last change is its backup's, after its repository's: neither its make nor the sync moved it.
+    expect(
+      await sql(
+        made.wikiId,
+        (s) =>
+          s.exec<{ t: number }>("SELECT updated_at AS t FROM repo").one().t,
+      ),
+    ).toBe(WIKI_CHANGED);
     expect(
       await sql(made.wikiId, (s) => s.exec("SELECT oid FROM refs").toArray()),
     ).toEqual([{ oid: A }]);
@@ -2138,13 +2154,15 @@ describe("restore", () => {
       return {
         status: done.status,
         assets: await sql(dst.repoId, (s) =>
-          s.exec("SELECT asset_id, release_id FROM release_assets").toArray(),
+          s
+            .exec("SELECT asset_id, release_id, updated_at FROM release_assets")
+            .toArray(),
         ),
       };
     };
     expect(await into(null)).toEqual({
       status: 200,
-      assets: [{ asset_id: 6, release_id: 5 }],
+      assets: [{ asset_id: 6, release_id: 5, updated_at: 1 }],
     });
     expect(await into("releases")).toEqual({
       status: 409,
@@ -2895,7 +2913,7 @@ describe("restore: no upload left open", () => {
     await sql(r.repoId, (s) => s.exec("UPDATE _r_state SET until = 0"));
     RestoreSql.forgetAllHeld();
     await runInDurableObject(domain(r.repoId), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await RestoreOps.expire(context, r.id);
     });
@@ -3049,7 +3067,7 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
     await runInDurableObject(
       domain(dst.repoId),
       async (instance: RepoDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("not constructed");
         context.sql.exec("UPDATE _r_state SET until = 0");
         RestoreSql.forgetAllHeld();
@@ -3081,7 +3099,7 @@ describe("restore: a commit in steps (proof.githost.ai, Dec 19: one transaction 
         domain(dst.repoId),
         async (instance: RepoDomain) => {
           await instance.alarm();
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("not constructed");
           return RestoreSql.committing(context.sql);
         },
@@ -3320,6 +3338,14 @@ describe("a deleted repository that can still be undeleted (githost#197)", () =>
     expect(row.restorable_until - before - left).toBeGreaterThanOrEqual(0);
     expect(row.restorable_until - before - left).toBeLessThan(60_000);
     expect(row.restorable_until - row.started_at).toBe(RESTORE_WINDOW_MS);
+    // Its last change is its deletion's, as the backup had it, not the restore's time (#197).
+    const updated = (repoId: number) =>
+      sql(
+        repoId,
+        (s) =>
+          s.exec<{ t: number }>("SELECT updated_at AS t FROM repo").one().t,
+      );
+    expect(await updated(dst.repoId)).toBe(await updated(src.repoId));
     expect(await read(dst.repoId)).toBe(404);
     // Asked again, once the directory hides it too, it changes nothing.
     await env.directory
@@ -3330,7 +3356,7 @@ describe("a deleted repository that can still be undeleted (githost#197)", () =>
     expect(await deletion(dst.repoId)).toEqual(now);
     // And once its restore has ended, as it does when its time is up: its first answer may be lost.
     await runInDurableObject(domain(dst.repoId), (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       RestoreSql.drop(context.sql);
     });
@@ -3384,7 +3410,7 @@ describe("a deleted repository that can still be undeleted (githost#197)", () =>
   it("is deleted for good when its restore stops before marking it", async () => {
     const dst = await heldCopy(await deleted());
     await runInDurableObject(domain(dst.repoId), (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       RestoreSql.hold(context.sql, dst.id, 1);
     });

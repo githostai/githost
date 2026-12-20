@@ -1,0 +1,79 @@
+---
+/**
+ * An issue's or pull request's own fields in one Project (`…/issues/<n>/projects/<project>/fields?item=<id>`),
+ * opened from the sidebar's Projects: every field the Project gives it, with its value, set together
+ * (components/projects/ItemFields.astro, lib/projects/item-fields.ts). Saving comes back to the issue's
+ * or pull request's page, saying what changed. Status has its own menu in the sidebar, and is here too.
+ *
+ * Subrequests: the repository (2) and the item with its Project's fields (1); saving, the one write (1).
+ */
+import { HttpError } from "@githost/lib/http-error";
+import Flash from "../../../../../../../../components/Flash.astro";
+import PageHeader from "../../../../../../../../components/PageHeader.astro";
+import ItemFields from "../../../../../../../../components/projects/ItemFields.astro";
+import Layout from "../../../../../../../../layouts/Layout.astro";
+import { after, failure } from "../../../../../../../../lib/collab-forms";
+import { issuePath, repoParam, repoPath } from "../../../../../../../../lib/format";
+import { itemFields, saveItemFields } from "../../../../../../../../lib/projects/item-fields";
+import { projectHref } from "../../../../../../../../lib/projects/project-lists";
+import { repoPage } from "../../../../../../../../lib/repo/page";
+
+const name = repoParam(Astro.params);
+// Names as a sentence lists them: "Priority", "Priority and Estimate", "Priority, Estimate and Notes".
+const listed = (xs: readonly string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
+const num = Number(Astro.params.n);
+const projectId = Number(Astro.params.project);
+const { me, services: s } = Astro.locals;
+const form = Astro.request.method === "POST" ? await Astro.request.formData() : undefined;
+const get = (k: string): string => {
+  const v = form !== undefined ? form.get(k) : Astro.url.searchParams.get(k);
+  return typeof v === "string" ? v : "";
+};
+const itemId = Number(get("item"));
+if (![num, projectId, itemId].every((x) => Number.isSafeInteger(x) && x > 0)) return Astro.rewrite("/404");
+const here = `${issuePath(name, num)}/projects/${String(projectId)}/fields`;
+if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(`${here}?item=${String(itemId)}`)}`, 303);
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+const at = await itemFields(s, found.repoId, num, projectId, itemId);
+if (at === undefined) return Astro.rewrite("/404");
+
+// Back to the issue or pull request it came from, on this repository only.
+const itemPaths = [`${repoPath(name)}/issues/${String(num)}`, `${repoPath(name)}/pull/${String(num)}`];
+const back = itemPaths.includes(get("back")) ? get("back") : issuePath(name, num);
+let refused: string | null = null;
+
+if (form !== undefined) {
+  const read = (prefix: string) => (fieldId: number, multiple: boolean): string => {
+    const k = `${prefix}${String(fieldId)}`;
+    return multiple && prefix === "f_"
+      ? form.getAll(k).filter((v): v is string => typeof v === "string").join(",")
+      : (() => { const v = form.get(k); return typeof v === "string" ? v : ""; })();
+  };
+  try {
+    const done = await saveItemFields(s, at, read("f_"), read("was_"));
+    if ("bad" in done) refused = `Nothing was saved: ${done.bad}`;
+    else {
+      const said = done.changed.length === 0 ? `Nothing changed in ${at.project.title}.` : `Set ${listed(done.changed)} in ${at.project.title}.`;
+      return Astro.redirect(`${after(back, { done: said })}#side-projects`, 303);
+    }
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    refused = `Nothing was saved: ${failure(e)}`;
+  }
+}
+const pull = back.endsWith(`/pull/${String(num)}`);
+---
+<Layout title={`Fields in ${at.project.title} · #${String(num)} · ${name}`} repo={{ name, tab: pull ? "pulls" : "issues", detail: found.detail, openPulls: found.openPulls }}>
+  <div class="ifp stack">
+    <PageHeader title={`Fields in ${at.project.title}`}>
+      <Fragment slot="description">What <a href={back}>#{num}</a> holds in <a href={projectHref(at.project)}>{at.project.title}</a>. Saving sets it there for everyone, as you.</Fragment>
+    </PageHeader>
+    {refused !== null && <Flash variant="danger" title="Not saved." focus>{refused}</Flash>}
+    <ItemFields at={at} action={here} hidden={[["back", back], ["item", String(itemId)]]} />
+    <p><a href={back}>Back to #{num}</a></p>
+  </div>
+</Layout>
+<style>
+  .ifp { max-width: 32rem; }
+</style>

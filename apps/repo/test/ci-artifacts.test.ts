@@ -1,6 +1,7 @@
 // What a job uploads: artifacts and step summaries, and no upload left open.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import * as CiArtifactsOps from "../src/ci/ci-artifacts-ops.ts";
@@ -369,7 +370,7 @@ describe("CI uploads: none left open", () => {
   const inRepo = (w: World, f: (c: Repo.Context) => Promise<void>) =>
     runInDurableObject(w.stub, async (instance: RepoDomain) => {
       instance.context = undefined;
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no repository");
       await f(context);
     });

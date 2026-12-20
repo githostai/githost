@@ -1113,14 +1113,13 @@ async function completeAssetParts(
 async function downloadAsset(
   access: Repo.ContextAccess,
   assetId: number,
-  now: number,
 ): Promise<Releases.AssetDownload> {
   const { context } = access;
   const write = await readerMayWrite(access);
   const { asset, draft } = assetOf(access, assetId);
   if (asset.state !== "uploaded" || (draft && !write)) return notFound("Asset");
   context.storage.transactionSync(() =>
-    ReleasesSql.updateAsset(context.sql, assetId, { downloaded: true }, now),
+    ReleasesSql.countDownload(context.sql, assetId),
   );
   return {
     key: assetKey(asset.repoId, asset.assetId),

@@ -199,7 +199,10 @@ const wantWebkit =
     : given(process.env.PROGRAM_WEBKIT));
 
 /** The pages, from the seed's ids. `mask`: selectors hidden in the shot (what the seed can't freeze). */
-const PAGES = (s: { pulls: Record<string, string | number> }): UiPage[] => [
+const PAGES = (s: {
+  pulls: Record<string, string | number>;
+  issues?: Record<string, string | number> | undefined;
+}): UiPage[] => [
   { id: "ui", path: "/-/ui" },
   { id: "home", path: "/" },
   // The public front page: what a signed-out visitor sees at / (this instance has no PLANS).
@@ -223,6 +226,24 @@ const PAGES = (s: { pulls: Record<string, string | number> }): UiPage[] => [
   // A list with a labeled row (target sizes: a label in a title line).
   { id: "pulls", path: "/geo/atlas/pulls" },
   { id: "actions", path: "/geo/atlas/actions" },
+  // A repository's other tabs and pages, each at both widths.
+  { id: "issues", path: "/geo/atlas/issues" },
+  { id: "issue", path: `/geo/atlas/issues/${s.issues?.diacritics ?? 1}` },
+  { id: "commits", path: "/geo/atlas/commits" },
+  { id: "branches", path: "/geo/atlas/branches" },
+  { id: "tags", path: "/geo/atlas/tags" },
+  { id: "releases", path: "/geo/atlas/releases" },
+  {
+    id: "compare",
+    path: `/geo/atlas/compare?base=main&head=${encodeURIComponent("agents/migration/billing-regions")}`,
+  },
+  { id: "files", path: "/geo/atlas/tree?ref=main" },
+  { id: "file", path: "/geo/atlas/blob?ref=main&path=src%2Findex.ts" },
+  { id: "blame", path: "/geo/atlas/blame?ref=main&path=src%2Findex.ts" },
+  { id: "repo-settings", path: "/geo/atlas/settings" },
+  { id: "wiki", path: "/geo/atlas/wiki" },
+  { id: "repo-agents", path: "/geo/atlas/agents" },
+  { id: "repo-projects", path: "/geo/orbit/projects" },
   { id: "notifications", path: "/notifications" },
   { id: "settings", path: "/settings/profile" },
 ];

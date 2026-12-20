@@ -218,7 +218,8 @@
     "retiring an agent: the issue's timeline reads its work as handed back from it, not as the retirer assigning themselves",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
-    "what the agents spent: two owners' agents report usage on an issue, and the issue's island shows it"
+    "what the agents spent: two owners' agents report usage on an issue, and the issue's island shows it",
+    "an issue showing more of its repository's images than one read asks about offers to delete none past it, in a fixed number of calls"
   ],
   "[owner]/[repo]/issues/index.astro": [
     "Danger zone: an admin archives a repository (read-only, said on its pages) and unarchives it",
@@ -371,6 +372,7 @@
     "Danger zone: an admin deletes a scratch repository by typing its name; a wrong name deletes nothing",
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
     "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
+    "a repository moves to an organization its person owns, from Settings' Danger zone; its old address leads there",
     "keys: save one, let an agent use it, change where it goes, take it away and remove it; each refusal beside its field, a stale change saves nothing, a session on its person's own token gives, and no page ever has a key; axe-clean",
     "page /acceptance/atlas/settings renders real data and is axe-clean",
     "repository General: change visibility through the Danger zone's Confirm; acceptance's can't; axe-clean",
@@ -726,6 +728,9 @@
   "settings/runners/[id].astro": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
   ],
+  "settings/runners/computers/[id].astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "settings/runners/index.astro": [
     "Runners says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
@@ -822,6 +827,12 @@
   ],
   "users/[user]/projects/index.astro": [
     "projects lists: an org's and a person's Projects, open and closed, sorted, searched, paged, New project; private ones to members only; each axe-clean and in budget"
+  ],
+  "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field].astro": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
+  ],
+  "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field]/menu.astro": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
   "../components/collab/SideProjects.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"

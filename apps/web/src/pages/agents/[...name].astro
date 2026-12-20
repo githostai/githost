@@ -13,11 +13,12 @@ import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
 import WriteBox from "../../components/agents/WriteBox.astro";
 import OnCard from "../../components/agents/OnCard.astro";
+import AgentStatus from "../../components/agents/AgentStatus.astro";
 import AgentHeader from "../../components/agents/AgentHeader.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import { headerOf, waitsFor } from "../../lib/account/agent-header";
-import { fundedRecently, stateWords, type AgentState } from "../../lib/account/agent-state";
+import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
@@ -141,7 +142,8 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const field = (k: string) => String(form.get(k) ?? "").trim();
   const action = field("action");
-  const onGoal = await goalAnswer(s, form, Astro.url, goalBack, () => "#goal");
+  // Its own goal comes back to its goal; one below it, to its row in "What needs you below it".
+  const onGoal = await goalAnswer(s, form, Astro.url, goalBack, (agent) => (agent.toLowerCase() === name.toLowerCase() ? "#goal" : `#a-${agentShown(agent, agent.slice(0, agent.indexOf("/")))}`));
   if (onGoal !== null && "redirect" in onGoal) return Astro.redirect(onGoal.redirect, 303);
   goalActed = onGoal;
   // Words to it (components/agents/WriteBox.astro, lib/account/write-to.ts): 3 calls, then a
@@ -612,7 +614,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
+    <AgentHeader slot="header" {...head} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
@@ -717,13 +719,26 @@ const haltRunner = live === undefined ? null : (() => {
           aren't one of those who read it, and nothing is said where its status would be. */}
       {on === null && answersFor && <CouldntRead what={`what ${short} is on`} />}
       {on === null && mayWrite && <WriteBox quiet={formOpen} all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} />}
+      {(a.needsYou.length > 0 || a.belowMore) && (
+        <section aria-labelledby="below-h" class="pf-sec">
+          {/* /agents' own rows (AgentStatus, spoke.ts), so the two lists say the same. Pull requests
+              waiting for a review come from elsewhere, and are on Home. */}
+          <div class="pf-head"><h2 id="below-h">What needs you below it</h2><a class="pf-more" href="/#ready-h">Reviews ready for you</a></div>
+          {a.needsYou.length > 0 && (
+            <ol class="said-list">
+              {a.needsYou.map((b) => <AgentStatus agent={b} links={a.links} mayAct={answersFor} goals={me.name === null ? undefined : { viewer: me.name.toLowerCase(), action: here, acted: goalActed }} />)}
+            </ol>
+          )}
+          {a.belowMore && <p class="pf-quiet">{a.needsYou.length > 0 ? "These are from" : "Nothing needs you among"} the first 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>All of them, in its team</a></p>}
+        </section>
+      )}
       {asks.length > 0 && (
         <section aria-labelledby="asks-h" class="pf-sec">
           <div class="pf-head"><h2 id="asks-h">Said to you</h2><span class="pf-sub">in comments, newest first</span></div>
           <SaidToYou asks={asks} labelledby="asks-h" />
         </section>
       )}
-      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && (e.moment === "started" || e.moment === "resumed"))) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
+      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && (e.moment === "started" || e.moment === "resumed"))) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} notHeard={notHeard(st)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>
@@ -789,7 +804,8 @@ const haltRunner = live === undefined ? null : (() => {
               </li>
             ))}
           </ul>
-          {made !== null && made.total > STARTED_SHOWN && a.started.length > STARTED_SHOWN && <p class="pf-quiet">Showing {STARTED_SHOWN} of the {made.total} agents it started, whoever spoke last first. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
+          {a.belowMore && <p class="pf-quiet">These are from the first 100 agents below it. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
+          {!a.belowMore && made !== null && made.total > STARTED_SHOWN && a.started.length > STARTED_SHOWN && <p class="pf-quiet">Showing {STARTED_SHOWN} of the {made.total} agents it started, whoever spoke last first. <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>See them all</a></p>}
         </section>
       )}
     </div>
@@ -879,37 +895,39 @@ const haltRunner = live === undefined ? null : (() => {
     <section aria-labelledby="repos-h" class="stack-sm">
       <h2 id="repos-h" class="sr-only">Repositories</h2>
       {everywhere && <Flash title="All repositories.">{name} is an administrator: they can read and change every repository.{listed !== null && listed.rows.length > 0 && " The ones listed are where they also hold a grant."}</Flash>}
-      {listed === null ? a !== null && (sess !== null ? (
-        /* Its home lists them to the people it works for, who read its sessions too: refused, the read failed. */
-        <CouldntRead what={`${short}'s repositories`} />
-      ) : (
-        /* Its home doesn't list them to this viewer. The rule is said, not whether it holds back any. */
-        <Blankslate icon="repo" title="No repositories you can see">An agent's repositories are listed for the people it works for.</Blankslate>
-      )) : listed.rows.length === 0 ? (
-        everywhere || listed.next !== null ? null : <Blankslate icon="repo" title="No repositories you can see">{who} has no access to a repository you can read.</Blankslate>
-      ) : (
-        <Box flush>
-          <ul class="box-rows">
-            {listed.rows.map((r) => (
-              <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main"><a href={repoPath(r.name)}>{r.name}</a></span><span class="box-row-side pf-role">{r.effective ? (ROLE[r.role] ?? r.role) : <>{ROLE[r.role] ?? r.role} · <a href={`${repoPath(r.name)}/people`}>granted</a></>}</span></li>
-            ))}
-          </ul>
-        </Box>
-      )}
-      {partial && <p class="pf-stats-note">Only repositories you can see are listed here.</p>}
-      {listed !== null && <Pagination label="Repository pages" newest={at !== null ? withParam(Astro.url, "after", null) : undefined} older={listed.next !== null ? withParam(Astro.url, "after", listed.next) : undefined} />}
+      <Pagination label="Repository pages" newest={listed !== null && at !== null ? withParam(Astro.url, "after", null) : undefined} older={listed !== null && listed.next !== null ? withParam(Astro.url, "after", listed.next) : undefined}>
+        {listed === null ? a !== null && (sess !== null ? (
+          /* Its home lists them to the people it works for, who read its sessions too: refused, the read failed. */
+          <CouldntRead what={`${short}'s repositories`} />
+        ) : (
+          /* Its home doesn't list them to this viewer. The rule is said, not whether it holds back any. */
+          <Blankslate icon="repo" title="No repositories you can see">An agent's repositories are listed for the people it works for.</Blankslate>
+        )) : listed.rows.length === 0 ? (
+          everywhere || listed.next !== null ? null : <Blankslate icon="repo" title="No repositories you can see">{who} has no access to a repository you can read.</Blankslate>
+        ) : (
+          <Box flush>
+            <ul class="box-rows">
+              {listed.rows.map((r) => (
+                <li class="box-row pf-repo"><Icon name="repo" /><span class="box-row-main"><a href={repoPath(r.name)}>{r.name}</a></span><span class="box-row-side pf-role">{r.effective ? (ROLE[r.role] ?? r.role) : <>{ROLE[r.role] ?? r.role} · <a href={`${repoPath(r.name)}/people`}>granted</a></>}</span></li>
+              ))}
+            </ul>
+          </Box>
+        )}
+        {partial && <p class="pf-stats-note">Only repositories you can see are listed here.</p>}
+      </Pagination>
     </section>
   )}
 
   {tab === "activity" && (
     <section aria-labelledby="act-h" class="stack-sm">
       <h2 id="act-h" class="sr-only">Activity</h2>
-      {events.length === 0 ? (
-        activityOlder !== undefined ? <Blankslate icon="pulse" title="Nothing here you can see">None of {who}'s acts on this page are in a repository you can read. Older ones may be.</Blankslate> : <Blankslate icon="pulse" title="No activity yet">{who} hasn't pushed, reviewed or commented in a repository you can see.</Blankslate>
-      ) : (
-        <ActivityFeed client:visible live={at === null} initial={[...events]} cursor={tail} src={feedTail} agent={login} label={`${name}'s events, newest first`} />
-      )}
-      <Pagination label="Activity pages" newest={at !== null ? tabPath("activity") : undefined} older={activityOlder} />
+      <Pagination label="Activity pages" newest={at !== null ? tabPath("activity") : undefined} older={activityOlder}>
+        {events.length === 0 ? (
+          activityOlder !== undefined ? <Blankslate icon="pulse" title="Nothing here you can see">None of {who}'s acts on this page are in a repository you can read. Older ones may be.</Blankslate> : <Blankslate icon="pulse" title="No activity yet">{who} hasn't pushed, reviewed or commented in a repository you can see.</Blankslate>
+        ) : (
+          <ActivityFeed client:visible live={at === null} initial={[...events]} cursor={tail} src={feedTail} agent={login} label={`${name}'s events, newest first`} />
+        )}
+      </Pagination>
     </section>
   )}
   {tab === "sessions" && (

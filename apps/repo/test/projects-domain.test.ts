@@ -2187,6 +2187,69 @@ describe("its fields and items", () => {
     ).toBe(true);
   });
 
+  it("counts an iteration offset past the kept window among every iteration (#501)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Offset sprints");
+    const P = projectOf(p.id);
+    // Week 11 is active; the window keeps Weeks 8 to 10 of those completed.
+    const week = await weekly(P, owner, 10, 4);
+    const stored = await runInDurableObject(
+      P,
+      (_o, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ iteration_id: string; title: string }>(
+            "SELECT iteration_id, title FROM field_iterations WHERE field_id = ? AND title IN ('Week 3', 'Week 6')",
+            week.fieldId,
+          )
+          .toArray(),
+    );
+    const idOf = (title: string): string =>
+      stored.find((r) => r.title === title)?.iteration_id ?? "";
+    const made: Record<string, number> = {};
+    for (const title of ["Week 3", "Week 6"]) {
+      const { item } = await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/drafts", { title }),
+      );
+      await ok(
+        call(P, owner, "PATCH", "/items/" + String(item.itemId), {
+          values: [
+            { fieldId: week.fieldId, value: { iterationId: idOf(title) } },
+          ],
+        }),
+      );
+      made[title] = item.itemId;
+    }
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      ProjectsSql.forget(state.storage.sql);
+    });
+    const found = async (filter: string): Promise<number[]> => {
+      const { view } = await ok(
+        call<Projects.FramedView>(P, owner, "POST", "/views", {
+          name: filter,
+          layout: "table",
+          filter,
+        }),
+      );
+      const { page } = await ok(
+        call<Projects.FramedViewItems>(
+          P,
+          owner,
+          "GET",
+          "/views/" + String(view.number) + "/items",
+        ),
+      );
+      return page.rows.map((r) => r.itemId);
+    };
+    // Only the items' weeks and the window are in hand: counted among them, -5 would be Week 3.
+    expect(await found("week:@current-5")).toEqual([made["Week 6"]]);
+    expect(await found("week:@current-8")).toEqual([made["Week 3"]]);
+    expect(await found("week:@current-7..@current-5")).toEqual([
+      made["Week 6"],
+    ]);
+    expect(await found("week:<@current-6")).toEqual([made["Week 3"]]);
+    expect(await found("week:@current-12")).toEqual([]);
+  });
+
   it("keeps the iterations a patch couldn't see, and items still name theirs", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Kept sprints");
@@ -5245,6 +5308,8 @@ describe("its items follow their issues", () => {
     await history(Projects.MAX_STATE_ROWS + 1000);
     // The oldest of the changes read: 1,000 after the first.
     const oldest = added + 1001 * 600_000;
+    // Nothing logged: counting every item is cut as short, so nothing says otherwise.
+    expect((await read("range=max&filter=Quiet")).wholeWithout).toBe(false);
     for (const query of [
       "range=max",
       asked,
@@ -5427,8 +5492,14 @@ describe("its items follow their issues", () => {
       expect(chart.points.length).toBeGreaterThan(20);
       expect(chart.points).toEqual(chart.points.map((pt) => expected(pt.at)));
     }
-    // A filter takes the walk, which reads too few of the changes: cut short, and said so.
-    expect((await read("range=max&filter=is%3Aissue")).cut).not.toBeNull();
+    // A filter takes the walk, which reads too few of the changes: cut short, and said so, with
+    // whether counting every item would show every day (it would: 400 changes from before the log).
+    const filtered = await read("range=max&filter=is%3Aissue");
+    expect([filtered.cut === null, filtered.wholeWithout]).toEqual([
+      false,
+      true,
+    ]);
+    expect((await read("range=max")).wholeWithout).toBe(false);
 
     // Within what the route declares.
     const used = await rowsOf(P, () => read("range=max"));

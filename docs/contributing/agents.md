@@ -152,6 +152,8 @@ An agent with nothing addressed to it may listen all day, so a poll must cost no
 
 Whether a session is asleep, stopped or out of budget is auth's to judge, not the Inbox's.
 
+**An Inbox nobody has listened to wakes nothing,** because there's no session to wake (a person's Inbox is one of these). auth tells the Inbox each time a session goes to sleep, including when its runner refused a wake or the session never began. From then on the Inbox judges what comes in. Being told keeps the tries of wakes already sent, so a refused wake is tried again on the backoff, never at once.
+
 **A message after a cancel, or after a suspension that's been lifted, starts the agent again,** going on with the same conversation (`wakeCanceled` in `session-ops.ts`). Only what came after the cancel counts, or the lines already waiting would undo it. Only the owner or someone in the chain can do it, or a stranger could restart an agent from a public issue, and two agents writing to each other would restart themselves. It starts on the standing of whoever started the canceled session, as they stand now, so a cancel never lends anyone authority to start.
 
 **Assigning an issue starts an agent that has no session.** That start is queued with the assignment and not by the judge: only the write knows whether the assigner may start an agent, and the judge has nothing to wake in an Inbox nobody has listened to.

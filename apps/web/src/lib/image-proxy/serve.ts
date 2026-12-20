@@ -94,20 +94,40 @@ const SAFE_HEADERS = {
 };
 
 /**
+ * The box's colors: --fg-muted in each scheme (styles/tokens.css), 9.45:1 on the light canvas and
+ * 9.52:1 on the dark one, so its words pass 4.5:1 on either. githost's theme always follows the
+ * system (color-scheme: light dark, no theme of its own to pick), so the image's own
+ * prefers-color-scheme agrees with the page around it.
+ */
+const UNAVAILABLE_STYLE =
+  "rect{stroke:#4a443d}text{fill:#4a443d}@media (prefers-color-scheme:dark){rect{stroke:#c6c3be}text{fill:#c6c3be}}";
+
+/**
+ * The outlined "Image unavailable" box, `label` its accessible name: the one drawing githost shows
+ * in place of any image it won't serve, an outside image the proxy refused (placeholder) or one of
+ * githost's own that's missing or not the reader's to see (lib/repo/images.ts).
+ */
+export function unavailableSvg(label: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="22" viewBox="0 0 150 22" role="img" aria-label="${label}"><title>${label}</title><style>${UNAVAILABLE_STYLE}</style><rect x="0.5" y="0.5" width="149" height="21" rx="4" fill="none" stroke-width="1"/><text x="75" y="15" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="11" text-anchor="middle">Image unavailable</text></svg>`;
+}
+
+/**
  * A placeholder in place of a refused image: an outlined box that reads "Image unavailable" in
  * either theme (a mid gray on transparent), at a badge's height so a row of badges stays a row.
  */
 function placeholder(r: Refusal, head: boolean): Response {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="22" viewBox="0 0 150 22" role="img" aria-label="Image unavailable: ${r.why}"><title>Image unavailable: ${r.why}</title><rect x="0.5" y="0.5" width="149" height="21" rx="4" fill="none" stroke="#8c959f"/><text x="75" y="15" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="11" fill="#8c959f" text-anchor="middle">Image unavailable</text></svg>`;
-  return new Response(head ? null : svg, {
-    status: r.status,
-    headers: {
-      ...SAFE_HEADERS,
-      "content-type": "image/svg+xml",
-      "cache-control": `public, max-age=${MIN_AGE_S}`,
-      "x-githost-image-refused": r.why,
+  return new Response(
+    head ? null : unavailableSvg("Image unavailable: " + r.why),
+    {
+      status: r.status,
+      headers: {
+        ...SAFE_HEADERS,
+        "content-type": "image/svg+xml",
+        "cache-control": `public, max-age=${MIN_AGE_S}`,
+        "x-githost-image-refused": r.why,
+      },
     },
-  });
+  );
 }
 
 /** max-age from the upstream's Cache-Control, held between MIN_AGE_S and MAX_AGE_S. */

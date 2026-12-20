@@ -293,13 +293,16 @@ async function standingOf(
   };
 }
 
-/** The ports a request reaches through, on the caller's seal. */
+/**
+ * The ports one unit of work reaches through, on the caller's seal, reading the directory through
+ * `directory`, the unit's Reads.
+ */
 function portsOf(
   env: Env,
+  directory: Reads,
   seal: string | undefined,
   remembered: Remembered,
 ): ProjectsOps.ProjectPorts {
-  const directory = reads(env.directory);
   const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS };
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
@@ -455,7 +458,8 @@ class ProjectDomain extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     try {
-      return await this.route(request);
+      // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
+      return await this.route(request, reads(this.env.directory));
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
         console.error(error);
@@ -475,13 +479,19 @@ class ProjectDomain extends DurableObject<Env> {
     const { env } = this;
     const { storage } = this.ctx;
     const built = this.schema.built();
+    // The alarm is a unit of work: one directory Reads for all of it.
+    const directory = reads(env.directory);
     if (built) {
       await ProjectsAudit.sendCopies(env, storage);
       try {
         await ProjectsOps.archiveDue(
           storage.sql,
-          portsOf(env, undefined, rememberedFor(new Map(), "visitor"))
-            .indexCounts,
+          portsOf(
+            env,
+            directory,
+            undefined,
+            rememberedFor(new Map(), "visitor"),
+          ).indexCounts,
           Date.now(),
         );
       } catch (error) {
@@ -491,7 +501,7 @@ class ProjectDomain extends DurableObject<Env> {
       ProjectsSql.fillOpenValues(storage.sql);
       await ProjectsExport.expire(storage);
     }
-    await ProjectsRestore.expire(env, storage, built);
+    await ProjectsRestore.expire(directory, storage, built);
     if (this.schema.built()) await this.schedule();
   }
 
@@ -508,7 +518,7 @@ class ProjectDomain extends DurableObject<Env> {
     if (at === null || at > due) await this.ctx.storage.setAlarm(due);
   }
 
-  private async route(request: Request): Promise<Response> {
+  private async route(request: Request, directory: Reads): Promise<Response> {
     const url = new URL(request.url);
     const keys = await importIssuerKeys(
       this.env.PRINCIPAL_PUBLIC_KEYS,
@@ -519,7 +529,7 @@ class ProjectDomain extends DurableObject<Env> {
     requireAccepted(matched.route, opened);
     if (matched.route.path.startsWith("/restore")) {
       requireRestoreClaims(opened);
-      const answer = await this.restore(request, opened, matched);
+      const answer = await this.restore(request, opened, matched, directory);
       // A restore's commit builds the Project: its auto-archive, if on, is due again from here.
       if (this.schema.built()) await this.schedule();
       return answer;
@@ -529,7 +539,7 @@ class ProjectDomain extends DurableObject<Env> {
     if (constructing) this.schema.build();
     else if (!this.schema.built()) return notFound();
     try {
-      return await this.answer(request, opened, matched);
+      return await this.answer(request, opened, matched, directory);
     } finally {
       // What a change left to copy is sent from the alarm; a deleted Project has nothing left.
       if (matched.route.method !== "DELETE" || matched.route.path !== "/") {
@@ -549,6 +559,7 @@ class ProjectDomain extends DurableObject<Env> {
     request: Request,
     opened: OpenedClaims | undefined,
     { route, params }: Matched,
+    directory: Reads,
   ): Promise<Response> {
     const { env } = this;
     const { storage } = this.ctx;
@@ -575,6 +586,7 @@ class ProjectDomain extends DurableObject<Env> {
         return json(
           await ProjectsRestore.rows(
             env,
+            directory,
             storage,
             id,
             params["table"] ?? "",
@@ -584,7 +596,7 @@ class ProjectDomain extends DurableObject<Env> {
         );
       }
       case "POST /restore/:restore/commit": {
-        const made = await ProjectsRestore.commit(env, storage, id, {
+        const made = await ProjectsRestore.commit(directory, storage, id, {
           actor: Audit.actorOf(opened),
           list: MIGRATIONS,
           auditList: AuditSql.migrations,
@@ -600,13 +612,14 @@ class ProjectDomain extends DurableObject<Env> {
       case "POST /restore/:restore/repositories/:repoId(\\d+)":
         await ProjectsRestore.repository(
           env,
+          directory,
           storage,
           id,
           Number(params["repoId"]),
         );
         return noContent();
       case "DELETE /restore/:restore":
-        await ProjectsRestore.drop(env, storage, id, this.schema.built());
+        await ProjectsRestore.drop(directory, storage, id, this.schema.built());
         ProjectsSql.forget(this.sql);
         return noContent();
       default:
@@ -618,6 +631,7 @@ class ProjectDomain extends DurableObject<Env> {
     request: Request,
     opened: OpenedClaims | undefined,
     { route, params }: Matched,
+    directory: Reads,
   ): Promise<Response> {
     const sql = this.sql;
     const now = Date.now();
@@ -656,7 +670,7 @@ class ProjectDomain extends DurableObject<Env> {
       );
       await DirectoryProjects.setCounts(
         {
-          reads: reads(this.env.directory),
+          reads: directory,
           expected: DIRECTORY_MIGRATIONS,
         },
         project.id,
@@ -669,7 +683,7 @@ class ProjectDomain extends DurableObject<Env> {
       if (made.template !== null)
         await DirectoryProjects.setProject(
           {
-            reads: reads(this.env.directory),
+            reads: directory,
             expected: DIRECTORY_MIGRATIONS,
           },
           project.id,
@@ -690,6 +704,7 @@ class ProjectDomain extends DurableObject<Env> {
       actor: Audit.actorOf(opened),
       ports: portsOf(
         this.env,
+        directory,
         sealOf(request, opened),
         rememberedFor(this.ownerAnswers, callerKeyOf(opened)),
       ),
@@ -697,7 +712,13 @@ class ProjectDomain extends DurableObject<Env> {
       now,
     };
     try {
-      return await this.served(ctx, request, opened, { route, params });
+      return await this.served(
+        ctx,
+        request,
+        opened,
+        { route, params },
+        directory,
+      );
     } catch (e) {
       // A service's own routes have no reader to judge.
       throw route.accepts.includes(principal)
@@ -712,6 +733,7 @@ class ProjectDomain extends DurableObject<Env> {
     request: Request,
     opened: OpenedClaims | undefined,
     { route, params }: Matched,
+    directory: Reads,
   ): Promise<Response> {
     const { sql } = this;
     const url = new URL(request.url);
@@ -748,7 +770,12 @@ class ProjectDomain extends DurableObject<Env> {
       case "POST /export":
         requireAdministrator(opened);
         return json(
-          await ProjectsExport.start(this.env, this.ctx.storage, MIGRATIONS),
+          await ProjectsExport.start(
+            this.env,
+            directory,
+            this.ctx.storage,
+            MIGRATIONS,
+          ),
           201,
         );
       case "GET /export/:export":
@@ -759,6 +786,7 @@ class ProjectDomain extends DurableObject<Env> {
         return json(
           await ProjectsExport.page(
             this.env,
+            directory,
             sql,
             params["export"] ?? "",
             params["table"] ?? "",

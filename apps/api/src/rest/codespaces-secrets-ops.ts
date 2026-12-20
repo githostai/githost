@@ -19,7 +19,6 @@ import * as CodespacesAuth from "@githost/auth/codespaces-client";
 import {
   isAgentId,
   namedByIds,
-  reads,
   repoByName,
   reposByIds,
 } from "@githost/directory/read";
@@ -80,7 +79,7 @@ async function repositoriesPage(
   p: { page: number; perPage: number },
   r: Codespaces.Selected,
 ): Promise<Response> {
-  const repos = await reposByIds(reads(call.env.directory), r.repoIds);
+  const repos = await reposByIds(call.directory, r.repoIds);
   const origin = new URL(call.url).origin;
   return paged(call, p, r.totalCount, {
     total_count: r.totalCount,
@@ -318,7 +317,7 @@ async function accountRoute(
         : agentIdsOf(body["selected_agent_ids"]);
     // One directory batch for both selections, so a PUT stays at its three calls.
     await checkSelections(
-      reads(call.env.directory),
+      call.directory,
       o,
       selected ?? [],
       selectedAgents ?? [],
@@ -359,14 +358,14 @@ async function accountRoute(
     if (method !== "PUT") return notAllowed();
     const body = await bodyOf(call.request);
     const ids = idsOf(body["selected_repository_ids"]);
-    await checkSelections(reads(call.env.directory), o, ids, []);
+    await checkSelections(call.directory, o, ids, []);
     await CodespacesClient.setSelected(keys, scope, n, ids);
     return noContent();
   }
   const repoId = Number(repoIdText);
   if (!isId(repoId)) return notFound();
   if (method === "PUT") {
-    await checkSelections(reads(call.env.directory), o, [repoId], []);
+    await checkSelections(call.directory, o, [repoId], []);
     await CodespacesClient.addSelected(keys, scope, n, repoId);
     return noContent();
   }
@@ -404,7 +403,7 @@ async function agentsRoute(
         p.perPage,
         (p.page - 1) * p.perPage,
       );
-      const named = await namedByIds(reads(call.env.directory), r.agentIds);
+      const named = await namedByIds(call.directory, r.agentIds);
       return paged(call, p, r.totalCount, {
         total_count: r.totalCount,
         agents: r.agentIds.flatMap((id) => {
@@ -416,14 +415,14 @@ async function agentsRoute(
     if (method !== "PUT") return notAllowed();
     const body = await bodyOf(call.request);
     const ids = agentIdsOf(body["selected_agent_ids"]);
-    await checkSelections(reads(call.env.directory), o, [], ids);
+    await checkSelections(call.directory, o, [], ids);
     await CodespacesClient.setSelectedAgents(keys, scope, n, ids);
     return noContent();
   }
   const agentId = Number(agentIdText);
   if (!isId(agentId) || !isAgentId(agentId)) return notFound();
   if (method === "PUT") {
-    await checkSelections(reads(call.env.directory), o, [], [agentId]);
+    await checkSelections(call.directory, o, [], [agentId]);
     await CodespacesClient.addSelectedAgent(keys, scope, n, agentId);
     return noContent();
   }

@@ -4,6 +4,7 @@
 // with nothing drained or waited for between.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "@githost/lib/claims";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
@@ -532,7 +533,7 @@ describe("an agent that makes a repository", () => {
     const lists = await runInDurableObject(
       env.TenantDomain.getByName("t" + String(PERSON)),
       (instance: TenantDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         context.storage.transactionSync(() =>
           MadeRepos.left(context, made.repoId),
