@@ -572,10 +572,22 @@ type ReadyRow = {
 };
 
 /**
+ * READY's lines that wait for a turn, found from asks_outside: the slots they're the asks of, never
+ * the rest of what's unacknowledged. Each was asked for by others, and an acknowledgment forgets it.
+ */
+const READY_WAITING =
+  " FROM asks a INDEXED BY asks_outside CROSS JOIN slots s ON s.key = a.key CROSS JOIN threads th ON th.key = s.key" +
+  " WHERE a.outside > 0 AND s.fired IS NOT NULL AND (s.delivered IS NULL OR s.delivered != s.fired)" +
+  " AND +th.unread = 1 AND +th.done = 0" +
+  " AND (s.wait_until IS NULL OR s.wait_until <= ?)" +
+  " AND (s.key || char(9) || s.fired) NOT IN (SELECT value FROM json_each(?))";
+
+/**
  * The ready slots within the scope that wait for a turn (`waits`), or those that don't: oldest first
- * (by the slot's newest event), at most `limit`. Read through slots_unacked, in its order: nothing
- * sorts, and each call walks what's unacknowledged, so the caller reads the waiting ones only when
- * they'd go.
+ * (by the slot's newest event), at most `limit`. Those that don't are read through slots_unacked, in
+ * its order, so nothing sorts. Those that do are read from their asks and sorted, so the read is as
+ * long as the lines that wait, never the Inbox's other lines. The caller reads the waiting ones only
+ * when they'd go.
  */
 function readySlots(
   sql: SqlStorage,
@@ -594,10 +606,7 @@ function readySlots(
         " AS said, th.thread_id AS threadId, th.updated_at AS updatedAt, s.admin, th.reason, s.reach, " +
         WAITS_TURN +
         " AS waits" +
-        READY +
-        " AND " +
-        (waits ? "" : "NOT ") +
-        WAITS_TURN +
+        (waits ? READY_WAITING : READY + " AND NOT " + WAITS_TURN) +
         " AND " +
         scoped.sql +
         " ORDER BY s.at, s.key LIMIT ?",
@@ -609,24 +618,31 @@ function readySlots(
     .toArray();
 }
 
+/**
+ * How many are ready within the scope, and how many of them wait for a turn, counted to `most` at
+ * most: a count of all of them would read the whole backlog on every take.
+ */
 function countReady(
   sql: SqlStorage,
   t: number,
   handed: readonly string[],
   scope: Inbox.Scope | null,
+  most: number,
 ): { readonly all: number; readonly waits: number } {
   const scoped = scopeTerm(scope, "th");
   return sql
     .exec<{ all: number; waits: number }>(
-      "SELECT COUNT(*) AS 'all', COUNT(CASE WHEN " +
+      "SELECT COUNT(*) AS 'all', COALESCE(SUM(w), 0) AS waits FROM (SELECT " +
         WAITS_TURN +
-        " THEN 1 END) AS waits" +
+        " AS w" +
         READY +
         " AND " +
-        scoped.sql,
+        scoped.sql +
+        " LIMIT ?)",
       t,
       JSON.stringify(handed),
       ...scoped.args,
+      most,
     )
     .one();
 }
