@@ -452,9 +452,9 @@ async function reportSeal(repoId: number, job: number): Promise<string> {
   });
 }
 
-/** The engine's claim for one of its containers' agents, or another issuer's or purpose's like it. */
+/** The engine's claim for one of its containers' agents (or naming none), or another issuer's or purpose's like it. */
 async function keyUseSeal(
-  agentId: number,
+  agentId: number | undefined,
   {
     iss = "engine",
     purpose = "key",
@@ -465,8 +465,11 @@ async function keyUseSeal(
     ring: "service",
   });
   return await signClaims(key, {
-    sub: { kind: "service", purpose, for: agentId },
-    aud: ["api", "repo"],
+    sub:
+      agentId === undefined
+        ? { kind: "service", purpose, anonymous: true }
+        : { kind: "service", purpose, for: agentId },
+    aud: ["api", "auth", "repo"],
     exp: Date.now() + 60_000,
     rid: "test-" + String(++sealsSigned),
   });
@@ -1030,7 +1033,7 @@ function fakePitr(s: Sent): Answer | undefined {
   };
 }
 
-/** An administrator's reads of an account (B-17..B-20): mona (101) and her agent scout. */
+/** An administrator's reads of an account: mona (101) and her agent scout. */
 function fakeAdminAccount(s: Sent): Answer | undefined {
   const id = Number(s.name.replace(/^\D+/, ""));
   const agent = id === SCOUT_ID;
@@ -2381,7 +2384,7 @@ function fakeOrgPeople(s: Sent): Answer | undefined {
         };
   if (s.method === "DELETE" && s.path === "/reach/teams/7")
     return { status: 204, body: null };
-  // A team's grant on the org's repository pin (501): B-13.
+  // A team's grant on the org's repository pin (501).
   if (s.method === "PUT" && s.path === "/reach/teams/7/grants/501")
     return { status: 204, body: null };
   if (s.method === "DELETE" && s.path === "/reach/teams/7")

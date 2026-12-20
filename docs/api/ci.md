@@ -93,7 +93,7 @@ statuses too.
 What `actions/upload-artifact` stored ([CI and workflows](../using/ci.md), _Artifacts_). An artifact: `id, node_id, name, size_in_bytes, url, archive_download_url, expired, digest ("sha256:<hex>" of the zip), created_at, updated_at, expires_at, workflow_run: {id, repository_id, head_repository_id, head_branch, head_sha}` (`repository_id` and `head_repository_id` are null). Reads need read access; DELETE needs write.
 
 - `GET …/actions/runs/:run_id/artifacts?name=<name>` → `{"total_count", "artifacts": [artifact]}`, newest first, every attempt's, expired ones included (`expired: true`). Paged.
-- `GET …/actions/artifacts?name=<name>` → the same, for the whole repository.
+- `GET …/actions/artifacts?name=<name>` → the same, for the repository's newest 10,000 artifacts, deleted ones counted among them. `total_count` and `name` cover only those: a name that only an older artifact has answers none. That artifact is still in its run's list, and at its id.
 - `GET …/actions/artifacts/:artifact_id` → artifact.
 - `GET …/actions/artifacts/:artifact_id/zip` → the zip, `application/zip`, streamed from one R2 read, with `content-disposition: attachment; filename="<name>.zip"` and `x-githost-digest`. GitHub redirects to blob storage; we send the bytes (clients that follow redirects get the same thing). 410 if expired; other archive formats 404.
 - `DELETE …/actions/artifacts/:artifact_id` → 204.
