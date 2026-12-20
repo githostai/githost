@@ -375,7 +375,7 @@ function Heard({ run }: { run: readonly Entry[] }) {
               (p, i) =>
                 p.name ? (
                   <span key={i} className="tx-heard-name">
-                    {p.text}
+                    <span>{p.text}</span>
                   </span>
                 ) : (
                   p.text

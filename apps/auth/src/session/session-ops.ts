@@ -5165,6 +5165,10 @@ function endedMoment(before: Session.Val, why: string): Moment {
     until: null,
     detail,
   });
+  // Its person closed it on their own computer, the runner says, or the plugin there: how such a run
+  // is over, not a fault. Nobody's told, and the words say how (ending.ts's `closed`).
+  if (why === ENDED_THERE)
+    return { moment: "ended", why: null, until: null, detail: why };
   // Asked for, whatever the runner added: "stopped, not confirmed: …", "retired; its folder was kept: …".
   if (why.startsWith("stopped"))
     return ended("stopped", why === "stopped" ? null : Session.wordsOf(why));
@@ -6328,14 +6332,7 @@ function endMachineSession(
     SessionSql.move(context.sql, session, "ended", now, { why }) === undefined
   )
     return;
-  recordMachineMoment(
-    context,
-    session,
-    why === ENDED_THERE
-      ? { moment: "ended", why: null, until: null, detail: null }
-      : endedMoment(session, why),
-    now,
-  );
+  recordMachineMoment(context, session, endedMoment(session, why), now);
   recompact(context);
   TranscriptOps.scheduleAfterChange(context);
   endGrant(context, now);

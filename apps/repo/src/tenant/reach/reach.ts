@@ -686,6 +686,8 @@ interface PeopleGroup {
   readonly people: readonly Person[];
   /** For more of this group, as `after` with its `role`; null when there are no more. */
   readonly next: string | null;
+  /** How many are in the group; null when this read didn't look at all of them. */
+  readonly total: number | null;
 }
 
 interface PeopleByRoleAnswer {

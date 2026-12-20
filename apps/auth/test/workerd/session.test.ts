@@ -4210,6 +4210,20 @@ describe("a session's moments, for its supervisors", () => {
     expect((await toMaker()).slice(1)).toEqual([
       "mona/scout stopped without being asked",
     ]);
+    // Closed by its person on their own computer: how it's over, said so, and nobody's told.
+    const closed = await started();
+    const at = await mark();
+    await move(moveOf(closed, 1, "running"));
+    await move(moveOf(closed, 2, "ended", { why: "ended on its machine" }));
+    expect((await moments(at)).at(-1)).toEqual({
+      moment: "ended",
+      why: null,
+      until: null,
+      detail: "ended on its machine",
+    });
+    expect((await toMaker()).slice(1)).toEqual([
+      "mona/scout stopped without being asked",
+    ]);
     // Its runner refuses a wake: failed, said once.
     const third = await started();
     const since = await mark();
@@ -7028,7 +7042,8 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     expect(await startMoments()).toEqual([
       { moment: "started", ...plain },
       { moment: "resumed", ...plain },
-      { moment: "ended", ...plain },
+      // Closed there, as its runner says it: ending.ts reads the words as `closed`.
+      { moment: "ended", ...plain, detail: "ended on its machine" },
     ]);
   });
 

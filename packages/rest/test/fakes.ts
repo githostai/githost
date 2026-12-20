@@ -1061,7 +1061,7 @@ const inboxThreads: readonly Inbox.Thread[] = [
   MESSAGE_THREAD,
 ];
 /** The id of the delivery the fake Inbox gives: every thread it has. */
-export const DELIVERY = "0123456789abcdef";
+export const DELIVERY = "0123456789ab";
 /** The next-page cursor the fake Inbox gives a full first page. */
 export const INBOX_NEXT = "1700000000000.1";
 
@@ -1720,7 +1720,13 @@ function collabHandler(calls: CollabCall[]): Handler {
         { status: 405, headers: { "Content-Type": "application/json" } },
       );
     if (method === "PUT" && /^\/pulls\/\d+\/merge$/.test(url.pathname))
-      return { ok: true, oid: "f".repeat(40), method: "rebase", merged: true };
+      return {
+        ok: true,
+        oid: "f".repeat(40),
+        method: "rebase",
+        merged: true,
+        bypass: null,
+      };
     if (method === "POST" && /^\/pulls\/\d+\/reviews$/.test(url.pathname))
       return {
         ...COLLAB_FIXTURES.theOwnerApproves.answer,
