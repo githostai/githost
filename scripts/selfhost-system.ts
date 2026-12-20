@@ -88,6 +88,7 @@ import { deployInOrder } from "./selfhost/deploy-in-order.ts";
 import {
   askSignIn,
   checkSignedIn,
+  pickRepo,
   gitToken,
   type Checked,
 } from "./selfhost/sign-in.ts";
@@ -1085,8 +1086,8 @@ for (const d of d1s) {
 // The deploying agent's token, to ask for sign-in with (scripts/selfhost/sign-in.ts). It has to work before the
 // upload: one already refused (an account suspended, a token revoked) would read as the deploy breaking sign-in.
 const tokenFound = gitToken(host);
-const askWith = (token: string) =>
-  askSignIn({ probe: () => checkSignedIn(host, token), say });
+const askWith = (token: string, repo?: string) =>
+  askSignIn({ probe: () => checkSignedIn(host, token, repo), say });
 const refusedBefore =
   tokenFound === undefined ? undefined : await askWith(tokenFound);
 const token = refusedBefore === undefined ? tokenFound : undefined;
@@ -1097,6 +1098,16 @@ say(
       ? `  !! git has no credential for https://${host}: nothing checks sign-in`
       : `  !! the deploying agent's token is refused before anything is uploaded (${refusedBefore.name}, ${refusedBefore.detail}): nothing checks sign-in. If nobody can sign in now, that isn't this deploy's doing.`,
 );
+// A repository that token reads now, to read again after each upload.
+const picked = token === undefined ? undefined : await pickRepo(host, token);
+const askRepo =
+  picked !== undefined && "repo" in picked ? picked.repo : undefined;
+if (picked !== undefined)
+  say(
+    "repo" in picked
+      ? `  after each upload it also reads ${picked.repo}`
+      : `  !! no repository to read with that token (${picked.why}): after each upload only sign-in and MCP's whoami are asked, so clone one yourself at the end`,
+  );
 
 step("Deploy");
 const deployStart = new Date().toISOString();
@@ -1159,7 +1170,7 @@ const deployed = await deployInOrder(afterFirst(order, firsts).map(deployOf), {
   ...(token !== undefined
     ? {
         uploaded: async (worker: string) => {
-          failing = await askWith(token);
+          failing = await askWith(token, askRepo);
           say(
             failing === undefined
               ? `  ${worker}: sign-in held after its upload`

@@ -1003,13 +1003,8 @@ async function reclaim(context: Repo.Context): Promise<void> {
     const hidden = packs.filter((p) => p.hidden).map((p) => p.key);
     const split = { visible, hidden };
     // A scan's reachable set (readable.rs), garbage unless its swap puts it in force.
-    const reach =
-      pick === undefined
-        ? {
-            key: `${storageKey(context.entity.repoId)}/${String(now)}-${crypto.randomUUID()}.reach`,
-            seq,
-          }
-        : null;
+    const reachKey = `${storageKey(context.entity.repoId)}/${String(now)}-${crypto.randomUUID()}.reach`;
+    const reach = pick === undefined ? { key: reachKey, seq } : null;
     if (reach !== null)
       PacksSql.insertGarbage(
         sql,
@@ -1023,7 +1018,7 @@ async function reclaim(context: Repo.Context): Promise<void> {
             kind: "scan",
             ...roots.job,
             ...split,
-            ...(reach === null ? {} : { reach: reach.key }),
+            reach: reachKey,
           }
         : {
             kind: "rewrite",
@@ -1066,7 +1061,7 @@ async function reclaim(context: Repo.Context): Promise<void> {
         key: job.key,
         extras: collect?.extras ?? [],
         older: collect?.older ?? olderThan(packs, job.pack),
-        ...(job.kept === undefined ? {} : { kept: job.kept }),
+        kept: job.kept,
       });
     }
     QueueSql.enqueue<SwapMessage>(
@@ -1119,22 +1114,10 @@ function swapScan(
   // Each pack the report names is an item: its counts read, and written where they changed (replaceLive).
   countItems(value.packs.length);
   const listed = new Set(packs.map((p) => p.key));
-  const hidden = new Set(packs.filter((p) => p.hidden).map((p) => p.key));
-  // An engine from before the split says nothing of what's hidden: a hidden pack is then taken to
-  // hold only what it should, and a pack that isn't, nothing it shouldn't. Its scan clears only a
-  // refused ref's marks (unreachable, so it sees them), never a deletion's or a move's.
-  const split = value.split === true;
-  const clear =
-    marksClear(sql, job.jobId) &&
-    (split || PacksSql.selectWork(sql, MARKED) === undefined);
+  const clear = marksClear(sql, job.jobId);
   PacksSql.replaceLive(
     sql,
-    value.packs
-      .filter((p) => listed.has(p.key))
-      .map((p) => ({
-        ...p,
-        hidden: split ? (p.hidden ?? 0) : hidden.has(p.key) ? p.live : 0,
-      })),
+    value.packs.filter((p) => listed.has(p.key)),
     now,
     clear,
   );
@@ -1153,12 +1136,12 @@ function swapScan(
 /**
  * A scan's reachable set, in force from its swap: what a read by id is checked against from then
  * on (selectReadable), the one it replaces garbage. Only one the job asked for, and never one older
- * than the set in force. An engine from before it stores none, and the set in force stays.
+ * than the set in force.
  */
 function adoptReach(
   sql: SqlStorage,
   job: PacksSql.JobVal,
-  reported: string | undefined,
+  reported: string,
   now: number,
 ): void {
   const reach = job.reach;
@@ -1189,7 +1172,7 @@ function swapRewrite(
   now: number,
 ): boolean {
   const [pick] = job.inputs;
-  const kept = value.kept ?? null;
+  const { kept } = value;
   const stored = [
     value.key,
     ...value.extras.map((x) => x.key),
@@ -1252,17 +1235,9 @@ function swapRewrite(
     markReclaim(sql, now + (listWrong ? RECLAIM_RETRY_MS : RECLAIM_COLLECT_MS));
     return false;
   }
-  // Asked to keep apart what only kept roots reach, by an engine that didn't (one from before
-  // it): the output may hold it, so it's marked until a scan says otherwise.
-  const unsplit = collect.kept !== undefined && value.kept === undefined;
-  if (value.objects > 0) {
+  if (value.objects > 0)
     PacksSql.replaceInPlace(sql, pick, value, kept !== null);
-    if (unsplit) {
-      PacksSql.markUnknown(sql, "all");
-      // In doubt what the output holds: no cover vouches for it either.
-      CoverOps.dropAll(sql, "a rewrite in doubt of what it kept", now);
-    }
-  } else {
+  else {
     PacksSql.deletePack(sql, pick);
     PacksSql.insertGarbage(sql, value.key, "the rewrite kept nothing", now);
   }
