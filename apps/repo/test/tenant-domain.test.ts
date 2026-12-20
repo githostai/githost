@@ -10,6 +10,7 @@ import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ViewsOps from "../src/tenant/views/views-ops.ts";
 import * as RefusedReplayOps from "../src/tenant/ingest/refused-replay-ops.ts";
 import * as IngestSql from "../src/tenant/ingest/ingest-sql.ts";
+import * as ReachToldOps from "../src/tenant/reach/reach-told-ops.ts";
 import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -2224,6 +2225,76 @@ describe("usage notices", () => {
     await wrong.text();
   });
 
+  it("tells every agent that waits at the machine limit once it's lifted, however many alarms that takes", async () => {
+    const limit = (limitMicros: number | null) =>
+      ok(
+        t(),
+        "PUT",
+        "/usage/machines",
+        { kind: "service", iss: "api", purpose: "places", for: null },
+        { limitMicros },
+      );
+    const tenant = env.TenantDomain.getByName(t());
+    const state = () =>
+      runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) => ({
+        waits: s.storage.sql
+          .exec<{ id: string }>("SELECT runner_id AS id FROM machine_waits")
+          .toArray()
+          .map((r) => r.id),
+        queued: s.storage.sql
+          .exec<{ scheduled: number }>(
+            "SELECT scheduled FROM actor_queue WHERE type = 'machines/lifted'",
+          )
+          .toArray()
+          .map((r) => r.scheduled),
+      }));
+    const drain = async () => {
+      for (let i = 0; i < 8; i++) await runDurableObjectAlarm(tenant);
+    };
+    await limit(0);
+    const runners = Array.from({ length: 9 }, (_, i) => "wait-" + String(i));
+    for (const runnerId of runners) {
+      const refused = await call(
+        t(),
+        "POST",
+        "/usage/minutes/admit",
+        repoSvc("admit"),
+        { runnerId },
+      );
+      expect(refused.status).toBe(403);
+      await refused.text();
+    }
+    // Still at it: nobody is told, and it looks again when the month turns.
+    await drain();
+    const held = await state();
+    expect(held.waits.toSorted()).toEqual(runners);
+    expect(held.queued).toHaveLength(1);
+    expect(held.queued[0]).toBeGreaterThan(Date.now());
+    // Lifted: all nine, over three runs of at most four.
+    await limit(null);
+    await drain();
+    expect(await state()).toEqual({ waits: [], queued: [] });
+  });
+
+  it("answers what cloud machines cost only to the person, or an organization's owners", async () => {
+    const asked = async (tenant: Account, who: Caller) => {
+      const res = await call(tenantName(tenant), "GET", "/usage/machines", who);
+      await res.text();
+      return res.status;
+    };
+    expect(await asked("person", as("person"))).toBe(200);
+    expect(await asked("person", as("stranger"))).toBe(404);
+    expect(await asked("org", as("person"))).toBe(200);
+    expect(await asked("org", as("member"))).toBe(403);
+    expect(await asked("org", as("stranger"))).toBe(404);
+    // Nobody sets the limit but whoever runs the githost: no one's own seal does.
+    const set = await call(t(), "PUT", "/usage/machines", as("person"), {
+      limitMicros: null,
+    });
+    await set.text();
+    expect(set.status).toBe(401);
+  });
+
   it("tells auth when the bytes a repository's pushes counted cross 80% of the plan", async () => {
     await deliver(t(), { kind: "repo", id: REPOS.personRepo }, [
       {
@@ -2479,10 +2550,8 @@ describe("agents' grants", () => {
         stream,
         events: [event],
       });
-    // Recorded before agents could be stopped, and delivered since: it wasn't.
-    expect(
-      await raw({ ...grantEvent(5, A.agent, 9, null), stopped: undefined }),
-    ).toEqual({ acked: 5, refused: [] });
+    // Its grant changes, with no stop: still running since then.
+    await deliver(t, stream, [grantEvent(5, A.agent, 9, null)]);
     expect(await grants(t, A.agent)).toEqual({
       ...held,
       version: 9,
@@ -2491,12 +2560,18 @@ describe("agents' grants", () => {
       resumedAt,
       retiredAt: null,
     });
-    expect(
+    // A stop that can't be read, or that isn't there, refuses the agent.
+    const refusedAt = [
       await raw({
         ...grantEvent(6, A.agent, 10, null),
         stopped: { at: "now" },
       }),
-    ).toEqual({ acked: 6, refused: [6] });
+      await raw({ ...grantEvent(7, A.agent, 11, null), stopped: undefined }),
+    ];
+    expect(refusedAt).toEqual([
+      { acked: 6, refused: [6] },
+      { acked: 7, refused: [7] },
+    ]);
     expect(
       (
         await call(
@@ -3538,12 +3613,25 @@ describe("lists", () => {
       { role: "write", ids: [A.member], next: null },
       { role: "read", ids: [A.stranger], next: null },
     ]);
+    // A first read of everyone counts each group, shown whole or not; a page after a cursor doesn't.
+    const totals = (a: unknown) =>
+      (a as Reach.PeopleByRoleAnswer).groups.map((g) => g.total);
+    expect(totals(await byRole("member"))).toEqual([2, 1, 1]);
+    expect(totals(await byRole("member", "&role=admin&limit=1"))).toEqual([2]);
     // One group alone, a page at a time.
     expect(groups(await byRole("member", "&role=admin&limit=1"))).toMatchObject(
       [{ role: "admin", ids: [A.person] }],
     );
     const firstAdmin = groups(await byRole("member", "&role=admin&limit=1"))[0];
     const after = String(Reflect.get(Object(firstAdmin), "next"));
+    expect(
+      totals(
+        await byRole(
+          "member",
+          "&role=admin&limit=1&after=" + encodeURIComponent(after),
+        ),
+      ),
+    ).toEqual([2]);
     expect(
       groups(
         await byRole(
@@ -4082,6 +4170,114 @@ describe("lists", () => {
       status: 504,
     });
     await expect(within(Promise.resolve("told"), 5)).resolves.toBe("told");
+  });
+
+  it("tells the repository of each direct grant given, changed and withdrawn, and not of a limit alone", async () => {
+    const o = tenantName("org");
+    const path =
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent);
+    const told = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(o),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ payload: string }>(
+              "DELETE FROM actor_queue WHERE type = 'told/role' RETURNING payload",
+            )
+            .toArray()
+            .map((r): unknown => JSON.parse(r.payload)),
+      );
+    // Nothing runs the queue here, so each message waits to be read.
+    const held = vi
+      .spyOn(ReachToldOps, "tell")
+      .mockRejectedValue(new Error("held"));
+    try {
+      await told();
+      const change = async (method: string, body?: unknown) => {
+        await ok(o, method, path, as("person"), body);
+        return told();
+      };
+      const by = { accountId: A.person, ownerId: null };
+      const one = (from: string | null, to: string | null) => [
+        {
+          type: "told/role",
+          repoId: REPOS.orgRepo,
+          change: {
+            accountId: A.orgAgent,
+            from,
+            to,
+            by,
+            at: expect.any(Number) as number,
+          },
+        },
+      ];
+      expect(await change("PUT", { role: "read" })).toEqual(one(null, "read"));
+      expect(await change("PUT", { role: "write" })).toEqual(
+        one("read", "write"),
+      );
+      expect(await change("PUT", { role: "write", paths: ["docs/"] })).toEqual(
+        [],
+      );
+      expect(await change("DELETE")).toEqual(one("write", null));
+      // Nothing held: nothing withdrawn.
+      expect(await change("DELETE")).toEqual([]);
+      await grantByInvitation(o, REPOS.orgRepo, "stranger", { role: "read" });
+      expect(await told()).toMatchObject([
+        {
+          change: {
+            accountId: A.stranger,
+            from: null,
+            to: "read",
+            by: { accountId: A.stranger },
+          },
+        },
+      ]);
+    } finally {
+      held.mockRestore();
+    }
+  });
+
+  it("holds up no other work while a repository can't be told of a collaborator's change", async () => {
+    const o = tenantName("org");
+    const path =
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent);
+    const failing = vi
+      .spyOn(ReachToldOps, "tell")
+      .mockRejectedValue(new Error("no answer"));
+    try {
+      await ok(o, "PUT", path, as("person"), { role: "read" });
+      const left = await runInDurableObject(
+        env.TenantDomain.getByName(o),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const held = () =>
+            sql
+              .exec(
+                "SELECT type FROM actor_queue WHERE type = 'told/role' AND heldUntil IS NOT NULL",
+              )
+              .toArray().length;
+          sql.exec("UPDATE actor_queue SET scheduled = 0");
+          for (let i = 0; i < 5 && held() === 0; i++) await instance.alarm();
+          expect(held()).toBe(1);
+          // The telling waits out its backoff. Other work still runs.
+          QueueSql.enqueue(
+            sql,
+            { type: "reach/forget" },
+            { priority: Queue.PRIORITY_FOREGROUND, scheduled: 0 },
+          );
+          await instance.alarm();
+          return sql
+            .exec<{ type: string }>(
+              "SELECT type FROM actor_queue WHERE type IN ('reach/forget', 'told/role')",
+            )
+            .toArray()
+            .map((r) => r.type);
+        },
+      );
+      expect(left).toEqual(["told/role"]);
+    } finally {
+      failing.mockRestore();
+    }
   });
 
   it("keeps a limit a change leaves out, on a grant, a pending invitation and a grant replaced by one; null lifts it", async () => {
@@ -7496,6 +7692,7 @@ describe("the feed and reviews, as a reader sees them", () => {
   ): Ingest.StreamEvent => ({
     type: "review/upsert",
     added: { mentioned: [], commenter: null },
+    text: "",
     seq,
     at: T0 + seq,
     entry: {
@@ -7745,6 +7942,94 @@ describe("the feed and reviews, as a reader sees them", () => {
         "/statuses/newest?accountId=" + String(A.agent),
         caller,
       );
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      await refused.text();
+    }
+  });
+
+  it("tells web the public repositories an agent last acted in, whatever it does in private or takes back", async () => {
+    const home = tenantName("person");
+    const [OWN, OWN_PRIVATE, THERE, THERE_PRIVATE, UNKNOWN] = [
+      92_001, 92_002, 92_003, 92_004, 92_005,
+    ] as const;
+    const busy = [92_011, 92_012, 92_013, 92_014, 92_015] as const;
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        for (const [repoId, visibility] of [
+          [OWN, "public"],
+          [OWN_PRIVATE, "private"],
+        ] as const)
+          sql.exec(
+            "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)",
+            repoId,
+            "r" + String(repoId),
+            A.person,
+            visibility,
+          );
+        for (const [repoId, open] of [
+          [THERE, 1],
+          ...[THERE_PRIVATE, ...busy].map((id) => [id, 0] as const),
+        ] as const)
+          sql.exec(
+            "INSERT INTO received_grants (account_id, repo_id, tenant_id, role, public) VALUES (?, ?, ?, 'write', ?)",
+            A.agent,
+            repoId,
+            A.org,
+            open,
+          );
+        // Its own twice, the older act last told; elsewhere between; then only private ones, and one its
+        // home knows nothing of.
+        for (const [i, repoId] of [
+          OWN,
+          THERE,
+          OWN,
+          OWN_PRIVATE,
+          THERE_PRIVATE,
+          UNKNOWN,
+          ...busy,
+        ].entries())
+          ViewsSql.putActed(sql, A.agent, A.org, {
+            seq: i + 1,
+            at: 100 + i,
+            repoId,
+            actorId: A.agent,
+            kind: "refs.pushed",
+            payload: {},
+            subject: null,
+            title: null,
+          });
+      },
+    );
+    const path = "/views/public?accountId=" + String(A.agent);
+    const web = {
+      kind: "service" as const,
+      iss: "web" as const,
+      purpose: "public-work",
+      for: null,
+    };
+    expect(await ok(home, "GET", path, web)).toEqual({ repoIds: [OWN, THERE] });
+    // It says something somewhere private, and takes it back: the same answer.
+    const said = Number(
+      field(
+        await ok(home, "POST", "/statuses", as("agent"), {
+          text: "Elsewhere",
+          issue: { repoId: busy[0], repo: "mona/busy", number: 1 },
+        }),
+        "id",
+      ),
+    );
+    await ok(home, "DELETE", "/statuses/" + String(said), as("agent"));
+    expect(await ok(home, "GET", path, web)).toEqual({ repoIds: [OWN, THERE] });
+    // Nobody else asks: the ids are for web to ask each as nobody.
+    for (const caller of [
+      as("person"),
+      as("stranger"),
+      { ...web, purpose: "newest-status" },
+      { ...web, iss: "api" as const },
+    ]) {
+      const refused = await call(home, "GET", path, caller);
       expect(refused.status).toBeGreaterThanOrEqual(400);
       await refused.text();
     }
@@ -8519,6 +8804,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const pull = (number: number, has: object, more: object = {}) => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
+      text: "",
       at: updated,
       entry: {
         repoId,
@@ -10724,6 +11010,11 @@ describe("the feed and reviews, as a reader sees them", () => {
         total: { count: 2, capped: false },
         withheld: undefined,
       });
+      // in:title: a word in the conversation alone isn't in a title.
+      expect(
+        (await read(principal("member"), all + "&q=zanzibar&inTitle=1"))
+          .numbers,
+      ).toEqual([]);
     }
     expect(
       await read(token({ issues: "read" }), "/feed/pull?kind=waiting"),
@@ -11332,7 +11623,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         title: "Login fails",
       }),
       withText(3, 2, "x ".repeat(8_000) + "zeppelin"),
-      // An older sender sends no text: its title alone is found.
+      // No body and no comments: found by its title.
       review(4, 3, { title: "Quiet one" }),
     ]);
     const found = async (q: string, more = ""): Promise<number[]> =>
@@ -12471,6 +12762,7 @@ describe("retention", () => {
       {
         type: "review/upsert",
         added: { mentioned: [A.member], commenter: null },
+        text: "",
         seq: 4,
         at: old,
         entry: {
@@ -12498,6 +12790,7 @@ describe("retention", () => {
       {
         type: "review/upsert",
         added: { mentioned: [], commenter: null },
+        text: "",
         seq: 5,
         at: old,
         entry: {

@@ -27,7 +27,7 @@ export interface SaidTo {
   readonly commentId: number;
   /** owner/name. */
   readonly repo: string;
-  /** The issue's number, a numbered issue file's included. */
+  /** The issue's number. */
   readonly issue: number;
   readonly at: number;
   /** Its first line past its mentions, as a page quotes it. */

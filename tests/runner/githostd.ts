@@ -1026,15 +1026,23 @@ async function main(): Promise<void> {
   let secondSession = "";
 
   await check(
-    "where it runs: an agent its person made has their computer, says what it lacks for githost, and changes back",
+    "where it runs: an agent nobody chose for has its person's computer, says what it lacks for githost, and changes back",
     async () => {
-      const choose = (place: string | null) =>
-        call<{ runs_on: unknown; runs_on_now: { place: string } | null }>(
-          "PATCH",
-          `/api/v3/user/agents/${encodeURIComponent(second.login)}`,
-          person.token,
-          { runs_on: place === null ? null : { place } },
-        );
+      // A person chooses on the agent's page, signed in: a token can't (auth's sign-in-required).
+      const choose = async (where: string): Promise<string> => {
+        const r = await fetch(new URL(`/agents/${second.login}`, BASE), {
+          method: "POST",
+          redirect: "manual",
+          headers: {
+            cookie: `githost_session=${webSession}`,
+            origin: BASE,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({ action: "where", where }),
+        });
+        await r.body?.cancel();
+        return `${String(r.status)} ${r.headers.get("location") ?? ""}`;
+      };
       const page = async (): Promise<string> =>
         (
           await fetch(new URL(`/agents/${second.login}?tab=sessions`, BASE), {
@@ -1042,14 +1050,11 @@ async function main(): Promise<void> {
           })
         ).text();
       must(
-        (await page()).includes("Runs on your computers"),
-        "its page doesn't say it runs on your computers",
+        (await page()).includes("Its next start is on "),
+        "its page doesn't say where its next start is",
       );
       const cloud = await choose("githost");
-      must(
-        cloud.status === 200 && cloud.json.runs_on_now?.place === "githost",
-        `choosing githost: ${String(cloud.status)} ${cloud.text}`,
-      );
+      must(cloud.includes("Saved"), `choosing githost: ${cloud}`);
       // No Claude credential is kept here, so a start on githost is refused, never sent to the computer.
       const refused = await call("POST", secondPath, person.token, {
         message: "Nowhere to go.",
@@ -1059,7 +1064,7 @@ async function main(): Promise<void> {
         `a start on githost with no credential: ${String(refused.status)}`,
       );
       const back = await choose("computer-or-githost");
-      must(back.status === 200, `choosing both: ${String(back.status)}`);
+      must(back.includes("Saved"), `choosing both: ${back}`);
     },
   );
 
