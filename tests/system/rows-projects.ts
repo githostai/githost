@@ -290,6 +290,17 @@ export async function projectActions({
       },
     },
     {
+      name: "projects: MCP project_change_field, the date just added renamed",
+      // The fields read for the name, and the write, which reads the field and frames the answer.
+      rows: { read: 2 * ADD_FIELD.read, written: ADD_FIELD.written },
+      act: () =>
+        tool(me, "project_change_field", {
+          ...at,
+          field: `Date ${String(dateFields)}`,
+          new_name: `Due ${String(dateFields)}`,
+        }),
+    },
+    {
       name: "projects: MCP project_save_view (group, sort, sums, moved first)",
       // 38 read alone, and 42 in a run where the Account checks the caller's token again (verify/front, 4 R).
       rows: { read: MCP_WHOLE + 5, written: SAVE_VIEW.written },
