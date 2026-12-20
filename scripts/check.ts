@@ -22,7 +22,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bearing, importersOf } from "./bearing.ts";
+import { bearing, importersOf, pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -145,6 +145,17 @@ if (repo && !noTests)
 if (!noTests) chosen.add("apps/web/test/docs.test.ts");
 if (!noTests && changed.some((f) => f.startsWith("docs/")))
   chosen.add("apps/mcp/test/docs.test.ts");
+// The web's ui.test serves the built Worker against the mock API, so it imports no page and no import leads to
+// it. A change that reaches a page, or to the web's own code or its mock, runs it: #347's topics read a field
+// the mock Repo lacked, and nine pages went to "This page didn't load" on main past every check.
+if (
+  !noTests &&
+  (changed.some((f) =>
+    /^apps\/web\/(?:src\/.*\.(?:tsx?|astro)|test\/mock\/.*\.ts)$/.test(f),
+  ) ||
+    pagesReached(root, changed).pages.length > 0)
+)
+  chosen.add("apps/web/test/ui.test.ts");
 
 /** Whether a package's test file runs in the Workers runtime (vitest), or under node --test. */
 const inWorkerd = (dir: string, file: string): boolean => {

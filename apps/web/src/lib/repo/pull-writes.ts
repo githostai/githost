@@ -237,6 +237,15 @@ export function repoPullWrites(
       );
       return { sha: out.sha };
     },
+    // The thread a comment is in, marked resolved or open again (the Repo says who may).
+    resolve: async (comment, resolved) => {
+      const id = idOf(comment, "comment");
+      await onRepo(
+        s,
+        resolved ? "repo thread resolve" : "repo thread unresolve",
+        (a) => PullsClient.resolveThread(a, repoId, id, resolved),
+      );
+    },
     merge: async (m) => {
       const sha = sha40(m.sha);
       try {

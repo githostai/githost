@@ -332,6 +332,21 @@ describe("the filter's finer parts", () => {
       now: NOW,
     }).errors[0]?.message;
 
+  it("matches a free word where a word starts, in the title or a text field", () => {
+    // "support" is item 1's Note ("needs support") and item 2's ("Support"), in no title.
+    expect(ids("support")).toEqual([1, 2]);
+    expect(ids("-support")).toEqual([3, 4, 5]);
+    // At a word's start only: "api" is in 1, 2 and 3's titles, "pi" in none.
+    expect(ids("api")).toEqual([1, 2, 3]);
+    expect(ids("pi")).toEqual([]);
+    // "rate" starts a word after "API: "; "ates" doesn't.
+    expect(ids("rate")).toEqual([1]);
+    expect(ids("ates")).toEqual([]);
+    expect(ids("sup*rt")).toEqual([1, 2]);
+    expect(ids('"needs sup"')).toEqual([1]);
+    expect(ids("api support")).toEqual([1, 2]);
+  });
+
   it("takes a closed issue's reason as GitHub spells it (#500)", () => {
     expect(ids("reason:completed")).toEqual([1]);
     expect(ids('reason:"not planned"')).toEqual([2]);

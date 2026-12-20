@@ -81,7 +81,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "Open an issue (issues:write). Labels, assignees and a milestone are set for triage and up, and dropped for others, as GitHub does. 201 with Issues.Val.",
-    rows: { read: 80, written: 39 },
+    // Rows: measured at most 400 R / 76 W past the floor (rows, system and api suites, 2026-12-20: api-1 162/37, api-2 400/76, api-3 40/15, rows 50/14, system 95/32), and a quarter more.
+    rows: { read: 510, written: 97 },
   },
   {
     aspect: "issues",
@@ -110,6 +111,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The triage pickers in one read (Issues.Lists): labels and open milestones whose names contain `q` (all when absent), the first `limit` (at most 100) of each with totals, and the issue's current labels, milestone and assignees. Assignee candidates are the Tenant's collaborators.",
+    // Rows: 25 R / 0 W beside a few issues, 167 R / 0 W beside 120 with as many comments and labels (it reads every live label and milestone to filter and count them, and nothing caps a repository's labels (rows.json)) (collab-http.test.ts), and a quarter more.
+    rows: { read: 210, written: 0 },
   },
   {
     aspect: "issues",
@@ -119,7 +122,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 17,
     summary:
       "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 189 R / 34 W past the floor (rows, system and api suites, 2026-12-20: api-1 83/17, api-2 189/34, api-3 70/23, rows 90/19, system 74/22), and a quarter more.
+    rows: { read: 250, written: 45 },
   },
   {
     aspect: "issues",
@@ -129,7 +133,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 13,
     summary:
       "Make an unticked checklist item of the issue's body an issue of its own, {item, title?, body?, mentions?}, its last sub-issue, and the item a plain line naming it, `- item (#12)` (issues:write; the author or triage). Where it can't be a sub-issue (Issues.Promoted's parentRefused says why) it's opened all the same. 422 when there's no such item, or on a pull request. 201 with Issues.Promoted.",
-    rows: { read: 102, written: 55 },
+    // Rows: measured at most 266 R / 44 W past the floor (rows, system and api suites, 2026-12-20: api-2 43/13, rows 266/44, system 234/44), and a quarter more.
+    rows: { read: 350, written: 57 },
   },
   {
     aspect: "issues",
@@ -157,6 +162,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     path: "/issues/:number(\\d+)/cross-references",
     accepts: [CROSS_REFERENCE],
     subrequests: 0,
+    // Rows: 51 R / 7 W beside a few issues, 148 R / 7 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 190, written: 10 },
     summary:
       "From another Repo whose public body names this issue or pull request ({repoId, number, title, isPull}, issues-xref.ts): a cross-referenced event, once per source. 204; 404 for no such issue.",
   },
@@ -168,6 +175,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The caller's subscription to the issue or pull request (issues:read): {number, subscribed, reason, at}; 404 when it has none.",
+    // Rows: 7 R / 0 W beside a few issues, 7 R / 0 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -177,6 +186,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{subscribed: boolean}: the caller subscribes to the issue or pull request (`manual`), or unsubscribes, which nothing but subscribing again undoes (issues:read). 200 the subscription.",
+    // Rows: 7 R / 2 W beside a few issues, 7 R / 2 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 10, written: 10 },
   },
   {
     aspect: "issues",
@@ -194,6 +205,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Lock the conversation, with an optional reason (triage). 204.",
+    // Rows: measured at most 57 R / 12 W past the floor (rows, system and api suites, 2026-12-20: api-2 57/12), and a quarter more.
+    rows: { read: 90, written: 17 },
   },
   {
     aspect: "issues",
@@ -202,6 +215,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Unlock the conversation (triage). 204.",
+    // Rows: 56 R / 10 W beside a few issues, 56 R / 10 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 70, written: 20 },
   },
   {
     aspect: "issues",
@@ -211,7 +226,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "Add labels by name, creating unknown names (triage). At most 100 on an issue.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 138 R / 33 W past the floor (rows, system and api suites, 2026-12-20: api-1 55/19, api-2 138/26, rows 125/33), and a quarter more.
+    rows: { read: 190, written: 44 },
   },
   {
     aspect: "issues",
@@ -220,6 +236,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary: "Replace the issue's labels (triage).",
+    // Rows: 172 R / 29 W beside a few issues, 366 R / 29 W beside 120 with as many comments and labels (it remakes the issue's search text twice, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 460, written: 40 },
   },
   {
     aspect: "issues",
@@ -228,7 +246,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary: "Take a label off the issue (triage). 404 if it isn't on it.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 86 R / 15 W past the floor (rows, system and api suites, 2026-12-20: api-2 70/13, rows 86/15), and a quarter more.
+    rows: { read: 120, written: 21 },
   },
   {
     aspect: "issues",
@@ -237,6 +256,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary: "Add assignees by account id (triage). At most 10.",
+    // Rows: measured at most 136 R / 25 W past the floor (rows, system and api suites, 2026-12-20: api-2 136/25), and a quarter more.
+    rows: { read: 180, written: 34 },
   },
   {
     aspect: "issues",
@@ -245,6 +266,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 16,
     summary: "Remove assignees by account id (triage).",
+    // Rows: measured at most 76 R / 13 W past the floor (rows, system and api suites, 2026-12-20: api-2 76/13), and a quarter more.
+    rows: { read: 110, written: 19 },
   },
   {
     aspect: "issues",
@@ -264,6 +287,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{sub_issue_id, replace_parent?}: that issue made this one's last sub-issue (triage), the parent after (201). Both are this repository's issues, never a pull request; at most Issues.MAX_SUB_ISSUES under a parent and Issues.MAX_SUB_DEPTH levels, no loop, and one that has a parent only with replace_parent. 422 otherwise.",
+    // Rows: 130 R / 17 W beside a few issues, 227 R / 17 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 290, written: 30 },
   },
   {
     aspect: "issues",
@@ -273,6 +298,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{sub_issue_id}: that issue no longer this one's sub-issue (triage), the parent after. 404 if it isn't one.",
+    // Rows: 115 R / 18 W beside a few issues, 213 R / 18 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 270, written: 30 },
   },
   {
     aspect: "issues",
@@ -282,6 +309,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{sub_issue_id, after_id | before_id, and sub_issue_repo, after_repo, before_repo for one in another repository}: a sub-issue moved just after or before a sibling (triage), the parent after.",
+    // Rows: 27 R / 6 W beside a few issues, 27 R / 6 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 40, written: 10 },
   },
   {
     aspect: "issues",
@@ -375,6 +404,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{issue_id}: that issue blocks this one (triage), this one after (201). Both are this repository's issues, never a pull request, nor one issue twice; at most Issues.MAX_DEPENDENCIES each way. 422 otherwise.",
+    // Rows: 105 R / 19 W beside a few issues, 205 R / 19 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 260, written: 30 },
   },
   {
     aspect: "issues",
@@ -384,7 +415,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "{add?, remove?}, lists of issue numbers: those taken off and those put on as what blocks this one (triage), all or none, this one after. POST and DELETE's rules.",
-    rows: { read: 36, written: 18 },
+    // Rows: measured at most 148 R / 38 W past the floor (rows, system and api suites, 2026-12-20: rows 91/21, system 148/38), and a quarter more.
+    rows: { read: 200, written: 50 },
   },
   {
     aspect: "issues",
@@ -394,6 +426,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 16,
     summary:
       "That issue no longer blocks this one (triage), this one after. 404 if it doesn't block it.",
+    // Rows: 105 R / 17 W beside a few issues, 205 R / 17 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 260, written: 30 },
   },
   {
     aspect: "issues",
@@ -469,7 +503,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 13,
     summary:
       "Comment (issues:write; pulls:write for a pull request). A locked conversation takes comments from write access up. 201 with CommentVal.",
-    rows: { read: 90, written: 49 },
+    // Rows: measured at most 513 R / 23 W past the floor (rows, system and api suites, 2026-12-20: api-1 51/9, api-2 513/23, api-3 49/20, rows 120/14, system 46/9), and a quarter more.
+    rows: { read: 660, written: 31 },
   },
   {
     aspect: "issues",
@@ -518,7 +553,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 15,
     summary:
       "Edit a comment (its author or triage). The prior body is kept, restorable for the window.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 52 R / 17 W past the floor (rows, system and api suites, 2026-12-20: api-2 50/17, rows 52/10, system 45/10), and a quarter more.
+    rows: { read: 80, written: 24 },
   },
   {
     aspect: "issues",
@@ -528,7 +564,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 15,
     summary:
       "Delete a comment (its author or triage): hidden at once, restorable for the window, purged after. 204.",
-    rows: { read: 28, written: 16 },
+    // Rows: measured at most 67 R / 13 W past the floor (rows, system and api suites, 2026-12-20: api-2 67/13, rows 56/11, system 47/11), and a quarter more.
+    rows: { read: 100, written: 19 },
   },
   {
     aspect: "issues",
@@ -547,6 +584,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "React to an issue: 201 when new, 200 when the caller already had it.",
+    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more.
+    rows: { read: 50, written: 14 },
   },
   {
     aspect: "issues",
@@ -555,6 +594,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Remove the caller's own reaction. 204.",
+    // Rows: measured at most 30 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 30/9), and a quarter more.
+    rows: { read: 50, written: 14 },
   },
   {
     aspect: "issues",
@@ -572,6 +613,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "React to a comment: 201 when new, 200 when already there.",
+    // Rows: measured at most 18 R / 9 W past the floor (rows, system and api suites, 2026-12-20: api-2 18/9), and a quarter more.
+    rows: { read: 40, written: 14 },
   },
   {
     aspect: "issues",
@@ -580,6 +623,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Remove the caller's own reaction to a comment. 204.",
+    // Rows: 25 R / 7 W beside a few issues, 25 R / 7 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 40, written: 10 },
   },
   {
     aspect: "issues",
@@ -672,6 +717,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Which of `numbers` (comma-separated, at most 2000) exist here and which are pull requests: Issues.LinkFacts, for rendering a page's bodies with their autolinks.",
+    // Rows: measured at most 0 R / 0 W past the floor (rows, system and api suites, 2026-12-20: api-2 0/0), and a quarter more.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -681,6 +728,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The text of each of `numbers` (comma-separated, at most 100) that's an issue or pull request here: Issues.Texts, for a Project's items, which keep no copy of it. Judged as reading each is, issues by issues:read (1) and pull requests by pulls:read (1); one the caller may not read is left out.",
+    // Rows: 301 R / 0 W beside a few issues, 301 R / 0 W beside 120 with as many comments and labels (100 numbers asked, its most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 380, written: 0 },
   },
   {
     aspect: "issues",
@@ -690,6 +739,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A thing's prior versions, newest first (`thing`, e.g. issue/12/body or comment/40; `before`, `limit`): the ⋯ menu's history. Shown to whoever may read the thing.",
+    // Rows: 4 R / 0 W beside a few issues, 4 R / 0 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "issues",
@@ -699,6 +750,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Restore `{thingId, version}` as the current value, under the same rules as the change it undoes. The restore is a new version; history is never rewritten.",
+    // Rows: 56 R / 10 W beside a few issues, 153 R / 10 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
+    rows: { read: 200, written: 20 },
   },
 ];
 

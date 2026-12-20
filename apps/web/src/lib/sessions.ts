@@ -355,11 +355,19 @@ export function ranOn(s: AgentSession, runner: string | null): string {
 /**
  * How it ended, in a person's words (@githost/auth/ending): "Ended by ines", "Lost contact with
  * its codespace", "Couldn't fetch its repository". Never the runner's text: that's `endedDetail`.
- * `renewedBy`: who started the session that renewed it (its newer session's started_by).
+ * `renewedBy`: who started the session that renewed it (its newer session's started_by). `viewer`:
+ * who's reading, told as "you" where they ended or renewed it, as "started by you" is.
  */
-export function endedWords(s: AgentSession, renewedBy: string | null): string {
+export function endedWords(
+  s: AgentSession,
+  renewedBy: string | null,
+  viewer?: string,
+): string {
+  const you = (l: string | null): string | null =>
+    l !== null && l === viewer ? "you" : l;
   const why =
-    Ending.endedOf(s.endedWhy, s.endedBy, renewedBy, s.place)?.why ?? "ended";
+    Ending.endedOf(s.endedWhy, you(s.endedBy), you(renewedBy), s.place)?.why ??
+    "ended";
   return why.charAt(0).toUpperCase() + why.slice(1);
 }
 

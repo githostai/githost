@@ -43,13 +43,23 @@ async function counted(
   act: () => Promise<unknown>,
   own: boolean,
 ): Promise<RowsUsed> {
-  const { proto, sql } = await runInDurableObject(
+  const sql = await runInDurableObject(
     stub,
-    (_i: unknown, state: DurableObjectState) => ({
-      proto: Object.getPrototypeOf(state.storage.sql) as object,
-      sql: state.storage.sql as object,
-    }),
+    (_i: unknown, state: DurableObjectState) => state.storage.sql as object,
   );
+  return rowsIn(sql, act, own);
+}
+
+/**
+ * As rowsOf, from inside an object whose storage is `sql`: the rows `act`'s statements read and
+ * wrote, on any Domain in the isolate, or (`own`) on `sql` alone.
+ */
+export async function rowsIn(
+  sql: object,
+  act: () => Promise<unknown>,
+  own = false,
+): Promise<RowsUsed> {
+  const proto = Object.getPrototypeOf(sql) as object;
   const exec: unknown = Reflect.get(proto, "exec");
   if (typeof exec !== "function") throw new Error("no SqlStorage.exec");
   const cursors: Cursor[] = [];

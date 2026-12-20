@@ -212,7 +212,7 @@ Insights, without signing in.
 
 ### Filter and save
 
-The filter box takes words from a title, and fields by name:
+The filter box takes words, which match where a word starts in a title or a text field (`log` finds "login", not "catalog"), and fields by name. As you type it suggests the fields and their values: the arrows choose one, and Enter or Tab takes it.
 
 | Write                               | To see                                                   |
 | ----------------------------------- | -------------------------------------------------------- |
