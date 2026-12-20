@@ -34,7 +34,9 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Reclaim's state (Packs.ReclaimState): the first 200 listed packs with what the last scan found in each, the totals, when the next step is due, the job under way, and why reclaim does what it does next or nothing. An administrator's, through api's `reclaim-state` seal.",
-    rows: { read: 40, written: 0 },
+    // About 3 rows for each listed pack (tests/system/rows.json's `grows`): 130 holds about 35,
+    // what merges keep a busy repository's list near.
+    rows: { read: 130, written: 0 },
   },
   {
     aspect: "packs",
@@ -45,8 +47,8 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
     summary:
       "An administrator's ask for reclaim's next step now, through api's `reclaim-due` seal: it marks reclaim due and changes nothing else, so the next scan looks at every pack, and a rewrite follows when the scan finds one due. 202 with reclaim's state (Packs.ReclaimState) as it then stands.",
     // Its mark, then reclaim's state: 14 read with 3 packs listed, and 3 more for each listed pack
-    // (storage-rows.test.ts; tests/system/rows.json's `grows`).
-    rows: { read: 80, written: 10 },
+    // (storage-rows.test.ts; tests/system/rows.json's `grows`), so 130 holds about 35.
+    rows: { read: 130, written: 10 },
   },
   {
     aspect: "packs",

@@ -10,6 +10,7 @@ import { MADE_KEPT_MS } from "../src/objects/objects.ts";
 import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import { PACKS_OBJECT_ROUTES } from "../src/packs/jobs-table.ts";
+import { GIT_OBJECT_ROUTES } from "../src/git/git-table.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -211,5 +212,44 @@ describe("storage upkeep's rows", () => {
         within(due, declared(PACKS_OBJECT_ROUTES, "POST", "/packs/reclaim"));
       expect(due.read).toBeLessThanOrEqual(20 + 3.2 * n);
     }
+  });
+
+  it("POST /git/receive/stage: a push's upload made and recorded on its receive", async () => {
+    await construct(9725);
+    await inRepo(9725, (c) => {
+      c.storage.transactionSync(() => {
+        PacksSql.insertReceive(c.sql, {
+          id: "staged",
+          packKey: "9725/1-staged.pack",
+          reservation: "r-staged",
+          exp: Date.now() + 60_000,
+          sealHash: null,
+          startedAt: Date.now(),
+          reserved: 0,
+          uploadId: null,
+        });
+      });
+    });
+    const token = await testSeal({
+      iss: "git",
+      key: TEST_KEYS.gitPrivate,
+      sub: { kind: "service", purpose: "push", anonymous: true },
+    });
+    const used = await ownRowsOf(stub(9725), async () => {
+      const r = await stub(9725).fetch("https://repo/git/receive/stage", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + token,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ id: "staged" }),
+      });
+      expect(r.status).toBe(200);
+      const { uploadId } = await r.json<{ uploadId: string }>();
+      await env.packs
+        .resumeMultipartUpload("packs/9725/1-staged.pack", uploadId)
+        .abort();
+    });
+    within(used, declared(GIT_OBJECT_ROUTES, "POST", "/git/receive/stage"));
   });
 });
