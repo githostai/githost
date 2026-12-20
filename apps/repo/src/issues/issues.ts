@@ -1036,6 +1036,8 @@ interface FinishedItem {
   /** The commit or the pull request that closed the issue. */
   readonly commitOid: Repo.Oid | null;
   readonly pull: number | null;
+  /** Whose work it was, where that isn't `by`: an issue it closed by hand that was assigned to someone else. */
+  readonly for: Repo.AccountId | null;
 }
 
 /** GET /issues/finished: what agents finished, newest first. */
