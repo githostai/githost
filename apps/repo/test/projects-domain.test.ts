@@ -904,7 +904,18 @@ describe("a Project", () => {
     ).toBe(422);
     expect((await post(writer, { status: "FINE" })).status).toBe(400);
     expect((await post(writer, { startDate: "2027-02-30" })).status).toBe(400);
+    // The directory's row, which every list of Projects reads, holds what the newest says.
+    const listed = async () => {
+      const row = await projectByNumber(
+        reads(env.directory),
+        "p4801",
+        p.number,
+      );
+      return [row?.status, row?.targetDate];
+    };
+    expect(await listed()).toEqual(["AT_RISK", "2027-01-15"]);
     const second = await ok(post(owner, { status: "ON_TRACK" }));
+    expect(await listed()).toEqual(["ON_TRACK", undefined]);
     // Newest first, a page at a time, for anyone who reads the Project.
     const page1 = await ok(
       call<Projects.FramedStatusUpdates>(
@@ -945,6 +956,8 @@ describe("a Project", () => {
       changed.targetDate,
       changed.body,
     ]).toEqual(["OFF_TRACK", "2026-12-01", null, "The ferry slip is late."]);
+    // An older one changed leaves the list as it was.
+    expect(await listed()).toEqual(["ON_TRACK", undefined]);
     const theirs = "/status-updates/" + String(second.id);
     expect(
       (await call(P, writer, "PATCH", theirs, { status: "COMPLETE" })).status,
@@ -956,6 +969,12 @@ describe("a Project", () => {
     // An id is never given out twice.
     const third = await ok(post(owner, { body: "Back on course." }));
     expect(third.id).toBeGreaterThan(second.id);
+    // One that's only a note gives the list no status; with it deleted, the one before shows again.
+    expect(await listed()).toEqual([undefined, undefined]);
+    await call(P, owner, "DELETE", "/status-updates/" + String(third.id));
+    expect(await listed()).toEqual(["ON_TRACK", undefined]);
+    await call(P, owner, "DELETE", theirs);
+    expect(await listed()).toEqual([undefined, undefined]);
     // Someone a private Project isn't shared with finds none.
     const other = await makeProject(OWNER, "p4801", OWNER, "Not shared");
     expect(
@@ -5012,6 +5031,39 @@ describe("its items follow their issues", () => {
     expect(day(2)).toEqual([2, 1, 1, 0]);
     expect(day(0)).toEqual([2, 1, 1, 0]);
 
+    // Everything starts where the kept history does, though each item's own add reads as today.
+    const max = await read("?range=max");
+    expect([max.points.length, Math.round((max.to - max.from) / DAY)]).toEqual([
+      11, 10,
+    ]);
+    expect(max.points[0]).toMatchObject({ open: 4, completed: 0 });
+    // A custom range ends on its own last day, as the items stood then: A was done, B still open.
+    const custom = (from: number | null, to: number | null) =>
+      read(
+        "?range=custom" +
+          (from === null ? "" : "&from=" + String(spread.to - from * DAY)) +
+          (to === null ? "" : "&to=" + String(spread.to - to * DAY)),
+      );
+    const past = await custom(7, 3);
+    expect([past.points.length, past.to]).toEqual([5, spread.to - 3 * DAY]);
+    expect(past.points[0]).toMatchObject({ open: 4, completed: 0 });
+    expect(past.points.at(-1)).toMatchObject({
+      open: 3,
+      completed: 1,
+      notPlanned: 0,
+    });
+    // One begun before the first item starts with it; one over before then has nothing in it.
+    expect((await custom(4_000, null)).points.length).toBe(11);
+    expect((await custom(30, 20)).points).toEqual([
+      {
+        at: spread.to - 20 * DAY,
+        open: 0,
+        completed: 0,
+        notPlanned: 0,
+        closed: 0,
+      },
+    ]);
+
     // A filter like a view's, on what the items are now: the draft left out.
     const issues = await read("?filter=is%3Aissue");
     expect(issues.total).toBe(3);
@@ -5037,9 +5089,15 @@ describe("its items follow their issues", () => {
 
     // Everything: from the oldest item's add. A range it doesn't know is refused.
     expect((await read("?range=max")).points.at(-1)).toMatchObject({ open: 2 });
-    expect(
-      (await call(P, owner, "GET", "/insights/burnup?range=1y")).status,
-    ).toBe(400);
+    for (const no of [
+      "range=1y",
+      "range=custom&from=x",
+      "range=custom&from=2&to=1",
+      "range=2w&from=1",
+    ])
+      expect(
+        (await call(P, owner, "GET", "/insights/burnup?" + no)).status,
+      ).toBe(400);
 
     // Its rows stay within what the route declares, warm.
     const used = await rowsOf(P, () => read("?range=3m"));

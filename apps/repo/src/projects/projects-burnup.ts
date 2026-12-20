@@ -6,28 +6,49 @@ import * as Projects from "./projects.ts";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
-const DAYS: Readonly<Record<Exclude<Projects.BurnupRange, "max">, number>> = {
+const DAYS: Readonly<
+  Record<Exclude<Projects.BurnupRange, "max" | "custom">, number>
+> = {
   "2w": 14,
   "1m": 30,
   "3m": 90,
 };
 
-/** Where a range begins: for everything, the oldest item's add (`now` when there's none). */
-function rangeFrom(
-  range: Projects.BurnupRange,
+/**
+ * The span a range covers, and the changes to read for it (those after `since`). Everything, and a
+ * custom range, read every change: where their items' past begins is only known from it.
+ */
+function askedSpan(
+  q: Projects.BurnupQuery,
+  now: number,
+): { readonly since: number; readonly from: number; readonly to: number } {
+  if (q.range !== "max" && q.range !== "custom") {
+    const from = now - DAYS[q.range] * DAY;
+    return { since: from, from, to: now };
+  }
+  return { since: 0, from: q.from ?? 0, to: Math.min(q.to ?? now, now) };
+}
+
+/**
+ * When the first of `items` was added: its oldest change kept, which a Project restored with older
+ * history holds from before the item's own `createdAt`. `now` when there are none.
+ */
+function firstAdd(
   items: readonly Projects.ItemVal[],
+  states: readonly StateRow[],
   now: number,
 ): number {
-  if (range !== "max") return now - DAYS[range] * DAY;
-  let from = now;
-  for (const i of items) if (i.createdAt < from) from = i.createdAt;
-  return from;
+  const ids = new Set(items.map((i) => i.itemId));
+  let first = now;
+  for (const i of items) if (i.createdAt < first) first = i.createdAt;
+  for (const r of states) if (r.at < first && ids.has(r.item_id)) first = r.at;
+  return first;
 }
 
 interface BurnupInput {
   /** The items counted: live, readable to the caller, and kept by the filter. */
   readonly items: readonly Projects.ItemVal[];
-  /** The changes after `from`, newest first (selectStates): any item's, the rest skipped. */
+  /** The changes after `from`, through now, newest first (selectStates): any item's, the rest skipped. */
   readonly states: readonly StateRow[];
   readonly from: number;
   readonly to: number;
@@ -104,4 +125,4 @@ function burnupPoints(input: BurnupInput): {
 }
 
 export type { BurnupInput };
-export { rangeFrom, burnupPoints, DAY };
+export { askedSpan, firstAdd, burnupPoints, DAY };

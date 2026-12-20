@@ -348,7 +348,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: READ,
     subrequests: 4,
     summary:
-      "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max), through `filter`; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
+      "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max, or custom with `from` and `to`), through `filter`; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
     // The changes in range, MAX_STATE_ROWS at most, one entry each of the covering item_states_at;
     // the Project, its fields and the caller's role. The open items' copy is kept warm, as the
     // Project page's is (its first read after a wake reads them whole). Estimated from the query.
@@ -371,9 +371,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/status-updates",
     accepts: WRITE,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "Projects.StatusUpdateSave {status, startDate, targetDate, body} (createProjectV2StatusUpdate; a writer's, as the caller) → 201 Projects.StatusUpdateVal. 422 for one that says nothing, or a start after its target. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Projects.StatusUpdateSave {status, startDate, targetDate, body} (createProjectV2StatusUpdate; a writer's, as the caller) → 201 Projects.StatusUpdateVal. 422 for one that says nothing, or a start after its target. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). Then the directory, told the newest (1).",
     // The Project and the caller's role as GET / reads them (12), the update read back (1); written: its
     // row and AUTOINCREMENT's sqlite_sequence (2), with room for the Project's own row touched.
     rows: { read: 24, written: 4 },
@@ -383,9 +383,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/status-updates/:updateId(\\d+)",
     accepts: WRITE,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "Part of a Projects.StatusUpdateSave (updateProjectV2StatusUpdate; its writer's or an admin's; present and null clears a status or a date) → Projects.StatusUpdateVal. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Part of a Projects.StatusUpdateSave (updateProjectV2StatusUpdate; its writer's or an admin's; present and null clears a status or a date) → Projects.StatusUpdateVal. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). Then the directory, told the newest (1).",
     // The Project and the caller's role (12), the update before and after (2); its one row written.
     rows: { read: 24, written: 2 },
   },
@@ -394,9 +394,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/status-updates/:updateId(\\d+)",
     accepts: WRITE,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "A status update deleted (deleteProjectV2StatusUpdate; its writer's or an admin's) → 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "A status update deleted (deleteProjectV2StatusUpdate; its writer's or an admin's) → 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). Then the directory, told the newest (1).",
     // The Project and the caller's role (12), the update (1); its one row deleted.
     rows: { read: 24, written: 2 },
   },
@@ -761,9 +761,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/restore/:restore/commit",
     accepts: [RESTORE],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1) and counts (1).",
+      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1), counts (1) and status (1).",
     rows: {
       read: 2 * PROJECT_ROWS + PROJECT_PEOPLE + PROJECT_REPOS + 100,
       written:

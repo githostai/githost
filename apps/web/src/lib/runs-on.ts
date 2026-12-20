@@ -163,7 +163,7 @@ export function postedRunsOn(form: FormData): PostedRunsOn {
   return { model, effort, wrong };
 }
 
-/** What an agent's grant lets it start agents on (#236): null in either for any. */
+/** What an agent's grant lets it start agents on (githost#236): null in either for any. */
 export interface StartsOn {
   readonly models: readonly string[] | null;
   readonly effortMax: string | null;

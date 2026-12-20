@@ -410,6 +410,8 @@ function portsOf(
       }),
     indexCounts: (id, counts) =>
       DirectoryProjects.setCounts(writer, id, counts),
+    indexStatus: (id, newest, at) =>
+      DirectoryProjects.setStatus(writer, id, newest, at),
     indexRelease: (id) => DirectoryProjects.releaseProject(writer, id),
     indexLink: (id, repoId, linked) =>
       DirectoryProjects.setLink(writer, id, repoId, linked),

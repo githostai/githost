@@ -3293,6 +3293,8 @@ async function fakeRepo(
           removed: null,
         } satisfies Said.Val,
       };
+    if (s.method === "POST" && s.path === "/statuses/names")
+      return { status: 200, body: { named: 1 } };
     if (s.method === "POST")
       return {
         status: 201,
@@ -5189,7 +5191,7 @@ function directoryRows(
   }
   // The accounts export (exportAccounts): accounts and live owned agents ("owner/name") by login
   // after the first param, up to the second. Before the agents' lookup by id, which it also matches.
-  if (sql.includes("FROM accounts WHERE login_lc > ?1 UNION ALL")) {
+  if (sql.includes("FROM accounts WHERE login_lc > ?1 AND (id != 1 OR")) {
     const [after, n] = params;
     const agents = DIRECTORY.agents.map((g) => {
       const owner = DIRECTORY.accounts.find((a) => a.id === g.owner_id);
