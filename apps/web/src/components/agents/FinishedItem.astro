@@ -27,7 +27,8 @@ const said = finishedWords(d.words, repo, words);
     <p class="fi-what"><span class="fi-state">{d.isPull ? "Merged" : "Closed"}</span> <a href={(d.isPull ? pullPath : issuePath)(repo, d.number)}>{d.title}</a>&nbsp;<span class="fi-n">#{d.number}</span></p>
     {said.length > 0 && <p class="fi-said">{said.map((p) => p.href === undefined ? p.text : <a href={p.href} aria-label={`commit ${p.text}`}>{p.text}</a>)}</p>}
     <p class="fi-by">
-      <slot />{d.pull !== null ? <>&nbsp;· closed by <a href={pullPath(repo, d.pull)}>pull request #{d.pull}</a></> : d.commitOid !== null && <>&nbsp;· closed by commit <a class="mono" href={commitPath(repo, d.commitOid)}>{d.commitOid.slice(0, 10)}</a></>}
+      <span><slot /></span>
+      {d.pull !== null ? <span>closed by <a href={pullPath(repo, d.pull)}>pull request #{d.pull}</a></span> : d.commitOid !== null && <span>closed by commit <a class="mono" href={commitPath(repo, d.commitOid)}>{d.commitOid.slice(0, 10)}</a></span>}
     </p>
   </div>
 </div>
@@ -40,5 +41,8 @@ const said = finishedWords(d.words, repo, words);
   .fi-state { font-weight: var(--fw-medium); }
   .fi-what a { color: var(--fg-default); font-weight: var(--fw-medium); }
   .fi-said { text-wrap: pretty; }
-  .fi-by { font-size: var(--text-sm); }
+  /* The "·" belongs to the item after it and is clipped where that item starts a line, as CommitWho's is. */
+  .fi-by { --dot-gap: calc(var(--space-1) * 2 + 0.35em); display: flex; flex-wrap: wrap; gap: 0 var(--dot-gap); font-size: var(--text-sm); clip-path: inset(-3px); }
+  .fi-by > span { position: relative; min-width: 0; }
+  .fi-by > span + span::before { content: "·"; position: absolute; right: 100%; width: var(--dot-gap); text-align: center; }
 </style>
