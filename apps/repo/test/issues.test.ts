@@ -71,8 +71,12 @@ describe("issues: opening", () => {
     const out = await withCollab((access) => {
       const { sql, storage } = access.context;
       const open = (title: string) =>
-        IssuesOps.openIssue(access, owner, { create: { title }, mentions: [] }, T0)
-          .number;
+        IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title }, mentions: [] },
+          T0,
+        ).number;
       const a = open("A");
       const pull = IssuesSql.allocateNumber(sql, "pull", T0);
       const gone = open("C");

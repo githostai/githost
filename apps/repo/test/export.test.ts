@@ -1931,15 +1931,29 @@ describe("restore", () => {
     const numbers = pages.get("issue_numbers")!;
     pages.set("issue_numbers", {
       columns: [...numbers.columns, "path"],
-      rows: numbers.rows.map((r, i) => [...r, i === 0 ? "issues/one.md" : "issues/two.md"]),
+      rows: numbers.rows.map((r, i) => [
+        ...r,
+        i === 0 ? "issues/one.md" : "issues/two.md",
+      ]),
     });
     pages.set("issue_imports", {
-      columns: ["number", "path", "by_id", "at", "walked", "done", "peeled", "tip"],
+      columns: [
+        "number",
+        "path",
+        "by_id",
+        "at",
+        "walked",
+        "done",
+        "peeled",
+        "tip",
+      ],
       rows: [[1, "issues/one.md", OWNER_ID, 1, null, 1, "[]", null]],
     });
     pages.set("issue_import_credits", {
       columns: ["part", "number", "sha", "source", "credit", "mapped_in"],
-      rows: [["issue/1", 1, A, "scout <scout@agents.invalid>", "placeholder", null]],
+      rows: [
+        ["issue/1", 1, A, "scout <scout@agents.invalid>", "placeholder", null],
+      ],
     });
     const m: Manifest = {
       ...made,
@@ -1952,8 +1966,18 @@ describe("restore", () => {
             ? { ...t, columns: [...t.columns, "path"] }
             : t,
         ),
-        { name: "issue_imports", columns: pages.get("issue_imports")!.columns, rows: 1, ids: { by_id: "account" } },
-        { name: "issue_import_credits", columns: pages.get("issue_import_credits")!.columns, rows: 1, ids: {} },
+        {
+          name: "issue_imports",
+          columns: pages.get("issue_imports")!.columns,
+          rows: 1,
+          ids: { by_id: "account" },
+        },
+        {
+          name: "issue_import_credits",
+          columns: pages.get("issue_import_credits")!.columns,
+          rows: 1,
+          ids: {},
+        },
       ],
     };
     const dst = await repository("private");

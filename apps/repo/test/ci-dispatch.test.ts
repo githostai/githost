@@ -331,11 +331,7 @@ describe("ci/dispatch", () => {
         if (context === undefined) throw new Error("not constructed");
         const repoId = context.entity.repoId;
         const pull = (headRepoId: number): number => {
-          const number = IssuesSql.allocateNumber(
-            state.storage.sql,
-            "pull",
-            1,
-          );
+          const number = IssuesSql.allocateNumber(state.storage.sql, "pull", 1);
           IssuesSql.insert(state.storage.sql, {
             repoId,
             number,
