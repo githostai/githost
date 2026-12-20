@@ -30,6 +30,7 @@ void test("every request restoreAll and restore-run.ts make is a restore's", () 
     ["PATCH", "/api/v3/admin/users/ada/rate_limit"],
     ["POST", "/api/admin/accounts/ada/identities"],
     ["PUT", "/api/admin/accounts/acme%2Fbot/grant"],
+    ["PUT", "/api/admin/accounts/acme/agents/acme%2Fbot/all"],
     ["PUT", "/api/admin/instance"],
     ["PUT", "/api/admin/signin"],
     ["POST", "/api/admin/signin/invites"],

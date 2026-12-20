@@ -29,7 +29,7 @@ const pages = Math.max(1, Math.ceil((listed ?? total) / perPage));
 const at = (p: number) => (p === 1 ? tagsPath(name) : `${tagsPath(name)}?page=${p}`);
 ---
 <Layout title={`Tags · ${name}`} repo={{ name, tab: "code", code: "tags", detail: found.detail, openPulls: found.openPulls }}>
-  <PageHeader title="Tags" named><Fragment slot="description">{plural(total, "tag")}{listed !== undefined && ` · the ${listed.toLocaleString("en")} latest are listed`}{pages > 1 && ` · page ${pageNo} of ${pages}`} · <a href={releasesPath(name)}>Releases</a></Fragment></PageHeader>
+  <PageHeader title="Tags" named><Fragment slot="description">{total > 0 && plural(total, "tag")}{listed !== undefined && ` · the ${listed.toLocaleString("en")} latest are listed`}{pages > 1 && ` · page ${pageNo} of ${pages}`}{total > 0 && " · "}<a href={releasesPath(name)}>Releases</a></Fragment></PageHeader>
   {total === 0 ? (
     <Blankslate icon="tag" level={2} title="No tags yet">
       {writer ? <>A tag gives a commit a name that doesn't move, such as a version. Push one with <code class="nowrap">git push origin v1.0.0</code>, or draft a release, which makes its tag.</> : "Versions and other commits given a name show here."}

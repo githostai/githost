@@ -285,7 +285,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   unanswered: {
     words:
-      "hasn't answered since it was last started, though githost tried again. Start it again, or send it a message",
+      "hasn't answered since it was last started, though githost tried again. Wake it, or send it a message",
     act: "start",
   },
   "no-model": {

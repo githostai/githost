@@ -36,6 +36,7 @@ import { atLeast, exactly } from "../../lib/paging";
 import PageHeader from "../../components/PageHeader.astro";
 import Ref from "../../components/Ref.astro";
 import RepoHeader from "../../components/RepoHeader.astro";
+import WatchMenu from "../../components/WatchMenu.astro";
 import Specimen from "../../components/Specimen.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import SubNav from "../../components/SubNav.astro";
@@ -328,6 +329,12 @@ const iconNames = Object.keys(ICONS) as IconName[];
           <div class="sec-head" role="figure" aria-label="Section head with actions"><p class="h2-like">Agent activity</p><div class="sec-acts"><a class="see-all" href="#lists">Full activity</a><Button size="sm">Mark all as seen</Button></div></div>
         </div>
       </Specimen>
+      <Specimen title="FactsLine" note=".facts-line: facts about one thing, each in an element of its own; the · between them is drawn, and no line starts or ends with one, as the narrow one shows">
+        <div class="stack">
+          <p class="meta-line facts-line"><span>Closed <Time at={now - 2 * H} /></span><span>by ines</span><span>2 comments</span></p>
+          <p class="meta-line facts-line" style="max-width:10rem"><span>Closed <Time at={now - 2 * H} /></span><span>by ines</span><span>2 comments</span></p>
+        </div>
+      </Specimen>
       <Specimen title="Sheet, ItemRow, MetaLine" note=".sheet of .sheet-rows, or of .sheet-group under a small head; .item-row: a 2rem lead, .item-main (.item-title, .meta-line, a why in .ink-links), one .item-act or a time; roomy when the item is the subject; on a phone the act drops under the title. .sheet-stack of .sheet.padded cards; tone-success for one whose state is the point" wide>
         <div class="sheet">
           <section class="sheet-group" aria-label="Has conflicts">
@@ -360,7 +367,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
                 <span><IdentityMark name={rhea.login} kind="user" size={32} /></span>
                 <div class="item-main">
                   <a class="item-title" href="#lists">roomy: Tighten the README</a>
-                  <p class="meta-line"><span>2 comments in <a href="#lists">atlas</a></span><span aria-hidden="true">·</span><span>also read, as a member of acme</span></p>
+                  <p class="meta-line facts-line"><span>2 comments in <a href="#lists">atlas</a></span><span>also read, as a member of acme</span></p>
                 </div>
                 <span class="small muted"><Time at={now - 26 * H} /></span>
               </li>
@@ -541,6 +548,13 @@ const iconNames = Object.keys(ICONS) as IconName[];
       <h2 id="shell-h">Shell</h2>
       <Specimen title="RepoHeader" note="the repository band, as Layout renders it for repo={{ name, tab }}, with tabs from lib/nav.ts" wide>
         <div class="repo-demo"><RepoHeader name={repo} tab="pulls" detail={detail} openPulls={3} /></div>
+      </Specimen>
+      <Specimen title="WatchMenu" note="what you hear from a repository, in its header: as everyone starts, watching it, ignoring it">
+        <div class="row">
+          <WatchMenu repo={repo} subscribed={false} ignored={false} />
+          <WatchMenu repo={repo} subscribed ignored={false} />
+          <WatchMenu repo={repo} subscribed={false} ignored />
+        </div>
       </Specimen>
       <p class="ui-lede">Its link goes to <a href={repoPath(repo)}>/r/atlas</a>.</p>
     </section>

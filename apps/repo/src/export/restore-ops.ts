@@ -35,6 +35,7 @@ import { MIGRATIONS } from "../repo/repo-domain.ts";
 import { ACCEPTANCE_ORG_ID, liveRow } from "../repo/repo-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import type * as ExportActor from "./export-actor.ts";
 import * as ExportOps from "./export-ops.ts";
@@ -51,6 +52,7 @@ import { GHOST_ID, remapRow, type Remap } from "./restore-remap.ts";
 import * as RestoreSegment from "./restore-segment.ts";
 import * as RestoreSql from "./restore-sql.ts";
 import { overLimit } from "../repo/over-limit.ts";
+import * as WikiIndexNote from "../wiki/wiki-index-note.ts";
 import * as PushHooksSchedule from "../pushhooks/pushhooks-schedule.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 
@@ -355,7 +357,8 @@ async function complete(
 const CALL: RestoreSql.Budget = { rows: 2_000, bytes: 4 << 20 };
 
 /**
- * What an export leaves out as derived and no trigger keeps (export-tables.ts), built again by the
+ * What an export leaves out as derived and no trigger keeps (export-tables.ts), or none kept yet in
+ * the version that made the backup, built again by the
  * aspect each belongs to, a page at a time: each takes at most `limit` rows past `after` and answers
  * how many it took and the last; fewer than `limit` and it's done. Whether an open pull can merge
  * isn't exported either: its base is told it moved (merge/compute), a page of bases at a time.
@@ -374,6 +377,8 @@ const DERIVED: readonly ((
     (a, after, limit) =>
       PullsSql.keepVerdictsFrom(a.context.sql, Number(after ?? 0), limit),
     (a, after, limit) => WatchesSql.putGlobsFrom(a.context.sql, after, limit),
+    (a, after, limit) =>
+      SubscriptionsSql.recountFrom(a.context.sql, after, limit),
     (a, after, limit) =>
       MergeSql.keepOpenFrom(a.context.sql, Number(after ?? 0), limit),
     (a, after, limit, now) => {
@@ -548,6 +553,10 @@ async function commit(
         now,
         { act: Acts.NOBODY },
       );
+      // The log it brought was never its to send, and its owner's Tenant has nothing of its issues and
+      // pulls, so those are told from the queue; a wiki's pages by its index, which shares them.
+      ReplicationOps.retell(context);
+      if (after.wikiOf !== null) WikiIndexNote.noteTip(sql, now);
       // The packs it brought may supersede none, but collection's mark wasn't exported: arm it.
       CollectOps.rearm(sql, now);
       // Nor was the last scan's reachable set (export-tables.ts pack_reach): until one is taken here,

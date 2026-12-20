@@ -14,6 +14,7 @@
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions} → {stop, unknown}
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
+//        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
 //   POST /api/runner/claude                  → may this container's agent call Claude, and with what key
 //   POST /api/runner/claude/used {agent, stream, seq, call, at, usage} → what one of its calls used: its spend,
@@ -58,6 +59,8 @@ import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
 import { namedByIds, reads } from "@githost/directory/read";
 import { ranOnOf } from "@githost/lib/agent-model";
+import { BodyChanged } from "@githost/lib/body-changed";
+import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
 import { HttpError } from "@githost/lib/http-error";
 import { chargeVerify } from "@githost/lib/shed";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
@@ -1045,6 +1048,34 @@ async function bytesOf(request: Request): Promise<Uint8Array> {
   return out;
 }
 
+/**
+ * Refuse an append that isn't the one its sender hashed, before any of it is kept: what crosses from a
+ * container can arrive at its full length with blocks out of place (githost/githost#423). One that
+ * states no hash is taken as it came, from a githostd that doesn't send one.
+ */
+async function requireUnchanged(
+  request: Request,
+  bytes: Uint8Array,
+): Promise<void> {
+  const stated = request.headers.get(CONTENT_DIGEST);
+  if (stated === null) return;
+  const sent = sha256OfDigest(stated);
+  if (sent === undefined)
+    throw refuse(
+      400,
+      "an append's Content-Digest states its sha256 (sha-256=:<base64>:)",
+    );
+  const arrived = [
+    ...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+  ]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  if (arrived === sent) return;
+  const { message } = new BodyChanged(bytes.byteLength, { arrived, sent });
+  console.warn(`runner protocol: a transcript's append: ${message}`);
+  throw refuse(422, message);
+}
+
 /** PUT /api/runner/sessions/:id/transcript?offset=N[&final=1]: an append, at the transcript's end. */
 async function transcript(
   call: ProtocolCall,
@@ -1056,6 +1087,7 @@ async function transcript(
     throw refuse(422, "offset is required: the byte the append starts at");
   const final = call.url.searchParams.get("final") === "1";
   const bytes = await bytesOf(call.request);
+  await requireUnchanged(call.request, bytes);
   const agentId = await agentOf(call, who, session);
   const r = await SessionClient.appendTranscript(
     { AccountDomain: call.env.AccountDomain, token: who.seal },

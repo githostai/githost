@@ -3,6 +3,7 @@
 // for its owners: the base permissions every member gets on every org repository. Teams and direct
 // access add to them. Subrequests: the org (with its base role), and saving it.
 import PageHeader from "../../../../components/PageHeader.astro";
+import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
@@ -47,7 +48,7 @@ const note = flash(Astro.url);
         <div class="set-row">
           <div class="set-row-main">
             <label for="base-role" class="set-row-h">What every member gets on every {o.login} repository</label>
-            <p class="set-row-d">Teams and direct access add to it; they never take it away. An agent of {o.login}’s reaches what its grant gives.</p>
+            <p class="set-row-d">Teams and direct access add to it; they never take it away. Agents get nothing from it, even as members. <AgentAccessNote /></p>
           </div>
           <div class="set-row-side">
             <select id="base-role" name="role">{BASES.map((b) => <option value={b.key} selected={b.key === (o.baseRole ?? "none")}>{b.label}</option>)}</select>

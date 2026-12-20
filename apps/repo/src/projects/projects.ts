@@ -86,6 +86,32 @@ interface OwnersChecked {
   readonly left: number;
 }
 
+/**
+ * Which other owners a standing call asks beside the Project's own:
+ * - `read`: the two with the most repositories here, for a page that shows the rest as unasked.
+ * - `inOrder`: the two whose repositories come first in those asked about, for a page that ends
+ *   before the first item it couldn't ask about (ItemsQuery.whole).
+ * - `whole`: the next three, for an answer that needs every owner's. While some are left their
+ *   answers are remembered (OWNER_ANSWER_MS), so the next call goes on from them.
+ * - `check`: the next three, always remembered (POST /owners/check).
+ */
+type OwnersAsk = "read" | "inOrder" | "whole" | "check";
+
+/**
+ * What a standing call says of its owners: how many other owners these repositories have (`owners`),
+ * and how many of them it neither remembered nor had room to ask (`left`).
+ */
+interface OwnersAsked extends OwnersChecked {
+  readonly owners: number;
+}
+
+/**
+ * The calls past one for each MAX_OWNERS_ASKED owners that a whole read goes on checking for: room
+ * for answers that expired or were lost with the object's memory. Past it, the read says it can't
+ * be done rather than hand out cursors for good.
+ */
+const SPARE_CHECKS = 3;
+
 /** An account as a Project shows it: a creator, an assignee. */
 interface ProjectPerson {
   readonly id: number;
@@ -275,16 +301,16 @@ interface ContentFacts {
     readonly state: "open" | "closed";
   } | null;
   readonly parent: number | null;
-  /** The parent's title as its Repo last told it (stale until this issue's next change); absent before 4b. */
-  readonly parentTitle?: string | null | undefined;
-  /** A draft pull request; absent before 4b, and false for an issue. */
-  readonly draft?: boolean | undefined;
+  /** The parent's title as its Repo last told it (stale until this issue's next change); null for none. */
+  readonly parentTitle: string | null;
+  /** A draft pull request; false for an issue. */
+  readonly draft: boolean;
   /** Blocked by an open issue (GitHub's Blocked icon); absent: not blocked. */
   readonly blocked?: boolean | undefined;
-  /** An issue's linked pull requests (LinkedPull), newest first; absent until its Repo next tells it. */
-  readonly linkedPulls?: readonly LinkedPull[] | undefined;
-  /** A pull request's reviewers (Reviewer); absent until its Repo next tells it. */
-  readonly reviewers?: readonly Reviewer[] | undefined;
+  /** An issue's linked pull requests (LinkedPull), newest first. */
+  readonly linkedPulls: readonly LinkedPull[];
+  /** A pull request's reviewers (Reviewer). */
+  readonly reviewers: readonly Reviewer[];
   readonly subIssues: { readonly total: number; readonly completed: number };
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -452,6 +478,8 @@ interface ArchiveQuery {
   readonly words: readonly string[];
   readonly first: number;
   readonly after: string | undefined;
+  /** As ItemsQuery's. */
+  readonly whole: boolean;
 }
 
 /** PUT /items/:id/position. */
@@ -948,8 +976,6 @@ type Burnup = Framed & {
    * kept from the Project's start.
    */
   readonly historyFrom: number | null;
-  /** Its items' past is still being seeded (soon after historyFrom): no points yet, rather than a short past. */
-  readonly reading: boolean;
   /** Past MAX_STATE_ROWS changes, where what was read begins (the chart starts there); else null. */
   readonly cut: number | null;
   /** The filter's items now, the counts' last point. */
@@ -1530,6 +1556,8 @@ interface ViewItemsQuery {
   readonly after: string | null;
   /** As ItemsQuery's. */
   readonly texts: boolean;
+  /** As ItemsQuery's. */
+  readonly whole: boolean;
 }
 
 /** GET /items: a page of items in order. */
@@ -1542,6 +1570,14 @@ interface ItemsQuery {
    * MAX_TEXT_REPOS repositories, so one GET /items/texts answers them all. The next page goes on.
    */
   readonly texts: boolean;
+  /**
+   * Never a partial answer (the API's and MCP's, whose reader has no page to compare with): no item
+   * is shown as unasked. A list in the Project's order ends before the first item whose owner
+   * wasn't asked, and the next page goes on. A filter, a sort or a search needs every owner's answer
+   * first, so while some are left it answers no rows, `unasked`, and a cursor that checks the next
+   * ones: what's said depends on the Project's repositories alone, never on what would match.
+   */
+  readonly whole: boolean;
 }
 
 /** The most repositories one GET /items/texts reads: one call each. */
@@ -1612,6 +1648,31 @@ function parseItemCursor(
     : null;
 }
 
+/** A whole read's cursor while owners are left: how many calls have checked, and the page it's for. */
+function checkCursor(checks: number, after: string | null): string {
+  return btoa("C" + String(checks) + ":" + (after ?? ""))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+/** The calls so far and the page a cursor is for: any cursor but a checkCursor is the page's own. */
+function parseCheckCursor(raw: string | null): {
+  readonly checks: number;
+  readonly after: string | null;
+} {
+  let s = "";
+  try {
+    s = atob((raw ?? "").replace(/-/g, "+").replace(/_/g, "/"));
+  } catch {
+    // Not base64url: the page's reader says so.
+  }
+  const m = /^C(\d{1,4}):([\w-]*)$/.exec(s);
+  return m === null
+    ? { checks: 0, after: raw }
+    : { checks: Number(m[1]), after: m[2] === "" ? null : (m[2] ?? null) };
+}
+
 /**
  * What a field's or an item's route answers beside its own value: the Project and its fields, so a
  * front shapes GitHub's answer (its URLs, an item's values by field) from the one call.
@@ -1680,7 +1741,15 @@ type ChangedItem = FramedItem & {
   /** What reopening did; null when the write didn't ask, or the issue was open already. */
   readonly reopened: Reopened | null;
 };
-type FramedItems = Framed & { readonly page: Page<ItemVal> };
+type FramedItems = Framed & {
+  readonly page: Page<ItemVal>;
+  /**
+   * Some owners weren't asked whether the caller reads their items. Judged before any filter, so it
+   * never says a hidden item matched. On a `whole` read the page is then empty, its total 0 (nothing
+   * is counted yet) and its `after` goes on checking.
+   */
+  readonly unasked: boolean;
+};
 /**
  * GET /views/:n/items's answer: the page, with the view it's of and every view (≤ MAX_VIEWS), so
  * one call draws a view and its tabs. View 0 asks for the first view.
@@ -1692,11 +1761,6 @@ type FramedViewItems = FramedItems & {
 /** The archived items, and what the caller may do here: a writer brings them back. */
 type FramedArchive = FramedItems & {
   readonly role: ProjectRole;
-  /**
-   * Some of the repositories read are from owners who weren't asked (MAX_OWNERS_ASKED), so a search
-   * may be partial. Judged by the repositories, never by what matched.
-   */
-  readonly unasked: boolean;
 };
 /** The items a POST /archive changed, as they are now; one gone, or already so, isn't among them. */
 type FramedArchived = Framed & { readonly items: readonly ItemVal[] };
@@ -1906,6 +1970,8 @@ export type {
   ItemContent,
   StandingAnswer,
   OwnersChecked,
+  OwnersAsk,
+  OwnersAsked,
   StoredContent,
   AssigneesChange,
   ItemBefore,
@@ -1965,6 +2031,9 @@ export {
   ZOOMS,
   itemCursor,
   parseItemCursor,
+  checkCursor,
+  parseCheckCursor,
+  SPARE_CHECKS,
   START_CURSOR,
   MAX_DRAWN_COLUMNS,
   COLORS,
