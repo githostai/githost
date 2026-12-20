@@ -25,11 +25,11 @@ interface ListingRun {
   readonly session: string | null;
 }
 
-/** A stop that stands on it: when, whose login, and why in their words ('' when none). */
+/** A stop that stands on it: when, whose login, and why in their words (absent where they gave none). */
 interface ListingStop {
   readonly at: number;
   readonly by: string;
-  readonly why: string;
+  readonly why?: string | undefined;
 }
 
 /** As much of a message as a row carries, in characters: what a line shows. */

@@ -745,6 +745,9 @@ describe("the owner's listing row", () => {
         stopped: { at: 3, by: "mona", why: "" },
       },
     ]);
+    // A stop with no reason is kept as "", and read as none: there's one form for "no reason".
+    const stop = await within((sql) => ListingSql.select(sql, AGENT)?.stop);
+    expect(stop).toStrictEqual({ at: 3, by: "mona", why: undefined });
     await deliver(AGENT + 1, [
       { type: "account/revoked", seq: 3, at: 3, accountId: AGENT + 1 },
       runOf(AGENT + 1, 4, {
