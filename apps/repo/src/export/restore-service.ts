@@ -1,6 +1,6 @@
 // RepoService's `/restore/:owner/:name/…`: api's restore routes (S(api, export) on the caller's
 // seal), carried to the repository's RepoDomain and R2. Objects go to R2 from here, never through
-// the Domain (system-design.md); the Domain answers who may, where each goes, and what's staged.
+// the Domain; the Domain answers who may, where each goes, and what's staged.
 //
 // - `POST …` {manifest}, at most 4 MiB (B-6) → 201 {id}: the directory, RepoDomain. 2 subrequests.
 // - `POST …/publish` → {visibility}: the directory, RepoDomain. 2.

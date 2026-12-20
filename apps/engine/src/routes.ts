@@ -1,10 +1,9 @@
-// The engine Worker's route table (lib's route-table.ts; program system-design.md, "Depth and
-// subrequests, by construction"): what one invocation of each of its entries makes at most.
-// EngineService (index.ts, service.ts) serves repo's streams and storage; EngineDomain
-// (engine-domain.ts) fronts each repository's Container; EngineEgress (egress.ts) is the
-// Container's way out, one R2 call per request. config's `limits.subrequests` for the engine is the
-// most of these (resources.ts). Plain data: config reads it, and the code takes its caps from here,
-// so a bound can't drift from what the code does.
+// The engine Worker's route table (lib's route-table.ts): what one invocation of each of its
+// entries makes at most. EngineService (index.ts, service.ts) serves repo's streams and storage;
+// EngineDomain (engine-domain.ts) fronts each repository's Container; EngineEgress (egress.ts) is
+// the Container's way out, one R2 call per request. config's `limits.subrequests` for the engine is
+// the most of these (resources.ts). Plain data: config reads it, and the code takes its caps from
+// here, so a bound can't drift from what the code does.
 //
 // Each call to the Container may start it first and ask /health until it answers: HEALTH_TRIES
 // times at most, waiting longer after each (HEALTH_WAITS_MS), so a slow start costs time, never
@@ -24,7 +23,7 @@ const MAX_CONCAT = 8;
 /**
  * Most R2 gets one POST /packs/concat makes, its route's declared subrequests (below): a key's
  * one, a parted pack's one a part. A clone streams a base and a rest, each a cover that may be
- * parted (at most COVER_PARTS_MAX parts: RepoDomain sizes a cover's parts so, cover-flight.md), and
+ * parted (at most COVER_PARTS_MAX parts: RepoDomain sizes a cover's parts so), and
  * the packs since: 2 × 20 + MAX_CONCAT. A clone streamed from the stored packs alone, with no cover,
  * makes one get a pack: as many as this (repo's MAX_CLONE_PACKS). RepoDomain plans no stream past
  * it; that clone's pack is built by the engine, or a cover.

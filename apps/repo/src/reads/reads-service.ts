@@ -1,8 +1,7 @@
-// The merged reads in repo's service scope (org-views-design.md, pull reads; design/tenant.md,
-// "Service scope"). A front calls with its service claim `on` the reader's seal. The root reads the
-// reader's home for the sources it holds, then asks one `sources` child on this same Worker for a
-// page from each, and merges them. Every Tenant ranks the page for the principal the seal names, so
-// the merge never decides who sees what.
+// The merged reads in repo's service scope. A front calls with its service claim `on` the reader's
+// seal. The root reads the reader's home for the sources it holds, then asks one `sources` child on
+// this same Worker for a page from each, and merges them. Every Tenant ranks the page for the
+// principal the seal names, so the merge never decides who sees what.
 //
 // Bounds: the root makes 2 calls (the home's sources, the child). The child reads at most
 // MAX_CHILD_SOURCES sources itself, one call each, or splits into at most that many grandchildren.
@@ -1453,7 +1452,7 @@ function entryOf(c: RankCandidate): Directory.RepoEntry | null {
 }
 
 /**
- * `GET /reads/search?rank=bm25` (notebooks/search-ranking.md, "Reads"): every public repository
+ * `GET /reads/search?rank=bm25`: every public repository
  * from the fact stores' tree (one call), and the reader's own matches from their Tenants (one page
  * of RANKED_PRIVATE, as the tier search reads them), scored together by BM25 over the public
  * corpus's statistics, the exact name first; or with sort=updated, the most recently pushed first. A repository on both sides is the reader's entry, with
@@ -1533,7 +1532,9 @@ async function rankedSearch(
   return {
     repos,
     cursor: more ? "r" + String(end) : null,
-    ...(narrow.count === true && offset === 0
+    // Counted on every page: the stores count in the same batch as they search, so a deep page
+    // says the same total as the first.
+    ...(narrow.count === true
       ? {
           total: {
             count: Math.min(counted, MAX_RESULTS),

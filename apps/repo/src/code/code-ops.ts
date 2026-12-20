@@ -215,12 +215,18 @@ interface Resolved {
 
 /**
  * An abbreviated id's commit, from the engine's candidates: 404 for none, and for two or more the
- * 422 git gives, naming them (`git rev-parse`'s "short object ID … is ambiguous").
+ * 422 git gives, naming them (`git rev-parse`'s "short object ID … is ambiguous"), or saying there
+ * are too many to (null).
  */
 function byPrefix(
   want: string,
-  candidates: readonly string[] | undefined,
+  candidates: readonly string[] | null | undefined,
 ): { ref: string; oid: string; byId: true } {
+  if (candidates === null)
+    return fail(
+      422,
+      `short SHA ${want} is ambiguous: too many objects start with it to name them, so give more of the id`,
+    );
   const [oid, other] = candidates ?? [];
   if (oid === undefined) return fail(404, `unknown ref ${want}`);
   if (other !== undefined)
@@ -239,7 +245,7 @@ function byPrefix(
 async function lookUp(
   call: CodeCall,
   prefixes: readonly string[],
-): Promise<Record<string, string[]>> {
+): Promise<Record<string, string[] | null>> {
   const { context } = call;
   const readable = readableFor(context, [], true);
   const params: Engine.Params = {

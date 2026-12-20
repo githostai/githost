@@ -1,4 +1,4 @@
-// Framed bodies (program design/repo-packs.md, "Authority"): a 4-byte big-endian length, that much
+// Framed bodies: a 4-byte big-endian length, that much
 // JSON, then the payload's bytes untouched. The contract's (repo → EngineDomain) carry a grant and
 // its scope; the native engine's (EngineDomain → Container, crates/engine main.rs `FramedHead`)
 // carry the packs and the call's egress grants. These are the byte encoders: pure, so Node tests them;

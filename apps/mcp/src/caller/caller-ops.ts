@@ -1,4 +1,4 @@
-// Authenticating a request, once (program design/mcp.md; system-design.md "Claims on a call"):
+// Authenticating a request, once:
 // - a bearer with a cached seal is charged to its own bucket, opened from the cache, and charged to
 //   its account's rate at auth (POST /rate/charge), as verify charges a miss;
 // - any other is charged to its address's verify bucket first (shed.ts chargeVerify: anonymous
@@ -10,7 +10,7 @@
 // - on a Domain's 401 `grant-stale`, the cached seal is forgotten and the credential re-verified,
 //   once (reverify), and never more in a request.
 // The cache holds identity only. A revoked credential still works until its seal goes, within the
-// seal's 60 s, as system-design.md accepts.
+// seal's 60 s, which is accepted.
 import type { Verified } from "@githost/auth/credential";
 import { endedAgentMessage } from "@githost/auth/credential";
 import { verifyCredential } from "@githost/auth/service-client";

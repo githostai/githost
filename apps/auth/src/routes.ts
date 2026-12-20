@@ -1,9 +1,9 @@
 // Every route the auth Worker serves: its Account Domain's and its service scope's. Each row says
 // what the route accepts and how many subrequests it makes at most: a fixed number, never one that
-// grows with anything (the charter). worker-config.md's `limits.subrequests` is taken from this
+// grows with anything (the charter). The config's `limits.subrequests` is taken from this
 // table, and each route's bound test reads it, so the two can't drift apart.
 //
-// Claims (design/account.md, "Routes"): a principal seal minted by auth; service claims from a named
+// Claims: a principal seal minted by auth; service claims from a named
 // issuer for a purpose; runner claims; a raw credential (the exchange routes only); or anonymous.
 
 import type { IssuerName } from "@githost/lib/claims";
@@ -1858,14 +1858,14 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
     summary:
-      "At an agent: the tokens `memberId` made here end, with the sessions they opened (the maker left the organization that owns it). Its grant version goes up and reaches its home Tenant (1) when any did.",
+      "At an agent: the tokens `memberId` made here end, with the sessions they opened (the maker left the organization that owns it). When they head its chain, the organization stops it, and its session is stopped on its runner from its queue. Its grant version goes up and reaches its home Tenant (1) when either changed anything.",
   },
 ];
 
 /**
  * The routes that narrow an agent: each bumps its grant version and delivers it to the agent's home
- * Tenant (`account/grant`, acked) before it answers, which its bound counts (system-design.md, the
- * claims section). A test per route holds the bump.
+ * Tenant (`account/grant`, acked) before it answers, which its bound counts. A test per route holds
+ * the bump.
  */
 const NARROWING: readonly {
   readonly method: Method;
@@ -1933,7 +1933,7 @@ const CONSUMERS: readonly Consumer[] = [
 
 /**
  * The path patterns auth takes on the apex by Cloudflare route, which outrank the router's custom
- * domain (system-design.md, after VizMode). The config prepends the host; locally, the router's
+ * domain. The config prepends the host; locally, the router's
  * local-only table is built from the same list, so the two can't drift. Each pattern's first
  * segment is a reserved login (account/names.ts), so no account's path falls into one; the
  * trailing `*` takes the query string too. Nothing else of auth's is reachable from outside.

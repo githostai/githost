@@ -431,20 +431,6 @@ const CHANGELOG_SHOTS: {
   maxH?: number | undefined;
 }[] = [
   {
-    id: "project",
-    width: 1024,
-    el: ".project-head, section[aria-labelledby=stands-h]",
-    to: "project",
-    pad: 24,
-  },
-  {
-    id: "project",
-    width: 1440,
-    el: ".project-head .watch-form, aside[aria-label='For you']",
-    to: "watch",
-    pad: 24,
-  },
-  {
     id: "job-failed",
     width: 1024,
     el: "section[aria-labelledby=log-h]",

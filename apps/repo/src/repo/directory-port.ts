@@ -1,4 +1,4 @@
-// What the Repo Domain writes in D1's directory (program design/directory.md): repo is the single
+// What the Repo Domain writes in D1's directory: repo is the single
 // writer of `directory.repos`. One interface, so the shell codes against it while the directory
 // module moves from the gateway (apps/gateway/src/directory/repos-d1.ts). Each call is one D1
 // subrequest, and each is idempotent: a second call changes nothing and doesn't error. One read,
