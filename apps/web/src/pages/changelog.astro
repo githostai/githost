@@ -168,7 +168,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
     line-height: 1.55;
     max-width: 36em;
   }
-  .cl-body :global(p) {
+  .cl-body :global(p) { /* global: rendered Markdown, which carries no scope (an entry's body) */
     margin: 0 0 var(--space-3);
   }
   .cl-muted {

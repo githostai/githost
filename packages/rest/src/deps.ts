@@ -61,4 +61,19 @@ export interface Deps {
   readonly viewer: Viewer | undefined;
   /** The caller is a running CI job's token (GITHUB_TOKEN): only its repository takes its seal. */
   readonly job?: boolean | undefined;
+  /** Where an issue search's next page resumes (search.ts, SearchPages); absent, a page has no next. */
+  readonly searchPages?: SearchPages | undefined;
+}
+
+/**
+ * A short-lived store of where a search's next page resumes, keyed by the number its Link gives as
+ * `page=`: api's KV namespace.
+ */
+export interface SearchPages {
+  get(key: string): Promise<string | null>;
+  put(
+    key: string,
+    value: string,
+    options: { readonly expirationTtl: number },
+  ): Promise<void>;
 }
