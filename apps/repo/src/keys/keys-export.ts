@@ -5,7 +5,7 @@
 //
 // A box opens only under the key id it was sealed under (lib's key-place.ts boxContext), and a restored
 // repository has a new id. So a restored key keeps the id it was sealed under as `sealed_as`, and the engine
-// opens it with that (migrations/keys/0010-sealed-as.sql). Only POST /restore/keys writes it, on Repo's
+// opens it with that (migrations/keys). Only POST /restore/keys writes it, on Repo's
 // `keys-restore` claim for the administrator restoring, and only as `r<source>.<number>`, where `source` is
 // the repository the restore's own manifest names: the rows sent have no say in it. So a backup's boxes can
 // go only into the repository restored from that backup. Saving the value again clears it.

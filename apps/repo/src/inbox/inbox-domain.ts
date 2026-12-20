@@ -61,7 +61,6 @@ import type { AgentGrant } from "../tenant/reach/reach.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
 import * as HeirOps from "./heir/heir-ops.ts";
-import decisionsGone0001 from "../../migrations/decisions-gone/0001-dropped.sql";
 import * as InboxActor from "./inbox-actor.ts";
 import type * as Ctx from "./inbox-context.ts";
 import { REASON_NAMES, isReason } from "@githost/github-shapes/notifications";
@@ -111,12 +110,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...WakeSql.migrations,
   ...WatchesSql.migrations,
   ...SubscriptionsSql.migrations,
-  {
-    aspect: "decisions-gone",
-    version: 1,
-    name: "dropped",
-    sql: decisionsGone0001,
-  },
   ...InvolvedSql.migrations,
   ...MutesSql.migrations,
   ...PushSql.migrations,
@@ -420,14 +413,15 @@ class InboxDomain extends DurableObject<Env> {
    */
   initContext(): Ctx.Context | undefined {
     if (!this.schema.built()) return undefined;
-    const entity = InboxSql.select(this.ctx.storage.sql);
-    if (entity === undefined) return undefined;
     const ports = this.portsOf();
+    // The entity row is written only here (made, retired), and each write updates the context, so a
+    // context held keeps it current without reading it again.
     if (this.context !== undefined) {
-      this.context.entity = entity;
       this.context.ports = ports;
       return this.context;
     }
+    const entity = InboxSql.select(this.ctx.storage.sql);
+    if (entity === undefined) return undefined;
     this.context = {
       env: this.env,
       state: this.ctx,
@@ -546,15 +540,22 @@ class InboxDomain extends DurableObject<Env> {
       principal.owner !== null &&
       principal.id === context.entity.accountId
     ) {
-      ChainSql.hear(context.sql, {
+      const chain: Inbox.Chain = {
         owner: principal.owner,
         chain: principal.chain,
         version: principal.grantVersion ?? 0,
-      });
-      ChainSql.hearScope(
-        context.sql,
-        scopeOf({ ...principal, token: null }, grant, context.ports.now()),
+      };
+      const grantScope = scopeOf(
+        { ...principal, token: null },
+        grant,
+        context.ports.now(),
       );
+      const heard = JSON.stringify([chain, grantScope]);
+      if (context.chainHeard !== heard) {
+        ChainSql.hear(context.sql, chain);
+        ChainSql.hearScope(context.sql, grantScope);
+        context.chainHeard = heard;
+      }
     }
     // What a token, or an agent's grant, lets its caller see of this Inbox.
     const scope = scopeOf(principal, grant, context.ports.now());
@@ -574,6 +575,10 @@ class InboxDomain extends DurableObject<Env> {
           InboxSql.retire(context.sql, at);
           HandoffOps.arm(context);
         });
+        context.entity = {
+          ...context.entity,
+          retiredAt: context.entity.retiredAt ?? at,
+        };
         return noContent();
       }
       case "threads":
@@ -1031,9 +1036,15 @@ class InboxDomain extends DurableObject<Env> {
       case "GET /watches/waiting": {
         const now = context.ports.now();
         const answer: Inbox.WatchesWaiting = {
-          waiting: WatchesSql.once(sql, now - WAITS_MS, now, MAX_WAITS).some(
-            (repoId) => reaches(scope, repoId),
-          ),
+          waiting:
+            WatchesSql.once(sql, now - WAITS_MS, now, MAX_WAITS)
+              .filter((w) => reaches(scope, w.repoId))
+              .map(({ repoId, thing, setAt, expiresAt }) => ({
+                repoId,
+                thing,
+                until: Math.min(setAt + WAITS_MS + 1, expiresAt),
+              }))
+              .toSorted((a, b) => b.until - a.until)[0] ?? null,
         };
         return json(answer);
       }

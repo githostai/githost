@@ -2,17 +2,9 @@
 // these functions. Every statement is synchronous, so a caller composes them in one transaction.
 import { READY_FOR_YOU } from "@githost/github-shapes/notifications";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import migration0001 from "../../../migrations/slots/0001-slots.sql";
-import migration0002 from "../../../migrations/slots/0002-leased.sql";
-import migration0003 from "../../../migrations/slots/0003-reach.sql";
-import migration0004 from "../../../migrations/slots/0004-maker-out.sql";
-import migration0005 from "../../../migrations/slots/0005-held.sql";
-import migration0006 from "../../../migrations/slots/0006-askers-gone.sql";
-import migration0007 from "../../../migrations/slots/0007-rows.sql";
-import asked0001 from "../../../migrations/slots-asked/0001-asked.sql";
-import unacked0001 from "../../../migrations/slots-unacked/0001-slots-unacked.sql";
+import migration0007 from "../../../migrations/slots/0007-tables.sql";
 import migration0008 from "../../../migrations/slots/0008-no-lease.sql";
-import said0001 from "../../../migrations/slots-said/0001-slots-said.sql";
+import migration0009 from "../../../migrations/slots/0009-unheard.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -21,22 +13,9 @@ import { isInt, isObject, isStr } from "../../tenant/tenant-parse.ts";
 import { parseText } from "../inbox-json.ts";
 
 const slotsMigrations: readonly Migration[] = [
-  { aspect: "slots", version: 1, name: "slots", sql: migration0001 },
-  { aspect: "slots", version: 2, name: "leased", sql: migration0002 },
-  { aspect: "slots", version: 3, name: "reach", sql: migration0003 },
-  { aspect: "slots", version: 4, name: "maker-out", sql: migration0004 },
-  { aspect: "slots", version: 5, name: "held", sql: migration0005 },
-  { aspect: "slots", version: 6, name: "askers-gone", sql: migration0006 },
-  { aspect: "slots-asked", version: 1, name: "asked", sql: asked0001 },
-  {
-    aspect: "slots-unacked",
-    version: 1,
-    name: "slots-unacked",
-    sql: unacked0001,
-  },
-  { aspect: "slots-said", version: 1, name: "slots-said", sql: said0001 },
-  { aspect: "slots", version: 7, name: "rows", sql: migration0007 },
+  { aspect: "slots", version: 7, name: "tables", sql: migration0007 },
   { aspect: "slots", version: 8, name: "no-lease", sql: migration0008 },
+  { aspect: "slots", version: 9, name: "unheard", sql: migration0009 },
 ];
 
 /**
@@ -291,7 +270,7 @@ function unheardSlots(sql: SqlStorage, limit: number): UnheardRow[] {
     .exec<UnheardRow>(
       "SELECT key, repo_id AS repoId, repo, subject, seen_facets AS seen, now_facets AS now, actor, by, " +
         "retired_mention_id AS retiredMentionId, reach FROM slots " +
-        "WHERE seen_facets != now_facets ORDER BY at, key LIMIT ?",
+        "INDEXED BY slots_unheard WHERE seen_facets != now_facets ORDER BY at, key LIMIT ?",
       limit,
     )
     .toArray();

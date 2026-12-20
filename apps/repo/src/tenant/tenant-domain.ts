@@ -94,6 +94,7 @@ import * as ReviewsOps from "./reviews/reviews-ops.ts";
 import * as ReviewsSql from "./reviews/reviews-sql.ts";
 import * as WikiTextSql from "./wiki-text/wiki-text-sql.ts";
 import * as StatusAroundOps from "./status/status-around-ops.ts";
+import * as StatusBackupOps from "./status/status-backup-ops.ts";
 import * as StatusOps from "./status/status-ops.ts";
 import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingFillOps from "./listing/listing-fill-ops.ts";
@@ -178,7 +179,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...StatusSql.migrations,
   ...WaitingSql.migrations,
   ...TimelineSql.migrations,
-  ...TimelineSql.causesMigrations,
   ...ListingSql.migrations,
   ...RefusedReplaySql.migrations,
 ];
@@ -1945,6 +1945,14 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
+      case "GET /statuses/backup":
+        return json(await StatusBackupOps.page(access, idParam("after") ?? 0));
+      case "POST /statuses/backup": {
+        const statuses = StatusBackupOps.parsePage(await readObject(request));
+        return json(
+          await StatusBackupOps.restore(access, statuses, Date.now()),
+        );
+      }
       case "GET /statuses/:id":
         return json(StatusOps.get(access, param(params, "id")));
       case "DELETE /statuses/:id": {
@@ -1954,6 +1962,14 @@ class TenantDomain extends DurableObject<Env> {
             repoId: requiredIntParam(url, "repoId"),
             by: requiredIntParam(url, "by"),
             at: requiredIntParam(url, "at"),
+            ...(url.searchParams.has("saidAt")
+              ? {
+                  said: {
+                    agentId: requiredIntParam(url, "agentId"),
+                    at: requiredIntParam(url, "saidAt"),
+                  },
+                }
+              : {}),
           });
         else await StatusOps.remove(access, id, Date.now());
         return noContent();

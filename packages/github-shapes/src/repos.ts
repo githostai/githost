@@ -105,7 +105,10 @@ const repoLinks = (api: string) => ({
  */
 export function repoUnscopedShape(
   r: RepoFacts,
-  s: Pick<RepoShaping, "origin" | "owner" | "cloneUrl" | "forksCount" | "openIssues">,
+  s: Pick<
+    RepoShaping,
+    "origin" | "owner" | "cloneUrl" | "forksCount" | "openIssues"
+  >,
 ) {
   const full = s.owner.login + "/" + r.name;
   const api = s.origin + "/api/v3/repos/" + full;

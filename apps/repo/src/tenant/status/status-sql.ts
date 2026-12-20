@@ -2,35 +2,13 @@
 // removed, which empties their words.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../../migrations/status/0001-status.sql";
-import migration0002 from "../../../migrations/status/0002-removed.sql";
-import migration0003 from "../../../migrations/status/0003-assuming.sql";
-import migration0004 from "../../../migrations/status/0004-answered.sql";
-import migration0005 from "../../../migrations/status/0005-no-answered.sql";
-import migration0006 from "../../../migrations/status/0006-assuming-in-words.sql";
-import migration0007 from "../../../migrations/status/0007-user-status.sql";
-import copiesMigration0001 from "../../../migrations/status-copies/0001-copies.sql";
+import migration0007 from "../../../migrations/status/0007-tables.sql";
 import type * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
-  { aspect: "status", version: 1, name: "status", sql: migration0001 },
-  { aspect: "status", version: 2, name: "removed", sql: migration0002 },
-  { aspect: "status", version: 3, name: "assuming", sql: migration0003 },
-  { aspect: "status", version: 4, name: "answered", sql: migration0004 },
-  { aspect: "status", version: 5, name: "no-answered", sql: migration0005 },
-  {
-    aspect: "status",
-    version: 6,
-    name: "assuming-in-words",
-    sql: migration0006,
-  },
-  { aspect: "status", version: 7, name: "user-status", sql: migration0007 },
-  {
-    aspect: "status-copies",
-    version: 1,
-    name: "copies",
-    sql: copiesMigration0001,
-  },
+  // status.issue_path is read by nothing: a status names its issue by number. Whoever folds status next
+  // drops the column and loosens its CHECK to match, once it reads 0 stored.
+  { aspect: "status", version: 7, name: "tables", sql: migration0007 },
 ];
 
 type StatusRow = {
@@ -42,7 +20,6 @@ type StatusRow = {
   readonly issueRepoId: number | null;
   readonly issueRepo: string | null;
   readonly issueNumber: number | null;
-  readonly issuePath: string | null;
   readonly removedBy: number | null;
   readonly removedAt: number | null;
   /** JSON of its session's newest moment (SESSION_NOW), or null. */
@@ -69,7 +46,7 @@ const AGENT_NOW =
 
 const COLUMNS =
   "seq AS id, at, agent_id AS agentId, session, text, issue_repo_id AS issueRepoId, issue_repo AS issueRepo, " +
-  "issue_number AS issueNumber, issue_path AS issuePath, removed_by AS removedBy, removed_at AS removedAt, " +
+  "issue_number AS issueNumber, removed_by AS removedBy, removed_at AS removedAt, " +
   SESSION_NOW +
   ", " +
   AGENT_NOW;
@@ -101,11 +78,10 @@ const userOf = (row: UserRow): Status.User => ({
 });
 
 function issueOf(row: StatusRow): Status.Issue | null {
-  if (row.issueRepoId === null || row.issueRepo === null) return null;
-  const repository = { repoId: row.issueRepoId, repo: row.issueRepo };
-  if (row.issueNumber !== null)
-    return { ...repository, number: row.issueNumber };
-  return row.issuePath === null ? null : { ...repository, path: row.issuePath };
+  const { issueRepoId: repoId, issueRepo: repo, issueNumber: number } = row;
+  return repoId === null || repo === null || number === null
+    ? null
+    : { repoId, repo, number };
 }
 
 function fromRow(row: StatusRow): Status.Val {
@@ -149,8 +125,8 @@ function insertStatus(sql: SqlStorage, said: StatusSaid): Status.UserVal {
   const row = sql
     .exec<StatusRow & UserRow>(
       "INSERT INTO status (at, agent_id, creator_id, session, text, issue_repo_id, issue_repo, " +
-        "issue_number, issue_path, copies, emoji, expires_at, limited, scope, scope_org_id) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        "issue_number, copies, emoji, expires_at, limited, scope, scope_org_id) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         COLUMNS +
         ", " +
         USER_COLUMNS,
@@ -161,8 +137,7 @@ function insertStatus(sql: SqlStorage, said: StatusSaid): Status.UserVal {
       said.text,
       issue?.repoId ?? null,
       issue?.repo ?? null,
-      issue !== null && "number" in issue ? issue.number : null,
-      issue !== null && "path" in issue ? issue.path : null,
+      issue?.number ?? null,
       JSON.stringify(said.copies),
       user?.emoji ?? null,
       user?.expiresAt ?? null,
@@ -180,6 +155,19 @@ function selectStatus(sql: SqlStorage, id: number): Status.Val | undefined {
     .toArray()[0];
   return row === undefined ? undefined : fromRow(row);
 }
+
+/** The number of what an agent said at one moment; undefined for nothing. One range of status_agent. */
+const selectSaidAt = (
+  sql: SqlStorage,
+  said: { readonly agentId: number; readonly at: number },
+): number | undefined =>
+  sql
+    .exec<{ seq: number }>(
+      "SELECT seq FROM status WHERE agent_id = ? AND at = ? ORDER BY seq DESC LIMIT 1",
+      said.agentId,
+      said.at,
+    )
+    .toArray()[0]?.seq;
 
 /** Every repository given a copy of one, by id: its issue's first. None where it has a scope. */
 function selectCopies(sql: SqlStorage, id: number): readonly number[] {
@@ -411,6 +399,7 @@ export {
   selectLatest,
   selectMadeNow,
   selectRecent,
+  selectSaidAt,
   selectNow,
   selectUser,
   clearNow as clear,

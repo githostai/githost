@@ -2661,9 +2661,11 @@ jobs:
         "no Open an issue box",
       );
       // The default tab sends a message, and the page shows it among what was said to the agent.
-      // Everyone above it is named (the viewer left out), or said as "those above it" past three.
+      // Everyone above it is named, however many (the viewer left out); each name is its own span.
       expect(
-        /Only you(?:,| and) scribe\b[^<]* can read this\./.test(before.html),
+        /Only you(?:,| and) scribe\b[^<]* can read this\./.test(
+          before.html.replace(/<[^>]+>/g, ""),
+        ),
         "the Message tab doesn't say who can read it",
       );
       const sent = await b.post(page, {
@@ -3196,11 +3198,25 @@ jobs:
             r.html.includes("This run needs approval and hasn"),
             "no explanation on the run page",
           );
-        else
+        else {
           expect(
             r.html.includes("Approval required"),
             "no approval check on the PR",
           );
+          // The header names whose fork the head is in, as GitHub writes it: owner:branch.
+          expect(
+            r.html.includes(`${forkOwner}:outside`) &&
+              !r.html.includes(" in a fork"),
+            "the PR's header doesn't name whose fork its head is in",
+          );
+          // It hasn't run, so it waits: never counted as failing, as GitHub doesn't.
+          expect(
+            r.html.includes("1 waiting for approval") &&
+              !/[0-9]+ failing/.test(r.html) &&
+              !r.html.includes("Some checks were not successful"),
+            "the approval hold counted as a failing check",
+          );
+        }
         const v = await audit(path, r.html);
         expect(v.length === 0, v.join("\n    "));
       }
@@ -4932,7 +4948,7 @@ jobs:
   );
 
   await check(
-    "a reader sees no Settings tab and no merge or verdict controls",
+    "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
     async () => {
       const rb = browser();
       const si = await rb.post("/signin", {
@@ -4962,9 +4978,11 @@ jobs:
           !pr.html.includes('value="merge"') && !/>Merge into /.test(pr.html),
           `${path}: a reader is offered merge`,
         );
+        // A reader may approve or ask for changes; the form says it won't count toward merging.
         expect(
-          !/value="(APPROVE|REQUEST_CHANGES|approve|reject)"/.test(pr.html),
-          `${path}: a reader is offered a verdict`,
+          !/value="(APPROVE|REQUEST_CHANGES|approve|reject)"/.test(pr.html) ||
+            /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(pr.html),
+          `${path}: a reader's verdict doesn't say it won't count`,
         );
       }
     },
@@ -5754,7 +5772,7 @@ jobs:
   );
 
   await check(
-    "a reader agent can sign in, read and comment, but isn't offered a verdict",
+    "a reader agent can sign in, read and comment, and is told its verdict won't count",
     async () => {
       const c = browser();
       await c.post("/signin", {
@@ -5764,13 +5782,8 @@ jobs:
       const r = await c.get(`/acceptance/atlas/pull/${r2.number}`);
       expect(r.status === 200, `status ${r.status}`);
       expect(
-        !r.html.includes('value="APPROVE"') &&
-          !r.html.includes('value="REQUEST_CHANGES"'),
-        "verdict offered to a reader",
-      );
-      expect(
-        r.html.includes("Only people with write access"),
-        "no reason shown for the withheld verdict",
+        /You think it(?:'|&#39;|&#x27;)s ready at this head/.test(r.html),
+        "a reader's verdict doesn't say it won't count",
       );
       const p = await c.post(`/acceptance/atlas/pull/${r2.number}`, {
         action: "comment",
@@ -15650,6 +15663,63 @@ jobs:
         decodeURIComponent(again.location ?? "").includes("failed="),
         `a line that's gone: ${again.status} ${again.location}`,
       );
+    },
+  );
+
+  await check(
+    "the Issues list puts the newest first, as GitHub's does, and Sort puts the recently updated first",
+    async () => {
+      await api("POST", "/acceptance/repos", {
+        body: { name: "in-order", writers: [], readers: [] },
+      });
+      const R = "/api/v3/repos/acceptance/in-order/issues";
+      const older = await api<Issue>("POST", R, {
+        body: { title: "Map the old pier" },
+      });
+      await api<Issue>("POST", R, { body: { title: "Light the new pier" } });
+      await api("POST", `${R}/${String(older.number)}/comments`, {
+        body: { body: "Still there." },
+      });
+      const order = async (q: string) => {
+        const html = (await b.get(`/acceptance/in-order/issues${q}`)).html;
+        return {
+          html,
+          first:
+            html.indexOf("Light the new pier") <
+            html.indexOf("Map the old pier"),
+        };
+      };
+      const plain = await order("");
+      expect(
+        plain.first &&
+          plain.html.includes("Sort: Newest") &&
+          plain.html.includes("newest first"),
+        "the list isn't newest first, or doesn't say so",
+      );
+      const updated = await order("?sort=updated-desc");
+      expect(
+        !updated.first && updated.html.includes("Sort: Recently updated"),
+        "Recently updated doesn't put the commented one first",
+      );
+      expect(
+        /href="\/acceptance\/in-order\/issues\?[^"]*sort=updated-desc"/.test(
+          plain.html,
+        ),
+        `the Sort menu doesn't link Recently updated: ${(plain.html.match(/href="[^"]*sort=[^"]*"/g) ?? []).join(" ")}`,
+      );
+      // Pull requests: the same menu, newest first unless another order is picked.
+      const pulls = (await b.get("/acceptance/atlas/pulls")).html;
+      const pullsUpdated = (
+        await b.get("/acceptance/atlas/pulls?sort=updated-desc")
+      ).html;
+      expect(
+        pulls.includes("Sort: Newest") &&
+          pulls.includes("newest first") &&
+          pullsUpdated.includes("Sort: Recently updated"),
+        "the pull requests list doesn't say its order, or Sort doesn't change it",
+      );
+      const v = await audit("/acceptance/in-order/issues", plain.html);
+      expect(v.length === 0, v.join("\n    "));
     },
   );
 

@@ -205,11 +205,12 @@ interface ReadableAnswer {
   }[];
 }
 
-/** An issue, pull request or issue file as words name it: its repository by name, and its number or path. */
-type NamedRef = { readonly owner: string; readonly name: string } & (
-  | { readonly number: number }
-  | { readonly path: string }
-);
+/** An issue or pull request as words name it: its repository by name, and its number. */
+interface NamedRef {
+  readonly owner: string;
+  readonly name: string;
+  readonly number: number;
+}
 
 /** At most this many references in one named read, as many as one repository answers (Said.MAX_ISSUES). */
 const MAX_NAMED = 100;

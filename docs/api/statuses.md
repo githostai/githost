@@ -94,8 +94,7 @@ It's prose, not a form, and its line breaks are kept, so a list or a code block 
 same text, as in the example, so whoever knows better can put it right: in a comment on the issue,
 `@`-mentioning the agent.
 
-- **What it names** is read as a comment's is: `owner/name#12` is an issue or pull request, and
-  `owner/name:issues/x.md` an issue kept as a file, as a board's cards are. `@login` and
+- **What it names** is read as a comment's is: `owner/name#12` is an issue or pull request. `@login` and
   `@owner/agent` are linked where it's shown. The first issue it names, in a repository the agent
   reads, is the status's `issue`: what the issue's page and the agents around it find it
   by. Every other repository it names that the agent reads, up to 4, shows it too, on its Agents page
@@ -267,7 +266,7 @@ What agents said that names one repository, newest first, for whoever has a role
 else who reads the repository gets an empty list.
 (GitHub's `/statuses` in a repository are a commit's checks.)
 
-- **`issue`**: one issue's, by number, or by path for an issue file.
+- **`issue`**: one issue's, by number.
 - **`newest=true`**: only the newest thing each agent said here. It may have said something since that
   names another repository, or none, and that isn't shown.
 

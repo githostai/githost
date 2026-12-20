@@ -3,84 +3,13 @@
 // reaches beyond the object.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/projects/0001-projects.sql";
-import migration0002 from "../../migrations/projects/0002-item-ids.sql";
-import migration0003 from "../../migrations/projects/0003-views.sql";
-import migration0004 from "../../migrations/projects/0004-collaborators.sql";
-import migration0005 from "../../migrations/projects/0005-workflows.sql";
-import migration0006 from "../../migrations/projects/0006-template.sql";
-import migration0007 from "../../migrations/projects/0007-no-issue-text.sql";
-import migration0008 from "../../migrations/projects/0008-charts.sql";
-import migration0009 from "../../migrations/projects/0009-automations.sql";
-import migration0010 from "../../migrations/projects/0010-archived.sql";
-import migration0011 from "../../migrations/projects/0011-item-counts.sql";
-import migration0012 from "../../migrations/projects/0012-iteration-start.sql";
-import migration0013 from "../../migrations/projects/0013-iteration-title.sql";
-import migration0014 from "../../migrations/projects/0014-archived-repos.sql";
-import migration0015 from "../../migrations/projects/0015-open-items.sql";
-import migration0016 from "../../migrations/projects/0016-archived-order.sql";
-import migration0017 from "../../migrations/projects/0017-open-values.sql";
-import migration0018 from "../../migrations/projects/0018-item-states.sql";
-import migration0019 from "../../migrations/projects/0019-auto-close.sql";
+import migration0019 from "../../migrations/projects/0019-tables.sql";
 import migration0020 from "../../migrations/projects/0020-no-folder.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
 const projectsMigrations: readonly Migration[] = [
-  { aspect: "projects", version: 1, name: "projects", sql: migration0001 },
-  { aspect: "projects", version: 2, name: "item-ids", sql: migration0002 },
-  { aspect: "projects", version: 3, name: "views", sql: migration0003 },
-  {
-    aspect: "projects",
-    version: 4,
-    name: "collaborators",
-    sql: migration0004,
-  },
-  { aspect: "projects", version: 5, name: "workflows", sql: migration0005 },
-  { aspect: "projects", version: 6, name: "template", sql: migration0006 },
-  {
-    aspect: "projects",
-    version: 7,
-    name: "no-issue-text",
-    sql: migration0007,
-  },
-  { aspect: "projects", version: 8, name: "charts", sql: migration0008 },
-  { aspect: "projects", version: 9, name: "automations", sql: migration0009 },
-  { aspect: "projects", version: 10, name: "archived", sql: migration0010 },
-  { aspect: "projects", version: 11, name: "item-counts", sql: migration0011 },
-  {
-    aspect: "projects",
-    version: 12,
-    name: "iteration-start",
-    sql: migration0012,
-  },
-  {
-    aspect: "projects",
-    version: 13,
-    name: "iteration-title",
-    sql: migration0013,
-  },
-  {
-    aspect: "projects",
-    version: 14,
-    name: "archived-repos",
-    sql: migration0014,
-  },
-  { aspect: "projects", version: 15, name: "open-items", sql: migration0015 },
-  {
-    aspect: "projects",
-    version: 16,
-    name: "archived-order",
-    sql: migration0016,
-  },
-  {
-    aspect: "projects",
-    version: 17,
-    name: "open-values",
-    sql: migration0017,
-  },
-  { aspect: "projects", version: 18, name: "item-states", sql: migration0018 },
-  { aspect: "projects", version: 19, name: "auto-close", sql: migration0019 },
+  { aspect: "projects", version: 19, name: "tables", sql: migration0019 },
   { aspect: "projects", version: 20, name: "no-folder", sql: migration0020 },
 ];
 

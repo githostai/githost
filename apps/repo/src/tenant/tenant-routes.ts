@@ -69,9 +69,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A batch of ≤100 events from one stream, in increasing seq order, applied in one transaction. Answers {acked, refused}. Recipients are computed here; the send runs on the next alarm turn.",
-    // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6.
+    // Measured at 16 and 11 for one event, 84 and 83 for ten. The design's event is 8 and 6. An
+    // agent's retirement also drops its made_agents row, 7 R 3 W with that row's triggers.
     rows: {
-      read: 36,
+      read: 43,
       written: 20,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
@@ -954,8 +955,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     // GET /agents/incidents and GET /agents/spend together: 63 read with 300 agents, each a lead
-    // spending on all nine days (listing.test, "keeps Home's reads").
-    rows: { read: 70, written: 0 },
+    // spending on all nine days (listing.test, "keeps Home's reads"), and up to 20 more where every
+    // incident stopped a single agent, which it names.
+    rows: { read: 90, written: 0 },
     summary:
       "Home's reads 1 and 2 in one call: {incidents, spend}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. Whoever reads the Tenant's people.",
   },
@@ -965,10 +967,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/incidents",
     accepts: [principal],
     subrequests: 1,
-    // 46 read with 300 agents stopped by 30 causes (listing.test).
-    rows: { read: 50, written: 0 },
+    // 46 read with 300 agents stopped by 30 causes (listing.test), and up to 20 more where every
+    // incident stopped a single agent, which it names.
+    rows: { read: 70, written: 0 },
     summary:
-      "What stopped the owner's agents that nobody chose, by cause and what it's about (MECHANISMS.md, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
+      "What stopped the owner's agents that nobody chose, by cause and what it's about (MECHANISMS.md, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
   },
   {
     aspect: "listing",
@@ -1148,6 +1151,26 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "status",
     method: "GET",
+    path: "/statuses/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 2,
+    summary:
+      "The instance's backup: every status here whole, oldest first (?after= a status's number), at most 100, with accounts and repositories by name (the directory, 2). {statuses, next}.",
+    rows: { read: 110, written: 0 },
+  },
+  {
+    aspect: "status",
+    method: "POST",
+    path: "/statuses/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 2,
+    summary:
+      "{statuses}, at most 20 of a backup's, put back under the numbers they had, with accounts and repositories by name (the directory, 2): one that isn't here is the ghost, or no repository here. {restored}; the same page again restores 0. 409 where the owner has newer statuses of its own.",
+    rows: { read: 300, written: 250 },
+  },
+  {
+    aspect: "status",
+    method: "GET",
     path: "/statuses",
     accepts: [principal, service(FRONTS, "status")],
     subrequests: 1,
@@ -1174,7 +1197,7 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 5,
     summary:
-      "Remove one: its words go, here and in each repository given a copy (≤5), and who removed it and when stay. The agent that said it, or the Tenant's owners. From one of those repositories (?repoId=&by=&at=), which has judged it: here and in the others (≤4). 204, also when it's already removed.",
+      "Remove one: its words go, here and in each repository given a copy (≤5), and who removed it and when stay. The agent that said it, or the Tenant's owners. From one of those repositories (?repoId=&by=&at=), which has judged it: here and in the others (≤4); its copy came back with a restore when &agentId=&saidAt= say who said it and when. 204, also when it's already removed.",
   },
   {
     aspect: "status",
@@ -1254,7 +1277,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), and whether only people can move it. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
     rows: { read: 40, written: 0 },
   },
   {

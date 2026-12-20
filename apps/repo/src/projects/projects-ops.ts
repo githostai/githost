@@ -18,8 +18,9 @@ import * as ProjectsAudit from "./projects-audit.ts";
 /** What a Project reaches beyond itself, each one subrequest, on the caller's own seal. */
 interface ProjectPorts {
   /**
-   * The caller's standing with the owner, and which of `repos` (items' repositories) it reads there
-   * (the owner's Tenant, POST /projects/standing).
+   * The caller's standing with the owner, and which of `repos` (items' repositories) it reads, each
+   * as its own owner's Tenant says (POST /projects/standing): the directory says whose each is (1),
+   * then the Project's owner's Tenant and those of up to two others (3).
    */
   readonly standing: (
     ownerId: number,
@@ -179,7 +180,10 @@ function projectOf(ctx: ProjectContext): Projects.ProjectVal {
 }
 
 /** The repositories of the items a caller is about to be shown, which the caller must read to see them. */
-type Readable = ReadonlySet<number>;
+/** The repositories the caller reads, and those whose owners weren't asked (Projects.MAX_OWNERS_ASKED). */
+type Readable = ReadonlySet<number> & {
+  readonly unasked?: ReadonlySet<number>;
+};
 
 /**
  * The caller's role here: the owner's owners admin; an organization's members its base role; anyone
@@ -197,12 +201,14 @@ async function roleOf(
 }> {
   const answer: Projects.StandingAnswer =
     ctx.caller === undefined && repos.length === 0
-      ? { standing: "outside", readable: [], cap: null }
+      ? { standing: "outside", readable: [], unasked: [], cap: null }
       : await ctx.ports.standing(
           p.ownerId,
           repos.slice(0, Projects.MAX_STANDING_REPOS),
         );
-  const readable = new Set(answer.readable);
+  const readable: Readable = Object.assign(new Set(answer.readable), {
+    unasked: new Set(answer.unasked),
+  });
   const standing = answer.standing;
   const role: Projects.ProjectRole | "none" =
     standing === "owner"
@@ -264,7 +270,14 @@ function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
   const c = item.content;
   if (c.type !== "Issue" && c.type !== "PullRequest") return item;
   if (readable.has(c.facts.repoId)) return item;
-  return { ...item, content: { type: "Redacted" }, values: [] };
+  return {
+    ...item,
+    content:
+      readable.unasked?.has(c.facts.repoId) === true
+        ? { type: "Redacted", unasked: true }
+        : { type: "Redacted" },
+    values: [],
+  };
 }
 
 /** The Project, the caller's role on it, and which of the repositories asked about they read. */
@@ -2257,6 +2270,25 @@ function itemExpected(
   return had;
 }
 
+/** A 409 with the item as it is, unless it still holds each of `holds` (null: no value). */
+function itemHolds(
+  ctx: ProjectContext,
+  had: Projects.ItemVal,
+  holds: readonly Projects.ValueSet[],
+  readable: Readable,
+): void {
+  const held = (h: Projects.ValueSet): boolean => {
+    const v = had.values.find((x) => x.fieldId === h.fieldId);
+    return (
+      JSON.stringify(v === undefined ? null : valueSetOf(v)) ===
+      JSON.stringify(h.value)
+    );
+  };
+  if (holds.every(held)) return;
+  const item = seen(readable, had);
+  throw new ItemConflict({ ...framed(ctx, [item]), item });
+}
+
 /**
  * The item after a write that changed its row and set `sets`, built from what was read before it
  * (`had`) and its row read again: one row, where reading the item whole reads every value it holds
@@ -2400,6 +2432,7 @@ async function patchItem(
     found === undefined ? [] : reposOf([found]),
   );
   let had = itemExpected(ctx, found, p.expect, readable);
+  if (p.holds !== undefined) itemHolds(ctx, had, p.holds, readable);
   const fields = ProjectsSql.selectFields(ctx.sql);
   const values = [...p.values, ...p.named.map((n) => namedSetOf(fields, n))];
   const before = beforeOf(

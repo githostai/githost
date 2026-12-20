@@ -4228,7 +4228,7 @@ const TEAM: readonly Listing.Listed[] = [
     status: {
       id: 39,
       text: "Reading.",
-      issue: { repo: "secret/vault", repoId: 99, path: "issues/hidden.md" },
+      issue: { repo: "secret/vault", repoId: 99, number: 4 },
       at: now - 50 * H,
     },
   }),
@@ -4254,6 +4254,20 @@ const BELOW_LEDGER: readonly Listing.Listed[] = [
  */
 const SPOKEN: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
+    withMe: {
+      chain: [101],
+      last: {
+        at: now - 2 * H,
+        text: "Leave the index alone until **Friday**, please.",
+        cut: false,
+        heardAt: now - 2 * H + 60_000,
+      },
+      next: {
+        at: now - 2 * H + 120_000,
+        text: "Understood: I'll start on acceptance/atlas#3 instead.",
+        cut: false,
+      },
+    },
     saidAt: now - H,
     // It says its goal, ada's, is met: she answers on its row.
     mayCall: true,
@@ -4310,6 +4324,16 @@ const SPOKEN: readonly Listing.Listed[] = [
   }),
   teamRow(2 ** 40 + 6, "quiet", 0, {
     saidAt: now - 30 * H,
+    withMe: {
+      chain: [BUILDER, 101],
+      last: {
+        at: now - H,
+        text: "Are the March books closed?",
+        cut: false,
+        heardAt: null,
+      },
+      next: null,
+    },
 
     stop: { at: now - 20 * H, by: "ada", why: "the ledger moved to books" },
     status: {
@@ -4993,6 +5017,7 @@ const TENANTS: Record<
             until: null,
             agents: 1,
             login: "ada",
+            agent: "ledger-bot",
           },
           {
             cause: "budget",
@@ -5001,6 +5026,7 @@ const TENANTS: Record<
             until: null,
             agents: 1,
             login: "ada/builder-1",
+            agent: "scout",
           },
         ],
         total: { incidents: 2, agents: 2 },

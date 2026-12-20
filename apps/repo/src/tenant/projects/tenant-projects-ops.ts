@@ -141,6 +141,7 @@ function standingWith(
     return {
       standing: "outside",
       cap: null,
+      unasked: [],
       readable: unique.filter(
         (id) => ReachSql.publicRankOn(access.context.sql, id) >= read,
       ),
@@ -149,6 +150,7 @@ function standingWith(
   return {
     standing: standing(access),
     cap: collaboratorCap(access, p),
+    unasked: [],
     readable: unique.filter(
       (id) =>
         TenantAuth.rankWithin(access, p, id, { public: true, direct: true }) >=

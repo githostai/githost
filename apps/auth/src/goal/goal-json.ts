@@ -26,10 +26,10 @@ const str = (value: unknown, what: string): string => {
 function issueOf(value: unknown): Goal.Issue | null {
   if (value === null) return null;
   if (!isRecord(value)) throw malformed("issue");
-  const repository = str(value.repository, "issue");
-  return value.path === undefined
-    ? { repository, number: int(value.number, "issue") }
-    : { repository, path: str(value.path, "issue") };
+  return {
+    repository: str(value.repository, "issue"),
+    number: int(value.number, "issue"),
+  };
 }
 
 function evidenceOf(value: unknown): Goal.Evidence[] {
@@ -89,9 +89,19 @@ function said(kind: Goal.Act["kind"], text: string): Goal.ActSaid {
   };
 }
 
+function restOn(w: unknown): Session.RestOn {
+  if (!isRecord(w)) throw malformed("rest");
+  return {
+    on: str(w.on, "rest"),
+    account: w.account === null ? null : int(w.account, "rest"),
+    repoId: w.repoId === null ? null : int(w.repoId, "rest"),
+    thing: w.thing === null ? null : str(w.thing, "rest"),
+  };
+}
+
 function rest(text: string): Session.Rest {
   const v = parse(text, "rest");
-  const { as, on, personOnly } = v;
+  const { as, on, what, personOnly } = v;
   if (
     (as !== "waiting" && as !== "idle" && as !== "stalled") ||
     !Array.isArray(on) ||
@@ -101,10 +111,11 @@ function rest(text: string): Session.Rest {
   return {
     as,
     on: on.map((k: unknown) => str(k, "rest")),
+    // A rest kept before it said so has its kinds alone, until agent-programs fills it in (code-for-old-data.md).
+    what: (Array.isArray(what) ? what : []).map(restOn),
     personOnly,
     at: int(v.at, "rest"),
     wakeAt: v.wakeAt === null ? null : int(v.wakeAt, "rest"),
-    // A rest kept before there was one has none.
     lookAt: (v.lookAt ?? null) === null ? null : int(v.lookAt, "rest"),
   };
 }

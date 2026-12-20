@@ -95,24 +95,27 @@ const rows: Row[] = [
   })),
 ];
 for (const r of rows) if (!r.run && runnerOnly.has(r.name)) r.void = true;
-const BAD = new Set(["failure", "error", "timed_out", "action_required"]);
-// Canceled isn't failing: it's counted (and the head says so) on its own.
+const BAD = new Set(["failure", "error", "timed_out"]);
+// Canceled isn't failing: it's counted (and the head says so) on its own. Nor is a run waiting for
+// approval (a fork's, action_required): it hasn't run, so it waits, as GitHub says.
+const HELD = "action_required";
 const CANCELED = "cancelled";
 const WAIT = new Set(["queued", "in_progress", "waiting", "pending"]);
 const counted = rows.filter((r) => !r.void);
 const voided = rows.length - counted.length;
 const bad = counted.filter((r) => BAD.has(r.state)).length;
 const canceled = counted.filter((r) => r.state === CANCELED).length;
+const held = counted.filter((r) => r.state === HELD).length;
 const waiting = counted.filter((r) => WAIT.has(r.state)).length;
 const ok = counted.filter((r) => r.state === "success").length;
-const other = counted.length - bad - canceled - waiting - ok;
+const other = counted.length - bad - canceled - held - waiting - ok;
 // A report that doesn't count leaves its check waiting for githost's run: never "passing". While
 // any check still runs the head says so; canceled is the head only once nothing runs.
-const shownOverall = bad ? "failure" : waiting || voided ? "in_progress" : canceled ? CANCELED : ok ? "success" : "neutral";
+const shownOverall = bad ? "failure" : held || waiting || voided ? "in_progress" : canceled ? CANCELED : ok ? "success" : "neutral";
 // Cut (more than one read): the host's roll-up of every check says the state and the line.
 const cut = more !== null || chunk.length > 0;
 const overall = cut && rollup !== null ? (rollup.state === "failure" ? "failure" : rollup.state === "pending" ? "in_progress" : rollup.state) : shownOverall;
-const parts = [bad && `${bad} failing`, canceled && `${canceled} canceled`, waiting && `${waiting} in progress`, voided && `${voided} not counted`, ok && `${ok} successful`, other && `${other} skipped or neutral`].filter(Boolean);
+const parts = [bad && `${bad} failing`, canceled && `${canceled} canceled`, held && `${held} waiting for approval`, waiting && `${waiting} in progress`, voided && `${voided} not counted`, ok && `${ok} successful`, other && `${other} skipped or neutral`].filter(Boolean);
 const ran = rows.filter((r) => r.run).length;
 const reported = rows.length - ran;
 // Where they came from, after the states, said once: "· run by githost" when githost ran them all,
