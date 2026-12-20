@@ -18,12 +18,9 @@ import type * as Reach from "./reach.ts";
 import * as ReachSql from "./reach-sql.ts";
 import { within } from "./within.ts";
 
-/**
- * `told/invited`: the invitation `inviteId` was made here at `at`. `reach/invited` is its older name:
- * nothing queues it now, and one still waiting is sent the same way. It goes once none is left.
- */
+/** `told/invited`: the invitation `inviteId` was made here at `at`. */
 interface InvitedMessage {
-  readonly type: "told/invited" | "reach/invited";
+  readonly type: "told/invited";
   readonly inviteId: number;
   readonly at: number;
 }

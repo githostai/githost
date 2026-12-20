@@ -691,6 +691,9 @@ function build(input: GridInput): {
     fields,
     columns,
     total: items.length,
+    unasked: input.items.some(
+      (i) => i.content.type === "Redacted" && i.content.unasked === true,
+    ),
     slice,
   };
   const page = query.page;

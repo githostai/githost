@@ -1437,6 +1437,12 @@ interface Grid {
   } | null;
   /** Items the filter (and the slice) match, each once. */
   readonly total: number;
+  /**
+   * Some of the items read are from owners who weren't asked (MAX_OWNERS_ASKED), so this may be
+   * partial: hidden before the filter, such an item matches almost none and is in no row. Judged
+   * before the filter too, so it never says whether a hidden item would match.
+   */
+  readonly unasked: boolean;
   /** The view's slice panel; null when it slices by nothing. */
   readonly slice: Slice | null;
 }
@@ -1685,7 +1691,14 @@ type FramedViewItems = FramedItems & {
   readonly views: readonly ViewVal[];
 };
 /** The archived items, and what the caller may do here: a writer brings them back. */
-type FramedArchive = FramedItems & { readonly role: ProjectRole };
+type FramedArchive = FramedItems & {
+  readonly role: ProjectRole;
+  /**
+   * Some of the repositories read are from owners who weren't asked (MAX_OWNERS_ASKED), so a search
+   * may be partial. Judged by the repositories, never by what matched.
+   */
+  readonly unasked: boolean;
+};
 /** The items a POST /archive changed, as they are now; one gone, or already so, isn't among them. */
 type FramedArchived = Framed & { readonly items: readonly ItemVal[] };
 /** An item a POST /items/values left holding what was asked, and what that did to its issue. */

@@ -50,10 +50,9 @@ type RegistrationRow = {
 };
 
 /**
- * The stored registration, or null. Read afresh each time, one row, and never held in memory
- * (MECHANISMS.md §7 would hold it): a push that lands a register.ts matches its own events against it
- * before its transaction commits, and a copy that outlived a rollback would judge pushes by rules
- * nobody landed.
+ * The stored registration, or null. Read afresh each time, one row, and never held in memory: a push
+ * that lands a register.ts matches its own events against it before its transaction commits, and a
+ * copy that outlived a rollback would judge pushes by rules nobody landed.
  */
 function selectRegistration(sql: SqlStorage): Registration | null {
   const row = sql
@@ -65,13 +64,8 @@ function selectRegistration(sql: SqlStorage): Registration | null {
   return {
     tree: row.tree,
     bundle: row.bundle,
-    // Written only by writeRegistration from a checked Registration; one written before hooks
-    // could hear other work has no `work`, which is false.
-    hooks: (
-      JSON.parse(row.hooks) as (Omit<RegisteredHook, "work"> & {
-        readonly work?: boolean;
-      })[]
-    ).map((h) => ({ ...h, work: h.work === true })),
+    // Written only by writeRegistration, from a checked Registration.
+    hooks: JSON.parse(row.hooks) as RegisteredHook[],
     permissions:
       row.permissions === null
         ? null

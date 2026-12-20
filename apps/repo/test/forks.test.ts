@@ -1735,6 +1735,7 @@ describe("forks", () => {
       await ForksOps.headGoneStep(context, {
         type: "forks/head-gone",
         cursor: 0,
+        by: null,
         seq: 6,
       });
       expect(told).toEqual([]);
@@ -1742,6 +1743,7 @@ describe("forks", () => {
       await ForksOps.headGoneStep(context, {
         type: "forks/head-gone",
         cursor: 0,
+        by: null,
         seq: 7,
       });
       instance.ports = real;
@@ -2208,6 +2210,7 @@ describe("forks", () => {
       await ForksOps.headGoneStep(context, {
         type: "forks/head-gone",
         cursor: 0,
+        by: null,
         seq: 3,
       });
       instance.ports = real;

@@ -168,8 +168,8 @@ async function routeForks(
       const live = body["live"];
       const seq = body["seq"];
       const pulls = body["pulls"];
-      // Who did it: null when not known (a head-gone queued before it was kept).
-      const by = (body["by"] ?? null) === null ? null : actorOf(body["by"]);
+      // Who did it: null when nobody is named.
+      const by = body["by"] === null ? null : actorOf(body["by"]);
       if (
         !isId(head) ||
         !isLentPacks(packs) ||
@@ -180,7 +180,7 @@ async function routeForks(
         (pulls !== undefined && pulls !== false)
       )
         return Parse.contract(
-          "head-gone takes {head, live, seq, packs?, by?, pulls?: false}",
+          "head-gone takes {head, live, seq, packs?, by, pulls?: false}",
         );
       return json(
         ForksOps.headGone(
