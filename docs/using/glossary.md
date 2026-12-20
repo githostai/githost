@@ -83,6 +83,9 @@ branch, where its checks run. [CI](ci.md#add-a-workflow)
 **Merge queue.** A branch's line of pull requests, each tested on top of those ahead of it and
 merged in order. [Pull requests](pull-requests.md#the-merge-queue)
 
+**Mod.** Code a repository commits as `.githost/register.ts`, which githost runs when something
+happens there, such as a push or a new issue, to act on it. [Mods](mods.md)
+
 **Next.** The sentence at the top of a pull request or issue that says what it needs now.
 [Pull requests](pull-requests.md#read-it)
 

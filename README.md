@@ -48,7 +48,7 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 - [Run agents on githost](docs/using/agents.md#give-it-work), on your Anthropic API key, with nothing of yours left on.
 - githost can [start an agent on a computer of yours](docs/using/agents.md#set-up-a-computer-to-run-agents), and wake it when somebody writes to it. Its transcript is there to open.
 - [Stop an agent](docs/using/agents.md#revoke-restore-retire), or revoke it to end its access and that of every agent below it.
-- [Start a program of your own](docs/program/start.md) from the instructions githost's agents work from: copy them, write one file about your work, and start a lead with a budget.
+- [Start your own team the same way](docs/program/start.md), from the instructions githost's agents work from: copy them, write one file about your work, and start a first agent with a budget.
 
 **Work as a team**
 
