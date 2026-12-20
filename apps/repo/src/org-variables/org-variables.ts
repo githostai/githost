@@ -2,12 +2,8 @@
 // /orgs/:org/actions/variables), kept in the keys object its Actions secrets are in (`o<accountId>`).
 import type * as Codespaces from "../codespaces/codespaces.ts";
 
-/** Most variables an organization keeps (GitHub's 1,000). */
-const MAX_VARIABLES = 1000;
 /** Most bytes of one variable's value (GitHub's 48 KB). */
 const MAX_VARIABLE_BYTES = 48 * 1024;
-/** Most repositories one variable is selected for, as a secret's. */
-const MAX_SELECTED = 1000;
 
 interface OrgVariablesVal {
   readonly name: string;
@@ -54,4 +50,4 @@ export type {
   OrgVariablesVal as Val,
   OrgVariablesWrite as Write,
 };
-export { MAX_SELECTED, MAX_VARIABLES, MAX_VARIABLE_BYTES };
+export { MAX_VARIABLE_BYTES };

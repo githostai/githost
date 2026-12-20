@@ -2,7 +2,11 @@
 // decides who may manage them, on the claim that manages the organization's Actions secrets; a run's read
 // is its repository's own CI.
 import { service, type Route, type RowCeiling } from "@githost/lib/route-table";
-import { MAX_SELECTED, MAX_VARIABLES } from "./org-variables.ts";
+
+/** Most variables an organization keeps (GitHub's 1,000). */
+const MAX_VARIABLES = 1000;
+/** Most repositories one variable is selected for, as a secret's. */
+const MAX_SELECTED = 1000;
 
 const MANAGE = [service(["auth"], "codespaces")];
 /** One variable found by its name: its index entry and its row. */
@@ -90,4 +94,4 @@ const ORG_VARIABLES_ROUTES: readonly Route[] = [
   }),
 ];
 
-export { ORG_VARIABLES_ROUTES };
+export { MAX_SELECTED, MAX_VARIABLES, ORG_VARIABLES_ROUTES };

@@ -8,6 +8,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import { secretName } from "@githost/lib/secret-names";
 import type * as Codespaces from "../codespaces/codespaces.ts";
 import * as OrgVariables from "./org-variables.ts";
+import { MAX_SELECTED, MAX_VARIABLES } from "./org-variables-routes.ts";
 import * as OrgVariablesSql from "./org-variables-sql.ts";
 
 interface Context {
@@ -38,10 +39,10 @@ function nameOf(raw: string | undefined): string {
 const bytesOf = (s: string): number => new TextEncoder().encode(s).length;
 
 function checkSelected(count: number): void {
-  if (count > OrgVariables.MAX_SELECTED)
+  if (count > MAX_SELECTED)
     invalid(
       "a variable is selected for at most " +
-        String(OrgVariables.MAX_SELECTED) +
+        String(MAX_SELECTED) +
         " repositories",
     );
 }
@@ -87,10 +88,10 @@ function create(
   context.storage.transactionSync(() => {
     if (OrgVariablesSql.selectVariable(sql, name) !== undefined)
       conflict("Already exists - Variable already exists");
-    if (OrgVariablesSql.countVariables(sql) >= OrgVariables.MAX_VARIABLES)
+    if (OrgVariablesSql.countVariables(sql) >= MAX_VARIABLES)
       invalid(
         "at most " +
-          String(OrgVariables.MAX_VARIABLES) +
+          String(MAX_VARIABLES) +
           " variables per organization",
       );
     OrgVariablesSql.insertVariable(sql, {
