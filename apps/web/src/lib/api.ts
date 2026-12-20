@@ -85,6 +85,10 @@ export interface RepoDetail {
   }[];
   /** Open issues, pull requests left out: the Issues tab's count. */
   open_issues?: number | undefined;
+  /** The viewer watches it: they hear of its issues, pull requests and what's said on them. */
+  subscribed?: boolean;
+  /** Whether the viewer ignores it, read beside the page's own reads (lib/repo/hears.ts); absent signed out. */
+  ignored?: Promise<boolean>;
   /** Its public forks, not deleted (GitHub's forks_count). */
   forks_count?: number;
   /** On a fork's front pages: the repository it was forked from, null where the viewer can't open it. */

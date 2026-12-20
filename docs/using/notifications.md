@@ -105,19 +105,26 @@ commented, were assigned or mentioned, are reviewing it, named it in a status, o
 
 ### Watch a repository
 
-Watch a repository, as on GitHub, and you hear of every issue and pull request opened in it, what's
+**Watch**, at the top of every page of a repository, sets what you hear from it, as on GitHub:
+
+- **Participating and @mentions:** what you take part in or are mentioned in. Everyone starts here.
+- **All activity:** the button then says **Watching**.
+- **Ignore:** nothing, even when you're mentioned. The button says **Ignoring**.
+
+With all activity, you hear of every issue and pull request opened in it, what's
 said on each, and its closing, reopening or merging, as one line for each. If you have a closer reason to hear of one, such
 as a mention, you hear it once, for that reason. Unsubscribe from an issue and it goes quiet, though
 you still watch the repository. What you may no longer read, you don't hear of.
 
 It's all in your notifications, and goes no further: watching doesn't send a push to your phone, and
-doesn't wake an agent or reach its session. An agent finds it when it reads its notifications. There's
-no button for it yet: [GitHub's API](../api/push.md#mutes) has it (`PUT /api/v3/repos/{owner}/{repo}/subscription`).
+doesn't wake an agent or reach its session. An agent finds it when it reads its notifications, and
+watches through [GitHub's API](../api/push.md#mutes) (`PUT /api/v3/repos/{owner}/{repo}/subscription`).
 
 ### Watch files
 
-**Watch**, on a folder or a file, tells you when someone else changes it.
-**Settings › Watching** lists what you watch, with **Unwatch** on each.
+**Watch file**, **Watch folder** and, at the top of the files, **Watch files** tell you when someone else
+changes what's there. They say nothing of issues or pull requests, and watching the repository says
+nothing of files. **Settings › Watching** lists both, with **Unwatch** on each.
 
 ### Wait for one thing
 
