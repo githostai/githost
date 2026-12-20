@@ -150,12 +150,17 @@ type ShownRow = ArtifactRow & {
   readonly headBranch: string | null;
 };
 
+/** The most artifacts a page asked by cursor walks: it may come back short, with a cursor to go on. */
+const CURSOR_WALK = 1000;
+
 /**
  * A page of listed artifacts (ready or expired, as GitHub lists them), newest first: the
- * repository's, or one run's, optionally of one name. `limit` rows from `offset`, each with its run's
- * head, the total, and how many artifacts were looked at. The repository's are its newest
+ * repository's, or one run's, optionally of one name. `limit` rows from `offset`, or after artifact
+ * `before` (a cursor), each with its run's head; the total; how many artifacts were looked at; and
+ * the artifact to go on below, or null on the last page. The total is of the repository's newest
  * `window`, in any state, so what it reads stays the same however many were ever kept; a run's are
- * all its own.
+ * all its own. A page by cursor walks at most CURSOR_WALK below it, so a name few artifacts have may
+ * take several short pages to reach the end.
  */
 function selectListed(
   sql: SqlStorage,
@@ -163,33 +168,53 @@ function selectListed(
   limit: number,
   offset: number,
   window: number,
+  before: number | undefined,
 ): {
   readonly total: number;
   readonly rows: ShownRow[];
   readonly looked: number;
+  readonly next: number | null;
 } {
-  const looked = sql
-    .exec<{ id: number; listed: number }>(
-      "SELECT artifact_id AS id, state IN ('ready', 'expired') AND (?1 IS NULL OR name = ?1) AS listed " +
-        "FROM ci_artifacts " +
-        (f.runId === undefined ? "" : "WHERE run_id = ?3 ") +
-        "ORDER BY artifact_id DESC LIMIT ?2",
-      f.name ?? null,
-      window,
-      ...(f.runId === undefined ? [] : [f.runId]),
-    )
-    .toArray();
-  const listed = looked.filter((r) => r.listed === 1);
+  const walk = (below: number, most: number) =>
+    sql
+      .exec<{ id: number; listed: number }>(
+        "SELECT artifact_id AS id, state IN ('ready', 'expired') AND (?1 IS NULL OR name = ?1) AS listed " +
+          "FROM ci_artifacts WHERE artifact_id < ?3 " +
+          (f.runId === undefined ? "" : "AND run_id = ?4 ") +
+          "ORDER BY artifact_id DESC LIMIT ?2",
+        f.name ?? null,
+        most,
+        below,
+        ...(f.runId === undefined ? [] : [f.runId]),
+      )
+      .toArray();
+  const top = walk(Number.MAX_SAFE_INTEGER, window);
+  const page = before === undefined ? top : walk(before, CURSOR_WALK);
+  const from = before === undefined ? offset : 0;
+  const listed = page.filter((r) => r.listed === 1);
+  const shown = listed.slice(from, from + limit);
+  const full = page.length === (before === undefined ? window : CURSOR_WALK);
+  const next =
+    listed.length > from + limit
+      ? (shown.at(-1)?.id ?? null)
+      : full
+        ? (page.at(-1)?.id ?? null)
+        : null;
   const rows = sql
     .exec<ShownRow>(
       "SELECT a.*, r.head_oid AS headOid, r.head_branch AS headBranch FROM (SELECT " +
         COLUMNS +
         " FROM ci_artifacts WHERE artifact_id IN (SELECT value FROM json_each(?))) a " +
         "LEFT JOIN ci_runs r ON r.run_id = a.runId ORDER BY a.artifactId DESC",
-      JSON.stringify(listed.slice(offset, offset + limit).map((r) => r.id)),
+      JSON.stringify(shown.map((r) => r.id)),
     )
     .toArray();
-  return { total: listed.length, rows, looked: looked.length };
+  return {
+    total: top.filter((r) => r.listed === 1).length,
+    rows,
+    looked: top.length + (before === undefined ? 0 : page.length),
+    next,
+  };
 }
 
 /** Run `runId`'s artifacts that are listed (ready or expired), at most `limit`. */
@@ -317,6 +342,7 @@ function selectRunNewest(
 
 export type { ArtifactRow };
 export {
+  CURSOR_WALK,
   selectRunNewest,
   upsertSummary,
   countRunArtifacts,

@@ -398,6 +398,7 @@ void test("a pack, a table's page and an object cut off partway are each read ag
           rows: [],
           keys: [],
           teams: [],
+          invitations: [],
           next: null,
           unnamed: [],
           agents: [],
@@ -771,6 +772,7 @@ async function exporter(packs: Record<string, Buffer>): Promise<{
         json({
           collaborators: [],
           teams: [],
+          invitations: [],
           agents: [],
           keys: [],
           rows: [],

@@ -188,7 +188,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {steer && !halted && asleep && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">
           <input type="hidden" name="session" value={live.id} />
-          <Button type="submit" name="action" value="wake" icon="play">Wake</Button>
+          <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>
         </form>
       )}
           {mayRestore && <Button href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
@@ -238,8 +238,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     </div>
   </div>
 </header>
-{/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets. */}
-{reaches && steer && !halted && asleep && state.next !== "wait" && (
+{/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets.
+    One that kept failing the same way is started by a press: each look would set it off again (githost#240). */}
+{reaches && steer && !halted && asleep && state.next !== "wait" && state.keptFailing !== true && (
   <form method="post" action={sessionsPath(login)} data-wake-on-open hidden>
     <input type="hidden" name="session" value={live.id} />
     <input type="hidden" name="action" value="wake" />

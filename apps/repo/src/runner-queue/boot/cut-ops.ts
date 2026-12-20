@@ -5,6 +5,10 @@
 // only the Account knows what holds the agent (a stop, a spent budget, a goal done or cleared). The
 // runner tells the agent to check its work before it goes on.
 //
+// Claude Code crashing in the middle of a turn (`harness-failed`, from githostd, which saw its process
+// gone with nobody stopping it) is the same shape: what it was doing was cut off, its conversation is
+// kept, and it's woken to carry on. It counts in the same row, in its own words.
+//
 // A session whose own work stops its container (it runs out of memory, say) would go round for ever, at
 // its person's expense. So MAX_CUTS in a row leaves it asleep with the reason, as a wake that couldn't
 // start does. A row ends when the session goes to sleep by itself, or has run RAN_WELL_MS.
@@ -42,8 +46,9 @@ function cutOff(
 }
 
 /**
- * Its runner says the machine stopped in the middle of the session's turn (`machine-stopped`): a
- * person's computer shut down under it, its githostd with it, and the new githostd found it so. Asleep,
+ * Its runner says the session's turn was cut off: the machine stopped in the middle of it
+ * (`machine-stopped`: a person's computer shut down under it, its githostd with it, and the new githostd
+ * found it so), or Claude Code crashed in the middle of it (`harness-failed`). Asleep,
  * saying how (`cut`), for the agent's Account to wake it: only that knows what holds the agent (a stop,
  * a spent budget, a goal done or cleared), and its wake reaches this runner as any other does. The
  * MAX_CUTS-th in a row is asleep, failed, and not woken. Not found: a 404.
@@ -56,6 +61,7 @@ function cutOff(
 function stopped(
   context: Ctx.Context,
   id: string,
+  cause: RunnerQueue.CutCause,
   now: number,
 ): {
   readonly found: boolean;
@@ -74,6 +80,7 @@ function stopped(
     s.id,
     !lost && now - s.since >= RAN_WELL_MS ? 1 : s.cuts + 1,
   );
+  const how = CUT_HOW[cause];
   return {
     found: true,
     moved: SessionsOps.moveSession(
@@ -82,9 +89,9 @@ function stopped(
       "asleep",
       now,
       cuts < MAX_CUTS
-        ? { cut: MACHINE_STOPPED }
+        ? { cut: how }
         : {
-            why: `failed: stopped ${String(cuts)} times in a row while it worked, the last time because ${MACHINE_STOPPED}`,
+            why: `failed: stopped ${String(cuts)} times in a row while it worked, the last time because ${how}`,
           },
     ),
   };
@@ -92,6 +99,14 @@ function stopped(
 
 /** How a session's machine stopped under it, as its runner says it. */
 const MACHINE_STOPPED = "its machine stopped in the middle of its turn";
+/** How Claude Code crashed under it. auth reads these words for the cause (ending.ts). */
+const CRASHED = "Claude Code crashed in the middle of its turn";
+
+/** Each cut's words, as auth and the woken session read them. */
+const CUT_HOW: Readonly<Record<RunnerQueue.CutCause, string>> = {
+  "machine-stopped": MACHINE_STOPPED,
+  "harness-failed": CRASHED,
+};
 
 /** One running session of a container cut off: asleep, saying how for its Account to wake it, unless it's been cut MAX_CUTS in a row. */
 function cut(
@@ -124,4 +139,4 @@ function cut(
   );
 }
 
-export { MACHINE_STOPPED, MAX_CUTS, RAN_WELL_MS, cutOff, stopped };
+export { CRASHED, MACHINE_STOPPED, MAX_CUTS, RAN_WELL_MS, cutOff, stopped };

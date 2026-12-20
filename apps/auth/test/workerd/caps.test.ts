@@ -7,6 +7,7 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { CAPS_FIXTURES } from "../fixtures/caps.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
 import {
+  construct,
   makeWorld,
   principalSeal,
   sentTo,
@@ -16,11 +17,13 @@ import {
 
 async function putCaps(
   body: unknown,
+  as: "admin" | "stranger" = "admin",
+  token: "session" | "restore" = "session",
 ): Promise<{ status: number; body: unknown }> {
   const response = await stubOf("person").fetch("https://auth/caps", {
     method: "PUT",
     headers: {
-      Authorization: "Bearer " + (await principalSeal("admin", "session")),
+      Authorization: "Bearer " + (await principalSeal(as, token)),
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
@@ -61,6 +64,21 @@ describe("a site administrator's raise", () => {
     });
     // Every change is kept.
     expect(Reflect.get(Object(back), "changes")).toHaveLength(3);
+  });
+
+  it("is put back by the instance's restore for the administrator who started it, and nobody else's", async () => {
+    await makeWorld(CAPS_FIXTURES.anAdministratorReadsAPersonSCaps);
+    const body = { caps: { agents: 2_000 }, reason: "Restored from a backup" };
+    const back = await putCaps(body, "admin", "restore");
+    expect(back.status).toBe(200);
+    expect(back.body).toMatchObject({
+      caps: { agents: { cap: 2_000, changed: { byLogin: "ada" } } },
+    });
+    // Sent again by a restore that was stopped and went on: no second change is kept.
+    const again = await putCaps(body, "admin", "restore");
+    expect(Reflect.get(Object(again.body), "changes")).toHaveLength(1);
+    expect((await construct("stranger")).status).toBe(201);
+    expect((await putCaps(body, "stranger", "restore")).status).toBe(403);
   });
 
   it("refuses a cap it doesn't know, or past its ceiling, naming it", async () => {

@@ -13,6 +13,8 @@
 //   GET    /api/repos/:r/export/:id/collaborators?after=n    → {collaborators, unnamed, next}
 //   GET    /api/repos/:r/export/:id/teams?after=n            → {teams, next}
 //   GET    /api/repos/:r/export/:id/shut-out?after=n         → {agents, unnamed, next}
+//   GET    /api/repos/:r/export/:id/invitations?after=n      → {invitations, unnamed, next}
+//   GET    /api/repos/:r/export/:id/makers                   → {agents, unnamed}
 //   DELETE /api/repos/:r/export/:id                          → 204
 //
 // Each JSON answer carries `Content-Digest: sha-256=:…:` (RFC 9530) and `Cache-Control: no-transform`,
@@ -21,7 +23,7 @@
 // (r112's commit_pushes page arrived its full length and not JSON, 2026-12-17).
 // An object's bytes stream through unbuffered, as before.
 //
-// The last three reads are the owner's Tenant's, not the snapshot's: who has access lives there, so
+// The last five reads are the owner's Tenant's, not the snapshot's: who has access lives there, so
 // they answer it as it stands now (grantsPage), and a restore gives it back by login and slug.
 //
 // A restore into an empty repository, the same way (restoreRoute):
@@ -34,6 +36,7 @@
 //   POST   /api/repos/:r/restore/:id/uploads/:u/complete?path=       → {path, size}
 //   POST   /api/repos/:r/restore/:id/keys/:part {rows}             → {restored, skipped, dropped}
 //   POST   /api/repos/:r/restore/:id/commit                          → {rows}
+//   POST   /api/repos/:r/restore/:id/deleted                         → 204: one the backup has as deleted
 //   DELETE /api/repos/:r/restore/:id                                 → 204
 //
 // `:r` is `:owner/:repo`. A site administrator goes on
@@ -47,11 +50,13 @@ import {
   namedByIds,
   reads,
   repoByName,
+  restorableRepoByName,
 } from "@githost/directory/read";
 import { INSTANCE_RESTORE } from "@githost/lib/restore-run";
 import * as ExportClient from "@githost/repo/export-client";
 import * as TenantClient from "@githost/repo/tenant";
 import { recordBackupExport } from "../admin/export-token.ts";
+import * as AdminWaiting from "../admin/admin-waiting.ts";
 import { isRestoreCaller } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { isSiteAdmin } from "./org-people-ops.ts";
@@ -97,30 +102,36 @@ async function accessOf(call: RestCall): Promise<{
   return {
     access: {
       RepoService: call.env.RepoService,
-      token: await claimFor(call, caller, "export"),
+      token: (await claimFor(call, caller, "export")).token,
     },
     caller,
   };
 }
 
-/** access()'s token: S(api, admin) for a site administrator, else S(api, `purpose`) on the caller's seal. */
+/**
+ * access()'s token: S(api, admin) for a site administrator (`backup`), else S(api, `purpose`) on the
+ * caller's seal.
+ */
 async function claimFor(
   call: RestCall,
   caller: RestCaller,
   purpose: "export" | "reach",
-): Promise<string> {
+): Promise<{ readonly token: string; readonly backup: boolean }> {
   // The scheduled backup (admin/instance-export.ts): as its site administrator, confirmed already.
   if (caller.instanceExport !== undefined)
-    return await serviceClaim(
-      call.env.SERVICE_KEYS,
-      {
-        callee: "repo",
-        purpose: "admin",
-        acting: { kind: "for", id: caller.instanceExport.adminId },
-        rid: caller.rid,
-      },
-      caller.now,
-    );
+    return {
+      backup: true,
+      token: await serviceClaim(
+        call.env.SERVICE_KEYS,
+        {
+          callee: "repo",
+          purpose: "admin",
+          acting: { kind: "for", id: caller.instanceExport.adminId },
+          rid: caller.rid,
+        },
+        caller.now,
+      ),
+    };
   const p = caller.principal;
   if (caller.seal === undefined || p === undefined)
     throw new HttpError({
@@ -129,7 +140,7 @@ async function claimFor(
       message: "Requires authentication",
     });
   const admin = await isSiteAdmin(call, caller, p);
-  return await serviceClaim(
+  const token = await serviceClaim(
     call.env.SERVICE_KEYS,
     admin
       ? {
@@ -146,6 +157,7 @@ async function claimFor(
         },
     caller.now,
   );
+  return { token, backup: admin };
 }
 
 /**
@@ -159,7 +171,7 @@ async function grantsPage(
   call: RestCall,
   owner: string,
   name: string,
-  what: "collaborators" | "teams" | "shut-out",
+  what: "collaborators" | "teams" | "shut-out" | "invitations" | "makers",
 ): Promise<Response> {
   const after = Number(call.url.searchParams.get("after") ?? "0");
   if (!Number.isSafeInteger(after) || after < 0)
@@ -168,25 +180,53 @@ async function grantsPage(
       type: "contract",
       message: "after must be a whole number: the last page's next",
     });
+  const claim = await claimFor(
+    call,
+    await callerOf(
+      call,
+      call.request.method === "GET" ? READ_METER : WRITE_METER,
+    ),
+    "reach",
+  );
   const tenant = {
     TenantDomain: call.env.TenantDomain,
-    token: await claimFor(
-      call,
-      await callerOf(
-        call,
-        call.request.method === "GET" ? READ_METER : WRITE_METER,
-      ),
-      "reach",
-    ),
+    token: claim.token,
   };
   const directory = reads(call.env.directory);
-  const repo = await repoByName(directory, owner, name);
-  if (repo === undefined) throw notFound();
+  // A backup's, of one deleted and still restorable too: whoever undeletes it finds its people there.
+  const found = claim.backup
+    ? await restorableRepoByName(directory, owner, name)
+    : await repoByName(directory, owner, name).then((repo) =>
+        repo === undefined ? undefined : { repo, deleted: false },
+      );
+  if (found === undefined) throw notFound();
+  const { repo, deleted } = found;
   const ref = { tenantId: repo.ownerId };
+  if (what === "invitations")
+    return json(
+      await AdminWaiting.savedPage(
+        call.env,
+        await TenantClient.invitationsWaiting(
+          tenant,
+          ref,
+          repo.id,
+          after,
+          deleted,
+        ),
+      ),
+    );
+  if (what === "makers")
+    return json(
+      await AdminWaiting.savedMakers(
+        call.env,
+        await TenantClient.makers(tenant, ref, repo.id, deleted),
+      ),
+    );
   if (what === "teams") {
     const page = await TenantClient.repoTeams(tenant, ref, repo.id, {
       after,
       limit: GRANTS_PAGE,
+      deleted,
     });
     return json({
       teams: page.teams.map((t) => ({ slug: t.slug, role: t.role })),
@@ -197,6 +237,7 @@ async function grantsPage(
     const page = await TenantClient.shutOut(tenant, ref, repo.id, {
       after,
       limit: GRANTS_PAGE,
+      deleted,
     });
     const named = await namedByIds(directory, page.accountIds);
     const agents: string[] = [];
@@ -211,6 +252,7 @@ async function grantsPage(
   const page = await TenantClient.grants(tenant, ref, repo.id, {
     after,
     limit: GRANTS_PAGE,
+    deleted,
   });
   // Who gave each agent's row, where an agent of its own tree did (access.giver_root): only those
   // matter to a required review, and a restore takes no other.
@@ -349,7 +391,13 @@ async function answerExport(
       ),
     );
   if (rest.length !== 2) throw notFound();
-  if (what === "collaborators" || what === "teams" || what === "shut-out")
+  if (
+    what === "collaborators" ||
+    what === "teams" ||
+    what === "shut-out" ||
+    what === "invitations" ||
+    what === "makers"
+  )
     return await grantsPage(call, owner, name, what);
   if (what === "objects")
     return json(
