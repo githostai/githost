@@ -30,7 +30,7 @@
 // (1), auth's site-admin (1): CALLER_CALLS, as a credential's own. Remembered per request, so the
 // route's own call to exportReader (adminCaller, callerOf) makes none.
 import { checkSiteAdmin } from "@githost/auth/service-client";
-import { reads, siteAdminsBetween } from "@githost/directory/read";
+import { siteAdminsBetween, type Reads } from "@githost/directory/read";
 import { unb64url } from "@githost/lib/bytes";
 import {
   importIssuerKeys,
@@ -135,6 +135,8 @@ interface ExportReader {
 
 interface ExportCall {
   readonly env: Bindings;
+  /** The request's one Reads of the directory, made where it starts (@githost/directory/read). */
+  readonly directory: Reads;
   readonly request: Request;
 }
 
@@ -200,7 +202,7 @@ async function readerOf(
       message: "API rate limit exceeded",
       retryAfter: CREDENTIAL_PERIOD_S,
     });
-  const [admin] = await siteAdminsBetween(reads(env.directory), "", null, 1);
+  const [admin] = await siteAdminsBetween(call.directory, "", null, 1);
   if (admin === undefined)
     throw new HttpError({
       status: 409,

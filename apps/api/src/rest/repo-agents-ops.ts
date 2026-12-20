@@ -10,7 +10,7 @@
 // credential is kept, so a member's answer never is, and the beacon says it's still public before a
 // copy is used. A copy can outlive the setting being turned off, or a removal, by its SHARED_S. The
 // refusal while it's off is shared the same way: that's most repositories, and the limit here is wide.
-import { namedByIds, reads, repoByName } from "@githost/directory/read";
+import { namedByIds, repoByName, type Reads } from "@githost/directory/read";
 import { fetchDomain } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import * as SaidClient from "@githost/repo/said-client";
@@ -42,14 +42,14 @@ interface AgentNow {
 
 /** A repository's whole list, its agents named (1 call for what they said, 1 for who they are). */
 async function read(
-  env: Bindings,
+  directory: Reads,
   access: ReturnType<typeof collab>,
   repoId: number,
 ): Promise<readonly AgentNow[]> {
   const { statuses } = await SaidClient.now(access, repoId);
   if (statuses.length === 0) return [];
   const { agents } = await namedByIds(
-    reads(env.directory),
+    directory,
     statuses.map((s) => s.agentId),
   );
   return statuses.flatMap((s) => {
@@ -108,7 +108,7 @@ async function shared(
   if (kept !== undefined)
     return opened(await kept.json<readonly AgentNow[] | null>());
   const list = await read(
-    call.env,
+    call.directory,
     { RepoDomain: call.env.RepoDomain, token: undefined },
     repoId,
   ).catch((error: unknown) => {
@@ -161,9 +161,9 @@ async function getAgentsNow(
   if (await strangerWatching(call)) list = await shared(call, owner, name);
   else {
     const caller = await callerOf(call, READ_METER);
-    const repo = await repoByName(reads(call.env.directory), owner, name);
+    const repo = await repoByName(call.directory, owner, name);
     if (repo === undefined) throw fail(404, "Not Found");
-    list = await read(call.env, collab(call, caller), repo.id);
+    list = await read(call.directory, collab(call, caller), repo.id);
   }
   const from = (page - 1) * limit;
   return json(

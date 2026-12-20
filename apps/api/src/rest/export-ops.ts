@@ -45,7 +45,6 @@ import {
   batch,
   inOwnTreeQuery,
   namedByIds,
-  reads,
   repoByName,
 } from "@githost/directory/read";
 import { INSTANCE_RESTORE } from "@githost/lib/restore-run";
@@ -179,7 +178,7 @@ async function grantsPage(
       "reach",
     ),
   };
-  const directory = reads(call.env.directory);
+  const directory = call.directory;
   const repo = await repoByName(directory, owner, name);
   if (repo === undefined) throw notFound();
   const ref = { tenantId: repo.ownerId };

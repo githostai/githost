@@ -19,7 +19,6 @@ import { getGrant, getTree } from "@githost/auth/agents-client";
 import { getPlanUsage, setPlan } from "@githost/auth/plan-client";
 import { getRate, setRateCaps } from "@githost/auth/ratelimit-client";
 import { listIdentitiesOf } from "@githost/auth/service-client";
-import { reads } from "@githost/directory/read";
 import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
@@ -73,7 +72,7 @@ async function bodyOf(
 /** The account named `name` (a login, or an agent's `owner/name`): its id, or 404. One batch. */
 async function idOf(call: AdminCall, name: string): Promise<number> {
   const agent = name.includes("/");
-  const [rows] = await batch(reads(call.env.directory), [
+  const [rows] = await batch(call.directory, [
     agent ? agentsByLoginsQuery([name]) : accountsByLoginsQuery([name]),
   ]);
   return rows[0]?.id ?? notFound();
@@ -189,7 +188,7 @@ async function getAdminAccount(
     ]),
   ];
   // Its owner, creator, chooser and granted repositories by name: one directory batch.
-  const [accounts, agents, repoRows] = await batch(reads(call.env.directory), [
+  const [accounts, agents, repoRows] = await batch(call.directory, [
     accountsByIdsQuery(ids.filter((id) => !isAgentId(id))),
     agentsByIdsQuery(ids.filter(isAgentId)),
     reposByIdsQuery(repoIds),
