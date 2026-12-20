@@ -1,4 +1,4 @@
-// The memory restart held for a running job (engine-size.ts restartAt, rev-engine's E2): a stop
+// The memory restart held for a running job (engine-size.ts restartAt): a stop
 // would end the job, its work lost and done again, so it waits for the job, but never past the
 // job's deadline, when repo has refused it anyway.
 import assert from "node:assert/strict";

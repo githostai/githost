@@ -359,7 +359,7 @@ async function requireMayRun(
   if (principal === undefined || principal.id === context.entity.accountId)
     throw notFound();
   // A session started, steered or woken hands the agent's standing to a runner: never on a
-  // fine-grained token, which is narrower (rev-authority A1b).
+  // fine-grained token, which is narrower.
   AccountOps.requireFullCredential(access);
   if (AccountOps.isPersonOwner(access)) return principal;
   if (await AccountOps.isChainMember(access, chainOf(context)))
@@ -2380,7 +2380,7 @@ async function assignStart(
           : ": only its owner, an owner of its organization, or someone in its chain can"),
     );
   // An assignment never lifts a stop, even from someone who may: lifting one is a deliberate start,
-  // and an assignment is a side effect (rev-auth on githost#137).
+  // and an assignment is a side effect (githost#137).
   const mark = StopOps.markOf(context);
   if (mark !== undefined)
     throw refusedByAssign(
@@ -3706,7 +3706,7 @@ async function requireMachineOpener(
     throw notFound();
   AccountOps.requireFullCredential(access);
   // No deputy (an agent), and no site administrator, who could otherwise read any person's agent's work
-  // and use their saved keys through it (rev-auth). One who needs in can stop the agent, or impersonate,
+  // and use their saved keys through it. One who needs in can stop the agent, or impersonate,
   // both on the record.
   if (
     !AccountOps.isPersonOwner(access) &&
@@ -3926,7 +3926,7 @@ function machineActOf(
  * to its container through its runner's queue (1). Who may: its person owner, or a person in its chain
  * (mayRun without its deputy and site-administrator branches), by their own hand. An agent whose sessions run on someone's Claude login (Remote Control) has that
  * login on its disk, and since githost#111 a shell there can read it, so its machine opens only for that
- * person (rev-auth on #394, rule 2). A shell holds the agent's own token, so its acts are the agent's: each
+ * person (#394). A shell holds the agent's own token, so its acts are the agent's: each
  * arrival, shell and file in or out goes on the agent's stream, by who did it (rule 4).
  */
 async function openMachine(
@@ -4298,7 +4298,7 @@ async function stopCodespace(
   return await codespaceFor(access, opener);
 }
 
-/** How often an open shell asks again whether its visitor may still be in it (rev-auth on #394). */
+/** How often an open shell asks again whether its visitor may still be in it (#394). */
 const RECHECK_MS = 5 * 60_000;
 
 /**
