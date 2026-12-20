@@ -2630,8 +2630,8 @@ async function main() {
         // Every view still answers with 60 repositories, for a reader and an administrator.
         for (const path of views()) await view(path, bearer(rita));
         for (const path of views()) await view(path, bearer(hana));
-        // The cross-repository pull request index (/api/pulls) is gone on purpose (api-suites.md,
-        // "Gone on purpose"); the web's /pulls page, checked below, is where it moved.
+        // The cross-repository pull request index (/api/pulls) is gone on purpose; the web's /pulls
+        // page, checked below, is where it moved.
         const capped = await call<unknown[]>(
           "GET",
           "/api/v3/user/repos?per_page=10",
@@ -3085,7 +3085,7 @@ async function main() {
 
   // ---- part "search" ----
   // On serve:system: the shared repositories are acceptance/<name>, named so in every repo:. The old
-  // gateway's x-githost-subrequests header is gone (its instrumentation, notebooks/api-suites.md): each
+  // gateway's x-githost-subrequests header is gone (its instrumentation): each
   // search route declares its subrequests in apps/api/src/routes.ts and the runtime holds the Worker
   // to limits.subrequests (tests/parity G-git-5), so no check here reads a count off a response.
   if (part("search")) {
@@ -4245,10 +4245,10 @@ async function main() {
   );
   // Retired: the three audits that ran here (the Durable Object audit from GITHOST_AUDIT's lines in
   // serve's log, collab's per-route audit, and budget's every-route audit) read the old gateway's
-  // instrumentation, which serve:system doesn't have by design (api-suites.md, "Moving tests/api
-  // onto serve:system"). The system bounds subrequests where they're made, before a request runs:
-  // each Worker's route table declares its count and limits.subrequests holds the runtime to it
-  // (tests/parity G-5 [G-git-5] for git, A-587 for the Repo Durable Object, A-588 for GraphQL).
+  // instrumentation, which serve:system doesn't have by design. The system bounds subrequests where
+  // they're made, before a request runs: each Worker's route table declares its count and
+  // limits.subrequests holds the runtime to it (tests/parity G-5 [G-git-5] for git, A-587 for the
+  // Repo Durable Object, A-588 for GraphQL).
   rmSync(tmp, { recursive: true, force: true });
   for (const [what, xs] of Object.entries(lags)) {
     xs.sort((a, b) => a - b);

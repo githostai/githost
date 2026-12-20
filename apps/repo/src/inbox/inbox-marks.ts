@@ -1,4 +1,4 @@
-// Marks, not queue reads (../inbox-domain.md, "The actor queue"): each aspect with queued work keeps
+// Marks, not queue reads: each aspect with queued work keeps
 // one row, when its message is next due and which delay classes have a message pending (a bitmask).
 // A cause arms the mark and enqueues in the same transaction only when the mark moves earlier and no
 // message of its class is pending, so at most one message per class waits. A pending one due later than

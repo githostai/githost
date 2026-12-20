@@ -122,7 +122,7 @@ CREATE TABLE project_links (
   PRIMARY KEY (repo_id, project_id)
 );
 
--- Owned agents' names, for display (program design/directory.md, "Agents' names"): derived, never
+-- Owned agents' names, for display: derived, never
 -- authority. The owner's Account object holds its agents and decides their names; auth copies each
 -- here in the same flow, at create, rename and retire, so a front names a page of ids in one batch
 -- instead of one call per owner. Retired agents keep their row: history still names them. No

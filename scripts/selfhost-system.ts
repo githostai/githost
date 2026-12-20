@@ -525,7 +525,7 @@ if (packsName !== undefined) {
     // Archives the engine builds (apps/engine/src/packstore.ts), a cache it rebuilds, and an import's
     // object whose delete failed. A fetch's pack is streamed and never stored here.
     expire("expire-fetch-tmp", "tmp/", 1 * day),
-    // A clone's pack in parts (crates/engine flight.rs, program clone-via-r2.md), deleted once its
+    // A clone's pack in parts (crates/engine flight.rs), deleted once its
     // followers are done, at most about 20 minutes on; a flight its engine's restart cut is never
     // deleted, so this takes it. A part past one request's body is a multipart upload: one a crash
     // left incomplete goes after a day too, not R2's seven (EngineDomain's owner aborts it at the

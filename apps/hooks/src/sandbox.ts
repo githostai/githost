@@ -665,7 +665,7 @@ export const RUNTIME_SOURCE = sandboxRuntime.toString();
 
 /**
  * The Dynamic Worker's main module: the runtime, then a fetch handler over register.ts with three
- * JSON routes, POST /register, /pre-receive and /event (program design/hooks-runtime.md: JSON,
+ * JSON routes, POST /register, /pre-receive and /event (JSON,
  * not RPC, between the hooks Worker and what it loads). Each answers the runtime's result as JSON; the
  * runtime never throws across it (a hook's throw is a run), so a non-2xx is the module failing.
  *

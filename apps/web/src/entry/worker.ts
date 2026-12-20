@@ -1,4 +1,4 @@
-// web's Worker entry (program system-design.md, "No router Worker"): web receives the instance's
+// web's Worker entry: web receives the instance's
 // host and its www. Before Astro runs, it redirects www to the apex, hands git's smart HTTP paths
 // to the git Worker unchanged (request and body as they came, one service-binding call; git sheds
 // its own callers, @githost/lib/shed), and answers /healthz. Everything else is Astro's, through

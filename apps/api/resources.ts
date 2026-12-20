@@ -1,4 +1,4 @@
-// The api Worker's resources (config/resources.ts; program design/secrets.md, "Each Worker's list").
+// The api Worker's resources (config/resources.ts).
 import {
   anonLimiter,
   credentialLimiter,
@@ -23,8 +23,7 @@ export const resources: ResourcesOf = (mode) => ({
     verifyLimiter(mode),
     nowLimiter(mode),
   ],
-  // IMAGE_PROXY_KEYS: api signs image-proxy URLs in what it renders; web alone verifies
-  // (design/secrets.md).
+  // IMAGE_PROXY_KEYS: api signs image-proxy URLs in what it renders; web alone verifies.
   secrets: ["SERVICE_KEYS", "ACCEPTANCE_TOKEN", "IMAGE_PROXY_KEYS"],
   required: ["SERVICE_KEYS", "IMAGE_PROXY_KEYS"],
   // Its route table's largest bound (src/routes.ts).

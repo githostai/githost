@@ -1,4 +1,4 @@
-// Every route the Repo Domain serves (program design/repo.md, "Routes"). Paths are within the
+// Every route the Repo Domain serves. Paths are within the
 // repository's object, `r<repoId>`. The edge reads the claims once and checks `aud`; then a Repo not
 // constructed, or deleting, answers 404 to everything but `POST /`.
 //

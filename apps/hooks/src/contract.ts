@@ -1,9 +1,9 @@
-// The hooks Worker's three routes, as their callers and it agree on them (JSON in and out; program
-// design/hooks-runtime.md). repo calls them through client.ts; the hooks Worker loads
+// The hooks Worker's three routes, as their callers and it agree on them (JSON in and out).
+// repo calls them through client.ts; the hooks Worker loads
 // the repository's register.ts beside the runtime (sandbox.ts) and returns what it answered,
 // unchecked: repo checks every answer (its pushhooks-check.ts), never trusting it.
 //
-// Additive only across deploys (carrier.md, "How a route changes shape"): a field is added, never
+// Additive only across deploys: a field is added, never
 // renamed or retyped, and a reader ignores what it doesn't know.
 import type { SandboxInput, SandboxEventInput } from "./types.ts";
 

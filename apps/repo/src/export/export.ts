@@ -1,4 +1,4 @@
-// The export aspect's types (design/export-restore.md, docs/selfhost/backup.md): one repository's
+// The export aspect's types (docs/selfhost/backup.md): one repository's
 // tables and objects, copied off this instance a page at a time. api's routes
 // (/api/repos/:r/export/…) call RepoService's /export with S(api, export) on the caller's seal;
 // RepoService asks this Domain for the manifest and the rows, and streams R2's objects itself.
@@ -53,7 +53,7 @@ function requireExportClaims(opened: OpenedClaims | undefined): void {
   );
 }
 
-/** The export format. Main's was 1; this instance reads and writes only 2 (export-restore.md). */
+/** The export format. Main's was 1; this instance reads and writes only 2. */
 const EXPORT_FORMAT = 2;
 /** Most bytes of rows one page carries. */
 const PAGE_BYTES = 4 << 20;

@@ -1,7 +1,7 @@
 // Every invocation's subrequests on a counting serve (`GITHOST_COUNT_SUBREQUESTS=1 pnpm serve:system`),
-// held to its route's declared bound (program system-design.md, "Depth and subrequests, by
-// construction"). Local workerd enforces no limit, so this is where a route that makes more calls
-// than its table says, or a number that grows with data, shows before production.
+// held to its route's declared bound. Local workerd enforces no limit, so this is where a route
+// that makes more calls than its table says, or a number that grows with data, shows before
+// production.
 //
 // The count is workerd's own: with Miniflare's observability on, the runtime opens a span for each
 // call an invocation makes (a fetch, a service binding, a Durable Object, D1, R2, KV, a queue send,

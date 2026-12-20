@@ -1,4 +1,4 @@
-// What every area's functions take (program design/api.md, `@githost/rest`): the typed clients'
+// What every area's functions take (`@githost/rest`): the typed clients'
 // access objects, each carrying the caller's seal for its Worker, the directory's read handle and
 // the origin. No request, no Env and no binding by name: api, web and mcp each build one per
 // request from their own bindings, and tests build one from fakes.
@@ -19,9 +19,9 @@ export interface RepoPort {
 
 /**
  * Who is asking, as the front verified it; undefined for an anonymous caller. Only the id: site
- * administration is authority, read from the caller's Account row on each call (system-design.md,
- * the claims section), so a front holds no copy of it to pass here. What an administrator may see
- * beyond others is the Domain's to decide, from its rows, or auth's admin check, counted in a bound.
+ * administration is authority, read from the caller's Account row on each call, so a front holds no
+ * copy of it to pass here. What an administrator may see beyond others is the Domain's to decide,
+ * from its rows, or auth's admin check, counted in a bound.
  */
 export interface Viewer {
   readonly accountId: number;
