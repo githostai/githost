@@ -189,19 +189,6 @@ export function queueAbilities(
   return { enqueue: of("can_enqueue"), dequeue: of("can_dequeue") };
 }
 
-/**
- * Where an imported issue or comment came from (the Repo's Issues.ImportedFrom): the commit, the
- * identity it named, and how githost credited it.
- */
-export interface ImportedFrom {
-  /** The file an issue was; null for a comment's. */
-  path: string | null;
-  sha: string | null;
-  identity: string;
-  credit: "push" | "mapped" | "placeholder" | "ghost";
-  mapped_in: string | null;
-}
-
 export interface Issue {
   number: number;
   state: "open" | "closed";
@@ -235,8 +222,6 @@ export interface Issue {
   closed_by: User | null;
   reactions: Reactions;
   viewer?: Viewer;
-  /** Where it was imported from; absent when it wasn't. */
-  imported_from?: ImportedFrom | undefined;
 }
 /** One end of an issue dependency, as the other's page links it. */
 export interface IssueDependency {
@@ -281,8 +266,6 @@ export interface IssueComment {
   reactions: Reactions;
   /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
   reach?: ReachMark[] | undefined;
-  /** Where it was imported from; absent when it wasn't. */
-  imported_from?: ImportedFrom | undefined;
   /**
    * The agents it @-mentions, in mention order, and when each heard it (program#379), for everyone;
    * a page shows a viewer only theirs to see (heardBy).
