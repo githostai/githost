@@ -9,7 +9,7 @@ export interface User {
   login: string;
   type: "Bot" | "User" | "Organization";
   site_admin?: boolean;
-  /** A Bot's owner, whom it acts for; older rows have none, and type null where it wasn't kept. */
+  /** A Bot's owner, whom it acts for; none for githost's own (a job's token), and type null where the read doesn't say. */
   agent_owner?: AgentOwner | null;
   /**
    * An imported identity: a placeholder agent for someone who wrote before githost (the directory's
@@ -328,8 +328,6 @@ export interface IssueEvent {
   commit_id: string | null;
   /** head_ref_pushed and _force_pushed: the head the push moved (commit_id is the new one). */
   before?: string | undefined;
-  /** referenced: the commit closes it by its words, and the path rule held it open: why. */
-  held_open?: string | undefined;
   label?: { name: string; color?: string };
   assignee?: User;
   requested_reviewer?: User;
@@ -363,6 +361,8 @@ export interface IssueEvent {
       title: string;
       html_url: string;
       repository: { full_name: string };
+      /** Who opened it; absent for one in another repository. */
+      user?: User;
       pull_request?: { url: string; merged_at?: string | null };
       state?: "open" | "closed";
       state_reason?: string | null;

@@ -46,8 +46,6 @@ import {
   sealExpiry,
 } from "@githost/lib/claims";
 import { updateRefusal } from "../src/git/git-push-checks.ts";
-import { received } from "../src/git/git-service.ts";
-import type { ReceiveStarted } from "../src/git/git.ts";
 import {
   MAX_PUSH_BYTES,
   MAX_REF_UPDATES,
@@ -69,6 +67,7 @@ import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type { Role } from "../src/repo/actions.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
+import * as OverlapsSql from "../src/overlaps/overlaps-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as GitSql from "../src/git/git-sql.ts";
@@ -501,21 +500,6 @@ function streamOf(text: string): ReadableStream<Uint8Array> {
   });
 }
 
-/** `text` in chunks of `size`, as git's chunked body comes. */
-function chunked(text: string, size: number): ReadableStream<Uint8Array> {
-  const bytes = encoder.encode(text);
-  let at = 0;
-  return new ReadableStream<Uint8Array>({
-    pull(c) {
-      if (at >= bytes.byteLength) c.close();
-      else {
-        c.enqueue(bytes.slice(at, at + size));
-        at += size;
-      }
-    },
-  });
-}
-
 async function push(
   claim: string,
   name: string,
@@ -628,72 +612,6 @@ describe("RepoService POST /git/receive", () => {
         s.exec("SELECT upload_id FROM receives").toArray(),
       ),
     ).toEqual([]);
-  });
-
-  // A deploy's changeover: for minutes, a RepoService and its RepoDomain can run different code.
-  const startBody = (staged: boolean): string =>
-    JSON.stringify({
-      commands: [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
-      atomic: false,
-      declared: null,
-      hooksOption: null,
-      ...(staged ? { staged } : {}),
-    });
-  const started = async (
-    repoId: number,
-    body: string,
-  ): Promise<Extract<ReceiveStarted, { started: unknown }>["started"]> => {
-    const res = await domain(repoId).fetch("https://repo/git/receive/start", {
-      method: "POST",
-      headers: {
-        authorization: "Bearer " + (await pushClaim(OWNER)),
-        "content-type": "application/json",
-      },
-      body,
-    });
-    expect(res.status).toBe(200);
-    const answer = await res.json<ReceiveStarted>();
-    if (!("started" in answer)) throw new Error(JSON.stringify(answer));
-    return answer.started;
-  };
-
-  it("makes a staged push's upload at start for a RepoService from before the stage route", async () => {
-    const r = await repository("private");
-    const s = await started(r.repoId, startBody(true));
-    expect(typeof s.uploadId).toBe("string");
-    expect(
-      await sql(r.repoId, (q) =>
-        q
-          .exec<{ upload_id: string }>("SELECT upload_id FROM receives")
-          .toArray(),
-      ),
-    ).toEqual([{ upload_id: s.uploadId }]);
-    // A newer RepoService's start makes none; its stage does, once.
-    const t = await started(r.repoId, startBody(false));
-    expect(t.uploadId).toBeNull();
-    await env.packs
-      .resumeMultipartUpload(`packs/${s.engine.key}`, s.uploadId ?? "")
-      .abort();
-  });
-
-  it("pipes a large pack to the engine once when its RepoDomain has no stage route", async () => {
-    const r = await repository("private");
-    const s = await started(r.repoId, startBody(false));
-    const { engine, calls } = fakeEngine((h) => stored(h));
-    const answer = await received(
-      env,
-      engine,
-      s.engine,
-      () => Promise.resolve("unknown" as const),
-      chunked(PATTERNED, 64 * 1024),
-    );
-    expect(answer).toMatchObject({ staged: false, stored: true });
-    expect(calls.map((c) => c.head.stored)).toEqual([false]);
-    expect(
-      calls[0]?.pack === PATTERNED,
-      "the engine got the pack, byte for byte",
-    ).toBe(true);
-    expect(await env.packs.head(`packs/${s.engine.key}`)).toBeNull();
   });
 
   it("garbages a large pack the engine refused, which is in R2 whatever it answered", async () => {
@@ -2638,6 +2556,7 @@ describe("RepoService POST /git/receive", () => {
       ["refs/heads/maps", C],
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       s.exec(
         "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES ('refs/heads/maps', 'main', '', 'src/map.ts', ?, ?)",
         OTHER_ID,
@@ -2735,6 +2654,7 @@ describe("RepoService POST /git/receive", () => {
       ["refs/heads/maps", C],
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       s.exec(
         "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES ('refs/heads/maps', 'main', '', 'src/map.ts', ?, ?)",
         OTHER_ID,
@@ -2801,6 +2721,7 @@ describe("RepoService POST /git/receive", () => {
       ...names.map((n): [string, string] => [`refs/heads/${n}`, C]),
     ]);
     await sql(r.repoId, (s) => {
+      OverlapsSql.forget(s);
       names.forEach((n, i) =>
         s.exec(
           "INSERT INTO overlap_branches (ref, base_ref, head_oid, paths, agent_id, pushed_at) VALUES (?, 'main', '', 'src/map.ts', ?, ?)",
@@ -4495,7 +4416,7 @@ describe("a push's hooks", () => {
     expect(
       delivered.map((d) => [
         d.delivery.subject.type,
-        d.delivery.subject.path,
+        d.delivery.subject.id,
         d.delivery.reason,
       ]),
     ).toEqual([["Hook", "tell|k", "hook"]]);

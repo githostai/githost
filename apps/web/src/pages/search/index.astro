@@ -4,7 +4,7 @@
 // exact names first, then pushed newest first, by cursor), and the issues and pull
 // requests that involve you, on repo's merged reviews (words in titles, bodies and comments, and main's qualifiers). Code,
 // commits and issue text are searched per repository (/:owner/:repo/search): a query that looks like
-// code, or an old ?type=code link, says so and links to your repositories with the query carried
+// code, or GitHub's ?type=code, says so and links to your repositories with the query carried
 // over. `?repo=` (the header's scope chip) goes straight to that repository's search.
 import SearchView, { type SearchKind } from "../../components/SearchView.astro";
 import PageHeader from "../../components/PageHeader.astro";
@@ -25,7 +25,7 @@ const q = (sp.get("q") ?? "").trim();
 const scoped = sp.get("repo");
 if (scoped !== null && scoped !== "") return Astro.redirect(repoSearchPath(repoHandle(scoped), q || undefined), 303);
 const asked = sp.get("type") ?? "repositories";
-/** An old link, or a habit: code and commits now live on each repository's pages. */
+/** GitHub's types for what each repository's own search holds here: code and commits. */
 const moved = asked === "code" || asked === "commits" ? asked : null;
 const type = KINDS.some((k) => k.key === asked) ? asked : "repositories";
 // `owner/name`, as a repository is written everywhere: its owner, and the word in its name.

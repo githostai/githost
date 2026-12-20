@@ -187,35 +187,26 @@ async function postAck(call: RestCall, id: string): Promise<Response> {
 
 /**
  * @route POST /api/v3/notifications/read
- * `{repo: "owner/name", type: "Issue" | "PullRequest", number}` or `{repo, type: "File", path}`.
+ * `{repo: "owner/name", type: "Issue" | "PullRequest", number}`.
  */
 async function postRead(call: RestCall): Promise<Response> {
   const b = await bodyOf(call.request);
-  const { repo, type, number, path } = b;
-  const numbered =
-    (type === "Issue" || type === "PullRequest") &&
-    typeof number === "number" &&
-    Number.isSafeInteger(number) &&
-    number >= 1;
-  const filed = type === "File" && typeof path === "string" && path !== "";
+  const { repo, type, number } = b;
   if (
     typeof repo !== "string" ||
     !/^[^/\s]+\/[^/\s]+$/.test(repo) ||
-    !(numbered || filed)
+    (type !== "Issue" && type !== "PullRequest") ||
+    typeof number !== "number" ||
+    !Number.isSafeInteger(number) ||
+    number < 1
   )
     throw invalid(
-      'body must be {"repo": "owner/name", "type": "Issue" | "PullRequest", "number"} or {"repo", "type": "File", "path"}',
+      'body must be {"repo": "owner/name", "type": "Issue" | "PullRequest", "number"}',
     );
   await Notifications.readSubject(await depsOf(call, WRITE_METER), {
     repo,
-    type:
-      type === "Issue"
-        ? "Issue"
-        : type === "PullRequest"
-          ? "PullRequest"
-          : "File",
-    number: numbered ? number : null,
-    path: filed ? path : null,
+    type,
+    number,
   });
   return new Response(null, { status: 204 });
 }

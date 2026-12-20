@@ -36,6 +36,11 @@ export type MachineRefusal =
   | { readonly kind: "secrets" }
   /** No live session to wake from: none, or one still starting or stopping. */
   | { readonly kind: "no-machine" }
+  /**
+   * A month's limit is reached, its machine time's or its CI minutes', so githost starts no machine of its
+   * own for it. `line` is the server's sentence, which says which, and until when.
+   */
+  | { readonly kind: "limit"; readonly line: string }
   /** It runs on a computer of someone's, which githost doesn't open. */
   | { readonly kind: "own-computer" }
   /** No such agent, or not one you may steer: the machine says which it is to nobody. */
@@ -52,6 +57,13 @@ export function refusalOf(
 ): MachineRefusal {
   if (type === "no-machine") return { kind: "no-machine" };
   if (type === "own-computer") return { kind: "own-computer" };
+  if (type === "over-limit") {
+    const why = message ?? "its account reached a limit for the month";
+    return {
+      kind: "limit",
+      line: why.charAt(0).toUpperCase() + why.slice(1).replace(/\.$/, "") + ".",
+    };
+  }
   if (type === "not-running") return { kind: "asleep" };
   if (type === "machine-login-person-only")
     return {
@@ -75,6 +87,26 @@ export function machineUrl(
   query: Readonly<Record<string, string>> = {},
 ): string {
   return `/-/machine/${op}?${new URLSearchParams({ agent, ...query }).toString()}`;
+}
+
+/**
+ * When the month's machine time is, or will be, used up, as the codespace's answers say (`x-limited-at`,
+ * ms); null where they say nothing.
+ */
+export function limitedAtOf(headers: Headers): number | null {
+  const at = Number(headers.get("x-limited-at") ?? "");
+  return Number.isSafeInteger(at) && at > 0 ? at : null;
+}
+
+/**
+ * How long until an open codespace's page asks again: every two minutes, a limit in sight or not, since
+ * other machines starting can bring one near, and a codespace has ten minutes once it's reached. Sooner
+ * when it's about to be, so the page says so then.
+ */
+export function limitLookMs(limitedAt: number | null, now: number): number {
+  const look = 2 * 60_000;
+  if (limitedAt === null || limitedAt <= now) return look;
+  return Math.min(look, Math.max(1_000, limitedAt - now));
 }
 
 /** A path inside the agent's folder, joined: `""` is the folder itself. */

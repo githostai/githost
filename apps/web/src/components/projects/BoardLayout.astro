@@ -195,10 +195,12 @@ const boardData =
   .pj-cols { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-2); }
   .pj-cols > .pj-slot { flex: 1 1 0; min-width: 14rem; }
   .pj-col { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-2); background: var(--bg-subtle); border-radius: var(--radius-container); min-height: 6rem; }
-  .pj-col-h { display: flex; align-items: baseline; gap: var(--space-2); min-height: 32px; margin: 0; padding-inline-start: var(--head-inset); font-size: var(--text-md); font-weight: var(--fw-semibold); min-width: 0; overflow-wrap: break-word; }
-  .pj-col-h { align-items: center; }
+  /* The name, count and sums share a baseline; the padding centers one line of them in 32px, and the dot centers itself. */
+  .pj-col-h { display: flex; align-items: baseline; gap: var(--space-2); min-height: 32px; margin: 0; padding-block: calc((32px - 1lh) / 2); padding-inline-start: var(--head-inset); font-size: var(--text-md); font-weight: var(--fw-semibold); min-width: 0; overflow-wrap: break-word; }
+  /* The dot stands beside the name's first line, however many lines the name takes. */
+  .pj-col-h > :global(.pj-dot) { align-self: flex-start; margin-block-start: calc((1lh - 10px) / 2); }
   /* Sums go on a line below when the name needs the room: the name keeps all but the dot's and the count's. */
-  .pj-col-h:has(:global(.pj-sum)) { flex-wrap: wrap; row-gap: 0; }
+  .pj-col-h:has(:global(.pj-sum)) { flex-wrap: wrap; align-content: center; row-gap: 0; padding-block: 0; }
   .pj-col-h:has(:global(.pj-sum)) .pj-col-name { max-width: calc(100% - 5rem); }
   .pj-col-name { min-width: 0; }
   /* The name and its menu on one line; the menu keeps to the name's first line when that wraps. */

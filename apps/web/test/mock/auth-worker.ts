@@ -422,7 +422,7 @@ function agents(): {
             depth: 1,
             children: 1,
             mayStart: true,
-            goal: "secret/vault:projects/x/issues/hidden.md",
+            goal: "secret/vault#3",
           },
           {
             ...listed(
@@ -436,7 +436,7 @@ function agents(): {
             depth: 2,
             children: 0,
             mayStart: true,
-            goal: "acceptance/atlas:projects/search/issues/reload.md",
+            goal: "acceptance/atlas#12",
           },
           {
             ...listed(AGENT + 5, 101, "ada/ledger-bot", false, "ledger-bot"),

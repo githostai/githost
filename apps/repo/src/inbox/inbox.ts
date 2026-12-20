@@ -61,7 +61,6 @@ type SubjectType =
   | "Release"
   | "CheckSuite"
   | "Discussion"
-  | "File"
   | "AccountNotice"
   | "Session"
   | "Message"
@@ -74,8 +73,6 @@ type SubjectType =
 interface Subject {
   readonly type: SubjectType;
   readonly number?: number | undefined;
-  /** A File subject's path in the repository. */
-  readonly path?: string | undefined;
   /**
    * A Message subject's id: its thread is keyed by it. An account notice's: one cause (an incident)
    * that many of its notices share, which fold into one thread (FoldedNotice).
@@ -234,7 +231,7 @@ interface NetChange {
 
 /** The item's snapshot for involvement search. */
 interface Involved {
-  readonly kind: "issue" | "pull" | "commit" | "file" | "session";
+  readonly kind: "issue" | "pull" | "commit" | "session";
   readonly key: string;
   readonly title: string;
   readonly authorId: number | null;
@@ -378,13 +375,12 @@ interface SubjectsReadBody {
   readonly subjects: readonly {
     readonly repoId: number;
     readonly type: SubjectType;
-    readonly number: number | null;
-    readonly path: string | null;
+    readonly number: number;
   }[];
 }
 
 /**
- * One delivery on the agents' channel: what was ready, oldest first, leased together and acked
+ * One delivery on the agents' channel: what was ready, oldest first, handed over together and acked
  * together by its one id.
  */
 interface Taken {
@@ -396,7 +392,7 @@ interface Taken {
   readonly threads: readonly Thread[];
   /** Ready threads past this delivery's: they come in the next one. */
   readonly more: number;
-  /** The lease's end: unacked past it, they're takeable again. */
+  /** Unacked past it, they're takeable again. */
   readonly leaseUntil: number;
 }
 
@@ -423,7 +419,7 @@ interface Withheld {
   readonly withheld?: readonly string[];
 }
 
-/** `POST /deliveries/take`: what was ready, leased to the taker; null when nothing is. */
+/** `POST /deliveries/take`: what was ready, handed to the taker; null when nothing is. */
 interface TakeAnswer extends Withheld {
   readonly delivery: Taken | null;
 }
@@ -646,9 +642,15 @@ interface SubscriptionsAnswer {
   readonly next: string | null;
 }
 
-/** `GET /watches/waiting`: whether the principal waits on a watch that answers once. */
+/** `GET /watches/waiting`: the watch that answers once the principal waits on longest; null for none. */
 interface WatchesWaiting {
-  readonly waiting: boolean;
+  readonly waiting: {
+    readonly repoId: number;
+    /** What it's on: `run/41`, `commit/<sha>`, `issue/12` or `pull/7`. */
+    readonly thing: string;
+    /** When it stops counting as waiting, in ms. */
+    readonly until: number;
+  } | null;
 }
 
 interface WatchesAnswer {

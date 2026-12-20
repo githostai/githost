@@ -34,6 +34,7 @@ import {
 import { CODESPACES_CLAUDE_ROUTES } from "./codespaces/codespaces-claude-routes.ts";
 import { KEYS_ROUTES, REPO_KEYS_ROUTES } from "./keys/keys-routes.ts";
 import { MIRROR_ROUTES } from "./mirror/mirror-routes.ts";
+import { SEARCH_ROUTES } from "./search/search-routes.ts";
 import { NETWORK_ROUTES } from "./network/network-routes.ts";
 import {
   PROJECTS_ROUTES,
@@ -98,6 +99,7 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...REPO_KEYS_ROUTES,
     ...REPO_CODESPACES_ROUTES,
     ...MIRROR_ROUTES,
+    ...SEARCH_ROUTES,
   ],
   TenantDomain: TENANT_ROUTES,
   InboxDomain: INBOX_ROUTES,
@@ -141,10 +143,13 @@ const ALARM_BUDGETS = {
    * wait for the next alarm.
    */
   RepoDomain: 35,
-  /** Its views' deliveries (1 each). */
-  TenantDomain: 4,
-  /** Its outbox's sends (1 each). */
-  RunnerQueueDomain: 4,
+  /** reach/forget's page (4) or its views' deliveries (1 each), and a collaborator's change told (1). */
+  TenantDomain: 5,
+  /**
+   * One ask for its container (5, boot-actor.ts; it never holds two), and three of its other
+   * messages (1 each or none), so what an ask leads to is sent by the same alarm.
+   */
+  RunnerQueueDomain: 8,
   /** Settle 1, judge 1, and the push drain's 8 (src/inbox/inbox-domain.ts). */
   InboxDomain: 10,
   /**

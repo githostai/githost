@@ -91,7 +91,7 @@ export function createMenu(me: Me): MenuLink[] {
     },
   ];
   // The administrator token owns nothing: people and agents create repositories (POST /user/repos),
-  // and only people create organizations (POST /api/orgs makes its creator the owner).
+  // and only people create organizations (POST /api/v3/admin/organizations makes its creator the owner).
   return all.filter(
     (l) =>
       l.enabled &&
@@ -353,9 +353,7 @@ export const TOP_LEVEL = [
   "orgs",
   "pricing",
   "pulls",
-  "r",
   "repos",
-  "reviews",
   "new",
   "search",
   "seen",
@@ -433,12 +431,13 @@ export interface SettingsLink {
   /** A heading the entry sits under, after the ungrouped ones ("Instance"). */
   group?: string;
 }
-/** The viewer's settings; `admin`: also the instance's (administrators only); `plans`: the host has plans (Me.plans), so "Billing" is listed. */
+/** The viewer's settings; `admin`: also the instance's (administrators only); `plans`, `machines`: what gives the account its Billing page, called Usage where there are no plans. */
 export function userSettingsNav(
   viewer: {
     admin?: boolean | undefined;
     human?: boolean | undefined;
     plans?: boolean | undefined;
+    machines?: boolean | undefined;
   } = {},
 ): SettingsLink[] {
   const all: SettingsLink[] = [
@@ -516,10 +515,13 @@ export function userSettingsNav(
     },
     {
       key: "billing",
-      label: "Billing",
+      label: viewer.plans === true ? "Billing" : "Usage",
       icon: "pulse",
       href: settingsPath("billing"),
-      enabled: viewer.plans === true,
+      // An agent's account pays for no machines: its owner's month counts them.
+      enabled:
+        viewer.plans === true ||
+        (viewer.machines === true && viewer.human !== false),
     },
     // The instance (administrators): who may join, invites, providers.
     {
@@ -645,11 +647,12 @@ export type OrgSettingsKey =
 /**
  * An organization's settings, as GitHub's: a side navigation of pages, grouped as GitHub groups
  * them. Members and teams aren't settings: they're the org's People and Teams tabs, where an owner
- * manages them. Billing shows on a host with plans.
+ * manages them. Billing shows on a host with plans; one without, whose own machines agents run on,
+ * has Usage in its place, since nobody pays for anything there.
  */
 export function orgSettingsNav(
   org: string,
-  viewer: { plans: boolean },
+  viewer: { plans: boolean; machines: boolean },
 ): (SettingsLink & { key: OrgSettingsKey })[] {
   const at = (rest: string) => `${orgSettingsPath(org)}${rest}`;
   const all: (SettingsLink & { key: OrgSettingsKey })[] = [
@@ -678,10 +681,10 @@ export function orgSettingsNav(
     },
     {
       key: "billing",
-      label: "Billing and plans",
+      label: viewer.plans ? "Billing and plans" : "Usage",
       icon: "pulse",
       href: at("/billing"),
-      enabled: viewer.plans,
+      enabled: viewer.plans || viewer.machines,
       group: "Access",
     },
     {

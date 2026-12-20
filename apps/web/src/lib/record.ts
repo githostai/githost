@@ -3,7 +3,6 @@
  * the record summary's (docs/api/record.md "The record summary"): computed by the engine after ref
  * updates, read in one bounded request (lib/repo/record-summary.ts).
  */
-import type { ReachMark } from "./reach";
 import { issueSlug } from "@githost/lib/record-page";
 import { repoPath } from "./format";
 
@@ -90,138 +89,11 @@ export type RecordBranch = {
  */
 export type RecordActivity = Commit & { branch: string; project: string };
 
-/** Who wrote or did something in a conversation: from the commit, for an issue file (docs/api/record.md "Conversations, one model"). */
-export type ConversationWho = {
-  login: string | null;
-  name: string;
-  /** null when githost can't tell (a commit whose email claims no account). */
-  kind: "user" | "agent" | null;
-  /** Who pushed the commit, when that isn't the author and githost saw the push. */
-  pushed_by: string | null;
-  /**
-   * What the commit's author line names, for an issue file's text: where that isn't who githost saw
-   * push it (who this is), or githost saw no push. A claim anyone can write, shown as one.
-   */
-  claimed?: string | undefined;
-};
-/** One change an issue file's history records: a commit's change to its state, column, rank,
- *  assignees, labels or title (docs/api/issues.md "Conversations"). */
-export type FileEvent = {
-  kind:
-    | "closed"
-    | "reopened"
-    | "moved"
-    | "reordered"
-    | "labeled"
-    | "unlabeled"
-    | "assigned"
-    | "unassigned"
-    | "renamed";
-  who: ConversationWho | null;
-  at: string;
-  label?: string;
-  assignee?: string;
-  /** moved: the column before and after; reordered: the rank; renamed: the title; reopened: the state now. */
-  from?: string | null;
-  to?: string | null;
-};
-/** One entry: the issue's own text (the opening, its id the issue file's path), or a comment (its file's path). */
-export type ConversationEntry = {
-  id: string;
-  author: ConversationWho | null;
-  at: string | null;
-  markdown: string;
-  /** Cut at 16 KiB: the whole file is at its path. */
-  truncated: boolean;
-  /** When it last changed, if after it was written; null otherwise. */
-  edited: string | null;
-  /** Who last changed it, for an issue file's text, when that isn't its author. */
-  edited_by?: ConversationWho | undefined;
-  /** The Markdown as HTML, sanitized with references linked; absent when it wasn't rendered (show the text). */
-  body_html?: string | undefined;
-  /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
-  reach?: ReachMark[] | undefined;
-};
-/** GET /api/repos/:repo/conversations/file:<path>: an issue file, its entries, its parent and children. */
-export type FileConversation = {
-  subject: {
-    id: string;
-    title: string;
-    state: "open" | "closed";
-    /** The schema's state key's value: its board column. */
-    column: string | null;
-    assignees: string[];
-    labels: string[];
-    author: ConversationWho | null;
-    created: string | null;
-    updated: string;
-    comments: number;
-    /** Its number in the repository's one sequence, as a numbered issue's; null before the index gives it one. */
-    number: number | null;
-    path: string | null;
-    project: string | null;
-    branch: string | null;
-    /** Its project's branch and the default branch both changed it since they met: shown from the branch (docs/api/record.md "Where a project's issues are read"). */
-    diverged: boolean;
-    front: { [key: string]: string | string[] };
-    /** The date it's needed by (YYYY-MM-DD); null without one. */
-    due: string | null;
-    /** Open, and its date has passed. */
-    past_due: boolean;
-  };
-  /** The opening first (first page only), then comments in order. */
-  entries: ConversationEntry[];
-  /** An issue file's history on the first page, newest first: what each commit changed (docs/api/issues.md). */
-  events: FileEvent[];
-  /** Why the history stops short of the opening: older ones fell past the 50 kept, or came before
-   *  the index kept history; null when it reaches back to the opening. */
-  events_earlier: "dropped" | "not_indexed" | null;
-  /** The issue it names as its parent; null without one. */
-  parent: {
-    path: string;
-    found: boolean;
-    title: string | null;
-    state: "open" | "closed" | null;
-    moved_to: string | null;
-  } | null;
-  children: {
-    /** Its subtree, at any depth; `closed` of them done. */
-    total: number;
-    counts: { [state: string]: number };
-    closed: number;
-    /** Direct children, ≤ 50 by path. */
-    items: {
-      id: string;
-      title: string;
-      state: "open" | "closed";
-      column: string | null;
-      assignees: string[];
-      /** Its date (YYYY-MM-DD); null without one. */
-      due: string | null;
-    }[];
-    more: boolean;
-    /** Open direct children due after this one, earliest first, ≤ 20. */
-    late: { id: string; title: string; due: string }[];
-    stale: { count: number; paths: string[] };
-  } | null;
-  count: number;
-  next: string | null;
-  pending: boolean;
-  viewer: { write: boolean; comment: boolean; triage: boolean };
-};
 const segs = (path: string) =>
   path.split("/").map(encodeURIComponent).join("/");
-/** The number in an issue's path as `#12`, else null for an issue file. */
-export const numberedOf = (path: string): number | null =>
-  /^#\d+$/.test(path) ? Number(path.slice(1)) : null;
-/**
- * An issue's page from its path: an issue file's under Issues at its own path, less a root
- * issues/ folder (/<owner>/<repo>/issues/<path>.md), a numbered issue's (`#12`) at its number.
- */
-export const issueFilePath = (repo: string, path: string) => {
-  const n = numberedOf(path);
-  return `${repoPath(repo)}/issues/${n === null ? segs(issueSlug(path)) : String(n)}`;
-};
+/** An issue file's page under Issues, less a root issues/ folder. */
+export const issueFilePath = (repo: string, path: string) =>
+  `${repoPath(repo)}/issues/${segs(issueSlug(path))}`;
 /** The Projects tab: the repository's linked Projects (GitHub's Projects v2). */
 export const projectsPath = (repo: string) => `${repoPath(repo)}/projects`;
 /** The record summary of the root (`GET …/record`) or of a project (`?project=<path>`): docs/api/record.md "The record summary". */

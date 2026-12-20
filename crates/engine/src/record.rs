@@ -192,17 +192,24 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
         let b = branch_pattern.as_ref().filter(|_| !path.is_empty())?.replace("{name}", name);
         tip_of.get(format!("refs/heads/{b}").as_str()).map(|t| (b, *t))
     };
-    // The status documents the walks look for the makers of.
+    // The status documents the walks look for the makers of: each project's on the default branch,
+    // and its branch's where that differs. Its page shows whichever was written last.
     r.limits(TREE_BUDGET, ENTRY_BUDGET);
+    let mut versions: HashMap<String, [Option<(String, ObjectId)>; 2]> = HashMap::new();
     for p in places.projects.iter().filter(|p| !p.is_empty()) {
-        let branch = branch_of(p);
-        let at = branch.as_ref().map_or(head, |b| b.1);
-        if let Some(f) = r.first_file(at, p, &status_names)? {
-            let tree = r.tree_of(at)?;
-            if let Some((_, blob)) = r.entry_path(Some(tree), &f)? {
-                r.shown.insert(f, Shown { blob, on_branch: branch.is_some(), made: None });
+        let mut found: [Option<(String, ObjectId)>; 2] = [None, None];
+        let sides = [Some(head), branch_of(p).map(|b| b.1)];
+        for (side, at) in sides.into_iter().enumerate() {
+            let Some(at) = at else { continue };
+            if let Some(f) = r.first_file(at, p, &status_names)? {
+                let tree = r.tree_of(at)?;
+                if let Some((_, blob)) = r.entry_path(Some(tree), &f)? {
+                    r.shown.entry((f.clone(), blob)).or_insert(Shown { on_branch: side == 1, made: None });
+                    found[side] = Some((f, blob));
+                }
             }
         }
+        versions.insert(p.clone(), found);
     }
     r.limits(WALK_TREES, WALK_ENTRIES);
     let walk = r.default_walk(head, &places)?;
@@ -252,8 +259,21 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
                 authors.push(a.clone());
             }
         }
-        // A project's files are read where its status is fresh: its branch, when it has one.
+        // A project's status is read where it was written last: its branch, when the branch's version
+        // is newer than the default branch's (a branch merged and left behind keeps an older one).
         let mut at = (head, default_name.clone());
+        let [on_default, on_branch] = versions.get(&p.path).cloned().unwrap_or_default();
+        let made_of = |r: &Rec, v: &Option<(String, ObjectId)>| v.as_ref().and_then(|k| r.shown.get(k)).and_then(|s| s.made);
+        let (default_made, branch_made) = (made_of(&r, &on_default), made_of(&r, &on_branch));
+        let branch_newer = on_branch.is_some()
+            && on_branch != on_default
+            && match (branch_made, default_made) {
+                // On a tie, the branch's: its own work is the live one.
+                (Some(b), Some(d)) => r.commit(b)?["at"].as_i64() >= r.commit(d)?["at"].as_i64(),
+                (Some(_), None) => true,
+                // None of its own commits the walk read wrote it: an older version of the default's.
+                (None, _) => on_default.is_none(),
+            };
         let branch = match branch_of(&p.path) {
             Some((bname, tip)) => {
                 let (ahead, behind, ac, bc) = r.ahead_behind(tip, head)?;
@@ -263,7 +283,9 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
                     Some(f) => r.status_line(tip, &f)?,
                     None => None,
                 };
-                at = (tip, bname.clone());
+                if branch_newer {
+                    at = (tip, bname.clone());
+                }
                 json!({"name": bname, "sha": tip.to_string(), "ahead": ahead, "behind": behind, "capped": ac || bc, "ahead_capped": ac, "behind_capped": bc, "last": blast, "status_line": line})
             }
             None => Value::Null,
@@ -272,11 +294,12 @@ pub fn record(g: &gix::Repository, o: &Value) -> Res<Value> {
         // A project's status is its writer's: the commit that made it, never the project's newest
         // work (a card moved after it isn't a word of it). Null past the walks' bounds.
         let status_file = r.first_file(fc, &p.path, &status_names)?;
-        let made = status_file.as_ref().and_then(|f| r.shown.get(f)).and_then(|s| s.made);
+        let made = if fc == head { default_made } else { branch_made };
         let made = made.map(|id| r.commit(id)).transpose()?;
         let status_path = r.first_file(head, &p.path, &status_names)?;
-        let (line, heading) = match &status_path {
-            Some(f) => r.status_head(head, f)?,
+        // The line the lists show is the page's, from the same version.
+        let (line, heading) = match &status_file {
+            Some(f) => r.status_head(fc, f)?,
             None => (None, None),
         };
         // Its status document, for its page (the root's is `status`), from where its status is fresh.
@@ -522,15 +545,14 @@ struct Rec<'a> {
     /// The deepest project each attributed commit counts toward (`Places::hit`), as the walks find
     /// them: activity rows read their `project` here before diffing again.
     attributed: HashMap<ObjectId, String>,
-    /// Each project's status document, by path: who made the version its page shows.
-    shown: HashMap<String, Shown>,
+    /// Each project's status document, by path and version: who made it.
+    shown: HashMap<(String, ObjectId), Shown>,
     /// Link templates for rendered documents: blob, tree, raw.
     links: [Option<String>; 3],
 }
 
 /// A project's status document as its page shows it, and the commit that made that version.
 struct Shown {
-    blob: ObjectId,
     /// Read from the project's branch: the default branch's walk may never meet its commit.
     on_branch: bool,
     made: Option<ObjectId>,
@@ -854,7 +876,7 @@ impl Rec<'_> {
                     None => None,
                 };
                 let changed = self.diff(tree, parent_tree)?;
-                self.note_made(id, &changed, tree, parent_tree)?;
+                self.note_made(id, &changed, tree, parent_tree, true)?;
                 let hit = places.hit(&changed);
                 self.attributed.insert(id, places.holding(&hit));
                 for i in hit {
@@ -913,7 +935,7 @@ impl Rec<'_> {
                 out.status_last = Some(id);
             }
             let changed = self.diff(tree, parent_tree)?;
-            self.note_made(id, &changed, tree, parent_tree)?;
+            self.note_made(id, &changed, tree, parent_tree, false)?;
             let hit = places.hit(&changed);
             self.attributed.insert(id, places.holding(&hit));
             for i in hit {
@@ -938,12 +960,15 @@ impl Rec<'_> {
     }
 
     /// Note `id` as the maker of each status document whose shown version it wrote, unless a newer
-    /// commit already is. A diff cut at DIFF_FILES may have left one out, so those are looked up.
-    fn note_made(&mut self, id: ObjectId, changed: &[Changed], tree: Option<ObjectId>, parent: Option<ObjectId>) -> Res<()> {
+    /// commit already is. A diff cut at DIFF_FILES may have left one out, so those are looked up. A
+    /// branch's version is only ever its own commits' (`on_branch`): one the default branch's walk
+    /// meets is an older version of the default's, merged and left behind.
+    fn note_made(&mut self, id: ObjectId, changed: &[Changed], tree: Option<ObjectId>, parent: Option<ObjectId>, on_branch: bool) -> Res<()> {
         for (path, new, _) in changed {
-            if let Some(s) = self.shown.get_mut(path)
+            if let Some(new) = new
+                && let Some(s) = self.shown.get_mut(&(path.clone(), *new))
                 && s.made.is_none()
-                && *new == Some(s.blob)
+                && s.on_branch == on_branch
             {
                 s.made = Some(id);
             }
@@ -951,7 +976,7 @@ impl Rec<'_> {
         if changed.len() < DIFF_FILES {
             return Ok(());
         }
-        let left: Vec<(String, ObjectId)> = self.shown.iter().filter(|(_, s)| s.made.is_none()).map(|(p, s)| (p.clone(), s.blob)).collect();
+        let left: Vec<(String, ObjectId)> = self.shown.iter().filter(|(_, s)| s.made.is_none() && s.on_branch == on_branch).map(|(k, _)| k.clone()).collect();
         for (path, blob) in left {
             let now = self.entry_path(tree, &path)?.map(|e| e.1);
             let before = self.entry_path(parent, &path)?.map(|e| e.1);
@@ -961,7 +986,7 @@ impl Rec<'_> {
             }
             if now == Some(blob)
                 && before != now
-                && let Some(s) = self.shown.get_mut(&path)
+                && let Some(s) = self.shown.get_mut(&(path, blob))
             {
                 s.made = Some(id);
             }
@@ -1246,7 +1271,7 @@ mod tests {
         assert_eq!(web["branch"]["name"], "project/web");
         assert_eq!((web["branch"]["ahead"].clone(), web["branch"]["behind"].clone()), (json!(1), json!(1)));
         assert_eq!(web["branch"]["status_line"], "Branch news.");
-        assert_eq!(web["status_line"], "Shipping the page.", "the default branch's line");
+        assert_eq!((web["status_line"].clone(), web["status"]["branch"].clone()), (json!("Branch news."), json!("project/web")), "the branch wrote it last: the page and the lists both show its");
         assert_eq!(web["last"]["subject"], "web news", "the branch's own work counts");
         assert_eq!(web["authors"][0]["email"], "alice@example");
         let notes = v["notes"].as_array().unwrap();
@@ -1361,6 +1386,32 @@ mod tests {
         assert_eq!(project(&v, "projects/web/ui")["branch"]["name"], "project/ui", "{{name}} is the folder's own name, nested too");
         assert_eq!(project(&v, "projects/docs")["branch"], Value::Null, "no project/docs branch: no ahead or behind, no error");
         assert!(v["config_warnings"].as_array().is_none_or(|w| w.is_empty()), "{v}");
+    }
+
+    #[test]
+    fn a_branch_merged_and_left_behind_shows_the_default_branchs_newer_status() {
+        let r = Repo::new("record-left-behind");
+        r.write(".githost/config", "status: STATUS.md\n");
+        r.commit("projects/api/STATUS.md", "# API\n\nStarted.\n", "start");
+        r.git(&["checkout", "-q", "-b", "project/api"]);
+        r.commit("projects/api/STATUS.md", "# API\n\nOn the branch.\n", "api status");
+        r.git(&["checkout", "-q", "main"]);
+        r.git(&["merge", "-q", "--no-ff", "-m", "merge api", "project/api"]);
+        let newer = r.commit("projects/api/STATUS.md", "# API\n\nNewer, on main.\n", "api status on main");
+        let v = run(&r, "refs/heads/main", &[]);
+        let api = project(&v, "projects/api");
+        assert_eq!(api["branch"]["ahead"], json!(0), "{api}");
+        assert_eq!(api["status"]["markdown"], "# API\n\nNewer, on main.\n", "the newer version, not the branch's: {api}");
+        assert_eq!(api["status"]["branch"], "main", "{api}");
+        assert_eq!(api["status"]["last"]["sha"], newer.to_string(), "its maker is the default branch's commit");
+        assert_eq!(api["status_line"], "Newer, on main.", "the lists show the page's line");
+        // The branch writes again: its own work is newer, and the page and the lists both show it.
+        r.git(&["checkout", "-q", "project/api"]);
+        r.commit("projects/api/STATUS.md", "# API\n\nBack on the branch.\n", "api status again");
+        r.git(&["checkout", "-q", "main"]);
+        let v = run(&r, "refs/heads/main", &[]);
+        let api = project(&v, "projects/api");
+        assert_eq!((api["status"]["branch"].clone(), api["status_line"].clone()), (json!("project/api"), json!("Back on the branch.")), "{api}");
     }
 
     #[test]

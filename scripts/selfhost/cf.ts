@@ -139,7 +139,7 @@ export function realCf({
   accountId,
   profile = authProfile(),
 }: { accountId?: string | undefined; profile?: string } = {}): Cf {
-  const run = (args: string[], opts: RunOptions = {}) =>
+  const run = patient((args: string[], opts: RunOptions = {}) =>
     spawnCf(args, {
       ...opts,
       env: {
@@ -149,7 +149,8 @@ export function realCf({
           : {}),
         ...opts.env,
       },
-    });
+    }),
+  );
   return {
     setAccount(id: string) {
       accountId = id;
@@ -159,6 +160,48 @@ export function realCf({
       const { args, opts } = deployArgs(d);
       return run(args, { ...opts, show: true });
     },
+  };
+}
+
+/** The most a refusal for too many calls is waited out: Cloudflare's window for the account's API calls. */
+export const RATE_WAIT_MAX_S = 5 * 60;
+
+/**
+ * How long to wait before asking again, when a command failed because the account made too many API calls
+ * (429, or Cloudflare's code 971): what it said to wait, or the whole window; undefined for any other failure.
+ * On December 19 a deploy stopped there before uploading anything, and the same deploy went through once the
+ * window was up.
+ */
+export function rateLimited(r: CfResult): number | undefined {
+  if (r.code === 0) return undefined;
+  const text = r.stderr + r.stdout;
+  if (!/\b429\b|Too Many Requests|\[971\]|rate.?limit/i.test(text))
+    return undefined;
+  const m = /retry.?after\D{0,5}(\d+)/i.exec(text);
+  const s = m === null ? RATE_WAIT_MAX_S : Number(m[1]);
+  return Math.min(Math.max(s, 1), RATE_WAIT_MAX_S);
+}
+
+/**
+ * `run`, asked once more when Cloudflare refused it for too many calls, after waiting as long as it said. A
+ * refused call did nothing, so asking again is safe, an upload included. Only once: a second refusal means
+ * something else is calling the API, and the deploy says so rather than wait on it.
+ */
+export function patient(
+  run: (args: string[], opts?: RunOptions) => Promise<CfResult>,
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise((r) => setTimeout(r, ms)),
+  say: (line: string) => void = (line) => console.error(line),
+): (args: string[], opts?: RunOptions) => Promise<CfResult> {
+  return async (args, opts) => {
+    const first = await run(args, opts);
+    const wait = rateLimited(first);
+    if (wait === undefined) return first;
+    say(
+      `Cloudflare refused \`cf ${args[0] ?? ""}\` for too many API calls: asking once more in ${String(wait)} s.`,
+    );
+    await sleep(wait * 1000);
+    return run(args, opts);
   };
 }
 

@@ -46,10 +46,10 @@ Settings › Repositories, yours or an organization's, restores them and deletes
 They go by `id`, from the list, because a deleted repository answers to no name. After it's deleted for
 good, its storage stops counting and its name is free within moments.
 
-### `PUT /api/repos/:repo/teams/:slug` (repository admins; org repositories)
+### A team's role (the organization's owners)
 
-`{"role"}` grants a team of the owning org a role; `DELETE` removes it. `404` if the org has no
-such team.
+`PUT /api/v3/orgs/:org/teams/:team_slug/repos/:owner/:repo` `{"permission"}` gives a team of the owning organization
+a role, and `DELETE` takes it away. `404` if the organization has no such team.
 
 `permission` is the caller's role in the five-role model (`read`, `triage`, `write`,
 `maintain`, `admin`); `role` is the same mapped onto the older three names (read and triage
@@ -79,7 +79,7 @@ A whole repository, out and back in bounded pieces. `pnpm backup` drives these, 
 - `GET …/export/:id/shut-out?after=<n>` → `{agents: [login], unnamed, next}`: the agents shut out of the repository, paged the same way.
 - `DELETE …/export/:id` → `204`.
 - Every JSON answer of an export carries `Content-Digest: sha-256=:<base64>:` ([RFC 9530](https://www.rfc-editor.org/rfc/rfc9530)), the SHA-256 of its body as sent, with `Cache-Control: no-transform` so nothing on the way recodes it. Check it before you parse: `pnpm backup` does, and asks for a page once more when it doesn't match. An object's bytes carry none; a pack checks itself.
-- `POST …/restore` `{manifest}` → `201 {id}`. The repository must be empty. An export from a newer githost answers `422`.
+- `POST …/restore` `{manifest}` → `201 {id}`. The repository must be empty. An export from a newer githost, or from one before v0.11.0, answers `422`.
 - `POST …/restore/:id/tables/:table` `{columns, rows}` → `{staged}`, at most 8 MiB per request.
 - `PUT …/restore/:id/object?path=` with the bytes (at most 64 MiB), or in parts: `POST …/restore/:id/uploads?path=` → `{upload, partSize}`, then `PUT …/uploads/:upload/parts/:n?path=` → `{partNumber, etag}`, then `POST …/uploads/:upload/complete?path=` `{parts}`.
 - `POST …/restore/:id/commit` → `{rows}`. Replaces the repository's tables with the export's in one transaction.

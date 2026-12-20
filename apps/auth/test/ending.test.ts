@@ -105,6 +105,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "restart",
   ],
   [
+    "failed: its account's cloud machines reached their limit for the month",
+    "machine-limit",
+    "its account's cloud machines reached their limit for the month",
+    "restart",
+  ],
+  [
     "failed: never started: no runner took it, and studio has never been in touch with githost",
     "never-taken",
     "couldn't start: its computer was off",
@@ -153,7 +159,7 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "couldn't start",
     "restart",
   ],
-  ["ended on its machine", "closed", "closed on its machine", "none"],
+  ["ended on its machine", "closed", "closed on its computer", "none"],
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 
@@ -279,6 +285,35 @@ void describe("ending: from a session moment", () => {
     );
     assert.equal(m("started", null, null), null);
   });
+
+  void it("tells a close on its computer from a lost one, where it knows the place", () => {
+    const m = (detail: string, place: "computer" | "codespace" | null) =>
+      momentEnding({
+        moment: "ended",
+        why: "runner-lost",
+        until: null,
+        detail,
+        by: null,
+        place,
+      });
+    assert.deepEqual(
+      [
+        m("ended on its machine", "computer")?.cause,
+        m("ended on its machine", "computer")?.why,
+      ],
+      ["closed", "closed on its computer"],
+    );
+    assert.equal(
+      m("githostd stopped reporting, and its container was ended", "codespace")
+        ?.why,
+      "lost contact with its codespace",
+    );
+    // Only a person's own computer is closed by hand, so that's where, said or not.
+    assert.equal(
+      m("ended on its machine", null)?.why,
+      "closed on its computer",
+    );
+  });
 });
 
 void describe("ending: one cause over many agents", () => {
@@ -351,6 +386,62 @@ void describe("ending: a failure in a notice, in plain words", () => {
         by: null,
       }).act,
       "fund",
+    );
+  });
+  void it("names the model there isn't, on the session and in the notice", () => {
+    const sentence = "There's no model named claude-opus-55 that it can use.";
+    for (const cause of [null, "no-model"]) {
+      const e = endingOf(
+        asleep({
+          wakeRefused: "failed: its last turn failed: " + sentence,
+          cause,
+        }),
+      );
+      assert.equal(e?.cause, "no-model");
+      assert.equal(
+        e.why,
+        "there's no model named claude-opus-55 that it can use",
+      );
+      assert.equal(e.next, "restart");
+    }
+    const told = (detail: string) =>
+      toldOf({ moment: "failed", why: "turn", until: null, detail, by: null });
+    assert.deepEqual(told(sentence), {
+      words:
+        "stopped: there's no model named claude-opus-55 that it can use. Start it again on another",
+      act: "start",
+    });
+    assert.equal(
+      told("Its model wasn't found.").words,
+      "stopped: its model wasn't found. Start it again on another",
+    );
+  });
+  void it("says there's no Claude secret it can use, after a turn, a wake or a start was refused for it", () => {
+    for (const why of [
+      "its last turn failed: There's no secret for its model that it can use.",
+      "githost couldn't run it: There's no Claude credential for this agent to run on: mona can set ANTHROPIC_API_KEY as a Codespaces secret of mona",
+      "githost couldn't run it: ANTHROPIC_API_KEY isn't for this agent. Its person can choose it under “Which of your agents”, on that secret in Settings › Codespaces",
+    ]) {
+      const e = endingOf(
+        asleep({ wakeRefused: "failed: " + why, cause: null }),
+      );
+      assert.equal(e?.cause, "no-key", why);
+      assert.equal(e.why, "there's no Claude secret for it to use");
+    }
+    assert.deepEqual(
+      toldOf({
+        moment: "failed",
+        why: "wake-refused",
+        until: null,
+        detail:
+          "its last turn failed: There's no secret for its model that it can use.",
+        by: null,
+      }),
+      {
+        words:
+          "has no Claude secret it can use. Choose one for it in Settings › Codespaces, then start it again",
+        act: "start",
+      },
     );
   });
   void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {

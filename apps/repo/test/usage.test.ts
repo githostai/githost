@@ -555,10 +555,12 @@ describe("usage", () => {
       };
       expect(UsageOps.ciCharge(sql, charge, NOW)).toEqual({
         applied: 50_000,
+        fresh: true,
         notice: { period: "2026-12", level: 80 },
       });
       expect(UsageOps.ciCharge(sql, charge, NOW)).toEqual({
         applied: 0,
+        fresh: false,
         notice: null,
       });
       // A late charge for last month counts there, not in this period.
@@ -568,7 +570,7 @@ describe("usage", () => {
           { chargeKey: "run:0", period: "2026-11", seconds: 30_000 },
           NOW,
         ),
-      ).toEqual({ applied: 30_000, notice: null });
+      ).toEqual({ applied: 30_000, fresh: true, notice: null });
       expect(UsageOps.usage(sql, NOW).usage.ciSeconds).toBe(50_000);
       expect(UsageOps.usage(sql, Date.UTC(2026, 10, 30)).usage.ciSeconds).toBe(
         30_000,

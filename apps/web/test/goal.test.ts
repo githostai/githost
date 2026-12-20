@@ -55,16 +55,13 @@ void describe("a goal shown", () => {
     assert.equal(goalWords({ text: "y".repeat(100) }).length, 80);
   });
 
-  void test("reads auth's keys: an issue's, a file's, and words in quotes", () => {
+  void test("reads auth's keys: an issue's, and words in quotes", () => {
     assert.deepEqual(goalOfKey("mona/site#12"), {
       repo: "mona/site",
       number: 12,
     });
-    assert.deepEqual(goalOfKey("mona/site:issues/next.md"), {
-      repo: "mona/site",
-      path: "issues/next.md",
-    });
     assert.deepEqual(goalOfKey('"Ship it"'), { text: "Ship it" });
+    assert.equal(goalOfKey("mona/site:issues/next.md"), undefined);
     assert.equal(goalOfKey("nonsense"), undefined);
   });
 });

@@ -392,7 +392,13 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "Reclaim's next step (a scan, or a rewrite of the pack it picked): how a pushed-away object leaves storage. Lost, its mark stays set and nothing sends it again until the next deletion or forced update. Two calls: the job's roots stored (EngineService put), then the Container job started; a failed start is recorded and retried by itself, never thrown.",
     cost: 2,
-    rows: { read: 100, written: 27 },
+    // Its items are the pages its sync of the roots takes (ReclaimOps.SYNC_PAGE): none on most
+    // steps, a seed's on the first and after a deploy that changes the root queries.
+    rows: {
+      read: 100 + ReclaimOps.SYNC_CURSORS,
+      written: 27 + ReclaimOps.SYNC_CURSORS,
+      each: ReclaimOps.SYNC_PAGE,
+    },
   },
   "packs/index": {
     kind: "may-be-dropped",
@@ -455,11 +461,11 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     why: "A job's end, on its report or at its deadline: only it lists the output or makes it garbage, and frees the repository for its next job. One transaction, no call; every failure is recorded as a refusal.",
     cost: 0,
     // Its items are the packs the job may retire (its inputs): each kept a week, then deleted
-    // through its pack_garbage row. A hidden merge takes at most MAX_HIDDEN_MERGE.
+    // through its pack_garbage row. A merge takes at most MAX_MERGE.
     rows: {
       read: 170,
       written: 21,
-      each: { read: 4, written: 3, most: JobsOps.MAX_HIDDEN_MERGE },
+      each: { read: 4, written: 3, most: JobsOps.MAX_MERGE },
     },
   },
 };

@@ -83,6 +83,26 @@ void describe("machine door", () => {
     assert.ok(!visits.under(1_000 + VISIT_IDLE_MS));
   });
 
+  void it("counts no visit for what a page left open asks by itself", async () => {
+    const visits = new Visits();
+    const ask = async (op: "lately" | "ls"): Promise<void> => {
+      const res = await relay(
+        { fetch: async () => new Response("{}") },
+        "k",
+        op,
+        new Request("https://container/machine/" + op),
+        visits,
+        () => VISIT_IDLE_MS,
+        () => new Response(null, { status: 500 }),
+      );
+      assert.equal(res.status, 200);
+    };
+    await ask("lately");
+    assert.ok(!visits.under(VISIT_IDLE_MS));
+    await ask("ls");
+    assert.ok(visits.under(VISIT_IDLE_MS));
+  });
+
   void it("carries a file's digest both ways, and the door's refusal of a damaged one", async () => {
     const digest = "sha-256=:EUvRUfj7DFhkLSFw2krn18V5dyYKwsyJBTBsq2sqyrw=:";
     let sent: Headers | undefined;
