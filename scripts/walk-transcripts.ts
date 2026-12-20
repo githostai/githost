@@ -331,8 +331,9 @@ export default async function walk(w: Walk): Promise<void> {
   const own = await main();
   check(
     "its own no is saved and said",
-    own.includes(`Nothing more of tidewater's from ${COMPUTER} is sent`) &&
-      own.includes("kept only on the computer, for tidewater alone."),
+    own.includes(
+      `tidewater's transcripts from ${COMPUTER}, now stay on that computer, whatever you choose for it.`,
+    ) && own.includes("kept only on the computer, for tidewater alone."),
     own.slice(0, 2000),
   );
   await four("agent-transcripts-own");
@@ -349,13 +350,13 @@ export default async function walk(w: Walk): Promise<void> {
     })
     .click();
   await page.waitForLoadState();
-  await page.getByLabel(/As the computer/).check();
+  await page.getByLabel(/Follow the computer/).check();
   await page.getByRole("button", { name: "Save" }).click();
   await page.waitForLoadState();
   const followed = await main();
   check(
     "following the computer again is saved and said",
-    followed.includes("follow what you chose for that computer again") &&
+    followed.includes("now follow what you choose for that computer.") &&
       followed.includes("kept on githost, as you chose for that computer."),
     followed.slice(0, 2000),
   );

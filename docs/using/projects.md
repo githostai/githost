@@ -71,7 +71,7 @@ The same page has GitHub's other workflows, each off until an admin turns it on.
 **Code changes requested** move a pull request's card when a review approves it or asks for changes.
 **Pull request linked to issue** moves an issue's card when a pull request names it. Each moves the card
 to the status you choose. **Auto-add sub-issues to project** adds an issue's new sub-issues to the Project, as
-the person who turned it on. Sub-issues it already has stay out until they're added to it again.
+the person who turned it on. Sub-issues it had before then aren't added.
 
 To have new work arrive by itself, open **Workflows** and, under **Auto-add to project**, choose **Add
 from a repository**. Pick the repository, write a filter such as `is:issue label:bug`, and turn it on.
