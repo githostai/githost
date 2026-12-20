@@ -574,7 +574,9 @@ function merge(
 
 /**
  * A running total told late, to a day closed already (one row, written then): what it adds goes into the
- * newest close and the carried sums too, since a wake reads those and not the day.
+ * newest close and the carried sums too, since a wake reads those and not the day. The closes before the
+ * newest aren't changed: only the ledger page reads them (booksBefore), for a closed day's lines, whose
+ * running "after" can then be short by what came late. Nothing that limits or tells spend reads them.
  */
 function carryLate(
   context: Account.Context,
