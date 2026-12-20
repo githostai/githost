@@ -136,6 +136,8 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/access.astro": 13,
   "[owner]/[repo]/compare/[...spec].ts": 2, // a redirect: the shell's
   "[owner]/[repo]/releases/download/[...path].ts": 6, // the shell's 2, the repository (2), its release, the stream
+  "[owner]/[repo]/images/index.ts": 5, // an image put into a comment: the shell's 2, the repository (2), RepoService's stream to storage (1)
+  "[owner]/[repo]/images/[id].ts": 5, // an image, or its delete: the shell's 2, the repository (2), then RepoService's stream, or Repo's delete (1)
   "[owner]/[repo]/branches.json.ts": 4, // the branch picker's search: the code read (1), with the shell's 2 and its claim
   "[owner]/[repo]/similar.ts": 5, // the shell's 2, the repository (2), the similar issues
   "[owner]/[repo]/settings/actions.astro": 8, // the branches page's calls, plus the secrets' names and a page of variables, and the variable being changed or a write
