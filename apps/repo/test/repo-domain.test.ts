@@ -1537,6 +1537,16 @@ describe("the record of who changed whether a repository can be reached", () => 
           "suite_id, created_at, updated_at, started_at) VALUES (1, 1, 'push', 'a', 1, 1, 1, 'in_progress', 1, 0, 0, 0)",
       );
     });
+    // What the confirmation counts as staying behind, for whoever may move it.
+    const left = async (id: number) =>
+      stub.fetch("https://repo/transfer", { headers: await as(id) });
+    expect((await left(66)).status).toBe(403);
+    expect(await (await left(OWNER)).json()).toEqual({
+      hooks: 1,
+      secrets: 1,
+      variables: 1,
+      bypassRules: 1,
+    });
     // Someone who only writes here can't; nor can the owner while a run is unfinished.
     expect(await move(66)).toBe(403);
     expect(await move(OWNER)).toBe(409);

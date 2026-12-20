@@ -18,12 +18,12 @@ import Ref from "../../../../components/Ref.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../lib/can";
-import { cloneUrl, repoPath, reposPath, repoSettingsPath, repoParam } from "../../../../lib/format";
+import { cloneUrl, plural, repoPath, reposPath, repoSettingsPath, repoParam } from "../../../../lib/format";
 import { box, unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
 import { owners as ownersOf } from "../../../../lib/account/new-repo";
-import { deleteRepository, editAbout, nameRefused, renameRepository, setArchived, setMergeSettings, setPublicStatuses, setVisibility, setWiki, settingsBranches, transferRepository } from "../../../../lib/repo/settings";
+import { deleteRepository, editAbout, nameRefused, renameRepository, setArchived, setMergeSettings, setPublicStatuses, setVisibility, setWiki, settingsBranches, staysBehind, transferRepository } from "../../../../lib/repo/settings";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
@@ -209,6 +209,12 @@ const confirm = Astro.url.searchParams.get("confirm");
 const moveTo = canDelete && deletable && confirm === "transfer" && me ? (await ownersOf(services, me.name)).filter((o) => o.toLowerCase() !== owner.toLowerCase()) : [];
 const askedTo = Astro.url.searchParams.get("to") ?? "";
 const to = moveTo.find((o) => o.toLowerCase() === askedTo.toLowerCase());
+// What the move leaves behind, counted on its confirmation only.
+const left = to === undefined ? undefined : await staysBehind(services, { repoId: found.repoId, tenantId: found.view.repo.tenantId });
+/** "a, b and c". */
+const andList = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
+const losing = left === undefined ? [] : [left.people > 0 || left.more ? `${left.more ? "more than " : ""}${plural(left.people, "collaborator")}` : "", left.teams > 0 ? plural(left.teams, "team") : "", left.agents > 0 ? plural(left.agents, "agent") : ""].filter((x) => x !== "");
+const deleted = left === undefined ? [] : [left.hooks > 0 ? plural(left.hooks, "webhook") : "", left.secrets > 0 ? plural(left.secrets, "Actions secret") : "", left.variables > 0 ? plural(left.variables, "Actions variable") : "", left.codespacesSecrets > 0 ? plural(left.codespacesSecrets, "Codespaces secret") : "", left.keys > 0 ? plural(left.keys, "saved key") : ""].filter((x) => x !== "");
 const note = flash(Astro.url);
 const url = cloneUrl(repo.url, Astro.url.origin);
 const merging = found.view.repo.settings;
@@ -400,7 +406,15 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                 )}
                 {confirm === "transfer" && to !== undefined && (
                   <Confirm id="transfer" title={`Transfer ${fullName} to ${to}?`} action={here} value="transfer" confirm={`Transfer ${fullName}`} cancel={`${here}#danger`}>
-                    It becomes {to}/{shortName}, and its old address leads there. Its code, issues, pull requests, releases, wiki and workflow history go with it. What {owner} set up stays behind: its collaborators, teams and agents lose access, and at {to} it's reached by whoever {to} lets in. Its webhooks, Actions secrets and variables and saved keys are deleted, and its branch rules no longer let anyone skip them by name. Its issues stay in the Projects they're in, but only people who can read it see them there. To move it back, transfer it again.
+                    It becomes {to}/{shortName}, and its old address leads there. At {to}, it's reached by whoever {to} lets in.
+                    <Fragment slot="facts">
+                      <li><strong>Goes with it:</strong> its code, issues, pull requests, releases, wiki and workflow history.</li>
+                      {losing.length > 0 && <li><strong>Loses access:</strong> {andList(losing)}.</li>}
+                      {deleted.length > 0 && <li><strong>Deleted:</strong> {andList(deleted)}.</li>}
+                      {left !== undefined && left.bypassRules > 0 && <li><strong>No longer skipped:</strong> {left.bypassRules === 1 ? "its branch rule that let someone skip it by name doesn't any more." : `its ${String(left.bypassRules)} branch rules that let someone skip them by name don't any more.`}</li>}
+                      <li><strong>Projects:</strong> its issues stay in the Projects they're in, but only people who can read it see them there.</li>
+                      <li><strong>To move it back,</strong> transfer it again{deleted.length > 0 ? ": what was deleted doesn't come back" : ""}.</li>
+                    </Fragment>
                     <Fragment slot="fields">
                       <input type="hidden" name="to" value={to} />
                       <div class="field">

@@ -715,13 +715,15 @@ class RepoDomain extends DurableObject<Env> {
     return new Response(null, { status: 202 });
   }
 
-  /** `/transfer`: a person's move, on their seal, or auth's retire hand-back. */
+  /** `/transfer`: what a move would leave behind (GET), and a person's move, on their seal, or auth's retire hand-back (POST). */
   async routeTransfer(
     access: Repo.ContextAccess,
     routing: Routing<Env>,
     opened: OpenedClaims | undefined,
   ): Promise<Response> {
     if (!isPathEnd(routing.path)) return notFound();
+    if (routing.request.method === "GET")
+      return json(await RepoOps.leftBehind(access));
     if (routing.request.method !== "POST") return methodNotAllowed();
     const t = Messages.parseTransfer(await readJson(routing.request));
     // A person's move is judged by transferRepo at both ends, on their seal.

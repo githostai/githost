@@ -129,6 +129,15 @@ function dropBypass(sql: SqlStorage, now: number): void {
   );
 }
 
+/** How many rules let someone skip them by name: what dropBypass would change. */
+function countBypass(sql: SqlStorage): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM protection WHERE rule IS NOT NULL AND (json_array_length(rule, '$.bypass') > 0 OR json_array_length(rule, '$.bypassTeams') > 0)",
+    )
+    .one().n;
+}
+
 export type { ProtectionRow as Row };
 export {
   protectionMigrations as migrations,
@@ -139,4 +148,5 @@ export {
   putRule as put,
   deleteRule as remove,
   dropBypass,
+  countBypass,
 };

@@ -10166,8 +10166,11 @@ jobs:
       expect(
         ask.html.includes("Transfer ada/moving to guild?") &&
           ask.html.includes("Transfer ada/moving</button>") &&
-          ask.html.includes("saved keys are deleted"),
-        "the confirmation doesn't name the act and what stays behind",
+          ask.html.includes("<strong>Goes with it:</strong>") &&
+          // A new repository has nobody to lose and nothing to delete: those lines are left out.
+          !ask.html.includes("Loses access:") &&
+          !ask.html.includes("Deleted:"),
+        "the confirmation doesn't name the act and what goes, or names what isn't there",
       );
       v = await audit(`${S}?confirm=transfer&to=guild`, ask.html);
       expect(v.length === 0, v.join("\n    "));

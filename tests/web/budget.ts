@@ -143,7 +143,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/actions.astro": 8, // the branches page's calls, plus the secrets' names and a page of variables, and the variable being changed or a write
   "[owner]/[repo]/settings/branches/index.astro": 5,
   "[owner]/[repo]/settings/branches/[...pattern].astro": 9, // the branches page's calls, plus the rule (GET …/protection) and the default branch's latest check runs (job names): two fixed calls (collab-lead's design); a save, its one PUT of the rule
-  "[owner]/[repo]/settings/index.astro": 7,
+  "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
   "[owner]/[repo]/settings/keys/index.astro": 9, // the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
   "[owner]/[repo]/settings/keys/asks/[id].astro": 10, // the keys, workflow secrets, the asks and the names (keysList), plus the shell's; answering or declining one more
   "[owner]/[repo]/settings/security_analysis.astro": 6, // the shell's and the repository's, then a save of push protection

@@ -175,7 +175,16 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 7,
     summary:
       "Transfer to a new owner: a person who administers it, to an account they may create repositories in (judged here, with the new payer's reserve), or auth's retire hand-back. Reserves at the new payer when it changes, then moves the directory row: 409 when the new owner has a repository by this name or isn't a live account, or while workflow runs are unfinished. " +
-      "A retire hand-back that collides is renamed `<name>-<agent>` (then -2 to -10) first: 4 more directory calls. A stale generation is a no-op.",
+      "A retire hand-back that collides is renamed `<name>-<agent>` (then -2 to -10) first: 4 more directory calls. A move from an owner it no longer has is a no-op.",
+  },
+  {
+    aspect: "repo",
+    method: "GET",
+    path: "/transfer",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "What a person's move would leave behind here, for its confirmation: webhooks, Actions secrets and variables, and branch rules anyone may skip by name (members:admin).",
   },
   // events
   {

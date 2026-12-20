@@ -855,6 +855,20 @@ function leaveBehind(sql: SqlStorage, now: number): void {
   ProjectItemsSql.endAutoAdds(sql);
 }
 
+/** What leaveBehind would remove here, counted for the move's confirmation: for who may move it. */
+async function leftBehind(
+  access: Repo.ContextAccess,
+): Promise<Repo.LeftBehind> {
+  await can(access, "members:admin");
+  const { sql } = access.context;
+  return {
+    hooks: WebhooksSql.count(sql),
+    secrets: CiSecretsSql.countSecrets(sql),
+    variables: CiSecretsSql.countVariables(sql),
+    bypassRules: ProtectionSql.countBypass(sql),
+  };
+}
+
 /** The names a retire hand-back tries: `<name>-<agent>`, then `-2` to `-10`. */
 const RETIRE_NAMES = 10;
 
@@ -950,5 +964,6 @@ export {
   purgeRepo,
   beginPurge,
   transferRepo,
+  leftBehind,
   liveRow,
 };
