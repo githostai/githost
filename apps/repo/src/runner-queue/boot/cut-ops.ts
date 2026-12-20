@@ -64,7 +64,7 @@ function stopped(
   const { sql } = context;
   const s = SessionsSql.selectSession(sql, id);
   if (s === undefined) return { found: false, moved: undefined };
-  const lost = s.state === "asleep" && s.why === LinkActor.LOST_WHY;
+  const lost = s.state === "asleep" && LinkActor.isLostWhy(s.why);
   if ((s.state !== "running" && !lost) || JobsSql.inFlight(sql, s.id))
     return { found: true, moved: undefined };
   // Its Account hears it run before it hears it cut off: a sleep after a sleep is no move there.
