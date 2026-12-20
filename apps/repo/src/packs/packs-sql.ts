@@ -245,7 +245,16 @@ function frozen(p: PackVal): PackVal {
   return Object.freeze(p);
 }
 
-/** The live packs, oldest first: the object's cached list (lists), read again after a write. */
+/**
+ * The live packs, oldest first: the object's cached list (lists), read again after a write. So the
+ * read after a write (every push lists a pack) costs a row a listed pack, and what bounds that is
+ * the merges: a merge is planned once more than MAX_STREAM_PACKS (8) visible packs that aren't
+ * frozen are listed, and again once 8 hidden ones are (jobs-ops.ts nextMerge, plan.ts repackPlan).
+ * A cold read is about those 16, plus the frozen packs (each over half REPACK_MAX_BYTES), plus the
+ * packs a merge leaves out until a scan clears their mark or a rewrite takes them apart, plus what
+ * arrived since the last merge was planned. Only the first two are bounded by size; the rest only
+ * by how soon scans and merges run, which the routes' row ceilings stand guard over.
+ */
 function selectPacks(sql: SqlStorage): readonly PackVal[] {
   const kept = lists.get(sql);
   if (kept !== undefined) return kept;
