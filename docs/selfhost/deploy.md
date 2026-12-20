@@ -39,7 +39,8 @@ after, what an instance runs, its limits and cost, and plans and billing.
   page in the dashboard, once).
 - **A domain that's a zone on that account**, active on Cloudflare's nameservers. The instance
   answers at a hostname in it, `<host>`, and at `www.<host>`, `api.<host>` and `mcp.<host>`. None of
-  the four may have a DNS record yet: a first deploy that would replace one stops and names it.
+  the four may have a DNS record yet, or belong to another Worker. Every deploy checks, and stops before it
+  changes anything if one isn't free or the instance's own already.
 - **A few GB of disk** for the checkout, its packages, the Rust toolchain and build, and more for
   Docker's images and build cache.
 
@@ -296,17 +297,19 @@ Beside them:
 
 ### The packs bucket's rules
 
-githost deletes what it writes to R2 once it has been used. Three lifecycle rules on the packs bucket catch what that
+githost deletes what it writes to R2 once it has been used. Four lifecycle rules on the packs bucket catch what that
 misses. `pnpm selfhost` puts them there, and keeps any others the bucket has:
 
 - **`expire-fetch-tmp`** expires `tmp/` after 1 day. That covers archives the engine builds (a
   cache it rebuilds when one is gone) and an import's object whose delete failed.
+- **`expire-flights`** expires `flights/` after 1 day, and aborts unfinished uploads there after a day too. That covers the
+  parts of a clone when an engine restarts before deleting them.
 - **`expire-ci`** expires `ci/` after 90 days. That is the longest retention a repository may set,
   so this only catches what a missed sweep left behind.
 - **A rule that aborts incomplete multipart uploads** after 7 days. R2 gives every new bucket one
   of these. `pnpm selfhost` puts it back (`abort-multipart`) if it's gone.
 
-If you change the bucket's rules by hand, keep all three, above all the one that aborts multipart uploads. Cloudflare's
+If you change the bucket's rules by hand, keep all four, above all the one that aborts multipart uploads. Cloudflare's
 lifecycle API replaces the whole set at once.
 
 ## Containers
