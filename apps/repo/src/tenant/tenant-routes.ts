@@ -954,8 +954,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     // GET /agents/incidents and GET /agents/spend together: 63 read with 300 agents, each a lead
-    // spending on all nine days (listing.test, "keeps Home's reads").
-    rows: { read: 70, written: 0 },
+    // spending on all nine days (listing.test, "keeps Home's reads"), and up to 20 more where every
+    // incident stopped a single agent, which it names.
+    rows: { read: 90, written: 0 },
     summary:
       "Home's reads 1 and 2 in one call: {incidents, spend}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. Whoever reads the Tenant's people.",
   },
@@ -965,10 +966,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/incidents",
     accepts: [principal],
     subrequests: 1,
-    // 46 read with 300 agents stopped by 30 causes (listing.test).
-    rows: { read: 50, written: 0 },
+    // 46 read with 300 agents stopped by 30 causes (listing.test), and up to 20 more where every
+    // incident stopped a single agent, which it names.
+    rows: { read: 70, written: 0 },
     summary:
-      "What stopped the owner's agents that nobody chose, by cause and what it's about (MECHANISMS.md, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
+      "What stopped the owner's agents that nobody chose, by cause and what it's about (MECHANISMS.md, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
   },
   {
     aspect: "listing",
@@ -1274,7 +1276,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), and whether only people can move it. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
     rows: { read: 40, written: 0 },
   },
   {

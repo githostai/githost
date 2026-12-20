@@ -2157,6 +2157,8 @@ describe("RepoService POST /git/receive", () => {
               "ci/learn",
               "merge/base",
               "overlaps/sweep",
+              "overlaps/moved",
+              "overlaps/touched",
             ].includes(type),
           )
           .sort(),

@@ -2,6 +2,7 @@
 // them from the Repo and Account streams; nothing else does.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0012 from "../../../migrations/directory/0012-tables.sql";
+import migration0013 from "../../../migrations/directory/0013-one-owner.sql";
 import sinceMigration0001 from "../../../migrations/directory-since/0001-initial.sql";
 import * as ChainSince from "@githost/lib/chain-since";
 import type { Migration } from "@githost/lib/migrate";
@@ -11,6 +12,7 @@ import type * as Directory from "./directory.ts";
 
 const directoryMigrations: readonly Migration[] = [
   { aspect: "directory", version: 12, name: "tables", sql: migration0012 },
+  { aspect: "directory", version: 13, name: "one-owner", sql: migration0013 },
   {
     aspect: "directory-since",
     version: 1,
@@ -236,7 +238,6 @@ interface RepoKeyset {
 
 /** One page of a repository list, before the reader's reach filters it. */
 interface RepoPageQuery {
-  readonly ownerId: number | null;
   readonly sort: Directory.RepoSort;
   readonly direction: Directory.Direction;
   readonly after: RepoKeyset | null;
@@ -270,7 +271,7 @@ const SORT_COLUMNS: Readonly<Record<Directory.RepoSort, string>> = {
 
 /**
  * The next `limit` repositories in the list's order, after `after`: a keyset over (key, repo_id),
- * read through repos_by_name, _created, _updated or _pushed (or their owner-first twins), so a page costs its
+ * read through repos_by_name, _created, _updated or _pushed, so a page costs its
  * rows at any size. The rank is computed per row and filtered by the caller, which bounds its scan.
  */
 function repoPage(sql: SqlStorage, q: RepoPageQuery): ListedRow[] {
@@ -278,10 +279,6 @@ function repoPage(sql: SqlStorage, q: RepoPageQuery): ListedRow[] {
   const desc = q.direction === "desc";
   const where: string[] = [];
   const args: (string | number)[] = [];
-  if (q.ownerId !== null) {
-    where.push("r.owner_id = ?");
-    args.push(q.ownerId);
-  }
   if (q.after !== null) {
     where.push("(" + key + ", r.repo_id) " + (desc ? "<" : ">") + " (?, ?)");
     args.push(q.after.key, q.after.repoId);

@@ -404,25 +404,31 @@ void describe("overlaps, used", () => {
       return Array.isArray(rows) ? rows.length : -1;
     };
     equal(await naming(), 1);
-    const swept = await take("a push to main, and the sweep", async () => {
-      await git("read-tree", tree);
-      await git(
-        "update-index",
-        "--add",
-        "--cacheinfo",
-        `100644,${blob},${lastFile}`,
-      );
-      const made = (await git("write-tree")).trim();
-      const landed = (
-        await git("commit-tree", made, "-p", tip, "-m", "landed")
-      ).trim();
-      await git("push", "-q", remote(ana), `${landed}:refs/heads/main`);
-      const end = Date.now() + 120_000;
-      while ((await naming()) !== 0) {
-        ok(Date.now() < end, "the sweep reached the last branch in 120 s");
-        await new Promise((r) => setTimeout(r, 1_000));
-      }
-    });
+    const swept = await take(
+      "a push to main, and the branch it took in",
+      async () => {
+        await git("read-tree", tree);
+        await git(
+          "update-index",
+          "--add",
+          "--cacheinfo",
+          `100644,${blob},${lastFile}`,
+        );
+        const made = (await git("write-tree")).trim();
+        const landed = (
+          await git("commit-tree", made, "-p", tip, "-m", "landed")
+        ).trim();
+        await git("push", "-q", remote(ana), `${landed}:refs/heads/main`);
+        const end = Date.now() + 120_000;
+        while ((await naming()) !== 0) {
+          ok(
+            Date.now() < end,
+            "the branch whose work main now holds was measured in 120 s",
+          );
+          await new Promise((r) => setTimeout(r, 1_000));
+        }
+      },
+    );
     for (const [what, got] of uses) {
       const b = inBranches(got);
       console.log(
@@ -454,12 +460,16 @@ void describe("overlaps, used", () => {
     equal(part(opened, "overlaps/check").length, 0);
     const compared = inBranches(opened).read;
     ok(compared <= 2 * PAGE_ROWS, `the check read ${String(compared)}`);
-    // One sweep in pages of 25: no step reads more with more open.
-    const sweeps = part(swept, "overlaps/sweep");
-    console.log(`sweep steps ${JSON.stringify(sweeps)}`);
-    ok(sweeps.length > 0);
+    // Of 500 branches, the push to main measures the one whose file it changed, and walks none.
+    const touched = part(swept, "overlaps/touched");
+    console.log(`measured again ${JSON.stringify(touched)}`);
+    equal(part(swept, "overlaps/sweep").length, 0);
+    equal(
+      touched.reduce((n, p) => n + p.runs, 0),
+      1,
+    );
     // An alarm that ran several steps reports them together, so each is held to its steps' mean.
-    for (const p of sweeps)
+    for (const p of touched)
       ok(
         p.runs > 0 && p.read <= p.runs * STEP_ROWS,
         `${String(p.runs)} steps read ${String(p.read)}`,
