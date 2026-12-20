@@ -887,7 +887,10 @@ describe("pick", () => {
     });
     // None other on: it waits for the one its conversation is on.
     await standing(desk.id, 24 * 60 * 60_000, 0);
-    expect((await resume()).body).toMatchObject({ id: studio.id, online: false });
+    expect((await resume()).body).toMatchObject({
+      id: studio.id,
+      online: false,
+    });
     expect((await resume()).body).not.toHaveProperty("moved");
   });
 
