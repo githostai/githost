@@ -77,7 +77,7 @@ const last = points[n - 1];
 const summary =
   last === undefined
     ? "No items."
-    : `${sinceAt === undefined || since === undefined ? "" : `Every change counted since ${momentDay(since)}. `}Burn up to ${momentDay(last.at)}: ${LEGEND.map((s) => `${String(last[s.key])} ${s.name.toLowerCase()}`).join(", ")}.`;
+    : `${sinceAt === undefined || since === undefined ? "" : `Every change counted since ${momentDay(since)}. `}Up to ${momentDay(last.at)}: ${LEGEND.map((s) => `${numberText(last[s.key])} ${s.name.toLowerCase()}`).join(", ")}.`;
 ---
 <figure class="bu" aria-labelledby={labelledby}>
   <ul class="bu-legend" aria-label="Legend">

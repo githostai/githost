@@ -1,8 +1,10 @@
 // A Project's Insights page (GitHub's Insights): it opens on the burn-up (its items open and closed
-// over time), and draws a current chart from the Project's items when the URL names one (`chart`, a
-// saved chart's number or "status" for the default, or a change to one), the saved charts beside it, read and written for /orgs|/users/:x/projects/:n/insights. The
-// query carries unsaved changes (layout, X axis, grouping, what's summed, filter), as GitHub's does,
-// until they're saved to the chart or to a new one. The Project decides who may save (a writer).
+// over time), and draws another chart when the URL names one (`chart`, a saved chart's number or
+// "status" for the default, or a change to one), the saved charts beside it, read and written for
+// /orgs|/users/:x/projects/:n/insights. A chart has a field along its X axis (InsightsPage) or
+// Time (BurnupPage, as the burn-up is). The query carries unsaved changes (X axis, layout or range,
+// grouping, what's summed, filter), as GitHub's does, until they're saved to the chart or to a new
+// one. The Project decides who may save (a writer).
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then the insights or the
 // burn-up (1). A
@@ -13,10 +15,12 @@ import * as ProjectsClient from "@githost/repo/projects-client";
 import {
   BURNUP_RANGES,
   type Burnup,
+  type BurnupQuery,
   type BurnupRange,
   CHART_LAYOUTS,
+  type ChartDrawn,
   type ChartLayout,
-  type ChartSave,
+  type ChartVal,
   type Insights,
   type InsightsQuery,
 } from "@githost/repo/projects";
@@ -27,11 +31,10 @@ import { located, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
 
 export interface InsightsPage {
+  readonly kind: "field";
   readonly read: Insights;
   readonly base: string;
   readonly here: string;
-  /** The query's unsaved changes, as they were asked for. */
-  readonly query: InsightsQuery;
   /** Whether the chart drawn differs from the one saved. */
   readonly changed: boolean;
 }
@@ -66,21 +69,25 @@ export function insightsQuery(url: URL): InsightsQuery {
   };
 }
 
-/** A URL naming no chart and no change to one draws the burn-up, GitHub's default. */
+/** Whether a URL asks for a chart over time: Time on the X axis, or no chart and no change to one, GitHub's default. */
 export function isBurnup(url: URL): boolean {
   const p = url.searchParams;
+  if (p.get("xField") === "time") return true;
   return !["chart", "layout", "xField", "groupField", "sumField"].some((k) =>
     p.has(k),
   );
 }
 
 export interface BurnupPage {
+  readonly kind: "time";
   readonly read: Burnup;
   readonly base: string;
   readonly here: string;
-  /** The date fields' days: a custom range's as asked for, else the days drawn. */
+  /** The date fields' days: a custom range's as asked for (empty: everything on that side), else the days drawn. */
   readonly from: string;
   readonly to: string;
+  /** Whether the chart drawn differs from the one saved, or from the Project's own Burn up. */
+  readonly changed: boolean;
 }
 
 /**
@@ -88,7 +95,7 @@ export interface BurnupPage {
  * their place. It names no Project, since all that's known is that the read was refused.
  */
 export interface TooLarge {
-  readonly tooLarge: true;
+  readonly kind: "too-large";
   readonly base: string;
 }
 
@@ -114,50 +121,77 @@ export function customSpan(
   };
 }
 
-/** The burn-up's read; undefined when the route names no Project the viewer can see. */
-export async function burnupPage(
-  s: Services,
-  route: ProjectRoute,
-  url: URL,
-): Promise<BurnupPage | TooLarge | undefined> {
-  const found = await located(s, route);
-  if (found === undefined) return undefined;
-  const named = url.searchParams.get("range") ?? "";
-  const range = isRange(named) ? named : "2w";
-  const days = (k: string): string =>
-    range === "custom" ? (url.searchParams.get(k) ?? "") : "";
-  const asked = customSpan(days("from"), days("to"));
-  const filter = (url.searchParams.get("filter") ?? "").trim().slice(0, 1024);
-  try {
-    const read = await onProject(s, "project burn-up", (a) =>
-      ProjectsClient.burnup(a, found.id, {
-        range,
-        ...asked,
-        filter: filter === "" ? null : filter,
-      }),
+/** The burn-up's query: what it doesn't understand it leaves out, as insightsQuery does. */
+export function burnupQuery(url: URL): BurnupQuery {
+  const p = url.searchParams;
+  const { chart, sumField, filter } = insightsQuery(url);
+  const named = p.get("range") ?? "";
+  const range = isRange(named) ? named : null;
+  const asked =
+    range === "custom"
+      ? customSpan(p.get("from") ?? "", p.get("to") ?? "")
+      : { from: null, to: null };
+  return { chart, range, ...asked, sumField, filter };
+}
+
+/** A chart over time, as its page shows it. */
+function overTime(read: Burnup, base: string): BurnupPage {
+  const c = read.chart;
+  const day = (asked: number | null, drawn: number): string =>
+    asked !== null
+      ? dateValue(asked)
+      : c.range === "custom"
+        ? ""
+        : dateValue(drawn);
+  // A range that ended on an earlier day has a point at each day's end. Where the clocks changed
+  // within it that's an hour off, past midnight on one side, so its points are dated an hour sooner.
+  const ended = c.to !== null && read.to === c.to;
+  return {
+    kind: "time",
+    read: ended
+      ? { ...read, points: read.points.map((p) => ({ ...p, at: p.at - HOUR })) }
+      : read,
+    base,
+    here: `${base}/insights`,
+    from: day(c.from, read.from),
+    to: day(c.to, read.to),
+    changed: !sameChart(
+      c,
+      read.charts.find((s) => s.number === c.number) ?? BURN_UP,
+    ),
+  };
+}
+
+/** The Project's own Burn up, which nothing saves: what a change to it is a change from. */
+const BURN_UP: ChartDrawn = {
+  kind: "time",
+  range: "2w",
+  from: null,
+  to: null,
+  sumField: null,
+  filter: null,
+};
+
+/** Whether two charts draw the same thing; a custom range's days are compared, as its fields hold them. */
+function sameChart(a: ChartDrawn, b: ChartDrawn): boolean {
+  if (a.sumField !== b.sumField || (a.filter ?? "") !== (b.filter ?? ""))
+    return false;
+  if (a.kind === "time") {
+    const day = (at: number | null): string =>
+      at === null ? "" : dateValue(at);
+    return (
+      b.kind === "time" &&
+      a.range === b.range &&
+      day(a.from) === day(b.from) &&
+      day(a.to) === day(b.to)
     );
-    const base = projectBase(route, read.project.number);
-    // A range that ended on an earlier day has a point at each day's end. Where the clocks changed
-    // within it that's an hour off, past midnight on one side, so its points are dated an hour sooner.
-    const ended = asked.to !== null && read.to === asked.to;
-    return {
-      read: ended
-        ? {
-            ...read,
-            points: read.points.map((p) => ({ ...p, at: p.at - HOUR })),
-          }
-        : read,
-      base,
-      here: `${base}/insights`,
-      from: dateValue(asked.from ?? read.from),
-      to: dateValue(asked.to ?? read.to),
-    };
-  } catch (e) {
-    if (is4xx(e, 404)) return undefined;
-    if (is4xx(e, 422))
-      return { tooLarge: true, base: projectBase(route, found.number) };
-    throw e;
   }
+  return (
+    b.kind === "field" &&
+    a.layout === b.layout &&
+    a.xField === b.xField &&
+    a.groupField === b.groupField
+  );
 }
 
 const is4xx = (e: unknown, status: number): boolean =>
@@ -168,40 +202,53 @@ export async function insightsPage(
   s: Services,
   route: ProjectRoute,
   url: URL,
-): Promise<InsightsPage | TooLarge | undefined> {
+): Promise<InsightsPage | BurnupPage | TooLarge | undefined> {
   const found = await located(s, route);
   if (found === undefined) return undefined;
+  const burnup = isBurnup(url);
   const query = insightsQuery(url);
-  const ask = (q: InsightsQuery) =>
+  const ask = (changes: boolean): Promise<Insights | Burnup> =>
     onProject(s, "project insights", (a) =>
-      ProjectsClient.insights(a, found.id, q),
+      burnup && (changes || query.chart === null)
+        ? ProjectsClient.burnup(
+            a,
+            found.id,
+            changes
+              ? burnupQuery(url)
+              : burnupQuery(new URL(url.pathname, url)),
+          )
+        : ProjectsClient.insights(
+            a,
+            found.id,
+            changes ? query : { ...EMPTY, chart: query.chart },
+          ),
     );
-  let read: Insights;
+  let read: Insights | Burnup;
   try {
-    read = await ask(query);
+    read = await ask(true);
   } catch (e) {
     if (is4xx(e, 404)) return undefined;
     // A change that can't be drawn (a field gone, one that can't go there): the chart as saved.
     if (!is4xx(e, 422)) throw e;
     try {
-      read = await ask({ ...EMPTY, chart: query.chart });
+      read = await ask(false);
     } catch (again) {
       // As saved, it's refused only for the Project's size.
       if (!is4xx(again, 422)) throw again;
-      return { tooLarge: true, base: projectBase(route, found.number) };
+      return { kind: "too-large", base: projectBase(route, found.number) };
     }
   }
   const base = projectBase(route, read.project.number);
-  const saved = read.charts.find((c) => c.number === read.chart.number);
-  const c = read.chart;
-  const changed =
-    saved === undefined ||
-    saved.layout !== c.layout ||
-    saved.xField !== c.xField ||
-    saved.groupField !== c.groupField ||
-    saved.sumField !== c.sumField ||
-    (saved.filter ?? "") !== (c.filter ?? "");
-  return { read, base, here: `${base}/insights`, query, changed };
+  if ("points" in read) return overTime(read, base);
+  const c: ChartVal = read.chart;
+  const saved = read.charts.find((x) => x.number === c.number);
+  return {
+    kind: "field",
+    read,
+    base,
+    here: `${base}/insights`,
+    changed: saved === undefined || !sameChart(c, saved),
+  };
 }
 
 const EMPTY: InsightsQuery = {
@@ -257,13 +304,29 @@ export async function insightsWrite(
   const idOrNull = (k: string): number | null =>
     ID.test(str(k)) ? Number(str(k)) : null;
   const layout = str("layout");
-  const drawn = (): Omit<ChartSave, "name"> => ({
-    layout: isLayout(layout) ? layout : "column",
-    xField: idOrNull("xField") ?? 0,
-    groupField: idOrNull("groupField"),
-    sumField: idOrNull("sumField"),
-    filter: str("filter").trim() === "" ? null : str("filter").trim(),
-  });
+  const drawn = (): ChartDrawn => {
+    const both = {
+      sumField: idOrNull("sumField"),
+      filter: str("filter").trim() === "" ? null : str("filter").trim(),
+    };
+    if (str("xField") !== "time")
+      return {
+        kind: "field",
+        layout: isLayout(layout) ? layout : "column",
+        xField: idOrNull("xField") ?? 0,
+        groupField: idOrNull("groupField"),
+        ...both,
+      };
+    const range = str("range");
+    return {
+      kind: "time",
+      range: isRange(range) ? range : "2w",
+      ...(range === "custom"
+        ? customSpan(str("from"), str("to"))
+        : { from: null, to: null }),
+      ...both,
+    };
+  };
   const name = str("name").trim();
   try {
     switch (action) {
@@ -283,13 +346,16 @@ export async function insightsWrite(
       case "save":
         if (number === 0) return back("failed", "Nothing was changed.");
         await onProject(s, "project chart", (a) =>
-          ProjectsClient.patchChart(a, found.id, number, drawn()),
+          ProjectsClient.patchChart(a, found.id, number, {
+            name: null,
+            drawn: drawn(),
+          }),
         );
         return back("done", "Saved the chart.", number);
       case "rename":
         if (number === 0) return back("failed", "Nothing was changed.");
         await onProject(s, "project chart", (a) =>
-          ProjectsClient.patchChart(a, found.id, number, { name }),
+          ProjectsClient.patchChart(a, found.id, number, { name, drawn: null }),
         );
         return back("done", `Renamed it ${name}.`, number);
       default:
