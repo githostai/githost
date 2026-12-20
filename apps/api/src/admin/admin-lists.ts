@@ -1,7 +1,7 @@
 // An administrator's instance-wide lists, from the directory D1's primary (scripts/backup.ts pages
 // both):
-// - `GET /api/admin/repos?limit=&after=`: every ready repository, `[{name, full_name, id,
-//   createdAt}]`, by id;
+// - `GET /api/admin/repos?limit=&after=`: every repository, one deleted and still restorable
+//   included, `[{name, full_name, id, createdAt, deletedAt}]`, by id;
 // - `GET /api/admin/export/accounts?limit=&after=`: every person and organization, and every live
 //   owned agent as "owner/name" with type "Bot", `[{name, id, type, revoked, createdAt}]`, by login.
 // A full page links the next (`Link: <…>; rel="next"`), as main's did. Administrators only: a person
@@ -73,6 +73,7 @@ async function getInstanceRepos(call: AdminCall): Promise<Response> {
       full_name: r.fullName,
       id: r.id,
       createdAt: r.createdAt,
+      deletedAt: r.deletedAt,
     })),
     page.next === undefined ? undefined : String(page.next),
   );

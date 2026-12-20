@@ -94,7 +94,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
       )}
     </header>
     {deleting !== undefined && (
-      <Confirm id={`${id}-delete`} title="Delete this comment?" action={deleting.action} value="delete-comment" confirm="Yes, delete the comment" cancel={deleting.cancel}>
+      <Confirm id={`${id}-delete`} title="Delete this comment?" action={deleting.action} value="delete-comment" confirm="Delete this comment" cancel={deleting.cancel}>
         {deleting.consequence}
         <input slot="fields" type="hidden" name="entry" value={deleting.entry} />
       </Confirm>

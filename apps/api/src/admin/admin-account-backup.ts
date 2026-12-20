@@ -16,6 +16,7 @@
 import { getAccount } from "@githost/auth/account-client";
 import type * as Agents from "@githost/auth/agents";
 import { getGrant, getTree } from "@githost/auth/agents-client";
+import * as CapsClient from "@githost/auth/caps-client";
 import { getPlanUsage, setPlan } from "@githost/auth/plan-client";
 import { getRate, setRateCaps } from "@githost/auth/ratelimit-client";
 import { listIdentitiesOf } from "@githost/auth/service-client";
@@ -26,10 +27,11 @@ import {
   agentsByIdsQuery,
   batch,
   isAgentId,
-  reposByIdsQuery,
+  restorableReposByIdsQuery,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type { Caps } from "@githost/lib/ratelimit";
+import * as TenantClient from "@githost/repo/tenant";
 import { serviceClaim } from "../claims/service-claims.ts";
 import {
   adminAccess,
@@ -87,7 +89,7 @@ const accountAccess = (call: AdminCall, caller: AdminWho["caller"]) => ({
 /**
  * The account's object for a backup's read: the administrator's own seal, or, for the scheduled
  * backup, S(api, `purpose`) acting for the administrator it reads as: `instance-export` for GET /, /rate,
- * /grant and /plan/usage, `tree` for an agent's GET /tree.
+ * /caps, /grant and /plan/usage, `tree` for an agent's GET /tree.
  */
 async function accountReads(
   call: AdminCall,
@@ -125,6 +127,50 @@ async function siteAdminOr404(call: AdminCall): Promise<AdminWho> {
   }
 }
 
+/**
+ * What someone set for a person or an organization (#197): the limits a site administrator did, each
+ * cap that isn't the default by name and the rest null while they are; and an organization's issue
+ * types, null for a person. Its restore puts it back (admin-settings.ts). Its Account and its
+ * Tenant (2), at once.
+ */
+async function settingsOf(
+  call: AdminCall,
+  { caller, req }: AdminWho,
+  access: Awaited<ReturnType<typeof accountReads>>,
+  accountId: number,
+) {
+  const [{ caps }, kept] = await Promise.all([
+    CapsClient.getCaps(access, { accountId }),
+    TenantClient.backupSettings(
+      {
+        TenantDomain: call.env.TenantDomain,
+        token: await serviceClaim(
+          call.env.SERVICE_KEYS,
+          {
+            callee: "repo",
+            purpose: "admin",
+            acting: { kind: "for", id: caller.principal.id },
+            rid: req.rid,
+          },
+          req.now,
+        ),
+      },
+      { tenantId: accountId },
+    ),
+  ]);
+  return {
+    limits: {
+      caps: Object.fromEntries(
+        Object.entries(caps).flatMap(([name, { changed }]) =>
+          changed === null || changed.cap === null ? [] : [[name, changed.cap]],
+        ),
+      ),
+      ...kept.limits,
+    },
+    issueTypes: kept.issueTypes,
+  };
+}
+
 /** @route GET /api/admin/accounts/:name */
 async function getAdminAccount(
   call: AdminCall,
@@ -151,7 +197,8 @@ async function getAdminAccount(
     baseRole: null,
   };
   if (a.type === "User") {
-    const [rate, identities] = await Promise.all([
+    const [settings, rate, identities] = await Promise.all([
+      settingsOf(call, who, access, accountId),
       getRate(access, ref),
       // A person who can't sign in any more (revoked) has none to carry.
       listIdentitiesOf(await adminAccess(call.env, caller, req), a.login).then(
@@ -162,10 +209,22 @@ async function getAdminAccount(
         },
       ),
     ]);
-    return json({ ...base, owner: null, rateLimit: rate.caps, identities });
+    return json({
+      ...base,
+      owner: null,
+      rateLimit: rate.caps,
+      identities,
+      ...settings,
+    });
   }
   if (a.type === "Organization")
-    return json({ ...base, owner: null, rateLimit: null, identities: [] });
+    return json({
+      ...base,
+      owner: null,
+      rateLimit: null,
+      identities: [],
+      ...(await settingsOf(call, who, access, accountId)),
+    });
   const [tree, grant, rate] = await Promise.all([
     getTree(await accountReads(call, who, "tree"), ref),
     getGrant(access, ref),
@@ -191,7 +250,7 @@ async function getAdminAccount(
   const [accounts, agents, repoRows] = await batch(call.directory, [
     accountsByIdsQuery(ids.filter((id) => !isAgentId(id))),
     agentsByIdsQuery(ids.filter(isAgentId)),
-    reposByIdsQuery(repoIds),
+    restorableReposByIdsQuery(repoIds),
   ] as const);
   const logins = new Map<number, string>([
     ...accounts.map((x): [number, string] => [x.id, x.login]),
@@ -202,7 +261,8 @@ async function getAdminAccount(
   /** A grant in the names its restore reads back (PUT /api/admin/accounts/:login/grant). */
   const named = (g: Agents.Grant) => ({
     permissions: g.scopes,
-    // By name; one gone since is left out (its id would name nothing on another instance).
+    // By name, one deleted and still restorable too: its grant is whole again if it's undeleted. One
+    // gone for good is left out (its id would name nothing on another instance).
     repositories:
       g.repos === "all"
         ? ("all" as const)

@@ -626,8 +626,26 @@ void describe("server rendering", () => {
       on,
       /class="on-before"[^>]*><time[^>]*>[^<]*<\/time>: Making the index load faster/,
     );
-    // What it may do: its grant in sentences, its limit on pushes as it's written.
+    // What it may do: where it works and whether it starts agents, each with its limits, the second
+    // changed in place; then its whole grant in sentences, its limit on pushes as it's written.
     const may = page.split('id="may-h"')[1]?.split("</section>")[0] ?? "";
+    assert.match(may, /and can change code there/);
+    assert.match(may, /Can make agents, and start and steer them/);
+    assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
+    // With the form open, its Save is the page's one primary button: the message box's Send goes quiet.
+    const open = await (await get("/agents/ada/builder-1?starts=1")).text();
+    assert.match(
+      open,
+      /class="btn btn-primary"[^>]*name="action" value="starts"|name="action" value="starts"[^>]*class="btn btn-primary"/,
+    );
+    assert.doesNotMatch(
+      open,
+      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
+    );
+    assert.match(
+      page,
+      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
+    );
     assert.match(may, /Can read and change contents\./);
     assert.match(
       may,
@@ -977,8 +995,12 @@ void describe("server rendering", () => {
     assert.match(graceCreds, /href="\/grace\?confirm=cut-off#credentials"/);
     assert.match(
       await (await get("/grace?confirm=cut-off")).text(),
-      /This signs grace out everywhere\. grace's agents keep working; revoke them separately\./,
+      /Every token, web session and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
     );
+    /** The cookie a form's answer stamps its outcome with, which the page after needs to say it. */
+    const stampOf = (answer: Response): string =>
+      /githost_flash=[^;]*/.exec(answer.headers.get("set-cookie") ?? "")?.[0] ??
+      "";
     const cut = await fetch(`${base}/grace`, {
       method: "POST",
       body: new URLSearchParams({ action: "cut-off" }),
@@ -992,7 +1014,82 @@ void describe("server rendering", () => {
     assert.equal(cut.status, 303);
     assert.match(
       new URL(cut.headers.get("location")!, base).searchParams.get("done")!,
-      /grace is signed out everywhere: 2 credentials ended/,
+      /grace is signed out everywhere: every token, web session and connected app of grace's ends within a minute/,
+    );
+    // The answer leads to the agents she made, which only an administrator may list: triage, and
+    // courier, which triage made, for an organization.
+    assert.match(
+      await (
+        await fetch(new URL(cut.headers.get("location")!, base), {
+          headers: { cookie: `githost_session=${SESSION}; ${stampOf(cut)}` },
+        })
+      ).text(),
+      /Check the agents grace made/,
+    );
+    const made = await (await get("/agents?everyone=1&by=grace")).text();
+    for (const login of ["acceptance/triage", "acceptance/courier"])
+      assert.ok(
+        made.includes(
+          `href="/settings/tokens?${new URLSearchParams({ for: login }).toString()}"`,
+        ),
+        login,
+      );
+    assert.doesNotMatch(made, /acceptance\/scout/);
+    assert.equal((await get("/agents?everyone=1&by=nobody")).status, 404);
+    assert.equal(
+      (await get("/agents/made-by?by=grace", AGENT_SESSION)).status,
+      404,
+    );
+    // A person signs themselves out everywhere from their sign-in methods: asked first, then every
+    // session ends, this one too, so they land where they sign in again and go on to their agents.
+    const asks = await (
+      await get("/settings/sign-in?confirm=sign-out-everywhere")
+    ).text();
+    assert.match(asks, /this one too[\s\S]*?Your agents keep working/);
+    // Their one linked account can't be unlinked, so nothing asks them to.
+    assert.doesNotMatch(asks, /Unlink any account/);
+    // Her one linked account is GitHub, which this instance no longer offers, so nothing would let her
+    // back in: the one way to lock yourself out, said before the button.
+    assert.match(
+      asks,
+      /<strong[^>]*>You have no linked account to sign in with, so you can(?:'|&#39;)t get back in by yourself\.<\/strong> Ask an administrator for a sign-in link first\./,
+    );
+    const out = await fetch(`${base}/settings/sign-in`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "sign-out-everywhere" }),
+      headers: {
+        ...as(SESSION),
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(out.status, 303);
+    assert.match(
+      out.headers.get("set-cookie") ?? "",
+      /githost_session=(?:deleted)?;/,
+    );
+    const landed = out.headers.get("location")!;
+    assert.equal(
+      landed,
+      "/signin?next=%2Fsettings%2Fagents%3Fcheck%3D1&done=signed-out-everywhere",
+    );
+    assert.match(
+      await (
+        await fetch(new URL(landed, base), {
+          headers: { cookie: stampOf(out) },
+        })
+      ).text(),
+      /You(?:'|&#39;)re signed out everywhere[\s\S]*?end within a minute\. Your agents keep working[\s\S]*?your agents<\/strong>, to revoke/,
+    );
+    assert.match(
+      await (await get("/settings/agents?check=1")).text(),
+      /Check your agents\.[\s\S]*?Revoke any you didn(?:'|&#39;)t make/,
+    );
+    // Only a browser that pressed it is told so: a link can't say it.
+    assert.doesNotMatch(
+      await (await fetch(new URL(landed, base))).text(),
+      /signed out everywhere/,
     );
     // …and revokes her account, behind a confirmation that names quarry, which she owns alone, and
     // says it can't be undone; then names an owner for quarry on the page that lists them.
@@ -3772,7 +3869,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /Pull request #2/);
     assert.match(
       page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
-      /Document the parse API #2 · (?:a )?ada · \d+ d ago/,
+      /Document the parse API #2 (?:a )?ada \d+ d ago/,
     );
     assert.doesNotMatch(page, /queued by/);
     assert.equal((await get("docs")).status, 404);
@@ -3847,9 +3944,31 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(posted.status, 303);
+    // The issue it opened is the answer, with no line above it saying so (design-chief).
+    assert.equal(posted.headers.get("location"), "/acceptance/atlas/issues/6");
+    // Add to a project, from the issue's sidebar: a post naming no project is refused on the page.
+    const unnamed = await fetch(`${base}/acceptance/atlas/issues/5`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "project-add", project: "" }),
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(unnamed.status, 303);
     assert.match(
-      posted.headers.get("location")!,
-      /^\/acceptance\/atlas\/issues\/6\?done=Opened\+issue\+%236\./,
+      unnamed.headers.get("location")!,
+      /failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
+    );
+    // The same from a pull request's sidebar, which comes back to the pull request.
+    const unnamedPull = await fetch(`${base}/acceptance/atlas/pull/3`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "project-add", project: "" }),
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(unnamedPull.status, 303);
+    assert.match(
+      unnamedPull.headers.get("location") ?? "",
+      /^\/acceptance\/atlas\/pull\/3\?.*failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
     );
     const open = (fields: Record<string, string>) =>
       fetch(`${base}/acceptance/atlas/issues/new`, {
@@ -4080,7 +4199,12 @@ void describe("server rendering", () => {
     assert.match(one, /120 GB/);
     assert.match(one, /by ada/);
     assert.match(await get("/orgs/acceptance/settings/runners"), /rack/);
-    assert.match(await get("/orgs/acceptance/settings/runners/r2"), /rack/);
+    // Its key was found in a push: that it still works, and how to end it. ada's laptop says nothing of it.
+    assert.match(
+      await get("/orgs/acceptance/settings/runners/r2"),
+      /The key for rack was in a push by scout to acme\/atlas, and it still works\.[\s\S]*githost-runner leave[\s\S]*confirm=remove#danger/,
+    );
+    assert.doesNotMatch(one, /The key for/);
     // An agent holds no runners, and signed in by its session it can't manage its tokens: each page
     // says whose they are, a 403 in words, and its settings list neither.
     const asAgent = (path: string, session = RUN_SESSION) =>
@@ -5063,7 +5187,7 @@ void describe("server rendering", () => {
       /data-login="acceptance\/triage"[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
     assert.match(
       triage.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
-      /added directly, limited to Read by its grant\s*·\s*team core's Maintain doesn't reach agents/,
+      /added directly, limited to Read by its grant\s*team core's Maintain doesn't reach agents/,
     );
     assert.ok(
       page.indexOf('id="people-read"') <
@@ -6044,7 +6168,7 @@ void describe("server rendering", () => {
         (r.headers.get("location") ?? "").replaceAll("+", " "),
       );
     const page = await get("/orgs/acceptance/settings/issue-types");
-    assert.match(page, /<h1 class="it-h"[^>]*>Issue types<\/h1>/);
+    assert.match(page, /<h1[^>]*>Issue types<\/h1>/);
     assert.match(page, /Task[\s\S]*A specific piece of work/);
     assert.match(page, /Bug<\/span>\s*<span[^>]*>Disabled<\/span>/);
     // Each row's buttons name their type to a screen reader.

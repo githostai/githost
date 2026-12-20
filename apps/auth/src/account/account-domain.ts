@@ -869,6 +869,8 @@ class AccountDomain extends DurableObject<Env> {
         kind: entity.type,
         ownerId: entity.ownerId,
         name: entity.name,
+        // A restore's, or a placeholder's identity's: what its owner's lists show.
+        ...(entity.createdAt === now ? {} : { createdAt: entity.createdAt }),
       },
       now,
     );

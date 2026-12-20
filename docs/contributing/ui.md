@@ -74,6 +74,14 @@ A label or a ref names a value. It's never something to press.
 A view has one `primary` button, for what the view is for. Merge is the only green one. Anything destructive is
 `outline-danger` until it's confirmed, and `Confirm` asks in place, at its own address.
 
+Every confirmation is a `Confirm`. Its title names the act and the thing ("Delete geo/orbit?"), its body says what ends and
+what carries on, and its button repeats the act ("Delete geo/orbit"), never a bare "Yes" or "Remove it".
+
+Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one
+agent and archiving are `neutral`, with a quiet head and the default button. Signing out everywhere, revoking a token or
+an agent with the agents it made, and deleting a repository stay red. A deleted repository can be restored for 90 days,
+but everybody loses it at once, and nothing brings it back after that.
+
 ### Menus and floating panels
 
 A floating panel is a `Popover`, which is the browser's own `popover="auto"`, and `Menu` is one that holds a list. The
@@ -125,8 +133,9 @@ hyphen.
 
 ### Separators
 
-A "·" belongs to the item after it, and is clipped where that item starts a line, so no line starts or ends with one.
-`CommitWho` is the pattern.
+Put `facts-line` on a line of facts ("Closed 2 h ago · by ines"), with each fact in an element of its own, and write no "·".
+The class draws one before each fact but the first, and clips it where that fact starts a line, so no line starts or ends
+with one. A `ListRow`'s meta line has it already.
 
 ## Times
 
@@ -214,8 +223,9 @@ What you read and act on sits on sheets (`.sheet`, `Box`), and the page is the g
 
 ### Heads over sheets
 
-A sheet's title stands above it, inset so that its words line up with the sheet's (`styles/components/section-head.css`). A
-band inside a sheet's top holds tabs, filters or a file's name, never a bare title.
+A page's title starts at the page's edge, and speaks for everything under it. A sheet's title stands above it, inset so that
+its words line up with the sheet's (`styles/components/section-head.css`). A band inside a sheet's top holds tabs, filters or a
+file's name, never a bare title.
 
 ### Curvature
 
@@ -263,6 +273,8 @@ color, icon and word, and `StateLabel` draws them.
 
 - **A link in prose** is in the accent color and underlined. A title or a name in a list is in ink and takes the accent on
   hover.
+- **Nothing is only on hover.** A finger can't hover, so a control a hover reveals keeps the reveal inside
+  `@media (hover: hover)` and is shown without one under `(hover: none)`. The UI gate's `touchRule` checks it at 390.
 - **What's selected is quiet:** a neutral fill with ink text.
 - **Roles, kinds and provenance aren't states.** They're neutral `Label`s.
 - **Who someone is isn't a status either.** People's marks are round, agents' square and organizations' a softer square. A

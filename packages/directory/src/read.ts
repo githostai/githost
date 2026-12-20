@@ -235,9 +235,16 @@ const REPO_COLUMNS =
 
 /**
  * `owner/name`, any case, to a ready repository: the owner by login or an old login, then the
- * name or an old name. One statement, every step indexed. Pending and deleting rows aren't found.
+ * name or an old name. One statement, every step indexed. Pending and deleting rows aren't found, nor
+ * a deleted one, which is hidden from everyone but its owner: only a backup asks for those too
+ * (`deleted`), since what can still be undeleted has to come back able to be.
  */
-export function repoByNameQuery(owner: string, name: string): Query<RepoRow[]> {
+export function repoByNameQuery(
+  owner: string,
+  name: string,
+  deleted = false,
+): Query<RepoRow[]> {
+  const there = deleted ? "IN ('ready', 'deleted')" : "= 'ready'";
   const o = owner.toLowerCase();
   const n = name.toLowerCase();
   return {
@@ -248,13 +255,18 @@ export function repoByNameQuery(owner: string, name: string): Query<RepoRow[]> {
       "SELECT " +
       REPO_COLUMNS +
       ", 0 AS redirected FROM own JOIN repos r ON r.owner_id = own.id AND r.name_lc = ? " +
-      "JOIN accounts a ON a.id = r.owner_id WHERE r.state = 'ready' " +
-      "UNION ALL SELECT " +
+      "JOIN accounts a ON a.id = r.owner_id WHERE r.state " +
+      there +
+      " UNION ALL SELECT " +
       REPO_COLUMNS +
       ", 1 AS redirected FROM own JOIN repo_redirects d ON d.owner_id = own.id AND d.name_lc = ? " +
       "JOIN repos r ON r.id = d.repo_id JOIN accounts a ON a.id = r.owner_id " +
-      "WHERE r.state = 'ready' AND NOT EXISTS (SELECT 1 FROM repos x WHERE x.owner_id = own.id " +
-      "AND x.name_lc = ? AND x.state = 'ready') LIMIT 1",
+      "WHERE r.state " +
+      there +
+      " AND NOT EXISTS (SELECT 1 FROM repos x WHERE x.owner_id = own.id " +
+      "AND x.name_lc = ? AND x.state " +
+      there +
+      ") LIMIT 1",
     params: [o, o, o, n, n, n],
   };
 }
@@ -294,6 +306,26 @@ export async function repoByName(
     ([got]) => got.length === 0,
   );
   return row === undefined ? undefined : repo(row);
+}
+
+/**
+ * `owner/name` for a backup or a restore alone: a ready repository, or one deleted and still restorable,
+ * and which. One batch, one subrequest.
+ */
+export async function restorableRepoByName(
+  r: Reads,
+  owner: string,
+  name: string,
+): Promise<
+  { readonly repo: DirectoryRepo; readonly deleted: boolean } | undefined
+> {
+  const [[either], [ready]] = await batch(r, [
+    repoByNameQuery(owner, name, true),
+    repoByNameQuery(owner, name),
+  ] as const);
+  return either === undefined
+    ? undefined
+    : { repo: repo(either), deleted: ready?.id !== either.id };
 }
 
 /**
@@ -398,12 +430,27 @@ export async function reposNamesIdsAndLogins(
 
 /** Ready repositories by id, with their owners' names: one query. */
 export function reposByIdsQuery(ids: readonly number[]): Query<RepoRow[]> {
+  return reposByIdsIn(ids, "= 'ready'");
+}
+
+/**
+ * reposByIdsQuery, and those deleted and still restorable: for a backup's grants alone, which name them
+ * again once they're undeleted. A function of its own, so no ordinary list asks for them by a slip.
+ */
+export function restorableReposByIdsQuery(
+  ids: readonly number[],
+): Query<RepoRow[]> {
+  return reposByIdsIn(ids, "IN ('ready', 'deleted')");
+}
+
+function reposByIdsIn(ids: readonly number[], state: string): Query<RepoRow[]> {
   return {
     sql:
       "SELECT " +
       REPO_COLUMNS +
       ", 0 AS redirected FROM repos r JOIN accounts a ON a.id = r.owner_id " +
-      "WHERE r.id IN (SELECT value FROM json_each(?)) AND r.state = 'ready'",
+      "WHERE r.id IN (SELECT value FROM json_each(?)) AND r.state " +
+      state,
     params: [JSON.stringify(capped(ids))],
   };
 }
@@ -1527,15 +1574,19 @@ export async function reposAndLogins(
 /** The most repositories one page of the instance's list holds (an administrator's, for backups). */
 export const INSTANCE_REPOS_PAGE = 500;
 
-/** A ready repository in the instance's list: its `owner/name` and id. */
+/**
+ * A repository in the instance's list: its `owner/name` and id, and when it was deleted if it was and
+ * can still be undeleted (null: it's there as ever).
+ */
 export interface InstanceRepo {
   readonly fullName: string;
   readonly id: number;
   readonly createdAt: number;
+  readonly deletedAt: number | null;
 }
 
 /**
- * Every ready repository on the instance, by id after `afterId` (exclusive), at most
+ * Every repository on the instance, one deleted and still restorable included, by id after `afterId` (exclusive), at most
  * INSTANCE_REPOS_PAGE: an administrator's list (scripts/backup.ts pages it). By id, the primary
  * key, so a page is an index range whatever the instance's size; on the primary, so a backup misses
  * nothing just made. One subrequest. `next` is the id the next page starts after, if there is one.
@@ -1547,12 +1598,19 @@ export async function instanceRepos(
 ): Promise<{ items: InstanceRepo[]; next: number | undefined }> {
   const n = Math.max(1, Math.min(limit, INSTANCE_REPOS_PAGE));
   const page_: Query<
-    { id: number; owner: string; name: string; created_at: number }[]
+    {
+      id: number;
+      owner: string;
+      name: string;
+      created_at: number;
+      deleted_at: number | null;
+    }[]
   > = {
     sql:
-      "SELECT r.id AS id, a.login AS owner, r.name AS name, r.created_at AS created_at " +
+      "SELECT r.id AS id, a.login AS owner, r.name AS name, r.created_at AS created_at, " +
+      "CASE r.state WHEN 'deleted' THEN r.at END AS deleted_at " +
       "FROM repos r JOIN accounts a ON a.id = r.owner_id " +
-      "WHERE r.id > ? AND r.state = 'ready' ORDER BY r.id LIMIT ?",
+      "WHERE r.id > ? AND r.state IN ('ready', 'deleted') ORDER BY r.id LIMIT ?",
     params: [afterId, n + 1],
   };
   const [rows] = await primary(r, [page_]);
@@ -1562,6 +1620,7 @@ export async function instanceRepos(
       fullName: x.owner + "/" + x.name,
       id: x.id,
       createdAt: x.created_at,
+      deletedAt: x.deleted_at,
     })),
     next: rows.length > n ? page.at(-1)?.id : undefined,
   };

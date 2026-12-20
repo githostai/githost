@@ -700,13 +700,17 @@ interface CredentialSessionTokenMinted {
 /** POST /credential/leaked's body: what to end, and where it was found, in words for its holder. */
 interface CredentialLeakedBody {
   readonly hashes: readonly string[];
+  /** Where they were found, after "was": "in a push by scout to acme/atlas". */
   readonly where: string;
+  /** Whether what held them may still be there to read, for a computer's key, which isn't ended. */
+  readonly kept: boolean;
 }
 
-/** What ended: the ids of tokens and sessions, and how many hashes named nothing live there. */
+/** What ended: the ids of tokens and sessions, how many hashes named nothing live there, and the computers whose key was found (told, not ended). */
 interface CredentialLeakedResult {
   readonly revoked: readonly string[];
   readonly unknown: number;
+  readonly computers: readonly string[];
 }
 
 /** POST /tokens/owner-demoted's answer while there may be more tokens to end: ask again. */

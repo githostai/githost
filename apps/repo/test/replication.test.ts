@@ -163,6 +163,9 @@ async function withRepo<T>(
                 warnings: [],
               }),
             teamIds: () => Promise.reject(new Error("unused")),
+            startable: async (_home, b) => ({
+              states: b.agents.map(() => "could" as const),
+            }),
             expandTeams: () => Promise.reject(new Error("unused")),
             approvers: () => Promise.reject(new Error("unused")),
             owns: async () => false,

@@ -968,8 +968,14 @@ async function listArtifacts(
     readonly name?: string | undefined;
     readonly perPage: number;
     readonly page: number;
+    /** Where to go on: a page's `next`. */
+    readonly after?: Ci.ArtifactsAfter | undefined;
   },
-): Promise<{ readonly total: number; readonly artifacts: Ci.ArtifactVal[] }> {
+): Promise<{
+  readonly total: number;
+  readonly artifacts: Ci.ArtifactVal[];
+  readonly next: Ci.ArtifactsAfter | null;
+}> {
   return (
     await callRepo(
       access,
@@ -981,9 +987,15 @@ async function listArtifacts(
           name: f.name ?? null,
           per_page: f.perPage,
           page: f.page,
+          cursor: f.after?.before ?? null,
+          total: f.after?.total ?? null,
         }),
     )
-  ).json<{ readonly total: number; readonly artifacts: Ci.ArtifactVal[] }>();
+  ).json<{
+    readonly total: number;
+    readonly artifacts: Ci.ArtifactVal[];
+    readonly next: Ci.ArtifactsAfter | null;
+  }>();
 }
 
 /** `GET /ci/artifacts/:id`: one artifact, ready or expired. */

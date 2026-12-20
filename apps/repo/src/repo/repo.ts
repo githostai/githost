@@ -192,8 +192,6 @@ interface RepoView {
    * visitor's, and nothing may be done here as the caller.
    */
   readonly visitor?: true;
-  /** The default branch has `.githost/config` as the record's last pass read it (the Record tab). */
-  readonly record: boolean;
   /**
    * The payer's limits, counters and warnings, for an administrator; null for anyone else, or
    * when the payer's Tenant didn't answer (the view doesn't fail for it).

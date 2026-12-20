@@ -247,6 +247,13 @@ const ADMIN: Caller = {
   purpose: "admin",
   for: "person",
 };
+/** The instance's own restore, for the site administrator who started it. */
+const RESTORE: Caller = {
+  kind: "service",
+  iss: "api",
+  purpose: "instance-restore",
+  for: "person",
+};
 
 /**
  * A person's first grant on a repository, the only way one comes: the person (who administers
@@ -1626,6 +1633,308 @@ describe("issue types", () => {
   });
 });
 
+describe("what someone set, in a backup and back", () => {
+  beforeEach(buildWorld);
+  const PATH = "/settings/backup";
+  const at = { createdAt: 5, updatedAt: 6 };
+  const type = (typeId: number, name: string) => ({
+    typeId,
+    name,
+    description: null,
+    color: "red",
+    isEnabled: true,
+    ...at,
+  });
+  const none = { jobs: null, sessions: null, machineMicros: null };
+  /** An organization with nothing in it yet, as a restore has just made one. */
+  const emptied = (home: string) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_i: unknown, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE repo_counts SET total = 0, public = 0");
+      },
+    );
+
+  it("puts issue types back in place of the ones here, numbers and all, and gives no deleted one's number out again", async () => {
+    const home = tenantName("org");
+    await emptied(home);
+    // Two names swapped, the default Feature deleted, and 5 given once and deleted since.
+    const issueTypes = {
+      last: 5,
+      types: [type(1, "Bug"), type(2, "Task"), type(4, "Epic")],
+    };
+    const limits = { jobs: 30, sessions: 0, machineMicros: 25_000_000 };
+    const saved = { issueTypes, limits };
+    for (const _time of ["first", "again"])
+      expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
+    expect(await ok(home, "GET", PATH, ADMIN)).toEqual(saved);
+    expect(
+      await ok(home, "POST", "/issue-types", as("person"), {
+        name: "Spike",
+        is_enabled: true,
+      }),
+    ).toMatchObject({ typeId: 6 });
+  });
+
+  it("takes the same again once the organization has a repository, as a restore that went on sends it, and nothing else", async () => {
+    const home = tenantName("org");
+    const here = (await ok(home, "GET", PATH, ADMIN)) as {
+      readonly issueTypes: { readonly last: number };
+    };
+    const saved = { ...here, limits: { ...none, jobs: 30 } };
+    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
+    const other = await call(home, "POST", PATH, RESTORE, {
+      ...saved,
+      issueTypes: { ...here.issueTypes, last: here.issueTypes.last + 1 },
+    });
+    expect(other.status).toBe(409);
+    await other.text();
+  });
+
+  it("leaves an organization that has a repository its own issue types, and none of it changes", async () => {
+    const home = tenantName("org");
+    const before = await ok(home, "GET", PATH, ADMIN);
+    const refused = await call(home, "POST", PATH, RESTORE, {
+      issueTypes: { last: 9, types: [type(9, "Other")] },
+      limits: { ...none, jobs: 30 },
+    });
+    expect(refused.status).toBe(409);
+    await refused.text();
+    expect(await ok(home, "GET", PATH, ADMIN)).toEqual(before);
+  });
+
+  it("says a person's has no issue types, takes back its limits, and is the restore's alone to write", async () => {
+    const home = tenantName("person");
+    const saved = { issueTypes: null, limits: { ...none, sessions: 50 } };
+    expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual(saved);
+    expect(await ok(home, "GET", PATH, ADMIN)).toEqual(saved);
+    for (const who of [ADMIN, as("person"), repoSvc("places")]) {
+      const refused = await call(home, "POST", PATH, who, saved);
+      expect([401, 403]).toContain(refused.status);
+      await refused.text();
+    }
+    for (const bad of [
+      { issueTypes: { last: 1, types: [] }, limits: none },
+      { issueTypes: null, limits: { ...none, jobs: -1 } },
+      { issueTypes: null },
+    ]) {
+      const refused = await call(home, "POST", PATH, RESTORE, bad);
+      expect(refused.status).toBe(422);
+      await refused.text();
+    }
+    const twice = await call(tenantName("org"), "POST", PATH, RESTORE, {
+      issueTypes: { last: 2, types: [type(1, "Bug"), type(2, "bug")] },
+      limits: none,
+    });
+    expect(twice.status).toBe(422);
+    await twice.text();
+  });
+});
+
+describe("unanswered invitations and a repository's makers, in a backup and back (#197)", () => {
+  beforeEach(buildWorld);
+  const PATH = "/reach/waiting";
+  const t = (): string => tenantName("org");
+  const repoId = REPOS.orgRepo;
+  const makers = "/reach/repos/" + String(repoId) + "/makers";
+  const statusOf = async (
+    method: string,
+    path: string,
+    who: Caller,
+    body?: unknown,
+  ): Promise<number> => {
+    const r = await call(t(), method, path, who, body);
+    await r.text();
+    return r.status;
+  };
+  /** One as a backup has it, made an hour ago. */
+  const saved = (over: object = {}) => ({
+    inviteeId: A.stranger,
+    role: "write",
+    refs: ["refs/heads/docs/*"],
+    paths: ["docs/"],
+    invitedBy: A.person,
+    createdAt: Date.now() - 3_600_000,
+    expiresAt: Date.now() + 86_400_000,
+    ...over,
+  });
+
+  it("puts an invitation back as it stood, once, telling the invitee's home and nobody's Inbox, and it's accepted as before", async () => {
+    const home = tenantName("stranger");
+    await ok(home, "POST", "/", auth("construct"), {
+      tenantId: A.stranger,
+      kind: "User",
+      firstOwner: null,
+    });
+    const i = saved();
+    const body = { repoId, invitations: [i] };
+    expect(await ok(t(), "POST", PATH, RESTORE, body)).toEqual({ restored: 1 });
+    expect(await ok(t(), "POST", PATH, RESTORE, body)).toEqual({ restored: 0 });
+    expect(
+      await ok(t(), "GET", PATH + "?repoId=" + String(repoId), ADMIN),
+    ).toEqual({ invitations: [i], next: null });
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      async (instance: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const queued = sql
+          .exec<{ type: string }>("SELECT type FROM actor_queue")
+          .toArray()
+          .map((r) => r.type);
+        expect(queued).not.toContain("told/invited");
+        expect(
+          sql
+            .exec("SELECT at FROM invitations_made WHERE scope = ?", repoId)
+            .toArray(),
+        ).toHaveLength(0);
+        sql.exec("UPDATE actor_queue SET scheduled = 0");
+        await instance.alarm();
+      },
+    );
+    // Beside the world's own, to the organization.
+    const held = (
+      Reflect.get(
+        Object(await ok(home, "GET", "/views/invitations", as("stranger"))),
+        "invitations",
+      ) as readonly { readonly inviteId: number; readonly kind: string }[]
+    ).filter((h) => h.kind === "repo");
+    expect(held).toMatchObject([{ repoId, expiresAt: i.expiresAt }]);
+    await ok(
+      t(),
+      "POST",
+      "/reach/invitations/" + String(held[0]?.inviteId) + "/accept",
+      as("stranger"),
+    );
+    expect(
+      await ok(t(), "GET", "/reach/repos/" + String(repoId) + "/grants", ADMIN),
+    ).toMatchObject({
+      grants: [{ accountId: A.stranger, role: "write", paths: ["docs/"] }],
+    });
+  });
+
+  it("passes over one that has lapsed, and one to a member or to someone with a grant", async () => {
+    const org = (inviteeId: number, over: object = {}) =>
+      saved({ inviteeId, role: "owner", refs: null, paths: null, ...over });
+    expect(
+      await ok(t(), "POST", PATH, RESTORE, {
+        repoId: null,
+        invitations: [
+          org(A.member),
+          org(A.stranger, { expiresAt: Date.now() - 1 }),
+        ],
+      }),
+    ).toEqual({ restored: 0 });
+    await grantByInvitation(t(), repoId, "stranger", { role: "read" });
+    // The world's own to the stranger, still waiting: withdrawn, so a backup's can take its place.
+    await ok(t(), "DELETE", "/reach/invitations/1", as("person"));
+    expect(
+      await ok(t(), "POST", PATH, RESTORE, { repoId, invitations: [saved()] }),
+    ).toEqual({ restored: 0 });
+    expect(
+      await ok(t(), "POST", PATH, RESTORE, {
+        repoId: null,
+        invitations: [org(A.stranger)],
+      }),
+    ).toEqual({ restored: 1 });
+    expect(await ok(t(), "GET", PATH, ADMIN)).toMatchObject({
+      invitations: [{ inviteeId: A.stranger, role: "owner" }],
+      next: null,
+    });
+  });
+
+  it("takes only what an invitation can be, from the restore alone, and is read by who reads the rest of the access", async () => {
+    for (const bad of [
+      saved({ role: "owner" }),
+      saved({ refs: [] }),
+      saved({ expiresAt: Date.now() + 8 * 86_400_000 }),
+      saved({ createdAt: Date.now() + 60_000 }),
+    ])
+      expect(
+        await statusOf("POST", PATH, RESTORE, { repoId, invitations: [bad] }),
+      ).toBe(422);
+    // An agent can't accept an invitation to an organization.
+    expect(
+      await statusOf("POST", PATH, RESTORE, {
+        repoId: null,
+        invitations: [
+          saved({
+            inviteeId: A.agent,
+            role: "member",
+            refs: null,
+            paths: null,
+          }),
+        ],
+      }),
+    ).toBe(422);
+    expect(
+      await statusOf("POST", PATH, RESTORE, {
+        repoId: 987_654,
+        invitations: [],
+      }),
+    ).toBe(404);
+    for (const who of [ADMIN, as("person")]) {
+      const body = { repoId, invitations: [saved()] };
+      expect([401, 403]).toContain(await statusOf("POST", PATH, who, body));
+      expect([401, 403]).toContain(
+        await statusOf("POST", makers, who, { agentIds: [A.orgAgent] }),
+      );
+    }
+    const reach = (on: Account): Caller => ({
+      kind: "service",
+      iss: "api",
+      purpose: "reach",
+      for: null,
+      on,
+    });
+    for (const path of [PATH + "?repoId=" + String(repoId), makers]) {
+      expect(await statusOf("GET", path, reach("person"))).toBe(200);
+      expect(await statusOf("GET", path, reach("member"))).toBe(403);
+      expect(await statusOf("GET", path, reach("stranger"))).toBe(404);
+    }
+    // The organization's own are a site administrator's backup's alone here.
+    expect(await statusOf("GET", PATH, reach("person"))).toBe(403);
+  });
+
+  it("gives an agent back what it made, before its grant arrives or after, and only where the grant makes repositories", async () => {
+    const reaches = (): Promise<unknown> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          (
+            JSON.parse(
+              ReachSql.selectGrant(state.storage.sql, A.orgAgent)?.limits ??
+                "null",
+            ) as { readonly repos: unknown }
+          ).repos,
+      );
+    let version = 40;
+    const give = async (makesRepos: boolean): Promise<void> => {
+      version += 1;
+      await deliver(t(), { kind: "account", id: A.orgAgent }, [
+        grantEvent(version, A.orgAgent, version, {
+          scopes: { contents: "write" },
+          repos: [],
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          makesRepos,
+        }),
+      ]);
+    };
+    const body = { agentIds: [A.orgAgent] };
+    for (const _time of ["first", "again"])
+      expect(await statusOf("POST", makers, RESTORE, body)).toBe(204);
+    expect(await ok(t(), "GET", makers, ADMIN)).toEqual(body);
+    await give(false);
+    expect(await reaches()).toEqual([]);
+    await give(true);
+    expect(await reaches()).toEqual([repoId]);
+    expect(
+      await statusOf("POST", makers, RESTORE, { agentIds: [A.person] }),
+    ).toBe(422);
+  });
+});
+
 describe("membership", () => {
   beforeEach(buildWorld);
   const t = (): string => tenantName("org");
@@ -2445,6 +2754,20 @@ describe("the instance's repository cap", () => {
     const raised = await reserve();
     expect(raised.status).toBe(200);
     await raised.text();
+    // At its cap again: one it had, which a restore puts back, isn't refused for it, and a new one
+    // still is (githost/githost#197).
+    expect(
+      await ok(t, "POST", "/usage/reserve", repoSvc("admit"), {
+        repoId: REPOS.orgRepo,
+        bytes: 0,
+        use: "push",
+        repo: true,
+        restored: true,
+      }),
+    ).toHaveProperty("reservationId");
+    const past = await reserve();
+    expect(past.status).toBe(422);
+    await past.text();
   });
 });
 
@@ -6861,6 +7184,44 @@ describe("a repository's grants read for its export", () => {
     expect((await call(t, "GET", shut, as("stranger"))).status).toBe(404);
   });
 
+  it("tells a backup who had access to a deleted repository, which has left the listing, and nobody else; one missing otherwise is refused", async () => {
+    const t = tenantName("org");
+    const shut = "/reach/repos/" + repo + "/shut-out";
+    const grant = { role: "read", refs: null, paths: null };
+    const restored = "/reach/restore/" + repo + "/";
+    await ok(t, "PUT", restored + String(A.stranger), api, grant);
+    await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (_: unknown, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "DELETE FROM repos WHERE repo_id = ?",
+          Number(repo),
+        );
+      },
+    );
+    const status = async (path: string, who: Caller): Promise<number> => {
+      const r = await call(t, "GET", path, who);
+      await r.text();
+      return r.status;
+    };
+    const makers = "/reach/repos/" + repo + "/makers";
+    const waiting = "/reach/waiting?repoId=" + repo;
+    for (const path of [teams, grants, shut]) {
+      expect(await status(path, api)).toBe(404);
+      expect(await status(path + "?deleted=true", as("person"))).toBe(404);
+      expect(await status(path + "?deleted=true", api)).toBe(200);
+    }
+    // Read through api alone, which a person can't call.
+    for (const path of [makers + "?", waiting + "&"]) {
+      expect(await status(path.slice(0, -1), api)).toBe(404);
+      expect(await status(path + "deleted=true", as("person"))).toBe(401);
+      expect(await status(path + "deleted=true", api)).toBe(200);
+    }
+    expect(await ok(t, "GET", grants + "?deleted=true", api)).toMatchObject({
+      grants: [{ accountId: A.stranger, role: "read" }],
+    });
+  });
+
   it("answers api asking for its caller, with that caller's role", async () => {
     const t = tenantName("org");
     const shut = "/reach/repos/" + repo + "/shut-out";
@@ -8081,7 +8442,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       { ...plain, id: 12, at: 120, text: "Testing the pump" },
     ];
     const put = (list: unknown) =>
-      call(home, "POST", "/statuses/backup", ADMIN, { statuses: list });
+      call(home, "POST", "/statuses/backup", RESTORE, { statuses: list });
     const restored = async (list: unknown): Promise<unknown> => {
       const res = await put(list);
       return [res.status, await res.json()];
@@ -12242,6 +12603,104 @@ describe("the feed and reviews, as a reader sees them", () => {
       expect(found).toBe(wanted);
       if (bounded) expect(read).toBeLessThan(150);
     }
+  });
+
+  it("walks at most a bounded part of the order a page, however large the repository, and its cursor finds the rest", async () => {
+    const out = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        const exec = sql.exec.bind(sql);
+        const sizes: Record<number, unknown> = {};
+        for (const size of [1500, 6000]) {
+          sql.exec("DELETE FROM reviews");
+          sql.exec("DELETE FROM repo_milestones");
+          // Five of them, the oldest, in a milestone: the newest first walks every other entry to reach them.
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, milestone) " +
+              "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) " +
+              "SELECT ?, x, CASE x % 4 WHEN 0 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', 1, '[]', ? + x, " +
+              "CASE WHEN x <= 5 THEN 1 END FROM c",
+            size,
+            REPOS.orgRepo,
+            T0,
+          );
+          sql.exec(
+            "INSERT INTO repo_milestones VALUES (?, 1, 'few', 'few', 0)",
+            REPOS.orgRepo,
+          );
+          let cursor: string | null = null;
+          const pages: {
+            read: number;
+            listed: number;
+            incomplete: boolean;
+            total?: Reviews.Total | undefined;
+          }[] = [];
+          do {
+            let a: Reviews.ReviewsAnswer;
+            const counted: ReturnType<SqlStorage["exec"]>[] = [];
+            try {
+              Object.defineProperty(sql, "exec", {
+                configurable: true,
+                value: (q: string, ...b: unknown[]) => {
+                  const c = exec(q, ...b);
+                  counted.push(c);
+                  return c;
+                },
+              });
+              a = ReviewsOps.list(
+                context,
+                { kind: "all" },
+                {
+                  filter: "all",
+                  state: "all",
+                  repoId: REPOS.orgRepo,
+                  kind: null,
+                  q: null,
+                  cursor,
+                  limit: 30,
+                  narrow: { milestone: "few", count: cursor === null },
+                },
+                Date.now(),
+              );
+            } finally {
+              Reflect.deleteProperty(sql, "exec");
+            }
+            const read = counted.reduce((n, c) => n + c.rowsRead, 0);
+            pages.push({
+              read,
+              listed: a.reviews.length,
+              incomplete: a.incomplete === true,
+              ...(a.total === undefined ? {} : { total: a.total }),
+            });
+            cursor = a.cursor;
+          } while (cursor !== null && pages.length < 20);
+          sizes[size] = {
+            found: pages.reduce((n, p) => n + p.listed, 0),
+            pages: pages.length,
+            most: Math.max(...pages.map((p) => p.read)),
+            first: { incomplete: pages[0]?.incomplete, total: pages[0]?.total },
+            last: pages.at(-1)?.incomplete,
+          };
+        }
+        return sizes;
+      },
+    );
+    for (const size of [1500, 6000]) {
+      expect(out[size]).toMatchObject({
+        // Every match is found by following the cursor, and the last page says the list is done.
+        found: 5,
+        last: false,
+        // The first page stops short and says so, and its count says "at least".
+        first: { incomplete: true, total: { capped: true } },
+      });
+    }
+    // A page reads as much in a repository four times the size: its walk is bounded, not the repository.
+    const most = (size: number): number => (out[size] as { most: number }).most;
+    expect(most(6000)).toBeLessThan(6500);
+    expect(Math.abs(most(6000) - most(1500))).toBeLessThan(200);
   });
 
   it("pages issues and pull requests across repositories in one order, either way, where they tie on the update time too", async () => {

@@ -1545,8 +1545,10 @@ describe("what a fetch reads and writes as a repository's refs grow (githost#220
               }
             : (Reflect.get(target, name, target) as unknown),
       });
-      // By name, as a flight's key has them.
-      expect(GitSql.selectTags(sql)).toEqual([
+      // In whatever order the index gives: the engine sorts them for a flight's key.
+      expect(
+        GitSql.selectTags(sql).toSorted((a, b) => a.oid.localeCompare(b.oid)),
+      ).toEqual([
         { oid: BASE, peeled: MAIN },
         { oid: NEXT, peeled: MAIN },
       ]);

@@ -22,7 +22,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as WebhooksSql from "../../src/webhooks/webhooks-sql.ts";
 import * as EventsSql from "../../src/events/events-sql.ts";
-import * as RecordSql from "../../src/record/record-sql.ts";
+import * as StartsSql from "../../src/starts/starts-sql.ts";
 import type * as Issues from "../../src/issues/issues.ts";
 import * as SaidSql from "../../src/said/said-sql.ts";
 import * as IssuesSql from "../../src/issues/issues-sql.ts";
@@ -131,6 +131,9 @@ const ports: Repo.Ports = {
         warnings: [],
       }),
     teamIds: () => Promise.resolve([]),
+    startable: async (_home, b) => ({
+      states: b.agents.map(() => "could" as const),
+    }),
     expandTeams: () => Promise.resolve({ members: [], next: null }),
     approvers: () => Promise.resolve([]),
     owns: async () => false,
@@ -196,7 +199,7 @@ async function withCollab<T>(
         ...MergeQueueSql.migrations,
         ...ProtectionSql.migrations,
         ...PacksSql.migrations,
-        ...RecordSql.migrations,
+        ...StartsSql.migrations,
         ...SaidSql.migrations,
         ...WatchesSql.migrations,
         ...SubscriptionsSql.migrations,

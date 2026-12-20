@@ -880,9 +880,10 @@ async function state(
         state: to,
         why: to === "asleep" ? str(b["why"], 500) : undefined,
         until: to === "asleep" ? untilOf(b["until"]) : undefined,
-        machineStopped:
-          to === "asleep" && b["cause"] === "machine-stopped"
-            ? true
+        cut:
+          to === "asleep" &&
+          (b["cause"] === "machine-stopped" || b["cause"] === "harness-failed")
+            ? b["cause"]
             : undefined,
       },
     );

@@ -21,9 +21,11 @@ import * as AdminRefused from "./admin/admin-refused.ts";
 import * as AdminAccountBackup from "./admin/admin-account-backup.ts";
 import * as AdminOwners from "./admin/admin-owners.ts";
 import * as AdminOrgs from "./admin/admin-orgs.ts";
+import * as AdminWaiting from "./admin/admin-waiting.ts";
 import * as AdminLists from "./admin/admin-lists.ts";
 import * as AdminMachines from "./admin/admin-machines.ts";
 import * as AdminPlaces from "./admin/admin-places.ts";
+import * as AdminSettings from "./admin/admin-settings.ts";
 import * as AdminStatuses from "./admin/admin-statuses.ts";
 import * as AdminSignIn from "./admin/admin-signin.ts";
 import * as AdminRepos from "./admin/admin-repos.ts";
@@ -43,7 +45,6 @@ import * as CodeOps from "./rest/code-ops.ts";
 import * as GitObjectsOps from "./rest/git-objects-ops.ts";
 import * as ContentsOps from "./rest/contents-ops.ts";
 import * as ProvenanceOps from "./rest/provenance-ops.ts";
-import * as RecordOps from "./rest/record-ops.ts";
 import * as RepoKeysOps from "./rest/repo-keys-ops.ts";
 import * as RepoMirrorOps from "./rest/repo-mirror-ops.ts";
 import { exportRoute, restoreRoute } from "./rest/export-ops.ts";
@@ -53,6 +54,7 @@ import * as WebhooksOps from "./rest/webhooks-ops.ts";
 import * as NotificationsOps from "./rest/notifications-ops.ts";
 import * as WatchesOps from "./rest/watches-ops.ts";
 import * as ReleasesOps from "./rest/releases-ops.ts";
+import * as ImagesOps from "./rest/images-ops.ts";
 import * as DeploymentsOps from "./rest/deployments-ops.ts";
 import * as InstanceOps from "./rest/instance-ops.ts";
 import * as PushHooksOps from "./rest/pushhooks-ops.ts";
@@ -254,6 +256,12 @@ async function routeAdminOrgs(
     return method === "PUT"
       ? await AdminOrgs.putRestoredMember(call, org, name)
       : notAllowed();
+  if (s.length === 2 && area === "invitations")
+    return get
+      ? await AdminWaiting.getOrgInvitations(call, org)
+      : method === "POST"
+        ? await AdminWaiting.postInvitations(call, { org })
+        : notAllowed();
   if (s.length === 2 && area === "teams")
     return get
       ? await AdminOrgs.getTeams(call, org)
@@ -306,6 +314,15 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await AdminStatuses.postAdminStatuses(call, s[1])
         : notAllowed();
+  if (
+    s.length === 3 &&
+    s[0] === "accounts" &&
+    s[1] !== undefined &&
+    s[2] === "settings"
+  )
+    return routing.request.method === "POST"
+      ? await AdminSettings.postAdminSettings(call, s[1])
+      : notAllowed();
   // One account as a backup carries it (an agent's `owner/name` as one segment, `owner%2Fname`).
   // One account as a backup carries it, and put back from one (an agent's `owner/name` as one
   // segment, `owner%2Fname`).
@@ -513,6 +530,17 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "PUT"
       ? await AdminGrants.putRestoredGrant(call, full, login)
       : notAllowed();
+  if (
+    s.length === 3 &&
+    area === "repos" &&
+    full !== undefined &&
+    (grants === "invitations" || grants === "makers")
+  )
+    return routing.request.method !== "POST"
+      ? notAllowed()
+      : grants === "makers"
+        ? await AdminWaiting.postMakers(call, full)
+        : await AdminWaiting.postInvitations(call, { repo: full });
   return notFound();
 }
 
@@ -1201,6 +1229,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await routePulls(call, routing.request.method, b, c, tail);
     if (tail[0] === "releases")
       return await routeReleases(call, routing.request.method, b, c, tail);
+    if (tail[0] === "images" && tail.length === 1)
+      return routing.request.method === "POST"
+        ? await ImagesOps.postImage(call, b, c)
+        : notAllowed();
     if (tail[0] === "deployments" || tail[0] === "environments")
       return await routeDeployments(call, routing.request.method, b, c, tail);
     if (tail[0] === "hooks")
@@ -2433,19 +2465,6 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
     return await exportRoute(call, owner, name, s.slice(3));
   if (owner !== undefined && name !== undefined && area === "restore")
     return await restoreRoute(call, owner, name, s.slice(3));
-  if (
-    s.length === 3 &&
-    owner !== undefined &&
-    name !== undefined &&
-    (area === "record" || area === "projects")
-  ) {
-    if (area === "projects" && routing.request.method === "POST")
-      return await RecordOps.postProject(call, owner, name);
-    if (routing.request.method !== "GET") return notAllowed();
-    return area === "record"
-      ? await RecordOps.getRecord(call, owner, name)
-      : await RecordOps.getProjects(call, owner, name);
-  }
   return notFound();
 }
 

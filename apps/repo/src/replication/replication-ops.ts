@@ -409,6 +409,16 @@ function retell(context: Recording): void {
   });
 }
 
+/**
+ * In the caller's transaction: the payer's Tenant lists the repository no more, as after its deletion,
+ * which isn't an event here: a restore brought it back deleted, and its log already says who deleted it.
+ */
+function recordDeleted(context: Recording, now: number): void {
+  const { repoId } = RepoSql.select(context.sql) ?? {};
+  if (repoId !== undefined)
+    put(context, { to: "tenant", item: { type: "repo/deleted", repoId } }, now);
+}
+
 /** One retell page: what it puts on the log, a row each, and the last row read. */
 interface RetellPage {
   readonly rows: readonly (Send | readonly Send[])[];
@@ -1073,6 +1083,7 @@ export {
   inboxOutbox,
   pending,
   recordChecks,
+  recordDeleted,
   recordFacts,
   recordMakers,
   recordReview,

@@ -25,7 +25,7 @@ const invalid = (message: string): HttpError =>
 
 function parseBody(body: unknown): Service.AccountCreateBody {
   if (!AccountOps.isRecord(body)) throw invalid("The body must be an object");
-  const { login, type, name, bio, ownerless } = body;
+  const { login, type, name, bio, ownerless, createdAt } = body;
   if (typeof login !== "string" || !validLogin(login))
     throw invalid(
       invalidLogin(
@@ -43,12 +43,23 @@ function parseBody(body: unknown): Service.AccountCreateBody {
     throw invalid("ownerless: true or false");
   if (ownerless === true && type !== "Organization")
     throw invalid("ownerless: an organization's only");
+  if (
+    createdAt !== undefined &&
+    !(
+      typeof createdAt === "number" &&
+      Number.isSafeInteger(createdAt) &&
+      createdAt >= 0 &&
+      createdAt <= Date.now()
+    )
+  )
+    throw invalid("createdAt: a time in ms, not ahead");
   return {
     login,
     type,
     name: name === "" ? login : name,
     bio,
     ownerless: ownerless === true,
+    createdAt,
   };
 }
 
@@ -128,6 +139,21 @@ async function organizationsCap(
   return view.caps.organizations.cap;
 }
 
+/**
+ * Whether the front acts on an instance restore's seal (api's restore-seal): the one caller whose
+ * word on when an account was made is taken, since it's the backup's.
+ */
+function isRestore(caller: Caller): boolean {
+  if (caller.kind !== "claims" || caller.opened.claims.kind !== "service")
+    return false;
+  const { acting } = caller.opened.claims;
+  return (
+    acting.kind === "on" &&
+    acting.claims.kind === "user" &&
+    acting.claims.credential.kind === "instance-restore"
+  );
+}
+
 /** POST /service/accounts: the account made, its id and login. */
 async function postAccounts(
   env: Env,
@@ -138,6 +164,12 @@ async function postAccounts(
 ): Promise<Response> {
   const body = parseBody(await AccountOps.readJson(request));
   const creator = creatorOf(caller);
+  if (body.createdAt !== undefined && !isRestore(caller))
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only an instance restore says when an account was made",
+    });
   // A person, or an organization with no owner, only a site administrator makes.
   if (body.type === "User" || body.ownerless === true)
     await requireSiteAdmin(env, rid, creator);
@@ -156,6 +188,7 @@ async function postAccounts(
             maxByCreator: await organizationsCap(env, rid, creator),
           }
         : { login: body.login, type: body.type },
+      body.createdAt,
     );
     id = made.id;
   } catch (error) {
@@ -194,6 +227,7 @@ async function postAccounts(
           name: body.name,
           bio: body.bio,
           firstOwner: body.ownerless === true ? null : creator,
+          createdAt: body.createdAt,
         }
       : {
           accountId: id,
@@ -201,6 +235,7 @@ async function postAccounts(
           type: "User",
           name: body.name,
           bio: body.bio,
+          createdAt: body.createdAt,
         },
   );
   const answer: Service.AccountCreated = { accountId: id, login: body.login };

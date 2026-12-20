@@ -29,9 +29,6 @@ import { PLACEHOLDER_MS } from "../src/secret-scanning/secret-scanning.ts";
 import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type {
-  CodeAction,
-  CodeActions,
-  CodeGranted,
   ImportRequest,
   ImportResult,
   PathsOutside,
@@ -273,29 +270,15 @@ async function repository(
             warnings: [],
           }),
         teamIds: async () => [],
+        startable: async (_home, b) => ({
+          states: b.agents.map(() => "could" as const),
+        }),
         expandTeams: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async () => false,
         issueTypes: async () => [],
       },
-      // A push arms the record pass (record/compute), which runs in the same drain: it's told
-      // there's nothing to read, so the drain goes on to the push's own messages.
-      engine: {
-        ...noEngine,
-        code<T>(
-          granted: CodeGranted,
-          action: CodeAction,
-          params: Engine.Params,
-        ): Promise<Engine.Answer<T>> {
-          if (action !== "record")
-            return noEngine.code(granted, action, params);
-          const none: CodeActions["record"]["answer"] = {
-            built_from: null,
-            ref: null,
-          };
-          return Promise.resolve({ ok: true, value: none as T });
-        },
-      },
+      engine: noEngine,
       inbox: {
         deliver: async (_a, b) => ({
           acked: b.events.at(-1)?.seq ?? 0,
@@ -772,12 +755,14 @@ describe("RepoService POST /git/receive", () => {
         accountId: 9401,
         hashes: [H1],
         where: `in a push to acme/${r.name}`,
+        kept: false,
       },
       {
         kind: "credential-leaked",
         accountId: 9402,
         hashes: [H2],
         where: `in a push to acme/${r.name}`,
+        kept: false,
       },
     ]);
     expect(
@@ -839,6 +824,7 @@ describe("RepoService POST /git/receive", () => {
         accountId: 9401,
         hashes: [H],
         where: `in a push to acme/${r.name}`,
+        kept: true,
       },
     ]);
   });
@@ -1020,12 +1006,70 @@ describe("RepoService POST /git/receive", () => {
         accountId: 9401,
         hashes: [H1],
         where: "in a push to a repository on githost",
+        kept: false,
       },
       {
         kind: "credential-leaked",
         accountId: OWNER_ID,
         hashes: [H2],
         where: `in a push to acme/${r.name}`,
+        kept: false,
+      },
+    ]);
+  });
+
+  it("tells a holder which of their own agents pushed the token", async () => {
+    const r = await repository("private");
+    const sent: unknown[] = [];
+    const spy = vi
+      .spyOn(env.CredentialLeakedQueue, "sendBatch")
+      .mockImplementation(async (messages) => {
+        sent.push(...[...messages].map((m) => m.body));
+        return QUEUED;
+      });
+    onTestFinished(() => spy.mockRestore());
+    const H1 = "5".repeat(64);
+    const H2 = "6".repeat(64);
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        error: "this write holds githost credentials (2 found)",
+        stored: false,
+        tokens: [
+          { account: OWNER_ID, hash: H1, object: B, commit: A, path: "a.txt" },
+          { account: 9401, hash: H2, object: B, commit: A, path: "a.txt" },
+        ],
+      }),
+    );
+    await push(
+      await pushClaim({
+        kind: "agent",
+        id: 2 ** 40 + 5,
+        login: "mona/scout",
+        owner: OWNER_ID,
+        chain: [OWNER_ID],
+        token: null,
+        credential: { kind: "session" },
+        session: "sess-1",
+        grantVersion: 2,
+      }),
+      r.name,
+      [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
+      engine,
+    );
+    expect(sent).toEqual([
+      {
+        kind: "credential-leaked",
+        accountId: OWNER_ID,
+        hashes: [H1],
+        where: "in a push by scout to a repository on githost",
+        kept: false,
+      },
+      {
+        kind: "credential-leaked",
+        accountId: 9401,
+        hashes: [H2],
+        where: "in a push to a repository on githost",
+        kept: false,
       },
     ]);
   });

@@ -764,11 +764,54 @@ describe("leaving the organization", () => {
         )) as { people: readonly Reach.Person[] }
       ).people.map((p) => p.accountId);
     expect(await listed()).toContain(MEMBER);
-    // Their leaving's mark, its rows not yet taken.
+    // Their leaving as its act leaves it: membership gone, the mark set, their rows not yet taken.
     await put(
       `INSERT INTO withdrawals (repo_id, path, at, role, excepts) VALUES (0, '${path(MEMBER)}', ${String(Date.now())}, NULL, 1)`,
     );
+    await put(`DELETE FROM members WHERE account_id = ${String(MEMBER)}`);
     expect(await listed()).not.toContain(MEMBER);
+    // Nor does an agent of theirs made meanwhile get a copy of what they're losing.
+    const LATE = 2 ** 40 + 7020;
+    await ok(
+      await service("repo", "made-copy"),
+      "POST",
+      `/reach/agents/${String(LATE)}/like`,
+      {
+        makerId: MEMBER,
+        path: path(ORG, MEMBER, LATE),
+        repos: null,
+        cap: 5,
+        after: 0,
+      },
+    );
+    expect(
+      await rows(
+        `SELECT repo_id FROM access WHERE account_id = ${String(LATE)}`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("takes a row given just before, however far a burst of marks ran the clock ahead", async () => {
+    // A mark stamped ahead of the clock, and finished: a row given after it is stamped past it.
+    const ahead = Date.now() + 60_000;
+    await put(
+      `INSERT INTO withdrawals (repo_id, path, at, role, excepts) VALUES (0, '${path(PERSON, 2 ** 40 + 7999)}', ${String(ahead)}, NULL, 0)`,
+    );
+    await put(`UPDATE mark_clock SET last = ${String(ahead)}`);
+    await ok(
+      await owner(),
+      "PUT",
+      `/reach/access/${String(R3)}/${String(MEMBER)}`,
+      {
+        role: "write",
+        refs: null,
+        paths: null,
+      },
+    );
+    await put("DELETE FROM withdrawals");
+    expect(await held(MEMBER, R3)).toBe("write");
+    await leaves(MEMBER);
+    expect(await held(MEMBER, R3)).toBe(null);
   });
 
   it("takes everything they and their agents were given here, from the next request, and nothing of the organization's own", async () => {

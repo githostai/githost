@@ -34,6 +34,8 @@ import { routePushHooks } from "../pushhooks/pushhooks-http.ts";
 import { routeSpend } from "../spend/spend-http.ts";
 import * as SpendSql from "../spend/spend-sql.ts";
 import { routeReleases } from "../releases/releases-http.ts";
+import { routeImages } from "../images/images-http.ts";
+import * as ImagesSql from "../images/images-sql.ts";
 import { routeDeployments } from "../deployments/deployments-http.ts";
 import * as DeploymentsSql from "../deployments/deployments-sql.ts";
 import * as ReleasesSql from "../releases/releases-sql.ts";
@@ -49,6 +51,7 @@ import * as ForksSql from "../forks/forks-sql.ts";
 import { routeExport } from "../export/export-http.ts";
 import { routeRestore } from "../export/restore-http.ts";
 import * as RestoreOps from "../export/restore-ops.ts";
+import { isBackup } from "../export/export.ts";
 import * as RestoreSql from "../export/restore-sql.ts";
 import * as ExportSql from "../export/export-sql.ts";
 import * as ExportOps from "../export/export-ops.ts";
@@ -61,8 +64,8 @@ import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
 import * as SaidSql from "../said/said-sql.ts";
 import { routeProvenance } from "../provenance/provenance-http.ts";
-import { routeRecord } from "../record/record-http.ts";
-import * as RecordSql from "../record/record-sql.ts";
+import { routeStarts } from "../starts/starts-http.ts";
+import * as StartsSql from "../starts/starts-sql.ts";
 import { routeCode } from "../code/code-routes.ts";
 import { routePacks } from "../packs/jobs-routes.ts";
 import { ownsCommitsPath, routeCommits } from "../commits/commits-http.ts";
@@ -145,12 +148,13 @@ const MIGRATIONS: readonly Migration[] = [
   ...MergeSql.migrations,
   ...MergeQueueSql.migrations,
   ...SaidSql.migrations,
-  ...RecordSql.migrations,
+  ...StartsSql.migrations,
   ...CiSql.migrations,
   ...StoredSql.migrations,
   ...ReplicationSql.migrations,
   ...PacksSql.migrations,
   ...ReleasesSql.migrations,
+  ...ImagesSql.migrations,
   ...DeploymentsSql.migrations,
   ...WatchesSql.migrations,
   ...SubscriptionsSql.migrations,
@@ -177,7 +181,7 @@ type AspectRouter = (
 
 /**
  * Aspects by their first path segment. collab's aspects (issues,
- * comments, labels, milestones, pulls, reviews, threads, merge-queue, record, projects,
+ * comments, labels, milestones, pulls, reviews, threads, merge-queue, projects,
  * watches, overlaps) and the shell's (ci, push-hooks, webhooks, deliveries, provenance, tree,
  * search, exports, releases, assets, forks, network, git, packs) add their entries as they land.
  */
@@ -199,7 +203,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   "merge-queue": routeMergeQueue,
   statuses: routeSaid,
   agents: routeSaid,
-  record: routeRecord,
+  starts: routeStarts,
   provenance: routeProvenance,
   "push-hooks": routePushHooks,
   spend: routeSpend,
@@ -220,6 +224,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   rules: routeProtection,
   "secret-scanning": routeSecretScanning,
   releases: routeReleases,
+  images: routeImages,
   deployments: routeDeployments,
   environments: routeDeployments,
   watches: routeWatches,
@@ -508,9 +513,16 @@ class RepoDomain extends DurableObject<Env> {
     }
     // A restore's commit has the repository until it's done or undone: nobody sees it half made, and
     // its client asks again until then (the restore's own routes alone go on).
+    const held = RestoreSql.committing(context.sql);
     if (
       segment !== "export-restore" &&
-      RestoreSql.committing(context.sql) !== undefined
+      held !== undefined &&
+      !(
+        held.phase === "held" &&
+        opened?.claims.kind === "service" &&
+        opened.claims.acting.kind !== "on" &&
+        AROUND_RESTORE.test(routing.request.method + " " + routing.path)
+      )
     )
       throw new HttpError({
         status: 503,
@@ -525,9 +537,20 @@ class RepoDomain extends DurableObject<Env> {
         { context, claims: opened?.claims, iss: opened?.iss },
         { ...routing, path: rest },
       );
-    // A wiki is what its repository is now (1). Forgetting held roles needs none of it.
-    if (segment !== "roles") await WikiOps.follow(context);
-    if (context.entity.state !== "live") return notFound();
+    // A wiki is what its repository is now (1). Forgetting held roles needs none of it, nor does a restore
+    // into it: its repository may be held, answering nobody, until everything of it is back.
+    if (segment !== "roles" && segment !== "export-restore")
+      await WikiOps.follow(context);
+    // One that can still be undeleted is in the operator's backup, and there's no other way to read it.
+    if (
+      context.entity.state !== "live" &&
+      !(
+        context.entity.state === "deleted" &&
+        ((segment === "export" && isBackup(opened)) ||
+          MARKING.test(routing.path))
+      )
+    )
+      return notFound();
     const access: Repo.ContextAccess = {
       context,
       claims: opened?.claims,
@@ -817,6 +840,14 @@ const BETWEEN_WIKI: ReadonlySet<string> = new Set([
   "/wiki/purge",
   "/wiki/shared",
 ]);
+/**
+ * What a restore still asks of a repository it holds (restore-sql.ts "held"), each on a claim of githost's
+ * own, which its route checks: its wiki made, what its statuses name, and a Project's items in it.
+ */
+const AROUND_RESTORE =
+  /^(POST \/wiki|POST \/statuses\/names|PUT \/project-items\/restored\/\d+)$/;
+/** A restore's last call to a deleted one, asked again: `POST /export-restore/:id/deleted`. */
+const MARKING = /^\/export-restore\/[^/]+\/deleted$/;
 const RECEIVE_START = "/git/receive/start";
 const RECEIVE_COMMIT = "/git/receive/commit";
 const IMPORT_FINISH =

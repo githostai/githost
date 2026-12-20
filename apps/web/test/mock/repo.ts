@@ -2430,7 +2430,7 @@ export class RepoDomain {
     // githost's runner. A PUT that loses the rest of main's rule (its reviews, its bypass team) is
     // refused, so a page that writes back only what it changed fails; nothing is kept.
     // atlas's roles: one whose file names a model, one that names nothing, and one that can't be read.
-    if (request.method === "GET" && url.pathname === "/record/roles")
+    if (request.method === "GET" && url.pathname === "/starts/roles")
       return json({
         folder: "roles",
         commit: oid(0xa1),

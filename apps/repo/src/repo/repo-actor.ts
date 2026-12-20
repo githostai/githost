@@ -201,7 +201,11 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
   const repo = context.entity;
   try {
     if (!job.marked) {
-      await context.ports.directory.markDeleted(job.repoId, job.byId);
+      await context.ports.directory.markDeleted(
+        job.repoId,
+        job.byId,
+        job.startedAt,
+      );
       RepoSql.markDeletionPart(context.sql, "marked");
     }
     if (!job.drained) {

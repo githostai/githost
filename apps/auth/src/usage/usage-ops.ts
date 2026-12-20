@@ -268,6 +268,11 @@ async function reportUsage(
       : await BudgetSpendOps.spend(context, rid, entries, null);
   const used = (t: Session.Turn): boolean =>
     spendsOf(t.usage).some((s) => s.microUsd > 0);
+  // Its first report since it came up: a mark that it couldn't be reached goes.
+  if (body.turns.length > 0)
+    context.storage.transactionSync(() =>
+      SessionOps.pluginHeard(context, session, now),
+    );
   for (const { state, at, usage, turn } of body.turns.toSorted(
     (a, b) => a.at - b.at,
   ))
