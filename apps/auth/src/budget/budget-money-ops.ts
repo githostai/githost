@@ -488,8 +488,9 @@ function goOnAbove(
 }
 
 /**
- * Who may take a budget away: whoever may set it, and an agent only where every part of it is one it may
- * take. What people gave or limited stays limited until a person says otherwise.
+ * Who may take a budget away: whoever may set it, and an agent only where no person has given, raised or
+ * lowered any of it, and every part is one it may take. A limit a person set stays until a person says
+ * otherwise, whichever way their setting moved the money.
  */
 function requireRemover(books: Ledger.Books, as: Setter, by: number): void {
   if (as === "person") return;
@@ -499,9 +500,9 @@ function requireRemover(books: Ledger.Books, as: Setter, by: number): void {
   const own = books.money
     .slice(since + 1)
     .filter((e) => e.agentId === books.self);
-  if (own.some((e) => e.otherId === null && !isAgentId(e.byId ?? 0)))
+  if (own.some((e) => !isAgentId(e.byId ?? e.otherId ?? 0)))
     throw forbidden(
-      "A person gave it this budget, so a person takes it away. You can lower it by what you gave",
+      "A person set this budget, so a person takes it away. You can lower it by what you gave",
     );
   if (
     Ledger.partsOf(books).some(

@@ -2776,6 +2776,28 @@ describe("setting a budget to a number", () => {
     expect((await spendMicros(mid, 1e6)).budgetId).toBe(ACCOUNTS.agent);
   });
 
+  it("a limit a person set by lowering what its maker gave is a person's to take away", async () => {
+    await world();
+    await funded(200e6);
+    const mid = ACCOUNTS.agent + 540;
+    await child(mid, ACCOUNTS.agent);
+    await handed(mid, 100e6);
+    expect((await set(mid, "person", 10e6, 100e6)).body).toMatchObject({
+      set: true,
+      back: 90e6,
+    });
+    expect((await set(mid, "agent", null, 10e6)).status).toBe(403);
+    expect(await stateOf(mid)).toMatchObject({ budget: 10e6 });
+    // Taken away by a person, the next one is its maker's alone, and its maker's to take away.
+    expect((await set(mid, "person", null, 10e6)).status).toBe(200);
+    await sendsBack(mid);
+    await handed(mid, 5e6);
+    expect((await set(mid, "agent", null, 5e6)).body).toMatchObject({
+      set: true,
+      back: 5e6,
+    });
+  });
+
   it("taken away and given again before the one above hears, it keeps the new one", async () => {
     await world();
     await funded(20e6);
