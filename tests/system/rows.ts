@@ -249,17 +249,23 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
     const had = found.get(id);
     if (had === undefined || costliestFirst(had, f) > 0) found.set(id, f);
   };
-  const top = (u: Use, part?: string): Statement[] =>
+  // Over on reads alone, the statements that read most: the writes beside them explain nothing.
+  const top = (u: Use, rows: RowCeiling, ceiling?: RowCeiling, part?: string) =>
     u.top
       .filter((t) => part === undefined || t.part === part)
-      .sort(costliestFirst)
+      .sort(
+        ceiling !== undefined && rows.written <= ceiling.written
+          ? (a, b) =>
+              b.read === a.read ? b.written - a.written : b.read - a.read
+          : costliestFirst,
+      )
       .slice(0, 3);
   for (const u of uses) {
     const key = useKey(u);
     if (u.migrated) continue;
     const own = OBJECT_ROWS[u.class];
     const wake = u.first ? (own?.wake ?? WAKE) : NONE;
-    const measured = { key, read: u.read, written: u.written, top: top(u) };
+    const measured = { key, read: u.read, written: u.written, top: top(u, u) };
     if (own === undefined) add({ ...measured, kind: "undeclared" });
     else if (u.kind === "fetch") {
       const route = routeFor(u.class, u.method ?? "", u.path ?? "");
@@ -271,7 +277,8 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
           plus(own.request, allowed(route.rows, 1, u.items)),
           wake,
         );
-        if (over(u, ceiling)) add({ ...measured, kind: "over", ceiling });
+        if (over(u, ceiling))
+          add({ ...measured, top: top(u, u, ceiling), kind: "over", ceiling });
       }
     } else if (u.kind === "alarm") {
       const outside = alarmOwn(u);
@@ -282,33 +289,37 @@ export function findCeilings(uses: readonly Use[]): Finding[] {
           key: `${key}, outside its messages`,
           read: outside.read,
           written: outside.written,
+          top: top(u, outside, ceiling),
           kind: "over",
           ceiling,
         });
     } else if (own.other === undefined)
       add({ ...measured, kind: "undeclared" });
     else if (over(u, plus(own.other, wake)))
-      add({ ...measured, kind: "over", ceiling: plus(own.other, wake) });
+      add({
+        ...measured,
+        top: top(u, u, plus(own.other, wake)),
+        kind: "over",
+        ceiling: plus(own.other, wake),
+      });
     for (const [label, p] of Object.entries(u.parts)) {
+      const outside = {
+        read: p.read - wake.read,
+        written: p.written - wake.written,
+      };
+      const ceiling =
+        p.ceiling === undefined
+          ? undefined
+          : allowed(p.ceiling, p.runs, p.items);
       const part = {
         key: `${u.class} ${label}`,
         read: p.read,
         written: p.written,
         runs: p.runs,
-        top: top(u, label),
+        top: top(u, outside, ceiling, label),
       };
-      if (p.ceiling === undefined) add({ ...part, kind: "undeclared" });
-      else if (
-        over(
-          { read: p.read - wake.read, written: p.written - wake.written },
-          allowed(p.ceiling, p.runs, p.items),
-        )
-      )
-        add({
-          ...part,
-          kind: "over",
-          ceiling: allowed(p.ceiling, p.runs, p.items),
-        });
+      if (ceiling === undefined) add({ ...part, kind: "undeclared" });
+      else if (over(outside, ceiling)) add({ ...part, kind: "over", ceiling });
     }
   }
   return [...found.values()];
