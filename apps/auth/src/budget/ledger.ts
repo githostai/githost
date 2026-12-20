@@ -3,6 +3,7 @@
 // A ledger is at the budget's own agent. Money in is positive, money handed on or spent negative, so
 // what's left is the sum. Everything a page says of a budget (what was handed on, what each agent or
 // issue took, how fast it goes) is worked out here from the same rows, and kept nowhere else.
+import { isAgentId } from "@githost/directory/read";
 import * as Prices from "../usage/prices.ts";
 import * as Budget from "./budget.ts";
 
@@ -103,13 +104,57 @@ interface LedgerShare {
   open: LedgerEntry | null;
 }
 
+/**
+ * What a ledger's entries before `until` add up to, kept at a close (ledger-sql.ts closeDay): a wake
+ * starts from it and adds only what came after. What each agent spent is kept by key beside it
+ * (LedgerCarried), and read only when asked.
+ */
+interface LedgerCarry {
+  readonly until: number;
+  readonly limited: boolean;
+  readonly closedAt: number | null;
+  readonly given: number;
+  readonly gone: number;
+  readonly back: number;
+  readonly spent: number;
+  readonly sum: number;
+  /** Each agent's share that's still given or still has a limit: [agentId, net, open]. */
+  readonly shares: readonly (readonly [number, number, LedgerEntry | null])[];
+  readonly parts: readonly LedgerPart[];
+  readonly lowered: LedgerEntry | null;
+  readonly returned: LedgerEntry | null;
+  readonly lastGiven: LedgerEntry | null;
+  readonly byPerson: boolean;
+  /** The models spent on, for those not priced. */
+  readonly models: readonly string[];
+}
+
 /** A ledger's sums, kept up as entries are added. */
 interface LedgerBooks {
   readonly self: number;
-  /** Every entry but the spends, oldest first. */
+  /** Entries before this are in `carry`, not below. */
+  readonly until: number;
+  /** What the entries before `until` added up to; null: there's no close yet. */
+  carry: LedgerCarry | null;
+  /** What agents spent before `until`, as asked by agent (LedgerCarried), and kept while these are. */
+  readonly carried: Map<number, Budget.Use>;
+  /** Every entry since `until` but the spends, oldest first. */
   readonly money: LedgerEntry[];
+  /** What was spent since `until`. */
   readonly used: Map<string, LedgerUsed>;
   readonly shares: Map<number, LedgerShare>;
+  /** Whose its own money is now (partsOf), by where it came from, since it last had none. */
+  readonly parts: Map<number | null, LedgerPart>;
+  /** The last time its own was lowered. */
+  lowered: LedgerEntry | null;
+  /** What was left when its agent retired, as it went on. */
+  returned: LedgerEntry | null;
+  /** The last money that came into its own. */
+  lastGiven: LedgerEntry | null;
+  /** A person gave, raised or lowered its own since it last had none. */
+  byPerson: boolean;
+  /** The models spent on before `until`. */
+  readonly models: ReadonlySet<string>;
   /** Spent by slot (SLOT_MS), by its start. */
   readonly slots: Map<number, number>;
   /** Somebody put money in, or a limit on: without, there's none to reach. */
@@ -139,6 +184,8 @@ interface LedgerBooks {
   readonly eased: { soon: number; day: number };
   /** The oldest spend not yet closed into its day; null: none. */
   openSince: number | null;
+  /** The oldest entry since `until`: once its day can't be spent into, it's closed. null: none. */
+  oldest: number | null;
   /**
    * Who was last asked about its running low, and for which money (eased). Forgotten when the
    * object sleeps, and then they're asked again: whoever hears it hears it once (budget-low-ops.ts).
@@ -157,24 +204,39 @@ const isRemoval = (self: number, e: LedgerEntry): boolean =>
 
 const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
-function newBooks(self: number): LedgerBooks {
+function newBooks(self: number, carry: LedgerCarry | null = null): LedgerBooks {
   return {
     self,
+    until: carry?.until ?? 0,
+    carry,
+    carried: new Map(),
     money: [],
     used: new Map(),
-    shares: new Map(),
+    shares: new Map(
+      (carry?.shares ?? []).map(([agentId, net, open]) => [
+        agentId,
+        { net, open },
+      ]),
+    ),
+    parts: new Map((carry?.parts ?? []).map((p) => [p.from, p])),
+    lowered: carry?.lowered ?? null,
+    returned: carry?.returned ?? null,
+    lastGiven: carry?.lastGiven ?? null,
+    byPerson: carry?.byPerson ?? false,
+    models: new Set(carry?.models ?? []),
     slots: new Map(),
-    limited: false,
-    closedAt: null,
-    given: 0,
-    gone: 0,
-    back: 0,
-    spent: 0,
-    sum: 0,
+    limited: carry?.limited ?? false,
+    closedAt: carry?.closedAt ?? null,
+    given: carry?.given ?? 0,
+    gone: carry?.gone ?? 0,
+    back: carry?.back ?? 0,
+    spent: carry?.spent ?? 0,
+    sum: carry?.sum ?? 0,
     exhaustedAt: null,
     fundedAt: 0,
     eased: { soon: 0, day: 0 },
     openSince: null,
+    oldest: null,
     asked: { soon: null, day: null, dayAt: 0 },
   };
 }
@@ -189,6 +251,11 @@ function shareOf(books: LedgerBooks, agentId: number): LedgerShare {
 
 function addSpend(books: LedgerBooks, e: LedgerEntry, merged: boolean): void {
   const microUsd = -e.microUsd;
+  // Late, to a day closed already: what it adds is carried there too (ledger-sql.ts merge).
+  if (e.at < books.until) {
+    books.spent += microUsd;
+    return;
+  }
   const lastAt = e.lastAt ?? e.at;
   const day = dayOf(e.at);
   const model = e.model ?? "";
@@ -237,9 +304,12 @@ function addSpend(books: LedgerBooks, e: LedgerEntry, merged: boolean): void {
  * that's added to an entry of many calls, so it has no day to be closed into.
  */
 function add(books: LedgerBooks, e: LedgerEntry, merged = false): void {
+  if (e.at >= books.until && (books.oldest === null || e.at < books.oldest))
+    books.oldest = e.at;
   if (e.kind === "spend") addSpend(books, e, merged);
   else {
     books.money.push(e);
+    if (e.agentId === books.self) noteOwn(books, e);
     if (e.agentId === books.self) {
       if (isRemoval(books.self, e)) books.limited = false;
       else if (e.kind === "close") {
@@ -274,6 +344,60 @@ function add(books: LedgerBooks, e: LedgerEntry, merged = false): void {
   if (!low.day) books.eased.day = books.fundedAt;
 }
 
+/** Keep up whose its own money is, and what last happened to it. */
+function noteOwn(books: LedgerBooks, e: LedgerEntry): void {
+  if (isRemoval(books.self, e)) {
+    books.parts.clear();
+    books.byPerson = false;
+    return;
+  }
+  if (!isAgentId(e.byId ?? e.otherId ?? 0)) books.byPerson = true;
+  if (e.microUsd > 0) books.lastGiven = e;
+  if (e.kind === "close") {
+    books.returned = e;
+    return;
+  }
+  if (e.kind === "transfer" && e.microUsd < 0) books.lowered = e;
+  const was = books.parts.get(e.otherId);
+  books.parts.set(e.otherId, {
+    from: e.otherId,
+    by:
+      e.otherId === null
+        ? null
+        : e.microUsd > 0 || was === undefined
+          ? (e.byId ?? e.otherId)
+          : was.by,
+    microUsd: (was?.microUsd ?? 0) + e.microUsd,
+    since: was?.since ?? e.at,
+  });
+}
+
+/** What the books add up to, to start from at `until` (ledger-sql.ts closeDay). */
+const carryOf = (books: LedgerBooks, until: number): LedgerCarry => ({
+  until,
+  limited: books.limited,
+  closedAt: books.closedAt,
+  given: books.given,
+  gone: books.gone,
+  back: books.back,
+  spent: books.spent,
+  sum: books.sum,
+  shares: [...books.shares]
+    .filter(([, s]) => s.net !== 0 || s.open !== null)
+    .map(([agentId, s]) => [agentId, s.net, s.open] as const),
+  parts: [...books.parts.values()],
+  lowered: books.lowered,
+  returned: books.returned,
+  lastGiven: books.lastGiven,
+  byPerson: books.byPerson,
+  models: [
+    ...new Set([
+      ...books.models,
+      ...[...books.used.values()].map((u) => u.model),
+    ]),
+  ].filter((m) => m !== ""),
+});
+
 /** What's kept beside the entries. */
 const standingOf = (books: LedgerBooks, now: number): LedgerStanding => ({
   exhaustedAt: books.exhaustedAt,
@@ -305,7 +429,10 @@ function stateOf(books: LedgerBooks): Budget.State {
   let allotted = 0;
   for (const { net } of books.shares.values()) allotted += Math.max(0, -net);
   const unpriced = new Set<string>();
-  for (const { model } of books.used.values())
+  for (const model of [
+    ...books.models,
+    ...[...books.used.values()].map((u) => u.model),
+  ])
     if (model !== "" && !Prices.priceOf(model).known) unpriced.add(model);
   return {
     budget: books.limited ? books.given + books.back : null,
@@ -344,7 +471,7 @@ function paceOfSlots(slots: readonly number[]): Budget.Pace {
   };
 }
 
-/** What one agent has used from it, by any of its groups `keep` lets through. */
+/** What one agent has used from it since `until`, by any of its groups `keep` lets through. */
 function usedBy(
   books: LedgerBooks,
   agentId: number,
@@ -366,26 +493,7 @@ interface LedgerPart {
 }
 
 /** Whose money it is now, oldest first: what came from each, less what went back, since it last had none. */
-function partsOf(books: LedgerBooks): LedgerPart[] {
-  const parts = new Map<number | null, LedgerPart>();
-  for (const e of books.money) {
-    if (isRemoval(books.self, e)) parts.clear();
-    if (e.agentId !== books.self || e.kind === "close") continue;
-    const was = parts.get(e.otherId);
-    parts.set(e.otherId, {
-      from: e.otherId,
-      by:
-        e.otherId === null
-          ? null
-          : e.microUsd > 0 || was === undefined
-            ? (e.byId ?? e.otherId)
-            : was.by,
-      microUsd: (was?.microUsd ?? 0) + e.microUsd,
-      since: was?.since ?? e.at,
-    });
-  }
-  return [...parts.values()];
-}
+const partsOf = (books: LedgerBooks): LedgerPart[] => [...books.parts.values()];
 
 /** What a lowering takes, and from whom. */
 interface LedgerTaken {
@@ -415,7 +523,10 @@ function take(
     });
 }
 
-/** The ledger as a page reads it: each movement of money, and what each agent spent in a session on a day. */
+/**
+ * The ledger since `until` as a page reads it: each movement of money, and what each agent spent in a
+ * session on a day.
+ */
 function linesOf(books: LedgerBooks): Budget.Line[] {
   const spends = new Map<string, LedgerEntry>();
   for (const u of books.used.values()) {
@@ -442,8 +553,13 @@ function linesOf(books: LedgerBooks): Budget.Line[] {
     a.at !== b.at ? a.at - b.at : a.id < b.id ? -1 : 1,
   );
   // Each told with the budget before and after it, so a page of it explains itself.
-  const running = newBooks(books.self);
+  const running = newBooks(books.self, books.carry);
+  // A closed day's first line follows the close before it.
   let before: Budget.After | null = null;
+  if (books.carry !== null) {
+    const { budget, spent, allotted } = stateOf(running);
+    before = { budget, spent, allotted };
+  }
   return rows.map((e) => {
     add(running, e);
     const { budget, spent, allotted } = stateOf(running);
@@ -521,6 +637,7 @@ function moneyEntry(
 
 export type {
   LedgerBooks as Books,
+  LedgerCarry as Carry,
   LedgerEntry as Entry,
   LedgerPart as Part,
   LedgerRun as Run,
@@ -537,6 +654,7 @@ export {
   DAY_MS,
   SLOT_MS,
   add,
+  carryOf,
   dayOf,
   leftOf,
   linesOf,

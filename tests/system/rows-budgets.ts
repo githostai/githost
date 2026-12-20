@@ -184,8 +184,9 @@ export async function budgetActions({
       name: "budget: a call to Claude, from its own budget",
       // At its costliest run: the first call of a day, session, goal or model inserts its ledger
       // entry, 23 R 5 W. A later call adds to that entry, about 21 R 2 W.
-      // A cold wake of the account reads its whole ledger once (ledger-sql.ts booksOf), about 55 rows in
-      // this world, and the round can find it cold: githost/githost#357 bounds that read.
+      // A cold wake of the account reads its newest close and the days still open (ledger-sql.ts booksOf):
+      // all of this world's ledger, about 55 rows, since it spends today only, and the round can find it
+      // cold. Closed days aren't read, however many (githost/githost#357).
       rows: { read: 24 + 55, written: 6 },
       act: () => called(keeper.id, keeper.id),
     },
@@ -193,8 +194,9 @@ export async function budgetActions({
       name: "budget: a call to Claude, from the budget above",
       // At its costliest run: the call that queues what its home is told (budget/told), at most one
       // every five minutes, 32 R 7 W. Any other, 4 W.
-      // A cold wake of the account reads its whole ledger once (ledger-sql.ts booksOf), about 55 rows in
-      // this world, and the round can find it cold: githost/githost#357 bounds that read.
+      // A cold wake of the account reads its newest close and the days still open (ledger-sql.ts booksOf):
+      // all of this world's ledger, about 55 rows, since it spends today only, and the round can find it
+      // cold. Closed days aren't read, however many (githost/githost#357).
       rows: { read: 35 + 55, written: 8 },
       act: () => called(below.id, keeper.id),
     },
@@ -216,8 +218,9 @@ export async function budgetActions({
       // Counted by cause, at its costliest run (2026-12-20): 185 R / 49 W. What both accounts are told
       // (budget/told and stream/deliver, each ×2) and the Tenants' delivery always count now, where
       // they sometimes slipped to the next run's window.
-      // A cold wake of the account reads its whole ledger once (ledger-sql.ts booksOf), about 55 rows in
-      // this world, and the round can find it cold: githost/githost#357 bounds that read.
+      // A cold wake of the account reads its newest close and the days still open (ledger-sql.ts booksOf):
+      // all of this world's ledger, about 55 rows, since it spends today only, and the round can find it
+      // cold. Closed days aren't read, however many (githost/githost#357).
       rows: { read: 220 + 55, written: 59 },
       act: async () => {
         await rest("POST", budgetOf(given.login), keeping, { amount_usd: 1 });

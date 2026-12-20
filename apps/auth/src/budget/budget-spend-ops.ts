@@ -162,19 +162,41 @@ function standingHere(
   agentId: number,
 ): Budget.Standing {
   const books = LedgerSql.booksOf(context);
-  const lowered = books.money.findLast(
-    (e) => e.agentId === books.self && e.kind === "transfer" && e.microUsd < 0,
-  );
+  const { lowered } = books;
   return {
     budgetId: books.self,
     state: Ledger.stateOf(books),
     spentAt: Ledger.spentAt(books),
-    used: Ledger.usedBy(books, agentId).reduce<Budget.Use>(plus, NO_USE),
+    used: Ledger.usedBy(books, agentId).reduce<Budget.Use>(
+      plus,
+      carriedUse(context, books, agentId),
+    ),
     lowered:
-      lowered === undefined || lowered.byId === null
+      lowered === null || lowered.byId === null
         ? null
         : { by: lowered.byId, at: lowered.at },
   };
+}
+
+/**
+ * What `agentId` spent from here on the days closed: read by key the first time it's asked after a wake,
+ * and kept with the books.
+ */
+function carriedUse(
+  context: Account.Context,
+  books: Ledger.Books,
+  agentId: number,
+): Budget.Use {
+  const held = books.carried.get(agentId);
+  if (held !== undefined) return held;
+  const use = LedgerSql.selectCarried(
+    context.sql,
+    books.self,
+    agentId,
+    "model",
+  ).reduce<Budget.Use>((sum, c) => plus(sum, use4(c)), NO_USE);
+  books.carried.set(agentId, use);
+  return use;
 }
 
 /** How the budget this agent spends from stands, its own or one above it (1 call each, at most `most`). */
@@ -408,17 +430,20 @@ function spentMore(
         e.goal,
         e.agentId,
         chain,
-        isFirst(books, spends, e, "goal"),
+        isFirst(context, books, spends, e, "goal"),
       );
     if (e.rule !== null)
       UsageCauseOps.noteCause(
         context,
         e.rule,
         e.agentId,
-        isFirst(books, spends, e, "rule"),
+        isFirst(context, books, spends, e, "rule"),
       );
   }
-  if (books.openSince !== null && books.openSince < closesBefore(now))
+  if (
+    (books.openSince !== null && books.openSince < closesBefore(now)) ||
+    (books.oldest !== null && books.oldest < closesBefore(now))
+  )
     QueueSql.ensure<Budget.CloseMessage>(
       context.sql,
       { type: "budget/close" },
@@ -454,25 +479,43 @@ function spendCalls(
 
 /** Whether these `spends`, in `books` already, are the first its agent spent on `e`'s goal or rule. */
 function isFirst(
+  context: Account.Context,
   books: Ledger.Books,
   spends: readonly Ledger.Entry[],
   e: Ledger.Entry,
   by: "goal" | "rule",
 ): boolean {
+  const key = e[by];
+  if (key === null) return false;
   const now = spends
-    .filter((s) => s.agentId === e.agentId && s[by] === e[by])
+    .filter((s) => s.agentId === e.agentId && s[by] === key)
     .reduce((sum, s) => sum - s.microUsd, 0);
-  const all = Ledger.usedBy(books, e.agentId, (u) => u[by] === e[by]);
-  return now > 0 && now === all.reduce((sum, u) => sum + u.microUsd, 0);
+  const all = Ledger.usedBy(books, e.agentId, (u) => u[by] === key);
+  return (
+    now > 0 &&
+    now === all.reduce((sum, u) => sum + u.microUsd, 0) &&
+    LedgerSql.selectCarried(context.sql, books.self, e.agentId, by, key)
+      .length === 0
+  );
 }
 
 /** Whole days (UTC) of spends at least CLOSE_AFTER_MS old end here. */
 const closesBefore = (now: number): number =>
   Math.floor(now / Ledger.DAY_MS) * Ledger.DAY_MS - CLOSE_AFTER_MS;
 
-/** The budget/close message: one entry a day for what was spent before then. Local SQL only. */
+/**
+ * The budget/close message: one entry a day for what was spent before then, and the oldest day no spend
+ * can still come into closed (LedgerSql.closeDay); another is queued while more are. Local SQL only.
+ */
 function receiveClose(context: Account.Context): void {
-  LedgerSql.closeDays(context, closesBefore(Date.now()));
+  const before = closesBefore(Date.now());
+  LedgerSql.closeDays(context, before);
+  if (LedgerSql.closeDay(context, before))
+    QueueSql.enqueue<Budget.CloseMessage>(
+      context.sql,
+      { type: "budget/close" },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
 }
 
 /** The entry of this agent's own ledger a spend is added to: closeDays' own. */
@@ -994,27 +1037,93 @@ function beyondLimit(
         beyond.join("; ");
 }
 
-/** What `agentId` used from this budget, summed by `by` and model, newest first. */
+/** The goals carried that a question by goal reads, by what they cost; the rest is summed (Budget.USED_REST). */
+const GOALS_PAGE = 100;
+/** The days and models carried that a question by day reads, newest first. */
+const DAYS_PAGE = 400;
+
+/**
+ * What `agentId` used from this budget, summed by `by` and model, newest first: the open days held, and
+ * the days closed read by key (LedgerCarried). Sessions are of the open days only.
+ */
 function usedHere(
   context: Account.Context,
   agentId: number,
-  by: Budget.UsedBy,
-  keep: (u: Ledger.Used) => boolean,
+  q: UsedQuery,
 ): Budget.Used[] {
+  const books = LedgerSql.booksOf(context);
   const sums = new Map<string, Budget.Used>();
-  for (const u of Ledger.usedBy(LedgerSql.booksOf(context), agentId, keep)) {
-    const key = by === "total" ? "" : (u[by] ?? "");
+  const put = (
+    key: string,
+    u: Budget.Use & {
+      readonly model: string;
+      readonly firstAt: number;
+      readonly lastAt: number;
+    },
+  ): void => {
     const id = JSON.stringify([key, u.model]);
     const was = sums.get(id);
     sums.set(id, {
       key,
       model: u.model,
-      ...plus(was ?? NO_USE, u),
+      ...plus(was ?? NO_USE, use4(u)),
       firstAt: Math.min(was?.firstAt ?? u.firstAt, u.firstAt),
       lastAt: Math.max(was?.lastAt ?? u.lastAt, u.lastAt),
     });
-  }
+  };
+  for (const u of Ledger.usedBy(books, agentId, keepOf(q)))
+    put(q.by === "total" ? "" : (u[q.by] ?? ""), u);
+  if (q.by !== "session" && q.sessions === undefined)
+    for (const c of carriedFor(context, books.self, agentId, q))
+      put(q.by === "total" ? "" : c.key, c);
   return [...sums.values()].sort((a, b) => b.lastAt - a.lastAt);
+}
+
+/** What a question about use reads of the days closed: a page of rows, by key. */
+function carriedFor(
+  context: Account.Context,
+  budgetId: number,
+  agentId: number,
+  q: UsedQuery,
+): LedgerSql.Carried[] {
+  const { sql } = context;
+  if (q.by === "day" || (q.by === "total" && q.since !== undefined))
+    return LedgerSql.selectCarriedDays(
+      sql,
+      budgetId,
+      agentId,
+      q.since ?? "",
+      DAYS_PAGE,
+    );
+  if (q.by === "total")
+    return LedgerSql.selectCarried(sql, budgetId, agentId, "model");
+  // Goals carry no days: asked since one, only the open days answer.
+  if (q.by !== "goal" || q.since !== undefined) return [];
+  const most = LedgerSql.selectCarriedMost(
+    sql,
+    budgetId,
+    agentId,
+    "goal",
+    GOALS_PAGE,
+  );
+  if (most.length < GOALS_PAGE) return most;
+  const all = LedgerSql.selectCarried(sql, budgetId, agentId, "model");
+  const sum = (of: readonly LedgerSql.Carried[]): Budget.Use =>
+    of.reduce<Budget.Use>((s, c) => plus(s, use4(c)), NO_USE);
+  const [shown, total] = [sum(most), sum(all)];
+  return [
+    ...most,
+    {
+      key: Budget.USED_REST,
+      model: "",
+      microUsd: total.microUsd - shown.microUsd,
+      uncached: total.uncached - shown.uncached,
+      cached: total.cached - shown.cached,
+      output: total.output - shown.output,
+      firstAt: Math.min(...all.map((c) => c.firstAt)),
+      lastAt: Math.max(...all.map((c) => c.lastAt)),
+    },
+  ];
 }
 
 /** What a question about use is narrowed to. */
@@ -1068,7 +1177,7 @@ function getUsed(
 ): readonly Budget.Used[] {
   const q = parseUsed(params);
   BudgetOps.requireBudgetOf(access, q.agentId);
-  return usedHere(access.context, q.agentId, q.by, keepOf(q));
+  return usedHere(access.context, q.agentId, q);
 }
 
 /** Budgets an agent's pages ask for what it used: the ones it spent from last. */
@@ -1091,7 +1200,7 @@ async function usedOf(
   const used = await Promise.all(
     budgets.map(async (id) =>
       id === self || access === undefined
-        ? usedHere(context, self, q.by, keepOf(q))
+        ? usedHere(context, self, q)
         : await BudgetClient.getUsed(
             access,
             { accountId: id },
@@ -1141,7 +1250,7 @@ async function tellRaised(
   const books = LedgerSql.booksOf(context);
   // Spent again since, or retired: they'd hear nothing they can use.
   if (Ledger.spentAt(books) !== null) return;
-  const page = raisedPage(books, message.after);
+  const page = raisedPage(context, books, message.after);
   let failed = false;
   try {
     // Its own was taken away: what they spend from is what it spends from (1 call or more).
@@ -1187,16 +1296,33 @@ async function tellRaised(
     );
 }
 
-/** A page of the other agents that have spent from a budget, in id order, past `after`. */
-const raisedPage = (books: Ledger.Books, after: number): number[] =>
-  [...new Set([...books.used.values()].map((u) => u.agentId))]
+/**
+ * A page of the other agents that have spent from a budget, in id order, past `after`: of the open days
+ * held, and of those carried, a row read each.
+ */
+const raisedPage = (
+  context: Account.Context,
+  books: Ledger.Books,
+  after: number,
+): number[] =>
+  [
+    ...new Set([
+      ...[...books.used.values()].map((u) => u.agentId),
+      ...LedgerSql.selectCarriedAgents(
+        context.sql,
+        books.self,
+        after,
+        RAISED_PAGE + 1,
+      ),
+    ]),
+  ]
     .filter((id) => id !== books.self && id > after)
     .sort((a, b) => a - b)
     .slice(0, RAISED_PAGE);
 
 /** In the caller's transaction: this budget was spent, and something is left of it again. */
 function noteRaised(context: Account.Context): void {
-  if (raisedPage(LedgerSql.booksOf(context), 0).length === 0) return;
+  if (raisedPage(context, LedgerSql.booksOf(context), 0).length === 0) return;
   QueueSql.ensure<Budget.RaisedMessage>(
     context.sql,
     { type: "budget/raised", after: 0 },
@@ -1267,6 +1393,7 @@ export {
   spendBelow,
   standing,
   standingHere,
+  closesBefore,
   tellRaised,
   usedOf,
 };

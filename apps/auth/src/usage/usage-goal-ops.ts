@@ -117,12 +117,8 @@ async function tellGoal(
 ): Promise<void> {
   const { entity } = context;
   if (entity.type !== "Bot") return;
-  const used = Ledger.usedBy(
-    LedgerSql.booksOf(context),
-    agentId,
-    (u) => u.goal === goal,
-  );
-  if (used.length === 0) return;
+  const used = LedgerSql.usedOn(context, agentId, "goal", goal);
+  if (used === undefined) return;
   // Not there (yet, or any more): kept here, and asked again at the next report.
   const repo = await repoOf(context, goal, agentId);
   if (repo === undefined) return;
@@ -132,8 +128,8 @@ async function tellGoal(
     chain,
     budgetId: entity.accountId,
     issue: repo.issue,
-    microUsd: used.reduce((sum, u) => sum + u.microUsd, 0),
-    at: Math.max(...used.map((u) => u.lastAt)),
+    microUsd: used.microUsd,
+    at: used.lastAt,
   });
 }
 

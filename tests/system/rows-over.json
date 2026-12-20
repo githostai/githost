@@ -8,7 +8,7 @@
     "AccountDomain POST /budget/fund": {
       "read": 100,
       "written": 11,
-      "why": "It reads the budget's whole ledger (ledger-sql.ts booksOf), 52 rows of it in the rows suite on main (2026-12-20), which grows with the account's spends; githost/githost#357 bounds that. Its ceiling is what it costs without the ledger."
+      "why": "It reads the days of the budget's ledger still open (ledger-sql.ts booksOf), 52 rows of it in the rows suite on main (2026-12-20), where everything is spent today: two or three days of entries, however old the ledger (githost/githost#357). Its ceiling is what it costs without the ledger."
     },
     "AccountDomain POST /retire": {
       "read": 110,
@@ -28,12 +28,12 @@
     "AccountDomain POST /usage/claude": {
       "read": 95,
       "written": 9,
-      "why": "It reads the budget's whole ledger (ledger-sql.ts booksOf), 49 rows of it in the rows suite on main (2026-12-20), which grows with the account's spends; githost/githost#357 bounds that. Its ceiling is what it costs without the ledger."
+      "why": "It reads the days of the budget's ledger still open (ledger-sql.ts booksOf), 49 rows of it in the rows suite on main (2026-12-20), where everything is spent today: two or three days of entries, however old the ledger (githost/githost#357). Its ceiling is what it costs without the ledger."
     },
     "AccountDomain PUT /budget/children/:id": {
       "read": 100,
       "written": 12,
-      "why": "It reads the budget's whole ledger (ledger-sql.ts booksOf), 55 rows of it in the rows suite on main (2026-12-20), which grows with the account's spends; githost/githost#357 bounds that. Its ceiling is what it costs without the ledger."
+      "why": "It reads the days of the budget's ledger still open (ledger-sql.ts booksOf), 55 rows of it in the rows suite on main (2026-12-20), where everything is spent today: two or three days of entries, however old the ledger (githost/githost#357). Its ceiling is what it costs without the ledger."
     },
     "AccountDomain PUT /grant": {
       "read": 44,

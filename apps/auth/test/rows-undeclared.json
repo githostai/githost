@@ -104,7 +104,6 @@
   "AccountDomain PUT /tokens/ending",
   "AccountDomain PUT /transcripts/:session",
   "AccountDomain message billing/stripe",
-  "AccountDomain message budget/close",
   "AccountDomain message budget/raised",
   "AccountDomain message budget/spend",
   "AccountDomain message budget/spent",
