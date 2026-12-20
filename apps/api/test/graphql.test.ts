@@ -4,7 +4,11 @@
 // refused before any call. What each Domain answers is its own, tested in repo.
 import { describe, expect, it } from "vitest";
 import { getOperationAST, isScalarType, parse } from "graphql";
-import { issueTypeNodeId, nodeId } from "@githost/github-shapes/ids";
+import {
+  issueTypeNodeId,
+  nodeId,
+  projectNodeId,
+} from "@githost/github-shapes/ids";
 import * as RestCollaborators from "@githost/rest/collaborators";
 import * as RestPulls from "@githost/rest/pulls";
 import * as RestRepos from "@githost/rest/repos";
@@ -874,6 +878,145 @@ describe("a Project item's repository", () => {
     );
     expect(answerOf(r).errors).toEqual([]);
     expect(w.sent.filter((s) => s.path === "/reads/readable")).toHaveLength(0);
+  });
+});
+
+describe("a Project's status updates (GitHub's ProjectV2StatusUpdate)", () => {
+  const UPDATE: Projects.StatusUpdateVal = {
+    id: 4,
+    status: "AT_RISK",
+    startDate: null,
+    targetDate: "2027-01-15",
+    body: "The ferry slip is **late**.",
+    creator: MONA_PERSON,
+    createdAt: 1_797_000_000_000,
+    updatedAt: 1_797_000_000_000,
+  };
+  const world = () =>
+    fakeWorld({
+      repo: graphqlRepo,
+      tenant: graphqlTenant,
+      project: (s) => {
+        if (!s.path.startsWith("/status-updates")) return graphqlProject(s);
+        if (s.method === "GET")
+          return {
+            status: 200,
+            body: {
+              project: PROJECT,
+              role: "write",
+              updates: [UPDATE],
+              total: 3,
+              after: "4",
+            } satisfies Projects.FramedStatusUpdates,
+          };
+        if (s.method === "DELETE") return { status: 204, body: undefined };
+        return { status: s.method === "POST" ? 201 : 200, body: UPDATE };
+      },
+    });
+  const ID = projectNodeId("ProjectV2StatusUpdate", PROJECT.id, 4);
+  const ALL =
+    "id databaseId status startDate targetDate body creator{login} createdAt updatedAt";
+  const shown = {
+    id: ID,
+    databaseId: 4,
+    status: "AT_RISK",
+    startDate: null,
+    targetDate: "2027-01-15",
+    body: "The ferry slip is **late**.",
+    creator: { login: "mona" },
+    createdAt: expect.any(String) as string,
+    updatedAt: expect.any(String) as string,
+  };
+  const asked = (w: ReturnType<typeof world>) =>
+    w.sent.filter(
+      (s) => s.to === "project" && s.path.startsWith("/status-updates"),
+    );
+
+  it("lists them newest first, a page in one read, and finds one by its id", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      `query{user(login:"mona"){projectV2(number:1){statusUpdates(first:1){totalCount pageInfo{hasNextPage endCursor} nodes{${ALL}}}}}}`,
+    );
+    bounded(r);
+    expect(answerOf(r)).toMatchObject({
+      errors: [],
+      data: {
+        user: {
+          projectV2: {
+            statusUpdates: {
+              totalCount: 3,
+              pageInfo: { hasNextPage: true, endCursor: "4" },
+              nodes: [shown],
+            },
+          },
+        },
+      },
+    });
+    expect(asked(w).map((s) => s.path)).toEqual(["/status-updates?first=1"]);
+    const one = world();
+    const n = await gql(
+      one,
+      `query{node(id:"${ID}"){... on ProjectV2StatusUpdate{${ALL} project{title}}}}`,
+    );
+    bounded(n);
+    expect(answerOf(n)).toMatchObject({
+      errors: [],
+      data: { node: { ...shown, project: { title: PROJECT.title } } },
+    });
+    // One that's gone: the page before the next id holds another.
+    const gone = await gql(
+      world(),
+      `query{node(id:"${projectNodeId("ProjectV2StatusUpdate", PROJECT.id, 9)}"){id}}`,
+    );
+    expect(answerOf(gone).errors).toHaveLength(1);
+  });
+
+  it("posts, changes only what's given, clears with null, and deletes", async () => {
+    const w = world();
+    const made = await gql(
+      w,
+      `mutation{createProjectV2StatusUpdate(input:{projectId:"${projectNodeId("ProjectV2", PROJECT.id)}",status:AT_RISK,targetDate:"2027-01-15",body:"Late"}){statusUpdate{${ALL}}}}`,
+    );
+    bounded(made);
+    expect(answerOf(made)).toMatchObject({
+      errors: [],
+      data: { createProjectV2StatusUpdate: { statusUpdate: shown } },
+    });
+    const changed = await gql(
+      w,
+      `mutation{updateProjectV2StatusUpdate(input:{statusUpdateId:"${ID}",status:COMPLETE,targetDate:null}){statusUpdate{id}}}`,
+    );
+    bounded(changed);
+    expect(answerOf(changed).errors).toEqual([]);
+    const deleted = await gql(
+      w,
+      `mutation{deleteProjectV2StatusUpdate(input:{statusUpdateId:"${ID}"}){deletedStatusUpdateId projectV2{title}}}`,
+    );
+    bounded(deleted);
+    expect(answerOf(deleted)).toMatchObject({
+      errors: [],
+      data: {
+        deleteProjectV2StatusUpdate: {
+          deletedStatusUpdateId: ID,
+          projectV2: { title: PROJECT.title },
+        },
+      },
+    });
+    expect(asked(w).map((s) => [s.method, s.path, s.body ?? null])).toEqual([
+      [
+        "POST",
+        "/status-updates",
+        {
+          status: "AT_RISK",
+          startDate: null,
+          targetDate: "2027-01-15",
+          body: "Late",
+        },
+      ],
+      ["PATCH", "/status-updates/4", { status: "COMPLETE", targetDate: null }],
+      ["DELETE", "/status-updates/4", null],
+    ]);
   });
 });
 

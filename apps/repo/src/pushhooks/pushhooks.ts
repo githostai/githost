@@ -1,4 +1,4 @@
-// Push hooks in Repo (githost's wiki, Mods): a repository's
+// Push hooks in Repo (docs/contributing/mods.md): a repository's
 // `.githost/register.ts` registers hooks that run in the hooks leaf (apps/hooks) and can refuse a
 // ref update. Named `pushhooks` apart from webhooks. The registration and its runs are this
 // aspect's tables (migrations/pushhooks); the shapes the hooks leaf, the engine and repo share are
