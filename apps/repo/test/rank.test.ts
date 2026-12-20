@@ -54,18 +54,11 @@ const seal = (purpose: string): Promise<string> =>
 
 describe("the ranked search tree", () => {
   it("answers for its stores, and the root ranks their candidates by global BM25", async () => {
-    await indexFacts(
-      { reads: reads(env.facts), expected: FACTS_MIGRATIONS.length },
-      [
-        repo(880001, "quokka", "a quokka"),
-        repo(880002, "quokka-tools", "tools for quokka quokka keepers"),
-        repo(
-          880003,
-          "wombat",
-          "not a quokka, a wombat with a long description",
-        ),
-      ],
-    );
+    await indexFacts({ reads: reads(env.facts), expected: FACTS_MIGRATIONS }, [
+      repo(880001, "quokka", "a quokka"),
+      repo(880002, "quokka-tools", "tools for quokka quokka keepers"),
+      repo(880003, "wombat", "not a quokka, a wombat with a long description"),
+    ]);
     const q = query("quokka");
     const res = await search(await seal("rank"), { query: q, from: 0, to: 1 });
     expect(res.status).toBe(200);
@@ -117,10 +110,9 @@ describe("the tree past one node", () => {
   };
 
   it("splits among children, sums their statistics, and marks a failed store incomplete", async () => {
-    await indexFacts(
-      { reads: reads(env.facts), expected: FACTS_MIGRATIONS.length },
-      [repo(880101, "platypus", "a platypus")],
-    );
+    await indexFacts({ reads: reads(env.facts), expected: FACTS_MIGRATIONS }, [
+      repo(880101, "platypus", "a platypus"),
+    ]);
     const q = query("platypus");
     const one = await handleRepoService(
       new Request("https://repo.local/rank/search", {

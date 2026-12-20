@@ -26,7 +26,10 @@ const ring = x25519Ring("k1");
 const PLACE: KeyPlace.Place = {
   hosts: [HOST],
   headers: [{ header: "authorization", how: "bearer" }],
-  calls: [{ name: "any read", method: "GET", path: "/**" }],
+  calls: [
+    { name: "any read", method: "GET", path: "/**" },
+    { name: "upload", method: "POST", path: "/upload" },
+  ],
 };
 
 let mf: Miniflare;
@@ -47,6 +50,12 @@ export default {
     const path = new URL(request.url).pathname;
     // Said outright, as a service's server does on the wire: a Worker's own answer to a binding leaves it out.
     const sized = (body) => ({ "content-length": String(body.length) });
+    // An upload: the length it was sent with, as a presigned upload's endpoint reads it before the body.
+    if (path === "/upload") {
+      const length = request.headers.get("content-length") ?? "none";
+      const got = (await request.arrayBuffer()).byteLength;
+      return new Response("", { headers: { ...saw, "x-saw-length": length, "x-saw-bytes": String(got) } });
+    }
     if (path === "/gz")
       return new Response(GZ, { headers: { ...saw, ...sized(GZ), "content-encoding": "gzip", "content-type": "application/json" }, encodeBody: "manual" });
     if (path === "/echo")
@@ -136,9 +145,11 @@ interface Answered {
 async function through(
   path: string,
   headers: Record<string, string> = {},
+  init: { readonly method?: string; readonly body?: Uint8Array } = {},
 ): Promise<Answered> {
   const response = await mf.dispatchFetch("https://" + HOST + path, {
     headers,
+    ...init,
   });
   const read = (await response.json()) as {
     status: number;
@@ -188,5 +199,34 @@ void describe("the key door, sending with egressSend", () => {
     );
     assert.equal(headers["content-length"], "100");
     assert.deepEqual(bytes, FILE.subarray(100, 200));
+  });
+
+  void it("sends a multipart upload with the length it came with, though its parts are looked at", async () => {
+    // A guard: locally the length arrives either way. On Cloudflare a transformed body without
+    // FixedLengthStream goes out chunked, which this world doesn't show (key-egress.ts lengthKept).
+    const boundary = "b0undary";
+    const body = Buffer.from(
+      "--" +
+        boundary +
+        "\r\n" +
+        'Content-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\n' +
+        "x".repeat(20_000) +
+        "\r\n--" +
+        boundary +
+        "--\r\n",
+    );
+    const { status, headers } = await through(
+      "/upload",
+      {
+        authorization: "Bearer " + STAND_IN,
+        "content-type": "multipart/form-data; boundary=" + boundary,
+        "content-length": String(body.length),
+      },
+      { method: "POST", body },
+    );
+    assert.equal(status, 200);
+    assert.equal(headers["x-saw-key"], "the key");
+    assert.equal(headers["x-saw-length"], String(body.length));
+    assert.equal(headers["x-saw-bytes"], String(body.length));
   });
 });
