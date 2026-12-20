@@ -15,6 +15,7 @@ import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Ci from "./ci.ts";
 import * as CiArtifactsOps from "./ci-artifacts-ops.ts";
 import * as CiControlOps from "./ci-control-ops.ts";
+import * as CiDeleteOps from "./ci-delete-ops.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobRateOps from "./ci-job-rate-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
@@ -282,7 +283,7 @@ const runCursor = (url: URL): number | null =>
     ? null
     : (Parse.queryInt(url, "cursor") ?? null);
 
-const notFoundAs = (what: string, id: number): never => {
+const notFoundAs = (what: string, id: number | string): never => {
   throw new HttpError({
     status: 404,
     type: "not-found",
@@ -1037,6 +1038,14 @@ async function routeCi(
         CiRunsSql.selectWorkflow(sql, repoId, id) ?? notFoundAs("workflow", id),
       );
     }
+    case "GET /ci/workflows/files/:file": {
+      await allows(access, "actions:read");
+      const file = Parse.param(params, "file");
+      return json(
+        CiControlOps.workflowNamed(sql, repoId, file).known ??
+          notFoundAs("workflow", file),
+      );
+    }
     case "GET /ci/workflows/:id(\\d+)/runs":
     case "GET /ci/runs": {
       await allows(access, "actions:read");
@@ -1159,6 +1168,11 @@ async function routeCi(
         ),
         201,
       );
+    }
+    case "DELETE /ci/runs/:id(\\d+)": {
+      await can(access, "actions:write");
+      CiDeleteOps.deleteRun(access, Parse.numberParam(params, "id"), now);
+      return new Response(null, { status: 204 });
     }
     case "POST /ci/runs/:id(\\d+)/cancel": {
       const answer = await can(access, "actions:write");

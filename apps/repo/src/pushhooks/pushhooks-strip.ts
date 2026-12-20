@@ -1,7 +1,6 @@
 // register.ts's TypeScript to JavaScript (sucrase's typescript transform: types removed, `enum` lowered,
 // ES modules kept), only on a push that registers a new register.ts. Imported lazily (pushhooks-judge.ts), so
-// no other request evaluates it. platform-lead's call over oxc in the engine (the wiki's
-// Mods page, "What we tried"): a strip that runs only on registering pushes isn't worth +63% on a
+// no other request evaluates it. Not oxc in the engine: a strip that runs only on registering pushes isn't worth +63% on a
 // clean engine build. A strip that fails names the line; the Loader then loads the result, so a
 // bad strip refuses the registration too, never passes silently.
 import { transform } from "sucrase";

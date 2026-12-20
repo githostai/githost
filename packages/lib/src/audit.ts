@@ -239,6 +239,11 @@ type AuditWhat =
    */
   | "import"
   /**
+   * A workflow run deleted, `on` the repository: its id, workflow, number, commit and conclusion. A
+   * write of history, not of access, written since the run and its logs are gone with it.
+   */
+  | "run"
+  /**
    * A web sign-in link a person's full personal token made for them, `on` their account (`link:
    * "made"`, when it expires), and its use (`link: "used"`, the web session it opened). Names the
    * token by its id, never the link or its code.

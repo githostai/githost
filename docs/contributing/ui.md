@@ -92,8 +92,10 @@ there, so each panel needs a fallback that reads well.
 Say the thing in the words people already use for it: GitHub's, where it has one. "Open questions", "Reviewers", "Checks".
 Plain labels beat clever ones.
 
-- **State the fact about the work,** never who is waiting on whom: "Has conflicts", not "Waiting on builder-7".
-- **Name who did something,** not whose turn it is. "Ready for you", never "needs you".
+- **On an issue or pull request, state the fact about the work,** not who is waiting on whom: "Required checks are failing".
+- **"Ready for you" heads a list of things addressed to the reader.** Never "needs you".
+- **On an agent's own page, what it's waiting for is the fact,** so it's said: "Waiting for a review from hooks-lead".
+- **Name who did something,** not whose turn it is.
 - **A button says what it does.** An empty state says what's absent and what would appear.
 - **A line under a heading is there only if it adds a fact.**
 - **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "builder-7 for ines" says on
@@ -105,14 +107,14 @@ Plain labels beat clever ones.
 
 API errors follow the same voice.
 
-| Not | But |
-| --- | --- |
-| Waiting on builder-7, the author: required checks are failing | Required checks are failing |
-| Ready for you to merge | Ready to merge |
-| The author needs to rebase onto main and push | Has conflicts with main in x |
-| You're all caught up | No unread notifications |
-| It's yours. builder-7 is on it in #12 | Assigned to you. Linked pull request: #12 by builder-7 |
-| Nothing at this address | Page not found |
+| Not                                                           | But                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------ |
+| Waiting on builder-7, the author: required checks are failing | Required checks are failing                            |
+| Ready for you to merge (on a pull request)                    | Ready to merge                                         |
+| The author needs to rebase onto main and push                 | Has conflicts with main in x                           |
+| You're all caught up                                          | No unread notifications                                |
+| It's yours. builder-7 is on it in #12                         | Assigned to you. Linked pull request: #12 by builder-7 |
+| Nothing at this address                                       | Page not found                                         |
 
 ### Names
 
@@ -245,15 +247,15 @@ component's styles go in a file of their own in `styles/components/`.
 A color means one thing everywhere, and the less color there is, the more it says. `components/states.ts` gives every state its
 color, icon and word, and `StateLabel` draws them.
 
-| Role | Means |
-| --- | --- |
-| accent | a link in what someone wrote, the current tab, focus |
-| primary | the one action a view is for |
-| open, success | open; approved, passing |
-| danger | failing, rejected, destructive |
-| done | merged, completed |
-| attention | pending, unknown. It's waiting, not broken, so it must never look like danger |
-| neutral | draft, skipped, canceled, dismissed |
+| Role          | Means                                                                         |
+| ------------- | ----------------------------------------------------------------------------- |
+| accent        | a link in what someone wrote, the current tab, focus                          |
+| primary       | the one action a view is for                                                  |
+| open, success | open; approved, passing                                                       |
+| danger        | failing, rejected, destructive                                                |
+| done          | merged, completed                                                             |
+| attention     | pending, unknown. It's waiting, not broken, so it must never look like danger |
+| neutral       | draft, skipped, canceled, dismissed                                           |
 
 - **A link in prose** is in the accent color and underlined. A title or a name in a list is in ink and takes the accent on
   hover.
@@ -270,7 +272,7 @@ controls, 400 for everything read. Bold everywhere is what makes a page heavy. O
 
 ## Rendered Markdown
 
-The engine renders and cleans Markdown, and `.markdown` in `styles/content.css` styles what it emits. Code and tables scroll in
+[The engine renders and cleans Markdown](markdown.md), and `.markdown` in `styles/content.css` styles what it emits. Code and tables scroll in
 their own frame. A `mermaid` block arrives as code, and `Mermaid.astro` loads the library only on a page that has one. With no
 JavaScript, or a diagram that doesn't parse, the code stays.
 
