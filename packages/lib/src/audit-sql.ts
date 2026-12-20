@@ -211,7 +211,7 @@ function selectAuditPage(sql: SqlStorage, q: AuditPageQuery): Audit.Page {
   let last: number | undefined;
   for (const r of rows) {
     last = r.seq;
-    // Written by the audit_entry trigger, or kept as sent by insertCopy.
+    // Written by the audit_entry trigger, or kept as sent by insertCopies.
     const entry = JSON.parse(r.entry) as Audit.Entry;
     if (
       (q.what === undefined || entry.what === q.what) &&
@@ -337,23 +337,32 @@ function selectAuditNamed(sql: SqlStorage, id: number): boolean {
   );
 }
 
-/** Keep a copy from the object `origin`. One that's here already changes nothing. */
-function insertAuditCopy(
+/**
+ * Keep copies from the object `origin`. One that's here already changes nothing. How many accounts
+ * they name: each is looked up once, however many of the copies name it.
+ */
+function insertAuditCopies(
   sql: SqlStorage,
   origin: string,
-  copy: Omit<Audit.Copy, "home">,
+  copies: readonly Omit<Audit.Copy, "home">[],
   now: number,
-): void {
+): number {
+  const names = new Map<number, string>();
+  for (const copy of copies)
+    for (const { id, name } of copy.names)
+      if (!names.has(id)) names.set(id, name);
   // Only for an account this object has no name for: what it heard itself is dated better.
-  for (const { id, name } of copy.names)
+  for (const [id, name] of names)
     if (!selectAuditNamed(sql, id))
       noteAuditName(sql, "account", id, name, now);
-  sql.exec(
-    "INSERT INTO audit_log (origin, origin_seq, entry) VALUES (?, ?, ?) ON CONFLICT (origin, origin_seq) DO NOTHING",
-    origin,
-    copy.seq,
-    copy.entry,
-  );
+  for (const copy of copies)
+    sql.exec(
+      "INSERT INTO audit_log (origin, origin_seq, entry) VALUES (?, ?, ?) ON CONFLICT (origin, origin_seq) DO NOTHING",
+      origin,
+      copy.seq,
+      copy.entry,
+    );
+  return names.size;
 }
 
 /** What `id` was called at `at`; its first known name for a time before that. Null: not known, or removed. */
@@ -399,6 +408,6 @@ export {
   selectAuditOut as selectOut,
   ackAuditOut as ackOut,
   auditDrained as drained,
-  insertAuditCopy as insertCopy,
+  insertAuditCopies as insertCopies,
   selectAuditName as nameAt,
 };

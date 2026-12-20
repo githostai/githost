@@ -42,7 +42,7 @@ const COMMITS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "RepoService only, on the caller's seal: a file uploaded from a page before its commit (commits-stage.ts). {branch, size} → 201 {id, key, bytes, grant}: a receive holding the file's one-blob pack's bytes for a day, `key` where the engine stores it under `grant`, `bytes` its length. 422 size outside 0 to 25 MiB, or a caller with no account; 403 contents:write on the branch; 402 over the plan. can() 1, the Tenant's reserve 1.",
-    // The receive (its row and indexes) and its expiry's queued message.
+    // The receive (its row and indexes), and a page of expired ones swept (receives-ops.ts).
     rows: { read: 30, written: 10 },
   },
   {

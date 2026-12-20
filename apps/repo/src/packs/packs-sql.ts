@@ -11,6 +11,7 @@ import type * as Repo from "../repo/repo.ts";
 import migration0020 from "../../migrations/packs/0020-tables.sql";
 import migration0021 from "../../migrations/packs/0021-roots-log.sql";
 import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
+import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -19,6 +20,12 @@ const packsMigrations: readonly Migration[] = [
   { aspect: "packs", version: 20, name: "tables", sql: migration0020 },
   { aspect: "packs", version: 21, name: "roots-log", sql: migration0021 },
   { aspect: "packs", version: 22, name: "roots-by-index", sql: migration0022 },
+  {
+    aspect: "packs",
+    version: 23,
+    name: "receives-by-expiry",
+    sql: migration0023,
+  },
 ];
 
 /**
@@ -619,6 +626,22 @@ function takeReceive(sql: SqlStorage, id: string): ReceiveVal | undefined {
         listed: row.listed === null ? undefined : split(row.listed),
         uploadId: row.upload_id,
       };
+}
+
+/** Up to `limit` receives past their expiry at `now`, the earliest first (receives_exp). */
+function selectExpiredReceives(
+  sql: SqlStorage,
+  now: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ id: string }>(
+      "SELECT id FROM receives WHERE exp < ? ORDER BY exp LIMIT ?",
+      now,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
 }
 
 /**
@@ -1970,10 +1993,9 @@ interface CollectVal {
   readonly extras: readonly string[];
   /**
    * The packs listed before `pick` when the output was first planned: the rewrite left out what
-   * they held. The output is good only while every one is still listed (stillOlder); undefined on a
-   * row written before this was kept, which is never good.
+   * they held. The output is good only while every one is still listed (reclaim-ops staleOf).
    */
-  readonly older?: readonly string[] | undefined;
+  readonly older: readonly string[];
   /** The key the job keeps apart what only kept roots reach under (engine.ts Job `kept`). */
   readonly kept?: string | undefined;
 }
@@ -1995,15 +2017,14 @@ function selectCollect(sql: SqlStorage): CollectVal | undefined {
   return typeof pick === "string" &&
     typeof key === "string" &&
     Array.isArray(extras) &&
-    extras.every((x) => typeof x === "string")
+    extras.every((x) => typeof x === "string") &&
+    Array.isArray(older) &&
+    older.every((x) => typeof x === "string")
     ? {
         pick,
         key,
         extras,
-        older:
-          Array.isArray(older) && older.every((x) => typeof x === "string")
-            ? older
-            : undefined,
+        older,
         ...(typeof kept === "string" ? { kept } : {}),
       }
     : undefined;
@@ -2376,6 +2397,7 @@ export {
   receiveReserved,
   receiveSeal,
   takeReceive,
+  selectExpiredReceives,
   setStagedBlob,
   selectStaged,
   selectStagedOpen,

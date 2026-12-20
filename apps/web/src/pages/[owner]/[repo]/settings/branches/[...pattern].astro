@@ -19,7 +19,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../../lib/can";
 import { box } from "../../../../../lib/form-fields";
 import { flash } from "../../../../../lib/page";
-import { LANDS, QUEUE_FIELDS, QUEUE_METHODS, SOURCES, defaultSource, landsOf, queueOf, rulePath, type RequiredRow, type Source } from "../../../../../lib/protection";
+import { LANDS, QUEUE_FIELDS, QUEUE_METHODS, SOURCES, checksAfter, defaultSource, landsOf, queueOf, rulePath, type RequiredRow, type Source } from "../../../../../lib/protection";
 import { repoPage } from "../../../../../lib/repo/page";
 import { landsBy, queueView, requiredRows, ruleView, saveLands, saveQueue, saveRule } from "../../../../../lib/repo/protection";
 
@@ -52,7 +52,8 @@ if (Astro.request.method === "POST") {
   const said = box(form, "strict");
   // Left alone, it stays as stored, whoever set it since the form opened.
   const strict = said?.changed === true ? said.on : found?.rule.checks?.strict === true;
-  // Every row as the form has it now, in order.
+  // Every row as the form has it, in order: what it showed, which may be older than what's stored.
+  // Each action applies only its own change to the stored list (checksAfter).
   const posted: RequiredRow[] = form.getAll("check").map(String).filter(Boolean).map((context) => ({ context, source: (form.get(`source:${context}`) === "runner" ? "runner" : "any") as Source }));
   try {
     const about = action === "queue" ? "queue" : action === "add" || action === "save" || action.startsWith("remove:") ? "strict" : null;
@@ -77,7 +78,7 @@ if (Astro.request.method === "POST") {
       }
     } else if (action.startsWith("remove:")) {
       const gone = action.slice(7);
-      await saveRule(services, page, pattern, found, posted.filter((r) => r.context !== gone), strict);
+      await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "remove", context: gone }), strict);
       return Astro.redirect(withQ({ done: `${gone} is no longer required.` }), 303);
     }
     if (formError !== null) {
@@ -85,17 +86,18 @@ if (Astro.request.method === "POST") {
     } else if (action === "add") {
       const context = String(form.get("context") ?? "").trim();
       if (!context) formError = "Name the check: a workflow job's name, or the context an agent reports.";
-      else if (posted.some((r) => r.context === context)) formError = `${context} is already required.`;
+      else if (rows.some((r) => r.context === context)) formError = `${context} is already required.`;
       else {
         const source = defaultSource(context, jobs);
-        await saveRule(services, page, pattern, found, [...posted, { context, source }], strict);
+        await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "add", row: { context, source } }), strict);
         return Astro.redirect(
           withQ({ done: source === "runner" ? `${context} is required, and githost runs it: a workflow job makes it. Only githost's run counts.` : `${context} is required. Anyone with write can report it.` }),
           303,
         );
       }
     } else if (action === "save") {
-      await saveRule(services, page, pattern, found, posted, strict);
+      const sources = new Map(posted.map((r) => [r.context, r.source]));
+      await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "sources", sources }), strict);
       return Astro.redirect(withQ({ done: own ? "Saved." : `${pattern} is protected.` }), 303);
     }
   } catch (e) {

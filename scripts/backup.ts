@@ -174,6 +174,11 @@ interface Account {
   grant?: unknown;
   /** The ceiling a person chose for an agent (#105): {by: login, or null for one gone since; at: ISO; grant}, in the grant's names. */
   chosen?: unknown;
+  /**
+   * The stop that stood on an agent (#197): {by: login then, at: ISO, rank, why}, or null for none.
+   * Absent: a backup from before stops were carried, which can't say.
+   */
+  stopped?: unknown;
   plan?: { plan: string } | null;
   members?: Member[];
   teams?: Team[];
@@ -1481,7 +1486,8 @@ export async function* pages<T>(
 // Since 2026-12-17 an agent's line also carries `chosen`, the ceiling a person chose for it, which a
 // restore gives back with its grant (PUT /api/admin/accounts/:login/grant's `chosen`, the chooser's
 // login read there, one gone since given to the agent's owner or the restoring administrator); a line
-// without it had none to keep.
+// without it had none to keep. Since 2026-12-19 it also carries `stopped`, the stop that stood on it,
+// which a restore makes it with; a line without it is from before, and can't say (restoreAccounts).
 const ACCOUNTS_FORMAT = 2;
 
 /**
@@ -1691,8 +1697,13 @@ export async function restoreAccounts(
       failed.push({ login: a.login, step: what, error: (e as Error).message });
     }
   };
-  const create = async (a: Account, path: string, body: unknown) => {
-    const r = await c.req("POST", path, { body, ok: [201, 409] });
+  const create = async (
+    a: Account,
+    method: "POST" | "PUT",
+    path: string,
+    body: unknown,
+  ) => {
+    const r = await c.req(method, path, { body, ok: [201, 409] });
     const out =
       r.status === 201
         ? ((await r.json()) as {
@@ -1732,6 +1743,8 @@ export async function restoreAccounts(
       return {
         creator: a.creator ?? null,
         grant: a.grant !== undefined && a.grant !== null ? "pending" : null,
+        // Made stopped, as it was: never here unstopped (#197).
+        stopped: a.stopped ?? null,
       };
     const login = a.owner ?? "";
     const owner = login !== "" ? byLogin.get(login.toLowerCase()) : undefined;
@@ -1743,26 +1756,37 @@ export async function restoreAccounts(
     await step(a, "create", async () => {
       const ok =
         a.type === "Organization"
-          ? await create(a, "/api/admin/orgs", {
+          ? await create(a, "POST", "/api/admin/orgs", {
               // With no owner yet: its members come back in a later step, its owners among them.
               login: a.login,
               fullName: a.name,
               bio: a.bio,
               baseRole: a.baseRole,
             })
-          : await create(a, "/api/principals", {
-              name: a.login,
-              kind: a.type === "Bot" ? "agent" : "user",
-              admin: a.siteAdmin,
-              owner: a.owner ?? undefined,
-              fullName: a.name,
-              bio: a.bio,
-              token: false,
-              ...(a.type === "Bot" && tree(a) !== undefined
-                ? { restore: tree(a) }
-                : {}),
-            });
+          : // A person by login, an agent by its `owner/name`, as the backup has them.
+            await create(
+              a,
+              "PUT",
+              `/api/admin/accounts/${encodeURIComponent(a.login)}`,
+              {
+                admin: a.siteAdmin,
+                fullName: a.name,
+                bio: a.bio,
+                token: false,
+                ...(a.type === "Bot" && tree(a) !== undefined
+                  ? { restore: tree(a) }
+                  : {}),
+              },
+            );
       if (ok !== null) fresh.add(a.login);
+      // A backup from before stops were kept can't say whether one stood (#197): said, not guessed.
+      if (ok !== null && a.type === "Bot" && !("stopped" in a))
+        failed.push({
+          login: a.login,
+          step: "stopped",
+          error:
+            "this backup is from before stops were kept, so whether someone had stopped it isn't known: it comes back not stopped, and its owner stops it again if they had",
+        });
       const r = ok?.restore;
       if (r?.creator === "unresolved")
         failed.push({
@@ -1853,8 +1877,8 @@ export async function restoreAccounts(
     if (a.revoked === true)
       await step(a, "revoke", () =>
         c.req(
-          "DELETE",
-          `/api/principals/${encodeURIComponent(a.login)}/token`,
+          "POST",
+          `/api/admin/accounts/${encodeURIComponent(a.login)}/revoke`,
           { ok: [200] },
         ),
       );
@@ -2323,10 +2347,14 @@ async function nameRetired(
       continue;
     }
     // 409: an agent here has or had the name, and the rows take it.
-    const r = await c.req("POST", "/api/principals", {
-      body: { name: login, kind: "agent", owner, placeholder: true },
-      ok: [200, 201, 409, 422],
-    });
+    const r = await c.req(
+      "PUT",
+      `/api/admin/accounts/${encodeURIComponent(login)}`,
+      {
+        body: { placeholder: true },
+        ok: [200, 201, 409, 422],
+      },
+    );
     await r.arrayBuffer();
     if (r.status === 422) unnamed++;
     else named++;
