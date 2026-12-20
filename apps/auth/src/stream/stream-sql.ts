@@ -17,7 +17,11 @@ const streamMigrations: readonly Migration[] = [
   { aspect: "stream", version: 4, name: "no-due", sql: migration0004 },
 ];
 
-/** The last seq given out: the newest event held, or, once all were acked, the last of those. */
+/**
+ * The last seq given out: the newest event held, or, once all were acked, the last of those. Counted
+ * from both because neither alone is enough: an event's insert doesn't rewrite the cursor, and
+ * ackThrough stores this in the same statement that moves acked, before its prune deletes the events.
+ */
 const LAST_SEQ =
   "max(lastSeq, coalesce((SELECT max(seq) FROM StreamEvent), 0))";
 
