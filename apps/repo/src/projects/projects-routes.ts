@@ -138,6 +138,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Every field in order (≤ 50): Projects.FieldVal[]. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+    // 11 to 24 measured with the fields kept, as they are past the object's wake (GET / above).
+    rows: { read: 30, written: 0 },
   },
   {
     aspect: "projects",
@@ -543,6 +545,10 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Projects.FactsTold, from an item's Repo (S(repo, project-facts)): the item's copy of its issue or pull request told again, and GitHub's default workflows (closed or merged → Status Done, from open). → {itemId}; 404 when the Project or its item for the issue is gone. The directory's logins (1).",
+    // The item with its values, read before and after the logins (2 × MAX_FIELDS at most), and 26 to 40
+    // measured besides. Written: its facts, its burn-up history and the Status a workflow sets (7
+    // measured); nothing when it's told what it has.
+    rows: { read: 60 + 2 * MAX_FIELDS, written: 12 },
   },
   {
     aspect: "projects",
