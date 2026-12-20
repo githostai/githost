@@ -203,10 +203,10 @@ void test("across wikis, each page names its repository and links to itself ther
   const found = wikisFound({ pages, more: true });
   const [first, second] = found.items;
   assert.equal(first?.repo, "geo/atlas");
-  assert.equal(first?.folder, "ops");
-  assert.equal(first?.href, "/geo/atlas/wiki/Release-Process");
+  assert.equal(first.folder, "ops");
+  assert.equal(first.href, "/geo/atlas/wiki/Release-Process");
   // Read as words, its match marked, and "…" where the line goes on.
-  assert.deepEqual(first?.passages[0], [
+  assert.deepEqual(first.passages[0], [
     ["Deploy the ", false],
     ["kiosk", true],
     [" at dawn", false],
@@ -214,7 +214,7 @@ void test("across wikis, each page names its repository and links to itself ther
   ]);
   // A match in the title alone has no lines, and a wiki's home is the wiki.
   assert.deepEqual(second?.passages, []);
-  assert.equal(second?.href, "/mona/kiosk/wiki");
+  assert.equal(second.href, "/mona/kiosk/wiki");
   // Nothing was missed, and nothing is said of more than a page that follows.
   assert.equal(found.missed, false);
 });

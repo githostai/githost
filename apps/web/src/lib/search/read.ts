@@ -120,7 +120,10 @@ export async function searchWikis(
         perPage: WIKIS_LISTED,
       });
     });
-    return { pages: wikisFound(answer), more: answer.more && page < WIKI_PAGES };
+    return {
+      pages: wikisFound(answer),
+      more: answer.more && page < WIKI_PAGES,
+    };
   } catch (e) {
     // Only what NOT leaves out, or only punctuation.
     if (e instanceof HttpError && e.status === 422) return null;
