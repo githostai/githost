@@ -31,7 +31,6 @@
   "TenantDomain DELETE /",
   "TenantDomain DELETE /directory/repos/:repoId",
   "TenantDomain DELETE /issue-types/:typeId",
-  "TenantDomain GET /agents/listing",
   "TenantDomain GET /audit",
   "TenantDomain GET /directory/repos/shown",
   "TenantDomain GET /directory/search",
