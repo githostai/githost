@@ -816,6 +816,13 @@ const WALK = 500;
 function walkOf(q: ReviewPage): number | null {
   if (q.order === "waiting" && personOf(q) !== null) return null;
   if (q.narrow.parent !== undefined || q.narrow.hasParent === true) return null;
+  // An author's open pull requests are few, and reviews_author_open finds them.
+  if (
+    (q.authorId ?? q.narrow.authorId) !== undefined &&
+    q.kind === "pull" &&
+    q.state === "open"
+  )
+    return null;
   if (q.match === null && (q.repoId !== null || q.narrow.type === undefined))
     return WALK;
   return ORDERS[q.order].column === "updated_at" &&
@@ -1100,17 +1107,19 @@ function reviewsCount(
       .toArray()[0];
     return { n: row?.n ?? 0, cut: false };
   }
-  // The walk's first cap + 1 rows, and those of them that match: more walked than cap is a walk cut
-  // short, so the count says "at least".
-  const from = walked(page, q.cap + 1);
+  // The walk's first cap + 1 rows, read where they are, and those of them that match: more walked than
+  // cap is a walk cut short, so the count says "at least".
+  const walk = walkSelect(page, "*");
   const row = sql
     .exec<{ readonly walked: number; readonly n: number }>(
       "SELECT COUNT(*) AS walked, COUNT(CASE WHEN " +
         (where.length === 0 ? "1" : where.join(" AND ")) +
-        " THEN 1 END) AS n " +
-        from.from,
+        " THEN 1 END) AS n FROM (" +
+        walk.select +
+        ` ORDER BY ${orderBy(page.order, "")} LIMIT ?) AS v`,
       ...args,
-      ...from.args,
+      ...walk.args,
+      q.cap + 1,
     )
     .toArray()[0];
   return {
