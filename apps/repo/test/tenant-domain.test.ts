@@ -8229,6 +8229,49 @@ describe("the feed and reviews, as a reader sees them", () => {
     return t;
   }
 
+  it("reads a page of the feed, and its head, for the same beside few events and many", async () => {
+    const t = tenantName("org");
+    const stub = env.TenantDomain.getByName(t);
+    /** `n` more events, the person's but for every 5th, the member's: a page of theirs either way. */
+    const more = async (from: number, n: number) => {
+      for (let i = 0; i < n; i += 100)
+        await deliver(
+          t,
+          orgStream,
+          Array.from({ length: Math.min(100, n - i) }, (_, j) => {
+            const seq = from + i + j;
+            return feed(
+              seq,
+              seq % 5 === 0 ? A.member : A.person,
+              "issues.commented",
+            );
+          }),
+        );
+    };
+    const uses = async () => {
+      const out: Record<string, { read: number; written: number }> = {};
+      for (const [key, path] of [
+        ["GET /feed/events", "/feed/events?limit=100"],
+        [
+          "GET /feed/events, one actor's",
+          "/feed/events?limit=100&actorId=" + String(A.member),
+        ],
+        ["GET /feed/head", "/feed/head"],
+      ] as const)
+        out[key] = await rowsOf(stub, () => ok(t, "GET", path, as("member")));
+      return out;
+    };
+    await more(2, 600);
+    const few = await uses();
+    await more(602, 2_400);
+    const many = await uses();
+    console.info(JSON.stringify({ few, many }));
+    for (const key of Object.keys(few))
+      expect(many[key]?.read, key).toBeLessThanOrEqual(
+        (few[key]?.read ?? 0) + 2,
+      );
+  });
+
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
     const t = await fill();
     const page = eventsOf(
