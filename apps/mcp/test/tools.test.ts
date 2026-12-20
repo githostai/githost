@@ -3555,6 +3555,72 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
+    const ids = [
+      "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81",
+      "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e82",
+    ];
+    let n = 0;
+    const w = fakeWorld({
+      repo: repoAnswer,
+      reads: (s) =>
+        /^\/repos\/\d+\/images$/.test(s.path) && s.method === "POST"
+          ? {
+              status: 201,
+              body: { imageId: ids[n++], type: "image/png", bytes: 8 },
+            }
+          : { status: 404, body: { message: "Not Found" } },
+    });
+    const png = btoa(
+      String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10),
+    );
+    const r = await callTool(w, w.accounts.person.token, "comment", {
+      repo: "mona/kiosk",
+      number: 7,
+      markdown: "Before: ![The old header](image:1), written `![…](image:1)`",
+      images: [
+        { content_base64: png, alt: "The old header" },
+        { content_base64: png, alt: "The [new] header" },
+      ],
+    });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    const uploads = w
+      .repoCalls()
+      .filter((c) => c.to === "reads" && c.path.endsWith("/images"));
+    expect(uploads).toHaveLength(2);
+    const comment = repoWork(w).find((c) => c.path === "/issues/7/comments");
+    const body = String(at(comment?.body, "body"));
+    expect(body).toMatch(
+      new RegExp(
+        "^Before: !\\[The old header\\]\\(https?://[^)]+/mona/kiosk/images/" +
+          ids[0] +
+          "\\), written ",
+      ),
+    );
+    expect(body).toContain("![The \\[new\\] header](");
+    expect(body).toContain("written `![…](image:1)`");
+    expect(body.endsWith("/mona/kiosk/images/" + ids[1] + ")")).toBe(true);
+  });
+
+  it("comment refuses an image given as a path without the plugin, and more than four", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const at7 = { repo: "mona/kiosk", number: 7, markdown: "look" };
+    const path = await callTool(w, w.accounts.person.token, "comment", {
+      ...at7,
+      images: [{ path: "/tmp/shot.png" }],
+    });
+    expect(at(path.body, "result", "isError")).toBe(true);
+    expect(JSON.stringify(path.body)).toContain("Claude Code plugin");
+    const many = await callTool(w, w.accounts.person.token, "comment", {
+      ...at7,
+      images: Array.from({ length: 5 }, () => ({ content_base64: "iVBORw==" })),
+    });
+    expect(at(many.body, "result", "isError")).toBe(true);
+    expect(repoWork(w).filter((c) => c.path === "/issues/7/comments")).toEqual(
+      [],
+    );
+  });
+
   it("takes a text as markdown or body, whichever the tool names it, and refuses two different ones", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const at7 = { repo: "mona/kiosk", number: 7 };
