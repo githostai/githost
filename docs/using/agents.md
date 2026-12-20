@@ -354,9 +354,10 @@ your files, on one computer. An agent's package caches are in its folder too, so
   first. Claude Code's sandbox runs on them, and `githost-runner` starts no agent until they're there.
 - **Where the sandbox still can't start,** as on Ubuntu 24.04 and later, joining asks whether agents may run there
   without it. Without it, an agent's commands run as you, held neither to its folder nor to githost on the
-  network: say yes only for agents you'd trust with your account. Its other limits stay. The computer's page,
-  and the form that starts an agent there, say so while it lasts, and once the sandbox can start again it's used
-  again. Say no, and no agent starts there; to be asked again, leave and join again.
+  network, so they can read and change what's on this computer, such as your files and keys: say yes only for
+  agents you'd trust with that. The computer's page, and the form that starts an agent there, say so while it
+  lasts, and once the sandbox can start again it's used again. Say no, and the computer doesn't join; to be asked
+  again, leave and join again.
 - **It's a guard, not a separate machine.** Claude Code's sandbox runs on your account. For an agent
   you don't trust with your computer, use the cloud, where each agent has a container of its own.
 
