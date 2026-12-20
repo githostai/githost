@@ -1267,15 +1267,16 @@ function deleteDependency(
   countLink(sql, blocked, blocking, -1);
 }
 
-/** The numbers of the issues `number` blocks: at most MAX_DEPENDENCIES. */
+/** The numbers of the issues `number` blocks, lowest first: at most MAX_DEPENDENCIES. */
 function selectBlockedNumbers(sql: SqlStorage, number: number): number[] {
   return sql
     .exec<{ readonly blocked: number }>(
-      "SELECT blocked FROM issue_dependencies WHERE blocking = ? ORDER BY blocked",
+      "SELECT blocked FROM issue_dependencies WHERE blocking = ?",
       number,
     )
     .toArray()
-    .map((r) => r.blocked);
+    .map((r) => r.blocked)
+    .sort((a, b) => a - b);
 }
 
 /** What blocks `number` and what it blocks, the latest linked first: at most MAX_DEPENDENCIES each. */
@@ -1830,17 +1831,9 @@ function matchIssues(sql: SqlStorage, query: Issues.Query): IssueMatch {
   const cursor =
     query.cursor === undefined ? undefined : decodeCursor(query.cursor);
   if (cursor !== undefined) {
-    where.push(
-      "(" +
-        key +
-        (desc ? " < ?" : " > ?") +
-        " OR (" +
-        key +
-        " = ? AND i.number" +
-        (desc ? " < ?" : " > ?") +
-        "))",
-    );
-    values.push(cursor.key, cursor.key, cursor.number);
+    // One comparison of both, which seeks an index: the same thing spelled with OR reads every row before it.
+    where.push("(" + key + ", i.number)" + (desc ? " < " : " > ") + "(?, ?)");
+    values.push(cursor.key, cursor.number);
   }
   const order = desc ? " DESC" : " ASC";
   return {
@@ -2660,9 +2653,13 @@ function selectComments(
     .exec<CommentRow>(
       "SELECT " +
         COMMENT_COLUMNS +
-        " FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND (?2 = 0 OR (created_at, comment_id) > (" +
-        "COALESCE((SELECT created_at FROM issue_comments WHERE comment_id = ?2), " +
-        "(SELECT MAX(created_at) FROM issue_comments WHERE number = ?1 AND comment_id <= ?2), 0), ?2)) " +
+        " FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL " +
+        // Added only for a later page: "?2 = 0 OR …" would keep the comparison from seeking the index.
+        (after === 0
+          ? ""
+          : "AND (created_at, comment_id) > (" +
+            "COALESCE((SELECT created_at FROM issue_comments WHERE comment_id = ?2), " +
+            "(SELECT MAX(created_at) FROM issue_comments WHERE number = ?1 AND comment_id <= ?2), 0), ?2) ") +
         "ORDER BY created_at, comment_id LIMIT ?3 OFFSET ?4",
       number,
       after,

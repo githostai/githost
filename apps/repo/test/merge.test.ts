@@ -332,7 +332,7 @@ describe("merge: the gate", () => {
       ).toContain(
         "other than the people the workflow run that opened it acts for",
       );
-      // They're named there, not as agents acting for the author (rev-git).
+      // They're named there, not as agents acting for the author.
       expect(
         g.blockers.find((b) => b.rule === "required_pull_request_reviews")
           ?.hint,

@@ -1,7 +1,7 @@
 ---
 title: Data retention
 description: "What githost keeps forever, how long you can undo a deletion, and what expires and when."
-order: 5
+order: 7
 ---
 
 # Data retention
@@ -19,6 +19,20 @@ What githost keeps, for how long, and what happens to what you delete. One rule 
 | A repository | It's gone for everyone at once. For 90 days you can restore it, from **Settings › Repositories** or the organization's settings, and its name stays taken. After that it's gone for good. |
 | A branch or tag, deleted or force-pushed | The old tip is kept for 90 days, and anyone who can push the branch can put it back ([Kept tips](../api/archived-refs.md)). |
 | A comment, or an earlier version of an edited one | Kept for 90 days, then deleted. |
+
+### When a deletion doesn't finish
+
+When a repository is deleted for good, its audit log goes with it, so githost first saves every entry of it to
+the account that owned the repository. If a step of the deletion keeps failing, the deletion waits for as long as
+it takes, and tries again at least once an hour. Until the audit log is saved, the repository's
+name stays taken and its storage still counts.
+
+Once one has waited a day, site administrators get a notification that says which repository it is and what
+it's waiting for. It's updated each week, and again when the deletion is done.
+
+There's nothing to start again: the deletion finishes by itself once the step works. To find out why it doesn't, search
+the repo Worker's logs for `repo/delete`, `audit/deliver` or `keys audit`. Each line there has the error and the
+repository's number from the notification: repository 7 is `r7`, or `k7` for its secrets.
 
 ## What expires
 

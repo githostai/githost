@@ -685,7 +685,7 @@ describe("POST /commits", () => {
     expect(out.settles.at(-1)).toBe(0);
   });
 
-  it("judges the commit by the push hooks as a push of it: a refusal is 422 hooks, nothing moves, the run kept (G-395, A-545)", async () => {
+  it("judges the commit by the push hooks as a push of it: a refusal is 422 hooks, nothing moves, the run kept", async () => {
     const judge = async (verdict: { refuse: string; by: string } | null) =>
       withCollab(async (base) => {
         const w = world(base);

@@ -166,6 +166,14 @@ function editState(
 const isRefusal = (e: unknown): boolean =>
   e instanceof HttpError && (e.status === 403 || e.status === 404);
 
+/** Whether the person may write issues here, asked once however many issues a request changes. */
+type Asked = () => Promise<Issues.Acting>;
+function askOnce(access: Repo.ContextAccess): Asked {
+  let asked: Promise<Issues.Acting> | undefined;
+  return () =>
+    (asked ??= can(access, "issues:write").then((c) => actingOf(access, c)));
+}
+
 /**
  * The issue closed as the person who set its Status: `refused` when they may not, with nothing
  * changed. Null when there's nothing to close: not here, not that Project's item, a pull request, or
@@ -173,6 +181,7 @@ const isRefusal = (e: unknown): boolean =>
  */
 async function autoClose(
   access: Repo.ContextAccess,
+  may: Asked,
   number: number,
   projectId: number,
   now: number,
@@ -182,7 +191,7 @@ async function autoClose(
     itemIssue(access, number, projectId)?.state === "open";
   if (!open()) return nothing;
   try {
-    const acting = actingOf(access, await can(access, "issues:write"));
+    const acting = await may();
     // As it is after can() asked: closed meanwhile, there's nothing to do.
     if (!open()) return nothing;
     const patch = { state: "closed", stateReason: "completed" } as const;
@@ -202,13 +211,14 @@ async function autoClose(
  */
 async function reopen(
   access: Repo.ContextAccess,
+  may: Asked,
   number: number,
   projectId: number,
   closedAt: number,
   now: number,
 ): Promise<Pick<Projects.StatusTold, "reopened" | "issue">> {
   try {
-    const acting = actingOf(access, await can(access, "issues:write"));
+    const acting = await may();
     const row = itemIssue(access, number, projectId);
     if (row?.state !== "closed") return { reopened: null, issue: null };
     // Closed again since, or given another reason (not planned): someone decided since, so it stays.
@@ -246,6 +256,60 @@ function itemStatusOf(body: object): {
   if (typeof optionId !== "string" || typeof name !== "string")
     return contract("status has optionId and name");
   return { itemId, status: { optionId, name } };
+}
+
+/** What a Status told does to its issue: closed, or a close taken back, as the person may. */
+async function settle(
+  access: Repo.ContextAccess,
+  may: Asked,
+  projectId: number,
+  t: Pick<Projects.StatusTell, "number" | "close" | "reopen">,
+  now: number,
+): Promise<Projects.StatusTold> {
+  return {
+    autoClose: null,
+    reopened: null,
+    issue: null,
+    ...(t.close
+      ? await autoClose(access, may, t.number, projectId, now)
+      : t.reopen === null
+        ? {}
+        : await reopen(access, may, t.number, projectId, t.reopen, now)),
+  };
+}
+
+/** `close` and `reopen`, as a Status is told with them. */
+function closingOf(
+  body: object,
+): Pick<Projects.StatusTell, "close" | "reopen"> {
+  const reopen = "reopen" in body ? body.reopen : null;
+  if (reopen !== null && typeof reopen !== "number")
+    return contract("reopen is the issue's closedAt, or null");
+  return { close: "close" in body && body.close === true, reopen };
+}
+
+/** PUT /project-items/statuses's body. */
+async function statusesOf(request: Request): Promise<Projects.StatusTell[]> {
+  const body = await bodyOf(request);
+  const items: unknown = "items" in body ? body.items : undefined;
+  if (
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    items.length > Projects.MAX_PASTE
+  )
+    return contract("items is a list of 1 to " + String(Projects.MAX_PASTE));
+  return items.map((i: unknown) => {
+    if (typeof i !== "object" || i === null || !("number" in i))
+      return contract("an item has number, itemId and status");
+    const { number } = i;
+    if (
+      typeof number !== "number" ||
+      !Number.isSafeInteger(number) ||
+      number <= 0
+    )
+      return contract("number is an issue's");
+    return { number, ...itemStatusOf(i), ...closingOf(i) };
+  });
 }
 
 /** A restored Project's items here, and whether it auto-adds from here. */
@@ -430,10 +494,7 @@ async function routeProjectItems(
     case "PUT /project-items/:number(\\d+)/:projectId(\\d+)": {
       const body = await bodyOf(request);
       const told = itemStatusOf(body);
-      const close = "close" in body && body.close === true;
-      const closedAt = "reopen" in body ? body.reopen : null;
-      if (closedAt !== null && typeof closedAt !== "number")
-        return contract("reopen is the issue's closedAt, or null");
+      const closing = closingOf(body);
       const projectId = idParam(params, "projectId");
       storage.transactionSync(() => {
         ProjectItemsSql.rejoin(sql, number(), {
@@ -441,16 +502,46 @@ async function routeProjectItems(
           ...told,
         });
       });
-      const answer: Projects.StatusTold = {
-        autoClose: null,
-        reopened: null,
-        issue: null,
-        ...(close
-          ? await autoClose(access, number(), projectId, now)
-          : closedAt === null
-            ? {}
-            : await reopen(access, number(), projectId, closedAt, now)),
-      };
+      return json(
+        await settle(
+          access,
+          askOnce(access),
+          projectId,
+          { number: number(), ...closing },
+          now,
+        ),
+      );
+    }
+    case "PUT /project-items/statuses/:projectId(\\d+)": {
+      const items = await statusesOf(request);
+      const projectId = idParam(params, "projectId");
+      storage.transactionSync(() => {
+        for (const t of items)
+          ProjectItemsSql.rejoin(sql, t.number, {
+            projectId,
+            itemId: t.itemId,
+            status: t.status,
+          });
+      });
+      const may = askOnce(access);
+      const told: Projects.StatusTold[] = [];
+      for (const t of items)
+        told.push(
+          await settle(access, may, projectId, t, now).catch(
+            (e: unknown): Projects.StatusTold => {
+              console.error(
+                "project-items: an issue wasn't closed or reopened:",
+                e instanceof Error ? e.message : String(e),
+              );
+              return {
+                autoClose: t.close ? "failed" : null,
+                reopened: t.reopen === null ? null : "failed",
+                issue: null,
+              };
+            },
+          ),
+        );
+      const answer: Projects.StatusesTold = { told };
       return json(answer);
     }
     case "DELETE /project-items/:number(\\d+)/:projectId(\\d+)": {

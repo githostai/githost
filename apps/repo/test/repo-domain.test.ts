@@ -20,6 +20,8 @@ import { testSeal } from "./seal.ts";
 import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
+import * as RepoActor from "../src/repo/repo-actor.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 
 const ZERO = "0".repeat(40);
@@ -234,7 +236,7 @@ function fakes(
             : "moved";
         },
         ids: async () => new Map<string, number>(),
-        siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
+        siteAdmins: () => Promise.resolve({ owner: "acme", ids: [71] }),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),
         takenNames: async (_owners, names) => {
@@ -601,7 +603,7 @@ describe("Repo shell", () => {
     });
     expect(described.status).toBe(200);
     await described.text();
-    // Nor can they be deleted, by any admin (main's rule; rev-authority's A-338).
+    // Nor can they be deleted, by any admin.
     const deleted = await stub.fetch("https://repo/", {
       method: "DELETE",
       headers: await as(OWNER),
@@ -612,7 +614,7 @@ describe("Repo shell", () => {
     });
   });
 
-  it("sets the default branch only to a branch that exists (rev-authority's A-337)", async () => {
+  it("sets the default branch only to a branch that exists", async () => {
     const f = fakes(new Map([[OWNER, "admin"]]));
     const { stub } = await repo("private", f);
     await runInDurableObject(
@@ -1116,6 +1118,121 @@ describe("Repo shell", () => {
     }
   });
 
+  it("tells the site administrators once a purge has waited a day, and again each week it goes on waiting", async () => {
+    const f = fakes();
+    const { stub } = await repo("private", f);
+    await stub.fetch("https://repo/", {
+      method: "DELETE",
+      headers: await as(OWNER),
+    });
+    await drain(stub);
+    const purge = await stub.fetch("https://repo/purge", {
+      method: "POST",
+      headers: await as(OWNER),
+    });
+    expect(purge.status).toBe(202);
+    const DAY = 24 * 3600_000;
+    /** One look at a purge begun `days` ago, with a copy of its audit log still to send: what it told, and when it looks next. */
+    const look = (
+      days: number,
+    ): Promise<{ readonly titles: string[]; readonly next: number }> =>
+      runInDurableObject(
+        stub,
+        async (instance: RepoDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          sql.exec("DELETE FROM actor_queue");
+          const now = Date.now();
+          sql.exec(
+            "UPDATE repo_deletion SET purged_at = ?, purge_drained = 1",
+            now - Math.round(days * DAY),
+          );
+          QueueSql.forgetAll();
+          const context = instance.initContext();
+          if (context === undefined) throw new Error("no repository");
+          const inbox = () =>
+            ReplicationOps.pending(context)
+              .filter((r) => r.dest === "inbox:71")
+              .map((r) => r.event);
+          const before = inbox();
+          await RepoActor.receive({ context }, { type: "repo/delete" });
+          return {
+            titles: inbox()
+              .slice(before.length)
+              .map((e) => {
+                const told = JSON.parse(e) as {
+                  delivery: { subject: { title: string } };
+                };
+                return told.delivery.subject.title;
+              }),
+            next:
+              (sql
+                .exec<{ scheduled: number }>(
+                  "SELECT scheduled FROM actor_queue WHERE type = 'repo/delete'",
+                )
+                .toArray()[0]?.scheduled ?? now) - now,
+          };
+        },
+      );
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "INSERT OR IGNORE INTO audit_out (seq, home) SELECT MAX(seq), 11 FROM audit_log",
+      );
+    });
+    // A tenth of how long it has waited, in whole milliseconds, though the wait isn't a multiple of ten.
+    const early = await look(864_005 / DAY);
+    expect(early.titles).toEqual([]);
+    expect(early.next).toBeGreaterThanOrEqual(86_400);
+    expect(early.next).toBeLessThan(90_000);
+    expect(await look(0.5)).toMatchObject({ titles: [] });
+    const day = await look(1);
+    expect(day.titles).toEqual([
+      expect.stringMatching(
+        /^acme\/.+ \(repository \d+\) still isn't deleted for good after a day: githost is still saving its audit log to acme's account\.$/,
+      ),
+    ]);
+    // Waiting this long, it looks once an hour, not each 5 seconds.
+    expect(day.next).toBeGreaterThan(3500_000);
+    expect((await look(3)).titles).toEqual([]);
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE repo_deletion SET told_at = told_at - ?",
+        7 * DAY,
+      );
+    });
+    expect((await look(8)).titles).toEqual([
+      expect.stringContaining("after 8 days"),
+    ]);
+    // The copy arrives. The same line says it's done, and the object goes only once that's delivered.
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      state.storage.sql.exec("DELETE FROM audit_out");
+    });
+    const made = (): Promise<boolean> =>
+      runInDurableObject(
+        stub,
+        (_i, state: DurableObjectState) =>
+          state.storage.sql
+            .exec("SELECT 1 FROM sqlite_master WHERE name = 'repo_deletion'")
+            .toArray().length > 0,
+      );
+    let last: string[] = [];
+    for (let i = 0; i < 12 && last.length === 0; i++)
+      last = (await look(8)).titles;
+    expect(last).toEqual([
+      expect.stringMatching(
+        / \(repository \d+\) has now been deleted for good\.$/,
+      ),
+    ]);
+    expect(await made()).toBe(true);
+    const done = await runInDurableObject(stub, (instance: RepoDomain) => {
+      const context = instance.initContext();
+      if (context === undefined) throw new Error("no repository");
+      const before = RepoActor.deletionDone(context);
+      ReplicationOps.forgetPending(context);
+      return [before, RepoActor.deletionDone(context)];
+    });
+    expect(done).toEqual([false, true]);
+  });
+
   it("keeps its packs and its storage while it's still telling its pulls' bases, though that's held", async () => {
     const f = fakes();
     const { stub, repoId } = await repo("private", f);
@@ -1153,7 +1270,7 @@ describe("Repo shell", () => {
         );
         QueueSql.enqueue(
           sql,
-          { type: "forks/head-gone", cursor: 0 },
+          { type: "forks/head-gone", cursor: 0, by: null, seq: 0 },
           { priority: Queue.PRIORITY_BACKGROUND, scheduled: 0 },
         );
         sql.exec(

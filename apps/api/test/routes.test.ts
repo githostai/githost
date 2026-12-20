@@ -982,6 +982,7 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     undefined,
   ],
   ["GET", R_ + "/actions/runs/:run_id", PIN_ + "/actions/runs/8", undefined],
+  ["DELETE", R_ + "/actions/runs/:run_id", PIN_ + "/actions/runs/8", undefined],
   [
     "GET",
     R_ + "/actions/runs/:run_id/jobs",
@@ -3615,6 +3616,10 @@ const CASES: readonly Case[] = [
     exact: true,
     async run() {
       const w = fakeWorld({
+        account: (s) =>
+          s.path === "/stop/standing"
+            ? { status: 200, body: { may: true } }
+            : undefined,
         keys: () => ({
           status: 200,
           body: { answers: [{ may: false, message: "no" }] },
@@ -4209,19 +4214,25 @@ const CASES: readonly Case[] = [
     // One under: the caller's worst (a cached seal that no longer opens) isn't this cold one.
     exact: false,
     async run() {
+      const refusing = fakeWorld();
+      const refused = await call(refusing, "POST", "/api/v3/user/statuses", {
+        auth: "Bearer " + refusing.accounts.agent.token,
+        body: { text: "On it", mood: "ok" },
+      });
+      expect(refused.status).toBe(422);
+      expect(refused.body).toMatchObject({
+        message: 'unknown field "mood": this takes text',
+      });
+      expect(refusing.sent.filter((s) => s.to === "tenant")).toEqual([]);
       const w = fakeWorld();
       const r = await call(w, "POST", "/api/v3/user/statuses", {
         auth: "Bearer " + w.accounts.agent.token,
         body: {
           // A status is just text: the issue it names first indexes it.
-          text: "Moving the carriers",
-          // A client written before a status was just text may still send its other fields.
-          issue: "acceptance/pin#7",
-          assuming: ["One server runs it; I haven't checked"],
+          text: "Moving the carriers for acceptance/pin#7",
         },
       });
       expect(r.status, JSON.stringify(r.body)).toBe(201);
-      // The status and who reads it: no dropped beliefs asked about.
       expect(r.body).toEqual({
         ...SAID,
         readers:
@@ -4230,7 +4241,7 @@ const CASES: readonly Case[] = [
       expect(
         w.sent.find((s) => s.to === "tenant" && s.path === "/statuses")?.body,
       ).toEqual({
-        text: "Moving the carriers (acceptance/pin#7). One server runs it; I haven't checked.",
+        text: "Moving the carriers for acceptance/pin#7",
         issue: { repoId: 501, repo: "acceptance/pin", number: 7 },
         copies: [],
       });
@@ -5150,6 +5161,7 @@ describe("each route's subrequest bound", () => {
       "GET /actions/workflows/:workflow_id/runs": 3 + Actions.BOUNDS.listRuns,
       "GET /actions/runs": 3 + Actions.BOUNDS.listRuns,
       "GET /actions/runs/:run_id": 3 + Actions.BOUNDS.getRun,
+      "DELETE /actions/runs/:run_id": 3 + Actions.BOUNDS.deleteRun,
       "GET /actions/runs/:run_id/jobs": 3 + Actions.BOUNDS.listRunJobs,
       "GET /actions/runs/:run_id/attempts/:attempt_number/jobs":
         3 + Actions.BOUNDS.listRunJobs,
@@ -5611,7 +5623,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/ran": 2,
       "POST /api/runner/limited": 3,
       "GET /api/runner/keys": 10,
-      "POST /api/runner/keys/use": 1,
+      "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
       ...Object.fromEntries(

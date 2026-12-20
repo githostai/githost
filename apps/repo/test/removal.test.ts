@@ -24,6 +24,9 @@ import { moveRef } from "./fixtures/ref-moves.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
+/** A reachable set no job here asked for: a scan that reports it leaves the set in force as it was. */
+const UNASKED_REACH = "r0/unasked.reach";
+
 function stub(repoId: number): DurableObjectStub<RepoDomain> {
   return env.RepoDomain.getByName(
     "r" + String(repoId),
@@ -253,7 +256,7 @@ describe("removing a commit for good: the look", () => {
         result: {
           ok: true,
           kind: "scan",
-          value: { packs: [], reachable: 1, missing: 0 },
+          value: { packs: [], reachable: 1, missing: 0, reach: UNASKED_REACH },
         },
       });
       await JobsOps.swap(c, { type: "packs/swap", jobId: scan.job_id });
@@ -591,7 +594,7 @@ describe("removing a commit for good: confirming", () => {
         commentsUnchecked: 0,
       });
       // The let-go rounds don't use up the clearing steps, and they don't use up the rounds: at
-      // the last step, what one answer can't name is counted, never passed over (rev-git).
+      // the last step, what one answer can't name is counted, never passed over.
       c.sql.exec(
         "UPDATE commit_removals SET clears = 199, rounds = 20 WHERE id = ?",
         id,

@@ -1209,6 +1209,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Agents, whoever spoke last first and then those that never have, each with the newest thing it said or null (?creatorId=&after=&limit=, at most 100): the agents an account made, or every agent here, for whoever reads those statuses. ?repoId= adds when each last acted there; the front has judged its viewer reads that repository.",
+    // The Tenant's row, then each agent of the page asked for: its place in the index, its newest
+    // words, and with ?repoId= when it last acted there. Measured 2 an agent (rows-world.ts, Home).
+    rows: { read: 10, written: 0, each: { read: 3, written: 0, most: 100 } },
   },
   {
     aspect: "status",

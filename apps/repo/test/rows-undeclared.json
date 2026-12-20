@@ -454,7 +454,6 @@
   "TenantDomain GET /statuses",
   "TenantDomain GET /statuses/:id",
   "TenantDomain GET /statuses/beside",
-  "TenantDomain GET /statuses/latest",
   "TenantDomain GET /statuses/since",
   "TenantDomain GET /stops/:accountId",
   "TenantDomain GET /timeline",

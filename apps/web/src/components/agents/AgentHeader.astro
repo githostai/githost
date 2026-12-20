@@ -1,6 +1,6 @@
 ---
 /**
- * An agent's page header (the wiki's An-agents-page): its name; its state in one
+ * An agent's page header (docs/contributing/agent-pages.md): its name; its state in one
  * line, with how its newest session started (lib/started.ts) and whose it is where that isn't the
  * viewer; what it may use, in a line; its spend against its budget; then the one act people take
  * often (Change goal, or Start a session, where the page doesn't offer it itself) and More for the rarer ones (Renew, Stop, Fund,
@@ -90,7 +90,8 @@ const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
 // Whose it is, to everyone signed in who sees the page, wherever the line doesn't already say so
 // by naming them as its starter: "for you" to its person, "for ada" to the rest of its chain.
-const starter = newest !== undefined ? (newest.cause === null ? newest.startedBy : null) : creator;
+// Whoever assigned it is named there too; a rule's line names the rule, not a person.
+const starter = newest !== undefined ? (newest.cause?.kind === "rule" ? null : newest.startedBy) : creator;
 const forWhom = person !== null && person !== starter ? person : null;
 const limited = budget !== null && budget.budget !== null;
 // Its budget holds what it spent and what it gave the agents it started: the meter draws both, and the
@@ -160,7 +161,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
         </span>}
       </p>
-      {resting !== null && <Resting rest={resting} stateAt={state.at} />}
+      {resting !== null && <Resting rest={resting} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line ah-from">
         {sameHand ? <span class="ah-sep">started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span class="ah-sep"><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span class="ah-sep">started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
         {forWhom !== null && <span class="ah-sep">for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
