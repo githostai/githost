@@ -1,9 +1,6 @@
-// The generator behind the critter avatars and the front page's colony. It began as brand's kit (by
-// one of brand's designers, in the program repository's history),
-// which is now the frozen record of those rounds: this copy is the master, and fixes land here
-// (brand-lead, 2026-12-15). Changes to how a creature looks stay opt-in, so every avatar already
-// drawn stays as it was. The kit's colony mark(), the mark before the G critter, is left out, so no
-// one reaches for an old mark (githost's mark is in assets/brand).
+// The generator behind the critter avatars and the front page's colony. A change to how a creature
+// looks is opt-in, so every avatar already drawn stays as it was. githost's own mark is in
+// assets/brand, not here.
 //
 // The colony, as a kit. Pure functions from a name (or seed) to an SVG string.
 // No I/O, no randomness, no DOM: the same input gives the same bytes, on the server or in the browser.
@@ -242,7 +239,7 @@ export type Body = {
    * Each individual hangs from the shared thread on a tether of its own, its light at the tether's
    * end, instead of sitting on the thread with its tentacles trailing below. The tether starts at a
    * knot on the thread and swings slowly with it, so at every moment it reads as attached. The front
-   * page's picture: every agent hanging from one shared thread (the owner, 2026-12-15).
+   * page's picture: every agent hanging from one shared thread.
    */
   hang?: boolean | undefined;
 };
@@ -275,7 +272,7 @@ export function colony(o: Body, mode: Mode, id: string) {
     S = o.scale,
     T = o.t ?? 0;
   // By day the colony is glass in sunlight: crisp edges, small saturated lights, little halo, and a
-  // stem a step darker than the page, so nothing hazes the cream (design-head, 2026-12-13).
+  // stem a step darker than the page, so nothing hazes the cream.
   const stem = day ? "#a65a1e" : CREATURE.night.body,
     glowC = day ? "#2aa7e0" : "#58c8ff",
     tentC = day ? "rgba(150,80,25,.5)" : "rgba(255,214,160,0.42)";
@@ -1064,7 +1061,7 @@ export function hero(
     };
     // The invisible full-canvas rect widens the group's paint bounds. Without it,
     // Chrome clips the nested blurs at large sizes and a hard square shows around
-    // the far colony's head (front-a, 2026-12-13).
+    // the far colony's head.
     return `<g opacity="${op}"${halo === undefined ? ` filter="url(#${id}f${k})"><rect x="-200" y="-200" width="1840" height="960" fill="#000" fill-opacity="0"/>` : ">"}${colony(body, mode, `${id}${k}`).replace(new RegExp(`${id}${k}b`, "g"), `${id}b`)}</g>`;
   };
   const ctrl: Pt[] = [

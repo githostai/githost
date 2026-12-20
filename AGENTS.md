@@ -58,7 +58,8 @@ A figure that moves with the code stays beside the code or the test that holds i
   else, the old path goes with it.
 - **Land working increments on `main` early and often.** Only `main` counts, and an agent that runs out of budget lands
   nothing. Keep `main` building and serving, and measure before and after a change that could cost more.
-- **Land your own change:** typecheck, run the tests it could fail, merge `main`, push. Ask for a second reader first where it
+- **Land your own change:** run `node scripts/check.ts`, which picks the types and tests your change could fail, merge
+  `main`, push. Ask for a second reader first where it
   touches access, stored data or money. The full suites run on `main` continuously; what they find is fixed there.
 
 ## How we work

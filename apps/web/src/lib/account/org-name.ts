@@ -1,4 +1,4 @@
-// What the new-organization form says when auth refuses the name (design-head): plain words, not
+// What the new-organization form says when auth refuses the name: plain words, not
 // the validator's "login: …" text, since the field's own hint already states the rules.
 
 /** The form's error for a name auth refused with a 422 whose message is `message`. */

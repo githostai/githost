@@ -2,8 +2,7 @@
 // auth's agents client with the viewer's seal: the owner's list (its Account's GET /agents, by
 // name), and creating, revoking and restoring one. Creating and restoring mint the agent's token
 // (auth's first or restored token) by design, so the page shows it once, in the POST's response,
-// never in a URL (plat-retire, 2026-12-15). The rows are lib/agents.ts's OwnedAgent, so the panel
-// renders as it did on the gateway.
+// never in a URL, where histories and logs would keep it. The rows are lib/agents.ts's OwnedAgent.
 //
 // Bounds, in subrequests: listOwned 1 (the owner's Account), and with `stats` 1 more (the owner's
 // Tenant's GET /feed/agents for the page's ids); agentsAction 1 to create (2 with a model or effort chosen), 2 to

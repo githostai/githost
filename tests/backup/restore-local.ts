@@ -29,6 +29,7 @@ import {
 import {
   INSTANCE_RESTORE,
   NO_COUNTS,
+  type JoinWas,
   type RestoreFailure,
   type RestoreLater,
   type RestoreProgressBody,
@@ -87,6 +88,7 @@ export interface LocalRestore {
   readonly repos: Readonly<Record<string, RestoreRepoState>>;
   readonly failed: readonly RestoreFailure[];
   readonly wasPublic: readonly string[];
+  readonly joinWas: JoinWas | null;
   /** Calls api refused as outside a restore's requests: RESTORE_CALLS lacks a route the restore makes. */
   readonly refused: readonly string[];
   /**
@@ -241,6 +243,7 @@ export async function restoreLocally({
   let later: RestoreLater | null = null;
   const failed: RestoreFailure[] = [];
   let wasPublic: string[] = [];
+  let joinWas: JoinWas | null = null;
   const refused: string[] = [];
   const reached = new Set<number>();
   let doneSince = 0;
@@ -258,6 +261,7 @@ export async function restoreLocally({
     if (b.later !== undefined) later = b.later;
     failed.push(...(b.failed ?? []));
     if (b.wasPublic !== undefined) wasPublic = [...b.wasPublic];
+    joinWas = b.joinWas ?? joinWas;
     run = {
       ...run,
       ...(b.step !== undefined ? { step: b.step } : {}),
@@ -349,6 +353,7 @@ export async function restoreLocally({
       repos,
       failed,
       wasPublic,
+      joinWas,
       refused,
       unreached: RESTORE_CALLS.filter((_, i) => !reached.has(i)).map(
         ([m, p]) => `${m} ${p.source}`,
