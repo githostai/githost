@@ -1263,6 +1263,7 @@ describe("the outbox", () => {
             workdir: null,
             remoteControlUrl: null,
             ran: null,
+            remoteControlLink: null,
             incident: null,
             kept: kept(n),
             until: null,
@@ -1336,6 +1337,47 @@ describe("a session's Remote Control link", () => {
       ["a-1", "running", null],
       ["a-1", "running", first],
       ["a-1", "running", second],
+    ]);
+  });
+
+  it("tells the Account when a session's Remote Control link goes down and comes back, once each", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    const job = await take();
+    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-a",
+    });
+    const report = (link: unknown): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [
+          {
+            session: "a-1",
+            agent: "ann",
+            state: "running",
+            remote_control_link: link,
+          },
+        ],
+        folders: [],
+      });
+    const up = { live: true, since: 1_000 };
+    const down = { live: false, since: 2_000, cause: "disconnected" };
+    const back = { live: true, since: 3_000 };
+    for (const link of [up, up, "down", undefined, down, down, back])
+      await report(link);
+    await drain();
+    expect(f.sent.map((m) => m.remoteControlLink)).toEqual([
+      null,
+      up,
+      down,
+      back,
     ]);
   });
 });

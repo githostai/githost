@@ -2483,6 +2483,65 @@ fn a_session_under_remote_control_says_so_at_each_launch_and_needs_the_plugin() 
     );
 }
 
+/// Whether a session's Remote Control link is live is a fact of its own in the report: sent as it
+/// changes, with since when and why, and not again while it stays so.
+#[test]
+fn a_remote_control_link_that_ends_is_reported_as_it_ends_and_as_its_back() {
+    let fake = Fake::start();
+    fake.agent("rhea", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "link_look_secs": 1 }),
+        json!({}),
+    );
+    std::fs::create_dir_all(r.home.join("agents/rhea")).unwrap();
+    std::fs::write(
+        r.home.join("agents/rhea/.fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "l1", "kind": "start", "agent": { "login": "rhea", "budget": false, "remote_control": true }, "session": "s-rhea-1" }));
+    let url = ack_of(&fake, "l1", 60)["remote_control_url"].clone();
+    let link = |live: bool| {
+        let c = fake.wait_call(60, move |c| {
+            c.1 == "/api/runner/report"
+                && c.2["sessions"][0]["remote_control_link"]["live"] == live
+        });
+        c.2["sessions"][0].clone()
+    };
+    let up = link(true);
+    assert!(up["remote_control_link"].get("cause").is_none(), "{up}");
+    let since = |s: &serde_json::Value| s["remote_control_link"]["since"].as_i64().unwrap();
+
+    let knobs = r.home.join("claude/fake/knobs.json");
+    std::fs::write(
+        &knobs,
+        json!({ "linkEnds": "Remote Control stopped: the app is signed out of Claude" })
+            .to_string(),
+    )
+    .unwrap();
+    let down = link(false);
+    assert_eq!(down["remote_control_link"]["cause"], "signed-out", "{down}");
+    assert_eq!(down["state"], "running", "{down}");
+    assert_eq!(down["remote_control_url"], url, "the link it had: {down}");
+    assert!(since(&down) >= since(&up));
+
+    // Still down: looked at again, and nothing more to say.
+    fake.state.0.lock().unwrap().calls.clear();
+    std::thread::sleep(Duration::from_secs(5));
+    let more = fake.state.0.lock().unwrap().calls.clone();
+    assert!(
+        more.iter()
+            .filter(|c| c.1 == "/api/runner/report")
+            .all(|c| since(&c.2["sessions"][0]) == since(&down)),
+        "{more:?}"
+    );
+
+    std::fs::write(&knobs, "{}").unwrap();
+    let back = link(true);
+    assert!(since(&back) > since(&down), "{back}");
+}
+
 /// A person's own Claude Code beside githostd's, each with its daemon. Before a session under Remote
 /// Control, githostd stops a daemon that has ambient capabilities, since no sandbox starts under one:
 /// its own Claude Code's, never the person's, whose sessions would all end with it.

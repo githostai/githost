@@ -59,6 +59,9 @@ pub struct Config {
     pub tick_secs: u64,
     /// Seconds between full reports to githost.
     pub report_secs: u64,
+    /// Seconds between looks at a Remote Control link whose state is known: each starts Claude Code to
+    /// read the session's terminal. One whose state isn't known yet is looked for at each tick.
+    pub link_look_secs: u64,
     /// Seconds after a wake by which the session's MCP must have asked for its token.
     pub wake_check_secs: u64,
     /// A running session whose harness says it isn't working, and whose transcript has been quiet
@@ -124,6 +127,7 @@ impl Default for Config {
             transcripts: true,
             tick_secs: 15,
             report_secs: 240,
+            link_look_secs: 60,
             wake_check_secs: 60,
             idle_sleep_secs: 300,
             container: None,

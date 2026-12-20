@@ -5,7 +5,7 @@
 use crate::api::{Agent, Client, Job, Token};
 use crate::cause::{Cause, Report};
 use crate::config::Config;
-use crate::harness::{Claude, Launch, Native};
+use crate::harness::{Claude, Launch, Native, RemoteSeen};
 use crate::memory::Memory;
 use crate::socket::Reach;
 use crate::util::{now, record, stamp};
@@ -86,10 +86,10 @@ pub struct Session {
     /// Worked out again at each launch (a respawn keeps it, a resume makes a new one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_control_url: Option<String>,
-    /// Without a link, why not, as its log last said (harness.rs `remote_problem`): reported
-    /// beside the session, so the owner hears that Remote Control didn't start, and why.
+    /// Whether that link is live, since when and why not, as its terminal last said (harness.rs
+    /// `remote_seen`): reported beside the session while it runs. None until the terminal says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remote_control_problem: Option<String>,
+    pub remote_control_link: Option<RemoteLink>,
     /// What its newest answer really ran on, read as each turn ends (harness.rs `ran`) and reported
     /// beside the session. None until a turn says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -128,6 +128,35 @@ fn machine_idle_minutes(sessions: &[Option<u64>], default: u64) -> u64 {
         .map(|m| idle_secs(*m, default))
         .try_fold(0, |most: i64, s| s.map(|s| most.max(s)))
         .map_or(0, |s| (s as u64).div_ceil(60))
+}
+
+/// A Remote Control link's state, as githost reads it (packages/lib/src/remote-control.ts).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct RemoteLink {
+    pub live: bool,
+    /// When githostd saw it become so (ms).
+    pub since: i64,
+    /// Why it isn't live, one of harness.rs `LINK_CAUSES`. None while it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+}
+
+impl RemoteLink {
+    /// The link as now seen: `before` itself where nothing changed, so `since` stays.
+    fn seen(before: Option<RemoteLink>, seen: &RemoteSeen, at: i64) -> RemoteLink {
+        let cause = match seen {
+            RemoteSeen::Live(_) => None,
+            RemoteSeen::Down(why) => Some((*why).to_string()),
+        };
+        match before {
+            Some(b) if b.live == cause.is_none() && b.cause == cause => b,
+            _ => RemoteLink {
+                live: cause.is_none(),
+                since: at,
+                cause,
+            },
+        }
+    }
 }
 
 fn yes() -> bool {
@@ -615,6 +644,8 @@ pub struct Runner {
     mcp: Mutex<Option<String>>,
     /// Sessions githost has live that can't be resumed here, to report as ended (with why).
     unresumable: Mutex<Vec<serde_json::Value>>,
+    /// When the links it knows were last looked at (`look_at_links`).
+    links_looked: Mutex<i64>,
     /// Per session: when its transcript was last sent, and the file's size at the last tick.
     transcript_at: Mutex<HashMap<String, (i64, u64)>>,
     /// The size of a session's conversation when what ran was last read from it (`note_ran`).
@@ -1475,6 +1506,7 @@ impl Runner {
             sandbox_helper: Mutex::default(),
             mcp: Mutex::default(),
             unresumable: Mutex::default(),
+            links_looked: Mutex::default(),
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
             transcript_refused: Mutex::default(),
@@ -2575,34 +2607,75 @@ impl Runner {
 
     /// A session under Remote Control's link, from its terminal, waited for up to `wait` (it's
     /// printed once Remote Control connects, which can be after `claude --bg` returns). Kept on the
-    /// session, so the next report carries it; not found, the next tick looks again.
-    fn note_remote_url(&self, session: &str, wait: Duration) -> Option<String> {
+    /// session, so the next report carries it; not found, the next tick looks again. With a `wait`
+    /// the session was just launched, so what was known before is gone.
+    fn note_remote_link(&self, session: &str, wait: Duration) -> Option<String> {
         let s = self.sessions().into_iter().find(|x| x.session == session)?;
         if !s.agent.remote_control {
             return None;
         }
         let env = self.base_env();
         let began = Instant::now();
-        let (url, problem) = loop {
-            let (u, p) = self.claude.remote_url(&s.native, &env);
-            if u.is_some() || began.elapsed() >= wait {
-                break (u, p.map(str::to_string));
+        let seen = loop {
+            let seen = self.claude.remote_link(&s.native, &env);
+            if matches!(seen, Some(RemoteSeen::Live(_))) || began.elapsed() >= wait {
+                break seen;
             }
             std::thread::sleep(Duration::from_millis(500));
         };
-        if problem.is_some() && problem != s.remote_control_problem {
+        let launched = !wait.is_zero();
+        let (url, before) = if launched {
+            (None, None)
+        } else {
+            (s.remote_control_url.clone(), s.remote_control_link.clone())
+        };
+        let url = match &seen {
+            Some(RemoteSeen::Live(u)) => Some(u.clone()),
+            _ => url,
+        };
+        let link = match &seen {
+            Some(seen) => Some(RemoteLink::seen(before, seen, now() * 1000)),
+            None => before,
+        };
+        if link == s.remote_control_link && url == s.remote_control_url {
+            return url;
+        }
+        if let Some(l) = &link
+            && link != s.remote_control_link
+        {
             record(
                 &self.home,
-                json!({ "session": session, "agent": s.agent.login, "remote_control": problem }),
+                json!({ "session": session, "agent": s.agent.login, "remote_control": l }),
             );
         }
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(session) {
                 x.remote_control_url = url.clone();
-                x.remote_control_problem = problem.clone();
+                x.remote_control_link = link;
             }
         });
         url
+    }
+
+    /// Look at the links of the sessions running under Remote Control: each one not known yet, and
+    /// the others every `link_look_secs`.
+    fn look_at_links(&self) {
+        let due = {
+            let mut at = self.links_looked.lock().unwrap();
+            let due = now() - *at >= self.cfg.link_look_secs as i64;
+            if due {
+                *at = now();
+            }
+            due
+        };
+        for s in self.sessions() {
+            if s.agent.remote_control
+                && s.state == "running"
+                && (due || s.remote_control_link.is_none())
+            {
+                self.note_remote_link(&s.session, Duration::ZERO);
+            }
+        }
     }
 
     /// Whether a job would launch a session under Remote Control in a container whose login is
@@ -3224,7 +3297,7 @@ impl Runner {
             idle_timeout_minutes: job.idle_timeout_minutes,
             turn_from: 0,
             remote_control_url: None,
-            remote_control_problem: None,
+            remote_control_link: None,
             ran: None,
         };
         // The session is the runner's from here, so the helpers answer for it while it clones.
@@ -4101,7 +4174,7 @@ impl Runner {
             idle_timeout_minutes: job.idle_timeout_minutes,
             turn_from: now(),
             remote_control_url: None,
-            remote_control_problem: None,
+            remote_control_link: None,
             ran: None,
         };
         let Some(old) = self.transcript_path(&s) else {
@@ -4782,11 +4855,7 @@ impl Runner {
 
     pub fn tick(&self) {
         self.keep_login();
-        for s in self.sessions() {
-            if s.agent.remote_control && s.state == "running" && s.remote_control_url.is_none() {
-                self.note_remote_url(&s.session, Duration::ZERO);
-            }
-        }
+        self.look_at_links();
         let env = self.base_env();
         let listed_at = now();
         let rows = match self.claude.list(&env) {
@@ -5094,8 +5163,11 @@ impl Runner {
                 if let Some(u) = &s.remote_control_url {
                     v["remote_control_url"] = json!(u);
                 }
-                if let Some(p) = &s.remote_control_problem {
-                    v["remote_control_problem"] = json!(p);
+                // Asleep, nothing holds a link open, and that's no news.
+                if let Some(l) = &s.remote_control_link
+                    && st == "running"
+                {
+                    v["remote_control_link"] = json!(l);
                 }
                 if let Some(r) = &s.ran {
                     v["ran"] = json!(r);
@@ -5517,7 +5589,7 @@ impl Runner {
                 idle_timeout_minutes: None,
                 turn_from: 0,
                 remote_control_url: None,
-                remote_control_problem: None,
+                remote_control_link: None,
                 ran: None,
             };
             if row.is_none() && self.transcript_path(&s).is_none() {
@@ -5930,7 +6002,7 @@ impl Runner {
                             && let Some(u) = job
                                 .session
                                 .as_deref()
-                                .and_then(|s| me.note_remote_url(s, REMOTE_URL_WAIT))
+                                .and_then(|s| me.note_remote_link(s, REMOTE_URL_WAIT))
                         {
                             v["remote_control_url"] = json!(u);
                         }

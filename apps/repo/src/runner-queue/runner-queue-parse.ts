@@ -3,6 +3,7 @@
 // reports) is checked field by field, since crates/runner and githost's callers both send it.
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
+import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
   jobDevcontainerOf,
@@ -467,6 +468,7 @@ function parseReport(body: Json): Report {
         agent: s.agent,
         native_id: optStr(s, "native_id", MAX_ID),
         remote_control_url: linkOf(s.remote_control_url),
+        remote_control_link: remoteControlLinkOf(s.remote_control_link),
         ran: ranOnOf(s.ran),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),

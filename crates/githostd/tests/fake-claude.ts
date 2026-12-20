@@ -68,6 +68,8 @@ type Row = {
   link?: string;
 };
 type Knobs = {
+  /** What the terminal says as its Remote Control link ends, after the line that showed it. */
+  linkEnds?: string;
   /** `claude respawn` fails, as it does where the session's record in ~/.claude/jobs isn't. */
   failRespawn?: boolean;
   resumeCopy?: boolean;
@@ -921,6 +923,8 @@ function logs(id: string): number {
     process.stdout.write(
       `/remote-control is active · open in the Claude app · https://claude.ai/code/${row.link}\n`,
     );
+  if (row.link !== undefined && knobs.linkEnds !== undefined)
+    process.stdout.write(knobs.linkEnds + "\n");
   process.stdout.write("> working\n");
   return 0;
 }

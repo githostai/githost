@@ -4140,6 +4140,35 @@ describe("a session's Remote Control link", () => {
   });
 });
 
+describe("whether a session's Remote Control link is live", () => {
+  it("is as its runner last said, to whoever reads the session, while it runs", async () => {
+    await world();
+    const id = await started();
+    const read = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(
+          (await call(AGENT, await seal("agent"), "GET", "/session", null))
+            .body,
+        ),
+        "remoteControlLink",
+      );
+    await move(moveOf(id, 1, "running"));
+    expect(await read()).toBeNull();
+    const up = { live: true, since: 1_000 } as const;
+    await move(moveOf(id, 2, "running", { remoteControlLink: up }));
+    expect(await read()).toEqual(up);
+    const down = { live: false, since: 2_000, cause: "disconnected" } as const;
+    await move(moveOf(id, 3, "running", { remoteControlLink: down }));
+    expect(await read()).toEqual(down);
+    // A move from a queue that says nothing of it leaves it.
+    await move(moveOf(id, 4, "running"));
+    expect(await read()).toEqual(down);
+    // Asleep, nothing holds a link open.
+    await move(moveOf(id, 5, "asleep", { remoteControlLink: down }));
+    expect(await read()).toBeNull();
+  });
+});
+
 describe("a session's moments, for its supervisors", () => {
   /**
    * The moments the agent's stream holds for its home, oldest first: those after `after` (a mark), as

@@ -143,27 +143,110 @@ pub fn remote_link(out: &str) -> Option<String> {
     })
 }
 
+/// What a session's terminal says of its Remote Control link.
+#[derive(Debug, PartialEq, Clone)]
+pub enum RemoteSeen {
+    /// Live, at this address.
+    Live(String),
+    /// Down, or never up: why, one of [`LINK_CAUSES`].
+    Down(&'static str),
+}
+
+/// Why a link isn't live, in githostd's own words: githost's list of them is
+/// packages/lib/src/remote-control.ts.
+pub const LINK_CAUSES: &[&str] = &[
+    "disconnected",
+    "signed-out",
+    "other-account",
+    "refused",
+    "asked-consent",
+    "refused-settings",
+    "no-login",
+    "not-a-subscription",
+    "org-policy",
+    "base-url",
+    "nonessential-traffic",
+    "unreachable",
+    "did-not-start",
+    "other",
+];
+
+/// The link as the terminal last had it: the later of the last link shown and the last line that
+/// says it ended. What Claude Code prints as a link ends was read in its package (2.1.348), not
+/// seen live. A drop it prints nothing of isn't seen here.
+pub fn remote_seen(out: &str) -> Option<RemoteSeen> {
+    let mut seen = None;
+    for line in out.split(['\n', '\r']) {
+        if let Some(u) = remote_link(line) {
+            seen = Some(RemoteSeen::Live(u));
+        } else if let Some(why) = link_ended(line) {
+            seen = Some(RemoteSeen::Down(why));
+        }
+    }
+    seen.or_else(|| remote_problem(out).map(RemoteSeen::Down))
+}
+
+/// Why a link ended, where `line` is Claude Code saying so. Only at a line's start, whatever marks
+/// come before: an agent's own words about Remote Control are in the same terminal.
+fn link_ended(line: &str) -> Option<&'static str> {
+    let plain = without_escapes(line);
+    let said = plain.trim_start_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/');
+    if said.starts_with("Remote Control disconnected")
+        || said.starts_with("/remote-control is no longer active")
+    {
+        Some("disconnected")
+    } else if said.starts_with("Remote Control stopped") {
+        Some(if said.contains("signed out") {
+            "signed-out"
+        } else if said.contains("different Claude account") {
+            "other-account"
+        } else if said.contains("refused") {
+            "refused"
+        } else {
+            "disconnected"
+        })
+    } else {
+        None
+    }
+}
+
+/// `line` without its terminal escapes (`ESC [ … letter`).
+fn without_escapes(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+        } else if chars.next() == Some('[') {
+            chars.by_ref().find(|c| ('@'..='~').contains(c));
+        }
+    }
+    out
+}
+
+/// What Claude Code's log has in it when Remote Control doesn't start, and the cause each is.
+const SAID: &[(&str, &str)] = &[
+    ("Enable Remote Control?", "asked-consent"),
+    ("--settings file", "refused-settings"),
+    ("not logged in", "no-login"),
+    ("/login", "no-login"),
+    ("API key", "not-a-subscription"),
+    ("subscription", "not-a-subscription"),
+    ("organization", "org-policy"),
+    ("policy", "org-policy"),
+    ("base URL", "base-url"),
+    ("NONESSENTIAL", "nonessential-traffic"),
+    ("nonessential", "nonessential-traffic"),
+    ("Couldn't reach", "unreachable"),
+    ("network", "unreachable"),
+    ("did not start", "did-not-start"),
+];
+
 /// Why a session started with `--remote-control` shows no link, from what Claude Code wrote in its
 /// log, as one of githostd's own words, so it can be echoed where Claude Code's text can't
 /// (util.rs `echo`): the log is the session's, and stays in it. None: nothing about Remote Control
 /// in it yet. The latest line that names it decides.
 pub fn remote_problem(out: &str) -> Option<&'static str> {
-    const SAID: &[(&str, &str)] = &[
-        ("Enable Remote Control?", "asked-consent"),
-        ("--settings file", "refused-settings"),
-        ("not logged in", "no-login"),
-        ("/login", "no-login"),
-        ("API key", "not-a-subscription"),
-        ("subscription", "not-a-subscription"),
-        ("organization", "org-policy"),
-        ("policy", "org-policy"),
-        ("base URL", "base-url"),
-        ("NONESSENTIAL", "nonessential-traffic"),
-        ("nonessential", "nonessential-traffic"),
-        ("Couldn't reach", "unreachable"),
-        ("network", "unreachable"),
-        ("did not start", "did-not-start"),
-    ];
     let line = out.lines().rev().find(|l| {
         let l = l.to_ascii_lowercase();
         l.contains("remote control") || l.contains("remote-control") || l.contains("[bridge")
@@ -576,14 +659,9 @@ impl Claude {
         Ok(())
     }
 
-    /// The session's Remote Control link, as its terminal shows it (`/remote-control is active ·
-    /// … https://claude.ai/code/session_…`), if it has printed it yet.
-    /// Without one, why not, as far as its log says ([`remote_problem`]).
-    pub fn remote_url(
-        &self,
-        n: &Native,
-        env: &[(String, String)],
-    ) -> (Option<String>, Option<&'static str>) {
+    /// The session's Remote Control link as its terminal last had it ([`remote_seen`]). None: the
+    /// terminal says nothing of it, or couldn't be read, which says nothing either.
+    pub fn remote_link(&self, n: &Native, env: &[(String, String)]) -> Option<RemoteSeen> {
         let Ok((0, out, _)) = run_as(
             &self.program,
             &["logs".into(), n.id.clone()],
@@ -592,12 +670,9 @@ impl Claude {
             Duration::from_secs(30),
             self.no_caps.load(std::sync::atomic::Ordering::Relaxed),
         ) else {
-            return (None, Some("unreadable-log"));
+            return None;
         };
-        match remote_link(&out) {
-            Some(u) => (Some(u), None),
-            None => (None, remote_problem(&out)),
-        }
+        remote_seen(&out)
     }
 
     pub fn stop(&self, n: &Native, env: &[(String, String)]) -> Res<()> {
@@ -973,6 +1048,66 @@ mod tests {
         assert_eq!(remote_link("see https://claude.ai/settings"), None);
         let long = format!("https://claude.ai/code/{}", "a".repeat(201));
         assert_eq!(remote_link(&long), None);
+    }
+
+    #[test]
+    fn a_links_end_is_read_where_claude_code_says_it_and_not_from_an_agents_words() {
+        let up = "/remote-control is active · https://claude.ai/code/session_01AbC\n";
+        let live = Some(RemoteSeen::Live(
+            "https://claude.ai/code/session_01AbC".into(),
+        ));
+        let down = |why| Some(RemoteSeen::Down(why));
+        assert_eq!(remote_seen(up), live);
+        for (line, why) in [
+            (
+                "\u{1b}[2m  ⎿ \u{1b}[0mRemote Control disconnected.",
+                "disconnected",
+            ),
+            (
+                "/remote-control is no longer active. Run /remote-control to start a new session.",
+                "disconnected",
+            ),
+            (
+                "Remote Control stopped — the app running this session is signed out of Claude.",
+                "signed-out",
+            ),
+            (
+                "Remote Control stopped — the app running this session is now signed in to a different Claude account",
+                "other-account",
+            ),
+            (
+                "Remote Control stopped: the server refused to reconnect this computer.",
+                "refused",
+            ),
+        ] {
+            assert_eq!(remote_seen(&format!("{up}{line}\n> ")), down(why), "{line}");
+            // Back since.
+            assert_eq!(remote_seen(&format!("{line}\n{up}")), live, "{line}");
+        }
+        assert_eq!(
+            remote_seen(&format!(
+                "{up}I read that Remote Control disconnected, so I'll look.\n"
+            )),
+            live
+        );
+        // Never up, and why; and nothing said of it yet.
+        assert_eq!(
+            remote_seen("Remote Control did not start: no answer."),
+            down("did-not-start")
+        );
+        assert_eq!(remote_seen("> working"), None);
+    }
+
+    /// githostd sends no cause that githost's list doesn't have, and none is left out of its own.
+    #[test]
+    fn every_link_cause_is_in_githosts_list() {
+        let list = include_str!("../../../packages/lib/src/remote-control.ts");
+        for c in LINK_CAUSES {
+            assert!(list.contains(&format!("  \"{c}\",\n")), "{c}");
+        }
+        for (_, c) in SAID {
+            assert!(LINK_CAUSES.contains(c), "{c}");
+        }
     }
 
     #[test]
