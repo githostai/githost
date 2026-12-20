@@ -48,6 +48,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "construct")],
     subrequests: 0,
     summary: "Construct (Account's create). 201, or 409 once constructed.",
+    // Its schema made, table by table, and its record: once in its life. Measured: 347 read, 111 written.
+    rows: { read: 380, written: 130 },
   },
   {
     aspect: "inbox",
@@ -56,6 +58,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "inbox"), service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "The entity.",
+    // Its record.
+    rows: { read: 2, written: 0 },
   },
   {
     aspect: "inbox",
@@ -65,6 +69,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Delete (Account's deletion): deleteAll, which also ends the alarm. Idempotent.",
+    // deleteAll, which no statement counts, and its record read.
+    rows: { read: 2, written: 0 },
   },
   {
     aspect: "threads",
@@ -74,7 +80,10 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A notification arriving (the notify-deliver consumer, invitations, messages; auth's account notices). Idempotent by event; sets marks, and settling runs on the queue. A retired agent's goes on to who stands in for it: the directory and their Inbox.",
-    rows: { read: 10, written: 6 },
+    // A subject new to the Inbox: its slot and its two indexes (4), its event remembered as seen (2),
+    // and the settle that will tell it queued (4); its mention waiting to be heard (1), retention
+    // armed (1), and two old seen events forgotten. Measured with the api suite: 17 read, 13 written.
+    rows: { read: 20, written: 14 },
   },
   {
     aspect: "inbox",
@@ -94,6 +103,12 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "From a retired agent's Inbox: what was addressed to it, for its nearest active ancestor. Idempotent by event. Retired itself since, this one passes it on.",
+    // Its items are the deliveries it carries, each as /deliver costs.
+    rows: {
+      read: 10,
+      written: 2,
+      each: { read: 20, written: 14, most: MAX_EVENTS },
+    },
   },
   {
     aspect: "heir",
@@ -113,6 +128,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At an agent's own Inbox, from the Inbox it's messaging while its other acts are refused: one more such send this hour, counted here across every recipient. Past the rate, 429 with when the next may go.",
+    // The hour's one counter.
+    rows: { read: 4, written: 3 },
   },
   {
     aspect: "stream",
@@ -122,11 +139,12 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A Repo's notifications for this principal, in increasing seq order from its log's fan-out: applied in one transaction and acked, a resend acked again. A retired agent's goes on to who stands in for it, before the ack: the directory and their Inbox.",
-    // Measured at 14 and 25 for one event, 33 and 38 for two. The design's event is 8 and 6.
+    // Measured at 14 and 25 for one event, 33 and 38 for two. The design's event is 8 and 6. Each
+    // event remembered as seen forgets two older than a week (threads-sql.ts seenAdd): 2 more read.
     rows: {
       read: 10,
       written: 12,
-      each: { read: 13, written: 14, most: MAX_EVENTS },
+      each: { read: 15, written: 14, most: MAX_EVENTS },
     },
   },
   {
@@ -137,10 +155,11 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1 + READABLE_CALLS,
     summary:
       "The thread list (?all=&participating=&since=&before=&repoId=&place=&reason=&ready=&cursor=&limit=), each repository it names one the owner reads now.",
-    // A row for each thread on the page, which it doesn't count as items yet: the api suite's list reads
-    // 27 with the object's own. Done with up to 10 threads its reader can't read now
+    // Its items are the page it asks for (?limit=): for each, it walks two threads at most
+    // (threads-sql.ts WALKED_EACH) with the slots of those it shows, and as many again to say where a
+    // short page goes on; whatever the page, it may walk 200 (WALKED_LEAST), twice. Done with up to 10 threads its reader can't read now
     // (threads-named.ts FORGET_AT_ONCE), 8 rows each.
-    rows: { read: 20, written: 80 },
+    rows: { read: 420, written: 80, each: { read: 5, written: 0, most: 100 } },
   },
   {
     aspect: "threads",
@@ -150,7 +169,9 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       'The unread count, to at most 10 (the header\'s dot, and "9+" in its label).',
-    rows: { read: 10, written: 0 },
+    // An agent's credential whose chain or scope has changed since it last called rewrites the
+    // chain's one row first (chain-sql.ts), as any of its calls does: 2 written.
+    rows: { read: 10, written: 2 },
   },
   {
     aspect: "threads",
@@ -168,6 +189,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Mark read up to a time, optionally in one repository.",
+    // A page of threads/read's READ_PAGE threads and their slots; threads/read does the rest a page a turn.
+    rows: { read: 480, written: 110 },
   },
   {
     aspect: "threads",
@@ -176,6 +199,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Mark one thread read.",
+    // The thread and its slot.
+    rows: { read: 10, written: 3 },
   },
   {
     aspect: "threads",
@@ -184,6 +209,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Mark one thread done.",
+    // The thread and its slot.
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "threads",
@@ -212,6 +239,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A message to this Inbox's owner, for its sender or the owner: when it was sent and when it was read (an agent's session took it in, or a person read it), null until then. Anyone else, and a message that isn't here, 404.",
+    // The message's own slot.
+    rows: { read: 4, written: 0 },
   },
   {
     aspect: "channel",
@@ -322,6 +351,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: READABLE_CALLS,
     summary:
       "A budget covers the agent: lines from people and agents outside wake it as the rest do (from the wake consumer in auth).",
+    // The wake's state, and what's ready offered to its open channels, as a take reads it.
+    rows: { read: 90, written: 8 },
   },
   {
     aspect: "watches",
@@ -353,6 +384,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1 + READABLE_CALLS,
     summary:
       "The repositories the principal watches and reads now, by id, paged (asked as GET /watches asks).",
+    // A page of at most PAGE watches, each with its repository.
+    rows: { read: 210, written: 0 },
   },
   {
     aspect: "involved",
@@ -365,6 +398,8 @@ const INBOX_ROUTES: readonly Route[] = [
     ],
     subrequests: 1,
     summary: "Involvement search (?q=&cursor=&limit=).",
+    // A page of at most PAGE matches, through the full-text index.
+    rows: { read: 210, written: 0 },
   },
   {
     aspect: "involved",
@@ -398,6 +433,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "One mute in force (a repository's subscription, GET /repos/:o/:r/subscription); 404 when there's none, or when it's outside a narrowed token's repositories.",
+    // The one mute.
+    rows: { read: 3, written: 0 },
   },
   {
     aspect: "mutes",
@@ -434,6 +471,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Register a push device, or renew one (renews names the old deviceId, and keeps its name and quiet hours). 422 full past MAX_DEVICES; 422 push-service for an endpoint not at a known push service.",
+    // The devices, to MAX_DEVICES, and the one it writes.
+    rows: { read: 12, written: 4 },
   },
   {
     aspect: "push",
@@ -442,6 +481,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Rename a device, or set or clear its quiet hours.",
+    // The one device.
+    rows: { read: 4, written: 3 },
   },
   {
     aspect: "push",
@@ -450,6 +491,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
     summary: "Remove a device.",
+    // The one device, and its queued pushes' mark.
+    rows: { read: 4, written: 3 },
   },
   {
     aspect: "push",
@@ -459,6 +502,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Send a test push (the one request route with an outside call): {result} sent, gone, retry or refused.",
+    // The one device, and the hour's counter.
+    rows: { read: 4, written: 2 },
   },
   {
     aspect: "push",
@@ -468,6 +513,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Presence: the principal is looking at a thread, so a push can wait.",
+    // The presence row, and the thread it reads with its slot.
+    rows: { read: 14, written: 4 },
   },
   {
     aspect: "push",
@@ -481,6 +528,8 @@ const INBOX_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "?hours= (1 to 168, the default): the hours that counted anything, oldest first. The owner's, or a site administrator's through api's `notification-stats` seal for them (api asks auth first).",
+    // An hour's row for each of the STATS_HOURS it asks, at most.
+    rows: { read: 170, written: 0 },
   },
 ];
 

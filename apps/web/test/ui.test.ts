@@ -7,6 +7,7 @@
 // browser ($PROGRAM_BROWSER) when set, else a local Chrome ($CHROME_PATH or the usual install
 // locations); without either they skip. UI_TEST_AXE_OFF=rule,rule turns named axe rules off.
 import type { RolesHere } from "../src/lib/roles.ts";
+import { stamp } from "../src/lib/flash.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -1287,11 +1288,29 @@ void describe("server rendering", () => {
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
     assert.equal(res.status, 200);
     const html = await res.text();
-    // The panel at the top, and the label beside its name.
-    assert.match(html, /You retired it <time/);
+    // One quiet line at the top, and the label beside its name.
+    assert.match(html, /Retired by you <time/);
+    assert.doesNotMatch(html, /It does nothing now/);
     assert.match(
       html,
       /The \$3\.25 it hadn't spent went back to <a href="\/agents\/ada\/builder-1"[^>]*>ada\/builder-1<\/a>/,
+    );
+    // Right after retiring it, only the Done note, which carries where its budget's left went.
+    const done = "ada/old-scribe is retired.";
+    const just = await (
+      await fetch(
+        `${base}/agents/ada/old-scribe?done=${encodeURIComponent(done)}`,
+        {
+          headers: {
+            cookie: `${headers.cookie}; githost_flash=${await stamp(`done=${done}`)}`,
+          },
+        },
+      )
+    ).text();
+    assert.doesNotMatch(just, /Retired by you <time/);
+    assert.match(
+      just,
+      /ada\/old-scribe is retired\. The \$3\.25 it hadn't spent went back to/,
     );
     // Nothing on it acts: no Start, Fund, Stop, Revoke or tokens to manage.
     assert.doesNotMatch(
@@ -3995,29 +4014,47 @@ void describe("server rendering", () => {
     assert.equal(posted.status, 303);
     // The issue it opened is the answer, with no line above it saying so (design-chief).
     assert.equal(posted.headers.get("location"), "/acceptance/atlas/issues/6");
-    // Add to a project, from the issue's sidebar: a post naming no project is refused on the page.
+    // Projects' Save, from the issue's sidebar: a post that changes nothing says so, and one past
+    // five changes is refused whole, before any Project is asked.
+    const sixChanges = await fetch(`${base}/acceptance/atlas/issues/5`, {
+      method: "POST",
+      body: new URLSearchParams([
+        ["action", "project-save"],
+        ...["1", "2", "3", "4", "5", "6"].map((id): [string, string] => [
+          "project",
+          id,
+        ]),
+      ]),
+      headers: { origin: base, cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(sixChanges.status, 303);
+    assert.match(
+      sixChanges.headers.get("location")!,
+      /failed=You\+can\+change\+up\+to\+5\+projects\+at\+a\+time\..*#side-projects$/,
+    );
     const unnamed = await fetch(`${base}/acceptance/atlas/issues/5`, {
       method: "POST",
-      body: new URLSearchParams({ action: "project-add", project: "" }),
+      body: new URLSearchParams({ action: "project-save", project: "" }),
       headers: { origin: base, cookie: `githost_session=${SESSION}` },
       redirect: "manual",
     });
     assert.equal(unnamed.status, 303);
     assert.match(
       unnamed.headers.get("location")!,
-      /failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
+      /done=Nothing\+changed\..*#side-projects$/,
     );
     // The same from a pull request's sidebar, which comes back to the pull request.
     const unnamedPull = await fetch(`${base}/acceptance/atlas/pull/3`, {
       method: "POST",
-      body: new URLSearchParams({ action: "project-add", project: "" }),
+      body: new URLSearchParams({ action: "project-save", project: "" }),
       headers: { origin: base, cookie: `githost_session=${SESSION}` },
       redirect: "manual",
     });
     assert.equal(unnamedPull.status, 303);
     assert.match(
       unnamedPull.headers.get("location") ?? "",
-      /^\/acceptance\/atlas\/pull\/3\?.*failed=Not\+added%3A\+Choose\+a\+project\..*#side-projects$/,
+      /^\/acceptance\/atlas\/pull\/3\?.*done=Nothing\+changed\..*#side-projects$/,
     );
     const open = (fields: [string, string][]) =>
       fetch(`${base}/acceptance/atlas/issues/new`, {

@@ -17,8 +17,11 @@ import * as RetentionSql from "./retention-sql.ts";
 
 /** A thread, or a slot with nothing due, is kept this long after its last update. */
 const KEEP_MS = 152 * 86_400_000;
-/** Rows one prune deletes at most from each table. */
-const PRUNE_PAGE = 2_000;
+/**
+ * Rows one prune deletes at most from each table: a full page queues the next turn at once, so a
+ * smaller page costs no more in all, and keeps each turn's transaction short.
+ */
+const PRUNE_PAGE = 500;
 /** The least time between one walk of the slots and the next: each reads every slot. */
 const WALK_MS = 7 * 86_400_000;
 /** The class a deliver arms under. */
@@ -41,6 +44,9 @@ const prunePolicy: Queue.TypePolicy = {
     "Pruning late costs only storage: the rows it deletes are past retention, which nothing reads. " +
     "It can throw only on a bug; dropped, the next deliver finds the mark unset and arms it again.",
   cost: 0,
+  // A page of PRUNE_PAGE from each of threads (a row and its three indexes), slots (read by key, and
+  // those gone with their asks) and involvement (a row, its indexes and its full-text entry).
+  rows: { read: 4_500, written: 8_000 },
 };
 
 /** A cause: rows updated at `t` expire at `t + KEEP_MS`. Call inside the cause's transaction. */
