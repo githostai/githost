@@ -17,6 +17,21 @@ pub const USER_AGENT: &str = match option_env!("GITHOSTD_RELEASE") {
     None => concat!("githost-runner/", env!("CARGO_PKG_VERSION"), "-dev"),
 };
 
+/// This program's version, as `USER_AGENT` says it.
+pub fn version() -> &'static str {
+    USER_AGENT.trim_start_matches("githost-runner/")
+}
+
+/// `said` when it reads as a version, as githost takes one: a digit first, then up to 39 of digits,
+/// letters, `.`, `+` and `-`.
+pub fn a_version(said: &str) -> Option<String> {
+    let mut b = said.bytes();
+    let ok = said.len() <= 40
+        && b.next().is_some_and(|c| c.is_ascii_digit())
+        && b.all(|c| c.is_ascii_alphanumeric() || b".+-".contains(&c));
+    ok.then(|| said.to_string())
+}
+
 const fn same(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
@@ -376,6 +391,19 @@ mod tests {
             "{text}"
         );
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn a_version_is_what_githost_takes_as_one() {
+        use super::a_version;
+        for ok in ["0.2.0", "0.2.0-dev", "2.1.348", "1.0.0+build.5"] {
+            assert_eq!(a_version(ok).as_deref(), Some(ok));
+        }
+        for no in ["", "v0.2.0", "(Claude", "0.2 0", "1;rm", &"9".repeat(41)] {
+            assert_eq!(a_version(no), None, "{no}");
+        }
+        assert!(super::version().starts_with(env!("CARGO_PKG_VERSION")));
+        assert!(a_version(super::version()).is_some());
     }
 
     #[test]
