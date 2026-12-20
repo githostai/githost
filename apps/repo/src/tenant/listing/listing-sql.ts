@@ -640,6 +640,32 @@ function setGoal(
   );
 }
 
+/**
+ * Its goal and its spend, as if never told (its run, choice, stop and machine are always told): its
+ * account went back, and tells again what it has of either.
+ */
+function forgetTold(sql: SqlStorage, accountId: number, at: number): void {
+  patch(
+    sql,
+    accountId,
+    {
+      goal_state: null,
+      goal_sentence: null,
+      goal_set_by: null,
+      goal_set_at: null,
+      claimed_at: null,
+      called_at: null,
+      goal_said: null,
+      spent: null,
+      budget: null,
+      allotted: null,
+      exhausted_at: null,
+    },
+    () => false,
+    at,
+  );
+}
+
 /** Its chosen model and effort, and its caps (account/model): the row alone, never its order. */
 function setChoice(
   sql: SqlStorage,
@@ -947,6 +973,7 @@ export {
   bumpCreated,
   fill,
   fillAfter,
+  forgetTold,
   insert,
   listingMigrations as migrations,
   page,

@@ -128,6 +128,7 @@ function fakes(
         }),
         removeStatus: () => Promise.resolve(),
         audit: () => Promise.resolve(),
+        isPublic: async () => true,
         unlist: async () => undefined,
         grant: () => Promise.reject(new Error("no grant reads here")),
       },

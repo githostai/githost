@@ -101,10 +101,13 @@ const CALLS = {
     const ref = refOf(f);
     return AccountClient.restartAccount(access, ref);
   },
-  "POST /pitr/ended": (f: AnyFixture, sent: Sent[]) => {
+  "POST /pitr/ended": (
+    f: Fixture<{ readonly at: number }, unknown>,
+    sent: Sent[],
+  ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return AccountClient.endPitr(access, ref);
+    return AccountClient.endPitr(access, ref, f.body.at);
   },
   "POST /verify": (
     f: Fixture<Credential.VerifyBody, unknown>,

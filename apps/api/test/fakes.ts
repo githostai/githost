@@ -20,6 +20,7 @@ import { CREDENTIAL_FIXTURES } from "@githost/auth/fixtures/credential";
 import { SESSION_FIXTURES } from "@githost/auth/fixtures/session";
 import type * as Credential from "@githost/auth/credential";
 import type { PitrAnswer } from "@githost/lib/pitr";
+import type * as Pitr from "@githost/repo/pitr";
 import type * as Rate from "@githost/lib/ratelimit";
 import type { State as RateState } from "@githost/lib/ratelimit";
 import type {
@@ -1036,9 +1037,44 @@ function fakePitr(s: Sent): Answer | undefined {
     status: 200,
     body: {
       bookmark: typeof at === "number" ? "at-" + String(at) : "b",
-      undo: "undo-b",
+      undo: field(s.body, "bookmark") === "stuck" ? "gone" : "undo-b",
     } satisfies PitrAnswer,
   };
+}
+
+/**
+ * A repository's, whose `POST /pitr` says what it is now and whose `POST /pitr/ended` answers: recovered
+ * to the bookmark "theirs" it had another owner then, and to "stuck" too, which can't be undone.
+ */
+function fakeRepoPitr(s: Sent): Answer | undefined {
+  const pitr = fakePitr(s);
+  if (pitr?.status === 200)
+    return {
+      status: 200,
+      body: {
+        ...(pitr.body as PitrAnswer),
+        was: {
+          visibility: "private",
+          epoch: ["theirs", "stuck"].includes(String(field(s.body, "bookmark")))
+            ? 88
+            : 0,
+          version: 4,
+        },
+      } satisfies Pitr.Set,
+    };
+  if (pitr?.status !== 204) return pitr;
+  return field(field(s.body, "was"), "epoch") === 88
+    ? {
+        status: 422,
+        body: {
+          type: "changed-hands",
+          message: "the repository had another owner at that moment",
+        },
+      }
+    : {
+        status: 200,
+        body: { keptNarrower: true } satisfies Pitr.EndedAnswer,
+      };
 }
 
 /** An administrator's reads of an account: mona (101), her agent scout, and octo-org (3). */
@@ -3063,6 +3099,7 @@ const REPO_VIEW: Repo.View = {
     defaultBranch: "main",
     state: "live",
     generation: 0,
+    epoch: 0,
     parentId: null,
     archivedAt: null,
     wikiOf: null,
@@ -3205,7 +3242,7 @@ async function fakeRepo(
   log: readonly Refs.AcceptanceLogEntry[],
   hidden = false,
 ): Promise<Answer> {
-  const pitr = fakePitr(s);
+  const pitr = fakeRepoPitr(s);
   if (pitr !== undefined) return pitr;
   if (s.method === "GET" && s.path === "/")
     return hidden ? NOT_FOUND : { status: 200, body: REPO_VIEW };

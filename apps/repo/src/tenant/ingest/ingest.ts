@@ -23,8 +23,10 @@ interface StreamRef {
   /** The repository's or the account's id. */
   readonly id: number;
   /**
-   * A repository's transfer generation: a newer one restarts the stream here at seq 1, and an older
-   * one is answered 410 `stream-superseded`. Absent for an account's stream (0).
+   * Which run of the stream this is: a repository's transfer generation, or when an account's stream
+   * last started over, in ms (auth's start-over-ops.ts). Absent: 0. A newer one restarts the stream
+   * here at seq 1, and an older one is answered 410 `stream-superseded`. An
+   * account's newer one whose grant is no newer than the one held is answered 409 `grant-held`.
    */
   readonly epoch?: number | undefined;
 }
@@ -574,12 +576,22 @@ interface WikiPageRemovedEvent extends StreamEventBase {
   readonly path: string;
 }
 
+/**
+ * Every event a Tenant takes. To drop a type, first carry across the items of it that senders still hold
+ * (a Repo's stream_held, an Account's StreamEvent): a Tenant stops a stream at a type it doesn't know,
+ * since it might take access away, so one left behind holds up everything after it.
+ */
 type StreamEvent = AccountEvent | RepoEvent;
 
 interface DeliverBody {
   readonly stream: StreamRef;
   /** In seq order, not necessarily contiguous: each past the Tenant's last ack is applied, the rest skipped. */
   readonly events: readonly StreamEvent[];
+  /**
+   * An agent's newest grant, where a backlog keeps it out of `events`: what it takes away applies now,
+   * and the rest in its turn (ingest-ops.ts narrowAhead).
+   */
+  readonly ahead?: StreamEvent | undefined;
 }
 
 /**

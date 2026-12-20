@@ -62,80 +62,10 @@
    A sheet an island draws (a live job's log) counts too: the island's element is box-less. So does
    one Pagination wraps with its pager (`.paged`). An
    empty state in the sheet's place counts as the sheet, so a head doesn't move when its section empties. */
-:where(
-  .sec-head,
-  .section-head,
-  .set-head,
-  .sec-sub,
-  .set-sub,
-  .lede,
-  .ct-h,
-  .pf-head,
-  .rp-recent-head,
-  .set-sec > h2,
-  .set-sec > h3,
-  section > h2,
-  section > h3
-):has(
-  ~ :is(
-    .box,
-    .panel,
-    .sheet,
-    .set-sheet,
-    .ct-list,
-    .ag-sheet,
-    .ct,
-    .stages,
-    .stage-jobs,
-    .job-log,
-    .sheet-stack,
-    .feed,
-    .diff-tree,
-    .confirm,
-    .pf-creds,
-    .blankslate,
-    .empty
-  ),
-  ~ astro-island
-    > :is(
-      .box,
-      .panel,
-      .sheet,
-      .set-sheet,
-      .ct-list,
-      .ag-sheet,
-      .ct,
-      .stages,
-      .stage-jobs,
-      .job-log,
-      .sheet-stack,
-      .feed,
-      .diff-tree,
-      .confirm,
-      .pf-creds,
-      .blankslate,
-      .empty
-    ),
-  ~ .paged
-    > :is(
-      .box,
-      .panel,
-      .sheet,
-      .set-sheet,
-      .ct-list,
-      .ag-sheet,
-      .ct,
-      .stages,
-      .stage-jobs,
-      .job-log,
-      .sheet-stack,
-      .feed,
-      .diff-tree,
-      .confirm,
-      .pf-creds,
-      .blankslate,
-      .empty
-    )
-) {
+:where(.sec-head, .section-head, .set-head, .sec-sub, .set-sub, .lede, .ct-h, .pf-head, .rp-recent-head, .set-sec > h2, .set-sec > h3, section > h2, section > h3):has(
+    ~ :is(.box, .panel, .sheet, .set-sheet, .ct-list, .ag-sheet, .ct, .stages, .stage-jobs, .job-log, .sheet-stack, .feed, .diff-tree, .confirm, .pf-creds, .blankslate, .empty),
+    ~ astro-island > :is(.box, .panel, .sheet, .set-sheet, .ct-list, .ag-sheet, .ct, .stages, .stage-jobs, .job-log, .sheet-stack, .feed, .diff-tree, .confirm, .pf-creds, .blankslate, .empty),
+    ~ .paged > :is(.box, .panel, .sheet, .set-sheet, .ct-list, .ag-sheet, .ct, .stages, .stage-jobs, .job-log, .sheet-stack, .feed, .diff-tree, .confirm, .pf-creds, .blankslate, .empty)
+  ) {
   padding-inline: var(--head-inset);
 }
