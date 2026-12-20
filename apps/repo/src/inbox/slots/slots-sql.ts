@@ -405,10 +405,10 @@ function unheardSlots(
 }
 
 /** Where a line stands in slots_unacked's order: its newest event, then its key's bytes. */
-interface AgeOrder {
+type AgeOrder = {
   readonly at: number;
   readonly keyBytes: string;
-}
+};
 
 /** Oldest first, and by key as SQLite orders it, so `after` never passes over a line. */
 function byAge(a: AgeOrder, b: AgeOrder): number {
