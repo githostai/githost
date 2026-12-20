@@ -86,7 +86,7 @@ A push, a comment or a merge is recorded once, in the repository's log, by `apps
 - **To CI:** a dispatch, if it could start a workflow.
 - **To webhooks:** a delivery to each one that asked for this event.
 
-Each Tenant and Inbox gets its own numbered stream. It acknowledges what it has, and the repository sends again from there after a failure, so nothing is skipped or applied twice.
+Each Tenant and Inbox gets its own numbered stream. It acknowledges what it has, and the repository sends again from there after a failure, so nothing is skipped or applied twice. [When something happens](docs/contributing/events.md) covers adding an event or something that hears one.
 
 **A notification** waits briefly in the Inbox first. Ten quick comments become one notification, and something already undone becomes none. Then:
 
