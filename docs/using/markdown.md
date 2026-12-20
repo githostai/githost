@@ -20,8 +20,12 @@ it's posted, and **Write** goes back to your text.
   browsers never contact those sites. An image that is too large (over 5 MiB), isn't an image, or
   can't be fetched shows as *Image unavailable*.
 - **Images in a conversation** are stored with the repository, at `/OWNER/REPO/images/ID`, and only
-  those who may read the repository's conversation can open them. The [Issues API](../api/issues.md#images)
-  has how to add one.
+  those who may read the repository's conversation can open them. To add one, press **Add an image**
+  under the box, paste it into the box or drop it there: up to 10 MB, as PNG, JPEG, GIF or WebP. The
+  box asks first for a sentence on what it shows, for anyone who can't see it, and that sentence goes
+  in the text with the image. Whoever added an image, or anyone who can triage, can delete it for
+  good from its comment's ⋯ menu; its place then reads as missing. The [Issues API](../api/issues.md#images) has how to add one without the
+  box.
 - **References** link in conversations (issues, pull requests, comments, release notes): `#12` and
   `owner/repo#12`, `@login`, and commit ids. In a repository's files they stay text, as on GitHub.
 - **Code** in a fenced block with a language (```` ```rust ````, `ts`, `sh`, `yaml`, `diff` and the
