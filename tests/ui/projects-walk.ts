@@ -3596,7 +3596,17 @@ try {
         },
         [BASE + path, body],
       );
-    const i = await context(ines.session);
+    // Someone who only reads the repository, whatever earlier sections gave ines (people makes her
+    // a writer).
+    await api("POST", "/admin/users", { login: "otto" }).catch(() => undefined);
+    const ottoLink = await call<{ url: string }>(
+      session,
+      "POST",
+      "/api/admin/signin/links",
+      { login: "otto" },
+    );
+    const otto = await signInByLink(BASE, ottoLink.url, "otto", "otto");
+    const i = await context(otto.session);
     await i.page.goto(BASE + "/rhea/harbor/projects");
     for (const op of [
       "op=folder&name=sneaky&parent=",
@@ -3611,20 +3621,6 @@ try {
       );
     }
     await i.ctx.close();
-    const out = await context(null);
-    await out.page.goto(BASE + "/signin");
-    let r = { status: 0, text: "" };
-    let n = 0;
-    for (; n < 400; n++) {
-      r = await post(out.page, "/signin", "name=rhea&token=not-a-token");
-      if (r.status !== 401) break;
-    }
-    check(
-      "signing in over the limit says to wait, with a 429",
-      r.status === 429,
-      [n, r.status, r.text.slice(0, 300)],
-    );
-    await out.ctx.close();
   });
 
   await section("reader", async () => {
@@ -3740,6 +3736,45 @@ try {
       await picture(p, "reader-dates.desk-light");
     }
     await four("reader-table", main.path + "/views/1", ines.session);
+  });
+
+  // Last, since a run of refused sign-ins slows every request after it (429).
+  await section("limit", async () => {
+    const post = async (p: Page, path: string, body: string) =>
+      p.evaluate(
+        async ([a, b]) => {
+          const f = await fetch(a!, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: b!,
+          });
+          return {
+            status: f.status,
+            text: (await f.text())
+              .replace(
+                /<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g,
+                " ",
+              )
+              .replace(/\s+/g, " ")
+              .slice(0, 3000),
+          };
+        },
+        [BASE + path, body],
+      );
+    const out = await context(null);
+    await out.page.goto(BASE + "/signin");
+    let r = { status: 0, text: "" };
+    let n = 0;
+    for (; n < 400; n++) {
+      r = await post(out.page, "/signin", "name=rhea&token=not-a-token");
+      if (r.status !== 401) break;
+    }
+    check(
+      "signing in over the limit says to wait, with a 429",
+      r.status === 429,
+      [n, r.status, r.text.slice(0, 300)],
+    );
+    await out.ctx.close();
   });
 } catch (e) {
   bad++;
