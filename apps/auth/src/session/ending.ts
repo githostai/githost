@@ -177,7 +177,8 @@ function sentence(
     case "start-failed":
       return "couldn't start";
     case "closed":
-      return "closed on " + its;
+      // Only a person's own computer is closed by hand.
+      return "closed on its " + (place ?? "computer");
     case "ended":
       return "its session ended on " + its;
   }
@@ -437,6 +438,8 @@ interface MomentFacts {
   readonly detail: string | null;
   /** Who stopped, retired or renewed it, by login; null when unknown. */
   readonly by: string | null;
+  /** Where its session ran, where the reader knows; "its machine" otherwise. */
+  readonly place?: Place | null;
 }
 
 /**
@@ -445,8 +448,7 @@ interface MomentFacts {
  */
 function momentEnding(m: MomentFacts): Ending | null {
   const text = m.detail ?? "";
-  // A moment doesn't say where its session ran.
-  const ending = endingAt.bind(undefined, null);
+  const ending = endingAt.bind(undefined, m.place ?? null);
   const fromText = (fallback: Cause, waking = false): Ending =>
     ending(causeOfText(text) ?? fallback, m.by, text, m.until, waking);
   if (m.moment === "waiting") return ending("limit", null, text, m.until, true);
@@ -463,6 +465,7 @@ function momentEnding(m: MomentFacts): Ending | null {
       // The moment keeps the session's whole `endedWhy` as its detail (session-ops' endedMoment):
       // read it as the session is read, so both say the same thing.
       return endingOf({
+        place: m.place ?? null,
         state: "ended",
         endedWhy: m.detail ?? m.why,
         wakeRefused: null,
