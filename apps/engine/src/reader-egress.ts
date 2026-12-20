@@ -1,5 +1,5 @@
-// What a reader's Container may ask of its egress (design/engine-reads.md §8): reads of packs and
-// their indexes, and the parts of the flights it builds (program clone-via-r2.md), nothing else,
+// What a reader's Container may ask of its egress: reads of packs and
+// their indexes, and the parts of the flights it builds, nothing else,
 // whatever its token says. Its token still names the repository and
 // its grants the other prefixes (egress.ts), as for any engine's call. Pure, for the tests.
 

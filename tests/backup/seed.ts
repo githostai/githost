@@ -959,7 +959,7 @@ export async function seed({
         ada.token,
       );
       if (listed.status === 404) {
-        // The system doesn't list runs yet (program notebooks/route-audit.md): run.ts waits for CI
+        // The system doesn't list runs yet: run.ts waits for CI
         // to settle in storage instead, and the snapshot leaves runs out.
         m.notes.push("GET actions/runs: 404 on this code");
         unlisted = true;

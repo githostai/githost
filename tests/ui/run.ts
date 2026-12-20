@@ -209,7 +209,7 @@ const PAGES = (s: { pulls: Record<string, string | number> }): UiPage[] => [
   // A required gate githost ran itself (app_id 15368) beside a reported check: ready to merge.
   { id: "pull-satisfied", path: `/geo/atlas/pull/${s.pulls.satisfied}` },
   { id: "code", path: "/geo/atlas" },
-  // A record repository's home (.githost/config), and a long notebook read as a document.
+  // A repository that keeps STATUS.md and PLAN.md as files (its README leads), and a long notebook read as a document.
   { id: "record", path: "/geo/orbit" },
   {
     id: "notebook",

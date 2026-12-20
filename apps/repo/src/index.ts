@@ -1,4 +1,4 @@
-// The repo Worker (program system-design.md): the Domains a repository and its owner live in, and
+// The repo Worker: the Domains a repository and its owner live in, and
 // RepoService, the service scope the fronts call (src/service.ts). It exports what
 // config/workers.ts says it defines, and RepoService by name and as the default.
 export { RepoDomain } from "./repo/repo-domain.ts";

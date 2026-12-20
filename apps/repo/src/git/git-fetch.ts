@@ -1,4 +1,4 @@
-// A fetch's plan, in the repository's RepoDomain (system-design.md's clone table): authorize the
+// A fetch's plan, in the repository's RepoDomain: authorize the
 // read, then choose how it's served, and grant the engine exactly that. RepoService carries it out;
 // no byte of the fetch passes through here. Ported from the gateway's git.ts upload-pack and
 // Repo.fetchState:
@@ -9,7 +9,7 @@
 //   ref's, kept tip's or pull request's) is the engine's upload-pack, which serves a want by id only
 //   when something in the repository reaches it (packs/readable-ops.ts);
 // - a want that's a fork pull's head (advertised as refs/pull/<n>/head, git-sql.ts) is the engine's
-//   too, with that head's packs lent for the call, as a fork pull's read is (forks.md, fork reads):
+//   too, with that head's packs lent for the call, as a fork pull's read is:
 //   this repository's own packs lack the fork's commits.
 import type * as Acts from "../acts/acts.ts";
 import {
@@ -149,10 +149,10 @@ async function planFetch(
     const network = ForksSql.selectNetwork(sql);
     return {
       engine,
-      // A flight's follow outlives the call's 10-minute grant (cover-flight.md, "A follow past ten
-      // minutes"): its own, accepted only by /flight/follow and only for this repository's flights,
-      // which the engine looks up by the grant's repo. Only for a reader nothing is judged for
-      // (readable) and no fork's packs are lent to: any flight here holds only what it may read.
+      // A flight's follow outlives the call's 10-minute grant: its own, accepted only by
+      // /flight/follow and only for this repository's flights, which the engine looks up by the
+      // grant's repo. Only for a reader nothing is judged for (readable) and no fork's packs are
+      // lent to: any flight here holds only what it may read.
       ...(readable === undefined && keys.length === 0
         ? { follow: { ...(await grant("follow")), reader } }
         : {}),
@@ -259,7 +259,7 @@ async function planFetch(
           reader,
           jobId: asked.jobId,
           stream: { acks: [], ready: true, shallowInfo: NO_SHALLOW },
-          // A whole cover built as a flight: followed as it's written (cover-flight.md). Only here,
+          // A whole cover built as a flight: followed as it's written. Only here,
           // where every want is a ref's and nothing is shallow or filtered: a reader that would be
           // judged (readable) never reaches this branch, so a shared pack holds nothing hidden from it.
           ...(asked.flight === undefined
@@ -351,7 +351,7 @@ async function grantFor(
 ): Promise<{ grant: string; scope: GrantScope }> {
   const repo = storageKey(context.entity.repoId);
   const own = packs.map((p) => p.key);
-  // A fork pull's read: the head's live keys after this repository's own (forks.md, fork reads).
+  // A fork pull's read: the head's live keys after this repository's own.
   const keys = [...own, ...borrowed.filter((k) => !own.includes(k))];
   // Only the reclaim list's keys, and never a live one: the engine retires what `forget` names.
   const live = new Set(keys);

@@ -1,4 +1,4 @@
-// The forks aspect's routes (forks.md). Object routes are within the Repo DO: the parent's snapshot
+// The forks aspect's routes. Object routes are within the Repo DO: the parent's snapshot
 // and refs page (repo's own calls) and its list. The service route is RepoService's create.
 import {
   anonymous,
@@ -41,7 +41,7 @@ const FORKS_ROUTES: readonly Route[] = [
     accepts: [FORK],
     subrequests: 2,
     summary:
-      "In a pull's head repository (or a fork's parent), for the other's read ({base, networkId, visibility, reader, track?, ref?} → {keys, tip?, packs?}): its live pack keys, for one grant over both (forks.md, fork reads). 403 when it isn't in that network; 422 when the borrower's visibility is wider than its own (a loan never shows objects to more readers). Checked on every loan, never cached, and only while `reader` (merge-upstream's caller, or a pull's author) reads it here: can() for them, the Tenant's role 1 and an agent's home grant 1; 403 `unreadable` otherwise. `track`: a branch the base opens a pull from; its pushes then tell the base (forks/sync-outgoing). `ref`: a branch whose tip it answers, with its packs whole (merge-upstream).",
+      "In a pull's head repository (or a fork's parent), for the other's read ({base, networkId, visibility, reader, track?, ref?} → {keys, tip?, packs?}): its live pack keys, for one grant over both. 403 when it isn't in that network; 422 when the borrower's visibility is wider than its own (a loan never shows objects to more readers). Checked on every loan, never cached, and only while `reader` (merge-upstream's caller, or a pull's author) reads it here: can() for them, the Tenant's role 1 and an agent's home grant 1; 403 `unreadable` otherwise. `track`: a branch the base opens a pull from; its pushes then tell the base (forks/sync-outgoing). `ref`: a branch whose tip it answers, with its packs whole (merge-upstream).",
   },
   {
     aspect: "forks",

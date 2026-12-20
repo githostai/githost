@@ -1,4 +1,4 @@
-// The RunnerQueue Domain's contract (program design/runner-queue.md, ../runner-queue-domain.md):
+// The RunnerQueue Domain's contract:
 // one per registered runner, holding the runner row, its jobs and their leases, its view of the
 // sessions on it, the folders it last reported, and the outbox of session moves for Account.
 //
