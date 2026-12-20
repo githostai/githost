@@ -18,6 +18,9 @@ const ASKED = {
   review: { words: "asks for your review", act: "Review" },
   approval: { words: "a run to approve", act: "Approve" },
   key: { words: "asks for a key", act: "Give a key" },
+  // A computer of theirs asks whether its agents' transcripts come to githost (githost#481): its words name
+  // the computer (transcriptsWords).
+  transcripts: { words: "", act: "Choose" },
   invitation: { words: "an invitation", act: "Accept" },
   assigned: { words: "assigned to you", act: "Open" },
   mention: { words: "mentions you", act: "Open" },
@@ -64,6 +67,20 @@ export async function readReady(s: Services): Promise<Ready> {
   });
 }
 
+/** auth's title for a computer's question: "Transcripts from <the computer's name>". */
+const TRANSCRIPTS_FROM = "Transcripts from ";
+
+/**
+ * What a computer's question says under its title, naming the computer rather than leaving the reader a
+ * pronoun to resolve: "Agents' transcripts stay on Ada's laptop until you choose whether they come to githost."
+ */
+export function transcriptsWords(title: string): string {
+  const name = title.startsWith(TRANSCRIPTS_FROM)
+    ? title.slice(TRANSCRIPTS_FROM.length)
+    : "this computer";
+  return `Agents' transcripts stay on ${name} until you choose whether they come to githost.`;
+}
+
 /** The answer's groups as Home's lines, in its order. */
 export function readyOf(answer: ReadyShape): Ready {
   const lines = answer.groups.flatMap((g) => {
@@ -74,6 +91,9 @@ export function readyOf(answer: ReadyShape): Ready {
       return {
         kind,
         ...ASKED[kind],
+        ...(kind === "transcripts"
+          ? { words: transcriptsWords(a.subject.title) }
+          : {}),
         title: a.subject.title,
         quote: a.mention,
         repo: g.repository?.full_name ?? null,

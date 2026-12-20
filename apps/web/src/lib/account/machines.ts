@@ -2,7 +2,7 @@
 // answer for whether those agents' transcripts come to githost (auth's machine aspect, on the
 // viewer's own Account with their seal: nobody else is answered).
 //
-// Bounds, in subrequests: readMachine 1 (the Account's list); listMachines 1; machinesWaiting 1; answerMachine 1;
+// Bounds, in subrequests: readMachine 1 (the Account's list); listMachines 1; answerMachine 1;
 // chooseForAgent 2 (the directory, then the agent's Account).
 import * as MachineClient from "@githost/auth/machine-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -24,15 +24,6 @@ export async function readMachine(
     );
   });
   return list.machines.find((m) => m.machineId === id) ?? null;
-}
-
-/** The viewer's computers still waiting for their answer, oldest asked first; none for a stranger or an agent. */
-export async function machinesWaiting(
-  s: Services,
-): Promise<readonly Machine.Val[]> {
-  return (await listMachines(s))
-    .filter((m) => m.answer === "unasked")
-    .toSorted((a, b) => a.askedAt - b.askedAt);
 }
 
 /** Every computer of the viewer's, in auth's order; none for a stranger. */
