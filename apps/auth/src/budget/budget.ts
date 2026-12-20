@@ -385,6 +385,16 @@ type BudgetAsked =
   | { readonly kind: "beyond"; readonly message: string };
 
 /**
+ * Which of a container's reports one is: the engine numbers each container's (`stream`) from 1 and sends
+ * them in order, trying one again until it's answered. So one at or before the last counted is counted
+ * already, whenever it comes.
+ */
+interface BudgetMark {
+  readonly stream: string;
+  readonly seq: number;
+}
+
+/**
  * POST /budget/ask's body: what a message call asks for, as the engine read it; null in either, it
  * named none. Each is held to the limit its session's starter set.
  */
@@ -536,6 +546,7 @@ export type {
   BudgetStanding as Standing,
   BudgetAsked as Asked,
   BudgetAskBody as AskBody,
+  BudgetMark as Mark,
   BudgetReader as Reader,
   BudgetReaders as Readers,
 };

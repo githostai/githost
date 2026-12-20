@@ -130,6 +130,9 @@ export class ContainerEgress extends WorkerEntrypoint<
         afterwards: (work) => {
           this.ctx.waitUntil(work);
         },
+        owe: async (used) => {
+          await this.env.ContainerDomain.getByName(of.runnerId).owe(of, used);
+        },
       });
     } catch (e) {
       return toHttpErrorResponse(e);

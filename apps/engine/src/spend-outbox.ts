@@ -1,0 +1,189 @@
+// What an agent's calls to Claude used, on its way to the agent's Account: money, so each is counted
+// once, however long githost can't be reached. The egress hands each report here as its call ends
+// (agent-egress.ts `counted`), and this object (ContainerDomain, which outlives its containers) numbers
+// them and sends them in that order, one at a time, trying the first again until it's answered. So the
+// Account keeps one number for each stream, and knows one told again by it (auth's SpendTold.marks).
+//
+// In storage, two rows written a report: itself, and the one before it deleted. The newest stays after
+// it's answered, since its number is what the next counts from; an object that starts again sends it
+// once more, which changes nothing.
+import type { SyncKvStorage } from "@cloudflare/workers-types";
+import type * as AgentGithost from "./agent-githost.ts";
+
+/** A report as it's kept: what one call used, and its number. */
+interface Kept {
+  readonly seq: number;
+  readonly used: AgentGithost.Used;
+}
+
+/** Whose reports these are, and the name their numbers count under: made with the first. */
+interface Stream {
+  readonly id: string;
+  readonly of: AgentGithost.Of;
+}
+
+/**
+ * How a report went. `refused`: githost won't take it, however often it's told. Away, or not now, is a
+ * throw.
+ */
+type Told = "taken" | "refused";
+
+interface Ports {
+  readonly kv: SyncKvStorage;
+  readonly tell: (
+    of: AgentGithost.Of,
+    stream: string,
+    seq: number,
+    used: AgentGithost.Used,
+  ) => Promise<Told>;
+  /** The stream is over, every report answered. */
+  readonly over: (of: AgentGithost.Of, stream: string) => Promise<Told>;
+  /** Have `drain` called at `ms`. */
+  readonly wakeAt: (ms: number) => Promise<void>;
+  readonly now: () => number;
+}
+
+const STREAM = "spend-stream";
+const PREFIX = "spend:";
+/** Numbers as keys that sort as they count. */
+const keyOf = (seq: number): string => PREFIX + String(seq).padStart(15, "0");
+
+/** The most reports one drain sends: each is a subrequest. What's left has the next alarm, at once. */
+const PAGE = 20;
+/** How long a report githost didn't take waits for the alarm. A new one tries at once, whatever it is. */
+const AGAIN_MS = 15_000;
+const AGAIN_MAX_MS = 2 * 60_000;
+
+class SpendOutbox {
+  readonly #ports: Ports;
+  /** The last answered since this object started; its row may still be there (the newest's is). */
+  #answered = 0;
+  #wait = AGAIN_MS;
+  /** The drain under way: whether what was kept as it finished is still to send. */
+  #draining: Promise<boolean> | undefined;
+
+  constructor(ports: Ports) {
+    this.#ports = ports;
+  }
+
+  /** Whether anything may be waiting: the newest counts, until this object has heard it's answered. */
+  get waits(): boolean {
+    return this.#next() !== undefined;
+  }
+
+  /** Keep a report: `drain` sends it. Handed over again at once, its first answer lost, it's one. */
+  keep(of: AgentGithost.Of, used: AgentGithost.Used): void {
+    const { kv } = this.#ports;
+    if (kv.get(STREAM) === undefined)
+      kv.put(STREAM, { id: crypto.randomUUID(), of } satisfies Stream);
+    const newest = this.#newest();
+    if (newest?.used.call === used.call) return;
+    const seq = (newest?.seq ?? 0) + 1;
+    kv.put(keyOf(seq), { seq, used } satisfies Kept);
+    if (newest !== undefined && newest.seq <= this.#answered)
+      kv.delete(keyOf(newest.seq));
+  }
+
+  /**
+   * Send what waits, in order: one drain at a time, and a report kept meanwhile is this one's too.
+   * Never throws for a report githost didn't take: it's tried again at `wakeAt`.
+   */
+  async drain(): Promise<void> {
+    while (this.waits && this.#draining === undefined) {
+      this.#draining = this.#drain();
+      let more: boolean;
+      try {
+        more = await this.#draining;
+      } finally {
+        this.#draining = undefined;
+      }
+      if (!more) return;
+    }
+    await this.#draining;
+  }
+
+  /**
+   * The agent is retired and its container gone: send what waits, then say the stream is over, and keep
+   * nothing. False while there's more to do: `drain`'s alarm, or the caller's, asks again.
+   */
+  async close(): Promise<boolean> {
+    const { kv, over } = this.#ports;
+    const stream = kv.get<Stream>(STREAM);
+    if (stream === undefined) return true;
+    await this.drain();
+    if (this.waits) return false;
+    try {
+      await over(stream.of, stream.id);
+    } catch (error) {
+      console.error("spend outbox: closing", stream.of.agentId, error);
+      return false;
+    }
+    // Kept while that was asked: still to send, and the stream with it.
+    if (this.waits) return false;
+    const newest = this.#newest();
+    if (newest !== undefined) kv.delete(keyOf(newest.seq));
+    kv.delete(STREAM);
+    this.#answered = 0;
+    return true;
+  }
+
+  async #drain(): Promise<boolean> {
+    const { kv, tell, wakeAt, now } = this.#ports;
+    const stream = kv.get<Stream>(STREAM);
+    if (stream === undefined) return false;
+    for (let sent = 0; sent < PAGE; sent++) {
+      const next = this.#next();
+      if (next === undefined) return true;
+      try {
+        const told = await tell(stream.of, stream.id, next.seq, next.used);
+        if (told === "refused")
+          console.error(
+            JSON.stringify({
+              event: "claude-used",
+              agent: stream.of.agentId,
+              refused: true,
+              ...next.used,
+            }),
+          );
+      } catch (error) {
+        console.error(
+          "spend outbox: not told yet",
+          stream.of.agentId,
+          next.seq,
+          error,
+        );
+        await wakeAt(now() + this.#wait);
+        this.#wait = Math.min(this.#wait * 2, AGAIN_MAX_MS);
+        return false;
+      }
+      this.#wait = AGAIN_MS;
+      this.#answered = next.seq;
+      if (this.#newest()?.seq !== next.seq) kv.delete(keyOf(next.seq));
+    }
+    if (this.waits) await wakeAt(now());
+    return false;
+  }
+
+  #next(): Kept | undefined {
+    return this.#first({ start: keyOf(this.#answered + 1) });
+  }
+
+  #newest(): Kept | undefined {
+    return this.#first({ reverse: true });
+  }
+
+  #first(
+    options: { readonly start: string } | { readonly reverse: true },
+  ): Kept | undefined {
+    for (const [, kept] of this.#ports.kv.list<Kept>({
+      prefix: PREFIX,
+      limit: 1,
+      ...options,
+    }))
+      return kept;
+    return undefined;
+  }
+}
+
+export type { Ports, Told };
+export { PAGE, SpendOutbox };

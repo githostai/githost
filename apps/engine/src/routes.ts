@@ -359,7 +359,12 @@ const CONTAINER_EGRESS_PATHS: readonly (readonly [
   ["GET", "/api/runner", 1, "The runner's view, as this Container's runner."],
   ["POST", "/api/runner/*", 1, "githostd's jobs, reports and session tokens."],
   ["PUT", "/api/runner/*", 1, "githostd's transcript appends."],
-  ["POST", "/claude/*", 2, "May the agent spend (1), then Claude's API (1)."],
+  [
+    "POST",
+    "/claude/*",
+    4,
+    "May the agent spend (1), then Claude's API (1); then what the call used, handed to the container's object (1), once more if that fails (1).",
+  ],
   ["GET", "/claude/*", 2, "May the agent spend (1), then Claude's models (1)."],
   ["GET", "/disk/:name", 1, "One R2 call, in the agent's own folder."],
   ["PUT", "/disk/:name", 1, "One R2 call, in the agent's own folder."],

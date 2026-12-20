@@ -11,6 +11,7 @@ Versions are below 1.0. A release that needs something from operators bumps the 
 
 ## Unreleased
 
+- **Change — an agent's spend survives an interruption:** what each call to Claude used, for an agent in githost's own container, is kept until it's counted, and counted once, where a report that failed was lost before. **Migrations:** one column on each account's spend. No action needed.
 - **Change — an agent's grant holds on every call:** a session an agent started in githost's own container is held to the models and effort that agent's grant allowed when the session started, on each call to its model rather than only as it starts. A call past it is refused and ends the turn, naming what's allowed. Claude Code's own small calls count too, and githost points them at the session's model where the grant leaves out `claude-haiku-5-5` ([Model and effort](docs/api/runners.md#model-and-effort)). Sessions already running are held from their next start. **Migrations:** two columns on each agent's sessions. The agents' container image is rebuilt with it.
 - **Change — each D1 database's tables are made in one step:** the directory's, the fact store's and sign-in's migrations up to now are replaced by one file each, which keeps the last file's name. **Migrations:** a database that's up to date runs nothing. No action needed.
 

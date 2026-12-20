@@ -101,6 +101,7 @@ async function callAs(
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<Response> {
   return await githost.send(
     new Request(new URL(path, githost.origin), {
@@ -111,29 +112,47 @@ async function callAs(
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: "manual",
+      ...(signal === undefined ? {} : { signal }),
     }),
   );
 }
 
+/** How long one report of what a call used waits for githost's answer before it's tried again. */
+const USED_MS = 30_000;
+
 /**
  * What one call to Claude used, as Claude's answer said, told to the agent's record: the agent's
- * spend (claude-usage.ts). One call. Throws when githost doesn't take it.
+ * spend (claude-usage.ts), numbered `seq` in `stream` (spend-outbox.ts), so it's counted once
+ * however often it's told; or that the stream is over, and its number needn't be kept. One call.
+ * "refused" when githost won't take it, however often it's told; throws when it's away or busy.
  */
 async function used(
   githost: AgentGithost,
   of: AgentOf,
-  what: AgentUsed,
-): Promise<void> {
+  what:
+    | (AgentUsed & { readonly stream: string; readonly seq: number })
+    | { readonly over: string },
+): Promise<"taken" | "refused"> {
   const response = await callAs(
     githost,
     of,
     "POST",
     "/api/runner/claude/used",
     { agent: of.agentId, ...what },
+    AbortSignal.timeout(USED_MS),
   );
   await response.body?.cancel();
-  if (!response.ok)
-    throw new Error("githost answered " + String(response.status));
+  const { status } = response;
+  if (response.ok) return "taken";
+  if (
+    status >= 400 &&
+    status < 500 &&
+    status !== 408 &&
+    status !== 425 &&
+    status !== 429
+  )
+    return "refused";
+  throw new Error("githost answered " + String(status));
 }
 
 /** What an account's codespace secret is bound to: as repo's Codespaces.boxContext, at an account's level. */

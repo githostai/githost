@@ -977,6 +977,40 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect(await spentNow()).toBe(300);
   });
 
+  it("counts a container's reports by their numbers: one told again, however much later, counts once", async () => {
+    const stream = "0b0e7c1a-1111-4222-8333-444455556666";
+    const marks = async (): Promise<unknown> =>
+      await inAgent(
+        ACCOUNTS.agent,
+        (context) =>
+          LedgerSql.selectCounting(context.sql, ACCOUNTS.agent).marks,
+      );
+    const nth = (seq: number) => ({
+      ...used("n" + String(seq), 1),
+      stream,
+      seq,
+    });
+    await world();
+    await funded(1e6);
+    await metered();
+    // More than the ids remembered (64), so only the number says the first is counted.
+    for (let seq = 1; seq <= 70; seq++)
+      expect((await door(nth(seq))).status).toBe(200);
+    expect(await spentNow()).toBe(70 * 20);
+    expect((await door(nth(1))).status).toBe(200);
+    expect((await door(nth(70))).status).toBe(200);
+    expect(await spentNow()).toBe(70 * 20);
+    // One the engine gave up on leaves a gap, which is nothing to count.
+    expect((await door(nth(72))).status).toBe(200);
+    expect(await spentNow()).toBe(71 * 20);
+    expect(await marks()).toEqual({ [stream]: 72 });
+    // Its container gone, with every report answered, nothing of it is kept.
+    expect((await door({ over: stream })).status).toBe(200);
+    expect(await marks()).toEqual({});
+    expect((await door({ ...nth(1), stream: "x" })).status).toBe(422);
+    expect((await door({ ...nth(1), seq: 0 })).status).toBe(422);
+  });
+
   it("keeps what a call cost until the budget that let it go can be told", async () => {
     const MID = 1_099_511_700_003;
     await world();
