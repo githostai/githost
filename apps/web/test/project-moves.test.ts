@@ -72,6 +72,7 @@ void test("op=move reads its place and values; one that says nowhere is refused"
       values: [],
       assign: undefined,
       reopen: undefined,
+      holds: [],
       field: 2,
       undo: false,
       again: false,
@@ -99,6 +100,7 @@ void test("op=move reads its place and values; one that says nowhere is refused"
       ],
       assign: undefined,
       reopen: undefined,
+      holds: [],
       field: 2,
       undo: false,
       again: false,
@@ -307,6 +309,7 @@ void test("an outcome survives its redirect's address, Undo and all", () => {
       values: [{ fieldId: 2, key: "t:a=b&c" }],
       assign: { add: [7], remove: [8, 9] },
       reopen: 1690,
+      holds: [{ fieldId: 2, key: "o:done" }],
     },
   };
   const q = new URLSearchParams({ done: outcomeParam(o) });

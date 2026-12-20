@@ -68,6 +68,8 @@ interface Project {
   readonly parent: string | null;
   readonly statusPath: string | null;
   readonly statusLine: string | null;
+  /** The project's branch, when its status (and so statusLine) is read there: it wrote it last. */
+  readonly statusBranch: string | null;
   readonly plan: { readonly path: string; readonly heading: string } | null;
   readonly last: RecordCommit | null;
   readonly authors: readonly RecordWho[];

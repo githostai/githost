@@ -1163,9 +1163,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/statuses/backup",
     accepts: [service(["api"], "admin")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "{statuses}, at most 20 of a backup's, put back under the numbers they had, with accounts and repositories by name (the directory, 2): one that isn't here is the ghost, or no repository here. {restored}; the same page again restores 0. 409 where the owner has newer statuses of its own.",
+      "{statuses}, at most 20 of a backup's, put back under the numbers they had, with accounts and repositories by name (the directory, 3): one that isn't here is the ghost, or no repository here, and so is a speaker that isn't this owner or one of its agents; who made an agent is its chain's here. {restored}; the same page again restores 0. 409 where the owner has newer statuses of its own.",
     rows: { read: 300, written: 250 },
   },
   {

@@ -9,6 +9,8 @@ import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import migration0024 from "../../migrations/issues/0024-tables.sql";
+import migration0025 from "../../migrations/issues/0025-no-paths.sql";
+import migration0026 from "../../migrations/issues/0026-no-imports.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
@@ -18,6 +20,8 @@ import * as IssuesRefs from "./issues-refs.ts";
 
 const issuesMigrations: readonly Migration[] = [
   { aspect: "issues", version: 24, name: "tables", sql: migration0024 },
+  { aspect: "issues", version: 25, name: "no-paths", sql: migration0025 },
+  { aspect: "issues", version: 26, name: "no-imports", sql: migration0026 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -69,8 +73,6 @@ type IssueRow = {
   readonly blockingTotal: number;
   /** Its type's id (migration 15); null for none. */
   readonly typeId: number | null;
-  /** Where it was imported from, as JSON (migration 17); null for an issue not imported. */
-  readonly imported: string | null;
 };
 
 const ISSUE_COLUMNS =
@@ -86,9 +88,7 @@ const ISSUE_COLUMNS =
   "i.blocking_open AS blockingOpen, i.blocking_total AS blockingTotal, " +
   "i.type_id AS typeId, " +
   // A parent in another repository (migrations/issue-links): one seek on its key.
-  "(SELECT json_array(e.repo_id, e.parent) FROM issue_parents_elsewhere e WHERE e.number = i.number) AS parentElsewhere, " +
-  "(SELECT json_object('path', m.path, 'sha', c.sha, 'identity', c.source, 'credit', c.credit, 'mappedIn', c.mapped_in) " +
-  "FROM issue_import_credits c JOIN issue_imports m ON m.number = c.number WHERE c.part = 'issue/' || i.number) AS imported";
+  "(SELECT json_array(e.repo_id, e.parent) FROM issue_parents_elsewhere e WHERE e.number = i.number) AS parentElsewhere";
 
 type LabelRow = {
   readonly labelId: number;
@@ -139,15 +139,12 @@ type CommentRow = {
   readonly deletedAt: number | null;
   readonly version: number;
   readonly reach: string | null;
-  readonly imported: string | null;
 };
 
 const COMMENT_COLUMNS =
   "comment_id AS commentId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
   "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, body, created_at AS createdAt, updated_at AS updatedAt, " +
-  "deleted_at AS deletedAt, version, reach, " +
-  "(SELECT json_object('sha', c.sha, 'identity', c.source, 'credit', c.credit, 'mappedIn', c.mapped_in) " +
-  "FROM issue_import_credits c WHERE c.part = 'comment/' || comment_id) AS imported";
+  "deleted_at AS deletedAt, version, reach";
 
 const EVENT_COLUMNS =
   "event_id AS eventId, number, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
@@ -284,33 +281,6 @@ function fromCommentRow(
     updatedAt: row.updatedAt,
     version: String(row.version),
     ...reachField(row.reach),
-    ...importedField(row.imported),
-  };
-}
-
-const CREDITS = ["push", "mapped", "placeholder", "ghost"] as const;
-
-/** An imported issue's or comment's `importedFrom`, from the column's JSON: present only when imported. */
-function importedField(stored: string | null): {
-  readonly importedFrom?: Issues.ImportedFrom;
-} {
-  if (stored === null) return {};
-  const j: unknown = JSON.parse(stored);
-  if (typeof j !== "object" || j === null) return {};
-  const fields = new Map<string, unknown>(Object.entries(j));
-  const text = (k: string): string | null => {
-    const v = fields.get(k);
-    return typeof v === "string" ? v : null;
-  };
-  const path = text("path");
-  return {
-    importedFrom: {
-      ...(path === null ? {} : { path }),
-      sha: text("sha"),
-      identity: text("identity") ?? "",
-      credit: oneOf(CREDITS, text("credit") ?? "", "ghost"),
-      mappedIn: text("mappedIn"),
-    },
   };
 }
 
@@ -463,52 +433,15 @@ function eventData(data: string): Issues.EventData {
 function allocateNumber(
   sql: SqlStorage,
   kind: Issues.NumberKind,
-  path: string | null,
   now: number,
 ): number {
   return sql
     .exec<{ number: number }>(
-      "INSERT INTO issue_numbers (kind, path, at) VALUES (?, ?, ?) RETURNING number",
+      "INSERT INTO issue_numbers (kind, at) VALUES (?, ?) RETURNING number",
       kind,
-      path,
       now,
     )
     .one().number;
-}
-
-/** The issue file that holds `number`, if one does. */
-function selectFilePath(sql: SqlStorage, number: number): string | undefined {
-  return (
-    sql
-      .exec<{ path: string | null }>(
-        "SELECT path FROM issue_numbers WHERE kind = 'file' AND number = ?",
-        number,
-      )
-      .toArray()[0]?.path ?? undefined
-  );
-}
-
-/** The number `path` holds: the issue its file became. */
-function selectPathNumber(sql: SqlStorage, path: string): number | undefined {
-  return sql
-    .exec<{ number: number }>(
-      "SELECT number FROM issue_numbers WHERE path = ?",
-      path,
-    )
-    .toArray()[0]?.number;
-}
-
-/** The issue files holding any of `numbers`, on whichever branch each is. One read. */
-function selectFilePaths(
-  sql: SqlStorage,
-  numbers: readonly number[],
-): { readonly number: number; readonly path: string }[] {
-  return sql
-    .exec<{ number: number; path: string }>(
-      "SELECT number, path FROM issue_numbers WHERE kind = 'file' AND path IS NOT NULL AND number IN (SELECT value FROM json_each(?)) ORDER BY number",
-      JSON.stringify(numbers),
-    )
-    .toArray();
 }
 
 // ---- issues ----
@@ -801,7 +734,6 @@ function fromIssueRow(
     type:
       row.typeId === null ? null : (selectHeldType(sql, row.typeId) ?? null),
     version: String(row.version),
-    ...importedField(row.imported),
   };
 }
 
@@ -4085,8 +4017,6 @@ function withMentionedPage<
 export type { LabelOrder, MentionHeard };
 export {
   KEPT_FOR_GOOD,
-  selectFilePaths,
-  selectPathNumber,
   insertMentioned,
   selectEverSubscribed,
   selectSubscribedOf,
@@ -4116,7 +4046,6 @@ export {
   encodeCursor,
   noReactions,
   allocateNumber,
-  selectFilePath,
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,
