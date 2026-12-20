@@ -1685,6 +1685,52 @@ describe("starting", () => {
     expect(old).toMatchObject({ state: "stopping" });
   });
 
+  it("its person's wake, for an agent asleep on a computer that's gone, starts it on another; with nowhere else, it's woken there (githost#237)", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    const before = (await jobs()).length;
+    const calls = await counted(await seal("person"), (a) =>
+      SessionOps.wakeSession(a, Date.now()),
+    );
+    // The gone computer's queue asked, and the owner's pick (with the starter's login from the
+    // directory, not counted here); no wake. A starter in an organization, or an agent, adds their
+    // standing (1 or 2), and one that may run on githost its container (1): within the route's ceiling.
+    expect(calls).toEqual(["rr1", "a" + String(ACCOUNTS.person)]);
+    expect(await newest()).toMatchObject({
+      runner: "r3",
+      overflowed: "offline",
+      startedBy: ACCOUNTS.person,
+      wokenBy: ACCOUNTS.person,
+    });
+    const old = await inAccount(AGENT, (c) =>
+      SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
+    );
+    expect(old).toMatchObject({ state: "stopping" });
+    // No wake of the old one on the gone computer: only its stop.
+    expect(
+      (await jobs())
+        .slice(before)
+        .filter((j) => JSON.stringify(j).includes('"kind":"wake"')),
+    ).toEqual([]);
+  });
+
+  it("its person's wake, for an agent asleep on a computer that's gone with nowhere else, wakes it there", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(false);
+    const woke = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/session/wake",
+      null,
+    );
+    expect(woke.status, JSON.stringify(woke.body)).toBeLessThan(300);
+    expect(await newest()).toMatchObject({ id: lost, state: "asleep" });
+    expect(JSON.stringify((await jobs()).at(-1))).toContain(lost);
+  });
+
   it("a message to an agent asleep on a computer that's gone, with nowhere else, wakes it there", async () => {
     await world();
     const lost = await lostOnLaptop();
@@ -7609,7 +7655,10 @@ describe("each route's calls, within its row", () => {
       const d1 =
         {
           "POST /session": 2 + 7 + 2,
-          "POST /session/wake": 7,
+          // A move in the wake's place, for one asleep on a computer that's gone (githost#237): the
+          // starter's login (the directory 1), their standing (2), the owner's pick, the gone
+          // computer's queue and githost's container (1 each), less the wake: 5 more.
+          "POST /session/wake": 7 + 5,
           "PUT /session/role": 1 + 1,
         }[key] ?? 0;
       expect(calls.length + d1, key).toBe(ceiling(key));
