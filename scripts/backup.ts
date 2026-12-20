@@ -670,8 +670,8 @@ export const PER_SECOND = Number(env("BACKUP_PER_SECOND") ?? 40);
  * The exports this process holds open, by id, each with how to drop it. A signal (a Container
  * stopped, a run timed out, Ctrl-C) ends Node without running exportRepo's `finally`, and an export
  * left open keeps its snapshot's triggers on the repository: on 2026-12-16 one left open by a run
- * that died mid-download made every write to githost/program fail once a deploy added a column
- * (program projects/selfhost/notebooks/restore-plan.md). So a signal drops them first. A SIGKILL
+ * that died mid-download made every write to githost/program fail once a deploy added a column.
+ * So a signal drops them first. A SIGKILL
  * can't be caught: the server's lease on a snapshot is the guard for that.
  */
 const openExports = new Map<string, () => Promise<unknown>>();

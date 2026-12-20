@@ -29,6 +29,7 @@ import migration0003 from "../migrations/actor/0003-tables.sql";
 import type { Migration } from "./migrate.ts";
 import type * as Queue from "./queue.ts";
 import { PRIORITIES, PRIORITY_IDLE } from "./queue.ts";
+import { noteQueued } from "./row-meter-part.ts";
 
 const queueMigrations: readonly Migration[] = [
   { aspect: "actor", version: 3, name: "tables", sql: migration0003 },
@@ -301,6 +302,7 @@ function joinQueueMessage<M extends Queue.Message>(
   const now = Date.now();
   const scheduled = params.scheduled ?? now;
   const key = JSON.stringify(message);
+  noteQueued(message.type, key);
   // A step has no row to keep a later time on: one asked for waits in a row of its own.
   if (runsAgain(memory, message.type, key, scheduled > now)) {
     const ask: QueueRerun = {
@@ -446,6 +448,7 @@ function replaceQueueMessage<M extends Queue.Message>(
   const now = Date.now();
   const scheduled = params.scheduled ?? now;
   const key = JSON.stringify(message);
+  noteQueued(message.type, key);
   if (runsAgain(memory, message.type, key, scheduled > now)) {
     const ask: QueueRerun = {
       scheduled,

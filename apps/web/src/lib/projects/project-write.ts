@@ -41,7 +41,7 @@ import type {
   ProjectPerson,
   ValueSet,
 } from "@githost/repo/projects";
-import { contentFacts } from "@githost/repo/projects";
+import { contentFacts, MAX_PER_CELL } from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
@@ -61,6 +61,7 @@ import {
   type Assign,
   type ArchiveForm,
   type ColumnForm,
+  type ColumnWholeForm,
   type FieldForm,
   type KeySet,
   type MoveForm,
@@ -282,7 +283,7 @@ function reopenSaid(c: ChangedItem): string {
     case "reopened":
       return " That reopened the issue.";
     case "changed":
-      return " The issue is still closed: it has changed since. Reopen it from its own page.";
+      return " The issue is still closed: someone has reopened or reclosed it since. Reopen it from its own page if it should be open.";
     case "refused":
       return " The issue is still closed: you can't reopen it.";
     case "failed":
@@ -895,6 +896,47 @@ async function viewWrite(
     );
     return said(href.with({}), `Saved the column “${form.name}”.`);
   }
+  if (form.op === "view-column-delete") {
+    // The field as it is now, so an option someone else just added stays (expectUpdatedAt: 409 else).
+    const { field } = await onProject(s, "project field", (a) =>
+      ProjectsClient.field(a, projectId, form.fieldId),
+    );
+    const option =
+      field.dataType === "SINGLE_SELECT"
+        ? field.options.find((o) => o.id === form.key)
+        : undefined;
+    if (option === undefined)
+      return {
+        to: href.with({}),
+        outcome: refused(
+          `“${form.name}” isn't one of ${field.name}'s options now. Nothing was changed.`,
+        ),
+      };
+    if (field.options.length <= 1)
+      return {
+        to: href.with({}),
+        outcome: refused(
+          `${field.name} keeps at least one option, so “${option.name}” stays.`,
+        ),
+      };
+    await onProject(s, "project field patch", (a) =>
+      ProjectsClient.patchField(a, projectId, form.fieldId, {
+        name: null,
+        iteration: null,
+        options: field.options.filter((o) => o.id !== option.id),
+        expectUpdatedAt: field.updatedAt,
+      }),
+    );
+    return said(
+      href.with({}),
+      `Deleted the column “${option.name}” from ${field.name}, in every view. Its items have no ${field.name} now.`,
+    );
+  }
+  if (form.op === "view-column-archive")
+    return {
+      to: href.with({}),
+      outcome: await archiveColumn(s, projectId, n, href, form),
+    };
   const { view: v } = await onProject(s, "project view", (a) =>
     ProjectsClient.view(a, projectId, n),
   );
@@ -914,6 +956,51 @@ async function viewWrite(
     to,
     `Made “${made.name}”${form.changes ? ", with your changes" : `, a copy of “${v.name}”`}.`,
   );
+}
+
+/**
+ * GitHub's "Archive all" on a board column: the items the view shows in it, under its filter and
+ * slice as the address has them, read in one grid read without lanes and archived in one write. A
+ * column of more than one read's worth (MAX_PER_CELL) archives that many, and says how many stay.
+ */
+async function archiveColumn(
+  s: Services,
+  projectId: number,
+  n: number,
+  href: ViewHref,
+  form: ColumnWholeForm,
+): Promise<Outcome> {
+  const grid = await onProject(s, "project view grid", (a) =>
+    ProjectsClient.grid(a, projectId, n, {
+      ...href.query(),
+      layout: "board",
+      groupBy: [],
+      perCell: MAX_PER_CELL,
+    }),
+  );
+  const cell = grid.groups[0]?.cells.find((c) => c.column === form.key);
+  const ids = (cell?.rows ?? []).map((r) => r.itemId);
+  if (cell === undefined || ids.length === 0)
+    return refused(
+      `Nothing changed: “${form.name}” has no items in this view.`,
+    );
+  const { items } = await onProject(s, "project archive", (a) =>
+    ProjectsClient.setArchived(a, projectId, { items: ids, archived: true }),
+  );
+  if (items.length === 0)
+    return refused(archivedNone({ op: "archive", items: ids }));
+  const rest = cell.count - ids.length;
+  return {
+    kind: "archived",
+    item: undefined,
+    said:
+      `${archivedSaid("archive", items).replace(/\.$/, "")} from “${form.name}”.` +
+      (rest > 0
+        ? ` ${rest === 1 ? "One more stays" : `${rest} more stay`}: Archive all again for ${rest === 1 ? "it" : "them"}.`
+        : ""),
+    undo: undefined,
+    archived: items.map((i) => i.itemId),
+  };
 }
 
 /**

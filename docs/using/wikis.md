@@ -48,6 +48,22 @@ See [[Release Process]], or [[Release Process|how we release]].
 A page's address is its name with hyphens for spaces: `/wiki/Release-Process`. A link to a page nobody
 has written yet is dotted, and following it starts the page, if you can edit the wiki.
 
+Folders only organize the wiki's files: a page is found by its name, whatever folder its file is in, so
+`[[ops/Release Process]]` and `[[Release Process]]` are the same link. If two files have the same name, the one nearer the top of the wiki is the page.
+
+## Show images
+
+Commit an image to the wiki with git, then show it either way:
+
+```markdown
+![Release train](images/train.png)
+[[images/train.png|alt=Release train]]
+```
+
+A path is looked for in the page's own folder first, then from the top of the wiki, where GitHub
+looks. Start it with `/` to look only from the top. `[[https://example.com/train.png|alt=Release train]]`
+shows an image from elsewhere. PNG, JPEG, GIF, SVG, WebP and AVIF images are shown.
+
 ## The sidebar and footer
 
 Without a sidebar of its own, a wiki lists every page. To choose the order and group pages,
