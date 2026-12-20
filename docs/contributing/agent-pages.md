@@ -68,6 +68,9 @@ them all.
   without who called it. Colleagues see none of this but that it says it's done.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
   asked for.
+- **Taking its budget away** asks first, and says what it spends from then: its maker's budget, or nothing limits it. The
+  form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken
+  away, and by whom.
 - **A session that ended** is told in a person's words, by its cause and place. The runner's own text is behind a
   disclosure.
 - **On a session's page,** a run of messages from agents or githost folds into one line. A person's message never folds.
