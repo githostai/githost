@@ -7390,6 +7390,7 @@ const P_PROJECT: Projects.ProjectVal = {
   public: false,
   closedAt: null,
   template: false,
+  status: null,
   creator: P_PERSON,
   baseRole: "none",
   createdAt: 1,
