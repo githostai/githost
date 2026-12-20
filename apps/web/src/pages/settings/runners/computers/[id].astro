@@ -19,7 +19,7 @@ if (Astro.request.method === "POST") {
   const answer = form.get("answer");
   if (answer !== "githost" && answer !== "machine") return Astro.redirect(here, 303);
   const m = await answerMachine(services, id, answer);
-  const done = answer === "githost" ? `Transcripts from ${m.name} are kept on githost from now on.` : `Transcripts from ${m.name} stay on it from now on.`;
+  const done = answer === "githost" ? `Transcripts from ${m.name} go to githost, with the earlier conversations kept on it.` : `Nothing more from ${m.name} is sent. What was sent already stays until it’s deleted.`;
   return Astro.redirect(`${here}?${new URLSearchParams({ done })}`, 303);
 }
 
@@ -34,7 +34,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       <h1 class="tr-h">{title}</h1>
       <p class="tr-d">
         A transcript is the conversation an agent had while it worked.
-        {m.answer === "unasked" ? " None has been sent. Until you choose, they stay on the computer." : m.answer === "githost" ? " You chose to keep them on githost." : " You chose to keep them on the computer from now on."}
+        {m.answer === "unasked" ? " None has been sent. Until you choose, they stay on the computer." : m.answer === "githost" ? " You chose to keep them on githost." : " You chose to keep them on the computer, so nothing more is sent."}
       </p>
     </header>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
@@ -48,16 +48,27 @@ const title = `Keep transcripts from ${m.name} on githost?`;
         </dd>
       </div>
       <div>
+        <dt>Which conversations</dt>
+        <dd><p>New ones, and earlier ones your agents had on this computer, including any from while your answer was no. A conversation Claude Code kept under a data rule never goes.</p></dd>
+      </div>
+      <div>
         <dt>What's hidden first</dt>
         <dd><p>Before anything leaves the computer: known kinds of keys, every email address, and your home folder's name wherever it's in a path. <strong>Another kind of secret, or your name in a file, can still get through.</strong></p></dd>
       </div>
       <div>
         <dt>Who can read them</dt>
-        <dd><p>You, and whoever the agent answers to. Nobody else, even when the repository is public.</p></dd>
+        <dd>
+          <p>For your own agent: you, the agent, and the agents above it. For an organization's agent: the agent, the agents above it, and the person who made it; you too, while you're a member. Nobody else, even when the repository is public.</p>
+          <p>Give an agent to somebody else and they read the conversations it starts afresh from then on.</p>
+        </dd>
       </div>
       <div>
         <dt>For how long</dt>
-        <dd><p>For good, like the commits they explain, until you delete them.</p></dd>
+        <dd><p>Until you delete them. You can delete any of them for good, from its session's page.</p></dd>
+      </div>
+      <div>
+        <dt>If you say no</dt>
+        <dd><p>Nothing more is sent. What was sent already stays until it's deleted, and a later yes sends what was kept here in the meantime.</p></dd>
       </div>
       <div>
         <dt>What githost has either way</dt>
@@ -69,21 +80,21 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       <Button type="submit" name="answer" value="githost" aria-pressed={m.answer === "githost" ? "true" : undefined}>Keep them on githost</Button>
       <Button type="submit" name="answer" value="machine" aria-pressed={m.answer === "machine" ? "true" : undefined}>Only on {m.name}</Button>
     </form>
-    <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this later, for the computer or for one agent. Changing it doesn't delete what was already sent. You can delete any transcript for good, from its session's page.</p>
+    <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time.</p>
   </div>
 </SettingsLayout>
 <style>
   .tr { max-width: 45rem; }
-  .tr-head { display: flex; flex-direction: column; gap: var(--space-1); padding-inline: var(--head-inset); }
+  .tr-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
   .tr-h { margin: 0; font-size: var(--text-title); overflow-wrap: anywhere; }
   .tr-d { margin: 0; color: var(--fg-muted); }
   .tr-facts { margin: 0; }
-  .tr-facts > div { padding: var(--space-4) var(--card-pad); }
+  .tr-facts > div { padding: var(--pad-sheet); }
   .tr-facts > div + div { border-top: 1px solid var(--border-muted); }
   .tr-facts dt { font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
-  .tr-facts dd { margin: var(--space-2) 0 0; }
+  .tr-facts dd { margin: var(--space-inline) 0 0; }
   .tr-facts p { margin: 0; }
-  .tr-facts p + p { margin-top: var(--space-2); }
-  .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+  .tr-facts p + p { margin-top: var(--space-inline); }
+  .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-inline); margin: 0; }
   .tr-after { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

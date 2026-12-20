@@ -6595,7 +6595,19 @@ void describe("server rendering", () => {
       html,
       /<strong[^>]*>Another kind of secret, or your name in a file, can still get through\.<\/strong>/,
     );
-    assert.match(html, /Changing it doesn.t delete what was already sent/);
+    // A yes reaches back, and that's said above the buttons, as a no's meaning is.
+    const facts = html.slice(0, html.indexOf('value="githost"'));
+    assert.match(facts, /including any from while your answer was no/);
+    assert.match(
+      facts,
+      /Nothing more is sent\. What was sent already stays until it.s deleted/,
+    );
+    assert.match(
+      facts,
+      /they read the conversations it starts afresh from then on/,
+    );
+    assert.match(facts, /delete any of them for good, from its session.s page/);
+    assert.doesNotMatch(html, /from now on|for one agent/);
     // Neither is the primary button.
     assert.doesNotMatch(html, /btn-primary[^>]*value="(githost|machine)"/);
     const kept = await fetch(page, {
@@ -6614,7 +6626,7 @@ void describe("server rendering", () => {
         "+",
         " ",
       ),
-      /done=Transcripts from Ada.s laptop are kept on githost/,
+      /done=Transcripts from Ada.s laptop go to githost, with the earlier conversations kept on it/,
     );
     const nobody = await fetch(
       `${base}/settings/runners/computers/someone-elses`,
