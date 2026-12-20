@@ -1,4 +1,4 @@
-// A repository's wiki, as its pages read it (program#395; design: program projects/design/wiki).
+// A repository's wiki, as its pages read it (program#395; how it works: githost/githost's wiki, How a wiki works).
 // The wiki of `owner/x` is the repository `owner/x.wiki` (plat-wiki), and its pages are GitHub's
 // (product-head, #395): a page is a Markdown file on the default branch, addressed by its name, the
 // file's name without `.md` (`/owner/x/wiki/Product-Status`), unique across the folders that may
@@ -187,19 +187,140 @@ const escape = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+/** What `[[link]]` shows rather than links to: GitHub's PNG, JPEG and GIF, and the other images raw serves as images. */
+const IMAGE = /\.(?:png|jpe?g|gif|svg|webp|avif)$/i;
+/** An address with a scheme (`https:`, `data:`), or one from the site's root or another host. */
+const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+
+/** `rel` from the folder `dir`, with `.` and `..` read; undefined for one that climbs out of the wiki. */
+function joinPath(dir: string, rel: string): string | undefined {
+  const out = dir === "" ? [] : dir.split("/");
+  for (const s of rel.split("/")) {
+    if (s === "" || s === ".") continue;
+    if (s === "..") {
+      if (out.pop() === undefined) return undefined;
+    } else out.push(s);
+  }
+  return out.join("/");
+}
+
+/** The folder a wiki file is in: "" for the root, and for none. */
+const dirOf = (file: string | undefined): string =>
+  file === undefined || !file.includes("/")
+    ? ""
+    : file.slice(0, file.lastIndexOf("/"));
+
+/**
+ * The wiki's file a page's image names. A path is read from the page's own folder first, then from
+ * the wiki's root, where GitHub reads it (a page's address there has no folder, so every page's
+ * relative images are the root's). One starting with `/` is the root's only. Where neither is a
+ * file, the first, so the image is missing as written.
+ */
+export function imageFile(
+  src: string,
+  file: string | undefined,
+  paths: ReadonlySet<string>,
+): string | undefined {
+  const path = src.replace(/[?#].*$/, "");
+  const tries = path.startsWith("/")
+    ? [joinPath("", path)]
+    : [joinPath(dirOf(file), path), joinPath("", path)];
+  const found = tries.filter((t): t is string => t !== undefined && t !== "");
+  return found.find((t) => paths.has(t)) ?? found[0];
+}
+
+/** Where a page's images come from: the raw file's address, with `{path}` in it, and the page's own file. */
+export interface ImagesAt {
+  raw: string;
+  file: string | undefined;
+}
+
+const rawOf = (raw: string, path: string): string =>
+  raw.replace("{path}", path.split("/").map(encodeURIComponent).join("/"));
+
+/**
+ * The `<img>`s of a page's rendered HTML, each sent to the wiki's file it names ({@link imageFile}).
+ * The engine sends a relative image to the raw file beside the page; one that isn't there but is at
+ * the root goes there instead. A preview arrives unresolved, so a relative address is read here.
+ */
+function wikiImages(
+  html: string,
+  o: { index: WikiIndex; images: ImagesAt },
+): string {
+  const [prefix = "", suffix = ""] = o.images.raw.split("{path}");
+  return html.replace(
+    /(<img\b[^>]*?\bsrc=")([^"]*)(")/gi,
+    (all, pre: string, src: string, post: string) => {
+      const url = src.replace(/&amp;/g, "&");
+      let rel: string;
+      if (prefix !== "" && url.startsWith(prefix) && url.endsWith(suffix)) {
+        const at = decodeURIComponent(
+          url.slice(prefix.length, url.length - suffix.length),
+        );
+        if (o.index.paths.has(at)) return all;
+        const dir = dirOf(o.images.file);
+        if (dir === "" || !at.startsWith(`${dir}/`)) return all;
+        rel = at.slice(dir.length + 1);
+      } else if (
+        ABSOLUTE.test(url) ||
+        url.startsWith("/") ||
+        url.startsWith("#") ||
+        url === ""
+      ) {
+        return all;
+      } else rel = url;
+      const file = imageFile(rel, o.images.file, o.index.paths);
+      return file === undefined
+        ? all
+        : `${pre}${escape(rawOf(o.images.raw, file))}${post}`;
+    },
+  );
+}
+
+/**
+ * `[[image.png]]` and `[[image.png|alt=words]]`, GitHub's image link: the image, from the wiki's
+ * file ({@link imageFile}) or an `http(s)` address as written. Its other options (`frame`,
+ * `width=`) are left out.
+ */
+function imageLink(
+  target: string,
+  words: string | undefined,
+  o: { index: WikiIndex; images: ImagesAt },
+): string | undefined {
+  const t = target.trim();
+  if (!IMAGE.test(t.replace(/[?#].*$/, ""))) return undefined;
+  let src: string;
+  if (/^https?:\/\//i.test(t)) src = t;
+  else if (ABSOLUTE.test(t)) return undefined;
+  else {
+    const file = imageFile(t, o.images.file, o.index.paths);
+    if (file === undefined) return undefined;
+    src = rawOf(o.images.raw, file);
+  }
+  const alt = (words ?? "")
+    .split(",")
+    .map((w) => w.trim())
+    .find((w) => w.startsWith("alt="))
+    ?.slice(4);
+  // Already HTML text: only a quote could end the attribute.
+  return `<img src="${escape(src)}" alt="${(alt ?? "").replace(/"/g, "&quot;")}">`;
+}
+
 /**
  * `[[Page]]` and `[[Page|words]]` in a page's rendered HTML, made links: to the page when it's
  * written, and a quiet link that starts it when it isn't (`wk-new`). Someone who can't write it gets
- * the page's own address instead, which says it isn't written. Text inside code, a pre or a link is
- * left alone. The engine renders the page as a README (sanitized), so the brackets arrive
- * as text, with `|` as written.
+ * the page's own address instead, which says it isn't written. A folder in the link is left out: a
+ * page is found by its name, wherever its file is. `[[image.png]]` shows the image, and every
+ * image is sent to the wiki's file it names. Text inside code, a pre or a link is left alone. The
+ * engine renders the page as a README (sanitized), so the brackets arrive as text, with `|` as
+ * written.
  */
 export function wikiLinks(
   html: string,
-  o: { repo: string; index: WikiIndex; canWrite: boolean },
+  o: { repo: string; index: WikiIndex; canWrite: boolean; images: ImagesAt },
 ): string {
   let depth = 0; // inside <code>, <pre> or <a>
-  return html.replace(
+  return wikiImages(html, o).replace(
     /(<\/?(?:code|pre|a)\b[^>]*>)|([^<]+)/gi,
     (all, tag: string | undefined, text: string | undefined) => {
       if (tag !== undefined) {
@@ -211,6 +332,8 @@ export function wikiLinks(
         /\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g,
         (_, target: string, words: string | undefined) => {
           const plain = target.replace(/&amp;/g, "&");
+          const image = imageLink(plain, words, o);
+          if (image !== undefined) return image;
           const shown = words ?? plain.trim();
           const r = resolveLink(plain, o.index);
           if ("name" in r)
