@@ -49,6 +49,8 @@ const numbers = fields.filter((f) => f.dataType === "NUMBER");
 const nameOf = (id: number | null) => fields.find((f) => f.fieldId === id)?.name;
 const sumName = nameOf(chart.sumField);
 const unit = sumName ?? "items";
+/** A table cell: empty where there's nothing to measure, as an average of no numbers. */
+const cellText = (v: number | null | undefined): string => (v === null || v === undefined ? "" : numberText(v));
 const xName = nameOf(chart.xField) ?? "";
 const model = chartModel(read);
 const chartHref = (n: number) => `${here}?chart=${n > 0 ? String(n) : "status"}`;
@@ -153,15 +155,15 @@ const subtitle = `${sumName === undefined ? "Items" : `${MEASURE_NAMES[chart.mea
                   <tr>
                     <th scope="col">{xName}</th>
                     {model.series.length > 1 && model.series.map((s) => <th scope="col" class="num">{s.name}</th>)}
-                    <th scope="col" class="num">{sumName === undefined ? "Items" : `Sum of ${sumName}`}{model.series.length > 1 ? ", in all" : ""}</th>
+                    <th scope="col" class="num">{sumName === undefined ? "Items" : `${MEASURE_NAMES[chart.measure]} of ${sumName}`}{model.series.length > 1 ? ", in all" : ""}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {model.x.map((h, xi) => (
                     <tr>
                       <th scope="row">{h.name}</th>
-                      {model.series.length > 1 && model.series.map((s) => <td class="num">{numberText(s.values[xi] ?? 0)}</td>)}
-                      <td class="num">{numberText(model.totals[xi] ?? 0)}</td>
+                      {model.series.length > 1 && model.series.map((s) => <td class="num">{cellText(s.values[xi])}</td>)}
+                      <td class="num">{cellText(model.totals[xi])}</td>
                     </tr>
                   ))}
                 </tbody>

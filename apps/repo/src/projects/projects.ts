@@ -994,9 +994,11 @@ interface InsightsQuery {
   readonly filter: string | null;
 }
 
-/** The most charts a Project keeps, and the most X values or groups a chart draws (the rest are "and more"). */
+/** The most charts a Project keeps, and the most X values a chart draws (the rest are "and more"). */
 const MAX_CHARTS = 20;
 const MAX_CHART_KEYS = 50;
+/** A chart's colors (the categorical palette's slots): past them, the last slot's groups and on fold into Other. */
+const CHART_SLOTS = 8;
 
 /** A chart's read: its X values and groups in order, each cell's count or sum, and the charts' list. */
 type Insights = Framed & {
@@ -1007,11 +1009,21 @@ type Insights = Framed & {
   readonly x: readonly Heading[];
   /** One heading for an ungrouped chart: everything. */
   readonly groups: readonly Heading[];
-  /** values[x][group]. */
-  readonly values: readonly (readonly number[])[];
-  /** X values or groups past MAX_CHART_KEYS, left out. */
-  readonly more: { readonly x: number; readonly groups: number };
-  readonly total: number;
+  /**
+   * values[x][group]: a count or sum, 0 where nothing is; an average, minimum or maximum, null
+   * where no item there has a number.
+   */
+  readonly values: readonly (readonly (number | null)[])[];
+  /** Each X value measured over all its items, whatever their group: a table's "in all". */
+  readonly totals: readonly (number | null)[];
+  /** Groups past CHART_SLOTS, measured together, with how many they are; null when they fit. */
+  readonly other: {
+    readonly groups: number;
+    readonly values: readonly (number | null)[];
+  } | null;
+  /** X values past MAX_CHART_KEYS, left out. */
+  readonly more: { readonly x: number };
+  readonly total: number | null;
   /** Items in repositories the caller doesn't read: in no count, and said beside the chart. */
   readonly unread: number;
   readonly filterErrors: readonly FilterError[];
@@ -2159,6 +2171,7 @@ export {
   MAX_AUTO_ADDS,
   CHART_LAYOUTS,
   CHART_MEASURES,
+  CHART_SLOTS,
   MAX_CHARTS,
   STATUS_UPDATE_STATUSES,
   MAX_STATUS_UPDATE_BODY,

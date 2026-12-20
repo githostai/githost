@@ -6065,11 +6065,16 @@ describe("its items follow their issues", () => {
       ["Maximum of Points"],
     ]);
     saved.values.forEach(([sum], i) => {
-      const [a, lo, hi] = [avg, min, max].map((r) => r.values[i]?.[0] ?? NaN);
+      const [a, lo, hi] = [avg, min, max].map((r) => r.values[i]?.[0]);
+      // Where nothing has Points, a sum is 0 and an average, minimum or maximum is nothing.
+      if (sum === 0) return expect([a, lo, hi]).toEqual([null, null, null]);
       expect(lo).toBeLessThanOrEqual(a ?? NaN);
       expect(a).toBeLessThanOrEqual(hi ?? NaN);
       expect(hi).toBeLessThanOrEqual(sum ?? NaN);
     });
+    // Each X's total is measured over its items, never added up from the groups'.
+    expect(avg.totals).toEqual(avg.values.map(([v]) => v));
+    expect(saved.other).toBeNull();
     await ok(
       call(P, owner, "PATCH", "/charts/1", { ...changed, measure: "max" }),
     );

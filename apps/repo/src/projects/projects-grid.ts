@@ -1045,6 +1045,13 @@ const measured = (): Measured => ({
   max: -Infinity,
 });
 
+const merged = (a: Measured, b: Measured): Measured => ({
+  sum: a.sum + b.sum,
+  n: a.n + b.n,
+  min: Math.min(a.min, b.min),
+  max: Math.max(a.max, b.max),
+});
+
 const take = (m: Measured, x: number): Measured => ({
   sum: m.sum + x,
   n: m.n + 1,
@@ -1052,9 +1059,12 @@ const take = (m: Measured, x: number): Measured => ({
   max: Math.max(m.max, x),
 });
 
-/** A cell as its chart's Y-axis reads it; a cell with no number in it reads 0. */
-function readOut(m: Measured, measure: Projects.ChartMeasure): number {
-  if (m.n === 0) return 0;
+/**
+ * A cell as its chart's Y-axis reads it. A count or sum of nothing is 0; an average, minimum or
+ * maximum of nothing is nothing (null), never a 0 the chart would draw as if it were measured.
+ */
+function readOut(m: Measured, measure: Projects.ChartMeasure): number | null {
+  if (m.n === 0) return measure === "sum" ? 0 : null;
   switch (measure) {
     case "sum":
       return m.sum;
@@ -1084,7 +1094,14 @@ function chart(
   input: ChartInput,
 ): Pick<
   Projects.Insights,
-  "x" | "groups" | "values" | "more" | "total" | "filterErrors"
+  | "x"
+  | "groups"
+  | "values"
+  | "totals"
+  | "other"
+  | "more"
+  | "total"
+  | "filterErrors"
 > {
   const { fields, chart: c, now } = input;
   const { match, errors } = ProjectsFilter.compile(c.filter ?? "", {
@@ -1135,8 +1152,8 @@ function chart(
     for (const x of xs) for (const g of gs) add(cells, x + "\u0000" + g, n);
   }
   const measure = sumField === undefined ? "sum" : c.measure;
-  const valueAt = (m: Measured | undefined): number =>
-    m === undefined ? 0 : readOut(m, measure);
+  const valueAt = (m: Measured | undefined): number | null =>
+    readOut(m ?? measured(), measure);
   // "No <field>" only where something falls under it.
   const used = (
     hs: Projects.Heading[],
@@ -1156,17 +1173,29 @@ function chart(
         ]
       : used(headingsOf(groupField, items, now), groupTotals);
   const x = allX.slice(0, Projects.MAX_CHART_KEYS);
-  const groups = allGroups.slice(0, Projects.MAX_CHART_KEYS);
+  // Past CHART_SLOTS groups with a value, the rest fold into one, Other, measured over their items
+  // together: an average of averages, or a sum of maxima, would be a number nobody measured.
+  const valued = allGroups.filter((g) => g.key !== NONE);
+  const fold = valued.length > Projects.CHART_SLOTS;
+  const rest = fold ? valued.slice(Projects.CHART_SLOTS - 1) : [];
+  const folded = new Set(rest.map((g) => g.key));
+  const groups = allGroups.filter((g) => !folded.has(g.key));
+  const cell = (h: Projects.Heading, g: Projects.Heading): Measured =>
+    cells.get(h.key + "\u0000" + g.key) ?? measured();
   return {
     x,
     groups,
-    values: x.map((h) =>
-      groups.map((g) => valueAt(cells.get(h.key + "\u0000" + g.key))),
-    ),
-    more: {
-      x: allX.length - x.length,
-      groups: allGroups.length - groups.length,
-    },
+    values: x.map((h) => groups.map((g) => valueAt(cell(h, g)))),
+    totals: x.map((h) => valueAt(xTotals.get(h.key))),
+    other: fold
+      ? {
+          groups: rest.length,
+          values: x.map((h) =>
+            valueAt(rest.reduce((m, g) => merged(m, cell(h, g)), measured())),
+          ),
+        }
+      : null,
+    more: { x: allX.length - x.length },
     total: valueAt(all),
     filterErrors: errors,
   };
