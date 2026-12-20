@@ -4,6 +4,7 @@
 import type { PitrAnswer, PitrTarget } from "@githost/lib/pitr";
 import type * as AgentWork from "../agent-work/agent-work.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
+import type * as Members from "./members.ts";
 import type * as Repo from "./repo.ts";
 
 /** `GET /`: the repository, the caller's permission, its protected patterns and open pulls. One subrequest. */
@@ -124,6 +125,15 @@ async function forgetRoles(
   await callRepo(access, repoId, "POST", "/roles/forget");
 }
 
+/** `POST /roles/changed` (S(repo, roles)): a collaborator was added, changed or removed. No subrequest. */
+async function roleChanged(
+  access: CollabAccess,
+  repoId: number,
+  change: Members.Change,
+): Promise<void> {
+  await callRepo(access, repoId, "POST", "/roles/changed", change);
+}
+
 /**
  * `POST /facts/backfill` (S(repo, facts-backfill)): an archived repository sends its facts to its
  * Tenant again, which then knows it's archived, and one that hasn't worked out whether its default
@@ -151,6 +161,7 @@ export {
   agentWorkOf as agentWork,
   forgetRoles,
   backfillFacts,
+  roleChanged,
   getRepo as get,
   pitrRepo as pitr,
   restartRepo as restart,

@@ -201,7 +201,20 @@ interface ActivityAnswer {
   readonly retainedSince: number;
 }
 
-export { MAX_ACTIVITY_KINDS, MAX_RECEIVE_ITEMS };
+/** `GET /views/public`: the repositories it answers, and how many the agent worked in it looks at, at most. */
+const PUBLIC_WORKED = 4;
+const PUBLIC_LOOKED = 200;
+
+/**
+ * `GET /views/public`, to web only: the public repositories an agent last acted in, for its page signed
+ * out. Ids, as its home last knew them: web asks each as nobody, so one that stopped being public shows
+ * nothing.
+ */
+interface ViewsPublicWorked {
+  readonly repoIds: readonly number[];
+}
+
+export { MAX_ACTIVITY_KINDS, MAX_RECEIVE_ITEMS, PUBLIC_LOOKED, PUBLIC_WORKED };
 export type {
   ViewItem as Item,
   Reworded,
@@ -218,5 +231,6 @@ export type {
   AgentReposAnswer,
   ActivityQuery,
   ActivityEvent,
+  ViewsPublicWorked as PublicWorked,
   ActivityAnswer,
 };

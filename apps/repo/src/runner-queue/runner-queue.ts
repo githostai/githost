@@ -100,16 +100,11 @@ const JOB_KINDS = [
 ] as const;
 type JobKind = (typeof JOB_KINDS)[number];
 
-/** A goal: an issue (a number in a repository), an issue file (a path in one), or words alone; either of the first two may carry words too. */
+/** A goal: an issue (a number in a repository), which may carry words too, or words alone. */
 type Goal =
   | {
       readonly repo: string;
       readonly number: number;
-      readonly text?: string | undefined;
-    }
-  | {
-      readonly repo: string;
-      readonly path: string;
       readonly text?: string | undefined;
     }
   | { readonly text: string };
@@ -442,6 +437,8 @@ interface ViewAnswer {
   readonly jobs: readonly StoredJob[];
   /** Jobs queued or leased, not done: with none, and no session up, the runner has nothing to do. */
   readonly openJobs: number;
+  /** A container's: when its owner's cloud machines reach the month's limit, ms, past or to come. */
+  readonly limitedAt: number | null;
   /** Done jobs at or before this (ms) may be gone. */
   readonly jobsPrunedBefore: number | null;
   /** When the runner last asked for work (ms); null if it never has. */

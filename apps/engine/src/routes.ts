@@ -74,6 +74,15 @@ const SERVICE_ROUTES: readonly Route[] = [
   {
     aspect: "backup",
     method: "GET",
+    path: "/backup/newest",
+    accepts: [service(["api"], "backup.newest")],
+    subrequests: 1,
+    summary:
+      "When the newest run whose copy read back whole ended, for anyone who asks api: BackupDomain.instance (1). {at}, epoch ms or null (lib's backup-run.ts NewestBackup), and nothing else of it.",
+  },
+  {
+    aspect: "backup",
+    method: "GET",
     path: "/instance",
     accepts: [service(["api"], "backup")],
     subrequests: 1,

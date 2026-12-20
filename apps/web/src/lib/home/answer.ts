@@ -42,6 +42,8 @@ const OWN: Readonly<Record<string, string>> = {
   "role-unread": "stopped: it couldn't read its role",
   "memory-failed": "stopped: its memory couldn't be restored or saved",
   "turn-refused": "stopped: Claude refused its last turn",
+  "no-model": "stopped: its model wasn't found",
+  "no-key": "stopped: there's no Claude secret for it to use",
   "wake-refused": "stopped, and couldn't be woken",
   "start-failed": "couldn't start",
 };
@@ -118,6 +120,14 @@ export function troubleOf(i: Incident, viewer: string | null): Trouble {
         title: `${who} stopped on a full disk`,
         detail: `The computer ${n === 1 ? "it’s" : "they’re"} on has no room left.`,
         act: many,
+      };
+    case "machine-limit":
+      return {
+        ...base,
+        title: `${who} stopped: this month’s cloud machine time is used up`,
+        detail: `${cap(it)} ${n === 1 ? "carries" : "carry"} on by ${n === 1 ? "itself" : "themselves"} when the month turns or the limit is raised.`,
+        // Only whoever runs this githost raises it.
+        act: null,
       };
     case "machine-minutes":
       return {

@@ -38,9 +38,11 @@ const LEAKED_WHERE = 400;
 /** The most characters of a mod's first message to the agent it starts (hooks EFFECT_CAPS.startChars). */
 const MOD_START_CHARS = 4000;
 
-/** What a usage notice is about: the plan's CI minutes this period. */
-const USAGE_METRICS = ["ci", "storage"] as const;
+/** What a usage notice is about: the plan's CI minutes this period, its storage, or the month's machine time. */
+const USAGE_METRICS = ["ci", "storage", "machine"] as const;
 type InboundUsageMetric = (typeof USAGE_METRICS)[number];
+/** Most agents a machine-time notice names. */
+const USAGE_AGENTS = 3;
 
 /** The most authors one wake names; the producer cuts to these, newest first. */
 const WAKE_AUTHORS = 100;
@@ -409,9 +411,23 @@ function isMemberLeftMessage(v: unknown): v is InboundMemberLeftMessage {
   );
 }
 
+/** An agent's share of the month's machine time, in micro-dollars. */
+interface InboundUsageAgent {
+  readonly id: number;
+  readonly micros: number;
+}
+
+const isUsageAgent = (v: unknown): v is InboundUsageAgent =>
+  isRecord(v) &&
+  isId(v["id"]) &&
+  typeof v["micros"] === "number" &&
+  Number.isSafeInteger(v["micros"]) &&
+  v["micros"] >= 0;
+
 /**
  * A payer crossed `level` percent of its plan's `metric` in `period` ("YYYY-MM"): its Account tells
- * its people: CI's once per period and level, storage's once per crossing (keyed by `at`). The
+ * its people: CI's and machine time's once per period and level, storage's once per crossing (keyed by
+ * `at`). Machine time's limit is the operator's, not a plan's, and it names who used the most. The
  * Tenant sends each once, and a resend is the same notice.
  */
 interface InboundUsageNoticeMessage {
@@ -420,9 +436,11 @@ interface InboundUsageNoticeMessage {
   readonly metric: InboundUsageMetric;
   readonly period: string;
   readonly level: 80 | 100;
-  /** What the period used and what the plan includes, in the metric's unit (CI: minutes; storage: bytes). */
+  /** Used and included, in the metric's unit (CI: minutes; storage: bytes; machine: micro-dollars). */
   readonly used: number;
   readonly included: number;
+  /** machine: the agents that used the most, most first, at most USAGE_AGENTS. */
+  readonly agents?: readonly InboundUsageAgent[] | undefined;
   /** The plan's label, as the payer's limits carry it. */
   readonly plan: string;
   readonly at: number;
@@ -444,6 +462,10 @@ function isUsageNoticeMessage(v: unknown): v is InboundUsageNoticeMessage {
     typeof v["included"] === "number" &&
     Number.isSafeInteger(v["included"]) &&
     v["included"] > 0 &&
+    (v["agents"] === undefined ||
+      (Array.isArray(v["agents"]) &&
+        v["agents"].length <= USAGE_AGENTS &&
+        v["agents"].every(isUsageAgent))) &&
     typeof v["plan"] === "string" &&
     v["plan"].length <= 100 &&
     isTime(v["at"])
@@ -693,6 +715,7 @@ export type {
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
+  InboundUsageAgent as UsageAgent,
   InboundUsageMetric as UsageMetric,
   InboundUsageNoticeMessage as UsageNoticeMessage,
   InboundModStartMessage as ModStartMessage,
@@ -711,6 +734,7 @@ export {
   LEAKED_WHERE,
   isCredentialLeakedMessage,
   MOD_START_CHARS,
+  USAGE_AGENTS,
   USAGE_METRICS,
   WAKE_AUTHORS,
   SESSION_STATES,

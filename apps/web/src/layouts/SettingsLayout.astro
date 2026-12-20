@@ -39,9 +39,10 @@ interface Props {
 }
 const { title, repo, org, current } = Astro.props;
 const me = Astro.locals.me;
-// Billing is listed on a host with plans: the sign-in info says, one call a request, shared.
-const plans = repo ? false : (await switches(Astro.locals.services)).plans;
-const links: SettingsLink[] = repo ? repoSettingsNav(repo.name, repo.detail) : org ? orgSettingsNav(org.login, { plans }) : userSettingsNav({ admin: me?.admin, human: me?.kind === "user", plans });
+// Billing (or Usage) is listed on a host with plans, or machines of its own: the sign-in info says, one
+// call a request, shared.
+const { plans, machines } = repo ? { plans: false, machines: false } : await switches(Astro.locals.services);
+const links: SettingsLink[] = repo ? repoSettingsNav(repo.name, repo.detail) : org ? orgSettingsNav(org.login, { plans, machines }) : userSettingsNav({ admin: me?.admin, human: me?.kind === "user", plans, machines });
 const label = repo ? "Repository settings" : org ? `${org.login}’s settings` : "Your settings";
 const short = repo || org ? "Settings" : "Your settings";
 // An org's settings are for its owners: the page has checked, so its tabs are an owner's.

@@ -135,7 +135,7 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 4,
     summary:
-      "Review (pulls:review): with an event, submitted with its line comments; without, the caller's pending review. An author can't approve or request changes on their own. can() 1, then for its line comments' diff hunks a fork head's loan ≤1 and the engine ≤1. Teams it mentions are expanded (1).",
+      "Review (pulls:judge): with an event, submitted with its line comments; without, the caller's pending review. An author can't approve or request changes on their own. can() 1, then for its line comments' diff hunks a fork head's loan ≤1 and the engine ≤1. Teams it mentions are expanded (1).",
     // A line comment is an item.
     rows: {
       read: 38,

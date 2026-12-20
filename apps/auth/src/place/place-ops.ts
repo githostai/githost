@@ -4,7 +4,10 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
+import type * as Runner from "../runner/runner.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
+import * as SessionClient from "../session/session-client.ts";
+import { signService } from "../sign.ts";
 import * as Place from "./place.ts";
 import * as PlaceSql from "./place-sql.ts";
 
@@ -44,21 +47,45 @@ function requireOwned(context: Account.Context, agentId: number): void {
     });
 }
 
-function viewOf(context: Account.Context, agentId: number): Place.View {
+/** What's chosen, and where the next start goes, which takes where the agent last ran (its own record, 1). */
+async function viewOf(
+  access: Account.ContextAccess,
+  agentId: number,
+): Promise<Place.View> {
+  const { context } = access;
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "session",
+    aud: ["auth"],
+    acting: { for: agentId },
+    rid: access.rid,
+  });
+  let ran: Runner.LastRan | null = null;
+  try {
+    ({ ran } = await SessionClient.getLastRan(
+      { AccountDomain: context.env.AccountDomain, token },
+      { accountId: agentId },
+    ));
+  } catch (error) {
+    // No record of its own yet: it never ran.
+    if (!(error instanceof HttpError) || error.status !== 404) throw error;
+  }
+  const { holds, next } = RunnerOps.nextPlace(context, agentId, ran);
   return {
     chosen: PlaceSql.select(context.sql, agentId) ?? null,
-    holds: Place.holds(PlaceSql.selectUp(context.sql, agentId)),
+    holds,
+    next,
   };
 }
 
-/** GET /places/:agentId: what's chosen for an agent, and what holds for it. The owner's members (1 call). */
+/** GET /places/:agentId: what's chosen for an agent, what holds for it, and where its next start goes. The owner's members (2 calls). */
 async function getPlace(
   access: Account.ContextAccess,
   agentId: number,
 ): Promise<Place.View> {
   await RunnerOps.requireRole(access, "member");
   requireOwned(access.context, agentId);
-  return viewOf(access.context, agentId);
+  return await viewOf(access, agentId);
 }
 
 /**
@@ -80,7 +107,7 @@ async function setPlace(
   context.storage.transactionSync(() =>
     PlaceSql.set(context.sql, agentId, choice, { id: by, at: now }),
   );
-  return viewOf(context, agentId);
+  return await viewOf(access, agentId);
 }
 
 export { getPlace as get, parseChoice, setPlace as set };

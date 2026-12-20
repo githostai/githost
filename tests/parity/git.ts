@@ -578,7 +578,7 @@ const GIT: readonly Row[] = [
     kind: "validation",
     main: "apps/gateway/src/repo.ts:5247",
     check: 'Compare-and-swap on each ref\'s old value: "stale info".',
-    system: "apps/repo/src/refs/refs-sql.ts:447",
+    system: "apps/repo/src/refs/refs-sql.ts:395",
     anchor: "write: Refs.Write,",
     status: "same",
     how: "[G-git-49] ",
@@ -1244,7 +1244,7 @@ const FORKS: readonly Row[] = [
     main: "apps/gateway/src/forks/routes.ts:115",
     check:
       "You can fork into your own account or an org you own; a site admin can fork anywhere.",
-    system: "apps/repo/src/tenant/tenant-domain.ts:2041",
+    system: "apps/repo/src/tenant/tenant-domain.ts:2106",
     anchor: 'case "GET /feed/agents":',
     status: "different",
     how: "[G-fork-5] Stricter: the Tenant's mayCreate has no site-administrator path, so a site admin can't fork into someone else's namespace (403) where main allowed it. No one gains access.",
@@ -1803,7 +1803,7 @@ const RELEASES: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/releases/store.ts:196",
     check: "releases/latest never returns a draft or a prerelease.",
-    system: "apps/repo/src/releases/releases-sql.ts:204",
+    system: "apps/repo/src/releases/releases-sql.ts:206",
     anchor:
       '" FROM releases WHERE draft = 0 AND prerelease = 0 AND latest_at IS NOT -1 " +',
     status: "same",
@@ -2047,7 +2047,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/api/v3.ts:745",
     check:
       "Every CI route's action checked by the v3 router before the handler; actions table (checks:read/read, checks:write/write, actions:read/read, actions:write/write, secrets:write/write)",
-    system: "apps/repo/src/repo/actions.ts:93",
+    system: "apps/repo/src/repo/actions.ts:101",
     anchor: '"checks:read": {',
     status: "same",
     how: "[G-ci-1] Same minimum roles.",
@@ -2739,7 +2739,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/accounts/account.ts:4098",
     check:
       "verifyRunner: hash matches a runner row that isn't revoked; owner isn't a Bot and isn't revoked.",
-    system: "apps/auth/src/runner/runner-ops.ts:496",
+    system: "apps/auth/src/runner/runner-ops.ts:509",
     anchor: "throw badCredentials();",
     status: "same",
     how: "[G-ci-61] SYSTEM also refuses a retired owner (293).",
@@ -2763,7 +2763,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runners-routes.ts:192",
     check:
       'only a person registers, lists or changes runners; an agent gets 403 "only people own agents".',
-    system: "apps/auth/src/runner/runner-ops.ts:154",
+    system: "apps/auth/src/runner/runner-ops.ts:167",
     anchor:
       'if (entity.type === "Bot") throw forbidden("An agent holds no runners");',
     status: "same",
@@ -2776,7 +2776,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/api/agents.ts:246",
     check:
       "org runners: a member reads, an owner changes; a site admin bypasses both.",
-    system: "apps/auth/src/runner/runner-ops.ts:178",
+    system: "apps/auth/src/runner/runner-ops.ts:191",
     anchor: 'const among = role === "owner" ? which.owners : which.members;',
     status: "different",
     how: "[G-ci-64] Stricter: no site-administrator bypass, so a site admin's GET or DELETE on an org's runner gets 403 where main allowed it.",
@@ -2787,7 +2787,7 @@ const CI: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/accounts/account.ts:4046",
     check: "addRunner refuses a Bot or revoked owner.",
-    system: "apps/auth/src/runner/runner-ops.ts:184",
+    system: "apps/auth/src/runner/runner-ops.ts:197",
     anchor:
       "function requireLiveOwner(context: Account.Context): Account.Val {",
     status: "same",
@@ -2799,7 +2799,7 @@ const CI: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/accounts/account.ts:4048",
     check: "at most MAX_RUNNERS (100) per account, else 422.",
-    system: "apps/auth/src/runner/runner-ops.ts:254",
+    system: "apps/auth/src/runner/runner-ops.ts:267",
     anchor: "RunnerSql.countLive(context.sql, context.entity.accountId) >=",
     status: "same",
     how: "[G-ci-66] ",
@@ -2937,7 +2937,7 @@ const CI: readonly Row[] = [
     kind: "validation",
     main: "apps/gateway/src/runners/runner-api.ts:246",
     check: "`wait` is 0..WAIT_MAX_S (50 s)",
-    system: "apps/repo/src/runner-queue/runner-queue-domain.ts:716",
+    system: "apps/repo/src/runner-queue/runner-queue-domain.ts:752",
     anchor: "const pair = new WebSocketPair();",
     status: "different",
     how: "[G-ci-78] Moot and as strong: the system doesn't long-poll; a take returns at once and the runner waits on a hibernatable WebSocket, so there's no wait to bound.",
@@ -2949,7 +2949,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runner-api.ts:217",
     check:
       "a runner reaches only its own queue (the queue named by its verified credential)",
-    system: "apps/repo/src/runner-queue/runner-queue-domain.ts:670",
+    system: "apps/repo/src/runner-queue/runner-queue-domain.ts:705",
     anchor:
       "requireRunner(opened: OpenedClaims | undefined, live: boolean): void {",
     status: "same",
@@ -2962,7 +2962,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/api/agents.ts:234",
     check:
       "Main's RunnerQueue methods are reached only from the runners routes (a person, or an org owner) and the sessions routes (mayRun), so an agent can't enqueue, revoke or resize a runner's queue directly.",
-    system: "apps/repo/src/runner-queue/runner-queue-domain.ts:640",
+    system: "apps/repo/src/runner-queue/runner-queue-domain.ts:675",
     anchor: 'if (c?.kind === "user") {',
     status: "same",
     how: "RunnerQueue's owner check admits only a person: the row's owner, or an owner of the org on the row. An agent's seal gets 404 at construct, revoke, capacity and POST /jobs, even its owner's agent, as at auth's runner routes. Stops and starts reach the queue only through auth's session and wake seals, after mayRun there, or through repo's dispatch. Tested in runner-queue-domain.test.ts (\"never an agent\").",
@@ -3021,7 +3021,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/runner-api.ts:272",
     check:
       "a session token goes only to the runner the session is on, for a Bot whose session hasn't ended; a revoked agent gets one only for its stopping session, in the last hour.",
-    system: "apps/auth/src/session/session-ops.ts:4531",
+    system: "apps/auth/src/session/session-ops.ts:4574",
     anchor:
       "* GET /session/token?session=: a token for the session, for the runner that holds it (its runner",
     status: "same",
@@ -3137,7 +3137,7 @@ const CI: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/runners/reach-routes.ts:86",
     check: "reach needs the viewer to read the comment's repository, else 404.",
-    system: "packages/rest/src/reach.ts:154",
+    system: "packages/rest/src/reach.ts:147",
     anchor: "const { reads, works, writes } = await TenantClient.mentioned(",
     status: "same",
     how: "[G-ci-95] ",
@@ -3149,7 +3149,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/runners/reach-routes.ts:68",
     check:
       "an agent's goal (and its title) shows only when the goal is in this repository.",
-    system: "packages/rest/src/reach.ts:100",
+    system: "packages/rest/src/reach.ts:93",
     anchor:
       's.goal !== null && "repo" in s.goal && lc(s.goal.repo) !== lc(r.here)',
     status: "same",
@@ -3247,7 +3247,7 @@ const CI: readonly Row[] = [
     main: "apps/gateway/src/ci/dispatchtoken.ts:1",
     check:
       "the runner holds only a per-dispatch HMAC token (its repository and dispatch), never INTERNAL_SECRET; its own door takes a per-dispatch derived secret.",
-    system: "apps/engine/src/index.ts:85",
+    system: "apps/engine/src/index.ts:90",
     anchor: "mint: (job) => mintReportClaims(this.env.SERVICE_KEYS, job),",
     status: "same",
     how: "[G-ci-104] Stronger: the container holds nothing that opens githost. JobEgress adds a claim for that one job, good for a minute, to each of its calls on the way out; the runner's own door takes a secret derived for that job.",
@@ -3629,7 +3629,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/auth/can.ts:225",
     check: "Org owner -> admin; org member -> base role and team grants.",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:238",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:239",
     anchor: "const refs: GrantScope[] = [];",
     status: "same",
     how: "[G-rest-25] Delegated to the owner's Tenant.",
@@ -3685,7 +3685,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/auth/can.ts:273",
     check:
       "Chain cap: the agent's role is capped by every ancestor's; a cap to none gives 403 naming the limiter, or \"creator left\" with the adopt hint.",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:238",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:239",
     anchor: "const refs: GrantScope[] = [];",
     status: "different",
     how: "[G-rest-30] Same cap (the Tenant's lowest role over the chain, MAX_CHAIN 8), other answer: a chain capped to no role gets 404 instead of 403 naming the limiter and the adopt hint, so the agent can't tell its creator narrowed it.",
@@ -4063,7 +4063,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/api/v3-orgs.ts:625",
     check: "POST /orgs/:org/repos: org owners only (members 403, others 404)",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:2389",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:2417",
     anchor:
       "* at MAX_ASSIGNABLE_IDS kept or MAX_ASSIGNABLE_SCANNED ranked, with candidates left. The reader must",
     status: "same",
@@ -4075,7 +4075,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/api/v3-accounts.ts:159",
     check: "Create in an org as site admin (standing = owner for siteAdmin)",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:2386",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:2414",
     anchor:
       "* `GET /reach/assignable`: who an issue or pull request here may be assigned to, as GitHub has it:",
     status: "different",
@@ -4246,7 +4246,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/api/v3-repos.ts:391",
     check: 'GET collaborators: public-only reader 403 "Must have push access".',
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:1608",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:1616",
     anchor: "ViewsOps.standingChanged(context, accountId, now);",
     status: "same",
     how: "[G-rest-78] Ranked within token and grant.",
@@ -4258,7 +4258,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api/v3-repos.ts:397",
     check:
       "GET collaborators: outsider of owning org without write sees direct grants only; `affiliation=outside` 403; site admins exempt.",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:1751",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:1762",
     anchor: "const PEOPLE_WINDOW = 1_000;",
     status: "different",
     how: "[G-rest-79] Stricter: site admins aren't exempt, so a site admin's GET ?affiliation=outside on an org repository they aren't in gets 403 where main answered 200.",
@@ -4281,7 +4281,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api/v3-repos.ts:409",
     check:
       "GET collaborators: offset paging cap (skip+per_page > 400, or 5000 for direct -> 422)",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:1575",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:1576",
     anchor: "home: number | null,",
     status: "different",
     how: "[G-rest-81] Moot and as strong: collaborators page by keyset cursor within a PEOPLE_WINDOW of 1,000, so there is no offset to cap.",
@@ -4376,7 +4376,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api/v3-invitations.ts:103",
     check:
       "PUT collaborator (H6): an agent is granted at once only when owned by the inviter or the repo's owner.",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:1409",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:1410",
     anchor: "(owner !== caller.id &&",
     status: "same",
     how: "[G-rest-89] Direct-grant restriction held.",
@@ -4401,7 +4401,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api/v3-invitations.ts:69",
     check:
       "PUT collaborator: an ownerless (site) agent is added at once only by a site admin.",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:1408",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:1409",
     anchor: "owner === null ||",
     status: "different",
     how: "[G-rest-91] Stricter: an ownerless agent is refused for everyone (owner === null), site admins included, where main let a site admin add it.",
@@ -4424,7 +4424,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/repo/access.ts:500",
     check:
       "Invitations: at most 50 new invitations per repository per 24h, and an invitee (and an agent's owner) holds at most 100 pending.",
-    system: "apps/repo/src/tenant/views/views-sql.ts:277",
+    system: "apps/repo/src/tenant/views/views-sql.ts:242",
     anchor: "if (held >= MAX_HELD_INVITATIONS) return;",
     status: "different",
     how: "[G-rest-93] As strong for the invitee: a repository (or the org) makes at most 50 invitations a day (reach-ops.ts INVITATIONS_PER_DAY, 422 invitation-limit), and the invitee's home keeps at most 100 waiting for one account (views-sql.ts MAX_HELD_INVITATIONS), so no number of inviters piles more onto one person's list. Different: the 100 is held where the invitee's list lives, so an inviter past it gets 201 and the invitation simply isn't listed until some are answered or lapse, where main refused the inviter 422; asking the invitee's home at each invitation would cost a call per invitation for an answer only an abuser sees.",
@@ -4436,7 +4436,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api/v3-repos.ts:951",
     check:
       "DELETE collaborators/:username requires members:admin; removes grant and hides it from the index at once.",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:1384",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:1385",
     anchor: "TenantAuth.requireRepoAdmin(access, repoId);",
     status: "same",
     how: "[G-rest-94] Same since rest-parity-2 (77dc78c99): DELETE collaborators/:username is served; the owner's Tenant withdraws the grant only for a repository admin within the token (removeAccess) and delivers the grantee's home before answering (main's hideRemoved). An unknown login answers 422 (404 to a stranger) where main answered 204.",
@@ -4484,7 +4484,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api.ts:522",
     check:
       "Legacy GET /api/repos/:name: grants listed only to callers inside the repo; teams only to org members/writers/site admins; first LISTED_GRANTS=500.",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:1814",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:1825",
     anchor: "if (own === 0)",
     status: "different",
     how: "[G-rest-98] Stricter: GET /repos/:owner/:repo carries no grants or teams. Grants are listed only by GET /repos/:owner/:repo/collaborators, which refuses a reader with no role of their own (403 \"Must have push access\"), outsiders seeing direct grants only, paged at most 100 at a time rather than cut at 500; teams by GET …/teams, which only the repository's maintainers read (narrower than main's org members and writers). The legacy route itself is 404.",
@@ -4521,7 +4521,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api.ts:589",
     check:
       "Legacy PUT/DELETE /api/repos/:name/grants/:login: members:admin; role enum; refs patterns; paths (parsePaths); org 404; H6 via inviteOrAdd.",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:1384",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:1385",
     anchor: "TenantAuth.requireRepoAdmin(access, repoId);",
     status: "different",
     how: "[G-rest-101] PUT and DELETE /repos/:owner/:repo/collaborators/:username (and invitations): the repository's admin in the Tenant; the role enum, refs (or ref_patterns) and paths validated, one left out kept and any other field 422 (packages/rest/src/collaborators.ts), an organization 404, H6 for agents. A malformed value is 422 where main said 400, and main's reader/writer role names aren't taken (GitHub's are). The legacy route itself is 404.",
@@ -4606,7 +4606,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api.ts:1898",
     check:
       "Legacy POST /api/repos: name validRepoName 400; owner must be self, site admin, or org owner 403.",
-    system: "apps/repo/src/tenant/reach/reach-ops.ts:2452",
+    system: "apps/repo/src/tenant/reach/reach-ops.ts:2480",
     anchor:
       'return ReachSql.selectMember(context.sql, accountId)?.role === "owner";',
     status: "different",
@@ -5149,7 +5149,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/code/v3.ts:824",
     check:
       "GET contents/*path requires contents:read via authorize()+can() before handler.",
-    system: "apps/repo/src/code/code-routes.ts:71",
+    system: "apps/repo/src/code/code-routes.ts:78",
     anchor: 'await allows(access, "contents:read");',
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and listCommits) through repo's /code on the caller's code claim. GET contents/*path: The Repo's /code route asks contents:read (allows()) before any read; a reader without it gets the not-found a missing repository gets, signed out too, as on GitHub.",
@@ -5160,7 +5160,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/code/v3.ts:830",
     check: "GET git/trees/:sha requires contents:read.",
-    system: "apps/repo/src/code/code-routes.ts:71",
+    system: "apps/repo/src/code/code-routes.ts:78",
     anchor: 'await allows(access, "contents:read");',
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and listCommits) through repo's /code on the caller's code claim. GET git/trees/:sha: The Repo's /code route asks contents:read (allows()) before any read; a reader without it gets the not-found a missing repository gets, signed out too, as on GitHub.",
@@ -5171,7 +5171,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/code/v3.ts:836",
     check: "GET git/blobs/:sha requires contents:read.",
-    system: "apps/repo/src/code/code-routes.ts:71",
+    system: "apps/repo/src/code/code-routes.ts:78",
     anchor: 'await allows(access, "contents:read");',
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and listCommits) through repo's /code on the caller's code claim. GET git/blobs/:sha (a blob by id, the stream planned in the Repo after the same check): The Repo's /code route asks contents:read (allows()) before any read; a reader without it gets the not-found a missing repository gets, signed out too, as on GitHub.",
@@ -5182,7 +5182,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/code/v3.ts:842",
     check: "GET commits (list) requires contents:read.",
-    system: "apps/repo/src/code/code-routes.ts:71",
+    system: "apps/repo/src/code/code-routes.ts:78",
     anchor: 'await allows(access, "contents:read");',
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and listCommits) through repo's /code on the caller's code claim. GET commits (the list, log or a path's history): The Repo's /code route asks contents:read (allows()) before any read; a reader without it gets the not-found a missing repository gets, signed out too, as on GitHub.",
@@ -5194,7 +5194,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/code/v3.ts:848",
     check:
       "GET commits/*ref requires contents:read incl. token scope, agent grant/chain narrowing, visibility.",
-    system: "apps/repo/src/code/code-routes.ts:71",
+    system: "apps/repo/src/code/code-routes.ts:78",
     anchor: 'await allows(access, "contents:read");',
     status: "same",
     how: "[G-rest-158] Decided in the Repo object on the caller's seal; service claim CODE_READ also required (code-routes.ts).",
@@ -5205,7 +5205,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/code/v3.ts:854",
     check: "GET compare/*basehead requires contents:read.",
-    system: "apps/repo/src/code/code-routes.ts:71",
+    system: "apps/repo/src/code/code-routes.ts:78",
     anchor: 'await allows(access, "contents:read");',
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and compareCommits) through repo's /code on the caller's code claim. GET compare/*basehead: The Repo's /code route asks contents:read (allows()) before any read; a reader without it gets the not-found a missing repository gets, signed out too, as on GitHub.",
@@ -5216,7 +5216,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/code/v3.ts:860",
     check: "GET tarball/*ref and zipball/*ref require contents:read.",
-    system: "apps/repo/src/code/code-routes.ts:71",
+    system: "apps/repo/src/code/code-routes.ts:78",
     anchor: 'await allows(access, "contents:read");',
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and compareCommits) through repo's /code on the caller's code claim. GET tarball/*ref and zipball/*ref (the archive's stream planned in the Repo after the same check): The Repo's /code route asks contents:read (allows()) before any read; a reader without it gets the not-found a missing repository gets, signed out too, as on GitHub.",
@@ -5227,7 +5227,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/code/v3.ts:872",
     check: "GET blame/*path requires contents:read.",
-    system: "apps/repo/src/code/code-routes.ts:71",
+    system: "apps/repo/src/code/code-routes.ts:78",
     anchor: 'await allows(access, "contents:read");',
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and compareCommits) through repo's /code on the caller's code claim. GET blame/*path: The Repo's /code route asks contents:read (allows()) before any read; a reader without it gets the not-found a missing repository gets, signed out too, as on GitHub.",
@@ -5238,7 +5238,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/code/v3.ts:878",
     check: "GET readme[/*dir] requires contents:read.",
-    system: "apps/repo/src/code/code-routes.ts:71",
+    system: "apps/repo/src/code/code-routes.ts:78",
     anchor: 'await allows(access, "contents:read");',
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and listCommits) through repo's /code on the caller's code claim. GET readme and readme/*dir: The Repo's /code route asks contents:read (allows()) before any read; a reader without it gets the not-found a missing repository gets, signed out too, as on GitHub.",
@@ -5250,7 +5250,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/api.ts:910",
     check:
       "Legacy /api/repos/:repo/{commits,compare,tree,blob,raw,blame,archive,highlight,readme,branches,tags}: metadata:read in repoCtx then contents:read.",
-    system: "apps/repo/src/code/code-routes.ts:71",
+    system: "apps/repo/src/code/code-routes.ts:78",
     anchor: 'await allows(access, "contents:read");',
     status: "same",
     how: "[G-rest-163] The code reads REST serves (commits, compare, git/trees, git/blobs, contents and raw by Accept, blame, tarball and zipball, readme) all go through Repo's /code route, which asks the CODE_READ claim and then contents:read before reading; a caller who can't read gets the 404 a missing repository does. Branches and tags are their own rows. The legacy route itself is 404.",
@@ -5274,7 +5274,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/repo.ts:4041",
     check:
       "/search/code repo: each named repository must be readable: Repo.search decides contents:read (issues:read/pulls:read for issue search) with fresh re-ask on refusal.",
-    system: "packages/rest/src/search.ts:530",
+    system: "packages/rest/src/search.ts:542",
     anchor: 'if ("refused" in r) {',
     status: "same",
     how: "[G-rest-165] Each named repository is asked through its own code read on the caller's claim (rest searchCode, one call a repository), and the Repo object decides the read; a refusal refuses the whole search (GitHub's 422, 404 to a stranger), as packages/rest/test/search.test.ts and apps/api/test/search.test.ts check.",
@@ -5356,7 +5356,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/code/v3.ts:449",
     check:
       "git/trees recursive: engine caps at 100,000 entries then `truncated`, streamed unparsed to bound Worker memory; `recursive` parsed 0/false.",
-    system: "apps/repo/src/code/code-ops.ts:1265",
+    system: "apps/repo/src/code/code-ops.ts:1285",
     anchor: 'return engine<CodeGitTree>(call, "object", {',
     status: "different",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and listCommits) through repo's /code on the caller's code claim. git/trees: recursive for any value but 0 and false; the engine stops at GitHub's limits, 100,000 entries and 7,000,000 bytes of them, and says truncated: true. Main streamed that body through the Worker unparsed to bound its memory; here the capped answer, at most about 7 MB, is read whole and passed on: the cap, not streaming, bounds it.",
@@ -5390,7 +5390,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/code/v3.ts:267",
     check:
       "commits list per_page/page positive integers (422), per_page capped 100.",
-    system: "apps/api/src/rest/code-ops.ts:386",
+    system: "apps/api/src/rest/code-ops.ts:408",
     anchor: "const perPage = Math.min(",
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and listCommits) through repo's /code on the caller's code claim. commits list: per_page and page must be positive integers (countOf, 422); per_page is capped at 100, default 30.",
@@ -5486,7 +5486,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/code/archive.ts:23",
     check:
       "Archives built by the engine into R2 tmp/ and streamed with FixedLengthStream; no Worker byte cap (engine-bounded)",
-    system: "apps/api/src/rest/code-ops.ts:464",
+    system: "apps/api/src/rest/code-ops.ts:486",
     anchor: "const { readable, writable } = new FixedLengthStream(a.size);",
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and compareCommits) through repo's /code on the caller's code claim. Archives: the engine builds them into R2 and EngineDomain streams them back through RepoService; api keeps the engine's size as Content-Length with a FixedLengthStream and holds no byte cap of its own: the engine's archive cap (100,000 files, 1 GiB, checked from the tree's headers before it builds, 413 past it) bounds them.",
@@ -5498,7 +5498,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/code/v3.ts:409",
     check:
       "README HTML rendering capped at 512 KiB, flagged x-githost-truncated.",
-    system: "apps/api/src/rest/code-ops.ts:287",
+    system: "apps/api/src/rest/code-ops.ts:309",
     anchor: '...(out.truncated ? { "x-githost-truncated": "512 KiB" } : {}),',
     status: "same",
     how: "Served by api (apps/api/src/rest/code-ops.ts, @githost/rest/code and listCommits) through repo's /code on the caller's code claim. readme as html: the engine renders the first 512 KiB of the source and says truncated, sent as x-githost-truncated.",
@@ -5520,7 +5520,7 @@ const REST: readonly Row[] = [
     kind: "validation",
     main: "apps/gateway/src/code/routes.ts:278",
     check: "Legacy commits/<sha> must be 40 hex (404); log limit <=500.",
-    system: "apps/repo/src/code/code-ops.ts:824",
+    system: "apps/repo/src/code/code-ops.ts:844",
     anchor: 'after: optString(p, "after") ?? null,',
     status: "different",
     how: "Main's legacy /api/repos/:repo/ code routes aren't GitHub's and aren't served here: web and mcp read repo's /code (RepoService POST /code/:action) directly, and REST v3 serves the GitHub routes. The check holds where the read moved, in repo's /code: a log is at most 500 commits a read, resuming after a commit; an unknown ref or commit is 404.",
@@ -5531,7 +5531,7 @@ const REST: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/code/routes.ts:336",
     check: "Legacy compare per_page <=250, head required.",
-    system: "apps/repo/src/code/code-ops.ts:1112",
+    system: "apps/repo/src/code/code-ops.ts:1132",
     anchor: 'perPage: intParam(p, "perPage", 250, 250),',
     status: "different",
     how: "Main's legacy /api/repos/:repo/ code routes aren't GitHub's and aren't served here: web and mcp read repo's /code (RepoService POST /code/:action) directly, and REST v3 serves the GitHub routes. The check holds where the read moved, in repo's /code: compare's perPage is at most 250, and base and head are both required (400 without).",
@@ -5553,7 +5553,7 @@ const REST: readonly Row[] = [
     kind: "size",
     main: "apps/gateway/src/code/routes.ts:494",
     check: "Legacy branches/tags pages per_page <=100.",
-    system: "apps/repo/src/code/code-ops.ts:1353",
+    system: "apps/repo/src/code/code-ops.ts:1373",
     anchor: 'const perPage = intParam(p, "perPage", 30, 100);',
     status: "different",
     how: "Main's legacy /api/repos/:repo/ code routes aren't GitHub's and aren't served here: web and mcp read repo's /code (RepoService POST /code/:action) directly, and REST v3 serves the GitHub routes. The check holds where the read moved, in repo's /code: a page of branches or of tags is at most 100.",
@@ -5564,7 +5564,7 @@ const REST: readonly Row[] = [
     kind: "validation",
     main: "apps/gateway/src/code/routes.ts:642",
     check: "Legacy archive name must be <ref>.tar.gz or <ref>.zip.",
-    system: "apps/repo/src/code/code-ops.ts:1447",
+    system: "apps/repo/src/code/code-ops.ts:1467",
     anchor: 'if (format !== "zip" && format !== "tar.gz")',
     status: "different",
     how: "Main's legacy /api/repos/:repo/ code routes aren't GitHub's and aren't served here: web and mcp read repo's /code (RepoService POST /code/:action) directly, and REST v3 serves the GitHub routes. The check holds where the read moved, in repo's /code: an archive's format is tar.gz or zip, else 400; REST v3's tarball and zipball name the file <owner>-<name>-<ref>.",
@@ -5679,7 +5679,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/auth/actions.ts:122",
     check:
       "settings:write = min role maintain, token permission administration:write.",
-    system: "apps/repo/src/repo/actions.ts:159",
+    system: "apps/repo/src/repo/actions.ts:167",
     anchor: '"settings:write": {',
     status: "same",
     how: "[G-rest-200] Table copied verbatim.",
@@ -5691,7 +5691,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/pulls/protection.ts:928",
     check:
       "Branch/pattern path parameter: `*rest` captures slashes, so `branches/release/*/protection` names pattern release/*.",
-    system: "apps/api/src/service.ts:1827",
+    system: "apps/api/src/service.ts:1857",
     anchor:
       "// A branch may hold slashes, plain or encoded: …/branches/<b…>/protection, …/branches/<b…>.",
     status: "same",
@@ -6037,7 +6037,7 @@ const REST: readonly Row[] = [
     kind: "authorization",
     main: "apps/gateway/src/hooks/api.ts:44",
     check: 'secret never returned (masked "********")',
-    system: "apps/repo/src/webhooks/webhooks-sql.ts:80",
+    system: "apps/repo/src/webhooks/webhooks-sql.ts:73",
     anchor: "hasSecret: r.secret !== null,",
     status: "different",
     how: "[G-rest-231] Stronger: never returned (masked as main), and also sealed at rest under DATA_KEYS (AES-GCM bound to the repository) and opened only inside the Repo to sign a delivery, so it never leaves the Domain, not even to the delivery consumer. Main stored it in clear and handed it to the consumer.",
@@ -6131,7 +6131,7 @@ const REST: readonly Row[] = [
     main: "apps/gateway/src/hooks/deliver.ts:20",
     check:
       "response read capped at 4096 chars (16 KiB bytes); stored bodies cut at 64 KB; 500 deliveries/hook kept; 30-day retention.",
-    system: "apps/repo/src/webhooks/webhooks-sql.ts:408",
+    system: "apps/repo/src/webhooks/webhooks-sql.ts:371",
     anchor:
       '"DELETE FROM webhook_deliveries WHERE webhook_id = ? AND (delivered_at < ? OR delivery_id <= COALESCE(" +',
     status: "different",

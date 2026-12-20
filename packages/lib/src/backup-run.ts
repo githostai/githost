@@ -10,6 +10,8 @@
 
 /** The purpose of api's claim to the engine for an administrator's backup calls; no other caller mints it. */
 const BACKUP_PURPOSE = "backup";
+/** The purpose of api's claim for when the newest good backup was made: all it opens, since anyone may ask. */
+const NEWEST_BACKUP_PURPOSE = "backup.newest";
 
 /** The most a report's body may be. A repository's name and a failure's error fit thousands to it. */
 const REPORT_MAX_BYTES = 1024 * 1024;
@@ -163,6 +165,15 @@ function verifiedAfter(
     of: report.done.length + report.failed.length,
     failed: report.failed.length,
   };
+}
+
+/**
+ * GET /api/instance/backup: when the newest run whose copy read back whole ended, in epoch ms, or null when
+ * none has. Public, so a watch outside the instance can tell when backups have stopped; nothing else of a
+ * backup is.
+ */
+interface NewestBackup {
+  readonly at: number | null;
 }
 
 /**
@@ -333,10 +344,12 @@ export type {
   BackupStatus,
   InstanceBackup,
   InstanceStatus,
+  NewestBackup,
 };
 export {
   endedByReport,
   BACKUP_PURPOSE,
+  NEWEST_BACKUP_PURPOSE,
   REPORT_MAX_BYTES,
   parseReport,
   cut as scrubError,
