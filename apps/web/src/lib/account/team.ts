@@ -117,9 +117,9 @@ export function conditionOf(a: Listing.Listed): Condition {
       state: "stopped",
       label: "Stopped",
       why:
-        a.stop.why.trim() === ""
+        a.stop.why === undefined
           ? `stopped by ${a.stop.by}`
-          : `stopped by ${a.stop.by}: ${a.stop.why.trim()}`,
+          : `stopped by ${a.stop.by}: ${a.stop.why}`,
       chosen: true,
       since: a.stop.at,
       session,

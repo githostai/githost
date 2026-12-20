@@ -19,7 +19,7 @@
 // busy repository lists its packs and segments once per two ages at most. A segment is named by the
 // manifest or a garbage row; a build still running can't own one past the age, since the age is
 // well past a job's deadline and its swap follows its report at once.
-import { LIST_PAGE, type ListPage } from "@githost/engine/contract";
+import type { ListPage } from "@githost/engine/contract";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -217,4 +217,4 @@ async function sweep(context: Repo.Context): Promise<void> {
 }
 
 export type { PacksOrphansMessage as OrphansMessage };
-export { LIST_PAGE, ORPHAN_AGE_MS, noteWriter, sweep };
+export { ORPHAN_AGE_MS, noteWriter, sweep };

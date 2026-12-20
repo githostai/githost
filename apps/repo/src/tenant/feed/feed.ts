@@ -124,19 +124,14 @@ interface EventsAnswer {
 
 interface AgentStats {
   readonly agentId: number;
-  /** Its events at any Tenant in the last 90 days, counted to at most 1,000: a busier agent reads 1000. */
-  readonly events: number;
   /** Its latest event and its latest push, at any Tenant, in the last 90 days. */
   readonly lastAt: number | null;
   readonly lastPushAt: number | null;
-  /** The repositories it holds a grant on: here, directly or through a team, and at other Tenants. */
-  readonly repos: number;
   /**
-   * Those here the reader sees, by name, at most SHARED_LISTED, each with its strongest grant
-   * (admin; writer for write or maintain; reader for read or triage). `sharedMore`: there are more.
+   * The repositories it holds a grant on: here, directly or through a team, and at other Tenants,
+   * counted to at most REPOS_COUNTED, which reads as "at least".
    */
-  readonly shared: readonly SharedRepo[];
-  readonly sharedMore: boolean;
+  readonly repos: number;
   /**
    * Its newest session moment, as its Account delivered it: at work, waiting until a time, failed
    * (with the runner's or Claude Code's words) or ended. Null when none is known.
@@ -144,16 +139,8 @@ interface AgentStats {
   readonly now: Status.AgentNow | null;
 }
 
-/** A repository an agent holds a grant on, as /agents names it. */
-interface SharedRepo {
-  readonly repoId: number;
-  /** owner/name. */
-  readonly name: string;
-  readonly role: "admin" | "writer" | "reader";
-}
-
-/** How many of an agent's repositories /feed/agents names (main's PRINCIPAL_REPOS_LISTED). */
-const SHARED_LISTED = 10;
+/** The most of an agent's repositories /feed/agents counts: an agent with more reads as this many. */
+const REPOS_COUNTED = 100;
 
 interface AgentsAnswer {
   readonly agents: readonly AgentStats[];
@@ -183,7 +170,6 @@ export type {
   EventsQuery,
   EventsAnswer,
   AgentStats,
-  SharedRepo,
 };
 /**
  * The most events one merged page of the feed reads (pull's `events`, the reads' merge): deeper
@@ -193,4 +179,4 @@ export type {
  */
 const EVENTS_PAGE_DEEP = 400;
 
-export { EVENTS_PAGE_DEEP, MAX_PULL_SCAN, NO_SIG, SHARED_LISTED };
+export { EVENTS_PAGE_DEEP, MAX_PULL_SCAN, NO_SIG, REPOS_COUNTED };

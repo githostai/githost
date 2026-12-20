@@ -513,12 +513,9 @@ const TENANT_FIXTURES = {
       agents: [
         {
           agentId: ACCOUNTS.agent,
-          events: 0,
           lastAt: null,
           lastPushAt: null,
           repos: 0,
-          shared: [],
-          sharedMore: false,
           now: null,
         },
       ],

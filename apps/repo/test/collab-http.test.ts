@@ -3721,3 +3721,136 @@ describe("rows at two sizes, for the routes no suite reaches", () => {
     expect(figures[1]?.replace('"size":120', '"size":3')).toBe(figures[0]);
   });
 });
+
+describe("what watches and watching cost, at two sizes", () => {
+  /**
+   * A public repository that `size` others watch (a watch on paths, one on an issue, and watching the
+   * repository), with the owner's own watch replaced `size` times, so its versions are as many.
+   */
+  const ten = (dir: string): string[] =>
+    Array.from({ length: 10 }, (_, i) => dir + "/" + String(i) + "/**");
+
+  async function world(size: number) {
+    const { stub } = await repo("public", fakes());
+    await call(stub, OWNER, "POST", "/issues", { title: "Wire it up" });
+    for (let i = 0; i < size; i++) {
+      const who = 5000 + i;
+      await call(stub, who, "PUT", "/watches/w", {
+        ref: null,
+        paths: ["a/**"],
+      });
+      await call(stub, who, "PUT", "/watches/i/once", {
+        thing: "issue/1",
+        why: "then I'll look",
+      });
+      await call(stub, who, "PUT", "/subscription");
+    }
+    // Ten globs each time, the most a watch holds: its costliest replace.
+    for (let i = 0; i < size; i++)
+      await call(stub, OWNER, "PUT", "/watches/mine", {
+        ref: null,
+        paths: ten("src" + String(i)),
+      });
+    await call(stub, OWNER, "PUT", "/subscription");
+    await drained(stub);
+    return stub;
+  }
+
+  /** Each use, by its route's key, with what it read and wrote and how it answered. */
+  async function measured(size: number) {
+    const stub = await world(size);
+    const out = new Map<
+      string,
+      { read: number; written: number; status: number }
+    >();
+    const at = async (
+      key: string,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      let status = 0;
+      const used = await rowsOf(stub, async () => {
+        status = (await call(stub, OWNER, method, path, body)).status;
+      });
+      out.set(key, { ...used, status });
+      await drained(stub);
+    };
+    await at("GET /watches", "GET", "/watches");
+    await at("GET /watches/:watchId", "GET", "/watches/mine");
+    await at(
+      "GET /watches/:watchId/versions",
+      "GET",
+      "/watches/mine/versions?limit=100",
+    );
+    await at(
+      "POST /watches/:watchId/versions/restore",
+      "POST",
+      "/watches/mine/versions/restore",
+      { version: 1 },
+    );
+    await at("PUT /watches/:watchId", "PUT", "/watches/mine", {
+      ref: null,
+      paths: ten("docs"),
+    });
+    await at("PUT /watches/:watchId/once", "PUT", "/watches/o/once", {
+      thing: "issue/1",
+      why: "then I'll merge",
+    });
+    await at("DELETE /watches/:watchId", "DELETE", "/watches/mine");
+    await at("GET /subscription", "GET", "/subscription");
+    await at("GET /subscriptions", "GET", "/subscriptions?limit=100");
+    await at("GET /subscribers", "GET", "/subscribers?limit=100");
+    await at("DELETE /subscription", "DELETE", "/subscription");
+    await at("PUT /subscription", "PUT", "/subscription");
+    return out;
+  }
+
+  /** How much more a page may read beside many: what its limit lets it grow by. */
+  const GROWS: Readonly<Record<string, number>> = {
+    // A page of at most 100 versions, and of at most 100 watchers.
+    "GET /watches/:watchId/versions": 100,
+    "GET /subscribers": 100,
+  };
+
+  it("holds each within what it declares, the same beside a few watchers and many", async () => {
+    const small = await measured(5);
+    const large = await measured(150);
+    const routes = OBJECT_ROUTES["RepoDomain"] ?? [];
+    const floor = OBJECT_ROWS["RepoDomain"]?.request ?? { read: 0, written: 0 };
+    const problems: string[] = [];
+    const figures: string[] = [];
+    for (const [key, s] of small) {
+      const l = large.get(key);
+      const [method = "", path = ""] = key.split(" ");
+      figures.push(
+        `${key}: ${String(s.read)}/${String(s.written)}, ${String(l?.read)}/${String(l?.written)}`,
+      );
+      if (l === undefined || s.status >= 300 || l.status >= 300) {
+        problems.push(
+          `${key}: answered ${String(s.status)} and ${String(l?.status)}`,
+        );
+        continue;
+      }
+      const own = routes.some(
+        (r) => r.method === method && r.path === path && r.rows !== undefined,
+      )
+        ? declared(routes, method, path)
+        : undefined;
+      if (own === undefined) problems.push(`${key}: declares no rows`);
+      else if (
+        l.read > own.read + floor.read ||
+        l.written > own.written + floor.written
+      )
+        problems.push(
+          `${key}: ${String(l.read)}/${String(l.written)} over ${String(own.read)}/${String(own.written)} and the floor`,
+        );
+      if (l.read > s.read + (GROWS[key] ?? 2) || l.written > s.written + 2)
+        problems.push(
+          `${key}: ${String(s.read)}/${String(s.written)} beside a few, ${String(l.read)}/${String(l.written)} beside many`,
+        );
+    }
+    console.info(figures.join("\n"));
+    expect(problems).toEqual([]);
+  });
+});

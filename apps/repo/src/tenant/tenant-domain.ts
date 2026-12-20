@@ -579,17 +579,18 @@ function placesAskOf(body: Json): Places.Ask {
   };
 }
 
-/** POST /projects/standing's body: {repos}, repository ids. */
-function standingReposOf(body: Json): readonly number[] {
-  const { repos } = body;
-  if (
-    !Array.isArray(repos) ||
-    !repos.every(
-      (r): r is number => typeof r === "number" && Number.isSafeInteger(r),
-    )
-  )
-    return contract("repos must be repository ids");
-  return repos;
+/** POST /projects/standing's body: {repos, teams}, repository ids and the Project's team ids. */
+function standingAskOf(body: Json): {
+  readonly repos: readonly number[];
+  readonly teams: readonly number[];
+} {
+  const { repos, teams = [] } = body;
+  const ids = (v: unknown): v is number[] =>
+    Array.isArray(v) &&
+    v.every((r) => typeof r === "number" && Number.isSafeInteger(r));
+  if (!ids(repos)) return contract("repos must be repository ids");
+  if (!ids(teams)) return contract("teams must be team ids");
+  return { repos, teams };
 }
 
 /** POST /projects's body: {title, ownerLogin}. */
@@ -948,7 +949,7 @@ class TenantDomain extends DurableObject<Env> {
           return json(
             TenantProjectsOps.standingWith(
               access,
-              standingReposOf(await readObject(request)),
+              standingAskOf(await readObject(request)),
             ),
           );
         return key === "GET /projects/standing"
@@ -968,7 +969,6 @@ class TenantDomain extends DurableObject<Env> {
             StartableOps.startable(
               access,
               StartableOps.bodyOf(await readObject(request)),
-              Date.now(),
             ),
           );
         return key === "GET /agents/listing/rows"
@@ -2345,14 +2345,7 @@ class TenantDomain extends DurableObject<Env> {
       case "GET /feed/agents":
         // Read-only, so whoever reads the Tenant's people reads it: an org's members too.
         TenantAuth.requireInside(access);
-        return json(
-          FeedOps.agents(
-            context,
-            TenantAuth.readerOf(access),
-            agentIdsOf(url),
-            Date.now(),
-          ),
-        );
+        return json(FeedOps.agents(context, agentIdsOf(url)));
       default:
         return notYet();
     }
