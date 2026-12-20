@@ -6,6 +6,7 @@
 //
 // A pull request's issue part is served here too, so a route on a number that turns out to be a pull
 // asks can() for the pulls action instead (reading the row first costs no subrequest).
+import { countItems } from "@githost/lib/row-meter-part";
 import type { OpenedClaims } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
@@ -870,6 +871,8 @@ async function routeIssues(
     }
     case "POST /mentions/heard": {
       const heard = Parse.parseMentionsHeard(await readBody(request));
+      // Each heard is a batch item: the route's `each`, ≤ MAX_MENTIONS_HEARD.
+      countItems(heard.length);
       return json({ kept: IssuesSql.insertMentionsHeard(sql, heard) });
     }
     case "POST /issues/:number(\\d+)/picked-up": {
