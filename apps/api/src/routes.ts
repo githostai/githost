@@ -1018,7 +1018,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The organization's repositories the caller reaches, Link-paged: rest orgRepos (≤2).",
+      "The organization's repositories the caller reaches, newest first unless sorted, Link-paged: rest orgRepos (≤2).",
   },
   {
     aspect: "rest",

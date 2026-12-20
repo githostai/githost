@@ -439,19 +439,22 @@ function roleOf(url: URL): MemberRoleFilter | undefined {
 }
 
 /**
- * `?sort=` and `?direction=` of an account's repositories, as GitHub names them: `full_name`
- * (the default), `created`, `updated` or `pushed`, and `asc` or `desc` (absent: the sort's own
- * default). The Link header's next keeps them, and the cursor it carries is good only for them.
+ * `?sort=` and `?direction=` of an account's repositories, as GitHub names them: `full_name`,
+ * `created`, `updated` or `pushed` (absent: the list's own default, `full_name` for a user's and
+ * `created` for an org's, as GitHub's), and `asc` or `desc` (absent: the sort's own default). The
+ * Link header's next keeps them, and the cursor it carries is good only for them.
  */
-function repoOrderOf(url: URL): RepoOrder {
+function repoOrderOf(url: URL, fallback: RepoOrder["sort"]): RepoOrder {
   const s = url.searchParams.get("sort");
   const d = url.searchParams.get("direction");
   const sort =
-    s === null || s === "full_name"
-      ? "name"
-      : s === "created" || s === "updated" || s === "pushed"
-        ? s
-        : undefined;
+    s === null
+      ? fallback
+      : s === "full_name"
+        ? "name"
+        : s === "created" || s === "updated" || s === "pushed"
+          ? s
+          : undefined;
   if (sort === undefined)
     throw new HttpError({
       status: 422,
@@ -506,7 +509,7 @@ async function getUserRepos(call: RestCall, login: string): Promise<Response> {
     deps,
     login,
     pageQueryOf(call.url),
-    repoOrderOf(call.url),
+    repoOrderOf(call.url, "name"),
   );
   return pageResponse(deps.origin, call.url, page);
 }
@@ -537,7 +540,7 @@ async function getOrgRepos(call: RestCall, login: string): Promise<Response> {
     deps,
     login,
     pageQueryOf(call.url),
-    repoOrderOf(call.url),
+    repoOrderOf(call.url, "created"),
   );
   return pageResponse(deps.origin, call.url, page);
 }
