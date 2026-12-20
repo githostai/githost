@@ -4050,19 +4050,18 @@ async function burnup(
     since,
     Projects.MAX_STATE_ROWS,
   );
+  const full = states.length >= Projects.MAX_STATE_ROWS;
   // Days before the first item have nothing to draw, so a range that reads every change starts there.
+  // With more changes than it reads, that day is known only if each item's add was among them.
   const begins =
-    since > 0
+    since > 0 || (full && !ProjectsBurnup.addsRead(items, states))
       ? asked
       : Math.min(
           Math.max(asked, ProjectsBurnup.firstAdd(items, states, ctx.now)),
           to,
         );
   // Past the most read, the chart starts at the oldest change read: before it, a state is a guess.
-  const oldest =
-    states.length >= Projects.MAX_STATE_ROWS
-      ? (states[states.length - 1]?.at ?? null)
-      : null;
+  const oldest = full ? (states[states.length - 1]?.at ?? null) : null;
   const cut = oldest !== null && oldest > begins ? oldest : null;
   const from = cut ?? begins;
   // A custom range may end before the oldest change read: nothing in it is known.
