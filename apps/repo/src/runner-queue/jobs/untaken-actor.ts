@@ -104,6 +104,10 @@ const untakenPolicies: Queue.Policies<UntakenMessage> = {
     kind: "must-not-be-lost",
     why: "A start on a computer that never takes it stays `starting` with nobody told: nothing else ends it.",
     cost: 0,
+    // Nearly always the job was taken, and it reads 2. One that fails a start also prunes as any
+    // answer does, at most 20 done jobs and 20 ended sessions: 228 read and 52 written for a renewal,
+    // which settles two sessions, and a fifth more.
+    rows: { read: 275, written: 63 },
   },
 };
 

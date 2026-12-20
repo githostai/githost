@@ -97,6 +97,13 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     gap: var(--gap-section);
     align-items: start;
   }
+  /* The pager under the feed: the page's stack spaces it. */
+  .act-feed {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-rows);
+    min-width: 0;
+  }
   .act-side {
     position: sticky;
     top: var(--space-4);
