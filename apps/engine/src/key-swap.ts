@@ -1,6 +1,7 @@
-// A request on its way out of a container, and the stand-ins in it (program projects/product/secrets.md,
-// "The door"): which keys it wants to use, and what goes on in their place. Only questions of text: no
-// call is made here, and nothing is known of containers. Where a key may go is KeyPlace's, in lib.
+// A request on its way out of a container, and the stand-ins in it (the wiki's
+// How-an-agent-uses-a-key-it-never-sees, "What happens on a request"): which keys it wants to use, and
+// what goes on in their place. Only questions of text: no call is made here, and nothing is known of
+// containers. Where a key may go is KeyPlace's, in lib.
 //
 // A stand-in counts only where it's a whole credential: a header's whole value, or the whole token, user
 // or password in it. Anywhere else it's left as it is, and gives nothing away.

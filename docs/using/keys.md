@@ -36,8 +36,10 @@ Actions page's **Secrets and variables**. The same is in the API, as
   path, or any request. In a path, `*` stands for one part and `**` at the end for everything
   under it, the path itself included: `GET /v1/deliveries/**` covers `/v1/deliveries` and
   `/v1/deliveries/42/attempts` (a key saved before this change with `/x/**` reaches `/x` itself now too). With a list, githost stops any other request that uses the key and says
-  why, and whoever uses it never has the key. With **Any request**, whoever uses it can do
-  everything the service lets the key do, making new keys there among it, and may be able to get the key itself, so first make a key at the
+  why, and whoever uses it never has the key. A request that names another method than its own (in a
+  header such as `X-HTTP-Method-Override`, or a `_method` field in its query, form or JSON body) is
+  refused too, as is `TRACE`. With **Any request**, whoever uses it can do everything the service lets
+  the key do, making new keys there among it, and may be able to get the key itself, so first make a key at the
   service that can do only what's needed.
 - **Workflows in this repository,** never ticked for you: see [below](#workflows).
 

@@ -62,7 +62,7 @@ async function routeProjectsService(routing: Routing<Env>): Promise<Response> {
   // The directory's accounts are people and organizations; agents are listed apart.
   if (account === undefined || account.retired_at !== null)
     return refuse(404, "not-found", "no such user or organization");
-  const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS.length };
+  const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS };
   const claimed = await claimProjectNumber(writer, {
     ownerId: account.id,
     number: project.number,

@@ -113,6 +113,66 @@ void describe("a call with a stand-in", () => {
     }
   });
 
+  void it("sends a form or JSON body that names no other method as it was, and a nested _method too", async () => {
+    for (const [type, body] of [
+      ["application/x-www-form-urlencoded", "a=1&method=x"],
+      ["application/json", JSON.stringify({ a: { _method: "DELETE" } })],
+    ] as const) {
+      const { sent, response } = await call("/v1/up/x", {
+        method: "POST",
+        body,
+        headers: { ...bearer, "content-type": type },
+      });
+      assert.equal(response.status, 200, type);
+      assert.equal(await sent[0]?.text(), body, type);
+    }
+  });
+
+  void it("cuts off a multipart body at a part naming another method, and says so", async () => {
+    const boundary = "b0undary";
+    const part = (name: string, value: string) =>
+      "--" +
+      boundary +
+      "\r\n" +
+      'Content-Disposition: form-data; name="' +
+      name +
+      '"\r\n\r\n' +
+      value +
+      "\r\n";
+    const multipart = {
+      ...bearer,
+      "content-type": "multipart/form-data; boundary=" + boundary,
+    };
+    // As a service's runtime reads it: the whole body before it answers.
+    const reads: Partial<KeyEgress.Egress> = {
+      send: async (request) => {
+        await request.arrayBuffer();
+        return new Response("ok");
+      },
+    };
+    const fine =
+      part("a", "1") +
+      part("file", "x".repeat(20_000)) +
+      "--" +
+      boundary +
+      "--\r\n";
+    const ok = await call(
+      "/v1/up/x",
+      { method: "POST", body: fine, headers: multipart },
+      reads,
+    );
+    assert.equal(ok.response.status, 200);
+    const bad =
+      part("a", "1") + part("_method", "DELETE") + "--" + boundary + "--\r\n";
+    const { response } = await call(
+      "/v1/up/x",
+      { method: "POST", body: bad, headers: multipart },
+      reads,
+    );
+    assert.equal(response.status, 403);
+    assert.match(await response.text(), /`_method` in the body/);
+  });
+
   void it("keeps the program's other headers and body, and not the connection's", async () => {
     const { sent } = await call("/v1/up/a/b", {
       method: "POST",
@@ -204,6 +264,41 @@ void describe("a call refused", () => {
     "/v1/me?a=1&_Method=DELETE",
     { headers: bearer },
   ]);
+  cases.push(
+    [
+      "a method named in a form body",
+      "/v1/up/x",
+      {
+        method: "POST",
+        body: "a=1&_method=DELETE",
+        headers: {
+          ...bearer,
+          "content-type": "application/x-www-form-urlencoded; charset=utf-8",
+        },
+      },
+    ],
+    [
+      "a method named in a JSON body",
+      "/v1/up/x",
+      {
+        method: "POST",
+        body: JSON.stringify({ a: 1, _METHOD: "DELETE" }),
+        headers: { ...bearer, "content-type": "application/json" },
+      },
+    ],
+    [
+      "a form body past what's read",
+      "/v1/up/x",
+      {
+        method: "POST",
+        body: "a=" + "x".repeat((1 << 20) + 1),
+        headers: {
+          ...bearer,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+      },
+    ],
+  );
   for (const [name, path, init] of cases)
     void it(name, async () => {
       const { sent, response } = await call(path, init);

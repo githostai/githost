@@ -122,7 +122,7 @@ function ownerChanged(
 function writerOf(env: Tenant.Context["env"], store: number): Writer {
   return {
     reads: reads(factStoresOf(env).store(store)),
-    expected: FACTS_MIGRATIONS.length,
+    expected: FACTS_MIGRATIONS,
   };
 }
 
