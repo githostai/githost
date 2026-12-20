@@ -2,8 +2,11 @@
 -- `exp` made it three. Every push opens one and deletes it. A receive's id now begins with its expiry
 -- (packs-sql.ts receiveId), so the key is in the order the sweep reads, and no index is kept for it.
 -- The pushes open as this runs keep the ids their clients hold: plain UUIDs, which sort before every
--- new id, so the sweep still comes to them.
-CREATE TABLE receives_by_id (
+-- new id, so the sweep still comes to them. Their rows are copied aside rather than the table renamed:
+-- SQLite refuses a rename while any trigger names a table that isn't there, as one may in a restore.
+CREATE TABLE receives_aside AS SELECT * FROM receives;
+DROP TABLE receives;
+CREATE TABLE receives (
   id TEXT PRIMARY KEY,
   pack_key TEXT NOT NULL,
   reservation TEXT NOT NULL,
@@ -27,7 +30,6 @@ CREATE TABLE receives_by_id (
   staged_by INTEGER,
   blob TEXT
 ) WITHOUT ROWID;
-INSERT INTO receives_by_id (id, pack_key, reservation, exp, seal_hash, started_at, reserved, listed, upload_id, staged_by, blob)
-  SELECT id, pack_key, reservation, exp, seal_hash, started_at, reserved, listed, upload_id, staged_by, blob FROM receives;
-DROP TABLE receives;
-ALTER TABLE receives_by_id RENAME TO receives;
+INSERT INTO receives (id, pack_key, reservation, exp, seal_hash, started_at, reserved, listed, upload_id, staged_by, blob)
+  SELECT id, pack_key, reservation, exp, seal_hash, started_at, reserved, listed, upload_id, staged_by, blob FROM receives_aside;
+DROP TABLE receives_aside;
