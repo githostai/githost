@@ -61,7 +61,8 @@
    content ends. The sheets aren't outdented: a phone has no gutter for it.
    A sheet an island draws (a live job's log) counts too: the island's element is box-less. So does
    one Pagination wraps with its pager (`.paged`). An
-   empty state in the sheet's place counts as the sheet, so a head doesn't move when its section empties. */
+   empty state in the sheet's place counts as the sheet, so a head doesn't move when its section empties, and
+   so does a read that failed (CouldntRead), whose line is inset with it, so neither moves when a read fails. */
 :where(
   .sec-head,
   .section-head,
@@ -94,7 +95,8 @@
     .confirm,
     .pf-creds,
     .blankslate,
-    .empty
+    .empty,
+    .couldnt-read
   ),
   ~ astro-island
     > :is(
@@ -137,5 +139,8 @@
       .empty
     )
 ) {
+  padding-inline: var(--head-inset);
+}
+:where(.sec-head, .section-head, section > h2) ~ .couldnt-read {
   padding-inline: var(--head-inset);
 }
