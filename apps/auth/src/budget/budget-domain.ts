@@ -34,6 +34,11 @@ async function getSpare(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await BudgetLowOps.spare(access));
 }
 
+/** GET /budget/above: the budget this agent spends from with none of its own. */
+async function getAbove(access: Account.ContextAccess): Promise<Response> {
+  return AccountOps.json(await BudgetLowOps.next(access));
+}
+
 /** GET /budget/used: what an agent used from this budget. */
 function getUsed(access: Account.ContextAccess, url: URL): Response {
   return AccountOps.json(BudgetSpendOps.getUsed(access, url.searchParams));
@@ -147,6 +152,7 @@ export {
   getBudget,
   getReader,
   getReaders,
+  getAbove,
   getSpare,
   getUsed,
   postAbove,
