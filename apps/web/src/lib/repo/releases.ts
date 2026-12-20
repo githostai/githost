@@ -13,6 +13,7 @@ import * as ReleasesClient from "@githost/repo/releases-client";
 import { downloadAsset } from "@githost/repo/releases-download-client";
 import type * as Releases from "@githost/repo/releases";
 import { HttpError } from "@githost/lib/http-error";
+import { alreadyFound } from "../already-found";
 import type { Kind } from "../api";
 import { bodyOf } from "../code/shape";
 import { releasesPath } from "../format";
@@ -155,14 +156,15 @@ export async function readRelease(
   s: Services,
   found: FoundRepo,
   tag: string,
+  signedIn: boolean,
 ): Promise<{ release: ReleaseRow; commit: TagCommit | null }> {
   const r = await onRepo(s, "repo release by tag", (a) =>
     ReleasesClient.getRelease(a, found.repoId, { kind: "tag", tag }),
   );
-  const [rows, commit] = await Promise.all([
-    named(s, found, [r]),
-    tagCommit(s, found.detail.name, tag),
-  ]);
+  // The release is there: a read that fails from here on is an error to try again, never "Not found".
+  const [rows, commit] = await alreadyFound(signedIn, "This release", () =>
+    Promise.all([named(s, found, [r]), tagCommit(s, found.detail.name, tag)]),
+  );
   return { release: rows[0]!, commit };
 }
 

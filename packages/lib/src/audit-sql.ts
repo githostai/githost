@@ -248,6 +248,8 @@ function selectAuditPage(sql: SqlStorage, q: AuditPageQuery): Audit.Page {
         entry,
         names: accountsNamed(sql, entry),
         teams: teamsNamed(sql, entry),
+        // A Project's title isn't kept here: the Tenant reads it as now (tenant/audit-read.ts).
+        projects: [],
         repository:
           repoId === undefined
             ? null

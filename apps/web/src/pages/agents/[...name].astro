@@ -52,6 +52,7 @@ import SpentPanel from "../../components/sessions/SpentPanel.astro";
 import { agentPath, agentShown, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
+import { alreadyFound } from "../../lib/already-found";
 import { flash, load } from "../../lib/page";
 import { atLeast, exactly, withParam, type Tally } from "../../lib/paging";
 import { expiresSoon } from "../../lib/tokens";
@@ -337,16 +338,17 @@ const note = flash(Astro.url);
 const atParam = Astro.url.searchParams.get(tab === "repositories" ? "after" : "cursor");
 const at = tab === "overview" || tab === "sessions" || atParam === null || atParam === "" ? null : atParam;
 const read = await load(Astro, async () => {
-  if (isAgent) return { agent: await agentProfile(s, name, tab, at), person: null };
+  if (isAgent) return { agent: await agentProfile(s, name, tab, at, Astro.locals.me !== null), person: null };
   const person = await personRead(s, name);
   if (person === null) throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
   // Their repositories' first page counts them on every tab, so the tab's count is the same wherever you are.
-  const [feed, first, later, tokens] = await Promise.all([
+  // They're found: a read that fails from here on is an error to try again, never "Not found".
+  const [feed, first, later, tokens] = await alreadyFound(Astro.locals.me !== null, "Their activity and repositories", () => Promise.all([
     tab === "overview" || tab === "activity" ? actorActivity(s, person.id, tab === "activity" ? at : null) : null,
     personRepoRows(s, person, null),
     tab === "repositories" && at !== null ? personRepoRows(s, person, at) : null,
     tab === "overview" ? accountTokens(s, person.id) : null,
-  ]);
+  ]));
   return { agent: null, person: { ...person, feed, first, repos: tab === "repositories" ? (later ?? first) : null, tokens } };
 });
 if (read instanceof Response) return read;

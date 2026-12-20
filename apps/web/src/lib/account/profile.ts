@@ -34,6 +34,7 @@ import type { ModelChoice } from "@githost/lib/agent-model";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
+import { alreadyFound } from "../already-found";
 import type { GitEvent } from "../api";
 import {
   eventIds,
@@ -858,8 +859,22 @@ export async function agentProfile(
   login: string,
   tab: ProfileTab,
   at: string | null,
+  signedIn: boolean,
 ): Promise<AgentProfile> {
   const agent = await agentNamed(s, login, "retired-too");
+  // Found: a read that fails from here on is an error to try again, never "Not found".
+  return alreadyFound(signedIn, "This agent's profile", () =>
+    profileOf(s, agent, tab, at),
+  );
+}
+
+/** agentProfile, of the agent found. */
+async function profileOf(
+  s: Services,
+  agent: DirectoryAgent,
+  tab: ProfileTab,
+  at: string | null,
+): Promise<AgentProfile> {
   const ref = { accountId: agent.id };
   const home = { tenantId: agent.ownerId };
   const feedAt = tab === "activity" ? at : null;
