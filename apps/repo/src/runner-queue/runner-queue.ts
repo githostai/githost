@@ -21,7 +21,7 @@ interface RunnerQueueRef {
 
 /**
  * What a runner is: a computer somebody registered (`local`), or a container githost starts for one
- * agent when a job waits (`container`; program projects/runner/notebooks/hosted.md).
+ * agent when a job waits (`container`; the wiki's What-we-learned-about-Cloudflare-Containers).
  */
 const RUNNER_KINDS = ["local", "container"] as const;
 type RunnerKind = (typeof RUNNER_KINDS)[number];

@@ -1,8 +1,8 @@
 // The runner aspect's wire types: the machines a person or an org registers to run its agents'
 // sessions. The owner's object keeps the list and each runner's credential (its hash); the runner's
 // job queue is its RunnerQueue, in repo. A `container` runner is githost's own, one for each agent
-// that runs in one (program projects/runner/notebooks/hosted.md): nobody registers it, and it speaks
-// the same protocol, signed for by the engine Worker.
+// that runs in one (the wiki's What-we-learned-about-Cloudflare-Containers): nobody registers it,
+// and it speaks the same protocol, signed for by the engine Worker.
 
 import * as Caps from "../caps/caps.ts";
 import type * as Place from "../place/place.ts";
