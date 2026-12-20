@@ -41,9 +41,10 @@ const MAX_DELETABLE = 100;
  * The most bytes of images from people without write access a repository holds at once
  * (githost#488). They count here and not to the owner's storage plan, so nobody outside can fill
  * the plan the owner's pushes and releases reserve against; past it, such an upload is refused.
- * About two thousand screenshots.
+ * Nobody's plan pays for them, githost does, once per public repository: several hundred
+ * screenshots (typically 0.2 to 1 MB) and a quarter of a GiB per repository at the worst.
  */
-const OUTSIDE_IMAGES_BYTES = 1024 * 1024 * 1024;
+const OUTSIDE_IMAGES_BYTES = 256 * 1024 * 1024;
 
 /**
  * Whom an image's bytes count against: the owner's storage plan, for someone with write access,

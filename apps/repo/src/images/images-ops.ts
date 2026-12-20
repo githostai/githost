@@ -163,8 +163,8 @@ async function reserveImage(
         status: 403,
         type: "over-limit",
         message:
-          "this repository holds as many images from people without write access as it takes (1 GiB); " +
-          "someone with triage access can delete some, or someone with write access can add this one",
+          "this repository holds as many images from people without write access as it takes (256 MiB); " +
+          "until someone with triage access deletes some, only someone with write access can add images",
       });
   };
   // Refused before the storage plan is asked, and again in the transaction, which re-reads it.

@@ -136,9 +136,11 @@ the API, in a copy of the conversation and on GitHub's clients.
   repository is deleted for good.
 - **Whose storage:** an image from someone with write access counts against the repository
   owner's storage plan. One from anyone else counts against the repository's own allowance for
-  outside images, 1 GiB, and never against the owner's plan, so nobody outside can fill the room the
-  owner's pushes and releases need. Past the allowance, such an upload is refused (`403`) until
-  someone with triage access deletes some. Charging each uploader's own storage instead is
+  outside images and never against the owner's plan, so nobody outside can fill the room the
+  owner's pushes and releases need. githost sets that allowance at 256 MiB a repository, several
+  hundred screenshots, and pays for it itself. Past it, such an upload is refused (`403`), and only
+  someone with write access can add images until someone with triage access deletes some. Charging
+  each uploader's own storage instead is
   [githost/githost#488](https://githost.ai/githost/githost/issues/488).
 - **Images never linked:** an upload no body links to is kept, not deleted after a day. Text is
   written in a dozen places (issues, comments, pull requests, reviews, review comments, suggestions,
