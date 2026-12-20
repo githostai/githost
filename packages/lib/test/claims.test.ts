@@ -296,13 +296,17 @@ function requestWith(token: string | undefined): Request {
   });
 }
 
-/** `seal`'s claims as getAuthClaims opens them at `self` at Date.now. */
+/** `seal`'s claims as getAuthClaims opens them at `self` at Date.now, a stopped agent's too. */
 async function open(
   seal: string,
   self: IssuerName = "repo",
 ): Promise<Claims | undefined> {
-  return (await getAuthClaims(requestWith(seal), { keys: await keys(), self }))
-    ?.claims;
+  const opened = await getAuthClaims(requestWith(seal), {
+    keys: await keys(),
+    self,
+    whileStopped: () => true,
+  });
+  return opened?.claims;
 }
 
 /** A seal's payload, decoded. */
