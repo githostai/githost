@@ -722,6 +722,19 @@ await api(
   },
   sam.token,
 );
+/**
+ * What ines hands work out with: a fine-grained token, as a person's triage tool would hold. Assigning with
+ * her full token would start each agent then and there, and tell her each time that nothing runs one yet
+ * (docs/api/runners.md "What started it"); scripts/seed-runners.ts adds the computers and starts them.
+ */
+const triage: string = (
+  await api(
+    "POST",
+    "/api/v3/user/tokens",
+    { name: "triage", permissions: { issues: "write" }, repositories: "all" },
+    adminSession,
+  )
+).token;
 // ---- Issues and a branch pull request (collab): labels, milestones, assignees, reactions, a
 // closed issue each way, line threads with a suggestion and a reply. ----
 for (const [name, color, description] of [
@@ -772,7 +785,7 @@ await api(
     assignees: [builder.name],
     milestone: m1.number,
   },
-  human.token,
+  triage,
 );
 await api(
   "POST",
@@ -833,7 +846,7 @@ await api(
   "PATCH",
   `${AT}/issues/${i3.number}`,
   { labels: ["docs"], assignees: [docs.name] },
-  human.token,
+  triage,
 );
 const i4 = await api(
   "POST",
@@ -848,7 +861,7 @@ await api(
   "PATCH",
   `${AT}/issues/${i4.number}`,
   { assignees: [builder.name] },
-  human.token,
+  triage,
 );
 await api(
   "PATCH",
@@ -1829,7 +1842,7 @@ for (const work of LAUNCH) {
     "PATCH",
     `${OT}/issues/${made.number}`,
     { assignees: work.on, labels: [work.label] },
-    ines.token,
+    triage,
   );
   tracked.push({ work, number: made.number, id: made.node_id });
 }

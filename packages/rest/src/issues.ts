@@ -24,6 +24,7 @@ import {
 } from "@githost/github-shapes/issues";
 import { actor, repoApiUrl, type Shaping } from "@githost/github-shapes/people";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
+import { accountLogin } from "./search-query.ts";
 import { iso } from "@githost/github-shapes/time";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
@@ -76,7 +77,6 @@ export const BOUNDS = {
   addBlockedBy: 5,
   removeBlockedBy: 3,
   reprioritizeSubIssue: 3,
-  importIssue: 3,
   lockIssue: 2,
   listEvents: 3 + 5,
   listTimeline: 3 + 5,
@@ -481,13 +481,16 @@ export async function listIssues(
   const since = q.since === null ? undefined : Date.parse(q.since);
   if (since !== undefined && Number.isNaN(since))
     throw invalid("since must be an ISO 8601 time");
-  const assignee = q.assignee;
+  // An app's login as gh writes it (`app/owner/name`) is the agent's.
+  const assignee = q.assignee === null ? null : accountLogin(q.assignee);
+  const creator = q.creator === null ? null : accountLogin(q.creator);
+  const mentioned = q.mentioned === null ? null : accountLogin(q.mentioned);
   const people = [
     ...(assignee === null || assignee === "none" || assignee === "*"
       ? []
       : [assignee]),
-    ...(q.creator === null ? [] : [q.creator]),
-    ...(q.mentioned === null ? [] : [q.mentioned]),
+    ...(creator === null ? [] : [creator]),
+    ...(mentioned === null ? [] : [mentioned]),
   ];
   const { repo, ids } = await writeNames(deps, owner, name, people);
   const idOf = (login: string): number => ids.get(login.toLowerCase()) ?? 0;
@@ -517,15 +520,14 @@ export async function listIssues(
           : assignee === "*"
             ? "any"
             : idOf(assignee),
-    author: q.creator === null ? undefined : idOf(q.creator),
-    mentioned: q.mentioned === null ? undefined : idOf(q.mentioned),
+    author: creator === null ? undefined : idOf(creator),
+    mentioned: mentioned === null ? undefined : idOf(mentioned),
     milestone,
     type: q.type === null ? undefined : q.type,
     since,
     sort,
     direction,
     pulls: true,
-    files: true,
   });
   const s = await shaping(deps, repo, list.items.flatMap(issueIds));
   return {
@@ -865,7 +867,7 @@ async function or404<T>(call: Promise<T>, instead: () => Error): Promise<T> {
 }
 
 /** A read of another repository as the reader: undefined where they can't open it (404 or 403). */
-async function readable<T>(call: Promise<T>): Promise<T | undefined> {
+export async function readable<T>(call: Promise<T>): Promise<T | undefined> {
   try {
     return await call;
   } catch (error) {
@@ -1073,34 +1075,6 @@ export async function addSubIssue(
     throw error;
   }
   return shapedIssue(deps, repo, after);
-}
-
-/**
- * `POST /repos/:owner/:repo/issues/import {path}` (githost's): the issue file at `path` made a
- * numbered issue, by a repository admin; the issue, and whether this call made it. 3 calls.
- */
-export async function importIssue(
-  deps: Deps,
-  owner: string,
-  name: string,
-  b: Body,
-) {
-  const path = text(b, "path");
-  if (path === undefined || path === "") throw invalid("path is required");
-  const repo = await repoByName(deps.directory, owner, name);
-  if (repo === undefined) throw notFound();
-  const { issue, conflicts, status } = await IssuesClient.importIssue(
-    collab(deps),
-    repo.id,
-    path,
-  );
-  return {
-    issue: {
-      ...(await shapedIssue(deps, repo, issue)),
-      ...(conflicts.length === 0 ? {} : { import_conflicts: conflicts }),
-    },
-    status,
-  };
 }
 
 /**
@@ -1414,16 +1388,22 @@ function sourceShape(s: Shaping, source: Issues.Source) {
   };
 }
 
-/** Another repository a page's links name, as the reader may see it. */
+/**
+ * The other repositories a page's links name, by id: one the reader can open by its name, null for
+ * one they can't, and absent for one not looked up.
+ */
 type Elsewhere = ReadonlyMap<
   number,
-  { readonly id: number; readonly owner: string; readonly name: string }
+  { readonly id: number; readonly owner: string; readonly name: string } | null
 >;
+
+/** Whether the reader may see an event: not a link to an issue in a repository they can't open. */
+const shownTo = (elsewhere: Elsewhere, e: Issues.EventVal): boolean =>
+  !("repoId" in e.data && elsewhere.get(e.data.repoId) === null);
 
 /**
  * The other repositories a page of events names (links across repositories), as far as the reader
- * can open them: at most MAX_OTHER_REPOS, each read as the reader (1 each), and their names (1). One
- * past those, or that the reader can't open, is absent, and its event names nothing there.
+ * can open them: at most MAX_OTHER_REPOS, each read as the reader (1 each), and their names (1).
  */
 async function linkedElsewhere(
   deps: Deps,
@@ -1445,10 +1425,13 @@ async function linkedElsewhere(
   );
   const names = await namesOf(deps, open.flat(), []);
   return new Map(
-    [...names.repos].map(([id, r]) => [
-      id,
-      { id, owner: r.owner, name: r.name },
-    ]),
+    ids.map((id) => {
+      const r = names.repos.get(id);
+      return [
+        id,
+        r === undefined ? null : { id, owner: r.owner, name: r.name },
+      ];
+    }),
   );
 }
 
@@ -1460,12 +1443,12 @@ function eventShape(
   elsewhere: Elsewhere = new Map(),
 ) {
   const api = repoApiUrl(s.origin, s.repo);
-  /** The other issue of a link: here, elsewhere where the reader can open it, else null. */
+  /** The other issue of a link: here, or elsewhere; null where its repository wasn't looked up. */
   const other = (n: number, repoId: number | undefined) => {
     if (repoId === undefined || repoId === s.repo.id)
       return { number: n, url: `${api}/issues/${n}` };
     const r = elsewhere.get(repoId);
-    return r === undefined
+    return r === undefined || r === null
       ? null
       : {
           number: n,
@@ -1524,7 +1507,7 @@ function eventShape(
         }
       : {}),
     // GitHub's REST documents no fields for these: ours, the other issue's number.
-    // One in another repository is named only where the reader can open it (access-set).
+    // One in a repository the reader can't open isn't shown at all (shownTo, access-set).
     ...(d.event === "blocked_by_added" || d.event === "blocked_by_removed"
       ? { blocking_issue: other(d.issue, d.repoId) }
       : {}),
@@ -1560,10 +1543,6 @@ function eventShape(
     d.event === "review_thread_unresolved"
       ? { thread_id: d.threadId }
       : {}),
-    // Ours: a commit closes it by its words, and the path rule held it open (issues-closing.ts).
-    ...(d.event === "referenced" && d.heldOpen !== undefined
-      ? { held_open: d.heldOpen }
-      : {}),
     // Ours: a merge past its base's rule, what it skipped and the required checks that hadn't passed.
     ...(d.event === "merged" && d.bypass !== undefined
       ? { bypass: d.bypass }
@@ -1573,8 +1552,9 @@ function eventShape(
 
 /**
  * `GET /repos/:owner/:repo/issues/:number/events`: a page of its events, oldest first. 3 calls, and
- * for links across repositories one for each of at most 4 the reader may open and one for their names;
- * one past 4, or that they can't open, is named as null.
+ * for links across repositories one for each of at most 4 and one for their names. A link to an issue
+ * the reader can't open is left out, so a page can be shorter than asked, even empty, with more after
+ * it; one to a repository past the 4 is there with its other end null: not looked up.
  */
 export async function listEvents(
   deps: Deps,
@@ -1597,7 +1577,9 @@ export async function listEvents(
     linkedElsewhere(deps, repo, page.items),
   ]);
   return {
-    items: page.items.map((e) => eventShape(s, number, e, elsewhere)),
+    items: page.items
+      .filter((e) => shownTo(elsewhere, e))
+      .map((e) => eventShape(s, number, e, elsewhere)),
     next: page.next === null ? null : cursorOf("pulls", page.next),
   };
 }
@@ -1637,10 +1619,13 @@ export async function listTimeline(
     ),
   ]);
   return {
-    items: page.items.map((i): Record<string, unknown> => {
-      if (i.kind === "event") return eventShape(s, number, i.event, elsewhere);
+    items: page.items.flatMap((i): Record<string, unknown>[] => {
+      if (i.kind === "event")
+        return shownTo(elsewhere, i.event)
+          ? [eventShape(s, number, i.event, elsewhere)]
+          : [];
       const c = commentShape(s, i.comment);
-      return { ...c, event: "commented", actor: c.user };
+      return [{ ...c, event: "commented", actor: c.user }];
     }),
     next: page.next === null ? null : cursorOf("pulls", page.next),
   };

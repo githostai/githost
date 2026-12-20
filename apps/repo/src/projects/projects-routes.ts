@@ -40,6 +40,8 @@ function underMcp(opened: OpenedClaims | undefined) {
 
 /** api for a site administrator, or for the instance's backup acting as one: a Project's export and restore. */
 const ADMIN = service(["api"], "admin");
+/** api for the instance's own restore (export.ts API_RESTORE): nothing else restores a Project. */
+const RESTORE = service(["api"], "instance-restore");
 
 // A Project's export and restore touch the whole Project, so their rows are bounded by its limits,
 // not by a page: what backing a Project up costs. Written here for the same reason as MAX_TEXT_REPOS.
@@ -103,9 +105,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/",
     accepts: WRITE,
-    subrequests: 4,
+    subrequests: 3,
     summary:
-      "deleteProjectV2 (an admin's) → Projects.ProjectView as it was; the object is emptied. Its audit log's last copies to the owner's Tenant first (1; 409 `audit-not-sent` while they haven't arrived), the Tenant (1), a folder's repository letting go of it, judged on the person's paths (1), the directory (1).",
+      "deleteProjectV2 (an admin's) → Projects.ProjectView as it was; the object is emptied. Its audit log's last copies to the owner's Tenant first (1; 409 `audit-not-sent` while they haven't arrived), the Tenant (1), the directory (1).",
   },
   {
     aspect: "projects",
@@ -124,24 +126,6 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "unlinkProjectV2FromRepository (an admin's). 204. The Tenant (1), the directory (1).",
-  },
-  {
-    aspect: "projects",
-    method: "PUT",
-    path: "/folder",
-    accepts: WRITE,
-    subrequests: 4,
-    summary:
-      "githost's own: the Project becomes the board of folder {repoId, path} (an admin's; the folder's repository takes contents:write within the person's paths, 403 else) → Projects.ProjectVal. Its items' writers are then held to the folder (the path rule). The Tenant (1), a folder's repository judging the write on the person's paths (1) when its own Repo doesn't, the new folder's Repo (1), the old one's (1), the directory (1).",
-  },
-  {
-    aspect: "projects",
-    method: "DELETE",
-    path: "/folder",
-    accepts: WRITE,
-    subrequests: 3,
-    summary:
-      "githost's own: the Project is no folder's board → Projects.ProjectVal. The Tenant (1), the old folder's Repo (1), the directory (1).",
   },
   {
     aspect: "projects",
@@ -258,9 +242,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/archive",
     accepts: WRITE,
-    subrequests: 3,
+    subrequests: 2,
     summary:
-      "Projects.ArchiveSet {items ≤ 100, archived} (a writer's): items archived, or brought back, in one write → Projects.FramedArchived, the ones it changed. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts (1).",
+      "Projects.ArchiveSet {items ≤ 100, archived} (a writer's): items archived, or brought back, in one write → Projects.FramedArchived, the ones it changed. The Tenant (1), the directory's counts (1).",
   },
   {
     aspect: "projects",
@@ -288,9 +272,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/drafts",
     accepts: WRITE,
-    subrequests: 3,
+    subrequests: 2,
     summary:
-      "Projects.DraftAdd (a writer's) → 201 the draft's item. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts (1).",
+      "Projects.DraftAdd (a writer's) → 201 the draft's item. The Tenant (1), the directory's counts (1).",
     // §4's figure: the items counted on the Project's row, so a draft costs the same at any size. Its
     // burn-up row (item_states and its index) is an allowance in both: 4 read, 2 written.
     rows: { read: 44, written: 17 },
@@ -384,9 +368,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/items/:itemId(\\d+)/convert",
     accepts: WRITE,
-    subrequests: 5,
+    subrequests: 4,
     summary:
-      "Projects.ItemConvert {repoId, owner, repo} (convertProjectV2DraftIssueItemToIssue; a writer's): the draft opens an issue there as the caller, and the item, its id, place and values kept, is that issue → Projects.FramedItem. 422 for an item that isn't a draft. The Tenant (1), a folder's repository judging the write (1), the Repo's POST /issues (1), its POST /project-items/:n (1), the directory's logins (1).",
+      "Projects.ItemConvert {repoId, owner, repo} (convertProjectV2DraftIssueItemToIssue; a writer's): the draft opens an issue there as the caller, and the item, its id, place and values kept, is that issue → Projects.FramedItem. 422 for an item that isn't a draft. The Tenant (1), the Repo's POST /issues (1), its POST /project-items/:n (1), the directory's logins (1).",
   },
   {
     aspect: "projects",
@@ -401,21 +385,23 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/items/:itemId(\\d+)",
     accepts: WRITE,
-    subrequests: 7,
+    subrequests: 6,
     summary:
-      "Projects.ItemPatch (a writer's): values set or cleared, archived or not, a draft's title and body; for githost's web a move in the same write, its issue's assignees and `expect` → Projects.ChangedItem (the item, and what it changed as it was), or 409 conflict with the item now. The Tenant (1), a folder's repository judging the write on the person's paths (1), the directory's counts when archiving (1), an issue's Repo told its Status when Status changed (1); with `assignees`, its Repo's POST and DELETE /issues/:n/assignees as the caller (2) and the directory's logins (1).",
+      "Projects.ItemPatch (a writer's): values set or cleared, archived or not, a draft's title and body; for githost's web a move in the same write, its issue's assignees and `expect` → Projects.ChangedItem (the item, and what it changed as it was), or 409 conflict with the item now. The Tenant (1), the directory's counts when archiving (1), an issue's Repo told its Status when Status changed, and to close it or, with `reopen`, take that close back (1); with `assignees`, its Repo's POST and DELETE /issues/:n/assignees as the caller (2) and the directory's logins (1).",
     // The answer is the item with all its values: 20, and 1 for each (≤ 50 fields). Writes are 2, and
-    // 2 for each value set, up to all 50 in one call (MECHANISMS §4).
-    rows: { read: 70, written: 102 },
+    // 2 for each value set, up to all 50 in one call (MECHANISMS §4). Closing or reopening its issue
+    // adds its row read and written again, and its change of state for the burn-up (2, and 4 more for
+    // a Project whose past is still being seeded).
+    rows: { read: 80, written: 110 },
   },
   {
     aspect: "projects",
     method: "PUT",
     path: "/items/:itemId(\\d+)/position",
     accepts: WRITE,
-    subrequests: 2,
+    subrequests: 1,
     summary:
-      "Projects.ItemMove {after: item id | null, expect} (updateProjectV2ItemPosition; a writer's) → Projects.ChangedItem, or 409 conflict. The Tenant (1), a folder's repository judging the write on the person's paths (1).",
+      "Projects.ItemMove {after: item id | null, expect} (updateProjectV2ItemPosition; a writer's) → Projects.ChangedItem, or 409 conflict. The Tenant (1).",
   },
   {
     aspect: "projects",
@@ -424,7 +410,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 4,
     summary:
-      "The item goes, with its values (a writer's). 204; from a folder's Project, 403 unless the person's paths cover its folder (the path rule). The Tenant (1), an issue's Repo forgetting the membership first (1), the directory's counts (1).",
+      "The item goes, with its values (a writer's). 204. The Tenant (1), an issue's Repo forgetting the membership first (1), the directory's counts (1).",
   },
   {
     aspect: "projects",
@@ -649,7 +635,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "POST",
     path: "/restore",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 0,
     summary:
       "{id, owner, manifest}, from RepoService once the directory has numbered it (projects-service.ts): a restore begun in this new object (projects-restore.ts). 201 {id}; 409 for a Project that's made already, or an export this githost can't restore.",
@@ -659,7 +645,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "POST",
     path: "/restore/:restore/tables/:table",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 3,
     summary:
       "{columns, rows}: a page staged, its ids made this instance's → {staged}. The directory, for a page of `people` (3) or of `repositories` (1).",
@@ -672,7 +658,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "POST",
     path: "/restore/:restore/commit",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 2,
     summary:
       "The staged rows made the Project, private → {rows, repositories}. The directory's row (1) and counts (1).",
@@ -689,7 +675,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "POST",
     path: "/restore/:restore/repositories/:repoId(\\d+)",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 2,
     summary:
       "One repository restored with it told its issues that are items here (1), and linked again if it was (the directory, 1). 204.",
@@ -699,7 +685,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "DELETE",
     path: "/restore/:restore",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 1,
     summary:
       "The restore over. One not committed gives its number back (the directory, 1) and the object is emptied. 204.",
@@ -718,7 +704,7 @@ const PROJECTS_SERVICE_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "POST",
     path: "/projects/restore",
-    accepts: [ADMIN],
+    accepts: [RESTORE],
     subrequests: 4,
     summary:
       "{manifest}: a backup's Project numbered in the directory as it was, under the owner's login (2), and its restore begun in its new object (1); the number given back if that refuses (1). 201 {id, restore}; 404 no such owner; 409 the number is taken.",

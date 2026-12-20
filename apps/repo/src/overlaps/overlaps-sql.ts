@@ -3,15 +3,11 @@
 // rows by ref.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/overlaps/0001-branches.sql";
-import migration0002 from "../../migrations/overlaps/0002-pushed.sql";
-import migration0003 from "../../migrations/overlaps/0003-separator.sql";
+import migration0003 from "../../migrations/overlaps/0003-tables.sql";
 import type * as Overlaps from "./overlaps.ts";
 
 const overlapsMigrations: readonly Migration[] = [
-  { aspect: "overlaps", version: 1, name: "branches", sql: migration0001 },
-  { aspect: "overlaps", version: 2, name: "pushed", sql: migration0002 },
-  { aspect: "overlaps", version: 3, name: "separator", sql: migration0003 },
+  { aspect: "overlaps", version: 3, name: "tables", sql: migration0003 },
 ];
 
 type RowSql = {

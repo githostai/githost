@@ -18,6 +18,7 @@ const OVERLAPS_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       'Who else is changing the same files (contents:read), exactly one of: ?ref= (a branch or full ref; optionally &path= one of its paths) for other open work on its paths, its own line of work left out, Overlaps.Page; ?path= for every open branch and pull request changing it, Overlaps.Page; ?pull= for that pull request\'s "also changing these files", one group per other ref, Overlaps.Groups. ≤50 rows (≤20 groups), newest push first, from the 100 most recently pushed open branches (`older` when there are others; `more` when there may be more).',
+    rows: { read: 10, written: 0 },
   },
 ];
 

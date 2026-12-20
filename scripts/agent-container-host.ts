@@ -300,7 +300,7 @@ async function start(name: string, body: unknown): Promise<void> {
     ...intercepts,
     ...(githostd === ""
       ? []
-      : ["-v", `${githostd}:/usr/local/bin/githostd:ro`]),
+      : ["-v", `${githostd}:/usr/local/bin/githost-runner:ro`]),
     ...(plugin === "" ? [] : ["-v", `${plugin}:/opt/githost/plugin:ro`]),
     ...(claude === "" ? [] : ["-v", `${claude}:/usr/local/bin/claude:ro`]),
     image,

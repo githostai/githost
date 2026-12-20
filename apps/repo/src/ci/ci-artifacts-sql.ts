@@ -1,4 +1,4 @@
-// The ci aspect's artifacts (migrations/ci/0017-artifacts.sql). Only this module reads or writes
+// The ci aspect's artifacts (migrations/ci). Only this module reads or writes
 // ci_artifacts; ci-artifacts-ops.ts decides.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Ci from "./ci.ts";

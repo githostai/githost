@@ -23,14 +23,12 @@ const PAGES: Record<string, string> = {
   "/orgs": "your organizations",
   "/pulls": "your pull requests",
   "/repos": "your repositories",
-  "/reviews": "your reviews",
   "/search": "search",
 };
 
 /** A repository's pages, by their first segment after the repository. */
 const REPO_PAGES: Record<string, string> = {
   actions: "Actions",
-  board: "the board",
   issues: "issues",
   projects: "Projects",
   pulls: "pull requests",

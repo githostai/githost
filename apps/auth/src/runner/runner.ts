@@ -306,14 +306,22 @@ interface RunnerPickBody {
   /** Who's starting it, a person or an agent: a computer takes only those its list allows. */
   readonly by: number;
   /**
-   * The runner asked for, or the one a resumed or renewed session ran on; null: a container when the
-   * owner keeps a Claude credential for the agent, else the least loaded computer online that `by` may start agents on.
+   * The runner asked for, or a renewed session's; null: where the agent's next start goes (Place.nextOf), and of
+   * several computers the least loaded one online that `by` may start agents on.
    */
   readonly runner: string | null;
   /** The runner is a renewed session's: it stays there, whatever's chosen for its agent since. */
   readonly renews?: boolean;
   /** None named: the runner its last conversation is on, kept where that's still where the agent runs. */
   readonly resumes?: string | null;
+  /** Where the agent last ran, as its own record says; null: never, or only in somebody's own Claude Code. */
+  readonly ran?: LastRan | null;
+}
+
+/** The runner an agent's last session ran on, and what kind (null: from before sessions kept it). */
+interface LastRan {
+  readonly runner: string;
+  readonly place: "computer" | "codespace" | null;
 }
 
 /** A container's runner, as its RunnerQueue's row needs it beside the job's agent and owner. */
@@ -340,6 +348,12 @@ type RunnerPick =
       readonly overflows?: boolean;
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
+  | {
+      /** It runs on a computer, as a person chose or it last ran, and its owner has none now. */
+      readonly picked: false;
+      readonly why: "no-computer";
+      readonly chosen: boolean;
+    }
   | {
       /** The runner named is none of the owner's, by id or by name. */
       readonly picked: false;
@@ -371,9 +385,14 @@ type RunnerPick =
     ))
   | {
       readonly picked: false;
-      /** An agent named a runner, and a person chose elsewhere for the agent it starts. */
+      /**
+       * An agent named a runner the agent it starts may not go to: a person chose elsewhere, or nobody
+       * chose (`chosen` false) and it named githost, which spends the owner's money.
+       */
       readonly why: "not-there";
-      readonly place: Place.Place;
+      readonly chosen: boolean;
+      /** Where it starts with no runner named; null: nowhere, until a person chooses. */
+      readonly place: Place.Place | null;
       /** The computer it runs on, when one is chosen. */
       readonly name: string | null;
     }
@@ -445,6 +464,7 @@ export type {
   RunnerVerified as Verified,
   RunnerContainer as Container,
   RunnerPickBody as PickBody,
+  LastRan,
   RunnerPick as Pick,
   RunnerAllowed as Allowed,
   RunnerAllowedList as AllowedList,

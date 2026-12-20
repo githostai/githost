@@ -127,7 +127,19 @@ export async function repoPeople(
     const people = g.people.flatMap(personOf);
     return people.length === 0 && g.next === null
       ? []
-      : [{ key, title: GROUP_TITLE[key], people, next: g.next ?? undefined }];
+      : [
+          {
+            key,
+            title: GROUP_TITLE[key],
+            people,
+            next: g.next ?? undefined,
+            // Less any this page leaves out (personOf). A trimmed list counts nothing: it leaves people out.
+            total:
+              g.total === null || a.trimmed
+                ? undefined
+                : g.total - (g.people.length - people.length),
+          },
+        ];
   });
   return {
     groups,

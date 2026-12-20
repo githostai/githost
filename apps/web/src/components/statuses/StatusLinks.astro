@@ -22,9 +22,11 @@ interface Props {
   links: RefsNow;
   /** The repository the page belongs to, `owner/name`: its own rows leave its name out. */
   within?: string | undefined;
+  /** The part of the words that shows while the status is folded: only what's named there is listed. */
+  inView?: string | undefined;
 }
-const { said, links, within } = Astro.props;
-const all = statusLinks(said, links);
+const { said, links, within, inView } = Astro.props;
+const all = statusLinks(said, links, inView);
 /** How many show of `n` where there's room for `room`: one left over takes no more than the line that would hide it. */
 const shown = (n: number, room: number): number => (n <= room + 1 ? n : room);
 const under = shown(all.length, 2);
