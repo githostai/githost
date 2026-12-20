@@ -837,6 +837,7 @@ function legacyRepo(request: Request): Response {
   }
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
+  if (url.pathname === "/issues/finished") return json({ items: [] });
   if (url.pathname === "/watches") return json({ watches: [] });
   // Its record: no .githost/config and no status or plan file, so no project; its pushes are
   // the latest changes.
@@ -1789,6 +1790,7 @@ async function notesRepo(request: Request): Promise<Response> {
   }
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
+  if (url.pathname === "/issues/finished") return json({ items: [] });
   return json({ type: "not-found", message: "Not Found" }, 404);
 }
 
@@ -1826,6 +1828,7 @@ function emptyRepo(request: Request): Response {
     });
   if (url.pathname === "/issues" || url.pathname === "/pulls")
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
+  if (url.pathname === "/issues/finished") return json({ items: [] });
   return json({ items: [], next: null });
 }
 
@@ -3334,6 +3337,7 @@ export class RepoDomain {
         },
         201,
       );
+    if (url.pathname === "/issues/finished") return json({ items: [] });
     if (url.pathname === "/issues") {
       // Filtered by label and assignee as repo filters them; the rest of the query is ignored here.
       const lbl = url.searchParams.get("labels");

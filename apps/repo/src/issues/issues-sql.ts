@@ -3846,6 +3846,76 @@ function failClosing(
     .one();
 }
 
+/** A closed issue or a merged pull request, as issues-finished.ts judges it. */
+interface FinishedRow {
+  readonly number: number;
+  readonly isPull: number;
+  readonly title: string;
+  readonly authorId: number;
+  readonly createdAt: number;
+  readonly mergedAt: number | null;
+  readonly closedAt: number | null;
+  readonly closedById: number | null;
+  readonly stateReason: string | null;
+}
+
+/** The closed among the `among` issues and pull requests changed last. */
+function selectLastClosed(sql: SqlStorage, among: number): FinishedRow[] {
+  return sql
+    .exec<FinishedRow & Record<string, number | string | null>>(
+      "SELECT number, isPull, title, authorId, createdAt, mergedAt, closedAt, closedById, stateReason FROM (" +
+        "SELECT number, is_pull AS isPull, title, author_id AS authorId, created_at AS createdAt, merged_at AS mergedAt, " +
+        "closed_at AS closedAt, closed_by_id AS closedById, state_reason AS stateReason, state " +
+        "FROM issues ORDER BY updated_at DESC LIMIT ?) WHERE state = 'closed'",
+      among,
+    )
+    .toArray();
+}
+
+/** What closed issue `number` at `at`: a commit, a pull request, or neither. */
+function selectClosedWith(
+  sql: SqlStorage,
+  number: number,
+  at: number,
+): { readonly commitOid: string | null; readonly pull: number | null } {
+  return (
+    sql
+      .exec<{ commitOid: string | null; pull: number | null }>(
+        "SELECT json_extract(data, '$.commitOid') AS commitOid, json_extract(data, '$.pull') AS pull " +
+          "FROM issue_events WHERE number = ? AND at = ? AND event = 'closed' ORDER BY event_id DESC LIMIT 1",
+        number,
+        at,
+      )
+      .toArray()[0] ?? { commitOid: null, pull: null }
+  );
+}
+
+/** The first `length` characters of what `author` wrote on `number` nearest to `at`, no more than `within` from it. */
+function selectWordsAt(
+  sql: SqlStorage,
+  q: {
+    readonly number: number;
+    readonly author: number;
+    readonly at: number;
+    readonly within: number;
+    readonly length: number;
+  },
+): string | undefined {
+  return sql
+    .exec<{ words: string }>(
+      "SELECT substr(body, 1, ?) AS words FROM issue_comments " +
+        "WHERE number = ? AND deleted_at IS NULL AND created_at BETWEEN ? AND ? AND author_id = ? " +
+        "ORDER BY abs(created_at - ?), comment_id DESC LIMIT 1",
+      q.length,
+      q.number,
+      q.at - q.within,
+      q.at + q.within,
+      q.author,
+      q.at,
+    )
+    .toArray()[0]?.words;
+}
+
 /** Whether `commit` has already closed issue `number` (a page read again closes nothing twice). */
 function closedByCommit(
   sql: SqlStorage,
@@ -4014,7 +4084,7 @@ function withMentionedPage<
   };
 }
 
-export type { LabelOrder, MentionHeard };
+export type { FinishedRow, LabelOrder, MentionHeard };
 export {
   KEPT_FOR_GOOD,
   insertMentioned,
@@ -4036,6 +4106,9 @@ export {
   failClosing,
   deleteClosing,
   closedByCommit,
+  selectLastClosed,
+  selectClosedWith,
+  selectWordsAt,
   referencedByCommit,
   issuesMigrations as migrations,
   armSweep,

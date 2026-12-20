@@ -19,6 +19,7 @@ import type { Action } from "../repo/actions.ts";
 import { allows, can, canNow } from "../repo/can.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as IssuesFinished from "./issues-finished.ts";
 import * as IssuesSimilar from "./issues-similar.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Issues from "./issues.ts";
@@ -308,6 +309,17 @@ async function routeIssues(
       return json({
         items: IssuesSimilar.closest(title, newest, Issues.SIMILAR_MAX),
       } satisfies Issues.Similar);
+    }
+    case "GET /issues/finished": {
+      await allows(access, "issues:read");
+      await allows(access, "contents:read");
+      const limit = Parse.queryLimit(url, Issues.MAX_FINISHED);
+      return json(
+        IssuesFinished.finished(sql, {
+          by: Parse.queryInt(url, "by"),
+          limit: Math.min(limit, Issues.MAX_FINISHED),
+        }),
+      );
     }
     case "POST /issues": {
       const open = Parse.parseIssueOpen(await readBody(request));

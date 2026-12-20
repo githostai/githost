@@ -166,6 +166,18 @@ function selectCommitPushes(
   return new Map(rows.map((r) => [r.oid, fromRow(r, acts)]));
 }
 
+/** The one commit brought in here whose id starts with `prefix` (lowercase hex); undefined for none, or several. */
+function selectCommitBy(sql: SqlStorage, prefix: string): string | undefined {
+  const rows = sql
+    .exec<{ oid: string }>(
+      "SELECT oid FROM commit_pushes WHERE oid >= ? AND oid < ? LIMIT 2",
+      prefix,
+      prefix + "g",
+    )
+    .toArray();
+  return rows.length === 1 ? rows[0]?.oid : undefined;
+}
+
 /**
  * Attach `session` to `oids` by API, all or nothing: each must have a recorded push and no session
  * yet, and the caller must be its pusher, that pusher's owner (by id), or a repository admin.
@@ -318,4 +330,5 @@ export {
   recordCommits,
   recordRewrites,
   selectCommitPushes,
+  selectCommitBy,
 };
