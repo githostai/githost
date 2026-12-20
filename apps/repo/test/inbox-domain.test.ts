@@ -7331,6 +7331,18 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual(["review:1"]);
     await deliver(name, turn(20, "0"));
     expect(kinds(await ready(name))).toEqual([]);
+    // Put away, the author's answer doesn't bring it back: only asking again does.
+    await deliver(name, turn(21, "1"));
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    const id = (await threadsOf(name, "person", "?all=true")).threads[0]
+      ?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/done", as("person"));
+    await deliver(name, turn(22, "0"));
+    await deliver(name, turn(23, "1"));
+    expect(kinds(await ready(name))).toEqual([]);
+    await deliver(name, ask(24));
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
     // Nothing is kept of a pull request they hold nothing about.
     await deliver(name, turn(30, "1", 2));
     expect((await threadsOf(name, "person", "?all=true")).threads).toHaveLength(
