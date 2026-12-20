@@ -307,6 +307,35 @@ void describe("findCeilings", () => {
     const uses = [use({ written: CEILING.written + 1 })];
     deepStrictEqual(holdCeilings(uses), findCeilings(uses).map(formatFinding));
   });
+
+  void it("leaves out what `skip` names, a message in an alarm by its own key, and holds the rest", () => {
+    const fanout = use({
+      kind: "alarm",
+      method: undefined,
+      path: undefined,
+      read: 0,
+      written: 0,
+      parts: {
+        "message fanout": {
+          read: 180,
+          written: 53,
+          statements: 3,
+          runs: 1,
+          items: 0,
+          ceiling: { read: 20, written: 4 },
+        },
+      },
+    });
+    const over = use({ written: CEILING.written + 1 });
+    const skipped: string[] = [];
+    const held = holdCeilings([fanout, over], (key) => {
+      const grows = key === "EngineDomain message fanout";
+      if (grows) skipped.push(key);
+      return grows;
+    });
+    deepStrictEqual(skipped, ["EngineDomain message fanout"]);
+    deepStrictEqual(held, findCeilings([over]).map(formatFinding));
+  });
 });
 
 void describe("findGrowth", () => {

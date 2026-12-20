@@ -6,7 +6,6 @@
 // with history or with a change, shows before production (tests/system/rows.test.ts holds them).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { COUNT_QUERY } from "../../scripts/workers.ts";
 import * as Auth from "../../apps/auth/src/routes.ts";
 import * as Engine from "../../apps/engine/src/routes.ts";
 import * as Mcp from "../../apps/mcp/src/routes.ts";
@@ -15,7 +14,8 @@ import type {
   ObjectRows,
   RowCeiling,
 } from "../../packages/lib/src/route-table.ts";
-import { literals, pathPattern } from "./subrequests.ts";
+import { COUNT_QUERY } from "../../scripts/workers.ts";
+import { alarmsQuiet, literals, pathPattern } from "./subrequests.ts";
 
 /** What matching and holding need of a route. */
 interface Route {
@@ -464,10 +464,14 @@ export function growthUntested(uses: readonly Use[]): string[] {
  * findCeilings, as the rows suite's lines: a use with no ceiling fails here, and one over its ceiling
  * fails unless it's within rows-over.json's figure, as in every suite.
  */
-export function holdCeilings(uses: readonly Use[]): string[] {
+export function holdCeilings(
+  uses: readonly Use[],
+  /** A use or queued message, by key, not held here (one that grows where these uses ran). */
+  skip: (key: string) => boolean = () => false,
+): string[] {
   const listed = readOver();
   return findCeilings(uses)
-    .filter((f) => !withinListed(f, listed))
+    .filter((f) => !withinListed(f, listed) && !skip(f.key))
     .map(formatFinding);
 }
 
@@ -1041,4 +1045,20 @@ export function field(v: unknown, ...keys: readonly string[]): unknown {
     at = Reflect.get(at, k);
   }
   return at;
+}
+
+/**
+ * How long no alarm may have run before a timed action starts and ends: past the shortest delay the
+ * code queues its own work at (a record pass, 1.5 s after a push), so the run before doesn't leak
+ * into it, and long enough between the steps an action sets off (a push to a base computes each of
+ * its open pull requests' merges, each with its Engine call) that none is left out of it.
+ */
+export const QUIET_MS = 2_000;
+
+/** Wait for the serve at `base` to be quiet for QUIET_MS: an action whose work runs on past two minutes fails, rather than being measured cut short. */
+export async function actionsQuiet(base: string): Promise<void> {
+  if (!(await alarmsQuiet(base, QUIET_MS, 120_000)))
+    throw new Error(
+      `the serve's alarms ran on for two minutes without a ${String(QUIET_MS)} ms gap: an action's work would be measured cut short`,
+    );
 }

@@ -17,7 +17,7 @@
 // - **Whole, where an action declares `rows`** (rows-world.ts's Action; MECHANISMS.md rule 1, "a use
 //   that reaches several objects is also held as a whole"). Each object's ceiling allows for all
 //   its callers, so their sum is looser than the action. Each such action runs alone on the grown
-//   repository, once to warm and then WHOLE_RUNS times with the serve quiet (no alarm for QUIET_MS)
+//   repository, once to warm and then WHOLE_RUNS times with the serve quiet (no alarm for rows.ts's QUIET_MS)
 //   before and after. Each use and queued message it reached, on every object, is counted at the
 //   least it cost in any run, and one that some run didn't have isn't counted but printed: that
 //   total is held to its `rows`. Where it costs more than the design's figure today, `rows` is today's cost and a
@@ -42,34 +42,35 @@ import { ok } from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { alarmsQuiet } from "./subrequests.ts";
 import {
   type ActionCost,
   actionsAboveDesign,
   actionsOver,
+  actionsQuiet,
   declaredRoutes,
   findGrowth,
   formatFinding,
   formatSkipped,
   growthUntested,
   holdCeilings,
+  leastEach,
   ownCost,
   planKeys,
   planProblems,
+  readRows,
+  type Share,
+  type Summary,
   statementName,
   suggestCeilings,
   summarize,
   table,
-  type Summary,
-  type Use,
-  readRows,
   traceNow,
+  type Use,
   useKey,
-  leastEach,
-  type Share,
   wholeShares,
 } from "./rows.ts";
 import { startWorld, type World } from "./rows-world.ts";
+import { alarmsQuiet } from "./subrequests.ts";
 
 const TABLE = join(import.meta.dirname, "rows.json");
 /** The statements whose plans sort, group or scan without an index today: a list that only shrinks. */
@@ -92,12 +93,6 @@ const LISTENS = 3;
  * own timer lands in some runs' windows, about one in three, and isn't the action's.
  */
 const WHOLE_RUNS = 3;
-
-/**
- * How long no alarm may have run before a timed run starts and ends: past the shortest delay the code
- * queues its own work at (a record pass, 1.5 s after a push), so the run before doesn't leak into it.
- */
-const QUIET_MS = 2_000;
 
 /** What rows.json holds: the growth main already has, with its reasons. */
 interface Recorded {
@@ -255,10 +250,10 @@ void describe("rows read and written per use", () => {
       await act();
       const runs: Share[][] = [];
       for (let i = 0; i < WHOLE_RUNS; i++) {
-        await alarmsQuiet(w.base, QUIET_MS);
+        await actionsQuiet(w.base);
         const since = await traceNow(w.base);
         await act();
-        await alarmsQuiet(w.base, QUIET_MS);
+        await actionsQuiet(w.base);
         const uses = await readRows(w.base, since);
         actionUses.push(...uses);
         runs.push(wholeShares(uses, apart));
@@ -286,14 +281,14 @@ void describe("rows read and written per use", () => {
     // lists as growing isn't: these actions run beside many open branches and pull requests, which is
     // where it grows, and the growth test already holds it, to its reason there.
     const { grows: known } = readRecorded();
-    const growing = new Set(
-      actionUses.map(useKey).filter((k) => Object.hasOwn(known, k)),
-    );
+    const growing = new Set<string>();
+    const usesOver = holdCeilings(actionUses, (key) => {
+      const grows = Object.hasOwn(known, key);
+      if (grows) growing.add(key);
+      return grows;
+    });
     console.log(
       `known growth, not held to its own ceiling in these actions (rows.json):\n${growing.size === 0 ? "none" : [...growing].sort().join("\n")}`,
-    );
-    const usesOver = holdCeilings(
-      actionUses.filter((u) => !growing.has(useKey(u))),
     );
     ok(
       over.length === 0 && usesOver.length === 0,
