@@ -1,6 +1,6 @@
-// The join aspect of the Account Domain: adding a computer with a code (program
-// projects/runner/plans/join-with-code.md). The account's page makes the code, the computer answers it, and
-// both sides say yes; then the computer collects its credential.
+// The join aspect of the Account Domain: adding a computer with a code (the wiki's
+// How-a-persons-computer-runs-agents, "Joining with a code"). The account's page makes the code, the
+// computer answers it, and both sides say yes; then the computer collects its credential.
 
 /** How long a code lasts. */
 const TTL_MS = 15 * 60_000;

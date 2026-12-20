@@ -139,12 +139,59 @@ describe("PUT /api/admin/accounts/:name", () => {
       creator: "mona",
       grant: "pending",
       token: false,
+      stopped: null,
     });
     expect(await claimAt(made, "auth")).toEqual({
       iss: "api",
       purpose: "admin",
       acting: "for",
     });
+  });
+
+  it("makes an agent stopped as the backup says, its time in milliseconds, and refuses a stop that isn't one (#197)", async () => {
+    const w = fakeWorld();
+    const stopped = {
+      by: "mona",
+      at: "2026-12-01T10:00:00.000Z",
+      rank: "person",
+      why: "spending too fast",
+    };
+    const r = await put(w, {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: {
+        name: "mona/held",
+        owner: "mona",
+        token: false,
+        restore: { creator: "mona", grant: null, stopped },
+      },
+    });
+    expect(r.status).toBe(201);
+    expect(w.sent.at(-1)?.body).toMatchObject({
+      name: "held",
+      stopped: { ...stopped, at: Date.parse(stopped.at) },
+    });
+    const sent = w.sent.length;
+    for (const bad of [
+      { ...stopped, at: "yesterday" },
+      { ...stopped, rank: "admin" },
+      { ...stopped, by: 7 },
+      "stopped",
+    ]) {
+      const refused = await put(w, {
+        auth: "Bearer " + w.accounts.admin.token,
+        body: {
+          name: "mona/held2",
+          owner: "mona",
+          token: false,
+          restore: { creator: "mona", grant: null, stopped: bad },
+        },
+      });
+      expect(refused.status, JSON.stringify(bad)).toBe(400);
+    }
+    // Refused before the owner is asked: nothing is made.
+    expect(
+      w.sent.slice(sent).filter((s) => s.path === "/agents/restore"),
+    ).toEqual([]);
   });
 
   it("never gives the instance's restore an agent's token, though it asks for one", async () => {

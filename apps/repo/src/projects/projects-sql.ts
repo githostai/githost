@@ -2349,7 +2349,25 @@ function updateView(sql: SqlStorage, v: Projects.ViewVal, at: number): void {
     at,
     v.number,
   );
-  viewsChanged(sql);
+  viewChanged(sql, v.number);
+}
+
+/**
+ * View `number` changed in place (its position kept): what's kept takes it as the table now holds
+ * it, one row, not every view's, so a run of changes to a view doesn't read them all each time.
+ */
+function viewChanged(sql: SqlStorage, number: number): void {
+  const k = kept.get(sql);
+  if (k?.views === undefined) return;
+  const ids = new Set(keptFields(sql).map((f) => f.fieldId));
+  const [now] = sql
+    .exec<ViewRow>("SELECT * FROM views WHERE number = ?", number)
+    .toArray()
+    .map((r) => viewOf(r, ids));
+  k.views =
+    now === undefined
+      ? undefined
+      : k.views.map((x) => (x.number === number ? now : x));
 }
 
 /**

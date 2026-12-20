@@ -1,6 +1,7 @@
-// A request on its way out of a container, and the stand-ins in it (program projects/product/secrets.md,
-// "The door"): which keys it wants to use, and what goes on in their place. Only questions of text: no
-// call is made here, and nothing is known of containers. Where a key may go is KeyPlace's, in lib.
+// A request on its way out of a container, and the stand-ins in it (the wiki's
+// How-an-agent-uses-a-key-it-never-sees, "What happens on a request"): which keys it wants to use, and
+// what goes on in their place. Only questions of text: no call is made here, and nothing is known of
+// containers. Where a key may go is KeyPlace's, in lib.
 //
 // A stand-in counts only where it's a whole credential: a header's whole value, or the whole token, user
 // or password in it. Anywhere else it's left as it is, and gives nothing away.
@@ -92,10 +93,52 @@ const hexOf = (text: string): string =>
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 
+/** `text` escaped as JSON writes a string: by JSON.stringify, and with `<`, `>`, `&` and `'` as \uXXXX too (Go's way). */
+const jsonForms = (text: string): string[] => {
+  const plain = JSON.stringify(text).slice(1, -1);
+  return [
+    plain,
+    plain.replaceAll("/", "\\/"),
+    plain.replace(
+      /[<>&']/g,
+      (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+    ),
+  ];
+};
+
+/** `text` escaped for an address: as encodeURIComponent does, with its hex in lowercase too, and as a form. */
+const addressForms = (text: string): string[] => {
+  const upper = encodeURIComponent(text);
+  return [
+    upper,
+    upper.replace(/%[0-9A-F]{2}/g, (e) => e.toLowerCase()),
+    upper.replaceAll("%20", "+"),
+  ];
+};
+
+/** `text` escaped for HTML, by name and by number. */
+const htmlForms = (text: string): string[] => [
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;"),
+  text.replace(
+    /[^A-Za-z0-9 ._~-]/g,
+    (c) => "&#" + String(c.charCodeAt(0)) + ";",
+  ),
+  text.replace(
+    /[^A-Za-z0-9 ._~-]/g,
+    (c) => "&#x" + c.charCodeAt(0).toString(16).toUpperCase() + ";",
+  ),
+];
+
 /**
- * How a service that repeats a request may write `value`: as it is, in base64 wherever it starts in what
- * was encoded, escaped for an address or (by PHP) for JSON, or in hex. A second layer: it can be written in ways not here,
- * and the named paths are what keep a request from being repeated.
+ * How a service that repeats a request may write `value`: as it is; in base64 (and base64url) wherever it starts
+ * in what was encoded, which covers a Basic sign-in's `name:key` pair; escaped for an address, for JSON or for
+ * HTML; in hex; and base64 escaped for an address or JSON, as a repeated Authorization header often is. A second
+ * layer: it can be written in ways not here, and the named paths are what keep a request from being repeated.
  */
 function formsOf(value: string): readonly string[] {
   const base64 = [0, 1, 2].map((before) => {
@@ -105,15 +148,22 @@ function formsOf(value: string): readonly string[] {
     const own = Math.floor((before + value.length) / 3) * 4;
     return text.slice(from, own);
   });
+  const encoded = [
+    ...base64,
+    ...base64.map((t) => t.replaceAll("+", "-").replaceAll("/", "_")),
+    hexOf(value),
+    hexOf(value).toUpperCase(),
+  ];
   return [
     ...new Set(
       [
         value,
-        ...base64,
-        ...base64.map((t) => t.replaceAll("+", "-").replaceAll("/", "_")),
-        encodeURIComponent(value),
-        value.replaceAll("/", "\\/"),
-        hexOf(value),
+        ...encoded,
+        ...[value, ...encoded].flatMap((t) => [
+          ...addressForms(t),
+          ...jsonForms(t),
+          ...htmlForms(t),
+        ]),
       ].filter((t) => t.length >= 8),
     ),
   ];

@@ -39,6 +39,7 @@ import {
 } from "../git/git-receive.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import * as ReceivesOps from "../packs/receives-ops.ts";
 import * as Protection from "../protection/protection.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import { engineScopes, type PathScope } from "../repo/path-gate.ts";
@@ -326,11 +327,7 @@ async function finish(
       startedAt: now,
       listed: listed.map((p) => p.key),
     });
-    QueueSql.enqueue<PacksActor.ReceiveExpireMessage>(
-      context.sql,
-      { type: "packs/receive-expire", id: receive },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: exp },
-    );
+    ReceivesOps.sweepReceives(context.sql, now);
     return listed;
   });
   const checks = importChecks(context, req.asked, paths);

@@ -3,7 +3,7 @@
 // named instance type (apps/engine agent-start.ts). The smallest is what Claude Code needs at least, and
 // what an agent gets unless someone asks for more: a person's agent that reads and writes code needn't
 // pay for a build machine. An agent that builds a large project, as githost's own agents do, needs the
-// disk of the larger ones (program projects/runner/notebooks/box.md).
+// disk of the larger ones (the wiki's What-we-learned-about-Cloudflare-Containers).
 //
 // Cloudflare's names, as their limits page gives them; `lite` and `basic` are too small for Claude Code.
 

@@ -85,8 +85,8 @@ void describe("restoreEgress", () => {
   void it("sends a call to /api/ on to api under the run's claim, for the administrator who started it", async () => {
     const h = harness();
     const res = await restoreEgress(
-      new Request("http://githost.internal/api/principals", {
-        method: "POST",
+      new Request("http://githost.internal/api/admin/accounts/ada", {
+        method: "PUT",
         headers: {
           authorization: "Bearer stolen",
           "content-type": "application/json",
@@ -100,7 +100,7 @@ void describe("restoreEgress", () => {
     const [first] = h.sent;
     assert.ok(first !== undefined);
     assert.equal(first.headers.get("authorization"), "Bearer sealed");
-    assert.equal(first.url, `${GATEWAY}/api/principals`);
+    assert.equal(first.url, `${GATEWAY}/api/admin/accounts/ada`);
     assert.equal(h.heard(), 1);
   });
 
@@ -119,7 +119,7 @@ void describe("restoreEgress", () => {
   void it("answers nothing once the run has ended", async () => {
     const h = harness({ going: false });
     const api = await restoreEgress(
-      new Request("http://githost.internal/api/principals"),
+      new Request("http://githost.internal/api/admin/accounts/ada"),
       h.to,
     );
     assert.equal(api.status, 409);

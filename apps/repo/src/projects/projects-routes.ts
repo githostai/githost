@@ -16,6 +16,7 @@ import {
  * projects.ts's own number, so the two can't differ.
  */
 const MAX_TEXT_REPOS: typeof Projects.MAX_TEXT_REPOS = 20;
+const MAX_VIEWS: typeof Projects.MAX_VIEWS = 50;
 
 /** The owner's Tenant making the Project it just numbered. */
 const CONSTRUCT = service(["repo"], "projects");
@@ -560,7 +561,10 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Projects.ViewPatch (updateProjectV2View, updateProjectV2ViewPosition's `after`, and githost's own settings: slice, sums, roadmap, columns; a writer's) → Projects.FramedView. A move renumbers the views' positions (≤ MAX_VIEWS rows). The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
-    rows: { read: 20, written: 8 },
+    // Warm, about 20: the Project and the caller's role (12), the view, its row written and read
+    // back, the Project touched. An object just woken, or whose views another write has just
+    // renumbered, reads every view once first (≤ MAX_VIEWS), as a move does to renumber them.
+    rows: { read: 20 + MAX_VIEWS, written: 8 },
   },
   {
     aspect: "projects",

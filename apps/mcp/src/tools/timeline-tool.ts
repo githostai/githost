@@ -238,7 +238,13 @@ const timeline: Tool = {
     );
     const repoIds = [
       ...new Set(
-        page.events.flatMap((e) => (e.kind === "push" ? [e.repoId] : [])),
+        page.events.flatMap((e) =>
+          e.kind === "push"
+            ? [e.repoId]
+            : e.kind === "status" && e.status.issue !== null
+              ? [e.status.issue.repoId]
+              : [],
+        ),
       ),
     ];
     const repos = new Map<number, string>();
@@ -301,7 +307,11 @@ const timeline: Tool = {
             {
               ...base,
               text: s.text,
-              issue: s.issue === null ? null : Status.formatIssue(s.issue),
+              // Its issue only where the caller reads the issue's repository.
+              issue:
+                s.issue === null || !repos.has(s.issue.repoId)
+                  ? null
+                  : Status.formatIssue(s.issue),
               ...(s.removed === null
                 ? {}
                 : {
