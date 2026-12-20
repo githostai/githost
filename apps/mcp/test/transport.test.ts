@@ -249,9 +249,9 @@ describe("the transport", () => {
       const names = Array.isArray(tools)
         ? tools.map((t: unknown) => String(at(t, "name")))
         : [];
-      // What's in backticks and isn't a tool: arguments and the shape of a repository's name.
+      // What's in backticks and isn't a tool: arguments, a file, the shape of a repository's name.
       const words = new Set([
-        "brief: true",
+        "AGENTS.md",
         "base",
         "expect",
         "owner/name",
