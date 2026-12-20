@@ -98,8 +98,7 @@ async function shareSaid(
   const [taken, ...others] = await Promise.all([
     give(access, issue.repoId, {
       ...def,
-      issue:
-        "number" in issue ? { number: issue.number } : { path: issue.path },
+      issue: { number: issue.number },
       first: null,
     }),
     ...copies.map((copy) =>
@@ -175,8 +174,7 @@ async function listSaid(
       "GET",
       "/statuses" +
         query({
-          number: of.kind === "issue" ? (of.number ?? null) : null,
-          path: of.kind === "issue" ? (of.path ?? null) : null,
+          number: of.kind === "issue" ? of.number : null,
           agentId: of.kind === "agent" ? of.agentId : null,
           newest: of.kind === "newest" ? "true" : null,
           before: q.before,
@@ -222,9 +220,7 @@ async function issuesSaid(
   issues: readonly Said.Issue[],
 ): Promise<readonly Said.IssueNow[]> {
   const q = new URLSearchParams(
-    issues.map((i): [string, string] =>
-      "number" in i ? ["number", String(i.number)] : ["path", i.path],
-    ),
+    issues.map(({ number }) => ["number", String(number)]),
   );
   const path = "/statuses/issues?" + q.toString();
   return (
@@ -253,7 +249,11 @@ async function removeSaidFromHome(
   access: CollabAccess,
   repoId: number,
   ref: Said.Ref,
-  who: { readonly by: number; readonly agentId: number },
+  who: {
+    readonly by: number;
+    readonly agentId: number;
+    readonly saidAt: number;
+  },
 ): Promise<void> {
   await callRepo(
     access,

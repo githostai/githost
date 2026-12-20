@@ -205,6 +205,7 @@ describe("the scheduled backup's reads", () => {
       ["GET", "/api/v3/admin/accounts/mona/caps"],
       ["POST", "/api/admin/repos"],
       ["GET", "/api/v3/users/mona/projectsV2/1/items"],
+      ["POST", "/api/admin/accounts/mona/statuses"],
       ["POST", "/api/admin/projects/restore"],
       ["POST", `/api/admin/projects/7/restore/${ID}/commit`],
       ["GET", "/api/admin/projects/7%2F8/export/x"],

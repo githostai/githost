@@ -3,17 +3,15 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Spend from "./spend.ts";
-import migration0001 from "../../migrations/costs/0001-costs.sql";
-import migration0002 from "../../migrations/costs/0002-days.sql";
+import migration0002 from "../../migrations/costs/0002-tables.sql";
 
 const costsMigrations: readonly Migration[] = [
-  { aspect: "costs", version: 1, name: "costs", sql: migration0001 },
-  { aspect: "costs", version: 2, name: "days", sql: migration0002 },
+  { aspect: "costs", version: 2, name: "tables", sql: migration0002 },
 ];
 
 /** A kept row: an agent's spend on one thing here from one budget. */
 type CostRow = {
-  /** "#12" or ":path" for an issue, "kind/rule" for a rule (migrations/costs). */
+  /** "#12" for an issue, "kind/rule" for a rule (migrations/costs). */
   readonly subject: string;
   readonly agentId: number;
   readonly budgetId: number;
@@ -130,7 +128,10 @@ function putSpent(
 const COLUMNS =
   "subject, agent_id AS agentId, budget_id AS budgetId, owner_id AS ownerId, micro_usd AS microUsd, at";
 
-/** The `limit` largest rows of issues here, or of rules, largest first (the primary key breaks ties). */
+/**
+ * The `limit` largest rows of issues here, or of rules, largest first (the primary key breaks ties).
+ * A ":path" row, kept for an issue file that never had a number, is neither's.
+ */
 function selectTop(
   sql: SqlStorage,
   of: "issues" | "rules",
@@ -139,8 +140,8 @@ function selectTop(
   return sql
     .exec<CostRow>(
       `SELECT ${COLUMNS} FROM costs WHERE micro_usd > 0 AND substr(subject, 1, 1) ` +
-        (of === "issues" ? "IN" : "NOT IN") +
-        " ('#', ':') ORDER BY micro_usd DESC, subject, agent_id, budget_id LIMIT ?",
+        (of === "issues" ? "= '#'" : "NOT IN ('#', ':')") +
+        " ORDER BY micro_usd DESC, subject, agent_id, budget_id LIMIT ?",
       limit,
     )
     .toArray();

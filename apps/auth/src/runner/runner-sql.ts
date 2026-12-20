@@ -4,21 +4,12 @@
 // counts are of computers, since there's a container for every agent that has run in one.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/runner/0001-initial.sql";
-import migration0002 from "../../migrations/runner/0002-container.sql";
-import migration0003 from "../../migrations/runner/0003-allowed.sql";
-import migration0004 from "../../migrations/runner/0004-revoked-by.sql";
-import link0001 from "../../migrations/runner-link/0001-link.sql";
+import migration0004 from "../../migrations/runner/0004-tables.sql";
 import * as Runner from "./runner.ts";
 
 /** The runner aspect's migrations, spread into the Domain's list. Append only. */
 const runnerMigrations: readonly Migration[] = [
-  { aspect: "runner", version: 1, name: "initial", sql: migration0001 },
-  { aspect: "runner", version: 2, name: "container", sql: migration0002 },
-  { aspect: "runner", version: 3, name: "allowed", sql: migration0003 },
-  { aspect: "runner", version: 4, name: "revoked-by", sql: migration0004 },
-  // Columns of Runner, an aspect of their own, after the table they add to.
-  { aspect: "runner-link", version: 1, name: "link", sql: link0001 },
+  { aspect: "runner", version: 4, name: "tables", sql: migration0004 },
 ];
 
 const RUNNER_COLUMNS =

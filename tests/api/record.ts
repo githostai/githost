@@ -318,8 +318,8 @@ export async function run(t: Helpers) {
       );
       eq(
         alpha.status_line,
-        "Alpha builds the page.",
-        "alpha status line (default branch)",
+        "Alpha is waiting on review.",
+        "alpha's status line: its branch wrote it last, so the list says what its page says",
       );
       eq(
         alpha.branch === null

@@ -1,15 +1,10 @@
 // The webhooks tables: hooks, at most MAX_HOOKS, and their delivery log, newest first, at most
 // KEEP_DELIVERIES per hook and none older than DELIVERY_KEEP_MS (pruned as each delivery is
 // recorded, and never shown once past it). Every statement reads or writes a bounded set of rows.
-import type {
-  DurableObjectStorage,
-  SqlStorage,
-} from "@cloudflare/workers-types";
-import * as Audit from "@githost/lib/audit";
-import * as AuditSql from "@githost/lib/audit-sql";
+import type { SqlStorage } from "@cloudflare/workers-types";
+import type * as Audit from "@githost/lib/audit";
 import type { Migration } from "@githost/lib/migrate";
-import migration0001 from "../../migrations/webhooks/0001-webhooks.sql";
-import migration0002 from "../../migrations/webhooks/0002-hook-limits.sql";
+import migration0003 from "../../migrations/webhooks/0003-tables.sql";
 import type * as Repo from "../repo/repo.ts";
 import type * as Webhooks from "./webhooks.ts";
 import {
@@ -23,9 +18,7 @@ import {
 } from "./webhooks.ts";
 
 const webhooksMigrations: readonly Migration[] = [
-  { aspect: "webhooks", version: 1, name: "webhooks", sql: migration0001 },
-  { aspect: "webhooks", version: 2, name: "hook-limits", sql: migration0002 },
-  { aspect: "webhooks", version: 3, name: "audit", run: auditStanding },
+  { aspect: "webhooks", version: 3, name: "tables", sql: migration0003 },
 ];
 
 type WebhookRow = {
@@ -196,36 +189,6 @@ const audited = (h: Webhooks.Val | undefined): Audit.State | null =>
         hasSecret: h.config.hasSecret,
         version: h.version,
       };
-
-/**
- * The audit log's first entries here (webhooks 2): the hooks that stood when it began, by nobody. In
- * TypeScript for the host, which SQL can't read from a URL.
- */
-function auditStanding(storage: DurableObjectStorage): void {
-  const { sql } = storage;
-  if (countHooks(sql) === 0) return;
-  const { repoId, tenantId } = sql
-    .exec<{ repoId: number; tenantId: number }>(
-      "SELECT repo_id AS repoId, tenant_id AS tenantId FROM repo",
-    )
-    .one();
-  const standing: AuditSql.ActParams = {
-    actor: Audit.NOBODY,
-    now: Date.now(),
-    from: { act: null, why: "already-there" },
-    homes: [tenantId],
-  };
-  AuditSql.act(storage, standing, () => {
-    for (const { val } of listHooks(sql, repoId))
-      AuditSql.entry(sql, {
-        what: "webhook",
-        who: null,
-        on: { kind: "repository", id: repoId },
-        before: null,
-        after: audited(val),
-      });
-  });
-}
 
 type DeliveryRow = {
   readonly deliveryId: number;

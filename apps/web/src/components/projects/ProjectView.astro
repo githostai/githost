@@ -118,6 +118,12 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
     if (/auto|scroll/.test(css.overflowY) && box.scrollHeight > box.clientHeight && (at.top < frame.top || at.bottom > frame.bottom))
       box.scrollTop += at.top - frame.top - (box.clientHeight - at.height) / 2;
   }
+  // A phone shows a board's columns one at a time. With nothing just moved, it opens on the first
+  // column holding a card, so a filter that empties the first ones doesn't leave an empty screen.
+  const cols = document.querySelector<HTMLElement>(".pj-cols");
+  const filled = cols?.querySelector<HTMLElement>(":scope > .pj-slot[data-filled]");
+  if (landed === null && cols != null && filled != null && cols.scrollWidth > cols.clientWidth && matchMedia("(max-width: 719.98px)").matches)
+    cols.scrollLeft = filled.offsetLeft - parseFloat(getComputedStyle(cols).paddingInlineStart);
 </script>
 <style>
   .pj-view { min-width: 0; }
@@ -125,7 +131,7 @@ const empty = frame.total === 0 && (frame.slice?.applied ?? null) === null && p.
   @media (max-width: 719.98px) { .pj-sliced { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); } }
   .pj-head { display: grid; gap: var(--space-1); }
   .pj-head-line { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); min-width: 0; }
-  .pj-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
+  .pj-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
   .pj-desc { margin: 0; }
   .pj-readme { font-size: var(--text-sm); }
   .pj-readme summary { cursor: pointer; width: fit-content; color: var(--fg-muted); font-weight: var(--fw-medium); }

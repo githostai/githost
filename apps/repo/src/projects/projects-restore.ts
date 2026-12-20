@@ -40,7 +40,7 @@ import {
   PEOPLE,
   SEQUENCES,
 } from "../export/export.ts";
-import { GHOST_ID } from "../export/restore-remap.ts";
+import { ELSEWHERE, GHOST_ID } from "../export/restore-remap.ts";
 import * as RestoreSql from "../export/restore-sql.ts";
 import * as ProjectItemsClient from "../project-items/project-items-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -51,13 +51,6 @@ import { REPOSITORIES } from "./projects-export-sql.ts";
 import * as ProjectsRestoreSql from "./projects-restore-sql.ts";
 import type * as Projects from "./projects.ts";
 import * as ProjectsSql from "./projects-sql.ts";
-
-/**
- * Added to the id of a repository that isn't here: past every id the directory gives (its tables
- * check it), so it names none, now or later. Always added, so two ids never become one, even for a
- * backup of an instance that was itself restored.
- */
-const ELSEWHERE = 2 ** 40;
 
 /** Who a restored Project belongs to here. */
 interface RestoredOwner {
@@ -459,10 +452,9 @@ async function commit(
         const put = RestoreSql.putRows(sql, tables);
         if (ProjectsSql.selectProject(sql) === undefined)
           return invalid(409, "the export has no Project row");
-        // An export with migration 0011 brought its counts, and its items went in through the
-        // triggers that count them too: set them from the items. One without it gets them when
-        // `build` runs 0011, which fills them the same way.
-        if (had.has("projects/11")) ProjectsSql.recountItems(sql);
+        // The export brought its counts, and its items went in through the triggers that count them
+        // too: set them from the items.
+        ProjectsSql.recountItems(sql);
         ProjectsSql.dropGoneValues(sql);
         ProjectsRestoreSql.dropRows(sql);
         return put;
@@ -622,7 +614,6 @@ function parseRows(v: unknown): {
 
 export type { RestoreStart, RestoredItems, RestoredOwner };
 export {
-  ELSEWHERE,
   commit,
   drop,
   expire,

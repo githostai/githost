@@ -49,7 +49,6 @@ function parseOn(
   body: unknown,
 ): Pick<Spend.GoalBody, "issue" | "chain"> | null {
   const number = field(field(body, "issue"), "number");
-  const path = field(field(body, "issue"), "path");
   const chain = field(body, "chain");
   if (
     !Array.isArray(chain) ||
@@ -57,11 +56,7 @@ function parseOn(
     !chain.every(isCount)
   )
     return null;
-  if (isCount(number) && number >= 1 && path === undefined)
-    return { chain, issue: { number } };
-  if (typeof path === "string" && path !== "" && number === undefined)
-    return { chain, issue: { path } };
-  return null;
+  return isCount(number) && number >= 1 ? { chain, issue: { number } } : null;
 }
 
 /** POST /spend/goal's body, or null when it isn't one. */
@@ -97,16 +92,11 @@ function agentOf(access: Repo.ContextAccess): number {
 /** The key an issue here is kept under ("#12"), or undefined when no such issue is here. */
 function issueKey(
   access: Repo.ContextAccess,
-  issue: Spend.Issue,
+  { number }: Spend.Issue,
 ): string | undefined {
-  const { sql } = access.context;
-  if ("number" in issue)
-    return IssuesSql.selectRow(sql, issue.number) !== undefined ||
-      IssuesSql.selectFilePath(sql, issue.number) !== undefined
-      ? "#" + String(issue.number)
-      : undefined;
-  const number = IssuesSql.selectPathNumber(sql, issue.path);
-  return number === undefined ? undefined : "#" + String(number);
+  return IssuesSql.selectRow(access.context.sql, number) === undefined
+    ? undefined
+    : "#" + String(number);
 }
 
 /** The agent as it stands here now, if it may read issues; a refusal (403 or 404) is undefined, anything else throws. */
@@ -176,7 +166,7 @@ async function tellSpent(
   const { key, act } = on;
   context.storage.transactionSync(() => {
     if (!SpendSql.putSpent(context.sql, key, agentId, body, now)) return;
-    const issue = issueOf(key, filesOf(context, [key]));
+    const issue = issueOf(key);
     RecordEvent.event(
       context,
       {
@@ -184,8 +174,7 @@ async function tellSpent(
         actor: { accountId: agentId, ownerId: body.ownerId },
         subject: { kind: "budget", id: String(body.budgetId) },
         payload: {
-          issue: key.startsWith("#") ? Number(key.slice(1)) : null,
-          path: "path" in issue ? issue.path : null,
+          issue: issue.number,
           title: titleOf(context, issue),
         },
       },
@@ -199,7 +188,7 @@ async function tellSpent(
 const MAX_ROWS = 200;
 const DEFAULT_ROWS = 50;
 
-/** GET /spend's query, or null when it isn't one: `limit`, and one issue by `number` or `path`. */
+/** GET /spend's query, or null when it isn't one: `limit`, and one issue by `number`. */
 interface ListQuery {
   readonly limit: number;
   readonly issue: Spend.Issue | undefined;
@@ -210,8 +199,6 @@ function parseList(params: URLSearchParams): ListQuery | null {
   const limit = limitText === null ? DEFAULT_ROWS : Number(limitText);
   if (!Number.isSafeInteger(limit) || limit < 1) return null;
   const numberText = params.get("number");
-  const path = params.get("path");
-  if (numberText !== null && path !== null) return null;
   const bounded = Math.min(limit, MAX_ROWS);
   if (numberText !== null) {
     const number = Number(numberText);
@@ -219,36 +206,21 @@ function parseList(params: URLSearchParams): ListQuery | null {
       ? { limit: bounded, issue: { number } }
       : null;
   }
-  if (path !== null)
-    return path === "" ? null : { limit: bounded, issue: { path } };
   return { limit: bounded, issue: undefined };
 }
 
-/** The issue a kept key names ("#12" or ":path"): an issue file by its path, from `files`. */
-function issueOf(key: string, files: ReadonlyMap<number, string>): Spend.Issue {
-  if (!key.startsWith("#")) return { path: key.slice(1) };
-  const number = Number(key.slice(1));
-  const path = files.get(number);
-  return path === undefined ? { number } : { path };
-}
+/** The issue a kept key names. */
+const issueOf = (key: string): Spend.Issue => ({
+  number: Number(key.slice(1)),
+});
 
-/** The paths now of the issue files among `keys` that are kept by the number they hold (one read). */
-const filesOf = (
+/** An issue's title now; null with none. */
+function titleOf(
   { sql }: Repo.Context,
-  keys: readonly string[],
-): ReadonlyMap<number, string> =>
-  new Map(
-    IssuesSql.selectFilePaths(
-      sql,
-      keys.flatMap((k) => (k.startsWith("#") ? [Number(k.slice(1))] : [])),
-    ).map((f) => [f.number, f.path]),
-  );
-
-/** An issue's title, as the pages name it: its file's, or its numbered issue's; null with none. */
-function titleOf({ sql }: Repo.Context, issue: Spend.Issue): string | null {
-  if (!("number" in issue)) return null;
-  const found = IssuesSql.selectRow(sql, issue.number)?.title;
-  return found === undefined || found === "" ? null : found;
+  { number }: Spend.Issue,
+): string | null {
+  const title = IssuesSql.selectRow(sql, number)?.title ?? "";
+  return title === "" ? null : title;
 }
 
 /**
@@ -267,17 +239,11 @@ function listSpend(access: Repo.ContextAccess, q: ListQuery): Spend.Rows {
       key === undefined ? [] : SpendSql.selectSubject(sql, key, q.limit + 1);
   }
   const kept = rows.slice(0, q.limit);
-  // An issue file is kept by the number it holds, and answered by its path now: a page knows its
-  // board's cards by path, and a renamed file keeps its number.
-  const files = filesOf(
-    context,
-    kept.map((r) => r.subject),
-  );
   // One read each, inside this object (no subrequest), at most once per issue.
   const titles = new Map<string, string | null>();
   return {
     rows: kept.map(({ subject, ...row }) => {
-      const issue = issueOf(subject, files);
+      const issue = issueOf(subject);
       const title = titles.get(subject) ?? titleOf(context, issue);
       titles.set(subject, title);
       return { ...row, issue, title };
