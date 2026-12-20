@@ -1,5 +1,5 @@
-// Home's reads: the open pull requests (longest waiting first) across every repository the viewer
-// reads, on repo's merged reads; where "since" counts from, their visit before this one, from the Inbox; what the
+// Home's reads: what's ready for the viewer, from their own Inbox (./ready.ts, githost#386); where
+// "since" counts from, the visit before this one, from the Inbox too; what the
 // agents they answer for said last (./agents.ts), what stopped them and what they spent
 // (@githost/rest/home); the top of the order their work is in (./order.ts); and the people and
 // repositories these name, from the directory in one batch each.
@@ -7,38 +7,31 @@
 // Each section's read stands alone: one that fails leaves its section saying so (githost#135), and
 // the rest of Home still shows. Only a spent subrequest budget fails the page, since that's a bug.
 //
-// Bounds, in subrequests, 19 and the shell's 2: 5 first (the open pull requests, those requesting the
-// viewer's review, the open items mentioning them, the visit, and whose agents they answer for); then
-// for the same owners, at most HOME_OWNERS, their agents' newest words and their totals (3 and 3),
-// beside the owners' names (1); then which Projects the named issues are on (at most ORDER_REPOS) and
-// the orders shown (at most ORDERS_SHOWN), 4 together, beside the people and repositories (2) and which
-// of the repositories the agents name the viewer reads (1). A first run asks 1 more (the viewer's
-// repositories), only with no agents, so never with the orders.
+// Bounds, in subrequests, 18 and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
+// they answer for); then for the same owners, at most HOME_OWNERS, their
+// agents' newest words and their totals (3 and 3), beside the owners' names (1); then which Projects
+// the named issues are on (at most ORDER_REPOS) and the orders shown (at most ORDERS_SHOWN), 4
+// together, beside the people (1) and which of the repositories the agents and the asks name the
+// viewer reads (1). A first run asks 1 more (the viewer's repositories), only with no agents, so never
+// with the orders.
 
 import * as ReadsClient from "@githost/repo/reads";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
+import type { LedAgent } from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
-import { agentsOwned, issuesReadable } from "./whose";
+import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
-import { homeRow, type HomeRow } from "./row";
+import { readReady, type ReadyLine } from "./ready";
+import { computersOf, type ComputersWaiting } from "./computers";
+import { machinesWaiting } from "../account/machines";
+import { isAgentId } from "@githost/directory/read";
 import { visitSince } from "../inbox/read";
 import { people, type People } from "../repo/collab";
-import {
-  readReviews,
-  repoNames,
-  reviewIds,
-  reviewRows,
-  type Listed,
-  type RepoNames,
-} from "../reviews/read";
-import { readyList, type ReadyItem } from "../ready-list";
 import { currentZone } from "../format";
 import * as HomeRest from "@githost/rest/home";
 import type { Services } from "../services/request";
 
-/** The open pull requests Home reads. */
-export const HOME_PULLS = 30;
 /** The repositories a first-run check reads: one page. */
 const FIRST_RUN_REPOS = 100;
 
@@ -64,22 +57,23 @@ export interface Home {
    * stranger, who answer for none. An owner that failed alone is in its `left_out`.
    */
   readonly totals: HomeRest.Home | Unread | null;
-  /** What's ready for the viewer, by lib/ready-list.ts's one rule, the longest waiting first. */
-  readonly ready: readonly ReadyItem[];
-  /** A read of the pull requests and issues failed: what's ready from them may be missing. */
-  readonly pullsUnread: boolean;
-  /** More open pull requests than HOME_PULLS: some ready for them may not be among these. */
-  readonly truncated: boolean;
-  /** A pull request's row, as Home draws it. */
-  readonly rowOf: (e: Listed) => HomeRow | undefined;
-  /** A repository's `owner/name` by id, where Home read it. */
-  readonly repoOf: RepoNames;
+  /** What someone asked of the viewer by name, from their Inbox (./ready.ts): a few, the Inbox's order. */
+  readonly ready: readonly ReadyLine[];
+  /** More is ready than these: the rest are on Notifications. */
+  readonly readyMore: boolean;
+  /** What's ready couldn't be read, or not all of it: Home says so, never that nothing's ready. */
+  readonly readyUnread: boolean;
+  /** Their computers waiting for their answer on its agents' transcripts (./computers.ts), after what's asked of them. */
+  readonly computers: ComputersWaiting;
   /** Where "since" counts from: the start of their visit before this one; undefined on a first, UNREAD where it failed. */
   readonly seen: number | undefined | Unread;
-  /** Owners' repositories the merged reads left out (past their 16 sources). */
-  readonly omitted: number;
   /** What the agents the viewer answers for said last, whoever spoke last first. */
   readonly agents: readonly AgentSaid[];
+  /** The agents that answer to the viewer directly (./led.ts): a few, and whether there are more. */
+  readonly led: {
+    readonly agents: readonly LedAgent[];
+    readonly more: boolean;
+  };
   /** A read of the viewer's agents they're entitled to failed: Home says so, never that they're silent. */
   readonly agentsUnread: boolean;
   /** Agents may have spoken before this that Home didn't read (./agents.ts readBackTo); null where every one was read. */
@@ -105,124 +99,73 @@ function totalsOf(
 }
 
 /** Home's reads: see the bounds above. */
-export async function readHome(s: Services): Promise<Home> {
-  const viewer = s.viewerId;
-  const open = (
-    narrow: Parameters<typeof readReviews>[1]["narrow"],
-    kind: "pull" | null = "pull",
-  ) =>
-    orUnread(
-      readReviews(s, {
-        filter: "all",
-        state: "open",
-        kind,
-        repoId: null,
-        q: null,
-        cursor: null,
-        limit: HOME_PULLS,
-        sort: "waiting",
-        ...(narrow === undefined ? {} : { narrow }),
-      }),
-    );
-  const none: Promise<ReadsClient.ReviewsAnswer> = Promise.resolve({
-    reviews: [],
-    cursor: null,
-    omitted: 0,
-  });
+export async function readHome(
+  s: Services,
+  viewer: string | null,
+): Promise<Home> {
   const teams = readsOf(s);
-  const [reviews, requested, mentioned, seen, saying, totals] =
-    await Promise.all([
-      open(undefined),
-      viewer === null ? none : open({ requestedId: viewer }),
-      viewer === null ? none : open({ mentionedId: viewer }, null),
-      orUnread(visitSince(s)),
-      // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
-      teams.then((t) => agentsSaid(s, t)),
-      // And beside the words, one call to each owner and their names: what stopped, and what they spent.
-      teams.then((t) =>
-        t.owners === null
-          ? t.unread
-            ? UNREAD
-            : null
-          : orUnread(totalsOf(s, t.owners)),
-      ),
-    ]);
+  const [ready, computers, seen, saying, totals] = await Promise.all([
+    orUnread(readReady(s)),
+    orUnread(readComputers(s)),
+    orUnread(visitSince(s)),
+    // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
+    teams.then((t) => agentsSaid(s, t, viewer)),
+    // And beside the words, one call to each owner and their names: what stopped, and what they spent.
+    teams.then((t) =>
+      t.owners === null
+        ? t.unread
+          ? UNREAD
+          : null
+        : orUnread(totalsOf(s, t.owners)),
+    ),
+  ]);
   const told = saying.agents;
   const named = orderRepos(told);
   const answering = (await teams).owners;
   const owners =
     answering === null ? [] : [...answering.ids, ...answering.past];
-  const pages: readonly (ReadsClient.ReviewsAnswer | Unread)[] = [
-    reviews,
-    requested,
-    mentioned,
-  ];
-  const pullsUnread = pages.some((p) => p === UNREAD);
-  const page = (p: ReadsClient.ReviewsAnswer | Unread) =>
-    p === UNREAD ? [] : p.reviews;
-  const listed = [...page(reviews), ...page(requested), ...page(mentioned)];
-  const [orders, who, repo, readable] = await Promise.all([
+  const lines = ready === UNREAD ? [] : ready.lines;
+  const [orders, who, readable] = await Promise.all([
     orUnread(readOrders(s, named)),
-    people(s, [...owners, ...told.map((a) => a.agentId), ...reviewIds(listed)]),
-    repoNames(s, [...listed.map((e) => e.repoId)]),
-    // The repositories the work is in: those the agents' words name, then those of the open pull
-    // requests. One read says which the viewer reads, and whether each one's default branch passes.
+    people(s, [...owners, ...told.map((a) => a.agentId)]),
+    // The repositories the work is in: those the agents' words name, then those of what's ready. One
+    // read says which the viewer reads, and whether each one's default
+    // branch passes.
     orUnread(
       readableRepos(s, [
         ...new Set([
           ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
-          ...listed.map((e) => e.repoId),
+          ...lines.flatMap((l) => l.repoId ?? []),
         ]),
       ]),
     ),
   ]);
   // Unread, no issue is named: the words still show.
-  const agents = issuesReadable(
-    told,
-    readable === UNREAD ? new Map<number, string>() : readable.names,
-  );
-
-  // Whom the viewer answers for: every agent whose words they read, silent ones too, and any other
-  // agent of an owner they are that wrote one of these, however many agents that owner has.
-  const answersFor = new Set<number>([
-    ...agents.map((a) => a.agentId),
-    ...agentsOwned(
-      listed.map((e) => e.authorId),
-      (id) => who(id).agent_owner?.login,
-      owners.map((id) => who(id).login),
-    ),
-  ]);
-  const rowOf = new Map<Listed, HomeRow>();
-  for (const r of reviewRows(listed, who, repo)) {
-    const row = homeRow(r);
-    if (row !== null) rowOf.set(r.entry, row);
-  }
-  const ready = readyList({
-    open: page(reviews),
-    requested: page(requested),
-    mentioned: page(mentioned),
-    viewer,
-    answersFor,
-  });
+  const names =
+    readable === UNREAD ? new Map<number, string>() : readable.names;
 
   return {
     totals,
-    ready,
-    pullsUnread,
-    truncated: pages.some((p) => p !== UNREAD && p.cursor !== null),
-    rowOf: (e) => rowOf.get(e),
-    repoOf: repo,
+    ready: lines,
+    readyMore: ready !== UNREAD && ready.more,
+    readyUnread: ready === UNREAD || ready.partial || computers === UNREAD,
+    computers: computers === UNREAD ? { shown: [], more: 0 } : computers,
     seen,
-    omitted: Math.max(
-      ...pages.map((p) => (p === UNREAD ? 0 : (p.omitted ?? 0))),
-    ),
-    agents,
+    agents: issuesReadable(told, names),
+    led: { ...saying.led, agents: issuesReadable(saying.led.agents, names) },
     agentsUnread: saying.unread,
     readBackTo: saying.readBackTo,
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
     who,
   };
+}
+
+/** The viewer's computers that wait for their answer: 1 call for a person, none for an agent or a stranger. */
+async function readComputers(s: Services): Promise<ComputersWaiting> {
+  if (s.viewerId === null || isAgentId(s.viewerId))
+    return { shown: [], more: 0 };
+  return computersOf(await machinesWaiting(s));
 }
 
 /** Whether the viewer has a repository they can push to: 1 call. Agents of their own are Home's own read. */

@@ -39,6 +39,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/pitr",
     accepts: [service(["api"], "admin")],
     subrequests: 0,
+    // Served before the account's own state is read: the storage's bookmarks, no rows (spend.test.ts,
+    // "a point-in-time recovery's request").
+    rows: { read: 0, written: 0 },
     summary:
       "{at} | {bookmark}: point-in-time recovery (a site administrator, through api): the next session starts at that moment. 200 {bookmark, undo}; 422 when the storage refuses the moment (no history, past 30 days). Served before the account's own state is read.",
   },
@@ -48,6 +51,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/pitr/restart",
     accepts: [service(["api"], "admin")],
     subrequests: 0,
+    // It only aborts the object, before its state is read. The pool can't watch an abort, so this is by
+    // construction (lib pitr.ts postPitrRestart).
+    rows: { read: 0, written: 0 },
     summary:
       "End this session after /pitr, so the next request opens the recovered one. The call always fails.",
   },
@@ -145,6 +151,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/sessions",
     accepts: [raw],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 8 read and 7 written past the floor.
+    rows: { read: 20, written: 11 },
     summary: "Sign in with a full personal token: a web session.",
   },
   {
@@ -161,6 +169,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/browser/code",
+    // The code and its audit entry: 20 R, 16 W at most, the agent's or the person's.
+    rows: { read: 40, written: 25 },
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
@@ -170,6 +180,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/browser/sessions",
+    // The code taken, its session checked and the browser session kept: 29 R, 17 W at most.
+    rows: { read: 40, written: 25 },
     accepts: [service(["auth"], "sign-in")],
     subrequests: 0,
     summary:
@@ -181,12 +193,19 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/sessions/current",
     accepts: [raw],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary: "Sign out: the session's own token ends it.",
   },
   {
     aspect: "credential",
     method: "DELETE",
     path: "/credentials",
+    // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its
+    // audit entry): at the tokens cap (5,000), 45,000 each way. Its open web sessions end by TokenSession, about
+    // 3 rows read and 1 written each, as many as its sign-ins within a session's life (tests/system/rows.json).
+    // Measured beside 200 live tokens, 200 ended and 40 sessions: 1,933 R, 1,847 W (credential-rows.test.ts).
+    rows: { read: 46000, written: 45500 },
     accepts: [principal],
     subrequests: 1,
     summary:
@@ -210,8 +229,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "The account's tokens, live then ended: the account itself, its person owner, an owner of the organization that owns it (its Tenant says, 1) or an administrator (the caller's Account says it is one, 1).",
-    rows: { read: 10, written: 0 },
+      "The account's tokens: the live ones, newest first, then the ended ones kept, most recently ended first, at most the tokens cap in all. The account itself, its person owner, an owner of the organization that owns it (its Tenant says, 1) or an administrator (the caller's Account says it is one, 1).",
+    // The live tokens by TokenEnd and a page of the ended by TokenEnded, about 2 rows each, at most the tokens cap (5,000)
+    // in all: 841 R beside 200 live and 200 ended (credential-rows.test.ts).
+    rows: { read: 10500, written: 0 },
   },
   {
     aspect: "credential",
@@ -229,6 +250,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "GET",
     path: "/tokens/:tokenId/agents",
+    // A page of at most 100 agents, a row each: 102 R at a full page.
+    rows: { read: 130, written: 0 },
     accepts: [principal],
     subrequests: 0,
     summary:
@@ -242,9 +265,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A person's full-access token, shown once, on their web session's own text: {name, expires}. 403 for any token, and for a session a token opened; it always ends (422 for never).",
-    // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
-    // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
-    rows: { read: 40, written: 25 },
+    // Measured over the API suite: 14 R and 21 W, and in its fixture 28 R and 29 W. The writes are the token, its
+    // indexes, its audit entry and, for one that expires, the wake at its end. It also reads each live token once, to
+    // hold the account to its cap.
+    rows: { read: 40, written: 35 },
   },
   {
     aspect: "device",
@@ -277,6 +301,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/:tokenId/agents",
+    // One row: 2 R, 2 W.
+    rows: { read: 10, written: 5 },
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
     summary:
@@ -286,6 +312,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "agents",
     method: "POST",
     path: "/tokens/replace",
+    // As DELETE /credentials, with the new token: 1,978 R, 1,877 W beside 200 live tokens, 200 ended and 40
+    // sessions; at the tokens cap, about 45,000 each way, and its open web sessions (tests/system/rows.json).
+    rows: { read: 46000, written: 45500 },
     accepts: [principal],
     subrequests: 4,
     summary:
@@ -295,6 +324,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "DELETE",
     path: "/tokens/:tokenId",
+    // The token and the web sessions it opened, about 13 rows read and 1 written each, as many as it opened within a session's life (tests/system/rows.json): 101 R, 45 W beside 20 of them.
+    rows: { read: 130, written: 60 },
     accepts: [principal],
     subrequests: 3,
     summary:
@@ -304,6 +335,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/:tokenId/exported",
+    // The token and the audit entry: 15 R, 10 W.
+    rows: { read: 20, written: 12 },
     accepts: [service(["api"], "instance-export")],
     subrequests: 0,
     summary:
@@ -313,6 +346,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/:tokenId/rotate",
+    // As DELETE /tokens/:tokenId, with the new token: 321 R, 59 W beside 20 sessions it opened, as many as it opened within a session's life (tests/system/rows.json).
+    rows: { read: 400, written: 75 },
     accepts: [principal],
     subrequests: 3,
     summary:
@@ -397,6 +432,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/agents/:name",
     accepts: [principal, service(FRONTS, "resolve")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "`owner/name` to the agent's id, at the owner's object. A name that isn't one answers the same 404 as one the caller may not see.",
   },
@@ -404,6 +441,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "POST",
     path: "/connector/codes",
+    // The code, and expired unused ones swept: 4 R, 3 W.
+    rows: { read: 10, written: 6 },
     accepts: [service(["auth"], "consent")],
     subrequests: 0,
     summary:
@@ -413,6 +452,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "POST",
     path: "/connector/token",
+    // A code's exchange counts the standing connections, a row for each the person holds: at most the 100 that may
+    // stand, and those ended since the last connector/prune step, which the end queued. 207 R, 12 W beside 200 ended
+    // and not yet removed; it queues that step itself. A refresh: 9 R, 10 W.
+    rows: { read: 260, written: 15 },
     accepts: [raw],
     subrequests: 0,
     summary:
@@ -422,6 +465,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "POST",
     path: "/connector/revoke",
+    // As DELETE /connector/grants/:id: 814 R, 203 W beside 200 tokens of its connection (tests/system/rows.json).
+    rows: { read: 1030, written: 260 },
     accepts: [raw],
     subrequests: 0,
     summary:
@@ -431,6 +476,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "GET",
     path: "/connector/grants",
+    // A row for each connection the person holds: at most the 100 that may stand, and those ended since the last
+    // connector/prune step. 202 R beside 200 ended and not yet removed.
+    rows: { read: 260, written: 0 },
     accepts: [service(["auth"], "connections")],
     subrequests: 0,
     summary: "The clients this person has authorized.",
@@ -439,6 +487,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "connector",
     method: "DELETE",
     path: "/connector/grants/:id",
+    // Ends every token the connection issued, about 4 rows read and 1 written each. A standing connection keeps its
+    // rotated tokens, a pair for each refresh, so a reused one is caught (tests/system/rows.json): 820 R, 205 W
+    // beside 200. connector/prune removes them after.
+    rows: { read: 1030, written: 260 },
     accepts: [service(["auth"], "connections")],
     subrequests: 0,
     summary: "Revoke a grant and every token it issued.",
@@ -447,6 +499,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "tree",
     method: "POST",
     path: "/revoke",
+    // As DELETE /credentials, with the account's end: 1,976 R, 1,868 W beside 200 live tokens, 200 ended and 40
+    // sessions; at the tokens cap, about 45,000 each way, and its open web sessions (tests/system/rows.json). The
+    // children are the saga's.
+    rows: { read: 46000, written: 45500 },
     accepts: [
       principal,
       service(FRONTS, "agents"),
@@ -463,6 +519,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/restore",
     accepts: [principal, service(FRONTS, "agents")],
     subrequests: 4,
+    // Measured in auth's own tests (rows-from-units.ts): at most 56 read and 43 written past the floor.
+    rows: { read: 80, written: 56 },
     summary:
       "Restore a revoked agent, that agent only, with a new token shown once: its person owner, an owner of its organization (1) or a site administrator (1), never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its grant version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
   },
@@ -482,6 +540,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/rechain",
     accepts: [service(["auth"], "tree")],
     subrequests: 6,
+    // Measured in auth's own tests (rows-from-units.ts): at most 40 read and 26 written past the floor.
+    rows: { read: 60, written: 35 },
     summary:
       "At a child, auth acting for its creator: it moves up to {to, chain} when that creator retired, or takes its creator's new chain when the creator was adopted or moved (to: the creator itself); a repeat is a no-op (204). Its owner's list hears, and its own agents' chains follow, from its own `tree/step`.",
   },
@@ -491,6 +551,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/creator",
     accepts: [principal, service(FRONTS, "agents")],
     subrequests: 10,
+    // Measured in auth's own tests (rows-from-units.ts): at most 54 read and 41 written past the floor.
+    rows: { read: 80, written: 54 },
     summary:
       "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. Or another agent of its owner with agents: write, not under it (DeputyOps, 2; #105), on its full credential, takes it as its report, its chain the adopter's, and tells it the choice a person made for the adopter, if any (1). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
   },
@@ -522,6 +584,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/narrow",
     accepts: [service(["auth"], "tree")],
     subrequests: 1,
+    // Measured in auth's own tests (rows-from-units.ts): at most 44 read and 26 written past the floor.
+    rows: { read: 70, written: 35 },
     summary:
       "{chosen: {by, at, grant}, version}: at an agent whose creator's grant a person chose (#105; auth `tree`, for that creator): its own grant becomes what lies within the choice, which it holds as its own, at the next version, delivered to its home Tenant (1), and the agents it made hear it from its queue. 403 from anyone but its creator. Told again, or told an older version than it has heard, it changes nothing.",
   },
@@ -541,6 +605,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/making/:id",
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 2 written past the floor.
+    rows: { read: 10, written: 5 },
     summary:
       "At the maker: the child wasn't made, so its record goes and any budget it was given comes back, from the queue (budget/land). 404 when it isn't recorded.",
   },
@@ -550,6 +616,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/children/:id/reassign",
     accepts: [principal, service(FRONTS, "agents")],
     subrequests: 3,
+    // Measured in auth's own tests (rows-from-units.ts): at most 6 read and 4 written past the floor.
+    rows: { read: 20, written: 7 },
     summary:
       "{to}: this account hands one of the agents it made to `to`, another of them, which then answers for it, its creator heading its chain (202 {agent, to}). The account itself (an agent's session may), its person owner or an owner of its organization (1), never on a fine-grained token. 404 not one of its agents; 422 `to` not one either, the same one, or a chain too deep; 409 a retired agent, a `to` revoked or retired (each one's profile, 2). Its grant stays; once it arrives, `to`'s choice, if a person made one, reaches it. A budget of its own goes with it; without one, it spends from `to`'s from then on. The `tree/step` saga moves it; a repeat while it's moving answers the same.",
   },
@@ -559,12 +627,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tree/children/:id",
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary: "A creator drops a child (a saga's step).",
   },
   {
     aspect: "page",
     method: "GET",
     path: "/page",
+    // Its tokens, when asked, as GET /tokens reads them, at most the tokens cap: 868 R beside 200 live and 200 ended. Its sessions and ledger are pages.
+    rows: { read: 10600, written: 0 },
     accepts: [principal],
     subrequests: 16,
     summary:
@@ -636,6 +708,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/agents/placeholders",
     accepts: [principal, service(FRONTS, "agents"), service(["api"], "admin")],
     subrequests: 7,
+    // Measured in auth's own tests (rows-from-units.ts): at most 4 read and 5 written past the floor.
+    rows: { read: 20, written: 9 },
     summary:
       "At an organization, {name, createdAt}: a placeholder agent for an identity from before githost (an import's author), made already retired, with the empty grant and no credential, session or budget; every path that revives or empowers an agent refuses it. By an owner (its Tenant, 1) on a full credential or a token that manages its agents, or one of its agents with agents: write whose person is an owner (its Tenant, 1; its grant, 1), or a site administrator's restore (api asked auth first), for a retired agent a backup's history names. A reserved name is 422; a real agent's name, live or retired, 409 naming it; a placeholder there already 200. Then a name no team has (1), takeIdBlock (≤1), its POST / (1), and the directory's index and its retirement there (2): 201.",
   },
@@ -845,6 +919,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "{write, name?}: may the caller read or change this account's Codespaces secrets: the person itself or an org owner, on a full credential (whichMembers, 1); CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator (their Account, 1), the second only at a person's account. {token, by}: auth's `codespaces` claim for this account, for its keys object.",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "runner",
@@ -874,6 +950,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "May the agent the engine's claim names call Claude now. Read at the agent (GET /session/ends, 1). With a message call in the body ({call, model, effort}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `model` when what it names lies past its session's limit, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "claude",
@@ -883,6 +961,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Whether this person keeps a Remote Control login (their REMOTE_CONTROL_CREDENTIALS_JSON), and which agent holds its lease now, until when ({kept, holder: {agentId, until} | null}), as an agent's page shows it. Never anything of the login. The person themself, from their keys object (1); an organization keeps none, and its members hear that (whichMembers, 1); 403 for an agent or a connector.",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "claude",
@@ -892,6 +972,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "May the agent the engine's claim names hold its person's Remote Control login now (no body): its own account's, live, a container runner, not stopped or retired, and its Remote Control turned on by the person it answers to (GET /session/ends, 1). {may: true, agentId, personId} or {may: false, agent: {agentId, personId} | null}.",
+    // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "runner",
@@ -960,6 +1042,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/stop",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 4,
+    // Measured in auth's own tests (rows-from-units.ts): at most 71 read and 30 written past the floor.
+    rows: { read: 100, written: 40 },
     summary:
       "Suspend the agent, with a session or without one, saying who, when and why (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1). Until it's lifted (DELETE /stop) every token of its own may read and save its work, and nothing else, and it isn't started. Its grant version and the suspension reach its home Tenant (1) first, so it bites on the agent's next request; then RunnerQueue's stop job (1) for a session it has. The agents it made stay its own.",
   },
@@ -969,6 +1053,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/remove",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Remove a folder from the agent's home, {path} relative to its folder: whoever may stop it (StopOps.standingOf, its organization's Tenant 1), never the agent itself. A job on its newest session's runner (1), its container booted for it if none is up; answered 202 {job}, and how it went is delivered later to whoever asked and to the agent (POST /session/removed).",
   },
@@ -978,6 +1064,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/stop",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,
+    // Measured in auth's own tests (rows-from-units.ts): at most 34 read and 18 written past the floor.
+    rows: { read: 60, written: 25 },
     summary:
       "Lift the agent's suspension, starting no session: whoever suspended it, or someone level with them or above (403 stopped), as StopOps.requireMayLift judges it (2). It reaches its home Tenant (1) before this answers.",
   },
@@ -997,6 +1085,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/goal",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Its goal, the last call on one, and whether the caller may call it now, and why its live session rests (whoever may read its sessions, 2; a colleague gets the sentence alone, 1 more). `goal` is null when it has none: never set, cleared or called done.",
   },
@@ -1006,6 +1096,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/goal",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,
+    // Measured in auth's own tests (rows-from-units.ts): at most 49 read and 26 written past the floor.
+    rows: { read: 80, written: 35 },
     summary:
       "{goal: {sentence, body?, issue?} | null}: set its goal anew or clear it, with a session or without one (mayRun, 2). A live session's goal follows: the agent hears it from its queue (session/line), and an asleep session gets RunnerQueue's wake (1).",
   },
@@ -1015,6 +1107,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/goal/history",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Who set, claimed and called its goals, newest first, ?before=&limit= (whoever may read its sessions, 2).",
   },
@@ -1024,6 +1118,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/goal/claim",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 11 read and 9 written past the floor.
+    rows: { read: 30, written: 14 },
     summary:
       "{evidence?, version?}: the agent itself says its goal is done. Whoever set it hears so from the agent's queue (goal/message). 409 with no goal, or when it has changed since `version`.",
   },
@@ -1053,6 +1149,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/goal/calls",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,
+    // Measured in auth's own tests (rows-from-units.ts): at most 39 read and 19 written past the floor.
+    rows: { read: 60, written: 26 },
     summary:
       "{verdict: done | not_yet, reason, version?}: whoever set the goal, or someone above them, calls it (mayRun, 2; 403 for anyone under). Done, the agent has no goal; not yet, it keeps it, and an asleep session gets RunnerQueue's wake (1). Over a call that stands it overrules it. 201.",
   },
@@ -1062,6 +1160,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/goal",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,
+    // Measured in auth's own tests (rows-from-units.ts): at most 49 read and 25 written past the floor.
+    rows: { read: 80, written: 34 },
     summary:
       "Set or clear its goal, with a message (mayRun, an administrator's check 1): an asleep session gets RunnerQueue's wake. The agent's Inbox hears it from the agent's queue afterwards (session/line), not here.",
   },
@@ -1071,6 +1171,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/model",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,
+    // Measured in auth's own tests (rows-from-units.ts): at most 18 read and 18 written past the floor.
+    rows: { read: 40, written: 25 },
     summary:
       "Choose the model and effort its next session starts on, in its harness's own words, for whoever may start it (StopOps.standingOf, an administrator's check included, 2); null chooses none, so its role's file, else its maker, else githost's default decides. An agent's choice lies within its grant's `models` and `effort`, read at its own Account (1), else 403 naming what's allowed; a person's isn't held to any agent's grant. Starts and wakes nothing: a live session goes on with what it has.",
   },
@@ -1110,6 +1212,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/role",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 5,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 4 written past the floor.
+    rows: { read: 10, written: 7 },
     summary:
       "Set or clear its role (mayRun, an administrator's check 1). Set, whether the caller may have its guide is asked of its program (2); an agent recasting has its grant read (1), since what a start still being prepared is filled in with from the new role's file is held to what it may start agents on as well as to its starter's (#236), and it answers 202 `pending: [\"guide\"]`: the agent's queue reads the guide as they may (session/prepare), then says it to the agent (session/line) and wakes an asleep session. Cleared, it's done here, 200, and an asleep session gets RunnerQueue's wake (1).",
   },
@@ -1201,6 +1305,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/wake",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 10,
+    // Measured in auth's own tests (rows-from-units.ts): at most 4 read and 0 written past the floor.
+    rows: { read: 20, written: 0 },
     summary:
       "Wake the agent's asleep session now (mayRun, an administrator's check 1): RunnerQueue's wake. Not while it's out of money: nor while the budget above it that it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to). Renew is POST /session with `fresh`.",
   },
@@ -1210,6 +1316,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/undo",
     accepts: [service(["auth"], "session")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 32 read and 13 written past the floor.
+    rows: { read: 50, written: 19 },
     summary: "Undo a start whose enqueue failed: the start's own compensation.",
   },
   {
@@ -1218,6 +1326,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "The agent's current session: the agent itself, its person owner, its chain or an owner of its organization (the organization's Tenant says, 1; an administrator would cost another).",
   },
@@ -1227,6 +1337,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/reach",
     accepts: [service(FRONTS, "reach")],
     subrequests: 8,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "The agent as a comment box sees it, for a front on a viewer's seal: owner, creator and chain by id, its live session's state and goal, whether its budget is spent, manage (the viewer is its person or in its chain), and sees (they may read its sessions, as GET /session/list judges it: 2). The budgets above it are 6. The front judges the repository. 404 retired, revoked or no viewer.",
   },
@@ -1236,6 +1348,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/:id",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "One of the agent's sessions by id, with its usage and the session that renewed it (404 no-session): who may read GET /session.",
   },
@@ -1274,6 +1388,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/ends",
     accepts: [runner, service(["auth"], "budget")],
     subrequests: 6,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Since when the agent has been revoked, retired, stopped or out of budget (its own, or the one above it spends from: POST /budget/below/ask there, 1, and 1 for each it's passed on to), for its owner's runner, or auth's own for its owner (POST /claude/spend).",
   },
@@ -1332,6 +1448,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/removed",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "A remove job's answer (githost-session-moved's runner/removed): whoever asked is told (1), and the agent (1).",
   },
@@ -1341,6 +1459,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/disk",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "The agent's container's disk dropped past a mark (githost-session-moved's runner/disk): the agent is told (1), and whoever made it (1).",
   },
@@ -1398,6 +1518,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/retell",
     accepts: [service(["auth"], "retell")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 48 read and 18 written past the floor.
+    rows: { read: 70, written: 25 },
     summary:
       "At an agent: its owner's Account asks it, once (agents/retell), to tell its home Tenant its run, its spend and any stop as they stand, which it otherwise sends only as they change. Recorded on its stream and delivered on its queue. 204; 403 for anyone but its owner.",
   },
@@ -1418,6 +1540,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     // The person asked is still in the organization that owns it (1), then their POST /machines/ask (1).
     subrequests: 2,
+    // Measured at one kept session and at every one (session.test.ts, "begins within its declared
+    // rows"): 57 and 497 read, 16 and 20 written. Two reads grow with the sessions kept, and
+    // KEEP_SESSIONS (200) caps both. One is the conversation's earlier start, by nativeId, which has
+    // no index. The other is pruning's OFFSET past the kept ones. An index would cost a write per
+    // session, about a thousand reads, to save about 200 reads per begin.
+    rows: { read: 620, written: 40 },
     summary:
       "The agent itself, from githost's plugin, as a Claude Code session starts on a person's own machine with no runner: its run, started by its person on that machine, idempotent on `nativeId` (a resumed conversation is the same run, woken if asleep); another conversation ends the one before, renewed. 409 busy while a runner's session is live. Answers whether its transcript may go up (`transcripts`: the answer of the person whose machine it is, asked each time, at most 2). 23 W at an agent's first start (measured, its queued messages included), none for a repeat that moves nothing.",
   },
@@ -1427,6 +1555,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/machine/end",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 29 read and 14 written past the floor.
+    rows: { read: 50, written: 20 },
     summary:
       "The agent itself, as its session on a machine ends (`ended`) or its plugin goes away without an end (`away`: asleep, resumable). ≤4 W.",
   },
@@ -1529,6 +1659,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/transcripts/:session",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "A page of a session's transcript (R2): the agent itself, its person owner, or its chain (still a member, 1), and no one else, a site administrator included; anyone else is answered 404 as for no such session.",
   },
@@ -1538,6 +1670,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/transcripts/:session/whole",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 8 read and 10 written past the floor.
+    rows: { read: 20, written: 15 },
     summary:
       "A session's whole transcript, streamed from its one R2 object (1), to whoever may read its pages (1), checked as they ask: there's no link or key that opens it to anyone else; 202 with how far it's assembled until it is, its assembly queued (transcript/whole, a window a message).",
   },
@@ -1561,6 +1695,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [runner, principal, service(FRONTS, "session")],
     // A machine's session: its person still in the organization (1), and their answer (1).
     subrequests: 2,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "Check where a transcript part starts: the session's runner, or the agent itself for its own session on a person's machine while its person says its transcripts go to githost (else refused `not-chosen`).",
   },
@@ -1643,8 +1779,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "budget")],
     subrequests: 0,
     summary:
-      "What an agent used from this budget, for that agent's own pages (auth `budget`, for that agent): summed by `by` (total, session, goal or day) and model, of `sessions` and since the day `since`, when they're given.",
-    rows: { read: 10, written: 0 },
+      "What an agent used from this budget, for that agent's own pages (auth `budget`, for that agent): summed by `by` (total, session, goal or day) and model, of `sessions` and since the day `since`, when they're given. The days still open are held; closed days are read by key from what's carried. Refused (422), since nothing carried has a day for them: by=goal with `since`, `sessions` with by=day, by=goal or `since`, and by=session without `sessions`.",
+    // At most a page of carried rows by key: 400 days and models (by day), 100 goals and the rest
+    // (by goal), or the sessions named (at most 100, each a row a model), besides a cold wake's 7.
+    rows: { read: 420, written: 0 },
   },
   {
     aspect: "budget",
@@ -1810,6 +1948,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/notice",
     accepts: [principal],
     subrequests: 1,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "The account's notice: a plan limit near or reached, a failed payment. The person's own, or an organization's owners' (whichMembers, 1).",
   },
@@ -1819,6 +1959,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/notices",
     accepts: [principal],
     subrequests: 1,
+    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
+    rows: { read: 10, written: 0 },
     summary:
       "The account's notices, newest first, a page at a time (?before=&limit=). The person's own, or an organization's owners' (whichMembers, 1).",
   },
@@ -1828,6 +1970,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/notices/usage",
     accepts: [service(["auth"], "usage-notice")],
     subrequests: 0,
+    // Measured in auth's own tests (rows-from-units.ts): at most 3 read and 5 written past the floor.
+    rows: { read: 20, written: 9 },
     summary:
       "At the payer: it crossed 80% or 100% of its plan's CI minutes (the githost-usage-notice consumer). Recorded once per metric, level and period; its queue delivers it to the account's people.",
   },
@@ -1855,6 +1999,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "PUT",
     path: "/tokens/end",
+    // Reads each live token once to find those that end last, and rewrites those: about 1 row read each, and at most every live one, so bounded by the tokens cap (5,000). Measured beside 200 live tokens.
+    rows: { read: 5100, written: 5100 },
     accepts: [principal, service(["auth"], "carry")],
     subrequests: 1,
     summary:
@@ -1864,6 +2010,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "GET",
     path: "/tokens/ending",
+    // Reads every agent in the person's list, about 4 rows each, to sort them before it cuts at 200: 1,001 R beside 250. Nothing caps the list (tests/system/rows.json).
+    rows: { read: 1300, written: 0 },
     accepts: [principal],
     subrequests: 0,
     summary:
@@ -1873,6 +2021,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "DELETE",
     path: "/tokens/ending/:id",
+    // One agent's row in the list: 2 R.
+    rows: { read: 10, written: 5 },
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
     summary:
@@ -1882,6 +2032,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "PUT",
     path: "/tokens/ending",
+    // At most 200 agents, about 2 rows read and 2 written each: 403 R, 402 W at 200.
+    rows: { read: 500, written: 500 },
     accepts: [principal],
     subrequests: 0,
     summary:
@@ -1891,6 +2043,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/ending",
+    // One agent's row and its wake: 5 R, 4 W.
+    rows: { read: 15, written: 10 },
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
     summary:
@@ -1900,6 +2054,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/credential/leaked",
+    // At most 32 hashes, each a live token ended with its notice: 1,732 R, 549 W at 32.
+    rows: { read: 2200, written: 700 },
     // A leaked credential ends even while its agent is stopped.
     whileStopped: true,
     accepts: [service(["auth", "repo"], "leaked")],
@@ -1911,6 +2067,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/made-by",
+    // Every live token the member made here by `at`, and those made from one of them, end now: about 12 rows read and 9 written each, bounded by the tokens cap (5,000). Measured beside 200 of them: 2,637 R, 1,813 W.
+    rows: { read: 60500, written: 45500 },
     accepts: [service(["auth"], "member-left")],
     subrequests: 1,
     summary:

@@ -1116,3 +1116,172 @@ describe("what an edit costs, by how many hold the old words", () => {
     ).toBeLessThanOrEqual(10);
   });
 });
+
+describe("notify's pages: what one costs, beside a small audience and a large one", () => {
+  /** What `act` reads and writes, by SQLite's own count of every statement it runs. */
+  async function metered(
+    sql: Repo.Context["sql"],
+    act: () => Promise<void>,
+  ): Promise<{ read: number; written: number }> {
+    const cursors: {
+      readonly rowsRead: number;
+      readonly rowsWritten: number;
+    }[] = [];
+    const exec = sql.exec.bind(sql);
+    sql.exec = ((query: string, ...bindings: unknown[]) => {
+      const c = exec(query, ...bindings);
+      cursors.push(c);
+      return c;
+    }) as typeof sql.exec;
+    try {
+      await act();
+    } finally {
+      sql.exec = exec;
+    }
+    return {
+      read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+      written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+    };
+  }
+
+  /** The first notify/participant-page a comment queues, on a thread of `commenters`, run; or its words' page after an edit. */
+  async function participantPage(
+    commenters: number,
+    words: boolean,
+  ): Promise<{ read: number; written: number }> {
+    return await withCollab(async (access) => {
+      const { sql } = access.context;
+      const n = IssuesOps.openIssue(
+        access,
+        agent,
+        { create: { title: "Long" }, mentions: [] },
+        T0,
+      ).number;
+      for (let i = 0; i < commenters; i++)
+        IssuesOps.commentOn(
+          access,
+          acting(400_000 + i, "read"),
+          { number: n, body: "Me too.", mentions: [] },
+          T0 + 1,
+        );
+      const { commentId } = IssuesOps.commentOn(
+        access,
+        owner,
+        { number: n, body: "Answered.", mentions: [] },
+        T0 + 2,
+      );
+      if (words) {
+        recordAll(access);
+        sql.exec(
+          "DELETE FROM actor_queue WHERE type = 'notify/participant-page'",
+        );
+        IssuesOps.editComment(
+          access,
+          owner,
+          { commentId, body: "Answered, again.", mentions: [] },
+          T0 + 3,
+        );
+      }
+      const [row] = sql
+        .exec<{ payload: string }>(
+          "DELETE FROM actor_queue WHERE type = 'notify/participant-page' RETURNING payload",
+        )
+        .toArray();
+      if (row === undefined) throw new Error("no page queued");
+      const message = JSON.parse(row.payload) as NotifyActor.Message;
+      return metered(sql, () => NotifyActor.receive(access, message));
+    });
+  }
+
+  /** A notify/team-page of a team's full page of members, on an issue `subscribers` already follow. */
+  async function teamPage(
+    subscribers: number,
+    words: boolean,
+  ): Promise<{ read: number; written: number }> {
+    return await withCollab(async (access) => {
+      const { sql } = access.context;
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Mine" }, mentions: [] },
+        T0,
+      ).number;
+      // A team's page: TEAM_PAGE members, half of them already subscribed, and more to come; and
+      // `subscribers` others, which the page shouldn't read.
+      const members = Array.from({ length: TEAM_PAGE }, (_, i) =>
+        i % 2 === 0 ? 200_000 + i : 500_000 + i,
+      );
+      const ids = [
+        ...members.filter((id) => id < 500_000),
+        ...Array.from({ length: subscribers }, (_, i) => 600_000 + i),
+      ];
+      for (let i = 0; i < ids.length; i += 500)
+        IssuesSql.subscribe(sql, n, ids.slice(i, i + 500), "manual", T0);
+      IssuesOps.commentOn(
+        access,
+        owner,
+        { number: n, body: "@acme/core have a look", mentions: [] },
+        T0 + 1,
+      );
+      recordAll(access);
+      const seq = EventsSql.lastSeq(sql);
+      const withTeams: Repo.ContextAccess = {
+        ...access,
+        context: {
+          ...access.context,
+          ports: {
+            ...access.context.ports,
+            tenant: {
+              ...access.context.ports.tenant,
+              expandTeams: () =>
+                Promise.resolve({ members, next: members.at(-1) ?? null }),
+            },
+          },
+        },
+      };
+      const message: NotifyActor.Message = {
+        type: "notify/team-page",
+        seq,
+        orgId: access.context.entity.ownerId,
+        slugs: ["core"],
+        after: 0,
+        tries: 0,
+        ...(words ? { words: true as const } : {}),
+      };
+      return metered(sql, () => NotifyActor.receive(withTeams, message));
+    });
+  }
+
+  /** reach.ts's MAX_TEAM_MENTION_PAGE: the most members the Tenant answers a page with. */
+  const TEAM_PAGE = 100;
+
+  it("costs a page of an item's earlier commenters the same for 60 and 600, within its declared rows", async () => {
+    const declared = NotifyActor.policies["notify/participant-page"].rows;
+    for (const words of [false, true]) {
+      const few = await participantPage(60, words);
+      const many = await participantPage(600, words);
+      console.info(
+        `notify/participant-page${words ? ", words" : ""}: 60 commenters ${String(few.read)} R / ${String(few.written)} W; 600 ${String(many.read)} R / ${String(many.written)} W`,
+      );
+      expect(Math.abs(many.read - few.read)).toBeLessThanOrEqual(10);
+      expect(Math.abs(many.written - few.written)).toBeLessThanOrEqual(10);
+      expect(many.read).toBeLessThanOrEqual(declared?.read ?? 0);
+      expect(many.written).toBeLessThanOrEqual(declared?.written ?? 0);
+    }
+  });
+
+  it("costs a page of a team's members the same on an issue 10 follow and 1,000, within its declared rows", async () => {
+    const declared = NotifyActor.policies["notify/team-page"].rows;
+    for (const words of [false, true]) {
+      const few = await teamPage(10, words);
+      const many = await teamPage(1_000, words);
+      console.info(
+        `notify/team-page${words ? ", words" : ""}: 10 subscribed ${String(few.read)} R / ${String(few.written)} W; 1,000 ${String(many.read)} R / ${String(many.written)} W`,
+      );
+      expect(Math.abs(many.read - few.read)).toBeLessThanOrEqual(10);
+      expect(Math.abs(many.written - few.written)).toBeLessThanOrEqual(10);
+      expect(many.read).toBeLessThanOrEqual(declared?.read ?? 0);
+      expect(many.written).toBeLessThanOrEqual(declared?.written ?? 0);
+    }
+  });
+});

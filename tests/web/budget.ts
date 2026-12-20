@@ -188,7 +188,12 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/runners/join/[id].astro": 10, // the org, the join, or a press's one write and who it names (2), plus the shell's
   "settings/runners/computers/[id].astro": 4, // the person's computers, plus the shell's (an answer redirects after its one write)
   "settings/runners/[id].astro": 7, // the runner, who may start agents on it, plus the shell's (a write redirects before it)
-  "index.astro": 21, // web's whole budget, by design (lib/budget.ts BUDGET): the shell's 2; the review index three ways (open, requesting your review, mentioning you), when your last visit was, and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people and repositories named (2) and which of the ones agents name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
+  // Home's rows: its calls declare at most 1,095 read, against a budget of 1,000 (the wiki's "What the main pages
+  // read"). Over only by your computers' read (at most 100, lib/home/computers.ts), which leaves when their
+  // question comes through your Inbox (githost/githost#481); without it, 995. Measured on a program-sized team: 671.
+  // Home's calls are at web's limit of 21, with no room: whatever Home reads next takes a call away first. Its
+  // computers' read is the one that goes when #481 lands, leaving 20.
+  "index.astro": 21, // the shell's 2; what's ready for you, from your Inbox, the repositories it's in and who mentioned you (3, lib/home/ready.ts), your computers waiting for your answer (1, lib/home/computers.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
   "new.astro": 6,
   "notifications/index.astro": 18, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names), and which of the asks' repositories are archived (1)
   "notifications/new.astro": 4, // the shell's 2; sending, the agent by name (1) and its Inbox (1), then a redirect
@@ -252,7 +257,7 @@ export const CEILINGS: Record<string, number> = {
   "users/[user]/projects/[n]/workflows.astro": 5,
   // Who can reach a Project (lib/projects/project-access.ts): the shell's 2, the directory's number
   // (1), its access (1). A form also names the account in the directory (1), then one PUT.
-  "orgs/[org]/projects/[n]/settings/access.astro": 5,
+  "orgs/[org]/projects/[n]/settings/access.astro": 6, // +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write
   "users/[user]/projects/[n]/settings/access.astro": 5,
   // A Project's fields (lib/projects/project-fields.ts): the shell's 2, the directory's number (1),
   // the field and its use, or the Project for a new one (1). A form reads the field and writes it (2);
@@ -279,7 +284,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings.astro": 7, // General: saving its description is one write, then a redirect
   "orgs/[org]/settings/member-privileges.astro": 8, // the org with its base permissions (4); saving them is one write
   "orgs/[org]/settings/billing.astro": 10, // its plan, its cloud machines' month (1), and with billing its subscription; a billing action is Stripe's redirect instead
-  "orgs/[org]/teams/[slug].astro": 11, // the org (3), the team by its slug (1), a page of its members and their names (2), its first page of repositories (1), the shell's 2; an owner's change finds the team and the account again (2) and writes (1)
+  "orgs/[org]/teams/[slug].astro": 12, // the org (3), the team by its slug (1), a page of its members and their names (2), its first page of repositories (1) and of Projects (the directory, 1), the shell's 2; an owner's change finds the team and the account again (2) and writes (1)
   "orgs/[org]/teams/index.astro": 7, // the org (directory, account, who you are in it), its teams, plus the shell's fixed calls
   "orgs/index.astro": 6, // the shell's 2, the viewer's organizations and their names (2), the invitations waiting for them and theirs (2)
   "pulls.astro": 5,

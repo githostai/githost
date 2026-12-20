@@ -51,7 +51,7 @@ const page = accountPath(a.login, "agent");
     <div class="st-line">
       <IdentityMark name={viewer} kind={writerAgent ? "agent" : "user"} size={24} />
       <div>
-        <p class="st-by"><b>You</b> <Time at={last.at} format="words" />{last.heardAt !== null ? <>. Heard <Time at={last.heardAt} format="words" />.</> : waits ? <>. <span class="st-wait">Not heard yet.</span> {whenRead(a)}</> : "."}</p>
+        <p class="st-by"><b>You</b> <Time at={last.at} format="words" />{last.heardAt !== null ? <>. Heard <Time at={last.heardAt} format="words" />.</> : waits ? <>. <span class="st-wait">Not heard yet.</span> {whenRead(a, viewer)}</> : "."}</p>
         <div class="st-words markdown status-md" set:html={statusHtml(last.text, { home, links })} />
         {last.cut && <p class="st-by"><a href={page}>The rest, on its page</a></p>}
       </div>

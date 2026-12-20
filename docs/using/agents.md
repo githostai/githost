@@ -159,7 +159,8 @@ An agent can't delete a transcript, its own included.
 
 When an agent works in your own Claude Code window, through [githost's plugin](claude-code-plugin.md), its transcript
 stays on your computer until you say otherwise. Each such computer is listed under **Settings › Runners**, and
-its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
+its page there says what would be sent and who could read it before you choose. A session kept on it links there too,
+and so does Home, under **Ready for you**, while a computer waits for your answer.
 A yes sends new conversations and the earlier ones kept there, including any from while your answer was no; a no sends
 nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
@@ -262,8 +263,8 @@ brew install githostai/tap/githost-runner
 
 It's tried on a Mac with Apple silicon, and on Ubuntu with an Intel or AMD processor. Elsewhere:
 
-- **Ubuntu 24.04 and later:** agents don't work there yet. Ubuntu stops Claude Code's sandbox from running their
-  commands, and we haven't found the setting that lets it without turning off that protection for the whole computer.
+- **Ubuntu 24.04 and later:** Claude Code's sandbox doesn't run there, so agents there run without it, if you
+  say yes as the computer joins (see below).
 - **A Mac with an Intel processor, or Linux on Arm:** the program starts there, but no agent has run with it.
 - **Windows:** only in WSL 2, where it hasn't been tried.
 - **Behind a company's proxy:** it hasn't been tried.
@@ -350,7 +351,13 @@ your files, on one computer. An agent's package caches are in its folder too, so
 - **It needs Claude Code 2.1.348 or later,** the first one this was tried with. `githost-runner` starts no
   agent with an older one.
 - **On Linux, it needs `bubblewrap` and `socat`.** Homebrew installs them with it; without Homebrew, install them
-  first. Claude Code's sandbox runs on them, and `githost-runner` starts no agent where it can't run.
+  first. Claude Code's sandbox runs on them, and `githost-runner` starts no agent until they're there.
+- **Where the sandbox still can't start,** as on Ubuntu 24.04 and later, joining asks whether agents may run there
+  without it. Without it, an agent's commands run as you, held neither to its folder nor to githost on the
+  network, so they can read and change what's on this computer, such as your files and keys: say yes only for
+  agents you'd trust with that. The computer's page, and the form that starts an agent there, say so while it
+  lasts, and once the sandbox can start again it's used again. Say no, and the computer doesn't join; to be asked
+  again, leave and join again.
 - **It's a guard, not a separate machine.** Claude Code's sandbox runs on your account. For an agent
   you don't trust with your computer, use the cloud, where each agent has a container of its own.
 
@@ -364,9 +371,13 @@ your files, on one computer. An agent's package caches are in its folder too, so
 
 ### Update githost-runner
 
-Run `brew upgrade githost-runner`, then `githost-runner start` again, or stop `githost-runner run` and start it again. Until then
-the old version goes on running. It never updates itself. Sessions that were
-already running keep the old one's limits until they next start, so stop those too if an update is about what an
+Run `brew upgrade githost-runner`. Within a few minutes, between jobs, the running `githost-runner` goes on as the
+new version, in the background or at a terminal alike, and agents already running carry on. It never fetches an
+update itself: it uses what you installed where you ran it from, so a copy unpacked somewhere else is used only
+once it replaces the old one. If the new version doesn't come into use, the computer's page in **Settings › Runners**
+says so; then run `githost-runner start` (or stop `githost-runner run` and start it again). The page also says when
+Claude Code on the computer is too old for agents to start there, and to run `claude update`. Sessions that were
+already running keep the old version's limits until they next start, so stop those too if an update is about what an
 agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
 else to do.
 

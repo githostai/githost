@@ -134,7 +134,6 @@ describe("an account's codespace secrets", () => {
     expect(put.status, JSON.stringify(put.body)).toBe(201);
     expect(put.body.secret).toMatchObject({
       visibility: "selected",
-      selectedCount: 0,
     });
     for (const visibility of ["all", "private"])
       expect(
@@ -155,7 +154,6 @@ describe("an account's codespace secrets", () => {
     );
     expect(again.body.secret).toMatchObject({
       visibility: "selected",
-      selectedCount: 1,
     });
     // None selected: no machine has it.
     const start = await call<Codespaces.StartAnswer>(
@@ -201,7 +199,6 @@ describe("an account's codespace secrets", () => {
       version: 1,
       updatedBy: 7,
       place: null,
-      selectedCount: 0,
     });
     expect(JSON.stringify(put.body)).not.toContain(VALUE);
     const listed = await call<Codespaces.Secrets>(
@@ -427,8 +424,8 @@ describe("an account's codespace secrets", () => {
       "/secrets",
     );
     expect(
-      listed.body.secrets.map((s) => [s.name, s.selectedCount]),
-    ).toContainEqual(["SEL", 1]);
+      listed.body.secrets.map((s) => [s.name, s.visibility]),
+    ).toContainEqual(["SEL", "selected"]);
     expect((await call(a.name, a.token, "DELETE", "/secrets/SEL")).status).toBe(
       204,
     );

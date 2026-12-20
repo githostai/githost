@@ -696,7 +696,9 @@
 @media (max-width: 40rem) {
   /* The strip sits right under the header. */
   .mc {
-    margin-top: calc(-1 * var(--space-5)); /* spacing: the machine's dense controls, a scale of their own */
+    margin-top: calc(
+      -1 * var(--space-5)
+    ); /* spacing: the machine's dense controls, a scale of their own */
   }
   .mc-strip {
     flex-wrap: wrap;

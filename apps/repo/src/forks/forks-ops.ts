@@ -154,6 +154,8 @@ async function snapshot(
           refsAfter(context.sql, ""),
           defaultOnly(context.sql, entity.defaultBranch),
         );
+    // Each ref and pack listed is a row read: the route's `each`, ≤ MAX_REFS_PAGE + MAX_LENT_PACKS.
+    countItems(page.refs.length + page.packs.length);
     return {
       ...page,
       networkId,

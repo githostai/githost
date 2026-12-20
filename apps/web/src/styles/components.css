@@ -53,7 +53,8 @@ select {
   background-color: var(--bg-canvas);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
-  padding: var(--space-pair) var(--space-3) /* spacing: a control's own padding */;
+  padding: var(--space-pair) var(--space-3)
+    /* spacing: a control's own padding */;
   min-height: var(--control-md);
   width: 100%;
 }
@@ -433,4 +434,19 @@ dl.summary dd::before {
   > li:last-child {
   border-end-start-radius: calc(var(--radius-container) - 1px);
   border-end-end-radius: calc(var(--radius-container) - 1px);
+}
+
+/* ---- An example: a picture drawn from made-up data says so under it, so nobody takes its names and
+   numbers for real ones (the front page's pictures; their labels for screen readers start "Example:"). */
+.example {
+  position: relative;
+}
+.example::after {
+  content: "Example";
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  font-size: var(--text-xs);
+  letter-spacing: 0.02em;
+  color: var(--fg-muted);
 }

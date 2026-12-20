@@ -16,9 +16,11 @@
 #
 # The Linux programs are linked to no library of the system's, so one runs on any distribution.
 #
-# Before any of it is drafted, `try` installs the packed program with Homebrew on a Mac and a Linux with
-# no Rust, joins a githost served there, and runs agents under it: a stand-in's, then a real Claude Code's,
-# which has to be kept to its own files. Every credential, githost and the model are made up.
+# Beside the draft, `try` installs the packed program with Homebrew on a Mac and a Linux with no Rust,
+# joins a githost served there, and runs agents under it: a stand-in's, then a real Claude Code's, which
+# has to be kept to its own files, and `walk` follows the guide. Every credential, githost and the model
+# are made up. The draft doesn't wait for them: while githost is in development a release is for using,
+# and what they find goes into the next one, so whoever publishes reads them as they come.
 name: release
 
 run-name: release ${{ inputs.version }}${{ inputs.draft && ', a draft' || ', built and kept nowhere' }}
@@ -210,7 +212,9 @@ jobs:
       - name: Claude Code
         if: "!cancelled()"
         run: |
-          npm install -g "$(grep -o '@anthropic-ai/claude-code@[0-9.]*' crates/githostd/Dockerfile | head -1)"
+          v=$(sed -n 's/^ARG CLAUDE_CODE=\([0-9][0-9.]*\)$/\1/p' crates/githostd/Dockerfile)
+          test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
+          npm install -g "@anthropic-ai/claude-code@$v"
           claude --version
       - name: The sandbox, as walls.yml allows it
         if: "!cancelled() && runner.os == 'Linux'"
@@ -220,6 +224,8 @@ jobs:
           command -v bwrap socat
           echo "As Ubuntu comes, a person would see:"
           bwrap --ro-bind / / --dev /dev --unshare-net --unshare-pid --proc /proc -- /bin/sh -c 'exec unshare --user --map-root-user true' || true
+          # Only because this machine is thrown away with the job: on a computer that lasts, profiles like these
+          # weaken Ubuntu's protection for every program on it, which is why the guide doesn't give them (#332).
           for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' "profile bwrap $(brew --prefix)/Cellar/bubblewrap/*/bin/bwrap flags=(unconfined) {" '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
           # GitHub's image has Ubuntu's own bubblewrap too, whose profile went above. githost-runner checks
@@ -256,14 +262,18 @@ jobs:
   # The guide, followed on a machine nothing else here has touched, by somebody who already uses Claude
   # Code: every difference left in their home folder has to have a reason (tests/runner/guide.ts).
   walk:
-    name: the guide (${{ matrix.os }})
+    name: the guide (${{ matrix.leg }})
     needs: build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        include:
+          - { leg: macOS, os: macos-latest }
+          - { leg: Linux, os: ubuntu-latest }
+          # Ubuntu as it comes, where Claude Code's sandbox can't start, so agents work without it (#332).
+          - { leg: Ubuntu-as-it-comes, os: ubuntu-latest, without-sandbox: "1" }
     env:
       GITHOST_SKIP_PREBUILD: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
@@ -297,21 +307,30 @@ jobs:
           git -C "$tap" init -q; git -C "$tap" add .
           git -C "$tap" -c user.name=trial -c user.email=trial@example.invalid commit -qm one
       - run: pnpm install --frozen-lockfile
-      - name: A Linux the guide says agents work on
-        if: runner.os == 'Linux'
+      - name: A Linux where Claude Code's sandbox starts
+        if: runner.os == 'Linux' && matrix.without-sandbox != '1'
         run: |
-          # As Debian and Fedora come, since the guide says agents don't work on Ubuntu 24.04 and later yet: without
-          # Ubuntu's restriction on user namespaces, which GitHub's machines have on, and without Ubuntu's own
-          # AppArmor profile for bubblewrap, which takes away what Claude Code's sandbox needs inside it whichever
-          # way the restriction is set.
+          # As Debian and Fedora come: without Ubuntu's restriction on user namespaces, which GitHub's machines
+          # have on, and without Ubuntu's own AppArmor profile for bubblewrap, which takes away what Claude Code's
+          # sandbox needs inside it whichever way the restriction is set.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           for p in /etc/apparmor.d/*bwrap-userns-restrict*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
           sudo systemctl reload apparmor
           type -a bwrap
-          # Nobody is signed in here, whose sign-in would start their services.
+      - name: Ubuntu as it comes
+        if: matrix.without-sandbox == '1'
+        run: |
+          # The restriction on user namespaces on, as Ubuntu 24.04 and later ship it, whatever the image has.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo aa-status | grep -i bwrap || true
+      - name: Nobody is signed in here, whose sign-in would start their services
+        if: runner.os == 'Linux'
+        run: |
           sudo loginctl enable-linger "$USER"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
       - name: The guide, from its first command to its last
+        env:
+          GUIDE_WITHOUT_SANDBOX: ${{ matrix.without-sandbox }}
         run: |
           [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
           GITHOST_PREBUILT="$RUNNER_TEMP/trials/githost" node tests/runner/guide.ts "$RUNNER_TEMP/walk"
@@ -319,12 +338,12 @@ jobs:
         if: "!cancelled()"
         uses: actions/upload-artifact@v7
         with:
-          name: walk-${{ runner.os }}
+          name: walk-${{ matrix.leg }}
           path: ${{ runner.temp }}/walk
 
   release:
     name: sums and formula
-    needs: [build, try, walk]
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

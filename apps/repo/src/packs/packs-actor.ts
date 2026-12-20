@@ -374,6 +374,9 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A push never committed holds its reservation against the payer's limit, and its stored pack is reachable by nothing, until this runs. Queued by the first start or clean-up scan after the receive's expiry (receives-ops.ts).",
     cost: 0,
+    // One receive taken, its pack made garbage and its settle queued: 4 read, 9 written
+    // (storage-rows.test.ts).
+    rows: { read: 10, written: 15 },
   },
   "packs/settle": {
     kind: "must-not-be-lost",
@@ -410,6 +413,14 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "may-be-dropped",
     why: "The mirror's push, wanted when its default branch or a v* tag moves, when it's set up, or when an admin asks: ordered against the pack jobs, one at a time. Lost, its want stays on the mirror's row and the next pack job's end, push or ask sends it again; only the mirror's freshness waits. Two calls: the key as given to the mirror, and the Container job's start; a failed start is recorded and tried again later, never thrown.",
     cost: 2,
+    // Its items are the refs it pushes, a row each, MAX_TAGS tags and the default branch at most.
+    // Past them, 9 read and 8 written (mirror.test.ts, 2 tags and 200), and the pack list when
+    // it isn't kept in memory, a row a pack: 60 holds about 50.
+    rows: {
+      read: 60,
+      written: 15,
+      each: { read: 1, written: 0, most: MirrorOps.MAX_TAGS + 1 },
+    },
   },
   "packs/cover": {
     kind: "must-not-be-lost",
@@ -470,6 +481,14 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "A page of the orphan sweep: packs a job stored and never listed (a rewrite's extras whose report never came) leave R2 only through it. Lost, its mark stays set and nothing arms another. One page per step, at most 1,000 keys, one EngineService list; a failed list retries itself, never thrown.",
     cost: 1,
+    // Its items are the keys its page lists: each looked up (3 read) and, an orphan, made garbage
+    // (2 written). Measured at 9 read and 11 written past them (orphans.test.ts, 3 and 300 keys).
+    rows: {
+      read: 20,
+      written: 20,
+      // The engine's LIST_PAGE, as a number: config reaches only data (orphans.test.ts holds them equal).
+      each: { read: 4, written: 3, most: 1_000 },
+    },
   },
   "packs/swap": {
     kind: "must-not-be-lost",

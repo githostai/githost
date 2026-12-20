@@ -92,7 +92,8 @@ const branch = found.detail.defaultBranch === null ? null : refName(found.detail
   .fk-name { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-inline); }
   .fk-name > .field { flex: 1 1 12rem; min-width: 0; }
   .fk-name select, .fk-name input { width: 100%; }
-  .fk-slash { padding-bottom: var(--space-inline); color: var(--fg-muted); font-size: var(--text-lg); }
+  /* As tall as the controls beside it, so the slash sits on their middle. */
+  .fk-slash { display: flex; align-items: center; block-size: var(--control-md); line-height: 1; color: var(--fg-muted); font-size: var(--text-lg); }
   /* Stacked on a phone, the two fields read top to bottom: no slash left hanging at a line's end. */
   @media (max-width: 30rem) { .fk-slash { display: none; } }
   .fk-check { display: flex; gap: var(--space-inline); align-items: baseline; }

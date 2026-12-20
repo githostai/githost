@@ -10,7 +10,7 @@ const GIVEN = [{ who: "backend", usd: 700, at: 26 * DAY }, { who: "security", us
 const allotted = GIVEN.reduce((n, g) => n + g.usd, 0);
 const budget: Budget = { budget: 2000, spent: 310.4, allotted, headroom: 2000 - 310.4 - allotted, exhausted: false, exhaustedAt: null, unpriced: [] };
 ---
-<figure class="panel limit" role="img" aria-label="lead's page. ines gave it a $2,000 budget. It has spent $310.40, given $1,400 of the rest to the three agents it started, and can write to one repository." data-scene>
+<figure class="panel limit example" role="img" aria-label="Example: lead's page. ines gave it a $2,000 budget. It has spent $310.40, given $1,400 of the rest to the three agents it started, and can write to one repository." data-scene>
   <div inert>
     <div class="top"><AgentHeader login="lead" short="lead" state={{ state: "running", label: "Working", at: ago(95), live: true, by: null, why: null, session: null, next: "none" }} viewer="ines" creator="ines" person="ines" org="githost" budget={budget} canAct canFund halted={false} revoked={false} retired={false} tokens={null} mayRevoke level={3}><span slot="since">since <Time at={ago(95)} /></span><Fragment slot="given">$1,400 with the agents it started · $289.60 left</Fragment></AgentHeader></div>
     <ul class="box-rows"><li class="box-row repo"><Icon name="repo" /><span class="box-row-main"><a>{REPO}</a></span><span class="box-row-side role">Writes</span></li></ul>
@@ -20,7 +20,6 @@ const budget: Budget = { budget: 2000, spent: 310.4, allotted, headroom: 2000 - 
   </div>
 </figure>
 <style>
-  .limit { overflow: hidden; }
   @media (min-width: 44rem) and (max-width: 63.99rem) { .limit > div { zoom: 0.72; } }
   .top { padding: var(--space-5) var(--pad-inline); border-bottom: 1px solid var(--border-muted); } /* spacing: a public page's own composition, scaled to the window */
   /* The header's acts under its names, so the picture reads down: who, its money, what you can do. */

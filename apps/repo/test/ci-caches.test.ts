@@ -3,6 +3,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type * as Ci from "../src/ci/ci.ts";
 import { forwardCache } from "../src/ci/ci-service-client.ts";
+import { runInDurableObject } from "cloudflare:test";
+import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import { rowsOf } from "./rows-of.ts";
+import * as CiCachesOps from "../src/ci/ci-caches-ops.ts";
+import { CI_ROUTES } from "../src/ci/ci-routes.ts";
 import { handleRepoService } from "../src/service.ts";
 import {
   personSeal,
@@ -311,4 +316,149 @@ describe("the dependency cache", () => {
     );
     expect(scopes).toEqual(["refs/pull/7/target"]);
   });
+});
+
+describe("the cache's rows", () => {
+  const V = "c".repeat(64);
+  /** A started job, with `n` ready entries of 1 byte in its branch's scope, used oldest first. */
+  const filled = async (n: number) => {
+    const w = await world();
+    const r = await registered(w);
+    await runInDurableObject(
+      w.stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "WITH RECURSIVE i(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM i WHERE k < ?) " +
+            "INSERT INTO ci_caches (scope, key, version, size, status, created_at, accessed_at) " +
+            "SELECT 'refs/heads/main', 'npm-linux-' || k, ?, 1, 'ready', k, k FROM i",
+          n,
+          V,
+        );
+      },
+    );
+    const base = "https://repo/ci/" + String(w.repoId) + r.path + "/caches";
+    const door = (path: string, method: string, body?: string) =>
+      handleRepoService(
+        new Request(base + path, {
+          method,
+          headers: { authorization: "Bearer " + r.seal },
+          ...(body === undefined ? {} : { body }),
+        }),
+        env,
+        {},
+      );
+    const seal = "Bearer " + (await personSeal());
+    const call = (path: string, method = "GET") =>
+      w.stub.fetch("https://repo" + path, {
+        method,
+        headers: { authorization: seal },
+      });
+    /** What `act` reads and writes, refusing an answer that isn't a success. */
+    const rows = (act: () => Promise<Response>) =>
+      rowsOf(w.stub, async () => {
+        const res = await act();
+        if (res.status >= 300)
+          throw new Error(String(res.status) + " " + (await res.text()));
+      });
+    return { w, door, call, rows };
+  };
+  const ceiling = (method: string, path: string) => {
+    const rows = CI_ROUTES.find(
+      (x) => x.method === method && x.path === path,
+    )?.rows;
+    if (rows === undefined) throw new Error("no rows for " + path);
+    return rows;
+  };
+  const RESERVE = ceiling("POST", "/ci/running/:jobId(\\d+)/caches");
+  const LOOKUP = ceiling("POST", "/ci/running/:jobId(\\d+)/caches/lookup");
+  const USAGE = ceiling("GET", "/ci/caches/usage");
+  const LIST = ceiling("GET", "/ci/caches");
+  const DELETE = ceiling("DELETE", "/ci/caches");
+
+  it("grow with the entries held, and stay within what's declared at the most a cache holds", async () => {
+    for (const n of [200, 2000, CiCachesOps.MAX_CACHE_ENTRIES]) {
+      const c = await filled(n);
+      const each: [
+        string,
+        { read: number; written: number },
+        () => Promise<Response>,
+      ][] = [
+        [
+          "lookup",
+          LOOKUP,
+          () =>
+            c.door(
+              "/lookup",
+              "POST",
+              JSON.stringify({ keys: ["none", "npm-linux-"], version: V }),
+            ),
+        ],
+        ["usage", USAGE, () => c.call("/ci/caches/usage")],
+        ["list", LIST, () => c.call("/ci/caches")],
+        [
+          "delete",
+          DELETE,
+          () => c.call("/ci/caches?key=npm-linux-9", "DELETE"),
+        ],
+        [
+          "reserve",
+          RESERVE,
+          () =>
+            c.door(
+              "",
+              "POST",
+              JSON.stringify({ key: "new-key", version: V, size: 5 }),
+            ),
+        ],
+      ];
+      for (const [what, most, act] of each) {
+        const r = await c.rows(act);
+        expect(r.read, what + " at " + String(n)).toBeLessThanOrEqual(
+          most.read,
+        );
+        expect(r.written, what + " at " + String(n)).toBeLessThanOrEqual(
+          most.written,
+        );
+      }
+    }
+  }, 300_000);
+
+  it("stay within what's declared when a save evicts a whole batch to make room", async () => {
+    const c = await filled(2000);
+    await c.w.stub.fetch("https://repo/ci/caches/policy", {
+      method: "PUT",
+      headers: { authorization: "Bearer " + (await personSeal()) },
+      body: JSON.stringify({ bytes: 2000 }),
+    });
+    const r = await c.rows(() =>
+      c.door(
+        "",
+        "POST",
+        JSON.stringify({ key: "big", version: V, size: 1000 }),
+      ),
+    );
+    expect(r.read).toBeLessThanOrEqual(RESERVE.read);
+    expect(r.written).toBeLessThanOrEqual(RESERVE.written);
+  }, 120_000);
+
+  it("evict the least recently used past MAX_CACHE_ENTRIES", async () => {
+    const c = await filled(CiCachesOps.MAX_CACHE_ENTRIES);
+    const made = await c.door(
+      "",
+      "POST",
+      JSON.stringify({ key: "new-key", version: V, size: 5 }),
+    );
+    expect(made.status, await made.clone().text()).toBe(201);
+    const left = await runInDurableObject(
+      c.w.stub,
+      (_i: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ key: string }>(
+            "SELECT key FROM ci_caches WHERE status IN ('ready', 'uploading') ORDER BY accessed_at, id LIMIT 1",
+          )
+          .one().key,
+    );
+    // npm-linux-1, the least recently used, made room.
+    expect(left).toBe("npm-linux-2");
+  }, 120_000);
 });

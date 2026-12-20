@@ -802,6 +802,19 @@ async function updateCollaborators(
   ).json<Projects.FramedCollaborators>();
 }
 
+/** PUT /collaborators/teams: give the organization's teams a role here, or take it away ("none"). */
+async function updateTeamCollaborators(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  sets: readonly Projects.TeamCollaboratorSet[],
+): Promise<Projects.FramedCollaborators> {
+  return (
+    await callProject(access, projectId, "PUT", "/collaborators/teams", {
+      teams: sets,
+    })
+  ).json<Projects.FramedCollaborators>();
+}
+
 /** A page of status updates, newest first (GET /status-updates). */
 async function listStatusUpdates(
   access: Projects.ProjectAccess,
@@ -956,6 +969,7 @@ export {
   accessOf as access,
   setBaseRole,
   updateCollaborators,
+  updateTeamCollaborators,
   roadmapOf as roadmap,
   viewItems,
   createView,

@@ -43,9 +43,12 @@ const RUNS_PAGE_ROWS = {
  */
 const COMMIT_CHECKS = 100 * 256 + 1000;
 
-/** Every job of the attempt is looked at (at most 256), and the mark is taken. */
+/**
+ * Every job of the attempt is looked at (at most 256), and the mark is taken or settled, with the
+ * run, the retention and the prune's alarm read beside it.
+ */
 const LOGS_CLAIM_ROWS = {
-  read: 10,
+  read: 20,
   written: 2,
   each: { read: 1, written: 0, most: 256 },
 };
@@ -259,6 +262,11 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A running job's report of itself: {status, conclusion?, startedAt?, completedAt?, steps?}. Settles the job's run. A job an agent set going ends here, cancelled, once the agent was stopped (its home asked, 1). {cancel, token?}: stop when cancel; while the job runs, token is its own claims (its GITHUB_TOKEN).",
+    // The job's end: its run's jobs, at most MAX_JOBS (256), settled once, its outputs summed
+    // against their cap when it has some, and the merges at its head looked at again. 1,424 R /
+    // 203 W measured on a 256-job run. A report of steps, or a start in a run already going, reads
+    // none of the run's jobs: 39 R and 60 R at 8 jobs and at 64 (ci-reports.test.ts).
+    rows: { read: 1800, written: 260 },
   },
   {
     aspect: "ci",
@@ -268,6 +276,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The grant the runner uploads a job's log under: {grant, scope, key, maxBytes}, a `log` grant that writes only `ci/<repo>/logs/<job id>`, for ten minutes. RepoService's POST /ci/:repoId/running/:jobId/log (ci-service.ts) takes it, with the bytes, to EngineService /logs/put.",
+    rows: { read: 20, written: 2 },
   },
   {
     aspect: "ci",
@@ -277,6 +286,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The grant the runner uploads live part `seq` of a running job's log under (409 once the job's whole log is stored or its attempt was superseded; 422 for seq at or past MAX_LOG_PARTS, 1000): {grant, scope, key, maxBytes}, a `log` grant that writes only `ci/<repo>/logs/<job id>/parts/<seq>`. The part is counted first (log_parts), so readers name it at once. RepoService's POST /ci/:repoId/running/:jobId/log/parts/:seq takes it, with the bytes, to EngineService /logs/put.",
+    rows: { read: 20, written: 2 },
   },
   {
     aspect: "ci",
@@ -286,6 +296,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "That a job's log is stored: {bytes}, as the engine answered the put; RepoService's log upload calls it after the put, so the size is the engine's. The job, its log now `stored` with logExpiresAt.",
+    rows: { read: 40, written: 10 },
   },
   {
     aspect: "ci",
@@ -295,6 +306,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Reserve an artifact for a job of its run's current attempt (else 409), main's artifactCreate: {name, size, digest?, retentionDays?, overwrite?}. The name 1..255 characters without \" : < > | * ? \\ / or line breaks, the size 1..MAX_ARTIFACT (4 GiB less a part), the retention 1 day or more (capped at the repository's), else 400; then the owner's storage plan, the Tenant's reserve (1; 403 past it, before anything is written); then at most MAX_RUN_ARTIFACTS (500) a run (409) and no ready artifact of the attempt by the name unless overwrite (409). Ci.ArtifactStarted: its id, run, R2 key, expiry, and ARTIFACT_PART (64 MiB).",
+    // The run's artifacts counted against MAX_RUN_ARTIFACTS (500), and those of the name: two rows
+    // each at most.
+    rows: { read: 40 + 2 * 500, written: 11 },
   },
   {
     aspect: "ci",
@@ -304,6 +318,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Note the R2 multipart upload RepoService started for an uploading artifact of the job: {uploadId}; 409 when it has one already. Ci.ArtifactUpload.",
+    rows: { read: 30, written: 2 },
   },
   {
     aspect: "ci",
@@ -313,6 +328,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The open upload of an uploading artifact of the job, ?uploadId= its own (else 403), which RepoService puts a part to: Ci.ArtifactUpload. 404 for no such upload.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "ci",
@@ -322,6 +338,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "R2 completed the artifact's upload: {uploadId, size}, the size R2 stored. Another size than declared fails it (400), as does a ready artifact of the attempt by the name another job finished first without overwrite (409); a failed one's bytes are queued for deletion. Else ready, the owner's storage settled, and what it overwrites deleted. {id, size}.",
+    // The ready ones of its name, which an overwrite replaces, each marked and settled: at most
+    // MAX_RUN_ARTIFACTS (500) in a run.
+    rows: { read: 40 + 2 * 500, written: 17 + 3 * 500 },
   },
   {
     aspect: "ci",
@@ -331,6 +350,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "RepoService aborted the artifact's upload: {uploadId}; the artifact failed, never listed. 204.",
+    rows: { read: 30, written: 5 },
   },
   {
     aspect: "ci",
@@ -340,6 +360,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Note a job's step summary (of its run's current attempt, else 409): {bytes}, at most MAX_SUMMARY (1 MiB, else 413). {key}, where RepoService puts it.",
+    rows: { read: 20, written: 4 },
   },
   {
     aspect: "ci",
@@ -349,6 +370,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The runner's view of its own run's artifacts, for download-artifact (403 for another run): per name the newest ready one of any attempt, newest first. {artifacts: [{id, name, size, digest}]}.",
+    // The run's ready artifacts, newest of each name: at most MAX_RUN_ARTIFACTS (500), two rows
+    // each.
+    rows: { read: 20 + 2 * 500, written: 0 },
   },
   {
     aspect: "ci",
@@ -358,6 +382,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Where a ready artifact of the job's own run is, for RepoService's one R2 get: {key, name, size}. 403 for another run's, 404 for none, 410 once expired.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "ci",
@@ -394,6 +419,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Where a ready artifact's bytes are, for RepoService's one R2 get (actions:read): {key, name, size}; 410 once expired, 404 for none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -403,6 +429,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete an artifact (actions:write): gone from the API at once, its bytes queued for deletion and the owner's storage given back. 204; 404 for none.",
+    rows: { read: 10, written: 11 },
   },
   {
     aspect: "ci",
@@ -412,6 +439,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Report a check run at a commit (checks:write): {name, headOid, status?, conclusion?, detailsUrl?, externalId?, startedAt?, completedAt?, output?}. 201 with Ci.CheckVal. A conclusion completes it. output.annotations: at most 50 (else 422), each checked (422), stored up to 1000 per check run and counted past it.",
+    // As PATCH /ci/checks/:id: its annotations, and the merges at its head looked at again. 76 R /
+    // 23 W measured.
+    rows: { read: 1500, written: 260 },
   },
   {
     aspect: "ci",
@@ -441,6 +471,14 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A commit's check suites, oldest first, at most MAX_COMMIT_SUITES (100) (checks:read through allows()).",
+    // Each of the commit's suites (at most 100), and each check run they hold, a few rows each: one
+    // commit's, never its history's. A rerun's older checks are walked too, to find those that
+    // count, so the most is COMMIT_CHECKS for each attempt someone asked for, each rerun a write.
+    rows: {
+      read: 30 + 2 * 100,
+      written: 0,
+      each: { read: 4, written: 0, most: COMMIT_CHECKS },
+    },
   },
   {
     aspect: "ci",
@@ -487,6 +525,11 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Update a check run (its creator, checks:write): status, conclusion, links, output. Its name and commit stay. output.annotations (at most 50) are appended to those it has, in the same transaction.",
+    // Its annotations, at most MAX_ANNOTATIONS_PER_WRITE (50) a write, four rows each, and the
+    // expired ones dropped, at most MAX_PER_CHECK (1,000); and when its rank moves, the merges at
+    // its head looked at again, at most 20 auto-merges and 100 waiting pulls. 658 R / 203 W and
+    // 1,024 R / 15 W measured.
+    rows: { read: 1500, written: 260 },
   },
   {
     aspect: "ci",
@@ -507,6 +550,12 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Post a commit status (checks:write; tokens have no separate statuses permission yet): {state, context?, description?, targetUrl?}. 201 with Ci.StatusVal; at most 1000 per commit, every context together.",
+    // The commit's statuses counted against MAX_STATUSES_PER_COMMIT (1,000), and the merges at its
+    // head looked at again, at most 20 auto-merges and 100 waiting pulls. 991 R / 9 W measured at
+    // the cap. The count reads an index entry for each status the commit has, usually a few: a
+    // count kept in a row would be a write on every post, which costs more until a commit is near
+    // the cap.
+    rows: { read: 1300, written: 20 },
   },
   {
     aspect: "ci",
@@ -527,6 +576,14 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Each commit's rolled-up state over its check runs and statuses (checks:read): `oids`, 1 to 100 comma-separated commit ids. Ci.CommitState[] in their order; state null where nothing reported.",
+    // Each commit asked for (at most MAX_COMBINED, 100) found by index, and each of its newest
+    // check runs and statuses counted, and its failing ones joined for the canceled: each commit's
+    // own, never its history's.
+    rows: {
+      read: 20 + 3 * 100,
+      written: 0,
+      each: { read: 3, written: 0, most: 100 * (COMMIT_CHECKS + 1000) },
+    },
   },
   {
     aspect: "ci",
@@ -651,6 +708,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A workflow_dispatch (actions:write): {workflow (a registered workflow's id, a file name under .github/workflows, or its path), ref (a branch or tag, not a sha), inputs (at most 25, 65,535 bytes as JSON)}. A dispatch the runner reads the workflow at, sent like any. 201 Ci.WorkflowDispatched; 404 no such workflow; 422 a sha, an unknown ref, a disabled workflow, too many inputs.",
+    rows: { read: 10, written: 12 },
   },
   {
     aspect: "ci",
@@ -660,6 +718,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A workflow on or off (actions:write): {workflow (as a workflow_dispatch names it), enabled}. Off, nothing starts it: no push, event, schedule, hand or re-run. Ci.WorkflowVal; 404 no such workflow.",
+    // Its schedules started or stopped: at most MAX_SCHEDULES (50) a workflow, a few rows each.
+    rows: { read: 20 + 4 * 50, written: 4 + 4 * 50 },
   },
   {
     aspect: "ci",
@@ -669,6 +729,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Re-run a finished run, every job (actions:write): a dispatch repeating the run's first, registered as the run's next attempt once it's planned. 201 Ci.Rerun {runId, attempt, dispatchId}; 409 while the run is going or a re-run of it waits; 422 a disabled workflow. While it waits, GET /ci/runs/:id shows it in `dispatch` (refused: the payer's CI minutes).",
+    rows: { read: 30, written: 16 },
   },
   {
     aspect: "ci",
@@ -678,6 +739,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Re-run the latest attempt's failed, cancelled and timed-out jobs and the jobs that need them (actions:write); the rest keep their results. As /rerun; 422 when none failed.",
+    // The run's jobs, at most MAX_JOBS (256), two rows each.
+    rows: { read: 40 + 2 * 256, written: 16 },
   },
   {
     aspect: "ci",
@@ -717,6 +780,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "One range of a job's stored log (actions:read through allows(): no Tenant call where the floor reads it): ?from=<byte> (0), at most 1 MiB, one EngineService /logs/range. {text, from, next, size}: text cut at a character, next the byte the following range starts at, or null at the end. 404 while the job has no log, 410 once it expired, 416 for from past its end.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -748,6 +812,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{token, bytes}: the ZIP the claim's build wrote, marked built when the token still holds the mark (actions:read). Ci.RunLogsBuilt.",
+    // The attempt's jobs whose logs it holds, at most MAX_JOBS (256).
+    rows: LOGS_CLAIM_ROWS,
   },
   {
     aspect: "ci",
@@ -758,6 +824,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{token}: the claim's build failed; the mark is let go when the token still holds it, so the next download builds (actions:read). 204.",
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "ci",
@@ -767,6 +834,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "actions/cache's lookup for a running job: {keys (1..10), version (64 hex)}; the key exactly, then each as a prefix, newest first, in the job's own ref, its pull's base branch, then the default branch. Ci.CacheLookup {hit}, with what each part of it hashes to.",
+    // A restore key's prefix sorts what matches by age, two rows each: at most MAX_CACHE_ENTRIES
+    // (10,000). 20,022 R measured at the cap.
+    rows: { read: 50 + 2 * 10_000, written: 4 },
   },
   {
     aspect: "ci",
@@ -776,6 +846,10 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Reserve an entry in the job's own ref: {key, version, size}. The Tenant's cache-entry reserve (1, 403 past the plan), then the repository's cap: the least recently used evicted (their R2 delete queued), or 413. 409 for a key and version the ref has. Ci.CacheReserved {cacheId, key, scope, maxParts, partSize}.",
+    // The bytes and entries held, a row each, at most MAX_CACHE_ENTRIES (10,000); and the least
+    // recently used it evicts to make room, at most EVICT_BATCH (1,000), three rows read and five
+    // written each. 10,046 R / 7 W measured at the cap, and 5,049 R / 5,011 W evicting a batch.
+    rows: { read: 50 + 10_000 + 3 * 1000, written: 20 + 5 * 1000 },
   },
   {
     aspect: "ci",
@@ -785,6 +859,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "May the job download entry :cacheId (ready, in a ref it reads)? Ci.CacheObject {id, key, size} for RepoService's R2 get; 404 otherwise.",
+    rows: { read: 30, written: 0 },
   },
   {
     aspect: "ci",
@@ -794,6 +869,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{uploadId}: RepoService's multipart upload of the job's own entry, recorded once. Ci.CacheObject.",
+    rows: { read: 20, written: 2 },
   },
   {
     aspect: "ci",
@@ -803,6 +879,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{uploadId, part}: may RepoService upload part `part` (1 to the parts reserved, else 413) of this upload (403 for another's id)? Ci.CachePart.",
+    rows: { read: 20, written: 2 },
   },
   {
     aspect: "ci",
@@ -812,6 +889,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{uploadId, size, parts?: [{size, sha256}]}: the size R2 holds once completed, and what its parts hash to, which must add up to it. Ready, its bytes settled with the Tenant, at the size reserved; else failed, its hold released, and {remove: true} for RepoService to delete it. Ci.CacheDone.",
+    rows: { read: 20, written: 9 },
   },
   {
     aspect: "ci",
@@ -821,6 +899,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{uploadId}: the upload failed; its hold released. Ci.CacheObject, for RepoService to abort the R2 upload.",
+    rows: { read: 20, written: 9 },
   },
   {
     aspect: "ci",
@@ -830,7 +909,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "GitHub's actions/caches (actions:read): ?ref, ?key (a prefix), ?sort (created_at, last_accessed_at, size_in_bytes), ?direction, ?limit (at most MAX_PAGE), ?offset. Ci.Caches.",
-    rows: { read: 10, written: 0 },
+    // Every entry counted for total_count, a row each, at most MAX_CACHE_ENTRIES (10,000); and a
+    // page of at most 100. 10,101 R measured at the cap.
+    rows: { read: 10 + 10_000 + 2 * 100, written: 0 },
   },
   {
     aspect: "ci",
@@ -840,6 +921,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete the ready entries with ?key (and ?ref) (actions:write): at most 1000 a call, their R2 delete and their bytes' release queued. Ci.CachesDeleted {deleted, remaining}; 404 when none matches.",
+    // The entries of the key found and counted, two rows each, at most MAX_CACHE_ENTRIES (10,000);
+    // and those deleted, at most EVICT_BATCH (1,000). 20,003 R measured at the cap.
+    rows: { read: 20 + 2 * 10_000 + 3 * 1000, written: 20 + 5 * 1000 },
   },
   {
     aspect: "ci",
@@ -849,6 +933,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Delete one ready entry (actions:write). Ci.CachesDeleted; 404 when there's none.",
+    rows: { read: 10, written: 11 },
   },
   {
     aspect: "ci",
@@ -858,7 +943,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The bytes and count the cache holds (actions:read). Ci.CacheUsage.",
-    rows: { read: 10, written: 0 },
+    // Every entry held, a row each: at most MAX_CACHE_ENTRIES (10,000). 10,001 R measured at the
+    // cap.
+    rows: { read: 10 + 10_000, written: 0 },
   },
   {
     aspect: "ci",
@@ -878,6 +965,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{bytes}: set the cache cap, 1 to MAX_CACHE_BYTES (settings:write), else 422. Ci.CachePolicy.",
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "ci",
@@ -887,6 +975,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The repository's sealed-box public key (secrets:write; GitHub's actions/secrets/public-key), made on first use: Ci.SecretsKey {keyId, key}. 503 without DATA_KEYS.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -896,6 +985,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The repository's secrets, names and dates only (secrets:write): ?limit (at most MAX_PAGE) and ?offset, by name. Ci.Secrets {totalCount, secrets}.",
+    // Counted whole for total_count, and a page: at most MAX_SECRETS (100).
+    rows: { read: 10 + 2 * 100, written: 0 },
   },
   {
     aspect: "ci",
@@ -905,6 +996,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One secret's name and dates (secrets:write): Ci.SecretVal; 404 when there's none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -914,6 +1006,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Keep a secret, sealed under DATA_KEYS (secrets:write): {value} in clear, or {encrypted_value, key_id} sealed to the public key as gh sends it. 201 when new, 204 when replaced; 422 for a name GitHub refuses, a value past 48 KB, or past 100 secrets; 503 without DATA_KEYS.",
+    // Counted against MAX_SECRETS (100).
+    rows: { read: 10 + 100, written: 4 },
   },
   {
     aspect: "ci",
@@ -922,6 +1016,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Delete a secret (secrets:write). 204; 404 when there's none.",
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "ci",
@@ -931,6 +1026,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The repository's configuration variables (variables:read, and a role here): ?limit (at most MAX_PAGE) and ?offset, by name. Ci.Variables {totalCount, variables}.",
+    // Counted whole for total_count, and a page of at most 100: at most MAX_VARIABLES (500).
+    rows: { read: 10 + 500 + 100, written: 0 },
   },
   {
     aspect: "ci",
@@ -940,6 +1037,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Create a variable (variables:write): {name, value}. 201; 409 when it exists; 422 for a name GitHub refuses, a value past 48 KB, past 500 variables or 256 KB in all.",
+    // Counted against MAX_VARIABLES (500), and their bytes summed against the repository's cap.
+    rows: { read: 10 + 2 * 500, written: 4 },
   },
   {
     aspect: "ci",
@@ -949,6 +1048,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One variable (variables:read, and a role here): Ci.VariableVal; 404 when there's none.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ci",
@@ -958,6 +1058,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Update a variable (variables:write): {name?, value?}, a name renaming it. 204; 404 when there's none; 409 onto another; 422 as a create's.",
+    // The others' bytes summed against the repository's cap: at most MAX_VARIABLES (500).
+    rows: { read: 10 + 500, written: 4 },
   },
   {
     aspect: "ci",
@@ -966,6 +1068,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary: "Delete a variable (variables:write). 204; 404 when there's none.",
+    rows: { read: 10, written: 4 },
   },
   {
     aspect: "ci",
@@ -985,6 +1088,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Set the CI log retention (members:admin): {days}, 1 to MAX_RETENTION_DAYS, else 422. Applies to logs and logs ZIPs already stored; a shortened one arms ci/prune at once, which deletes the expired ones a batch a step (one EngineService /logs/delete each, in the queue, not here). Ci.LogRetention.",
+    // The setting, and ci/prune armed for the oldest kept log or ZIP, found by index: 9 read and 4
+    // written measured, however many are kept.
+    rows: { read: 12, written: 6 },
   },
   {
     aspect: "ci",
@@ -994,6 +1100,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Whether pull_request_target runs (members:admin, which is administration: write): Ci.PullTarget {allowed, held, workflows}, the default branch's workflow files that ask for it. A public repository holds its runs until it's allowed.",
+    // The default branch's workflows that ask for pull_request_target, through their listeners: at
+    // most the 100 workflow files the engine reads, a few rows each.
+    rows: { read: 10 + 3 * 100, written: 0 },
   },
   {
     aspect: "ci",
@@ -1003,6 +1112,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Allow pull_request_target, or stop allowing it (members:admin): {allowed}, else 422. As of the next pull event. Ci.PullTarget.",
+    // As the GET, after the setting is written.
+    rows: { read: 10 + 3 * 100, written: 4 },
   },
   {
     aspect: "ci",
@@ -1012,6 +1123,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Charge one API request to the job whose token (GITHUB_TOKEN) this is: {meter, late?}. Its RateState, 1,000 an hour of each of core and graphql and an account's write limits; a refused request isn't counted, a late charge (a conditional read that wasn't a 304) never refused. 401 once the job has ended or its run was run again.",
+    // The job's hour, and at most ENDED_DROPPED (4) other jobs' ended hours dropped, two rows each.
+    rows: { read: 30, written: 4 + 4 * 2 },
   },
   {
     aspect: "ci",
@@ -1021,6 +1134,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Re-run one job of its run's latest attempt and the jobs that need it (actions:write). As /rerun; 404 for a job of an earlier attempt.",
+    // The run's jobs, at most MAX_JOBS (256), two rows each.
+    rows: { read: 40 + 2 * 256, written: 16 },
   },
   {
     aspect: "ci",
@@ -1030,6 +1145,7 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Approve a run that waits for approval, a fork's whose author can't write here (actions:write, not limited to some paths; never the change's author or their own agents): its approval recorded, whoever was told it waits told it no longer does, and its next attempt dispatched as a re-run. 201 {runId, attempt, dispatchId}; 403 when it has no pending approval or the approver is the author's side.",
+    rows: { read: 70, written: 22 },
   },
   {
     aspect: "ci",
@@ -1039,6 +1155,9 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Cancel a run (actions:write): its runner stops at its next job report ({cancel: true}), and a re-run still waiting to start is dropped. 202 Ci.RunVal with cancelRequested; 409 for a finished run.",
+    // Each of the run's jobs (at most MAX_JOBS, 256) stopped, with its check and events, and the
+    // run settled once. 5,351 R / 684 W measured on a 256-job run.
+    rows: { read: 100 + 25 * 256, written: 20 + 3 * 256 },
   },
   {
     aspect: "ci",

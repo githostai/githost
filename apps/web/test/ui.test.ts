@@ -423,7 +423,7 @@ async function statusAt(path: string): Promise<number> {
 /**
  * Make one Tenant read fail with `status` (403, 404, 503…), or put it back with null: the mock's
  * switch (mock/repo.ts FAILING), for what a page says when a read it depends on fails (githost#135).
- * `tenant` is the object's name, as `t101`; `path` the route's, as `/statuses/latest`.
+ * `tenant` is the object's name, as `t101`; `path` the route's, as `/agents/said`.
  */
 async function failRead(
   tenant: string,
@@ -447,38 +447,55 @@ async function failRead(
 }
 
 void describe("server rendering", () => {
-  void test("Home: what comes first, then what's ready for you by one rule with /agents, then what each agent said", async () => {
+  void test("Home: what comes first, then what's ready for you from the Inbox, then what each agent said", async () => {
     const res = await fetch(`${base}/`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
     const html = await res.text();
-    // identify, the unread count; the review index three ways (open, requesting her review,
-    // mentioning her), when she was last caught up, whose agents she answers for; each owner's words and
-    // totals, and the owners' names (lib/home/read.ts); the people and repositories named. Fixed, however
-    // many agents or pull requests: well inside web's budget.
+    // identify, the unread count; what's ready for her (her Inbox) and her computers waiting, when she was last caught up, whose
+    // agents she answers for; each owner's words and totals, and the owners' names (lib/home/read.ts);
+    // the people named. Fixed, however many agents or pull requests: well inside web's budget.
     const used = Number(res.headers.get("x-githost-web-subrequests"));
-    assert.ok(used > 0 && used <= 16, `Home made ${String(used)} subrequests`);
+    assert.ok(used > 0 && used <= 18, `Home made ${String(used)} subrequests`);
     const section = (id: string) =>
       html.split(`id="${id}"`)[1]?.split("</section>")[0] ?? "";
-    // What comes first, then what's ready, then what the agents say.
-    const at = ["order-none", "ready-h", "agents-h"].map((id) =>
+    // No issue her agents are on is in a Project, so the goals of those she leads come first, then what's
+    // ready, then what it costs.
+    const at = ["agents-h", "ready-h", "spend-h"].map((id) =>
       html.indexOf(`id="${id}"`),
     );
     assert.ok(
       at.every((n, i) => n > 0 && (i === 0 || n > at[i - 1]!)),
       `sections out of order: ${at.join(",")}`,
     );
-    // No agent has said which issue it's on, so there's no order to show: it says why.
+    // Each agent she leads, with its goal; one that stopped says why, and not its last words.
     assert.match(
-      section("order-none"),
-      /None of your agents has said which issue it(?:'|&#39;)s on/,
+      section("agents-h"),
+      /What your agents are working toward<[\s\S]*?>builder-1<[\s\S]*?Anyone can stream a large file without it failing[\s\S]*?hasn(?:'|&#39;)t said anything yet[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
-    // builder-1's pull request mentions her: ready for her, with its one act. It conflicts, so it
-    // isn't offered to review (readyFor), and the one already in the merge queue asks no one to merge.
+    assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
+    // builder-1's pull request mentions her: ready for her, as her Inbox says, with its one act. Nothing
+    // asks her to review or merge it.
     assert.match(
       section("ready-h"),
-      /href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?mentions you[\s\S]*?>Open #4<span class="sr-only"[^>]*> Stream large files</,
+      /href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?mentions you[\s\S]*?>Open<span class="sr-only"[^>]*> Stream large files</,
+    );
+    // In the words it wrote to her, by its name.
+    assert.match(
+      section("ready-h").replace(/<[^>]+>/g, ""),
+      /builder-1: @ada I kept one format\. Say if not\./,
+    );
+    // Her laptop waits for her answer on its agents' transcripts: a row after what's asked of her, to its
+    // own page, where she chooses (githost#241). No answer here.
+    assert.match(
+      section("ready-h"),
+      /Stream large files<[\s\S]*?<a class="item-title" href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Transcripts from Ada(&#39;|')s laptop<[\s\S]*?>Choose<span class="sr-only"[^>]*> for Ada(&#39;|')s laptop</,
+    );
+    assert.doesNotMatch(section("ready-h"), /method="post"[^>]*computers/);
+    assert.match(
+      section("ready-h"),
+      /stay on it until you choose whether they come to githost/,
     );
     assert.doesNotMatch(
       section("ready-h"),
@@ -502,6 +519,12 @@ void describe("server rendering", () => {
       section("wrong-h"),
       /<h3[^>]*>2 agents are out of budget<\/h3>[\s\S]*?The money comes from scout\.[\s\S]*?href="\/agents\/acceptance\/scout\?tab=sessions&(?:amp;|#38;)?fund=1"[^>]*>Fund scout</,
     );
+    // It stands alone, so its act is the page's one loud button.
+    assert.match(
+      section("wrong-h"),
+      /<a class="btn btn-sm btn-primary" href="\/agents\/acceptance\/scout\?tab=sessions&(?:amp;|#38;)?fund=1"[^>]*>Fund scout</,
+    );
+    assert.equal(html.match(/btn-primary/g)?.length, 1);
     assert.match(
       text(section("spend-h")),
       /\$6\.30 today so far ?Three times the usual, about \$2\.00 a day/,
@@ -545,7 +568,7 @@ void describe("server rendering", () => {
       await failRead("t1", "GET", "/agents/home", null);
     }
     // ada's own Tenant failing to answer her agents' words is a read that failed, not silence.
-    await failRead("t101", "GET", "/statuses/latest", 503);
+    await failRead("t101", "GET", "/agents/said", 503);
     try {
       const agents = await home();
       assert.match(
@@ -557,7 +580,7 @@ void describe("server rendering", () => {
         /No agents at work yet|Nothing new from your agents/,
       );
     } finally {
-      await failRead("t101", "GET", "/statuses/latest", null);
+      await failRead("t101", "GET", "/agents/said", null);
     }
     assert.doesNotMatch(await home(), /Couldn't read/);
   });
@@ -641,20 +664,15 @@ void describe("server rendering", () => {
     assert.match(may, /and can change code there/);
     assert.match(may, /Can make agents, and start and steer them/);
     assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
-    // With the form open, its Save is the page's one primary button: the message box's Send goes quiet.
+    // With the form open, its Save is the page's one loud button: the form awaits an answer, so
+    // button.css draws the message box's Send as an ordinary one (docs/contributing/ui.md).
     const open = await (await get("/agents/ada/builder-1?starts=1")).text();
     assert.match(
       open,
       /class="btn btn-primary"[^>]*name="action" value="starts"|name="action" value="starts"[^>]*class="btn btn-primary"/,
     );
-    assert.doesNotMatch(
-      open,
-      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
-    );
-    assert.match(
-      page,
-      /btn-primary[^>]*value="message"|value="message"[^>]*btn-primary/,
-    );
+    assert.match(open, /<form id="starts"[^>]*data-awaits/);
+    assert.doesNotMatch(page, /<form id="starts"/);
     assert.match(may, /Can read and change contents\./);
     assert.match(
       may,
@@ -1345,8 +1363,8 @@ void describe("server rendering", () => {
     // Her organizations (2), the team, which of their repositories she reads, plus the shell's.
     assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 7);
     const page = await res.text();
-    // A login reads as it's written, never with a capital it doesn't have.
-    assert.match(page, /Stopped by ada: the ledger moved to books/);
+    // A stop she made herself is hers: "you", never her login.
+    assert.match(page, /Stopped by you: the ledger moved to books/);
     // Words however old; where she may not read them, that, and never that there are none.
     assert.match(page, /Reading\./);
     assert.match(
@@ -1792,6 +1810,16 @@ void describe("server rendering", () => {
       page,
       /reported by <span class="who[^"]*"[^>]*>(?:(?!<a ).)*?<span[^>]*>githost\[bot\]<\/span>\s*<\/span>/s,
     );
+  });
+
+  void test("a binary file's blame is a page that says it has no lines to blame, not an error", async () => {
+    const res = await fetch(
+      `${base}/acceptance/atlas/blame?ref=refs%2Fheads%2Fmain&path=assets%2Flogo.png`,
+      { headers: { cookie: `githost_session=${SESSION}` } },
+    );
+    const page = await res.text();
+    assert.equal(res.status, 200, page.slice(0, 300));
+    assert.ok(page.includes("Binary file: no lines to blame."));
   });
 
   void test("a history pushed in one go reads old: legacy's pages date each commit by its own committer date", async () => {
@@ -4329,6 +4357,22 @@ void describe("server rendering", () => {
       /The key for rack was in a push by scout to acme\/atlas, and it still works\.[\s\S]*githost-runner leave[\s\S]*confirm=remove#danger/,
     );
     assert.doesNotMatch(one, /The key for/);
+    // What the laptop runs, and that both are out of date; the rack, which hasn't said, shows neither.
+    assert.match(one, /<dt[^>]*>githost-runner<\/dt><dd[^>]*>0\.1\.0<\/dd>/);
+    assert.match(one, /<dt[^>]*>Claude Code<\/dt><dd[^>]*>2\.1\.300<\/dd>/);
+    assert.match(
+      one,
+      /githost-runner 0\.2\.0 is installed on this computer, but 0\.1\.0 is still running\. It goes on as the new one once no job is under way\. If this stays, run <code[^>]*>githost-runner start<\/code> there\./,
+    );
+    assert.match(
+      one,
+      /Claude Code 2\.1\.300 on this computer is older than githost-runner needs \(2\.1\.348 or later\), so agents may stop starting there\. Run <code[^>]*>claude update<\/code> on it\./,
+    );
+    const unsaid = await get("/orgs/acceptance/settings/runners/r2");
+    assert.doesNotMatch(
+      unsaid,
+      />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
+    );
     // An agent holds no runners, and signed in by its session it can't manage its tokens: each page
     // says whose they are, a 403 in words, and its settings list neither.
     const asAgent = (path: string, session = RUN_SESSION) =>
@@ -5151,6 +5195,15 @@ void describe("server rendering", () => {
       await post(T, { action: "team-repo", repo: "atlas", permission: "push" }),
       /Core now has Write on acceptance\/atlas/,
     );
+    // An owner takes a repository from the team on its page, after saying so.
+    assert.match(core, /aria-label="Remove atlas from Core"/);
+    const asking = await get(`${T}?confirm=remove-team-repo&repo=atlas`);
+    assert.match(asking, /Remove acceptance\/atlas from Core\?/);
+    assert.match(asking, /loses the Write role the team gave them there/);
+    await done(
+      await post(T, { action: "remove-team-repo", repo: "atlas" }),
+      /Core no longer has acceptance\/atlas/,
+    );
     const deleted = await post(T, { action: "delete-team" });
     assert.equal(deleted.status, 303);
     assert.match(
@@ -5822,10 +5875,10 @@ void describe("server rendering", () => {
       theirs,
       /That didn(&#39;|')t go through: it may not be yours to set now\./,
     );
-    // A stop ada chose is said as hers, and nothing went wrong.
+    // A stop ada chose is said to her as hers ("you"), and nothing went wrong.
     assert.match(
       part("quiet"),
-      /Stopped by ada[\s\S]*the ledger moved to books/,
+      /Stopped by you[\s\S]*the ledger moved to books/,
     );
     assert.doesNotMatch(part("quiet"), /Stopped by itself|Restart…/);
     // No list of what's ready for her.
@@ -6104,10 +6157,21 @@ void describe("server rendering", () => {
       ),
       /done=Saved\./,
     );
+    // A form without topics saves the rest and leaves the topics as they are.
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings", {
+          action: "about",
+          description: "CSV, by agents.",
+          default_branch: "main",
+        }),
+      ),
+      /done=Saved\./,
+    );
     // A form without a field it sets changes nothing: read as empty, it would clear it.
     assert.match(
       where(await post("/acceptance/atlas/settings", { action: "about" })),
-      /failed=That form had no description, topics or default branch, so nothing changed\./,
+      /failed=That form had no description or default branch, so nothing changed\./,
     );
     // Pull requests: how they merge, as atlas's settings say; at least one way stays allowed.
     assert.match(atlas, /<h2 id="pulls-h"[^>]*>Pull requests<\/h2>/);

@@ -6,7 +6,7 @@ import MergeBox from "../collab/MergeBox.astro";
 import { READER, REPO, agent, iso, pull } from "./demo";
 const at = (login: string) => `<a class="user-mention">@${login}</a>`;
 ---
-<figure class="overlap" role="img" aria-label="security's pull request. githost shows that backend is changing src/sessions/start.ts on another branch. backend and security agree in the comments on who does what." data-scene>
+<figure class="overlap example" role="img" aria-label="Example: security's pull request. githost shows that backend is changing src/sessions/start.ts on another branch. backend and security agree in the comments on who does what." data-scene>
   <div class="conv-col" inert>
     <div class="box"><MergeBox repo={REPO} pull={pull()} reviews={[]} can={READER.can_merge} overlaps={[{ ref: "refs/heads/backend/goals", branch: "backend/goals", pull_request: { number: 136, html_url: "#" }, agent: { login: "backend", type: "Bot" }, pushed_at: iso(3), paths: ["src/sessions/start.ts"] }]} /></div>
     <div class="one"><Comment id="front-4" user={agent("backend")} at={iso(2)} body="" html={`<p>${at("security")} I'm loading the goal in <code>start.ts</code>. Are you adding limits there?</p>`} /></div>

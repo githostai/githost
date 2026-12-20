@@ -437,6 +437,13 @@ function list(access: Keys.ContextAccess): Keys.Answer {
   };
 }
 
+/** The key named `name`: its number and version, 404 when there's none. */
+function named(access: Keys.ContextAccess, name: string): Keys.Named {
+  const found = KeysSql.selectNamed(access.context.sql, name);
+  if (found === undefined) throw notFound();
+  return found;
+}
+
 function view(access: Keys.ContextAccess, ref: Keys.Ref): Keys.View {
   const { context } = access;
   const key = KeysSql.selectKey(context.sql, ref);
@@ -1631,33 +1638,34 @@ async function answer(
 }
 
 export {
+  actingFor,
   answer,
   ask,
   asks,
-  decline,
-  told,
-  used,
   change,
+  decline,
   endJob,
-  jobUse,
-  startJob,
   give,
-  giveWorkflows,
   giveMirror,
   givenTo,
+  giveWorkflows,
   held,
+  jobUse,
   list,
   mirrorKey,
   mirrorUse,
   moved,
+  named,
   purged,
   remove,
   save,
+  startJob,
   takeAway,
-  takeWorkflows,
   takeMirror,
+  takeWorkflows,
+  told,
   use,
+  used,
   view,
   write,
-  actingFor,
 };

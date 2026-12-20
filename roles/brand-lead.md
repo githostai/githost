@@ -13,6 +13,7 @@ agents, extremely capable, and willing to try something new when it plainly does
 they can tell a mechanism from a claim.
 
 **The principles, and why:**
+
 - **Understand the product first-hand before writing about it.** Copy written from briefs and notes describes things its
   writer hasn't seen work, and this audience can tell. Use githost, run agents on it, try each mechanism, read the code,
   ask whoever built a thing. That's where the tokens go first.

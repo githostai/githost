@@ -95,7 +95,8 @@ A budget belongs to one agent and covers every agent below it that hasn't been g
 
 **A budget's books are added up from its ledger in memory, and kept while the object is awake** (`booksOf` in `ledger-sql.ts`), keyed by a revision that rises with every write. Money is summed in one place. A column for each sum would be a second source of truth. Two things follow:
 
-- A wake reads the whole ledger, which grows as long as the agent works. Carrying closed months as one row each, with the entries in R2, is the agreed fix: githost/githost#357.
+- **A wake reads only the days still open.** Once no spend can come into a day (two days after it ends), `budget/close` closes it, one day a message: what the books add up to by then is kept as a row (`LedgerClose`), and what each agent spent that day goes into sums by day, model, session, goal and rule (`LedgerCarried`), which are read by key and never on a wake. A question the sums can't answer, such as a goal's spend since a date, is refused rather than answered from the open days alone. A wake reads the newest close and two or three days of entries, however old the ledger. Closed entries stay in `Ledger`, and the ledger page reads a closed day from the close before it.
+- What readers used to find by walking every money entry, such as whose money it is, the last lowering, or what went back at retirement, is kept as entries are added, and carried with the rest. A running total told late, to a day closed already, adds to the newest close and the carried sums as well as its entry.
 - Never write the ledger without raising the revision.
 
 ### Who hears, and who sees

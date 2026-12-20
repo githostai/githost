@@ -8229,6 +8229,49 @@ describe("the feed and reviews, as a reader sees them", () => {
     return t;
   }
 
+  it("reads a page of the feed, and its head, for the same beside few events and many", async () => {
+    const t = tenantName("org");
+    const stub = env.TenantDomain.getByName(t);
+    /** `n` more events, the person's but for every 5th, the member's: a page of theirs either way. */
+    const more = async (from: number, n: number) => {
+      for (let i = 0; i < n; i += 100)
+        await deliver(
+          t,
+          orgStream,
+          Array.from({ length: Math.min(100, n - i) }, (_, j) => {
+            const seq = from + i + j;
+            return feed(
+              seq,
+              seq % 5 === 0 ? A.member : A.person,
+              "issues.commented",
+            );
+          }),
+        );
+    };
+    const uses = async () => {
+      const out: Record<string, { read: number; written: number }> = {};
+      for (const [key, path] of [
+        ["GET /feed/events", "/feed/events?limit=100"],
+        [
+          "GET /feed/events, one actor's",
+          "/feed/events?limit=100&actorId=" + String(A.member),
+        ],
+        ["GET /feed/head", "/feed/head"],
+      ] as const)
+        out[key] = await rowsOf(stub, () => ok(t, "GET", path, as("member")));
+      return out;
+    };
+    await more(2, 600);
+    const few = await uses();
+    await more(602, 2_400);
+    const many = await uses();
+    console.info(JSON.stringify({ few, many }));
+    for (const key of Object.keys(few))
+      expect(many[key]?.read, key).toBeLessThanOrEqual(
+        (few[key]?.read ?? 0) + 2,
+      );
+  });
+
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
     const t = await fill();
     const page = eventsOf(
@@ -12750,6 +12793,111 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(Math.abs(most(6000) - most(1500))).toBeLessThan(200);
   });
 
+  it("reads a search's words from the entries they name when they're few, and walks a bounded part of its order when they're many", async () => {
+    const out = await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("org")),
+      (tenant: TenantDomain) => {
+        const context = tenant.initContext(directoryReads(env.directory));
+        if (context === undefined) throw new Error("no Tenant");
+        const { sql } = context;
+        const exec = sql.exec.bind(sql);
+        const lines: Record<
+          string,
+          {
+            first: number;
+            most: number;
+            found: number;
+            total?: Reviews.Total | undefined;
+          }
+        > = {};
+        for (const size of [1500, 6000]) {
+          sql.exec("DELETE FROM reviews");
+          sql.exec("DELETE FROM reviews_fts");
+          sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) " +
+              "SELECT ?, x, CASE x % 4 WHEN 0 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', 1, '[]', ? + x FROM c",
+            size,
+            REPOS.orgRepo,
+            T0,
+          );
+          // Every entry says "common", and only the five oldest say "rare".
+          sql.exec(
+            "INSERT INTO reviews_fts (rowid, title, text) " +
+              "SELECT rowid, 'common' || CASE WHEN number <= 5 THEN ' rare' ELSE '' END, '' FROM reviews",
+          );
+          for (const [where, repoId] of [
+            ["one", REPOS.orgRepo],
+            ["across", null],
+          ] as const)
+            for (const words of ["rare", "common"]) {
+              let cursor: string | null = null;
+              const pages: number[] = [];
+              let found = 0;
+              let total: Reviews.Total | undefined;
+              do {
+                const counted: ReturnType<SqlStorage["exec"]>[] = [];
+                Object.defineProperty(sql, "exec", {
+                  configurable: true,
+                  value: (q: string, ...b: unknown[]) => {
+                    const c = exec(q, ...b);
+                    counted.push(c);
+                    return c;
+                  },
+                });
+                let a: Reviews.ReviewsAnswer;
+                try {
+                  a = ReviewsOps.list(
+                    context,
+                    { kind: "all" },
+                    {
+                      filter: "all",
+                      state: "all",
+                      repoId,
+                      kind: null,
+                      q: words,
+                      cursor,
+                      limit: 30,
+                      narrow: { count: cursor === null },
+                    },
+                    Date.now(),
+                  );
+                } finally {
+                  Reflect.deleteProperty(sql, "exec");
+                }
+                pages.push(counted.reduce((n, c) => n + c.rowsRead, 0));
+                if (cursor === null) total = a.total;
+                found += a.reviews.length;
+                cursor = a.cursor;
+              } while (cursor !== null && found < 60);
+              lines[`${String(size)} ${where} ${words}`] = {
+                first: pages[0] ?? 0,
+                most: Math.max(...pages),
+                found,
+                total,
+              };
+            }
+        }
+        return lines;
+      },
+    );
+    for (const size of [1500, 6000])
+      for (const where of ["one", "across"]) {
+        // A rare word: its five entries, counted exactly, from a few rows however large the repository.
+        expect(out[`${String(size)} ${where} rare`]).toMatchObject({
+          found: 5,
+          total: { count: 5, capped: false },
+        });
+        expect(out[`${String(size)} ${where} rare`]?.most).toBeLessThan(100);
+        // A common one: pages that cost the same in a repository four times the size.
+        expect(out[`${String(size)} ${where} common`]?.found).toBe(60);
+      }
+    for (const where of ["one", "across"])
+      expect(out[`6000 ${where} common`]?.most).toBe(
+        out[`1500 ${where} common`]?.most,
+      );
+  });
+
   it("pages issues and pull requests across repositories in one order, either way, where they tie on the update time too", async () => {
     const other = REPOS.orgRepo + 1;
     const pages = await runInDurableObject(
@@ -13664,7 +13812,53 @@ describe("the feed and reviews, as a reader sees them", () => {
     await bad.text();
   });
 
-  it("counts the owner's agents' events, pushes and grants at any Tenant, for whoever's inside", async () => {
+  it("reads the same for an agent's grants beside a few and many, counting them to REPOS_COUNTED", async () => {
+    const t = tenantName("person");
+    const stub = env.TenantDomain.getByName(t);
+    const granted = async (from: number, n: number) =>
+      runInDurableObject(
+        stub,
+        (_instance: TenantDomain, state: DurableObjectState) => {
+          for (let i = 0; i < n; i++)
+            state.storage.sql.exec(
+              "INSERT INTO received_grants (account_id, repo_id, tenant_id, role) VALUES (?, ?, ?, ?)",
+              A.agent,
+              900_000 + from + i,
+              A.org,
+              "read",
+            );
+        },
+      );
+    const read = async () => {
+      let answer: unknown;
+      const used = await rowsOf(stub, async () => {
+        answer = await ok(
+          t,
+          "GET",
+          "/feed/agents?ids=" + String(A.agent),
+          as("person"),
+        );
+      });
+      return { used, answer };
+    };
+    await granted(0, 5);
+    const few = await read();
+    await granted(5, 300);
+    const many = await read();
+    expect(few.answer).toMatchObject({ agents: [{ repos: 5 }] });
+    expect(many.answer).toMatchObject({
+      agents: [{ repos: Feed.REPOS_COUNTED }],
+    });
+    // Counting stops at the cap: past it, no more rows however many grants.
+    expect(many.used.read).toBeLessThanOrEqual(
+      few.used.read + Feed.REPOS_COUNTED,
+    );
+    await granted(305, 1_000);
+    expect((await read()).used.read).toBe(many.used.read);
+    console.info(JSON.stringify({ few: few.used, many: many.used }));
+  });
+
+  it("says the owner's agents' latest event and push, and counts their grants at any Tenant, for whoever's inside", async () => {
     const t = tenantName("person");
     await deliver(t, { kind: "repo", id: REPOS.personRepo }, [
       {
@@ -13685,12 +13879,9 @@ describe("the feed and reviews, as a reader sees them", () => {
       agents: [
         {
           agentId: A.agent,
-          events: 1,
           lastAt: T0,
           lastPushAt: null,
           repos: 0,
-          shared: [],
-          sharedMore: false,
           now: null,
         },
       ],
@@ -13729,15 +13920,9 @@ describe("the feed and reviews, as a reader sees them", () => {
       agents: [
         {
           agentId: A.agent,
-          events: 2,
           lastAt: T0 + 5,
           lastPushAt: T0 + 5,
           repos: 1,
-          // Named, with its grant, where the reader sees it (main's /agents rows).
-          shared: [
-            { repoId: REPOS.personRepo, name: "mona/kiosk", role: "writer" },
-          ],
-          sharedMore: false,
           now: null,
         },
       ],
@@ -13787,11 +13972,9 @@ describe("the feed and reviews, as a reader sees them", () => {
         .bind(A.agent)
         .first("repos"),
     ).toBe(2);
-    // Counted, but not named: it isn't here.
+    // Counted, though it isn't here.
     expect(await ok(t, "GET", "/feed/agents", as("person"))).toMatchObject({
-      agents: [
-        { agentId: A.agent, repos: 2, shared: [{ name: "mona/kiosk" }] },
-      ],
+      agents: [{ agentId: A.agent, repos: 2 }],
     });
     expect(
       (await call(t, "GET", "/feed/agents?ids=x", as("person"))).status,
@@ -13820,7 +14003,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     // An org's members read its agents' page, as they read its people; outside it, nothing.
     const org = tenantName("org");
     expect(await ok(org, "GET", "/feed/agents", as("member"))).toMatchObject({
-      agents: [{ agentId: A.orgAgent, events: 0 }],
+      agents: [{ agentId: A.orgAgent, repos: 0 }],
     });
     const outside = await call(org, "GET", "/feed/agents", as("stranger"));
     expect(outside.status).toBe(404);

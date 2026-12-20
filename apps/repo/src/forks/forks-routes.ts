@@ -8,6 +8,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { MAX_LENT_PACKS, MAX_REFS_PAGE } from "./forks.ts";
 
 /** A front creating for its caller, on the caller's seal (RepoService passes it on to the parent). */
 const CREATE = service(["api", "mcp", "web"], "create");
@@ -22,6 +23,13 @@ const FORKS_ROUTES: readonly Route[] = [
     path: "/forks/snapshot",
     accepts: [CREATE],
     subrequests: 1,
+    // One row read for each ref and pack it lists: 45 read at 10 refs and 10 packs, 2,024 at 1,005
+    // refs and 1,000 packs; 11 written at both (forks.test.ts, "snapshots a parent").
+    rows: {
+      read: 50,
+      written: 15,
+      each: { read: 1, written: 0, most: MAX_REFS_PAGE + MAX_LENT_PACKS },
+    },
     summary:
       "In the parent, for RepoService's create: the caller may read it (can()); joins the network, records the fork and repo.forked, answers {networkId, parentId, defaultBranch, description, visibility, refs, after, packs}: the first 1000 heads and tags (or the default branch alone), the live packs, and the visibility the fork takes. 409 over 1000 live packs.",
   },
@@ -70,6 +78,17 @@ const FORKS_ROUTES: readonly Route[] = [
     path: "/forks/merge-upstream",
     accepts: [principal, COLLAB],
     subrequests: 11,
+    // It reads the fork's pack list a few times over (before and after it lists any, the merge
+    // planner's look, the grant's), about 7 rows a listed pack for a fast-forward and 11 for a merge
+    // commit's pack: held at 200 listed (repacks keep it fewer). Each pack the parent lends that the
+    // fork doesn't list yet is listed and held, ≤ MAX_LENT_PACKS. Measured (forks-upstream-rows.test.ts):
+    // 115 read / 51 written a fast-forward with 2 listed and 1 new, 1,503 / 55 with 200 listed, 9,097 /
+    // 5,041 with 2 listed and 999 new; a merge commit 140 / 54 with 2 listed, 2,320 / 54 with 200.
+    rows: {
+      read: 2600,
+      written: 70,
+      each: { read: 10, written: 6, most: MAX_LENT_PACKS },
+    },
     summary:
       "In a fork ({branch} → {mergeType, branch, parentId}), GitHub's merge-upstream: bring the branch up to its parent's. can(contents:write on the branch) ≤2, the parent's loan of its keys and tip 1 (only while the caller reads the parent), the ledger's borrow of packs not listed yet 1, a path-limited writer's dry run of the change's paths ≤1 (and for a branch it creates, where that leaves the default branch 1), the payer's reserve 1, the engine's merge 1, the push hooks' ≤3. A branch that requires linear history takes no merge commit (409). \"none\" when it has them, \"fast-forward\" when it moved or was created there (the fork had no such branch), \"merge\" when it had diverged and a merge commit joins them; 409 on conflicts (nothing changes) or a branch that moved meanwhile, 422 not a fork or no such branch upstream.",
   },

@@ -45,6 +45,7 @@ import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { ALL_WRITE, withCollab } from "./fixtures/collab-world.ts";
 import { listPack } from "./fixtures/packs.ts";
+import { ownRowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const OWNER = 4301;
@@ -251,6 +252,47 @@ function advertisesPull(
 }
 
 describe("forks", () => {
+  // forks/snapshot reads the first MAX_REFS_PAGE refs and the live packs (≤ MAX_LENT_PACKS, 409
+  // past it), each a row: measured at a few and at both caps, in the parent's own rows.
+  for (const [refs, packs] of [
+    [10, 10],
+    [1005, 1000],
+  ] as const)
+    it(`snapshots a parent of ${String(refs)} branches and ${String(packs)} packs within its rows`, async () => {
+      await applyDirectory(env.directory);
+      const id = 4600 + packs;
+      await addAccount(env.directory, { id, login: "snap" + String(packs) });
+      const claim = await createClaim(user(id, "snap" + String(packs)));
+      const made = await service("/repos", claim, {
+        owner: { id },
+        name: "snapped",
+        visibility: "public",
+      });
+      const parentId = (made.body as { repoId: number }).repoId;
+      await seed(parentId, refs, `r${String(parentId)}/p0.pack`);
+      await runInDurableObject(
+        domain(parentId),
+        (_: RepoDomain, state: DurableObjectState) => {
+          for (let i = 1; i < packs; i++)
+            addPack(
+              state.storage.sql,
+              `r${String(parentId)}/p${String(i)}.pack`,
+            );
+        },
+      );
+      const used = await ownRowsOf(domain(parentId), async () => {
+        const forked = await service("/forks", claim, {
+          parent: { id: parentId },
+          owner: { id },
+          name: "snapped-fork",
+        });
+        expect(forked.status).toBe(202);
+      });
+      console.log("SNAPSHOT", refs, packs, JSON.stringify(used));
+      expect(used.read).toBeLessThanOrEqual(50 + refs + packs);
+      expect(used.written).toBeLessThanOrEqual(15);
+    });
+
   it("forks a repository: its refs and packs lent, the ledger told, the rest of its refs copied", async () => {
     await applyDirectory(env.directory);
     await addAccount(env.directory, { id: OWNER, login: "upstreamer" });
