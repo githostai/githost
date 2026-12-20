@@ -91,7 +91,9 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   Ask for more for work like building a large project. Every container has Rust (with the wasm
   target), Node with pnpm, Python, gh and a headless Chrome ready. `image: "web"` adds WebKit
   (Safari's engine) for an agent that judges pages in it, at the cost of a slower start; it holds as
-  `size` does. `remote_control: true` runs its sessions under Remote Control, so a person talks to it
+  `size` does. `image: "devcontainers/rust"` (or `base`, `typescript-node`, `python`, `go`) runs it on
+  Microsoft's devcontainer base with githost's tools added, as a repository's devcontainer.json naming
+  that base does. `remote_control: true` runs its sessions under Remote Control, so a person talks to it
   live from the Claude app; only the person whose Claude login it runs on turns it on, any person who
   may start the agent turns it off, and it holds until a start changes it. While it's on, the agent works on a
   machine signed in to Claude as that person, so turn it on only for an agent you'd trust with that login. Its spend is counted from usage reports, after the fact, so a turn can go past its

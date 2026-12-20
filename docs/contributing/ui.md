@@ -87,7 +87,9 @@ and 2 Actions variables."), so the person can scan for what they'd lose. A line 
 
 Where an act would keep the work that the confirmed one loses, it goes first in the `first` slot, as the one `primary`
 button, and brings the person back to the same confirmation: removing a computer with sessions on it offers "Stop 2
-sessions first", which pushes their work, with Remove still there. The red button stays the act that can't be undone.
+sessions first", which pushes their work, with Remove still there. The confirmation keeps one loud button: beside the
+first act, the act that can't be undone is the red outline, and once there's nothing for the first act to do, it's
+filled red again.
 
 Red is for what can't be undone. If the person can undo it themselves in one step, it isn't red: Stop, revoking one
 agent and archiving are `neutral`, with a quiet head and the default button. Signing out everywhere, revoking a token or

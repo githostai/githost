@@ -204,12 +204,15 @@ async function standingOf(
   ownerId: number,
   repos: readonly number[],
   how: Projects.OwnersAsk,
+  teams: readonly number[],
 ): Promise<Projects.StandingAnswer & Projects.OwnersAsked> {
+  // The Project's teams go only to its owner's Tenant, whose teams they are.
   const ask = (tenantId: number, ids: readonly number[]) =>
     TenantClient.standingWith(
       { TenantDomain: env.TenantDomain, token: seal },
       { tenantId },
       ids,
+      tenantId === ownerId ? teams : [],
     );
   const unique = [...new Set(repos)];
   if (unique.length === 0)
@@ -276,6 +279,7 @@ async function standingOf(
   return {
     standing: mine.standing,
     cap: mine.cap,
+    teams: mine.teams,
     readable: [
       ...mine.readable.filter((id) => own.includes(id)),
       ...others.flatMap(([id, ids]) => {
@@ -306,8 +310,8 @@ function portsOf(
   const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS };
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
-    standing: (ownerId, repos, how) =>
-      standingOf(env, seal, directory, remembered, ownerId, repos, how),
+    standing: (ownerId, repos, how, teams) =>
+      standingOf(env, seal, directory, remembered, ownerId, repos, how, teams),
     checkOwners: async (ownerId, repos) => {
       const { left } = await standingOf(
         env,
@@ -317,6 +321,7 @@ function portsOf(
         ownerId,
         repos,
         "check",
+        [],
       );
       return { left };
     },
@@ -416,6 +421,8 @@ function portsOf(
     indexStatus: (id, newest, at) =>
       DirectoryProjects.setStatus(writer, id, newest, at),
     indexRelease: (id) => DirectoryProjects.releaseProject(writer, id),
+    teamsTold: (id, ownerId, teams) =>
+      DirectoryProjects.setTeams(writer, id, ownerId, teams),
     indexLink: (id, repoId, linked) =>
       DirectoryProjects.setLink(writer, id, repoId, linked),
   };
@@ -1061,6 +1068,13 @@ class ProjectDomain extends DurableObject<Env> {
           await ProjectsOps.updateCollaborators(
             ctx,
             ProjectsParse.parseCollaborators(await readObject(request)),
+          ),
+        );
+      case "PUT /collaborators/teams":
+        return json(
+          await ProjectsOps.updateTeamCollaborators(
+            ctx,
+            ProjectsParse.parseTeamCollaborators(await readObject(request)),
           ),
         );
       case "GET /views/:viewNumber(\\d+)/page":

@@ -330,7 +330,7 @@ function small(p: string, size: number): string {
 const REASONS: readonly { why: string; of: RegExp }[] = [
   {
     why: "`leave` says it leaves this: the agents' folders and the log, until they're deleted",
-    of: /^\.githost-runner(\/|$)/,
+    of: /^\.githost-runner(\/(agents|records\.jsonl|service\.log)(\/|$)|$)/,
   },
   {
     why: "Claude Code does this on any day: its background service, its lists of sessions, its caches",

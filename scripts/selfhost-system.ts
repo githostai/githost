@@ -121,7 +121,14 @@ import {
   type Live,
 } from "./selfhost/keep-live.ts";
 import { removeInstance, type Removal } from "./selfhost/remove.ts";
-import { imageTag, registry, root } from "./selfhost/images.ts";
+import {
+  baseDigest,
+  imageTag,
+  newestBuilt,
+  onBase,
+  registry,
+  root,
+} from "./selfhost/images.ts";
 import { INSTANCE_ENV, type Instance } from "./selfhost/instance.ts";
 import { BROWSER_CHECK, browserCheckChange } from "./selfhost/scripted.ts";
 import { zoneOf, type Zone } from "./selfhost/zone.ts";
@@ -961,30 +968,66 @@ if (newImages.size > 0 && !keepImages)
       const dockerfile = relative(root, resolve(roleDir(w.role), c.dockerfile));
       const tag = imageTag(dockerfile, root, c.target);
       const repo = `${accountId}/githost-${c.key}`;
-      let m = await reg.manifest(repo, tag);
+      // A stage on a moving base (a devcontainer image): this commit's layer on a base, tagged with both
+      // (images.ts onBase, as CI's images.yml names it), so its githost-runner is this deploy's.
+      // --keep-images builds nothing and doesn't ask MCR: it takes the newest of this layer's in the
+      // registry, a base CI recorded, and leaves out one there's none of (its agents start on the
+      // standard image, engine agent-start.ts), unless --new-images named it, which fails as any named
+      // image does. Otherwise it's the base as it is now, from the registry or built here.
+      if (c.base !== undefined && keepImages) {
+        const built = await newestBuilt(reg, repo, tag);
+        if (built === undefined && newImages.has(c.key))
+          fail(
+            `--new-images ${c.key}: the registry has no ${repo}:${tag}-<base> (CI's images.yml builds it daily, or by hand for this commit with only=${c.key}). Run it, then deploy again.`,
+          );
+        if (built === undefined) {
+          say(
+            `  ${c.key} ${tag}-…: not in the registry, and --keep-images builds nothing; left out, so its agents start on the standard image`,
+          );
+          continue;
+        }
+        images[c.key] = `${REG}/${repo}@${built.digest}`;
+        say(`  ${c.key}: ${built.tag} @${built.digest.slice(0, 19)}…`);
+        continue;
+      }
+      let base: string | undefined;
+      if (c.base !== undefined) {
+        try {
+          base = `mcr.microsoft.com/${c.base}@${await baseDigest(c.base)}`;
+        } catch (error) {
+          say(
+            `  ${c.key}: couldn't read ${c.base}'s image from mcr.microsoft.com (${error instanceof Error ? error.message : String(error)}); left out, so its agents start on the standard image`,
+          );
+          continue;
+        }
+      }
+      const named =
+        base === undefined ? tag : onBase(tag, base.split("@")[1] ?? "");
+      let m = await reg.manifest(repo, named);
       if (m === null && keepImages)
         fail(
           `--keep-images: ${workerName(w.role)} runs no ${c.key} image live, and the registry has no ${repo}:${tag} (CI's images.yml builds it on main). Deploy without --keep-images from a machine with Docker, or once CI has pushed it.`,
         );
       if (m === null) {
         say(
-          `  ${c.key} ${tag}: not in the registry; building it (linux/amd64; the first build takes a while)`,
+          `  ${c.key} ${named}: not in the registry; building it (linux/amd64; the first build takes a while)`,
         );
         const problem = buildAndPush({
           dockerfile,
           target: c.target,
-          name: `${REG}/${repo}:${tag}`,
+          base,
+          name: `${REG}/${repo}:${named}`,
           registry: REG,
           user: regCreds.username ?? "v1",
           password: regCreds.password,
         });
         if (problem !== null) fail(`${c.key}: ${problem}`);
-        m = await reg.manifest(repo, tag);
+        m = await reg.manifest(repo, named);
         if (m === null)
-          fail(`${c.key} ${tag} isn't in the registry after its push.`);
+          fail(`${c.key} ${named} isn't in the registry after its push.`);
       }
       images[c.key] = `${REG}/${repo}@${m.digest}`;
-      say(`  ${c.key} ${tag} @${m.digest.slice(0, 19)}…`);
+      say(`  ${c.key} ${named} @${m.digest.slice(0, 19)}…`);
     }
   // A new image restarts its Containers, the engine's emptying its cache: said, so it's no surprise.
   for (const w of WORKERS)
@@ -1233,7 +1276,11 @@ for (const w of WORKERS) {
   for (const k of r.kv)
     if (kvIds[rn(k.name)] === undefined)
       problems.push(`${workerName(w.role)}: no namespace ${rn(k.name)}`);
-  for (const c of r.containers)
+  // A devcontainer image CI hasn't built yet is left out (above); any other missing image is a fault.
+  const containers = r.containers.filter(
+    (c) => c.base === undefined || images[c.key] !== undefined,
+  );
+  for (const c of containers)
     if (images[c.key] === undefined)
       problems.push(`${workerName(w.role)}: no image for ${rn(c.name)}`);
   const resources: WorkerResources = {
@@ -1251,7 +1298,7 @@ for (const w of WORKERS) {
           : {}),
       })),
     },
-    containers: r.containers.map((c) => ({
+    containers: containers.map((c) => ({
       ...c,
       name: rn(c.name),
       image: images[c.key],

@@ -14,6 +14,7 @@ import type {
 import type { IssuerKeys } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import {
+  LIST_PAGE,
   type ListPage,
   MAX_TAIL_BYTES,
   type PartedPack,
@@ -53,8 +54,6 @@ export const MAX_PUT = 100 * 1024 * 1024;
  */
 export const MIN_INDEX = 1072;
 export const MAX_INDEX = 1024 * 1024;
-/** Objects a page of the orphan sweep lists. */
-const LIST_PAGE = 1000;
 
 const bad = (message: string) => new HttpError({ status: 400, message });
 const outside = (message: string) =>

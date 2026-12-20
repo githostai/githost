@@ -2006,6 +2006,131 @@ fn said_asleep(fake: &Fake) -> Vec<serde_json::Value> {
     said.filter(|b| b["state"] == "asleep").collect()
 }
 
+/// ivy started on a turn whose commands each fail with `text`, for its first `runs` runs.
+fn a_failing_start(fake: &Fake, text: &str, runs: Option<u32>) -> (Runner, serde_json::Value) {
+    a_scripted_start(
+        fake,
+        json!({ "failing": { "text": text, "times": 3, "runs": runs }, "stayAlive": true }),
+    )
+}
+
+/// ivy started with what the stand-in Claude Code does on its turn.
+fn a_scripted_start(fake: &Fake, script: serde_json::Value) -> (Runner, serde_json::Value) {
+    fake.agent("ivy", "x");
+    let r = start_runner(fake, json!({ "plugin_dir": plugin() }), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/ivy")).unwrap();
+    std::fs::write(
+        r.home.join("agents/ivy/.fake-claude.json"),
+        script.to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "ivy", "name": "Ivy", "email": "9+ivy@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "i1", "kind": "start", "agent": agent, "session": "s-ivy-1",
+        "message": "Water the ferns", "idle_timeout_minutes": 0 }),
+    );
+    assert_eq!(ack_of(fake, "i1", 60)["ok"], true);
+    (r, agent)
+}
+
+/// Every command failing because Claude Code's sandbox couldn't start, as on Ubuntu 24.04 with its
+/// restriction on: it's stopped rather than left to spend its turn on them, and githost hears why.
+/// Woken once that's put right, it runs (githost#485).
+#[test]
+fn a_session_whose_commands_all_fail_in_its_sandbox_is_stopped_and_says_so() {
+    let fake = Fake::start();
+    let seccomp = "Exit code 1\napply-seccomp: write /proc/self/setgroups (nested userns is \
+                   capability-restricted; caller must provide CAP_SYS_ADMIN): Permission denied";
+    let (r, agent) = a_failing_start(&fake, seccomp, Some(1));
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "sandbox-failed", "{said}");
+    assert_eq!(said["status"], "waiting", "{said}");
+    let sentence = "Every command it ran failed: its sandbox can't run on this computer.";
+    assert_eq!(said["message"], sentence, "{said}");
+    assert_eq!(said["why"], format!("its last turn failed: {sentence}"));
+    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
+    assert!(
+        records.contains("\"walled\":\"apply-seccomp: write /proc/self/setgroups"),
+        "{records}"
+    );
+    fake.push_job(
+        json!({ "id": "i2", "kind": "wake", "agent": agent, "session": "s-ivy-1",
+        "idle_timeout_minutes": 0 }),
+    );
+    let a = ack_of(&fake, "i2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    // Its old failures are the turn it was stopped in: it isn't stopped again for them.
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let walled = said_asleep(&fake)
+        .into_iter()
+        .filter(|b| b["cause"] == "sandbox-failed")
+        .count();
+    assert_eq!(walled, 1);
+}
+
+/// Commands that fail for their own reasons, such as writes its sandbox refuses as it should, aren't a
+/// sandbox that can't run: the session goes on.
+#[test]
+fn a_session_whose_writes_its_sandbox_refuses_goes_on() {
+    let fake = Fake::start();
+    let denied = "Exit code 1\ntouch: cannot touch '/etc/ferns': Read-only file system";
+    let (r, _) = a_failing_start(&fake, denied, None);
+    std::thread::sleep(std::time::Duration::from_secs(6));
+    assert_eq!(said_asleep(&fake), Vec::<serde_json::Value>::new());
+    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
+    assert!(!records.contains("\"walled\""), "{records}");
+}
+
+/// Commands run through Claude Code's own sandbox (`srt`), on the system's bubblewrap, where
+/// githost-runner's check passed (it looks at the test's stand-in). walls.yml runs it twice on Ubuntu: with
+/// walls' own profile on bubblewrap, where the commands run and nothing stops the session, and with
+/// `WALLS_SANDBOX=restricted`, Ubuntu's own profile, where every command fails in Claude Code's words and the
+/// session is stopped with `sandbox-failed` (githost#485).
+#[test]
+#[ignore = "needs srt, and a Linux whose bubblewrap is set up as walls.yml does"]
+fn a_session_in_claude_codes_own_sandbox_is_stopped_only_where_it_cant_run() {
+    let fake = Fake::start();
+    let (r, _) = a_scripted_start(
+        &fake,
+        json!({ "srt": ["echo inside", "ls", "echo again"], "stayAlive": true }),
+    );
+    let asleep = || {
+        fake.calls("/api/runner/sessions/s-ivy-1/state")
+            .into_iter()
+            .map(|c| c.2)
+            .find(|b| b["state"] == "asleep")
+    };
+    let records = || std::fs::read_to_string(r.home.join("records.jsonl")).unwrap_or_default();
+    if std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted") {
+        let (_, _, said) = fake.wait_call(90, |c| {
+            c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
+        });
+        println!("githost heard: {said}");
+        assert_eq!(said["cause"], "sandbox-failed", "{said}");
+        let walled = records()
+            .lines()
+            .find(|l| l.contains("\"walled\""))
+            .map(str::to_string);
+        println!("what stopped it: {walled:?}");
+        assert!(
+            walled.is_some_and(|l| l.contains("apply-seccomp:")),
+            "{}",
+            records()
+        );
+    } else {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        assert_eq!(asleep(), None);
+        assert!(!records().contains("\"walled\""), "{}", records());
+        let conversation = ivys_answered(&r).join("\n");
+        assert!(
+            conversation.contains(r#""content":"inside""#),
+            "srt ran nothing: {conversation}"
+        );
+    }
+}
+
 /// Started, and nothing of it ever in its conversation, whatever Claude Code lists it as: it's stopped
 /// and given the same words again, and nobody needs to hear of it.
 #[test]
