@@ -45,8 +45,8 @@ const budgetPolicies: Queue.Policies<BudgetMessage> = {
   },
   "budget/raised": {
     kind: "must-not-be-lost",
-    why: "A raise is all that wakes the agents that the spent budget stopped; nothing else tells them. Queued because they may be many: a page at a time, each its own message, of 8 (budget-spend-ops.ts RAISED_PAGE), one call each. The receiver never throws: a page that fails queues itself again, and is passed over in the end.",
-    cost: 8,
+    why: "A raise is all that wakes the agents that the spent budget stopped; nothing else tells them. Queued because they may be many: a page at a time, each its own message, of 8 (budget-spend-ops.ts RAISED_PAGE), one call each, after asking how the budget this one spends from stands, when its own was taken away. The receiver never throws: a page that fails queues itself again, and is passed over in the end.",
+    cost: 8 + BudgetSpendOps.MAX_PASSES,
   },
   "budget/tell": {
     kind: "must-not-be-lost",

@@ -140,6 +140,7 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     2,
     "Repo GET /milestones (a page), and its picker GET /milestones?q= for the total when the page alone doesn't give it",
   ),
+  S("rulesetList", 1, "Repo GET /rules, every protected pattern's rule"),
   S(
     "releaseList",
     1,
@@ -541,6 +542,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Repository.labels", "labelList"],
   ["Repository.assignableUsers", "assignableUsers"],
   ["Repository.milestones", "milestoneList"],
+  ["Repository.rulesets", "rulesetList"],
   ["Repository.releases", "releaseList"],
   ["Repository.release", "release"],
   ["Repository.latestRelease", "release"],

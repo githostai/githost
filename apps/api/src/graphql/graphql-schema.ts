@@ -10,6 +10,8 @@ scalar URI
 scalar GitObjectID
 scalar HTML
 scalar Date
+"githost: an id as a number, as REST gives it. GitHub's is an Int, which holds 32 bits; a ruleset's here can be larger."
+scalar LargeInt
 
 type Query {
   repository(owner: String!, name: String!, followRenames: Boolean = true): Repository
@@ -321,11 +323,28 @@ type Repository implements Node {
   "Who may be assigned: its people with triage or more, by login (gh on an Enterprise host asks it)."
   assignableUsers(first: Int, after: String, last: Int, before: String, query: String): UserConnection!
   milestones(first: Int, after: String, last: Int, before: String, states: [MilestoneState!]): MilestoneConnection
+  "In the order their patterns were protected. Every one is the repository's own, so includeParents changes nothing."
+  rulesets(first: Int, after: String, last: Int, before: String, includeParents: Boolean = true): RepositoryRulesetConnection
   "Newest first (CREATED_AT DESC): drafts only to a writer."
   releases(first: Int, after: String, last: Int, before: String, orderBy: ReleaseOrder): ReleaseConnection!
   release(tagName: String!): Release
   latestRelease: Release
 }
+
+enum RepositoryRulesetTarget { BRANCH TAG PUSH REPOSITORY }
+enum RuleEnforcement { DISABLED ACTIVE EVALUATE }
+union RuleSource = Organization | Repository
+type RepositoryRuleConnection { totalCount: Int! }
+type RepositoryRuleset {
+  databaseId: LargeInt
+  name: String!
+  target: RepositoryRulesetTarget
+  enforcement: RuleEnforcement!
+  source: RuleSource!
+  rules(first: Int, after: String, last: Int, before: String): RepositoryRuleConnection
+}
+type RepositoryRulesetEdge { cursor: String!, node: RepositoryRuleset }
+type RepositoryRulesetConnection { nodes: [RepositoryRuleset], edges: [RepositoryRulesetEdge], totalCount: Int!, pageInfo: PageInfo! }
 
 enum ReleaseOrderField { CREATED_AT NAME }
 input ReleaseOrder { field: ReleaseOrderField!, direction: OrderDirection! }
