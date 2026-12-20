@@ -648,8 +648,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A page of the owner's agents, by name or as a tree (?tree=1), to the owner and an organization's members (whichMembers, 1). Each one's run, spend, stop and readiness, and whether its chain starts from someone who left the org, are its home Tenant's listing row (GET /agents/listing/rows, 1 for the page). ?creator= narrows it to one creator's, and a creator may read its own (an agent its children, a member what they made).",
     rows: { read: 20, written: 0 },
   },
-  // Adding a computer with a code (src/join/; the wiki's How-a-persons-computer-runs-agents, "Joining with
-  // a code").
+  // Adding a computer with a code (src/join/; docs/contributing/runners.md, "Joining
+  // a computer").
   {
     aspect: "join",
     method: "POST",
