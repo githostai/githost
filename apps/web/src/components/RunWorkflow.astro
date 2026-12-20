@@ -51,7 +51,7 @@ const valueOf = (i: DispatchInput) => refused?.values[i.name] ?? i.default;
   </form>
 </Popover>
 <style is:global>
-  .run-wf-panel { width: min(22rem, calc(100vw - 2 * var(--space-4))); max-height: min(36rem, 80vh); overflow-y: auto; padding: var(--space-4); }
+  .run-wf-panel { width: min(22rem, calc(100vw - 2 * var(--space-4))); max-height: min(36rem, 80vh); overflow-y: auto; padding: var(--gap-rows); }
   .run-wf-panel .run-wf-error { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); }
-  .run-wf-panel .run-wf-check { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); }
+  .run-wf-panel .run-wf-check { display: flex; align-items: baseline; gap: var(--space-inline); font-size: var(--text-sm); }
 </style>

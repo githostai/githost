@@ -35,9 +35,9 @@ const number = new Intl.NumberFormat("en-US");
   </span>
 )}
 <style>
-  .pj-fv { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
-  .pj-fv:has(> .pj-fv-one) { flex-wrap: wrap; column-gap: var(--space-2); }
-  .pj-fv-one { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .pj-fv { display: inline-flex; align-items: center; gap: var(--space-pair); min-width: 0; }
+  .pj-fv:has(> .pj-fv-one) { flex-wrap: wrap; column-gap: var(--space-inline); }
+  .pj-fv-one { display: inline-flex; align-items: center; gap: var(--space-pair); }
   .pj-fv-name { color: var(--fg-muted); }
   .pj-fv-text { overflow-wrap: anywhere; }
   .pj-fv-num { font-variant-numeric: tabular-nums; }
