@@ -53,7 +53,9 @@ jobs:
       # The version the agents' image has (crates/githostd/Dockerfile).
       - name: Claude Code
         run: |
-          npm install -g "$(grep -o '@anthropic-ai/claude-code@[0-9.]*' crates/githostd/Dockerfile | head -1)"
+          v=$(sed -n 's/^ARG CLAUDE_CODE=\([0-9][0-9.]*\)$/\1/p' crates/githostd/Dockerfile)
+          test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
+          npm install -g "@anthropic-ai/claude-code@$v"
           claude --version
       - name: Sandbox
         if: runner.os == 'Linux'
