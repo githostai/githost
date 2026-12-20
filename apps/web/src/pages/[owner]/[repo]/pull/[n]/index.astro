@@ -38,7 +38,7 @@ import * as MergeClient from "@githost/repo/merge-client";
 import * as OverlapsClient from "@githost/repo/overlaps-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import { assignable } from "../../../../../lib/repo/assignable";
-import { bodies, labelOf, lineCommentOf, milestoneOf, onRepo, overlapIds, overlapOf, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, sourceRepoIds, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
+import { bodies, labelOf, lineCommentOf, milestoneOf, onRepo, overlapIds, overlapOf, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, sourceRepoIds, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
@@ -116,7 +116,7 @@ const data = await load(Astro, async () => {
   const sessions = whole.sessions ?? [];
   const lineComments = page.threads.items.flatMap((t) => t.comments);
   const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
-  const [who, html, readable] = await Promise.all([
+  const [who, html, readable, owners] = await Promise.all([
     nameAll(s, [
       ...pullIds(page.pull),
       ...timelineIds(page.timeline),
@@ -130,6 +130,7 @@ const data = await load(Astro, async () => {
     ]),
     bodies(s, place, [page.pull.issue.body, ...comments.map((c) => c.body), ...page.reviews.map((r) => r.body), ...lineComments.map((c) => c.body)]),
     readableNames(s, sourceRepoIds(page.timeline, found.repoId)),
+    headOwners(s, page.pull),
   ]);
   return {
     page,
@@ -142,6 +143,7 @@ const data = await load(Astro, async () => {
     whole,
     who,
     readable,
+    owners,
     labels: byLabel?.labels ?? page.labels,
     milestones: (menuQ.milestones === menuQ.labels ? byLabel : byOther)?.milestones ?? page.milestones,
     html: {
@@ -155,7 +157,7 @@ const data = await load(Astro, async () => {
 if (data instanceof Response) return data;
 const { page, who } = data;
 const pull = withMergeBox(
-  { ...pullOf(page.pull, who), ...(data.html.body === undefined ? {} : { body_html: data.html.body }), viewer: pullViewerOf(page.viewer, page.pull), provenance: provenanceOf(data.sessions, data.sessionsTotal, who), merge_queue_entry: pullQueueEntry(data.whole, who) },
+  { ...withHeadOwner(pullOf(page.pull, who), page.pull, data.owners), ...(data.html.body === undefined ? {} : { body_html: data.html.body }), viewer: pullViewerOf(page.viewer, page.pull), provenance: provenanceOf(data.sessions, data.sessionsTotal, who), merge_queue_entry: pullQueueEntry(data.whole, who) },
   data.box,
   who,
   { required: data.queue.required, queued: data.queue.queued, mayMerge: repo.permissions?.push === true, me: me?.name },
