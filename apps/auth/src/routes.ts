@@ -635,7 +635,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 8,
     summary:
-      "At the owner, a site administrator's restore of an agent from a backup (api asked auth first), no wider than it was: its creator by login, the owner itself, a person here (an organization's: the directory, 1) or another of the owner's agents, whose chain this owner's list gives; else the person owner, or the organization as its root. An unresolved creator, or a grant pending or empty, leaves it no access until a site administrator sets its grant once. Then as POST /agents: a name no team has (1), takeIdBlock (≤1), its POST / (1), the directory's index (1), its first token only when asked (≤1), the child record at a creator who isn't the owner (≤1), and a half-made agent's GET /grant when a retry finishes it (≤1).",
+      "At the owner, a site administrator's restore of an agent from a backup (api asked auth first), no wider than it was: its creator by login, the owner itself, a person here (an organization's: the directory, 1) or another of the owner's agents, whose chain this owner's list gives; else the person owner, or the organization as its root. An unresolved creator, or a grant pending or empty, leaves it no access until a site administrator sets its grant once. A stop it had (`stopped`) is made with it, in its construction, as it was: its stopper's login, when, as what and why; the id behind the login is one of this owner's agents by that name for an agent's stop, else the restoring administrator's. Then as POST /agents: a name no team has (1), takeIdBlock (≤1), its POST / (1), the directory's index (1), its first token only when asked (≤1), the child record at a creator who isn't the owner (≤1), and a half-made agent's GET /grant when a retry finishes it (≤1).",
     rows: { read: 20, written: 16 },
   },
   {
@@ -860,7 +860,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["engine"], "container")],
     subrequests: 1,
     summary:
-      "May the agent the engine's claim names call Claude now. Read at the agent (GET /session/ends, 1). With a message call in the body ({call}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
+      "May the agent the engine's claim names call Claude now. Read at the agent (GET /session/ends, 1). With a message call in the body ({call, model, effort}), the agent asks the budget it spends from instead (POST /budget/ask, 1): `ended` once it was stopped or retired, `model` when what it names lies past its session's limit, `budget` when nothing is left, else `budgetId`, the budget that takes what the call costs (POST /usage/claude).",
   },
   {
     aspect: "claude",
@@ -1609,7 +1609,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "budget")],
     subrequests: 6,
     summary:
-      "May a call to Claude go (auth's own for the agent's owner, POST /claude/spend)? `ended` once it was stopped or retired, `spent` when nothing is left of the budget it spends from, its own or one above it (POST /budget/below/ask there, 1, and 1 for each it's passed on to), else `go` and which budget that is. Nothing is held for the call: what it costs is written when it's known.",
+      "May a call to Claude go (auth's own for the agent's owner, POST /claude/spend)? `ended` once it was stopped or retired; `beyond` when the {model, effort} it names lies past the limit its live session's starter set (that session's row, 1 R); `spent` when nothing is left of the budget it spends from, its own or one above it (POST /budget/below/ask there, 1, and 1 for each it's passed on to); else `go` and which budget that is. Nothing is held for the call: what it costs is written when it's known.",
   },
   {
     aspect: "budget",

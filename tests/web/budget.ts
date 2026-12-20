@@ -102,7 +102,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/commit/[oid].astro": 11, // +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
   "[owner]/[repo]/commits.astro": 9, // refs, the page of history, the listed commits' checks rolled up (…/ci/states, one call), plus the shell's and page's fixed calls (was 8 while the checks were a gap)
   "[owner]/[repo]/compare.astro": 18, // refs, repo, compare, the open pull request for this head and base (branches, writers), plus the shell's and page's fixed calls; a refused "Create pull request" post adds POST /pulls; a head in another repository of the fork network adds its name (1), its branches (1) and the repositories to choose from (the parent 2, the forks 4)
-  "[owner]/[repo]/index.astro": 18, // the Overview: on a fork, its parent's name, whether the viewer reads it, and how the branch stands (3, lib/repo/forks.ts); who is added directly, repo (with its description), refs, the ref log (30), open pulls (100), the README, the status-and-projects summary, the status rendered, the read marker, the watches, plus the shell's fixed calls (was 10, when a root was one or the other)
+  "[owner]/[repo]/index.astro": 15, // the Overview: on a fork, its parent's name, whether the viewer reads it, and how the branch stands (3, lib/repo/forks.ts); who is added directly, repo (with its description), refs, the ref log (30), open pulls (100), the README, the people they name, plus the shell's fixed calls (was 18 with the status read from files, githost/githost#417)
   // The Projects tab (lib/projects/repo-projects.ts): the repository's linked Projects. The shell's 2,
   // the repository (2), the caller's standing with its owner (1, signed in and not the owner: whether
   // the owner's private Projects show), then one directory batch, a page of 30 with the Open and
@@ -114,7 +114,6 @@ export const CEILINGS: Record<string, number> = {
   // (1). New
   // project folder commits (1), then redirects; refused, the page after it (+1).
   "[owner]/[repo]/projects/index.astro": 10,
-  "[owner]/[repo]/projects/[...path].astro": 12, // a project folder's page: the repository (2), its record summary (1), then the people it names, the status and the plan rendered, the read marker, the watches (1 each), the viewer's standing with the owner and the Project tied to the folder (2), plus the shell's 2
   "[owner]/[repo]/issues/[n].astro": 13, // +2 a refused relationship, drawn with what was typed: the title search that found it (repo reads reviews) and its refused write; repo, …/issues/:n/page (issue, its timeline's window: head, Load more slice, tail), …/issues/:n/lists (menus), what agents said they're on about it (1), plus the shell's and page's fixed calls
   "[owner]/[repo]/issues/index.astro": 11,
   "[owner]/[repo]/issues/new.astro": 8,
@@ -167,7 +166,7 @@ export const CEILINGS: Record<string, number> = {
   // itself (auth's page read) and what it may use (2), for its header, the transcript's first page, the names, the owner's runners,
   // its activity (its acts, 4) and the issue it was woken from; then its goal's repository and title (2), plus the shell's 2.
   "agents/[...name]/sessions/[id].astro": 19,
-  "agents/index.astro": 21, // a message refused because its readers changed: the agent by login, its chain, their names (3) and its issue's repository (1), with no stops; at most, whatever the number of agents: your organizations (2), what each agent last said (its owners, up to four of their lists, the names: 6; again from the newest for a refused cursor, which then reads no stops), what stopped by itself (6), the titles of what the page names (1), plus the shell's 2 (lib/account/spoke.ts)
+  "agents/index.astro": 21, // a message refused because its readers changed: the agent by login, its chain, their names (3) and its issue's repository (1), with no stops; at most, whatever the number of agents: your organizations (2), what each agent last said (its owners, up to four of their lists, the names: 6; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), what stopped by itself (6), the titles of what the page names (1), plus the shell's 2 (lib/account/spoke.ts): 18
   "agents/everyone.astro": 17, // a site administrator's every agent (main's /agents, as it was): your organizations (2), the agents and people (3), the latest events (1), each agent's newest words, the decisions and pull requests ready for you (3), who and which repositories they name (2), what the agents' words point to (1), the words of the newest answers (2), plus the shell's 2 (lib/account/at-work.ts)
   "agents/stopped.astro": 8, // your organizations (1), the viewer as owner (1), the tree (again from the top for a refused cursor, 2), the sessions' moments (1), which goals' repositories the viewer reads (1), plus the shell's 2; a restart is one call and a redirect (lib/account/stopped.ts)
   "agents/tree.astro": 9, // your organizations (2), whether the viewer has agents of their own (1, when nothing was asked), below one agent its name (1), the team with its newest statuses (1), which of their issues' repositories the viewer reads (1), and for an agent its person (1), plus the shell's 2 (lib/account/team.ts readMembers)
@@ -182,7 +181,7 @@ export const CEILINGS: Record<string, number> = {
   "notifications/index.astro": 18, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names), and which of the asks' repositories are archived (1)
   "notifications/new.astro": 4, // the shell's 2; sending, the agent by name (1) and its Inbox (1), then a redirect
   "notifications/[id].astro": 10, // the shell's, the thread, marking it read, your replies to an agent (the directory, its timeline), the reader's organizations for someone else's agent (2); a reply sends instead of reading (POST /api/v3/users/:login/messages)
-  "orgs/[org]/agents.astro": 16, // an open box's repository (1); the org (who you are in it: 2), what its agents last said (4; again from the newest for a refused cursor, which then reads no stops), for its owners what stopped by itself (6), the titles of what the page names (1), plus the shell's 2 (lib/account/spoke.ts)
+  "orgs/[org]/agents.astro": 17, // an open box's repository (1); the org (who you are in it: 2), what its agents last said (4; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), for its owners what stopped by itself (6), the titles of what the page names (1), plus the shell's 2 (lib/account/spoke.ts)
   "orgs/[org]/settings/agents.astro": 10, // the org (who you are in it) and its agents, Settings' own (whether the host has plans, for its Billing link), plus the shell's fixed calls; an action is one write in place of a read
   "orgs/[org]/people.astro": 11, // the org (3), the shell's 2; a member reads a page of members and their names (2); an owner, members and invitations named in one call (4) and how many owners (1); an owner's change is the Tenant's write (inviting names the invitee first), then a redirect
   // A Project (GitHub's Projects v2, lib/projects/project-page.ts): the shell's 2, the directory's
@@ -191,7 +190,8 @@ export const CEILINGS: Record<string, number> = {
   // and the caller's role too, and a cell's Load more or a group's Show more its page beside it (+1).
   // A write posts to the view (lib/projects/project-write.ts): the
   // shell's 2, the directory's number (1), then one PATCH (1); for a set the fields, which say how
-  // to read its values, and the PATCH (2); for Add item the draft and its column's values (2). Then
+  // to read its values, and the PATCH (2); for Add item the draft and its column's values (2); for
+  // Check other owners one POST (1), which a page with JavaScript makes by itself, a round at a time. Then
   // it redirects (303) to the view, a request of its own. It redirects rather
   // than drawing the view in the same answer so a reload never posts again and the POST stays under
   // the GET's ceiling: drawing it there would add the page (and a Load more's cell) to the write.
@@ -206,10 +206,10 @@ export const CEILINGS: Record<string, number> = {
   // of its updates (1). A post, an edit or a delete is the Project (1) and the write (1), then redirects.
   "orgs/[org]/projects/[n]/updates.astro": 4,
   "users/[user]/projects/[n]/updates.astro": 4,
-  // Export view data (lib/projects/view-export.ts): the Project (1), and the whole view in one read
-  // from its object (1), whatever the number of items. A file, so no shell.
-  "orgs/[org]/projects/[n]/views/[v]/export.ts": 2,
-  "users/[user]/projects/[n]/views/[v]/export.ts": 2,
+  // Export view data (lib/projects/view-export.ts): the shell's 2, the Project (1), and the whole view
+  // in one read from its object (1), whatever the number of items.
+  "orgs/[org]/projects/[n]/views/[v]/export.ts": 4,
+  "users/[user]/projects/[n]/views/[v]/export.ts": 4,
   "orgs/[org]/projects/[n]/views/[v].astro": 9,
   "orgs/[org]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
   "users/[user]/projects/[n]/index.astro": 4,

@@ -1,5 +1,5 @@
 // The audit log's types: who changed who may do what, through what, and the whole of it before and
-// after (program projects/platform/notebooks/audit-log.md; product-head's who-gave-access.md).
+// after (githost's wiki, How-the-audit-log-works; product-head's who-gave-access.md).
 //
 // Each object that holds access keeps a log of its own (audit-sql.ts), because an entry is written
 // in the transaction of the change or the change doesn't happen, and no transaction spans two

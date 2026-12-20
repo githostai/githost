@@ -87,8 +87,9 @@ void describe("a credential on a public repository it leaves out", () => {
     path: string,
     credential: string,
     body: unknown,
+    method = "POST",
   ): Promise<unknown> {
-    const res = await call(path, credential, { method: "POST", body });
+    const res = await call(path, credential, { method, body });
     const text = await res.text();
     strictEqual(res.status, 201, path + ": " + text);
     return JSON.parse(text);
@@ -184,12 +185,12 @@ void describe("a credential on a public repository it leaves out", () => {
     );
     // An agent whose grant is set as a restore sets it: the API's way to give one a list.
     const agent = OWNER + "/granted";
-    const bot = await made("/api/principals", token, {
-      name: agent,
-      kind: "agent",
-      owner: OWNER,
-      restore: { creator: OWNER, grant: "empty" },
-    });
+    const bot = await made(
+      `/api/admin/accounts/${encodeURIComponent(agent)}`,
+      token,
+      { restore: { creator: OWNER, grant: "empty" } },
+      "PUT",
+    );
     const set = await call(
       `/api/admin/accounts/${encodeURIComponent(agent)}/grant`,
       token,

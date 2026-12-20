@@ -6,6 +6,8 @@
 import type * as Repo from "../repo/repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReplicationSql from "../replication/replication-sql.ts";
+import { EXPORTED } from "../export/export-tables.ts";
+import * as RestoreSegment from "../export/restore-segment.ts";
 import * as EventsSql from "./events-sql.ts";
 
 /** How long the log keeps a row: GitHub's events API's 90 days. */
@@ -56,21 +58,26 @@ async function moveExpired(
   // The stream's own puts are machinery, and were sent: they aren't kept.
   const kept = rows.filter((r) => r.type !== "stream.put");
   const key = segmentKey(context.entity.repoId, first.seq, last.seq);
+  const text =
+    kept
+      .map((r) =>
+        JSON.stringify({
+          ...r,
+          payload: JSON.parse(r.payload) as unknown,
+          mentions:
+            r.mentions === null ? null : (JSON.parse(r.mentions) as unknown),
+        }),
+      )
+      .join("\n") + "\n";
   if (kept.length > 0)
-    await context.env.packs.put(
-      key,
-      kept
-        .map((r) =>
-          JSON.stringify({
-            ...r,
-            payload: JSON.parse(r.payload) as unknown,
-            mentions:
-              r.mentions === null ? null : (JSON.parse(r.mentions) as unknown),
-          }),
-        )
-        .join("\n") + "\n",
-      { httpMetadata: { contentType: "application/jsonl" } },
-    );
+    await context.env.packs.put(key, text, {
+      httpMetadata: { contentType: "application/jsonl" },
+    });
+  // Who it names, as a restore reads them, so a backup's people hold them (githost#197).
+  const people =
+    kept.length > 0
+      ? RestoreSegment.accountsOf(text, EXPORTED["repo_events"] ?? {})
+      : [];
   context.storage.transactionSync(() => {
     EventsSql.segmented(sql, {
       first: first.seq,
@@ -79,6 +86,7 @@ async function moveExpired(
       lastAt: last.at,
       events: kept.length,
       key: kept.length > 0 ? key : "",
+      people,
     });
   });
   if (rows.length === SEGMENT_ROWS) return now;

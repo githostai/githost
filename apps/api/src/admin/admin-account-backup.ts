@@ -1,8 +1,8 @@
 // An administrator's reads and writes of one account, at main's paths, as scripts/backup.ts exports
 // and restores accounts (B-17..B-20):
 // - `GET /api/admin/accounts/:name` → the account as a backup carries it: its profile, a person's
-//   rate caps and sign-in identities, an agent's owner, creator, grant and the ceiling a person
-//   chose for it (repositories by owner/name, so a restore resolves them on another instance);
+//   rate caps and sign-in identities, an agent's owner, creator, grant, the ceiling a person
+//   chose for it and the stop that stands on it (repositories by owner/name, so a restore resolves them on another instance);
 // - `GET /api/v3/admin/accounts/:login/plan` → its plan and usage as it sees them, and `assignment`, the plan set for it;
 // - `PUT /api/v3/admin/accounts/:login/plan {plan, reason?, changed_at?}` → {account, plan};
 // - `PATCH /api/v3/admin/users/:login/rate_limit {rate_limit}` → {login, rate_limit}, the caps by
@@ -234,6 +234,18 @@ async function getAdminAccount(
             at: new Date(chosen.at).toISOString(),
             grant: named(chosen.grant),
           },
+    // The stop that stands on it (#197), which its restore makes it with: who by their login then,
+    // when, as what (which says who may lift it) and why. Null: none. A stop because its creator
+    // left the organization isn't one: the restore's members say that again.
+    stopped:
+      tree.stopped?.reason === "stopped"
+        ? {
+            by: tree.stopped.by,
+            at: new Date(tree.stopped.at).toISOString(),
+            rank: tree.stopped.rank,
+            why: tree.stopped.why,
+          }
+        : null,
     identities: [],
   });
 }
