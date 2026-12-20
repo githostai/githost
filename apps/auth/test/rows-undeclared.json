@@ -40,7 +40,6 @@
   "AccountDomain PUT /runners/:id/allowed/:accountId",
   "AccountDomain PUT /runners/:id/capacity",
   "AccountDomain message billing/stripe",
-  "AccountDomain message budget/close",
   "AccountDomain message budget/raised",
   "AccountDomain message budget/spend",
   "AccountDomain message budget/spent",

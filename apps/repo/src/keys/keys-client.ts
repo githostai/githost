@@ -7,7 +7,7 @@ import {
   fetchDomain,
   formatAuthorization,
 } from "@githost/lib/domain-fetch";
-import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import * as Keys from "./keys.ts";
 
 interface KeysAccess {
@@ -84,6 +84,22 @@ const list = async (
   home: Keys.Home,
 ): Promise<Keys.Answer> =>
   (await call(access, home, "GET", "/keys")).json<Keys.Answer>();
+
+/** GET /keys/named/:name: the key's number and version, or undefined when none has that name. */
+async function named(
+  access: KeysAccess,
+  home: Keys.Home,
+  name: string,
+): Promise<Keys.Named | undefined> {
+  try {
+    return await (
+      await call(access, home, "GET", "/keys/named/" + encodeURIComponent(name))
+    ).json<Keys.Named>();
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return undefined;
+    throw error;
+  }
+}
 
 const view = async (
   access: KeysAccess,
@@ -374,6 +390,7 @@ export {
   givenTo,
   held,
   list,
+  named,
   mirrorKey,
   moved,
   remove,
