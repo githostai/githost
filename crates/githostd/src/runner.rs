@@ -872,7 +872,9 @@ const LEASE_RENEW: Duration = Duration::from_secs(60);
 /// How soon the lease is asked again while the file's token has expired unrefreshed.
 const LEASE_RETRY: Duration = Duration::from_secs(10);
 
-/// The waits between tries to put back a login's last refresh, before its file goes.
+/// The waits between tries to put back a login's last refresh, before its file goes. What lets it go
+/// (a session's end, the next launch) waits for them: seconds while the store refuses, and about two
+/// minutes if it hangs, at thirty seconds a try. That costs less than its owner signing in again.
 const LAST_REFRESH_AGAIN: [Duration; 3] = [
     Duration::from_secs(1),
     Duration::from_secs(2),
@@ -1129,8 +1131,9 @@ fn not_saved(person: &Path, home: &Path) -> Vec<PathBuf> {
         home.join("clones"),
         home.join("githostd.sock"),
         // A person's own sign-in to Claude, where someone signed in here: theirs, and never
-        // githost's to keep. It ends with the container.
-        person.join(".claude/.credentials.json"),
+        // githost's to keep. It ends with the container. Under Remote Control it can still be here at the
+        // last save, while its last refresh waits to be put back.
+        crate::claude_login::file(person),
     ];
     skip.extend(CLAUDE_PROCESSES.map(|p| person.join(".claude").join(p)));
     skip
@@ -2651,9 +2654,20 @@ impl Runner {
     /// the lease is renewed each minute, or at once when the file's token has expired unrefreshed
     /// (Claude Code's own refresh failed: the store may have a new login for it). The answer may be
     /// a new login (`reseed`), or that it's lost or forgotten (`lose_login`). The store is asked
-    /// with no lock held: a slow answer holds up nothing else. False while the file holds a refresh
-    /// the store hasn't answered for.
-    fn keep_login(&self) -> bool {
+    /// with no lock held: a slow answer holds up nothing else.
+    fn keep_login(&self) {
+        self.ask_store(true);
+    }
+
+    /// Only a refresh put back, as the lease is about to be let go: a renewal would gain nothing, and
+    /// a store that hangs would cost it thirty seconds. False while the store hasn't answered for one.
+    fn keep_refresh(&self) -> bool {
+        self.ask_store(false)
+    }
+
+    /// `keep_login`'s call to the store, or `keep_refresh`'s. False while the file holds a refresh the
+    /// store hasn't answered for.
+    fn ask_store(&self, renew: bool) -> bool {
         let Some(c) = &self.cfg.container else {
             return true;
         };
@@ -2667,9 +2681,10 @@ impl Runner {
         else {
             return true;
         };
-        let due = since >= LEASE_RENEW
-            || (since >= LEASE_RETRY
-                && crate::claude_login::expired(&self.person, crate::util::now() * 1000));
+        let due = renew
+            && (since >= LEASE_RENEW
+                || (since >= LEASE_RETRY
+                    && crate::claude_login::expired(&self.person, crate::util::now() * 1000)));
         let store = crate::claude_login::Store::new(c.login_door());
         let (answer, at, refreshed) = match crate::claude_login::refreshed(&self.person, known) {
             Some((pair, at)) => (store.put(&pair, generation), at, true),
@@ -2830,7 +2845,7 @@ impl Runner {
         // Once the file's gone nothing can keep the refresh in it, and its owner would have to sign in
         // again, so a store that can't take it now is asked a few times more.
         let mut waits = LAST_REFRESH_AGAIN.into_iter();
-        while !self.keep_login() {
+        while !self.keep_refresh() {
             let Some(wait) = waits.next() else {
                 break;
             };
@@ -6033,7 +6048,7 @@ impl Runner {
         }
         // Given back before the save, so the next container isn't refused it; but asking again for a
         // refresh the store couldn't take comes after, as a container told to stop has seconds.
-        let kept = self.keep_login();
+        let kept = self.keep_refresh();
         if kept {
             self.give_back_login();
         }
