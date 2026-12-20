@@ -1735,6 +1735,7 @@ describe("a fork head's repository", () => {
     archived: false,
     createdAt: 1,
     description: "mona's fork",
+    topics: [],
     defaultBranch: "main",
     parentId: PIN.id,
     updatedAt: 2,
