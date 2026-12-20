@@ -26,7 +26,7 @@ const json = (body: unknown, status = 200): Response =>
     headers: { "Content-Type": "application/json" },
   });
 
-/** A page's `after`: a whole row number, 0 by default (B-3). */
+/** A page's `after`: a whole row number, 0 by default. */
 function afterOf(url: URL): number {
   const raw = url.searchParams.get("after") ?? "0";
   const n = /^\d{1,16}$/.test(raw) ? Number(raw) : NaN;

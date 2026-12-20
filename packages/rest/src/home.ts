@@ -282,7 +282,7 @@ function offsetAt(zone: string, at: number): number {
 }
 
 /** The start of the reader's day `back` days before the one `at` is in, as an instant. */
-function dayStart(zone: string, at: number, back: number): number {
+export function dayStart(zone: string, at: number, back: number): number {
   const local = new Date(at + offsetAt(zone, at));
   const midnight = Date.UTC(
     local.getUTCFullYear(),

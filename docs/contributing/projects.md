@@ -13,13 +13,13 @@ table, a board or a roadmap. What GitHub's does, ours does too, in GitHub's word
 
 ## Where the code is
 
-| What | Where |
-| --- | --- |
-| A Project's data, one Durable Object each: fields, items, views, charts, workflows, status updates | `apps/repo/src/projects/` |
-| What an issue tells its Projects, and what a Project asks of an issue | `apps/repo/src/project-items/`, in the repository's object |
-| Reading and writing for the pages | `apps/web/src/lib/projects/` |
-| What's drawn | `apps/web/src/components/projects/` |
-| GraphQL, REST and the agents' tools | `graphql-projects.ts` and `rest/projects-ops.ts` in `apps/api/src`, `projects-tools.ts` in `apps/mcp/src/tools` |
+| What                                                                                               | Where                                                                                                           |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| A Project's data, one Durable Object each: fields, items, views, charts, workflows, status updates | `apps/repo/src/projects/`                                                                                       |
+| What an issue tells its Projects, and what a Project asks of an issue                              | `apps/repo/src/project-items/`, in the repository's object                                                      |
+| Reading and writing for the pages                                                                  | `apps/web/src/lib/projects/`                                                                                    |
+| What's drawn                                                                                       | `apps/web/src/components/projects/`                                                                             |
+| GraphQL, REST and the agents' tools                                                                | `graphql-projects.ts` and `rest/projects-ops.ts` in `apps/api/src`, `projects-tools.ts` in `apps/mcp/src/tools` |
 
 Every write is a plain form posting to the view, or to the item's own address from its panel, so all of it works
 without JavaScript. Scripts add drag, folding and keyboard moves. The web, the API and the tools all go through the
@@ -46,8 +46,9 @@ hold them there.
 - **An empty "No Status" group isn't drawn,** unless there'd be no group at all. An option with no items stays, as a
   place to add or drop one.
 - **A card's Move menu lists every value of its field,** because a group on a later page isn't there to drop on.
-- **Dropping a card in another person's lane assigns it to them.** Moving it between columns leaves its assignees alone.
-- **A column's menu writes only that column or option,** never the whole list, so a change someone else made stays.
+- **Dropping a card in another person's lane assigns it to them,** in place of the person whose lane it left. Moving it between columns leaves its assignees alone.
+- **A column's menu leaves the other columns as they are.** Its limit, hiding and details write only that column or
+  option. Adding or deleting one writes the field's options, read just before, and is refused if they changed in between.
 - **On a phone, a board opens on the first column that holds a card.**
 
 ## Who may do what
@@ -70,7 +71,9 @@ the page asks for them in rounds (`ProjectOwners.astro`):
   asked every time.
 - Without JavaScript, or when the rounds run out, **Check other owners** does it.
 
-GraphQL, REST and the agents' tools have no round to ask for.
+GraphQL, REST and the agents' tools have no round to ask for. They answer an item whose owner wasn't asked as GitHub's
+redacted one, the same as an item its reader may not see: `REDACTED` in GraphQL, no content in REST, and `redacted` from the
+tools. Nothing in the answer says which of the two it was.
 
 ## No copy of an issue's text
 
@@ -110,10 +113,12 @@ changes; past that, the chart starts at the oldest one it read and says so.
 
 - **A refused save** draws the page again with what was typed. A draft's form carries a digest of the text it was drawn
   with, because the item's own time also moves when its Status changes.
-- **A save whose answer was lost** may have gone through. **Try again** is offered only where the write names the item's
-  time (`expect`), so that a second try can't apply twice. If it's refused, the page says the item "had changed
-  already", since the change may have been the first try.
-- **A field's save** names the time the field was read, so it can't write over options someone else has just added.
+- **A save whose answer was lost** may have gone through. **Try again** is offered for every write but adding an item,
+  which would add it twice. A move or a value names the item's time (`expect`), and archiving or restoring twice does no
+  more than once. If a second try is refused, the page says the item "had changed already", since the change may have
+  been the first try.
+- **A field's save** changes one thing on the field as it is now, read just before, and is refused if the field changed
+  in between. So it can't write over options someone else has just added.
 
 ## Where the API goes further than GitHub's
 
@@ -122,7 +127,7 @@ changes; past that, the chart starts at the oldest one it read and says so.
   changes: an unset key sent as null would clear the rest of the view.
 - **The agents' tools take names, not ids.** The Project itself resolves a field, option or iteration by the name people
   see, so setting a value is one call.
-- **A Project's node id** is `PVT_` and its number in base64, so `PVT_NA` is real and not a placeholder.
+- **A Project's node id** is `PVT_` and its id (not the number in its address) in base64, so `PVT_NA` is real and not a placeholder.
 
 ## Checking a change
 

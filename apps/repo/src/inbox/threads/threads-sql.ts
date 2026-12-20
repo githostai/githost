@@ -558,6 +558,51 @@ function doneThread(sql: SqlStorage, threadId: number): string | undefined {
     .toArray()[0]?.key;
 }
 
+/** Away this long, and the next look starts a new visit (githost#157, "Since they last looked"). */
+const VISIT_GAP_MS = 30 * 60_000;
+/** Within a visit, when it was last seen is kept to the minute: a load a minute writes nothing. */
+const VISIT_TICK_MS = 60_000;
+
+/**
+ * A look at Home at `now`: where "since" counts from, the start of the visit before this one, or null
+ * on a first visit. A visit starts after VISIT_GAP_MS away and holds still while it lasts, on every
+ * device, with nothing to press. Three markers (visit:start, visit:last, visit:since), read together.
+ */
+function visit(sql: SqlStorage, now: number): number | null {
+  const held = new Map(
+    sql
+      .exec<{ thing: string; at: number }>(
+        "SELECT thing, at FROM marks WHERE thing IN ('visit:start', 'visit:last', 'visit:since')",
+      )
+      .toArray()
+      .map((r) => [r.thing, r.at] as const),
+  );
+  const put = (thing: string, at: number) =>
+    sql
+      .exec(
+        "INSERT INTO marks (thing, at) VALUES (?, ?) ON CONFLICT (thing) DO UPDATE SET at = excluded.at RETURNING thing",
+        thing,
+        at,
+      )
+      .toArray();
+  const start = held.get("visit:start");
+  const last = held.get("visit:last");
+  const since = held.get("visit:since") ?? null;
+  if (start === undefined || last === undefined) {
+    put("visit:start", now);
+    put("visit:last", now);
+    return null;
+  }
+  if (now - last > VISIT_GAP_MS) {
+    put("visit:since", start);
+    put("visit:start", now);
+    put("visit:last", now);
+    return start;
+  }
+  if (now - last > VISIT_TICK_MS) put("visit:last", now);
+  return since;
+}
+
 /**
  * Move the read marker for `thing` to `at` unless it's already later (two tabs can't move it back);
  * `at` 0 only reads. Where it stood before.
@@ -623,6 +668,7 @@ export {
   insertNotice,
   listThreads as list,
   moveMark,
+  visit,
   readKeys,
   readThread as read,
   readUpTo,
