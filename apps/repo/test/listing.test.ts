@@ -2831,9 +2831,9 @@ describe("POST /agents/startable", () => {
     expect(await ask({ lander: mona, reader: null, agents })).toEqual(none);
   });
 
-  it("says whoever put it in place couldn't start one by hand, and its grant only to itself", async () => {
+  it("says whoever put it in place couldn't start one by hand, and leaves an agent lander's own switch to auth", async () => {
     await team();
-    // READY is above BELOW, and nobody's grant narrows it; it isn't above STOPPED.
+    // READY is above BELOW; it isn't above STOPPED.
     expect(
       await ask({
         lander: { id: READY, kind: "agent" },
@@ -2841,6 +2841,7 @@ describe("POST /agents/startable", () => {
         agents: [BELOW, STOPPED],
       }),
     ).toEqual({ states: ["could", "lander"] });
+    // A grant that starts no agents isn't judged here, by any reader: auth decides when a hook runs (#530).
     await deliver(READY, [
       {
         type: "account/grant",
@@ -2859,21 +2860,14 @@ describe("POST /agents/startable", () => {
         stopped: null,
       },
     ]);
-    expect(
-      await ask({
-        lander: { id: READY, kind: "agent" },
-        reader: mona,
-        agents: [BELOW],
-      }),
-    ).toEqual({ states: ["could"] });
-    // Its grant is told only to itself: mona can't read it otherwise.
-    expect(
-      await ask({
-        lander: { id: READY, kind: "agent" },
-        reader: { id: READY, kind: "agent" },
-        agents: [BELOW],
-      }),
-    ).toEqual({ states: ["lander"] });
+    for (const reader of [mona, { id: READY, kind: "agent" }])
+      expect(
+        await ask({
+          lander: { id: READY, kind: "agent" },
+          reader,
+          agents: [BELOW],
+        }),
+      ).toEqual({ states: ["could"] });
   });
 
   it("refuses more agents than one register.ts has hooks, and a body that isn't one", async () => {

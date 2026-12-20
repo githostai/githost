@@ -1790,15 +1790,20 @@ fn blame(cfg: &Cfg, repo: &str, g: &gix::Repository, o: &Value) -> Res<Out> {
         v["cached"] = json!(true);
         return Ok(Out::Json(200, v));
     }
-    let size = match root.lookup_entry_by_path(&path)? {
-        Some(e) if e.mode().is_blob() => g.find_header(e.object_id())?.size(),
+    let id = match root.lookup_entry_by_path(&path)? {
+        Some(e) if e.mode().is_blob() => e.object_id(),
         _ => return Ok(api::not_found("file")),
     };
+    let size = g.find_header(id)?.size();
     if size > MAX_BLAME_BYTES {
         return Ok(Out::Json(422, json!({
             "error": format!("Too large: {path} is {size} bytes, and blame reads files up to {MAX_BLAME_BYTES} bytes."),
             "cap": "size", "size": size,
         })));
+    }
+    // A binary file has no lines to blame: said as a 422, not gix's error, which is a 500.
+    if api::is_binary(&g.find_blob(id)?.data) {
+        return Ok(Out::Json(422, blame_binary(&path)));
     }
     let mut opts = gix::repository::blame_file::Options { rewrites: Some(Default::default()), ..Default::default() };
     if !ranges.is_empty() {
@@ -1812,7 +1817,12 @@ fn blame(cfg: &Cfg, repo: &str, g: &gix::Repository, o: &Value) -> Res<Out> {
         eprintln!("blame {repo} {path}: over the {cap:?} cap after {} commits, {:?}", caps.commits.get(), t.elapsed());
         return Ok(Out::Json(422, blame_capped(&path, cap, caps.commits.get(), t.elapsed())));
     }
-    let out = res?;
+    let out = match res {
+        Ok(out) => out,
+        // A version of it further back was binary. gix says so only in its message (gix-blame 0.21).
+        Err(e) if e.to_string().contains("a diff resource is binary") => return Ok(Out::Json(422, blame_binary(&path))),
+        Err(e) => return Err(e),
+    };
     let lines = if out.blob.is_empty() { 0 } else { out.blob.lines_with_terminator().count() };
     let mut commits = serde_json::Map::new();
     let mut hunks = Vec::with_capacity(out.entries.len());
@@ -1839,6 +1849,11 @@ fn blame(cfg: &Cfg, repo: &str, g: &gix::Repository, o: &Value) -> Res<Out> {
     v.as_object_mut().map(|m| m.remove("key"));
     v["cached"] = json!(false);
     Ok(Out::Json(200, v))
+}
+
+/// The 422 body of a blame of a binary file, or of one that was binary further back in its history.
+fn blame_binary(path: &str) -> Value {
+    json!({"error": format!("Binary: {path} is a binary file, or was one in its history, so it has no lines to blame.")})
 }
 
 /// Blame's caps, as GitHub times blame out: past either, blame stops and answers 422 with the
@@ -2781,6 +2796,24 @@ mod tests {
         );
         let v = blame_capped("hot.txt", Cap::Time, 7, std::time::Duration::from_secs(10));
         assert!(v["error"].as_str().unwrap().contains("(it took longer than 10 s)"), "{v}");
+    }
+
+    /// A binary file, or a text file that was binary further back, answers blame's 422, not gix's error.
+    #[test]
+    fn blame_refuses_a_binary_file() {
+        let r = crate::merge::tests::Repo::new("blame-binary");
+        r.commit("shot.webp", "RIFF\0\0WEBP", "a picture");
+        r.commit("was.dat", "\0\x01", "binary at first");
+        r.commit("was.dat", "text now\n", "then text");
+        let cfg = Cfg { data: r.dir.join("data"), ..crate::upload_tests::cfg("http://127.0.0.1:9") };
+        let g = r.open();
+        for path in ["shot.webp", "was.dat"] {
+            let Out::Json(status, v) = blame(&cfg, "o/r", &g, &json!({"commit": r.head().to_string(), "path": path})).unwrap() else {
+                panic!("{path}: not JSON");
+            };
+            assert_eq!(status, 422, "{path}: {v}");
+            assert!(v["error"].as_str().unwrap().starts_with(&format!("Binary: {path} is a binary file")), "{v}");
+        }
     }
 
     /// Log and compare under their caps: with room, the answers walks gave before (rev_walk's
