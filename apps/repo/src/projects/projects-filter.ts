@@ -287,8 +287,7 @@ function valueMatch(
     case "reviewers": {
       const want = lc(me(v));
       return (i) =>
-        factsOf(i)?.reviewers.some((r) => lc(r.person.login) === want) ===
-        true;
+        factsOf(i)?.reviewers.some((r) => lc(r.person.login) === want) === true;
     }
     case "author": {
       const want = lc(me(v));

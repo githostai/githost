@@ -400,9 +400,7 @@ function rowOf(
     assignees: f.assignees,
     labels: f.labels.map((l) => ({ name: l.name, color: l.color })),
     parent:
-      f.parent === null
-        ? null
-        : { number: f.parent, title: f.parentTitle },
+      f.parent === null ? null : { number: f.parent, title: f.parentTitle },
     subIssues: f.subIssues,
     linkedPulls: f.linkedPulls,
     reviewers: f.reviewers,
