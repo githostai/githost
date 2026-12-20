@@ -28,7 +28,7 @@ import { readOrg, type OrgRead } from "../account/orgs";
 import { failure } from "../collab-forms";
 import { ownerProjectsPath } from "../format";
 import { cursorAt, type CursorAt } from "../cursor-trail";
-import { load } from "../page";
+import { load, loadFound } from "../page";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 
@@ -345,7 +345,7 @@ export async function ownerList(
   }
   const search = listSearch(url.searchParams.get("query"));
   const at = cursorAt(url);
-  const read = await load(Astro, async () => {
+  const read = await loadFound(Astro, "These Projects", async () => {
     const dir = await s.directory();
     s.budget.spend("directory owner projects");
     const listed = listedProjects(dir, { owner: owner.id }, seen, {

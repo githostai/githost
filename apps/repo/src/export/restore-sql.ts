@@ -559,6 +559,7 @@ const REPO_SETTINGS = [
   "homepage",
   "default_branch",
   "settings",
+  "archived_at",
   "created_at",
   "updated_at",
   "pushed_at",
