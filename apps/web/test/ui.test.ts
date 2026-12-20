@@ -452,11 +452,11 @@ void describe("server rendering", () => {
     });
     assert.equal(res.status, 200);
     const html = await res.text();
-    // identify, the unread count; what's ready for her (her Inbox), when she was last caught up, whose
+    // identify, the unread count; what's ready for her (her Inbox) and her computers waiting, when she was last caught up, whose
     // agents she answers for; each owner's words and totals, and the owners' names (lib/home/read.ts);
     // the people named. Fixed, however many agents or pull requests: well inside web's budget.
     const used = Number(res.headers.get("x-githost-web-subrequests"));
-    assert.ok(used > 0 && used <= 17, `Home made ${String(used)} subrequests`);
+    assert.ok(used > 0 && used <= 18, `Home made ${String(used)} subrequests`);
     const section = (id: string) =>
       html.split(`id="${id}"`)[1]?.split("</section>")[0] ?? "";
     // No issue her agents are on is in a Project, so the goals of those she leads come first, then what's
@@ -485,6 +485,13 @@ void describe("server rendering", () => {
       section("ready-h").replace(/<[^>]+>/g, ""),
       /builder-1: @ada I kept one format\. Say if not\./,
     );
+    // Her laptop waits for her answer on its agents' transcripts: a row after what's asked of her, to its
+    // own page, where she chooses (githost#241). No answer here.
+    assert.match(
+      section("ready-h"),
+      /Stream large files<[\s\S]*?<a class="item-title" href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Transcripts from Ada(&#39;|')s laptop<[\s\S]*?>Choose<span class="sr-only"[^>]*> for Ada(&#39;|')s laptop</,
+    );
+    assert.doesNotMatch(section("ready-h"), /method="post"[^>]*computers/);
     assert.doesNotMatch(
       section("ready-h"),
       />Review<span class="sr-only"[^>]*> Stream large files/,

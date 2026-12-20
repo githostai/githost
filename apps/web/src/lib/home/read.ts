@@ -23,6 +23,9 @@ import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
 import { readReady, type ReadyLine } from "./ready";
+import { computersOf, type ComputersWaiting } from "./computers";
+import { machinesWaiting } from "../account/machines";
+import { isAgentId } from "@githost/directory/read";
 import { visitSince } from "../inbox/read";
 import { people, type People } from "../repo/collab";
 import { currentZone } from "../format";
@@ -60,6 +63,8 @@ export interface Home {
   readonly readyMore: boolean;
   /** What's ready couldn't be read, or not all of it: Home says so, never that nothing's ready. */
   readonly readyUnread: boolean;
+  /** Their computers waiting for their answer on its agents' transcripts (./computers.ts), after what's asked of them. */
+  readonly computers: ComputersWaiting;
   /** Where "since" counts from: the start of their visit before this one; undefined on a first, UNREAD where it failed. */
   readonly seen: number | undefined | Unread;
   /** What the agents the viewer answers for said last, whoever spoke last first. */
@@ -96,8 +101,9 @@ function totalsOf(
 /** Home's reads: see the bounds above. */
 export async function readHome(s: Services): Promise<Home> {
   const teams = readsOf(s);
-  const [ready, seen, saying, totals] = await Promise.all([
+  const [ready, computers, seen, saying, totals] = await Promise.all([
     orUnread(readReady(s)),
+    orUnread(readComputers(s)),
     orUnread(visitSince(s)),
     // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
     teams.then((t) => agentsSaid(s, t)),
@@ -139,7 +145,8 @@ export async function readHome(s: Services): Promise<Home> {
     totals,
     ready: lines,
     readyMore: ready !== UNREAD && ready.more,
-    readyUnread: ready === UNREAD || ready.partial,
+    readyUnread: ready === UNREAD || ready.partial || computers === UNREAD,
+    computers: computers === UNREAD ? { shown: [], more: 0 } : computers,
     seen,
     agents: issuesReadable(told, names),
     led: { ...saying.led, agents: issuesReadable(saying.led.agents, names) },
@@ -149,6 +156,13 @@ export async function readHome(s: Services): Promise<Home> {
     failing: readable === UNREAD ? UNREAD : readable.failing,
     who,
   };
+}
+
+/** The viewer's computers that wait for their answer: 1 call for a person, none for an agent or a stranger. */
+async function readComputers(s: Services): Promise<ComputersWaiting> {
+  if (s.viewerId === null || isAgentId(s.viewerId))
+    return { shown: [], more: 0 };
+  return computersOf(await machinesWaiting(s));
 }
 
 /** Whether the viewer has a repository they can push to: 1 call. Agents of their own are Home's own read. */
