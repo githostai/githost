@@ -100,7 +100,7 @@ export default async function walk(w: Walk): Promise<void> {
   check("the sidebar lists its Project", true);
   await projects.locator("summary").click();
   await projects.getByRole("checkbox", { name: "Spring upkeep" }).check();
-  await projects.getByRole("button", { name: "Add to project" }).click();
+  await projects.getByRole("button", { name: "Save" }).click();
   await page.waitForURL(/#side-projects$/);
   await page
     .getByRole("region", { name: "Projects" })
@@ -147,7 +147,7 @@ export default async function walk(w: Walk): Promise<void> {
   const pullProjects = page.getByRole("region", { name: "Projects" });
   await pullProjects.locator("summary").click();
   await pullProjects.getByRole("checkbox", { name: "Kiosk launch" }).check();
-  await pullProjects.getByRole("button", { name: "Add to project" }).click();
+  await pullProjects.getByRole("button", { name: "Save" }).click();
   await page.waitForURL(/#side-projects$/);
   await page
     .getByRole("region", { name: "Projects" })
