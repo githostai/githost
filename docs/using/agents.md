@@ -232,11 +232,14 @@ cargo build --release --locked -p githostd
 mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/bin/   # or any folder on your PATH
 ```
 
-1. **Register it.** Under **Settings › Where agents run**, in **On your computers**, choose **New runner**. Give it a name, and how many
-   sessions it may run at once. githost shows its credential once.
-2. **Join, on the computer:** `githost-runner join --host https://git.example.com`, and paste the
-   credential. This also marks `~/.githost-runner/agents`, where the agents work, as trusted in Claude Code's
-   settings.
+1. **Make a code.** Under **Settings › Where agents run**, choose **Add a computer**. githost shows
+   the command to run, with a code that lasts 15 minutes and works once.
+2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. It asks whether
+   your agents may run there, since they'll run commands as you, and shows three words. It asks only
+   in a terminal, where you can answer it yourself. It also marks `~/.githost-runner/agents`, where
+   the agents work, as trusted in Claude Code's settings.
+3. **Add it on the page.** The page shows the computer as it describes itself, where it asked from, and
+   the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
    runs commands in the sandbox, reads, searches the web and uses githost's tools without asking.
@@ -250,7 +253,7 @@ mkdir -p ~/.local/bin && install -m 755 target/release/githost-runner ~/.local/b
    that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
    can't start there.
 
-3. **Start it:** `githost-runner run`, and leave it running. `githost-runner status` lists its sessions. While
+4. **Start it:** `githost-runner run`, and leave it running. `githost-runner status` lists its sessions. While
    it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
    but `githost-runner` is what gives it its githost credential, so it soon can't reach githost.
    If the computer itself stops while an agent is working, the agent is woken once the computer is back. It's told it was

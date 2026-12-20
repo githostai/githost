@@ -3992,7 +3992,7 @@ void describe("server rendering", () => {
     assert.match(
       madeHtml,
       new RegExp(
-        `value="githost-runner join --host ${base.replace(/[.]/g, "\\.")} 7QK2-M4XD-9TWH"`,
+        `>githost-runner join --host ${base.replace(/[.]/g, "\\.")} 7QK2-M4XD-9TWH<`,
       ),
     );
     const joinPath = `/settings/runners/join/101-${"0".repeat(31)}1`;

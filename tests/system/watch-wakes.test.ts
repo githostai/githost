@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, describe, it } from "node:test";
 import { servePort } from "../port.ts";
+import { joinComputer } from "../runner/join.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -179,20 +180,19 @@ void describe("an agent waits for one thing", () => {
       listening,
       "serve exited before its runner listened:\n" + log.slice(-4000),
     );
-    ({ token: person } = await claimFirstAdminSession(base, code, PERSON));
+    let signedIn: string;
+    ({ token: person, session: signedIn } = await claimFirstAdminSession(
+      base,
+      code,
+      PERSON,
+    ));
     await rest("POST", "/api/v3/user/repos", person, {
       name: "shop",
       private: true,
     });
-    runner = String(
-      field(
-        await rest("POST", "/api/v3/user/runners", person, {
-          name: "box",
-          capacity: 2,
-        }),
-        "token",
-      ),
-    );
+    runner = (
+      await joinComputer(base, { session: signedIn, name: "box", capacity: 2 })
+    ).token;
   });
 
   after(async () => {

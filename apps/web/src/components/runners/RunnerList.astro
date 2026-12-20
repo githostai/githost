@@ -8,7 +8,6 @@
  * @example <RunnerList runners={runners} here="/settings/runners" host="https://githost.ai" whose="you" />
  */
 import Button from "../Button.astro";
-import CloneUrl from "../CloneUrl.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
 import Label from "../Label.astro";
@@ -39,7 +38,11 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
   {made ? (
     <div class="set-sheet"><div class="set-body stack-sm rl-made">
       <p>On the computer, in a terminal, run:</p>
-      <CloneUrl id="join-command" url={joinCommand(host, made.code)} label="The command" labelHidden copyLabel="Copy the command" size="md" />
+      <div class="rl-cmd-box" data-copy-scope>
+        <pre class="rl-cmd"><code id="join-command">{joinCommand(host, made.code)}</code></pre>
+        <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>
+        <p class="sr-only" role="status"><span class="copy-status"></span></p>
+      </div>
       <p class="rl-hint">It asks there whether {whose === "you" ? "your" : `${whose}’s`} agents may run on it. The code works once, for 15 minutes, and is shown only here. Don’t send it to anyone.</p>
       <p><Button href={`${here}/join/${encodeURIComponent(made.id)}`} variant="primary">Next: add the computer that answers</Button></p>
     </div></div>
@@ -117,6 +120,9 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
   .rl-why { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .rl-head-end { display: flex; align-items: center; gap: var(--space-3); }
   .rl-made p, .set-body > p { margin: 0; }
+  /* The command wraps rather than scrolls, so the code in it is read whole on a phone. */
+  .rl-cmd-box { display: flex; align-items: flex-start; gap: var(--space-2); }
+  .rl-cmd { flex: 1; margin: 0; padding: var(--space-2) var(--space-3); background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
   .rl-hint { font-size: var(--text-sm); color: var(--fg-muted); }
   .rl-name { font-weight: var(--fw-medium); }
   /* Each "·" belongs to the item after it and is clipped where that item starts a line (ui.md, "Separators"). */

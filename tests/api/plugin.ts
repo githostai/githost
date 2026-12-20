@@ -15,7 +15,8 @@ import {
   reporter,
 } from "../../plugins/githost/hooks/register.ts";
 import { live, session } from "../../plugins/githost/test/live.ts";
-import type { Helpers } from "./types.ts";
+import { joinComputer } from "../runner/join.ts";
+import { type Helpers, must } from "./types.ts";
 
 type Session = {
   id: string;
@@ -83,14 +84,11 @@ export async function run(t: Helpers): Promise<void> {
           ],
         },
       });
-      const runner = await ok<{ id: string; token: string }>(
-        "POST",
-        "/api/v3/user/runners",
-        {
-          auth: bearer(maya),
-          body: { name: `pl-${R}`, capacity: 1 },
-        },
-      );
+      const runner = await joinComputer(t.BASE, {
+        session: must(maya.session, "maya's session"),
+        name: `pl-${R}`,
+        capacity: 1,
+      });
       // The agent's own token, narrowed as a program narrows its workers'.
       const minted = await ok<{ token: string }>(
         "POST",
@@ -478,11 +476,11 @@ export async function run(t: Helpers): Promise<void> {
     "plugin: assigning an issue to an agent with no session starts it on that issue, as the assigner; a running one isn't started twice; a suspended one stays so, and the assigner is told why; one whose session was canceled starts again on the new issue (#8)",
     async () => {
       const pat = await t.mk("pl-as", "user");
-      const runner = await ok<{ id: string; token: string }>(
-        "POST",
-        "/api/v3/user/runners",
-        { auth: bearer(pat), body: { name: `pl-as-${R}`, capacity: 2 } },
-      );
+      const runner = await joinComputer(t.BASE, {
+        session: must(pat.session, "pat's session"),
+        name: `pl-as-${R}`,
+        capacity: 2,
+      });
       const agent = async (bare: string) =>
         (
           await ok<{ login: string }>("POST", "/api/v3/user/agents", {
@@ -632,11 +630,11 @@ export async function run(t: Helpers): Promise<void> {
       const own = made.token;
       const name = `pl-sleep-${R}`;
       const repo = await t.mkRepo(name, { writers: [pat.name, agent] });
-      const runner = await ok<{ id: string; token: string }>(
-        "POST",
-        "/api/v3/user/runners",
-        { auth: bearer(pat), body: { name: `pl-sleep-${R}`, capacity: 1 } },
-      );
+      const runner = await joinComputer(t.BASE, {
+        session: must(pat.session, "pat's session"),
+        name: `pl-sleep-${R}`,
+        capacity: 1,
+      });
       const started = await ok<{ id: string }>(
         "POST",
         `/api/v3/users/${encodeURIComponent(agent)}/sessions`,
@@ -760,11 +758,12 @@ export async function run(t: Helpers): Promise<void> {
       );
 
       // The asleep one: a session on the org's runner, started, then put to sleep.
-      const runner = await ok<{ id: string; token: string }>(
-        "POST",
-        `/api/v3/orgs/${org}/runners`,
-        { auth: bearer(pat), body: { name: `pl-tm-${R}`, capacity: 1 } },
-      );
+      const runner = await joinComputer(t.BASE, {
+        session: must(pat.session, "pat's session"),
+        org,
+        name: `pl-tm-${R}`,
+        capacity: 1,
+      });
       const started = await ok<{ id: string }>(
         "POST",
         `/api/v3/users/${encodeURIComponent(asleep.login)}/sessions`,
