@@ -497,7 +497,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "At the owner: the agent auth acts for marks its row in the owner's list (revoked or live, retired, its creator) as of its own clock; an older mark changes nothing (the agent's `tree/step` saga). The directory's row takes the mark first (1: revoked or live, a retirement, ordered by the mark's time); a retirement then frees the name.",
-    rows: { read: 10, written: 5 },
+    // A move to another creator writes the most: the row and its creator and path index entries, both
+    // creators' counts, and the agents/repath message for those below. Measured in the API suite: 12.
+    rows: { read: 10, written: 14 },
   },
   {
     aspect: "tree",
@@ -650,8 +652,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A page of the owner's agents, by name or as a tree (?tree=1), to the owner and an organization's members (whichMembers, 1). Each one's run, spend, stop and readiness, and whether its chain starts from someone who left the org, are its home Tenant's listing row (GET /agents/listing/rows, 1 for the page). ?creator= narrows it to one creator's, and a creator may read its own (an agent its children, a member what they made).",
-    // An agent is one row of the page. An agent reading the tree asks who made each maker that isn't on it.
-    rows: { read: 20, written: 0, each: { read: 2, written: 0, most: 100 } },
+    // Each agent on the page is its row, and for the tree, its maker's when that isn't on the page too.
+    // The fixed part is who the caller is to the owner. Measured in the API suite: 93 rows read for a
+    // page of 30.
+    rows: { read: 30, written: 0, each: { read: 2, written: 0, most: 100 } },
   },
   // Adding a computer with a code (src/join/; docs/contributing/runners.md, "Joining
   // a computer").
