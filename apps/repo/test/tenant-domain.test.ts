@@ -522,7 +522,7 @@ interface Model {
   readonly access: ReadonlyMap<string, Reach.Role>;
 }
 
-/** The rule as its statement reads (design/tenant.md, "The one rule"), written apart from its SQL. */
+/** The rule as its statement reads, written apart from its SQL. */
 function modelRank(
   m: Model,
   repoId: number,
@@ -1903,6 +1903,48 @@ describe("membership", () => {
     for (let i = 0; i < 4; i++)
       await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
     expect(await leftQueued()).toEqual([]);
+  });
+
+  it("tells auth an owner became a member, by a change of role or a restore, and of no other change", async () => {
+    await addAccount(env.directory, { id: A.member, login: "Lisa" });
+    const demoted = () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: unknown, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ payload: string }>(
+              "SELECT payload FROM actor_queue WHERE type = 'reach/owner-demoted'",
+            )
+            .toArray()
+            .map((row): unknown => JSON.parse(row.payload)),
+      );
+    const path = "/reach/members/" + String(A.member);
+    const admin: Caller = {
+      kind: "service",
+      iss: "api",
+      purpose: "admin",
+      for: null,
+    };
+    const put = (role: string) => ok(t(), "PUT", path, as("person"), { role });
+    const sent = async (): Promise<void> => {
+      for (let i = 0; i < 4; i++)
+        await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
+      expect(await demoted()).toEqual([]);
+    };
+    await put("member");
+    await put("owner");
+    await put("owner");
+    expect(await demoted()).toEqual([]);
+    await put("member");
+    expect(await demoted()).toMatchObject([{ memberId: A.member }]);
+    await sent();
+
+    await put("owner");
+    await ok(t(), "PUT", path + "/restore", admin, {
+      role: "member",
+    });
+    expect(await demoted()).toMatchObject([{ memberId: A.member }]);
+    await sent();
   });
 
   it("refuses removing or demoting the last owner, and allows it once another owner exists", async () => {
@@ -7734,6 +7776,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       labelIds: [],
       parent: null,
       typeId: null,
+      milestone: null,
       createdAt: 0,
       closedAt: null,
       mergedAt: null,
@@ -8976,6 +9019,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         labelIds: [],
         parent: null,
         typeId: null,
+        milestone: null,
         createdAt: 0,
         closedAt: null,
         mergedAt: null,
@@ -11275,6 +11319,56 @@ describe("the feed and reviews, as a reader sees them", () => {
       ).toBe(400);
   });
 
+  it("narrows by milestone as it's titled now, and has a deleted one's entries in none until it's restored", async () => {
+    const t = tenantName("org");
+    const milestone = (
+      seq: number,
+      number: number,
+      title: string,
+      deleted = false,
+    ): Ingest.StreamEvent => ({
+      type: "repo/milestone",
+      seq,
+      at: T0 + seq,
+      repoId: REPOS.orgRepo,
+      milestone: { number, title, deleted },
+    });
+    const numbers = async (q: string) =>
+      reviewsOf(
+        await ok(t, "GET", "/reviews?state=all" + q, as("person")),
+      ).reviews.map((r) => r.number);
+    await deliver(t, orgStream, [
+      milestone(2, 1, "v1.0"),
+      milestone(3, 2, "Next up"),
+      review(4, 1, { kind: "issue", milestone: 1 }),
+      review(5, 2, { milestone: 2 }),
+      review(6, 3, {}),
+    ]);
+    expect(await numbers("&milestone=V1.0")).toEqual([1]);
+    expect(await numbers("&milestone=next%20up")).toEqual([2]);
+    expect(await numbers("&milestone=v2")).toEqual([]);
+    expect(await numbers("&noMilestone=true")).toEqual([3]);
+    await deliver(t, orgStream, [
+      milestone(7, 1, "v1.1"),
+      milestone(8, 2, "Next up", true),
+    ]);
+    expect(await numbers("&milestone=v1.0")).toEqual([]);
+    expect(await numbers("&milestone=v1.1")).toEqual([1]);
+    expect(await numbers("&milestone=next%20up")).toEqual([]);
+    expect(await numbers("&noMilestone=true")).toEqual([3, 2]);
+    await deliver(t, orgStream, [
+      milestone(9, 2, "Next up"),
+      review(10, 1, { kind: "issue", milestone: null }),
+    ]);
+    expect(await numbers("&milestone=next%20up")).toEqual([2]);
+    expect(await numbers("&noMilestone=true")).toEqual([1, 3]);
+    for (const bad of ["&milestone=", "&noMilestone=1"])
+      expect(
+        (await call(t, "GET", "/reviews?state=all" + bad, as("person"))).status,
+        bad,
+      ).toBe(400);
+  });
+
   it("narrows by label (any of a group, every group, none) and lists labels as they're named now", async () => {
     const t = tenantName("org");
     const label = (
@@ -13393,6 +13487,7 @@ describe("retention", () => {
           labelIds: [],
           parent: null,
           typeId: null,
+          milestone: null,
           createdAt: 0,
           closedAt: null,
           mergedAt: null,
@@ -13421,6 +13516,7 @@ describe("retention", () => {
           labelIds: [],
           parent: null,
           typeId: null,
+          milestone: null,
           createdAt: 0,
           closedAt: null,
           mergedAt: null,

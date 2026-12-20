@@ -432,16 +432,31 @@ function listThreads(
     where.push("(t.updated_at, t.thread_id) < (?, ?)");
     args.push(after.updatedAt, after.threadId);
   }
+  if (q.skip !== undefined && q.skip > 0) {
+    // The last thread skipped is found without its slot, and the page goes on from it: an OFFSET on
+    // the page itself would join every thread it passes over.
+    const passed = sql
+      .exec<{ updatedAt: number; threadId: number }>(
+        "SELECT t.updated_at AS updatedAt, t.thread_id AS threadId FROM threads t WHERE " +
+          where.join(" AND ") +
+          " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT 1 OFFSET ?",
+        ...args,
+        q.skip - 1,
+      )
+      .toArray()[0];
+    if (passed === undefined) return { threads: [], next: null };
+    where.push("(t.updated_at, t.thread_id) < (?, ?)");
+    args.push(passed.updatedAt, passed.threadId);
+  }
   const rows = sql
     .exec<ThreadRow>(
       "SELECT " +
         COLUMNS +
         " WHERE " +
         where.join(" AND ") +
-        " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT ? OFFSET ?",
+        " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT ?",
       ...args,
       q.limit,
-      q.skip ?? 0,
     )
     .toArray();
   const last = rows.at(-1);

@@ -1,5 +1,5 @@
 // Every route the api Worker serves, with what it accepts and its subrequest bound (lib's
-// route-table; system-design.md, "Each route declares what it accepts"). api is a front: its routes
+// route-table). api is a front: its routes
 // take a raw bearer (an account's credential, which auth's verify turns into a seal, or the
 // acceptance interface's ACCEPTANCE_TOKEN, which api checks itself) and turn it into service
 // claims. config's `limits.subrequests` for api is the most of these (resources.ts).
