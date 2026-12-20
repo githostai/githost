@@ -60,7 +60,9 @@ if (Astro.request.method === "POST") {
       const refused = await addOpened(s, values.projects, { repoId: found.repoId, full: repo.full_name ?? repo.name, number });
       if (refused.length > 0)
         return Astro.redirect(`${issuePath(name, number)}?${new URLSearchParams({ failed: `Opened issue #${number}, but it wasn't added to ${refused.length === values.projects.length ? (refused.length === 1 ? "the project" : "the projects") : `${refused.length} of the ${values.projects.length} projects`}: ${[...new Set(refused)].join(" ")}` })}`, 303);
-      return Astro.redirect(`${issuePath(name, number)}?${new URLSearchParams({ done: withLeftOut(`Opened issue #${number}.`, repo.name, values.body) })}`, 303);
+      // The new issue is the answer: only who its text named and didn't tell is worth a line above it.
+      const told = withLeftOut("", repo.name, values.body).trim();
+      return Astro.redirect(told === "" ? issuePath(name, number) : `${issuePath(name, number)}?${new URLSearchParams({ done: told })}`, 303);
     } catch (e) {
       error = failure(e);
     }
@@ -127,7 +129,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
             <SideChoice id="new-assignees" heading="Assignees" chosen={people.items.filter((u) => values.assignees.includes(u.login)).map(shown)} none="No one assigned" edit={people.items.length > 0} find={people.items.length > 8 ? "Find a person or agent" : undefined}>
               {people.items.map((u) => <label class="choice" data-name={`${u.login} ${shown(u)}`.toLowerCase()}><input type="checkbox" name="assignee" value={u.login} checked={values.assignees.includes(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind saidFor={owner} /></span></label>)}
               {morePeople && (
-                <div slot="field" class="field">
+                <div class="field side-others">
                   <label for="assignees_text" class="small">Others</label>
                   <input id="assignees_text" name="assignees_text" data-keep="assignees" type="text" value={values.assignees.join(", ")} autocomplete="off" list="assignees-known" aria-describedby="assignees-hint" />
                   <datalist id="assignees-known">{people.items.map((u) => <option value={u.login} />)}</datalist>
@@ -138,7 +140,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
             <SideChoice id="new-labels" heading="Labels" chosen={chosenLabels} none="None yet" edit={labels.items.length > 0} find={labels.items.length > 8 ? "Find a label" : undefined}>
               {labels.items.map((l) => <label class="choice" data-name={l.name.toLowerCase()}><input type="checkbox" name="label" value={l.name} checked={chosenLabels.includes(l.name)} /><span class="choice-what"><IssueLabel label={l} /></span></label>)}
               {moreLabels && (
-                <div slot="field" class="field">
+                <div class="field side-others">
                   <label for="labels" class="small">Others</label>
                   <input id="labels" name="labels" data-keep="labels" type="text" value={values.labels} autocomplete="off" list="labels-known" aria-describedby="labels-hint" />
                   <datalist id="labels-known">{labels.items.map((l) => <option value={l.name} />)}</datalist>
@@ -159,7 +161,7 @@ const chosenLabels = values.labels.split(",").map((l) => l.trim()).filter((l) =>
               <label class="choice"><input type="radio" name="milestone" value="" checked={values.milestone === ""} />No milestone</label>
               {milestones.items.map((m) => <label class="choice"><input type="radio" name="milestone" value={String(m.number)} checked={values.milestone === String(m.number)} /><span class="choice-what">{m.title}</span></label>)}
               {moreMilestones && (
-                <div slot="field" class="field">
+                <div class="field side-others">
                   <label for="milestone" class="small">Another</label>
                   <input id="milestone" name="milestone_text" data-keep="milestone" type="text" value={milestones.items.some((m) => String(m.number) === values.milestone) ? "" : values.milestone} inputmode="numeric" pattern="[0-9]*" autocomplete="off" list="milestones-known" aria-describedby="milestone-hint" />
                   <datalist id="milestones-known">{milestones.items.map((m) => <option value={String(m.number)} label={m.title} />)}</datalist>
