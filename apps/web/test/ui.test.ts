@@ -746,7 +746,7 @@ void describe("server rendering", () => {
     // Its role is beside its goal, linked to the file it was read from at the commit it was read at.
     assert.match(
       page,
-      /Role<\/span> <span[^>]*><a href="\/acceptance\/atlas\/blob\/(?:a1){20}\/roles\/worker\.md"[^>]*>worker<\/a>, from acceptance\/atlas</,
+      /Role<\/span> <span[^>]*><a href="\/acceptance\/atlas\/blob\?ref=(?:a1){20}&(?:amp;|#38;)?path=roles%2Fworker\.md"[^>]*>worker<\/a>, from acceptance\/atlas</,
     );
     // Its start offers the roles in that repository, by file name, and goes on in its own unless told.
     assert.match(
