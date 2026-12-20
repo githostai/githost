@@ -160,6 +160,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {working !== null && <span>on {working.href !== null ? <a href={working.href}>{working.words}</a> : <q>{working.words}</q>}</span>}
           {state.at !== null && <slot name="since"><span>{state.by !== null && !sameHand && <>by {who(state.by)} · </>}<Time at={state.at} format={state.live ? "lasting" : "relative"} /></span></slot>}
           {state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
+          {/* Starting it again is the way out until a session can recover by itself (#470). */}
+          {state.unheard !== undefined && steer && !halted && <a href={`${sessionsPath(login, { confirm: "renew" })}#renew`}>Restart…</a>}
         </span>}
       </p>
       {resting !== null && <Resting rest={resting} viewer={viewer} stateAt={state.at} />}
