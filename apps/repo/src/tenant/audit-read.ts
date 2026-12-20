@@ -13,7 +13,6 @@
 // Bounds, in subrequests: 1 (the directory, once a page, only when a name is missing).
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { reads } from "@githost/directory/d1";
 import { namedByIdsWithProjects } from "@githost/directory/read";
 import * as ReachSql from "./reach/reach-sql.ts";
 import * as TenantAuth from "./tenant-auth.ts";
@@ -72,7 +71,7 @@ async function named(
   if (unnamed.size > 0 || projects.size > 0) {
     try {
       const found = await namedByIdsWithProjects(
-        reads(context.env.directory),
+        context.directory,
         [...unnamed],
         [...projects],
       );

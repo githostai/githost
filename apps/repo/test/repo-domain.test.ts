@@ -4,6 +4,7 @@ import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -1172,7 +1173,7 @@ describe("Repo shell", () => {
             now - Math.round(days * DAY),
           );
           QueueSql.forgetAll();
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("no repository");
           const inbox = () =>
             ReplicationOps.pending(context)
@@ -1249,7 +1250,7 @@ describe("Repo shell", () => {
     ]);
     expect(await made()).toBe(true);
     const done = await runInDurableObject(stub, (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no repository");
       const before = RepoActor.deletionDone(context);
       ReplicationOps.forgetPending(context);

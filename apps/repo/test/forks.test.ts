@@ -7,6 +7,7 @@ import * as Acts from "../src/acts/acts.ts";
 import { actOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -32,7 +33,7 @@ import * as MergeOps from "../src/merge/merge-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import { codeGrant } from "../src/code/code-ops.ts";
-import { portsFromEnv } from "../src/repo/ports.ts";
+import { forksPort } from "../src/repo/ports.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
@@ -189,7 +190,7 @@ async function drain(repoId: number): Promise<void> {
   await runInDurableObject(
     domain(repoId),
     async (instance: RepoDomain, state: DurableObjectState) => {
-      instance.ports = { ...instance.portsOf(), tenant };
+      instance.ports = { ...instance.portsOf(reads(env.directory)), tenant };
       instance.context = undefined;
       state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
       await instance.alarm();
@@ -352,7 +353,7 @@ describe("forks", () => {
     }> => {
       const compared: unknown[] = [];
       await runInDurableObject(domain(forkId), (instance: RepoDomain) => {
-        const ports = instance.portsOf();
+        const ports = instance.portsOf(reads(env.directory));
         instance.ports = {
           ...ports,
           ...(unreadable
@@ -433,12 +434,12 @@ describe("forks", () => {
       headRepoId: number | null,
       head: string,
       who: string | null = "upstreamer",
-      forks: Partial<ReturnType<typeof portsFromEnv>["forks"]> = {},
+      forks: Partial<ReturnType<typeof forksPort>> = {},
     ): Promise<{ body: unknown; compared: unknown[]; keys: unknown[] }> => {
       const compared: unknown[] = [];
       const keys: unknown[] = [];
       await runInDurableObject(domain(parentId), (instance: RepoDomain) => {
-        const ports = instance.portsOf();
+        const ports = instance.portsOf(reads(env.directory));
         instance.ports = {
           ...ports,
           forks: { ...ports.forks, ...forks },
@@ -531,7 +532,7 @@ describe("forks", () => {
       oid: ahead,
     };
     await runInDurableObject(domain(forkId), (instance: RepoDomain) => {
-      const ports = instance.portsOf();
+      const ports = instance.portsOf(reads(env.directory));
       instance.ports = {
         ...ports,
         tenant: {
@@ -751,7 +752,7 @@ describe("forks", () => {
     const WRITER = 4310;
     await addAccount(env.directory, { id: WRITER, login: "writer" });
     await runInDurableObject(domain(forkId), (instance: RepoDomain) => {
-      const ports = instance.ports ?? instance.portsOf();
+      const ports = instance.ports ?? instance.portsOf(reads(env.directory));
       instance.ports = {
         ...ports,
         tenant: {
@@ -777,7 +778,7 @@ describe("forks", () => {
     });
     // The public parent reads to anyone: its Tenant answers the writer no role of their own.
     await runInDurableObject(domain(parentId), (instance: RepoDomain) => {
-      const ports = instance.ports ?? instance.portsOf();
+      const ports = instance.ports ?? instance.portsOf(reads(env.directory));
       instance.ports = {
         ...ports,
         tenant: {
@@ -823,7 +824,7 @@ describe("forks", () => {
       by: "no-syncs",
     };
     await runInDurableObject(domain(forkId), (instance: RepoDomain) => {
-      const ports = instance.ports ?? instance.portsOf();
+      const ports = instance.ports ?? instance.portsOf(reads(env.directory));
       instance.ports = {
         ...ports,
         hooks: {
@@ -853,7 +854,7 @@ describe("forks", () => {
         },
       };
       instance.context = undefined;
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no fork");
       PushHooksSql.writeRegistration(
         context.sql,
@@ -953,7 +954,7 @@ describe("forks", () => {
     const own = `r${String(parentId)}/p3.pack`;
     const deleted: string[] = [];
     await runInDurableObject(domain(parentId), async (instance: RepoDomain) => {
-      const ports = instance.portsOf();
+      const ports = instance.portsOf(reads(env.directory));
       instance.ports = {
         ...ports,
         engine: {
@@ -979,7 +980,7 @@ describe("forks", () => {
         },
       };
       instance.context = undefined;
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no parent");
       expect(await PacksActor.purgeStep(context, 0, Date.now())).toBe("done");
     });
@@ -992,7 +993,7 @@ describe("forks", () => {
     const steps = await runInDurableObject(
       domain(forkId),
       async (instance: RepoDomain) => {
-        const ports = instance.portsOf();
+        const ports = instance.portsOf(reads(env.directory));
         instance.ports = {
           ...ports,
           engine: {
@@ -1009,7 +1010,7 @@ describe("forks", () => {
           },
         };
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no fork");
         // One it holds for a deleted head's pull, and lists nowhere.
         ForksSql.hold(context.sql, 77, ["r990305/h1.pack"]);
@@ -1270,7 +1271,7 @@ describe("forks", () => {
     // The parent's packs, read as they stood, may no longer hold its tip: the engine says so.
     let headMissing = false;
     await runInDurableObject(domain(forkId), (instance: RepoDomain) => {
-      const ports = instance.portsOf();
+      const ports = instance.portsOf(reads(env.directory));
       instance.ports = {
         ...ports,
         tenant: {
@@ -1540,7 +1541,7 @@ describe("forks", () => {
     const refused = await runInDurableObject(
       domain(forkId),
       async (instance: RepoDomain) => {
-        const context = instance.context;
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("the fork isn't live");
         try {
           await ForksOps.lend(
@@ -1576,7 +1577,7 @@ describe("forks", () => {
       run: (access: Repo.ContextAccess) => Promise<T>,
     ): Promise<T | string> =>
       runInDurableObject(domain(parentId), async (instance: RepoDomain) => {
-        const real = instance.portsOf();
+        const real = instance.portsOf(reads(env.directory));
         instance.ports = {
           ...real,
           tenant: {
@@ -1606,7 +1607,7 @@ describe("forks", () => {
           },
         };
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("the parent isn't live");
         try {
           return await run({ context, claims: undefined, iss: undefined });
@@ -1708,7 +1709,7 @@ describe("forks", () => {
     // base to borrow and adopt only what its pulls' heads reach.
     const told: unknown[] = [];
     await runInDurableObject(domain(forkId), async (instance: RepoDomain) => {
-      const real = instance.portsOf();
+      const real = instance.portsOf(reads(env.directory));
       instance.ports = {
         ...real,
         forks: {
@@ -1723,7 +1724,7 @@ describe("forks", () => {
         },
       };
       instance.context = undefined;
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("the fork isn't live");
       context.storage.transactionSync(() => {
         ForksSql.trackOutgoing(context.sql, "refs/heads/main", parentId);
@@ -1755,7 +1756,7 @@ describe("forks", () => {
   });
 
   it("the ledger keeps a borrowed pack past its owner's release, and gives it up with the last borrow", async () => {
-    const forks = portsFromEnv(env).forks;
+    const forks = forksPort(env);
     const net = 777;
     const owned = "r777/a.pack";
     const alone = "r777/b.pack";
@@ -1857,7 +1858,7 @@ describe("forks", () => {
       domain(parentId),
       async (instance: RepoDomain) => {
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no parent");
         const plain = await codeGrant(context, null);
         const forPull = await codeGrant(context, null, "code", number);
@@ -1879,7 +1880,7 @@ describe("forks", () => {
     const lead = 2 ** 40 + 4303;
     await runInDurableObject(domain(forkId), (instance: RepoDomain) => {
       instance.context = undefined;
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no fork");
       context.storage.transactionSync(() =>
         RefsOps.apply(
@@ -1905,7 +1906,7 @@ describe("forks", () => {
     });
     // The fork's queue holds the step (its other messages need an engine): run it alone.
     await runInDurableObject(domain(forkId), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no fork");
       const [row] = context.sql
         .exec<{ payload: string }>(
@@ -1924,7 +1925,7 @@ describe("forks", () => {
       readers: readonly number[] | null,
     ): Promise<string | undefined> =>
       runInDurableObject(domain(parentId), async (instance: RepoDomain) => {
-        const real = instance.portsOf();
+        const real = instance.portsOf(reads(env.directory));
         instance.ports =
           readers === null
             ? real
@@ -1940,7 +1941,7 @@ describe("forks", () => {
                 },
               };
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no parent");
         const rows = context.sql
           .exec<{ id: number; payload: string }>(
@@ -1998,7 +1999,7 @@ describe("forks", () => {
     // else can.
     const approvedBy = (by: number, roleFrom: Acts.RoleFrom | null) =>
       runInDurableObject(domain(parentId), (instance: RepoDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no parent");
         const { sql } = context;
         const row = PullsSql.selectRow(sql, number);
@@ -2046,7 +2047,7 @@ describe("forks", () => {
     const later = oid(0xbeef2);
     await runInDurableObject(domain(forkId), async (instance: RepoDomain) => {
       instance.context = undefined;
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no fork");
       context.storage.transactionSync(() =>
         RefsOps.apply(
@@ -2084,7 +2085,7 @@ describe("forks", () => {
     // A step for an older push, run after the branch moved past it (a retry, or out of order),
     // moves nothing, though the author reads the head: main's syncForkPulls skipped it too.
     await runInDurableObject(domain(parentId), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no parent");
       QueueSql.enqueue<ForksOps.FollowMessage>(
         context.sql,
@@ -2114,7 +2115,7 @@ describe("forks", () => {
     });
     expect(removed.status).toBe(204);
     await runInDurableObject(domain(forkId), async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no fork");
       const [row] = context.sql
         .exec<{ payload: string }>(
@@ -2131,7 +2132,7 @@ describe("forks", () => {
       domain(parentId),
       async (instance: RepoDomain) => {
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no parent");
         return {
           goneAt: PullsSql.selectRow(context.sql, number)?.headGoneAt ?? null,
@@ -2186,7 +2187,7 @@ describe("forks", () => {
     // Deleted, with no pulls anywhere: the walk tells the parent alone, as its parent.
     const told: unknown[] = [];
     await runInDurableObject(domain(forkId), async (instance: RepoDomain) => {
-      const real = instance.portsOf();
+      const real = instance.portsOf(reads(env.directory));
       instance.ports = {
         ...real,
         forks: {
@@ -2203,7 +2204,7 @@ describe("forks", () => {
         },
       };
       instance.context = undefined;
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("the fork isn't live");
       context.entity = { ...context.entity, state: "deleted" };
       await ForksOps.headGoneStep(context, {
@@ -2222,7 +2223,7 @@ describe("forks", () => {
     // The parent hears it: the row is gone from the count, once, and a late telling changes nothing.
     const hear = async (live: boolean, seq: number) =>
       await runInDurableObject(domain(parentId), (instance: RepoDomain) => {
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no parent");
         return ForksOps.headGone(
           { context, claims: undefined, iss: undefined },
@@ -2354,7 +2355,7 @@ describe("forks", () => {
     const listed = await runInDurableObject(
       domain(parentId),
       async (instance: RepoDomain) => {
-        const real = instance.portsOf();
+        const real = instance.portsOf(reads(env.directory));
         instance.ports = {
           ...real,
           tenant,
@@ -2399,7 +2400,7 @@ describe("forks", () => {
           },
         };
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(reads(env.directory));
         if (context === undefined) throw new Error("no base");
         addPack(context.sql, sharedPack);
         ForksSql.hold(context.sql, 77, [heldPack]);
@@ -2590,7 +2591,7 @@ describe("forks", () => {
       const listed = await runInDurableObject(
         domain(parentId),
         async (instance: RepoDomain) => {
-          const real = instance.portsOf();
+          const real = instance.portsOf(reads(env.directory));
           instance.ports = {
             ...real,
             tenant: {
@@ -2650,7 +2651,7 @@ describe("forks", () => {
             },
           };
           instance.context = undefined;
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("no base");
           const access = { context, claims: undefined, iss: undefined };
           expect(
@@ -2721,7 +2722,7 @@ describe("forks", () => {
         domain(parentId),
         (instance: RepoDomain, state: DurableObjectState) => {
           const { sql } = state.storage;
-          const context = instance.initContext();
+          const context = instance.initContext(reads(env.directory));
           if (context === undefined) throw new Error("no base");
           const pull = () => ({
             copy: ForksSql.selectHeadCopy(sql, number, feature),

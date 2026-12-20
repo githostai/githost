@@ -17,7 +17,7 @@ import * as Audit from "@githost/lib/audit";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, type Routing } from "@githost/lib/routing";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
-import { Conflict, reads, type Writer } from "@githost/directory/d1";
+import { Conflict, type Reads, type Writer } from "@githost/directory/d1";
 import {
   claimRepo,
   releaseRepo,
@@ -59,6 +59,7 @@ const json = (body: unknown, status: number): Response =>
 async function routeReposService(
   routing: Routing<Env>,
   tenant: Tenant.Port,
+  directory: Reads,
 ): Promise<Response> {
   if (!isPathEnd(routing.path))
     return /^\/repos\/\d+\/uploads$/.test(routing.url.pathname)
@@ -70,7 +71,7 @@ async function routeReposService(
       type: "method",
       message: "Method not allowed",
     });
-  return await postRepos(routing, tenant);
+  return await postRepos(routing, tenant, directory);
 }
 
 /**
@@ -118,6 +119,7 @@ function makingOf(opened: OpenedClaims | undefined, ownerId: number): Making {
 async function postRepos(
   routing: Routing<Env>,
   tenant: Tenant.Port,
+  directory: Reads,
 ): Promise<Response> {
   const { env, request } = routing;
   const keys = await importIssuerKeys(
@@ -136,7 +138,7 @@ async function postRepos(
         "name: a repository's name is 1 to 100 letters, digits, '.', '-' or '_'",
     });
 
-  const claim = await claimAndReserve(env, tenant, {
+  const claim = await claimAndReserve(directory, tenant, {
     ownerId: create.ownerId,
     name: create.name,
     making,
@@ -190,11 +192,10 @@ interface ClaimRequest {
  * it reads what holds it (2).
  */
 async function claimAndReserve(
-  env: Env,
+  r: Reads,
   tenant: Tenant.Port,
   create: ClaimRequest,
 ): Promise<Claimed | Response> {
-  const r = reads(env.directory);
   const w: Writer = { reads: r, expected: DIRECTORY_MIGRATIONS };
   let claimed: Awaited<ReturnType<typeof claimRepo>>;
   try {
@@ -276,7 +277,7 @@ async function constructRepo(
  * it, else 422 as GitHub answers. One subrequest.
  */
 async function nameTaken(
-  r: ReturnType<typeof reads>,
+  r: Reads,
   ownerId: number,
   name: string,
 ): Promise<Response> {

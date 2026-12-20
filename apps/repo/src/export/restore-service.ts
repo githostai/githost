@@ -21,7 +21,7 @@ import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import { repoByName } from "@githost/directory/read";
-import { reads } from "@githost/directory/d1";
+import type { Reads } from "@githost/directory/d1";
 import type { Env } from "../cloudflare.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import { EXPORT_ID } from "./export-http.ts";
@@ -78,7 +78,10 @@ async function bounded(
   return text;
 }
 
-async function routeRestoreService(routing: Routing<Env>): Promise<Response> {
+async function routeRestoreService(
+  routing: Routing<Env>,
+  directory: Reads,
+): Promise<Response> {
   const { env, request } = routing;
   const keys = await importIssuerKeys(
     env.PRINCIPAL_PUBLIC_KEYS,
@@ -93,7 +96,7 @@ async function routeRestoreService(routing: Routing<Env>): Promise<Response> {
   if (first === "publish" && isPathEnd(afterFirst)) requireExportClaims(claims);
   else requireRestoreClaims(claims);
   if (owner === "" || name === "") return notFound();
-  const repoId = (await repoByName(reads(env.directory), owner, name))?.id;
+  const repoId = (await repoByName(directory, owner, name))?.id;
   if (repoId === undefined) return notFound();
   const repo = env.RepoDomain.getByName(storageKey(repoId));
   const method = request.method;

@@ -154,6 +154,7 @@ import * as WaitingSql from "./waiting/waiting-sql.ts";
 import type * as Usage from "./usage/usage.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
+import { reads, type Reads } from "@githost/directory/d1";
 
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
 const MIGRATIONS: readonly Migration[] = [
@@ -690,8 +691,35 @@ function param(params: Readonly<Record<string, string>>, name: string): number {
   return idSegment(params[name] ?? "");
 }
 
+/**
+ * A unit of work's context over `kept`: the entity and the active stream read and set through to it,
+ * so every unit sees the same, and the unit's own directory Reads.
+ */
+function unitOf(kept: Tenant.Kept, directory: Reads): Tenant.Context {
+  return {
+    env: kept.env,
+    storage: kept.storage,
+    sql: kept.sql,
+    get entity() {
+      return kept.entity;
+    },
+    set entity(entity) {
+      kept.entity = entity;
+    },
+    get activeStream() {
+      return kept.activeStream;
+    },
+    set activeStream(stream) {
+      kept.activeStream = stream;
+    },
+    askers: kept.askers,
+    directory,
+  };
+}
+
 class TenantDomain extends DurableObject<Env> {
-  context: Tenant.Context | undefined;
+  /** What outlives a unit of work. Each unit's context is a view of it (unitOf). */
+  context: Tenant.Kept | undefined;
   /** The schema, checked once per wake (lib/migrate.ts Schema). */
   readonly schema: Schema;
 
@@ -704,7 +732,8 @@ class TenantDomain extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     try {
-      return await this.route(request);
+      // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
+      return await this.route(request, reads(this.env.directory));
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
         console.error(error);
@@ -722,16 +751,21 @@ class TenantDomain extends DurableObject<Env> {
 
   /** The alarm: the actor queue's drain, one message at a time. */
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
-    const context = this.initContext();
+    const context = this.kept();
     if (context === undefined) return;
     try {
-      await QueueOps.drain<Tenant.Context, Messages.Message>(context, {
+      await QueueOps.drain<Tenant.Kept, Messages.Message>(context, {
         retrying: alarmInfo?.isRetry,
         entity: "tenant:t" + String(context.entity.tenantId),
-        ...QueueOps.drainBudget<Tenant.Context, Messages.Message>(
+        ...QueueOps.drainBudget<Tenant.Kept, Messages.Message>(
           ALARM_BUDGETS.TenantDomain,
           Messages.policies,
-          Messages.receive,
+          // Each message is a unit of work: its own Reads, made as it starts.
+          (access, message) =>
+            Messages.receive(
+              { context: unitOf(access.context, reads(this.env.directory)) },
+              message,
+            ),
         ),
         policies: Messages.policies,
         retryAfter: (attempts, retry) =>
@@ -744,8 +778,17 @@ class TenantDomain extends DurableObject<Env> {
     }
   }
 
-  /** The Domain's context if constructed, else undefined. */
-  initContext(): Tenant.Context | undefined {
+  /**
+   * The Domain's context for one unit of work if constructed, else undefined: the kept state, and
+   * `directory`, the unit's one Reads.
+   */
+  initContext(directory: Reads): Tenant.Context | undefined {
+    const kept = this.kept();
+    return kept === undefined ? undefined : unitOf(kept, directory);
+  }
+
+  /** What the Domain keeps if constructed, else undefined. */
+  kept(): Tenant.Kept | undefined {
     // Never constructed (or wiped): nothing to read, and nothing written; the schema is checked
     // once per wake (lib/migrate.ts Schema).
     if (!this.schema.built()) return undefined;
@@ -773,7 +816,7 @@ class TenantDomain extends DurableObject<Env> {
     return this.context;
   }
 
-  async route(request: Request): Promise<Response> {
+  async route(request: Request, directory: Reads): Promise<Response> {
     const url = new URL(request.url);
     const keys = await importIssuerKeys(
       this.env.PRINCIPAL_PUBLIC_KEYS,
@@ -791,7 +834,7 @@ class TenantDomain extends DurableObject<Env> {
     );
     requireAccepted(route, opened);
     const key = route.method + " " + route.path;
-    if (key === "POST /") return this.construct(request);
+    if (key === "POST /") return this.construct(request, directory);
     if (key === "DELETE /") {
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
@@ -800,10 +843,10 @@ class TenantDomain extends DurableObject<Env> {
       this.schema.forget();
       return noContent();
     }
-    if (this.initContext() === undefined) return notFound();
-    const grant = await this.requireFreshGrant(opened);
+    if (this.kept() === undefined) return notFound();
+    const grant = await this.requireFreshGrant(opened, directory);
     // Re-read the entity after the await: another request may have changed it meanwhile.
-    const context = this.initContext();
+    const context = this.initContext(directory);
     if (context === undefined) return notFound();
     const access: Tenant.ContextAccess = { context, opened, grant };
     switch (route.aspect) {
@@ -939,8 +982,9 @@ class TenantDomain extends DurableObject<Env> {
   /** The acting agent's grant, after refusing a seal older than it (null: no agent acts). */
   async requireFreshGrant(
     opened: OpenedClaims | undefined,
+    directory: Reads,
   ): Promise<AgentGrant | null> {
-    const context = this.context;
+    const context = this.initContext(directory);
     const c = actingAgent(opened);
     if (opened === undefined || context === undefined || c === undefined)
       return null;
@@ -956,7 +1000,7 @@ class TenantDomain extends DurableObject<Env> {
    * person's Tenant with one), unless the body says `ownerless: true` for an organization with
    * no first owner (the instance's own org). 409 `constructed` once it exists.
    */
-  async construct(request: Request): Promise<Response> {
+  async construct(request: Request, directory: Reads): Promise<Response> {
     const body = await readObject(request);
     if (
       !isInt(body.tenantId) ||
@@ -1018,7 +1062,7 @@ class TenantDomain extends DurableObject<Env> {
       }
       return entity;
     });
-    const context = this.initContext();
+    const context = this.initContext(directory);
     if (firstOwner !== null && context !== undefined) {
       const now = Date.now();
       // The first owner's login, for the people list's order.

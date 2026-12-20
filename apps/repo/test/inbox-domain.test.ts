@@ -235,12 +235,12 @@ const ports: Ctx.Ports = {
     },
   },
   heir: {
-    async of(accountId) {
+    async of(_r, accountId) {
       fake.calls.push("heir");
       const id = fake.heirs.get(accountId);
       return id === undefined ? null : { id, login: LOGINS.person };
     },
-    async sender(accountId) {
+    async sender(_r, accountId) {
       fake.calls.push("sender");
       return fake.senders.get(accountId) ?? null;
     },
@@ -270,9 +270,9 @@ const ports: Ctx.Ports = {
     },
   },
   held: {
-    async answersFor(agent, recipient) {
+    async answersFor(r, agent, recipient) {
       fake.calls.push("answersFor");
-      return answersFor(reads(env.directory), agent, recipient);
+      return answersFor(r, agent, recipient);
     },
     async take(agent) {
       fake.calls.push("held");
@@ -287,7 +287,7 @@ const ports: Ctx.Ports = {
     },
   },
   tenant: {
-    async ofRepos(repoIds) {
+    async ofRepos(_r, repoIds) {
       fake.calls.push("ofRepos");
       return new Map(
         repoIds.flatMap((id): [number, number][] => {
@@ -2566,7 +2566,7 @@ describe("threads: settling, counts and reads", () => {
       });
       const one = async (): Promise<void> => {
         await runInDurableObject(stubOf(name), async (d: InboxDomain) => {
-          const context = d.context;
+          const context = d.initContext(reads(env.directory));
           if (context === undefined) throw new Error("the Inbox isn't open");
           await RetentionOps.prune(
             { context },
@@ -4043,7 +4043,7 @@ describe("push: devices, the allowlist, quiet hours", () => {
     const left = await runInDurableObject(
       stubOf(name),
       async (d: InboxDomain) => {
-        const context = d.context;
+        const context = d.initContext(reads(env.directory));
         if (context === undefined) throw new Error("the Inbox isn't open");
         const { sql } = context;
         for (const key of ["a", "b", "c"])

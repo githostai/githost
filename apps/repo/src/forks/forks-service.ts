@@ -14,7 +14,7 @@ import {
 } from "@githost/lib/claims";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { isPathEnd, type Routing } from "@githost/lib/routing";
-import type { Writer } from "@githost/directory/d1";
+import type { Reads, Writer } from "@githost/directory/d1";
 import { releaseRepo, settleRepo } from "@githost/directory/repos";
 import type { Env } from "../cloudflare.ts";
 import { storageKey } from "../git/git-fetch.ts";
@@ -85,6 +85,7 @@ interface ForksServicePorts {
 async function postForks(
   routing: Routing<Env>,
   ports: ForksServicePorts,
+  directory: Reads,
 ): Promise<Response> {
   const { env, request } = routing;
   const keys = await importIssuerKeys(
@@ -115,7 +116,7 @@ async function postForks(
     });
 
   const making = makingUnder(acting.claims, fork.owner.id);
-  const claim = await claimAndReserve(env, ports.tenant, {
+  const claim = await claimAndReserve(directory, ports.tenant, {
     ownerId: fork.owner.id,
     name: fork.name,
     making,
@@ -196,6 +197,7 @@ async function postForks(
 async function routeForksService(
   routing: Routing<Env>,
   ports: ForksServicePorts,
+  directory: Reads,
 ): Promise<Response> {
   if (!isPathEnd(routing.path))
     throw new HttpError({
@@ -209,7 +211,7 @@ async function routeForksService(
       type: "method",
       message: "Method not allowed",
     });
-  return await postForks(routing, ports);
+  return await postForks(routing, ports, directory);
 }
 
 export type { ForksServicePorts as ServicePorts };

@@ -358,7 +358,7 @@ async function receiveRepoRestore(context: Repo.Context): Promise<void> {
 }
 
 /** Whether every part before the wipe is done: the Domain wipes the object after this drain. */
-function deletionDone(context: Repo.Context): boolean {
+function deletionDone(context: Repo.Kept): boolean {
   const job = RepoSql.selectDeletion(context.sql);
   return (
     job !== undefined &&

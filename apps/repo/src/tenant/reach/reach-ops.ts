@@ -9,7 +9,6 @@ import type * as Usage from "../usage/usage.ts";
 import { excessOfToken } from "@githost/lib/grant";
 import { HttpError } from "@githost/lib/http-error";
 import { pastCounting } from "@githost/lib/page-skip";
-import { reads } from "@githost/directory/d1";
 import {
   AGENT_IDS,
   isAgentId,
@@ -1066,10 +1065,7 @@ async function nameOwner(
   const { context } = access;
   requireOrg(context);
   const asked = new Set(OwnersSql.selectOwnerIds(context.sql));
-  const acting = await ownersWhoAct(reads(context.env.directory), [
-    ...asked,
-    accountId,
-  ]);
+  const acting = await ownersWhoAct(context.directory, [...asked, accountId]);
   if ([...asked].some((id) => acting.has(id)))
     refuse(409, "has-owner", "An owner of this organization can act");
   if (!acting.has(accountId))
@@ -1217,13 +1213,7 @@ async function agentHasSlug(
   context: Tenant.Context,
   slug: string,
 ): Promise<void> {
-  if (
-    await agentNamed(
-      reads(context.env.directory),
-      context.entity.tenantId,
-      slug,
-    )
-  )
+  if (await agentNamed(context.directory, context.entity.tenantId, slug))
     refuse(409, "slug-taken", "One of the organization's agents has that name");
 }
 
@@ -1905,9 +1895,7 @@ async function agentHomeToLearn(
     ReachSql.selectAgentHome(context.sql, accountId) !== null
   )
     return null;
-  const owners = await ownersOfAgents(reads(context.env.directory), [
-    accountId,
-  ]);
+  const owners = await ownersOfAgents(context.directory, [accountId]);
   return owners.get(accountId) ?? null;
 }
 
@@ -2613,7 +2601,7 @@ async function ownersOf(
     else asked.push(id);
   }
   if (asked.length === 0) return owners;
-  const found = await ownersOfAgents(reads(context.env.directory), asked);
+  const found = await ownersOfAgents(context.directory, asked);
   for (const [id, owner] of found) owners.set(id, owner);
   return owners;
 }
@@ -3200,7 +3188,7 @@ async function agentOwners(
   const out = new Map<number, AgentOwner>();
   if (ids.length === 0) return out;
   // Whether each is retired is decided from here: read as it stands, not as a replica has it.
-  const agents = await agentsByIdsNow(reads(context.env.directory), ids);
+  const agents = await agentsByIdsNow(context.directory, ids);
   for (const id of ids) {
     const agent = agents.get(id);
     if (agent === undefined || agent.retiredAt !== undefined) continue;

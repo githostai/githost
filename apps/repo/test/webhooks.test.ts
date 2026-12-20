@@ -13,6 +13,7 @@ import { actOf, byOf } from "./fixtures/acts.ts";
 import * as Acts from "../src/acts/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   DurableObjectStub,
@@ -155,7 +156,7 @@ async function repository(): Promise<{
   const calls: Calls = { log: [], sent: [], engine: new Map(), asked: [] };
   const stub: Stub = env.RepoDomain.getByName("r" + String(repoId));
   await inObject(stub, (instance: RepoDomain) => {
-    const real = instance.portsOf();
+    const real = instance.portsOf(reads(env.directory));
     instance.ports = {
       ...real,
       tenant: {
@@ -347,7 +348,7 @@ async function recordAndDrain(
   def: Parameters<typeof RecordEvent.event>[1],
 ): Promise<void> {
   await inObject(stub, async (instance: RepoDomain) => {
-    const context = instance.initContext();
+    const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
     context.storage.transactionSync(() => {
       RecordEvent.event(context, def, Date.now(), byOf(context.sql));
@@ -1271,7 +1272,7 @@ async function delivered(
     drain: boolean,
   ) =>
     inObject(stub, async (instance: RepoDomain) => {
-      const context = instance.initContext();
+      const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await fn({ context, claims: undefined, iss: undefined });
       // An alarm runs a bounded part of the queue.

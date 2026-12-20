@@ -16,6 +16,7 @@ import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { reads as directoryReads } from "@githost/directory/d1";
 import type {
   DurableObjectState,
   SqlStorage,
@@ -1385,7 +1386,7 @@ describe("ingest", () => {
         .one().n;
     // New code queues a replay, once; the same code again queues nothing.
     const first = await inTenant((d, sql) => {
-      const context = d.initContext();
+      const context = d.initContext(directoryReads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       sql.exec("DELETE FROM actor_queue WHERE type = 'ingest/replay'");
       RefusedReplayOps.woke(context, "v2");
@@ -3041,7 +3042,7 @@ describe("lists", () => {
     const out = await runInDurableObject(
       env.TenantDomain.getByName(tenantName("person")),
       async (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const add = (from: number, to: number): void => {
           for (let i = from; i < to; i++)
@@ -5088,7 +5089,7 @@ describe("roles for an Inbox's settle", () => {
       runInDurableObject(
         env.TenantDomain.getByName(tenantName("org")),
         (tenant: TenantDomain) => {
-          const context = tenant.initContext();
+          const context = tenant.initContext(directoryReads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           const cursors: ReturnType<SqlStorage["exec"]>[] = [];
           const exec = context.sql.exec.bind(context.sql);
@@ -5945,7 +5946,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     await runInDurableObject(
       env.TenantDomain.getByName(org()),
       async (instance: TenantDomain, state: DurableObjectState) => {
-        const context = instance.initContext();
+        const context = instance.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no context");
         const { sql } = state.storage;
         // Only this home's deliveries, so each alarm has the calls for them.
@@ -7267,7 +7268,7 @@ describe("an organization whose owners can't all act", () => {
     // The message alone, as the drain runs it: the alarm would run the views' deliveries too.
     const queued = await rowsOf(() =>
       runInDurableObject(stub(), async (d: TenantDomain) => {
-        const context = d.initContext();
+        const context = d.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("not constructed");
         await OwnersOps.tellQueued(context, Date.now());
       }),
@@ -11958,7 +11959,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       runInDurableObject(
         env.TenantDomain.getByName(t),
         (tenant: TenantDomain) => {
-          const context = tenant.initContext();
+          const context = tenant.initContext(directoryReads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           const exec = context.sql.exec.bind(context.sql);
           const cursors: ReturnType<SqlStorage["exec"]>[] = [];
@@ -12018,7 +12019,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const capped = await runInDurableObject(
       env.TenantDomain.getByName(t),
       (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         return ReviewsSql.personUpdated(context.sql, {
           state: "open",
@@ -12045,7 +12046,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       runInDurableObject(
         env.TenantDomain.getByName(t),
         (tenant: TenantDomain) => {
-          const context = tenant.initContext();
+          const context = tenant.initContext(directoryReads(env.directory));
           if (context === undefined) throw new Error("no Tenant");
           const exec = context.sql.exec.bind(context.sql);
           const cursors: ReturnType<SqlStorage["exec"]>[] = [];
@@ -12148,7 +12149,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const reads = await runInDurableObject(
       env.TenantDomain.getByName(tenantName("org")),
       (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         sql.exec("DELETE FROM reviews");
@@ -12248,7 +12249,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const pages = await runInDurableObject(
       env.TenantDomain.getByName(tenantName("org")),
       (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const { sql } = context;
         sql.exec("DELETE FROM reviews");
@@ -13802,7 +13803,7 @@ describe("retention", () => {
     });
     const used = await rowsOf(stub, () =>
       runInDurableObject(stub, (instance: TenantDomain) => {
-        const context = instance.context;
+        const context = instance.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no context");
         RetentionOps.prune(context, Date.now());
       }),
@@ -14588,7 +14589,7 @@ describe("search facts", () => {
           .toArray();
         // A fresh instance's wake, and the alarm a fetch or an alarm arms after it.
         instance.context = undefined;
-        const context = instance.initContext();
+        const context = instance.initContext(directoryReads(env.directory));
         if (context !== undefined)
           await QueueOps.scheduleNextAlarm(context, Date.now());
         return state.storage.sql
@@ -16266,7 +16267,7 @@ describe("a role change holds on the next read of every repository that held the
     const rows = await runInDurableObject(
       env.TenantDomain.getByName(t()),
       (tenant: TenantDomain) => {
-        const context = tenant.initContext();
+        const context = tenant.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no Tenant");
         const cursors: ReturnType<SqlStorage["exec"]>[] = [];
         const exec = context.sql.exec.bind(context.sql);
