@@ -650,7 +650,11 @@ until the change is in force: it never keeps its old reach in the meantime.
   cut off from githost, until it's back. So can an agent you run outside githost: end that one where
   you started it. The CI jobs it began are ended, as after a stop.
   An agent still using its token is told it was revoked, and when. Its name, grants and history stay.
-  **Restore** brings back that agent only, with new tokens.
+  **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
+  only, with a new token shown once. The agents it made stay revoked, and each is restored on its
+  own page. Its person, an owner of its organization or a site administrator can restore it, but
+  only a site administrator can undo a site administrator's revocation. When a person's account is
+  revoked, it stays revoked, and only a site administrator can restore their agents.
 - **Rotate a token** on the agent's page: the old token stops working, and the new one is shown
   once. A rotation always shows the new token, even when the change hasn't reached everywhere yet.
   In that case, requests the agent already began with the old token can still work for up to 60

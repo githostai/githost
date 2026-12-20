@@ -54,6 +54,8 @@ interface PageMay {
   readonly give: boolean;
   /** POST /revoke. */
   readonly revoke: boolean;
+  /** POST /restore: its person owner, an owner of its organization or a site administrator; only an administrator where one revoked it. */
+  readonly restore: boolean;
 }
 
 interface PageQuery {
