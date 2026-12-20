@@ -194,9 +194,44 @@ function selectRefs(sql: SqlStorage, q: Refs.ListQuery): Refs.Val[] {
 const RECENT_MOVES = 1000;
 
 /**
+ * Every ref under `prefix`, those moved in the last RECENT_MOVES log rows first, latest first, then by
+ * name; undefined when there are more than `limit`. One seek of ref_log_ref for each.
+ */
+function selectFew(
+  sql: SqlStorage,
+  prefix: string,
+  names: "ASC" | "DESC",
+  limit: number,
+): Refs.Val[] | undefined {
+  const { n } = sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM (SELECT 1 FROM refs WHERE name >= ?1 AND name < ?2 LIMIT ?3)",
+      prefix,
+      prefix + TOP,
+      limit + 1,
+    )
+    .one();
+  if (n > limit) return undefined;
+  return sql
+    .exec<RefRow & { at: number | null }>(
+      `SELECT r.name, r.oid, r.peeled,
+         (SELECT l.at FROM ref_log l WHERE l.ref = r.name AND l.seq > (SELECT max(seq) FROM ref_log) - ?1
+          ORDER BY l.seq DESC LIMIT 1) AS at
+       FROM refs r WHERE r.name >= ?2 AND r.name < ?3 ORDER BY r.name ${names}`,
+      RECENT_MOVES,
+      prefix,
+      prefix + TOP,
+    )
+    .toArray()
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+    .map(({ name, oid, peeled }) => ({ name, oid, peeled }));
+}
+
+/**
  * At most `limit` refs under `prefix` for a picker: `lead` (a full name) first, then those moved in
- * the last RECENT_MOVES log rows, latest first, then the rest by name. Reads the same few rows
- * however many refs there are. Refs one push moved together share a time and go by name, tags
+ * the last RECENT_MOVES log rows, latest first, then the rest by name. Refs that all fit are each
+ * asked for their latest move, two rows a ref however often they're pushed to; with more than fit,
+ * the log's rows are read, however many refs there are. Refs one push moved together share a time and go by name, tags
  * highest first, so an imported repository's newest versions lead.
  */
 function selectRecent(
@@ -206,6 +241,12 @@ function selectRecent(
   limit: number,
 ): Refs.Val[] {
   const names = prefix === "refs/tags/" ? "DESC" : "ASC";
+  const all = selectFew(sql, prefix, names, limit);
+  if (all !== undefined)
+    return [
+      ...all.filter((r) => r.name === lead),
+      ...all.filter((r) => r.name !== lead),
+    ];
   const moved = sql
     .exec<RefRow>(
       `SELECT r.name, r.oid, r.peeled
@@ -494,10 +535,7 @@ type RefLogRow = {
 const LOG_COLUMNS =
   "l.seq AS seq, l.ref AS ref, l.old AS old, l.new AS new, l.agent_id AS agentId, " +
   "l.agent_owner_id AS agentOwnerId, l.act AS act, l.reason AS reason, l.session AS session, " +
-  "l.at AS at, k.seq IS NOT NULL AS kept, l.replaced AS replaced";
-
-/** The log joined to what it kept: one primary-key probe of kept_tips per row. */
-const LOG_FROM = "ref_log l LEFT JOIN kept_tips k ON k.seq = l.seq";
+  "l.at AS at, EXISTS (SELECT 1 FROM kept_tips k WHERE k.seq = l.seq) AS kept, l.replaced AS replaced";
 /** Branches and tags, as ranges on ref_log_ref's leading column (`0` follows `/`). */
 const WORK_REFS =
   "((l.ref >= 'refs/heads/' AND l.ref < 'refs/heads0') OR (l.ref >= 'refs/tags/' AND l.ref < 'refs/tags0'))";
@@ -526,33 +564,36 @@ function fromRefLogRow(
   };
 }
 
-/** A page of the ref log: oldest first after `after`, or newest first before `before`. */
+/**
+ * A page of the ref log: oldest first after `after`, or newest first before `before`. Whether a tip is
+ * still kept is a probe for each row shown, so a row skipped is one row read.
+ */
 function selectRefLog(sql: SqlStorage, q: Refs.LogQuery): Repo.RefUpdate[] {
   const before = "after" in q ? 0 : (q.before ?? Number.MAX_SAFE_INTEGER);
   const rows =
     "after" in q
       ? sql.exec<RefLogRow>(
-          `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE l.seq > ? ORDER BY l.seq LIMIT ? OFFSET ?`,
+          `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE l.seq > ? ORDER BY l.seq LIMIT ? OFFSET ?`,
           q.after,
           q.limit,
           q.skip ?? 0,
         )
       : q.ref === undefined && q.work === true
         ? sql.exec<RefLogRow>(
-            `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE ${WORK_REFS} AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
+            `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE ${WORK_REFS} AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
             before,
             q.limit,
             q.skip ?? 0,
           )
         : q.ref === undefined
           ? sql.exec<RefLogRow>(
-              `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
+              `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
               before,
               q.limit,
               q.skip ?? 0,
             )
           : sql.exec<RefLogRow>(
-              `SELECT ${LOG_COLUMNS} FROM ${LOG_FROM} WHERE l.ref = ? AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
+              `SELECT ${LOG_COLUMNS} FROM ref_log l WHERE l.ref = ? AND l.seq < ? ORDER BY l.seq DESC LIMIT ? OFFSET ?`,
               q.ref,
               before,
               q.limit,

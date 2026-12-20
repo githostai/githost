@@ -175,16 +175,22 @@ const releasesPolicies: Queue.Policies<ReleasesMessage> = {
     kind: "must-not-be-lost",
     why: "Deletes the R2 bytes of assets whose rows are gone, after the transaction that removed them (R2 isn't in it). Lost, the bytes would stay in the bucket for good. Its receiver never throws: a failed delete queues the same keys again, backing off.",
     cost: 1,
+    // No row of its own: a failed delete queues its keys again.
+    rows: { read: 6, written: 6 },
   },
   "releases/expire-upload": {
     kind: "must-not-be-lost",
     why: "Removes an upload that never completed, STALE_UPLOAD_MS after its reserve, uncounting its bytes from the owner's storage. Lost, a dead upload would hold up to 2 GiB of the owner's plan for good.",
     cost: 0,
+    // One asset's row, and the settle and the delete it queues.
+    rows: { read: 14, written: 12 },
   },
   "releases/settle": {
     kind: "must-not-be-lost",
     why: "Counts an asset's bytes to the owner's storage, or uncounts them, after the transaction that added or removed its row (the Tenant isn't in it). Lost, the owner's storage would be wrong for good. Idempotent by id at the Tenant; its receiver never throws: a failed settle is queued again, backing off.",
     cost: 1,
+    // No row of its own: a failed settle is queued again.
+    rows: { read: 6, written: 6 },
   },
 };
 

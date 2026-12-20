@@ -86,7 +86,7 @@ const title = o?.kind === "conflict" ? "Someone changed this meanwhile." : o?.ki
   .pj-flash:not([data-float]) :global(.pj-dismiss) { display: none; }
   /* Above the bar of what's checked, when both are there; and what's in focus stays clear of it (WCAG 2.4.11). */
   :global(html:has([data-pick]:checked)) .pj-flash[data-float] { bottom: calc(5rem + var(--space-2)); }
-  :global(html:has(.pj-flash[data-float]:not(:empty))) { scroll-padding-bottom: 6rem; }
-  :global(html:has(.pj-flash[data-float]:not(:empty)) body) { padding-bottom: 6rem; }
+  :global(html:has(.pj-flash[data-float]:not(:empty))) { scroll-padding-bottom: 6rem; } /* spacing: room under the page for the message floating over it */
+  :global(html:has(.pj-flash[data-float]:not(:empty)) body) { padding-bottom: 6rem; } /* spacing: room under the page for the message floating over it */
   .pj-undo { margin: 0; }
 </style>
