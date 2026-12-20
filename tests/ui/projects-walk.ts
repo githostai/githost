@@ -30,7 +30,7 @@ const only = process.argv
   .filter((a) => a !== "");
 const ran = new Set<string>();
 const BASE = `http://127.0.0.1:${String(await servePort(""))}`;
-const idp = await claimIdp(BASE, ["rhea", "ines"]);
+const idp = await claimIdp(BASE, ["rhea", "ines", "otto"]);
 const code = randomBytes(24).toString("base64url");
 const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
   cwd: join(import.meta.dirname, "../.."),
