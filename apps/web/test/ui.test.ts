@@ -3523,6 +3523,9 @@ void describe("server rendering", () => {
     const newer = page.indexOf("parse: split on commas outside quotes");
     assert.ok(older > 0 && newer > older);
     assert.match(page, /Quote-aware CSV parsing/);
+    // Edit is on the Conversation tab only: here no empty row of actions stands over the title.
+    assert.match(page, /class="item-head-row"/);
+    assert.doesNotMatch(page, /item-head-acts/);
     const none = await fetch(`${base}/acceptance/atlas/pull/99/commits`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });
