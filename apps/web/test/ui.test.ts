@@ -952,6 +952,12 @@ void describe("server rendering", () => {
     assert.match(asks, /this one too[\s\S]*?Your agents keep working/);
     // Their one linked account can't be unlinked, so nothing asks them to.
     assert.doesNotMatch(asks, /Unlink any account/);
+    // Her one linked account is GitHub, which this instance no longer offers, so nothing would let her
+    // back in: the one way to lock yourself out, said before the button.
+    assert.match(
+      asks,
+      /<strong[^>]*>You have no linked account to sign in with, so you can(?:'|&#39;)t get back in by yourself\.<\/strong> Ask an administrator for a sign-in link first\./,
+    );
     const out = await fetch(`${base}/settings/sign-in`, {
       method: "POST",
       body: new URLSearchParams({ action: "sign-out-everywhere" }),
