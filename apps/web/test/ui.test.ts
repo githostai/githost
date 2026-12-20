@@ -4357,6 +4357,22 @@ void describe("server rendering", () => {
       /The key for rack was in a push by scout to acme\/atlas, and it still works\.[\s\S]*githost-runner leave[\s\S]*confirm=remove#danger/,
     );
     assert.doesNotMatch(one, /The key for/);
+    // What the laptop runs, and that both are out of date; the rack, which hasn't said, shows neither.
+    assert.match(one, /<dt[^>]*>githost-runner<\/dt><dd[^>]*>0\.1\.0<\/dd>/);
+    assert.match(one, /<dt[^>]*>Claude Code<\/dt><dd[^>]*>2\.1\.300<\/dd>/);
+    assert.match(
+      one,
+      /githost-runner 0\.2\.0 is installed on this computer, but 0\.1\.0 is still running\. It goes on as the new one once no job is under way\. If this stays, run <code[^>]*>githost-runner start<\/code> there\./,
+    );
+    assert.match(
+      one,
+      /Claude Code 2\.1\.300 on this computer is older than githost-runner needs \(2\.1\.348 or later\), so agents may stop starting there\. Run <code[^>]*>claude update<\/code> on it\./,
+    );
+    const unsaid = await get("/orgs/acceptance/settings/runners/r2");
+    assert.doesNotMatch(
+      unsaid,
+      />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
+    );
     // An agent holds no runners, and signed in by its session it can't manage its tokens: each page
     // says whose they are, a 403 in words, and its settings list neither.
     const asAgent = (path: string, session = RUN_SESSION) =>
