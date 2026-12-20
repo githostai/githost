@@ -192,7 +192,10 @@ export function waitsFor(
 }
 
 /** Its tabs, on a page of its own under them: one of its sessions, or its messages. */
-export const tabsUnder = (login: string, current: "sessions" | null) => [
+export const tabsUnder = (
+  login: string,
+  current: "overview" | "sessions" | null,
+) => [
   ...PROFILE_TABS.map((t) => ({
     label: t.label,
     href:
@@ -200,7 +203,7 @@ export const tabsUnder = (login: string, current: "sessions" | null) => [
         ? agentPath(login)
         : `${agentPath(login)}?tab=${t.key}`,
     icon: t.icon,
-    current: false,
+    current: t.key === current,
     count: null,
   })),
   {
