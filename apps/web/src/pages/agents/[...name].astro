@@ -49,7 +49,7 @@ import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, codespacePath, issuePath, loginParam, messagesPath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -125,8 +125,8 @@ if (Astro.request.method === "POST") {
     }
     if (act !== "cut-off") return Astro.redirect(here, 303);
     try {
-      const n = await personCutOff(s, name);
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is signed out everywhere: ${n === 1 ? "1 credential" : `${n} credentials`} ended. ${name}'s agents keep working.` })}`, 303);
+      await personCutOff(s, name);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is signed out everywhere: every token, web session and connected app of ${name}'s ends within a minute. ${name}'s agents keep working.`, then: "agents" })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
@@ -631,7 +631,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.cascade.kind === "revoke" ? `The agents below ${who} are being revoked, a few at a time.` : `What ${who} held is moving up to its creator, a few at a time.`} This page shows it until it's done.
     </Flash>
   )}
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}</Flash>}
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}
 
   {tab === "overview" && a !== null && (
     <div class="pf">
@@ -761,8 +761,8 @@ const haltRunner = live === undefined ? null : (() => {
               <p>A person's account can't be restored. Their agents can be, one at a time, each with a new token, by a site administrator.</p>
             </Confirm>
           ) : confirm === "cut-off" && canCutOff ? (
-            <Confirm id="cut-off" title={`Sign ${login} out everywhere?`} action={here} value="cut-off" confirm={`Yes, sign ${login} out`} cancel={creds}>
-              This signs {login} out everywhere. {login}'s agents keep working; revoke them separately.
+            <Confirm id="cut-off" title={`Sign ${login} out everywhere?`} action={here} value="cut-off" confirm={`Sign ${login} out everywhere`} cancel={creds}>
+              Every token, web session and connected app of {login}'s ends within a minute, and {login} can sign in again. {login}'s agents keep working: <a href={agentsMadeByPath(login)}>check the agents {login} made</a>, and revoke any that shouldn't be there.
             </Confirm>
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>

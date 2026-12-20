@@ -475,6 +475,9 @@
     "revoke, then rotate, an agent's token from its page, behind a confirmation",
     "what the agents say on /agents, in their own words; nobody signed out reads a word of it"
   ],
+  "agents/made-by.astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "agents/stopped.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],

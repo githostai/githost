@@ -899,8 +899,12 @@ void describe("server rendering", () => {
     assert.match(graceCreds, /href="\/grace\?confirm=cut-off#credentials"/);
     assert.match(
       await (await get("/grace?confirm=cut-off")).text(),
-      /This signs grace out everywhere\. grace's agents keep working; revoke them separately\./,
+      /Every token, web session and connected app of grace(?:'|&#39;)s ends[\s\S]*?href="\/agents\?everyone=1&(?:amp;|#38;)by=grace"/,
     );
+    /** The cookie a form's answer stamps its outcome with, which the page after needs to say it. */
+    const stampOf = (answer: Response): string =>
+      /githost_flash=[^;]*/.exec(answer.headers.get("set-cookie") ?? "")?.[0] ??
+      "";
     const cut = await fetch(`${base}/grace`, {
       method: "POST",
       body: new URLSearchParams({ action: "cut-off" }),
@@ -914,7 +918,76 @@ void describe("server rendering", () => {
     assert.equal(cut.status, 303);
     assert.match(
       new URL(cut.headers.get("location")!, base).searchParams.get("done")!,
-      /grace is signed out everywhere: 2 credentials ended/,
+      /grace is signed out everywhere: every token, web session and connected app of grace's ends within a minute/,
+    );
+    // The answer leads to the agents she made, which only an administrator may list: triage, and
+    // courier, which triage made, for an organization.
+    assert.match(
+      await (
+        await fetch(new URL(cut.headers.get("location")!, base), {
+          headers: { cookie: `githost_session=${SESSION}; ${stampOf(cut)}` },
+        })
+      ).text(),
+      /Check the agents grace made/,
+    );
+    const made = await (await get("/agents?everyone=1&by=grace")).text();
+    for (const login of ["acceptance/triage", "acceptance/courier"])
+      assert.ok(
+        made.includes(
+          `href="/settings/tokens?${new URLSearchParams({ for: login }).toString()}"`,
+        ),
+        login,
+      );
+    assert.doesNotMatch(made, /acceptance\/scout/);
+    assert.equal((await get("/agents?everyone=1&by=nobody")).status, 404);
+    assert.equal(
+      (await get("/agents/made-by?by=grace", AGENT_SESSION)).status,
+      404,
+    );
+    // A person signs themselves out everywhere from their sign-in methods: asked first, then every
+    // session ends, this one too, so they land where they sign in again and go on to their agents.
+    const asks = await (
+      await get("/settings/sign-in?confirm=sign-out-everywhere")
+    ).text();
+    assert.match(asks, /this one too[\s\S]*?Your agents keep working/);
+    // Their one linked account can't be unlinked, so nothing asks them to.
+    assert.doesNotMatch(asks, /Unlink any account/);
+    const out = await fetch(`${base}/settings/sign-in`, {
+      method: "POST",
+      body: new URLSearchParams({ action: "sign-out-everywhere" }),
+      headers: {
+        ...as(SESSION),
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(out.status, 303);
+    assert.match(
+      out.headers.get("set-cookie") ?? "",
+      /githost_session=(?:deleted)?;/,
+    );
+    const landed = out.headers.get("location")!;
+    assert.equal(
+      landed,
+      "/signin?next=%2Fsettings%2Fagents%3Fcheck%3D1&done=signed-out-everywhere",
+    );
+    assert.match(
+      await (
+        await fetch(new URL(landed, base), {
+          headers: { cookie: stampOf(out) },
+        })
+      ).text(),
+      /You(?:'|&#39;)re signed out everywhere[\s\S]*?end within a minute\. Your agents keep working[\s\S]*?your agents<\/strong>, to revoke/,
+    );
+    assert.match(
+      await (await get("/settings/agents?check=1")).text(),
+      /Check your agents\.[\s\S]*?Revoke any you didn(?:'|&#39;)t make/,
+    );
+    // Only a browser that pressed it is told so: a link can't say it.
+    assert.doesNotMatch(
+      await (await fetch(new URL(landed, base))).text(),
+      /signed out everywhere/,
     );
     // …and revokes her account, behind a confirmation that names quarry, which she owns alone, and
     // says it can't be undone; then names an owner for quarry on the page that lists them.
