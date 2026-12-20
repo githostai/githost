@@ -145,6 +145,11 @@ describe("the rows CI's lists read", () => {
         100,
       ],
       [at + "/annotations", "/ci/commits/:oid/annotations", ANNOTATED + CHECKS],
+      [
+        at + "/annotations?path=src/none.ts",
+        "/ci/commits/:oid/annotations",
+        ANNOTATED + CHECKS,
+      ],
       [at + "/checks?limit=100", "/ci/commits/:oid/checks", CHECKS],
       [at + "/checks?limit=100&order=state", "/ci/commits/:oid/checks", CHECKS],
       [at + "/rollup?limit=100", "/ci/commits/:oid/rollup", CHECKS],

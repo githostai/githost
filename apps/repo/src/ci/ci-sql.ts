@@ -1465,7 +1465,9 @@ function selectCommitAnnotations(
       kept,
     )
     .one();
-  countItems(rows.length + checks);
+  // One file's are found among all the commit has: no index leads by path, which every annotation
+  // written would pay for.
+  countItems((path === undefined ? rows.length : total) + checks);
   const items = rows
     .map(
       ({ checkName, kind, runId, conclusion, ...a }): Ci.CommitAnnotation => ({

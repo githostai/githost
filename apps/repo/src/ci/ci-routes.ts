@@ -462,8 +462,8 @@ const CI_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A commit's annotations (checks:read), those of its newest check run per name, only one file's with `path`: Ci.CommitAnnotations, at most 500, by path and line, each with its check run's name, kind, run and conclusion; `total` what those check runs store (every path) and `dropped` what they counted past their cap.",
-    // Each annotation (at most 500), and each of the commit's newest check runs, for the totals. They
-    // are one commit's, never its history's.
+    // Each annotation (at most 500, or with `path` every one the commit has), and each of the commit's
+    // newest check runs, for the totals. They are one commit's, never its history's.
     rows: { read: 10, written: 0, each: { read: 4, written: 0, most: 5500 } },
   },
   {
