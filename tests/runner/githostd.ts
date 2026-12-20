@@ -1312,7 +1312,11 @@ async function main(): Promise<void> {
         "/api/v3/user/runners",
         person.token,
       );
-      must(listed.runners.length === 2, `listed: ${listed.runners.length}`);
+      // The walk's first computer has left by now: this one is the person's only computer.
+      must(
+        listed.runners.length === 1 && listed.runners[0]?.id !== runner.id,
+        `listed: ${JSON.stringify(listed.runners.map((r) => r.id))}`,
+      );
       // And it takes itself off again, as anyone's would.
       const off = spawnSync(githostd, ["leave", "--home", second], {
         env: joinEnv(second),
