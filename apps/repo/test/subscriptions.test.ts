@@ -172,6 +172,15 @@ describe("how many watch a repository", () => {
         "INSERT INTO repo_subscriptions (account_id, at, ended) VALUES (900001, 1, NULL), (900002, 1, 2)",
       );
       expect(count()).toBe(3);
+      // Counted again a page at a time, as a restore ends, whatever it was.
+      sql.exec("UPDATE repo_subscription_count SET watching = 40");
+      let after: string | null = null;
+      for (;;) {
+        const page = SubscriptionsSql.recountFrom(sql, after, 2);
+        if (page.taken < 2) break;
+        after = String(page.last);
+      }
+      expect(count()).toBe(3);
     });
   });
 });

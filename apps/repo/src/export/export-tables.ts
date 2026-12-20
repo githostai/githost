@@ -308,7 +308,7 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   fork_network: "a fork network's id: a restore is a repository of its own",
   forks: "a fork network's members: a restore is a repository of its own",
   repo_subscription_count:
-    "derived: kept by triggers on repo_subscriptions as the rows are restored",
+    "derived: counted again from repo_subscriptions once the rows are restored",
   fork_count:
     "how many of those are public and not deleted: derived with forks, and a restore, a repository of its own, starts at none",
   fork_outgoing:

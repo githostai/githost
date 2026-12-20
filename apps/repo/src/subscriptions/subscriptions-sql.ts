@@ -105,6 +105,33 @@ function selectSubscriberCount(sql: SqlStorage): number {
   );
 }
 
+/**
+ * The count set from the rows a restore brought, a page past `after` (an account) at a time, whatever
+ * version made the backup: one from before the count was kept had no triggers to keep it as its rows
+ * went in. How many it took, and the last.
+ */
+function recountFrom(
+  sql: SqlStorage,
+  after: string | null,
+  limit: number,
+): { readonly taken: number; readonly last: number | undefined } {
+  const page = sql
+    .exec<{ accountId: number; watching: number }>(
+      "SELECT account_id AS accountId, ended IS NULL AS watching FROM repo_subscriptions " +
+        "WHERE account_id > ? ORDER BY account_id LIMIT ?",
+      Number(after ?? 0),
+      limit,
+    )
+    .toArray();
+  const before = after === null ? 0 : selectSubscriberCount(sql);
+  sql.exec(
+    "INSERT INTO repo_subscription_count (one, watching) VALUES (1, ?) " +
+      "ON CONFLICT (one) DO UPDATE SET watching = excluded.watching",
+    page.reduce((n, r) => n + r.watching, before),
+  );
+  return { taken: page.length, last: page.at(-1)?.accountId };
+}
+
 /** Whether anyone watches; `ever`: or did. */
 function anyoneWatching(sql: SqlStorage, ever: boolean): boolean {
   return (
@@ -138,6 +165,7 @@ export {
   anyoneWatching as any,
   endSubscriber as end,
   insertSubscriber as insert,
+  recountFrom,
   selectEverWatching as everPage,
   selectSubscribedAt as selectAt,
   selectSubscriberCount as count,
