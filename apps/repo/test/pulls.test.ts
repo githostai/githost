@@ -131,7 +131,7 @@ describe("pulls: opening", () => {
   it("keeps the open issues the repository's header counts, and never a pull", async () => {
     const counts = await withCollab((access) => {
       const { sql } = access.context;
-      const now = (): number => IssuesSql.selectStateCounts(sql, false).open;
+      const now = (): number => IssuesSql.selectStateCounts(sql, "issues").open;
       const seen: number[] = [now()];
       IssuesOps.openIssue(
         access,
@@ -3038,6 +3038,77 @@ describe("pulls: a list by number, with each pull's status", () => {
     expect(out.after.rows).toBe(out.before.rows);
     // About what one pull costs, twice: the budget beside the read it holds.
     expect(out.after.rows).toBeLessThanOrEqual(MAX_STATUS_ROWS * 2);
+  });
+
+  it("reads the same rows for a page however many there are, one more for each skipped, and counts pulls alone", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const list = (query: Pulls.Query, skip = 0) => {
+        const meter = counted(sql);
+        const page = PullsSql.list(meter.sql, 1001, query, 2, skip);
+        return { page, rows: meter.rows() };
+      };
+      const add = (n: number, name: string): number[] =>
+        Array.from({ length: n }, (_, i) => open(access, name + String(i))).map(
+          (p) => p.number,
+        );
+      IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "An issue" }, mentions: [] },
+        T0,
+      );
+      const early = add(4, "early-");
+      const all: Pulls.Query = { state: "all" };
+      const few = list(all);
+      add(40, "late-");
+      const many = list(all);
+      const deep = list(all, 20);
+      const openFew = list({});
+      for (const number of early)
+        IssuesOps.editIssue(
+          access,
+          owner,
+          { number, patch: { state: "closed" }, mentions: [] },
+          T0 + 1,
+        );
+      return { few, many, deep, openFew, closed: list(all) };
+    });
+    expect(out.many.rows).toBe(out.few.rows);
+    expect(out.deep.rows).toBe(out.many.rows + 20);
+    expect(out.many.page.counts).toEqual({ open: 44, closed: 0 });
+    expect(out.closed.page.counts).toEqual({ open: 40, closed: 4 });
+    expect(out.openFew.page.items.map((p) => p.number)).toEqual(
+      out.many.page.items.map((p) => p.number),
+    );
+    expect(out.deep.page.items[0]?.number).toBe(
+      (out.many.page.items[0]?.number ?? 0) - 20,
+    );
+  });
+
+  it("reads the same rows for the open ones, however many are closed", async () => {
+    const [alone, among] = await withCollab((access) => {
+      const { sql } = access.context;
+      const rows = (): number => {
+        const meter = counted(sql);
+        PullsSql.list(meter.sql, 1001, {}, 30);
+        return meter.rows();
+      };
+      open(access, "stays open");
+      const seen = [rows()];
+      for (let i = 0; i < 40; i++) {
+        const { number } = open(access, "c" + String(i));
+        IssuesOps.editIssue(
+          access,
+          owner,
+          { number, patch: { state: "closed" }, mentions: [] },
+          T0 + 1,
+        );
+      }
+      seen.push(rows());
+      return seen;
+    });
+    expect(among).toBe(alone);
   });
 
   it("says what the reviews come to where the base's rule requires one", async () => {

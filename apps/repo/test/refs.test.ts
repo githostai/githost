@@ -645,6 +645,46 @@ describe("refs", () => {
     expect((await closed.fetch("https://repo/log")).status).toBe(404);
   });
 
+  it("reads one more row of the log for each it skips, and says which tips are still kept", async () => {
+    const stub = await fresh("refs-log-skips", "public");
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const tip = (i: number): string => i.toString(16).padStart(40, "0");
+        for (let i = 0; i < 30; i++)
+          RefsSql.apply(
+            state.storage.sql,
+            [
+              {
+                name: "refs/heads/main",
+                old: tip(i),
+                new: tip(i + 1),
+                forced: true,
+              },
+            ],
+            pushBy(7, 11),
+            i + 1,
+            true,
+          );
+      },
+    );
+    const log = (skip: number): Promise<Repo.RefUpdate[]> =>
+      runInDurableObject(
+        stub,
+        (_instance: RepoDomain, state: DurableObjectState) =>
+          RefsSql.selectLog(state.storage.sql, {
+            before: null,
+            limit: 2,
+            skip,
+          }),
+      );
+    const first = await rowsOf(stub, () => log(0));
+    const deep = await rowsOf(stub, () => log(20));
+    expect(deep.read).toBe(first.read + 20);
+    // Every update after the first replaced a tip, kept still; the first made the branch.
+    expect((await log(28)).map((u) => u.kept)).toEqual([true, false]);
+  });
+
   it("lists refs under a prefix by name, page by page, and counts branches and tags", async () => {
     const open = await fresh("refs-list", "public");
     await runInDurableObject(

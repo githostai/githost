@@ -1811,9 +1811,9 @@ function matchIssues(sql: SqlStorage, query: Issues.Query): IssueMatch {
   // Unfiltered, the tabs are the kept counts; filtered, they count what the filters match.
   const counts =
     where.length === 0
-      ? selectStateCounts(sql, true)
+      ? selectStateCounts(sql, "all")
       : where.length === 1 && query.pulls !== true
-        ? selectStateCounts(sql, false)
+        ? selectStateCounts(sql, "issues")
         : countStates(sql, "issues i", where, values);
   const state = query.state ?? "open";
   if (state !== "all") {
@@ -1927,14 +1927,18 @@ function countStates(
 }
 
 /**
- * The repository's open and closed counts as kept (issues 0023's triggers): issues alone, or
- * with `pulls`, issues and pull requests. Two rows at most, whatever the repository holds.
+ * The repository's open and closed counts as kept (issue_state_counts' triggers): its issues', its
+ * pull requests', or both together. Two rows at most, whatever the repository holds.
  */
-function selectStateCounts(sql: SqlStorage, pulls: boolean): Issues.Counts {
+function selectStateCounts(
+  sql: SqlStorage,
+  of: "issues" | "pulls" | "all",
+): Issues.Counts {
   const row = sql
     .exec<{ open: number | null; closed: number | null }>(
-      "SELECT SUM(open) AS open, SUM(closed) AS closed FROM issue_state_counts WHERE is_pull <= ?",
-      pulls ? 1 : 0,
+      "SELECT SUM(open) AS open, SUM(closed) AS closed FROM issue_state_counts WHERE is_pull BETWEEN ? AND ?",
+      of === "pulls" ? 1 : 0,
+      of === "issues" ? 0 : 1,
     )
     .toArray()[0];
   return { open: row?.open ?? 0, closed: row?.closed ?? 0 };
