@@ -1594,7 +1594,9 @@
         "gh search issues",
         "gh issue list",
         "gh pr status",
-        "gh pr list"
+        "gh pr list",
+        "gh issue status",
+        "gh pr edit"
       ]
     },
     {
