@@ -1,7 +1,7 @@
 ---
 // A computer joining your account with a code (components/runners/JoinComputer.astro): what answered the
 // code, and Add this computer or Not this computer. `?poll=1` is the page's script asking how it stands.
-// Calls: auth's join (1), and the press's (1).
+// Calls: auth's join (1), the press's (1), and who it names (2).
 import JoinComputer from "../../../../components/runners/JoinComputer.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
@@ -21,5 +21,5 @@ Astro.response.status = page.status;
 <SettingsLayout title="Add a computer · Runners" current="runners">
   <nav aria-label="Runners" class="small"><a href={runnersPath()}>← Runners</a></nav>
   <PageHeader title="Add a computer" />
-  <JoinComputer view={page.view} said={page.said} here={here} list={runnersPath()} whose="you" agents="/agents" />
+  <JoinComputer view={page.view} said={page.said} typed={page.typed} here={here} list={runnersPath()} whose="you" agents="/agents" />
 </SettingsLayout>

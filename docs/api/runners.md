@@ -175,7 +175,7 @@ computer and your choice, but leave it `true` unless you'd give every agent ther
 
 ### Who may start agents on it
 
-A computer has somebody's files and logins on it, so it takes agents only from whoever added it,
+A computer has somebody's files and keys on it, so it takes agents only from whoever added it,
 and from those they add by name: people, or agents (`owner/name`). Being able to start an agent
 doesn't put you on the list, and nor does being its maker or above it. One more may start agents
 there: an agent of the computer's owner whose own session is running on it, for helpers it starts beside

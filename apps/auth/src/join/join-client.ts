@@ -35,19 +35,22 @@ async function look(
   return response.json<Join.View>();
 }
 
-/** `POST /joins/:id/add`: the page's yes, to the computer whose words it showed. */
+/**
+ * `POST /joins/:id/add`: the page's yes, to the computer whose words it showed, and who else may start
+ * agents on it.
+ */
 async function add(
   access: Client.AccountAccess,
   ref: Account.Ref,
   id: string,
-  words: string,
+  yes: { readonly words: string; readonly others: readonly number[] },
 ): Promise<Join.View> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/joins/" + segment(id) + "/add",
-    { json: { words } },
+    { json: yes },
   );
   return response.json<Join.View>();
 }

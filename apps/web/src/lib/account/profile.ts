@@ -379,7 +379,7 @@ export interface ShownCredential {
   readonly expiresAt: number | null;
 }
 
-/** One part of an agent's budget: whose, and what of it is left, in dollars. */
+/** One part of an agent's budget: whose, and what they gave less what went back, in dollars. What it spent isn't taken off. */
 export interface FundedRow {
   /** A login; null for the people who gave it money directly. */
   readonly by: string | null;
@@ -458,6 +458,8 @@ export interface AgentProfile {
   readonly revoked: boolean;
   readonly siteAdmin: boolean;
   readonly creator: string | null;
+  /** An agent made it, by its maker's id: what it spends from without a budget of its own rests on this. */
+  readonly creatorIsAgent: boolean;
   /** Creator first, up to its person: an agent can do no more than any of them. */
   readonly chain: readonly string[];
   /** The person it acts for had their account revoked, and it was revoked with them. */
@@ -1281,6 +1283,7 @@ async function profileOf(
     revoked: account.revokedAt !== null,
     siteAdmin: account.siteAdmin,
     creator: tree.creatorId === null ? null : loginOf(tree.creatorId),
+    creatorIsAgent: tree.creatorId !== null && isAgentId(tree.creatorId),
     chain: chain.map(loginOf),
     personRevoked: chain.some(personRevoked),
     may: page.may,
@@ -1634,6 +1637,62 @@ export async function budgetLeft(s: Services): Promise<number | null> {
   );
   const { headroom } = budgetFrom(state);
   return headroom === null ? null : Math.max(0, headroom);
+}
+
+/**
+ * Take an agent's budget away, from the one its reader saw, in dollars (auth's PUT /budget, 2 calls in
+ * all). Null where it has changed since, and nothing moved; otherwise what went back to the budgets
+ * it came from, in dollars, and whether it goes on at once.
+ */
+export async function takeBudgetAway(
+  s: Services,
+  login: string,
+  was: number,
+): Promise<{ readonly back: number; readonly resumed: boolean } | null> {
+  const agent = await agentNamed(s, login);
+  const answer = await onAccount(s, "auth take budget away", (a) =>
+    BudgetClient.setBudget(
+      a,
+      { accountId: agent.id },
+      // auth keeps micro-dollars.
+      { budget: null, was: Math.round(was * 1_000_000) },
+    ),
+  );
+  return answer.set
+    ? { back: answer.back / 1_000_000, resumed: answer.resumed }
+    : null;
+}
+
+/**
+ * Give an agent that has no budget one, in dollars (auth's PUT /budget, 2 calls in all): a total, which
+ * auth raises to what its own books say has gone already. Null where somebody gave it one meanwhile, and
+ * nothing moved; otherwise its budget, what's left of it, and whether it goes on at once.
+ */
+export async function giveBudget(
+  s: Services,
+  login: string,
+  dollars: number,
+): Promise<{
+  readonly budget: number;
+  readonly left: number;
+  readonly resumed: boolean;
+} | null> {
+  const agent = await agentNamed(s, login);
+  const answer = await onAccount(s, "auth give budget", (a) =>
+    BudgetClient.setBudget(
+      a,
+      { accountId: agent.id },
+      // auth keeps micro-dollars.
+      { budget: Math.round(dollars * 1_000_000), was: null },
+    ),
+  );
+  if (!answer.set) return null;
+  const { budget, headroom } = budgetFrom(answer.state);
+  return {
+    budget: budget ?? dollars,
+    left: headroom ?? dollars,
+    resumed: answer.resumed,
+  };
 }
 
 /**
