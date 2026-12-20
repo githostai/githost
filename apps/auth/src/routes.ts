@@ -1602,9 +1602,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked, which makes it ready for them (1 W). An organization's object answers unasked: no one person to ask.",
-    // A new machine past MAX_MACHINES (100) finds the oldest to let go by reading them all, about 3 R
-    // a machine: 302 R, 3 W beside 100 (runner-rows.test.ts); 10 R, 4 W over auth's tests otherwise.
-    rows: { read: 400, written: 5 },
+    // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
+    // about 2 R a machine: 202 R, 3 W beside 100 (runner-rows.test.ts); 10 R, 4 W over auth's tests
+    // otherwise.
+    rows: { read: 270, written: 5 },
   },
   {
     aspect: "machine",
@@ -1614,8 +1615,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The person's machines that their agents connected from through githost's plugin, those waiting for their answer first: the person themselves only (404 to anyone else).",
-    // The person's machines, about 2 R each, at most MAX_MACHINES (100): 201 R beside 100 (runner-rows.test.ts).
-    rows: { read: 270, written: 0 },
+    // The person's machines by the key, a row each, sorted in memory, at most MAX_MACHINES (100): 101 R
+    // beside 100 (runner-rows.test.ts).
+    rows: { read: 140, written: 0 },
   },
   {
     aspect: "machine",

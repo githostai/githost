@@ -12,22 +12,10 @@ name = "githost-job-runner"
 path = "src/main.rs"
 
 [dependencies]
-gix = { version = "0.91", default-features = false, features = [
-  "sha1",
-  "max-performance",
-  "index",
-] }
-gix-pack = { version = "0.78", default-features = false, features = [
-  "streaming-input",
-  "sha1",
-  "pack-cache-lru-dynamic",
-  "object-cache-dynamic",
-] }
+gix = { version = "0.91", default-features = false, features = ["sha1", "max-performance", "index"] }
+gix-pack = { version = "0.78", default-features = false, features = ["streaming-input", "sha1", "pack-cache-lru-dynamic", "object-cache-dynamic"] }
 tiny_http = "0.12"
-ureq = { version = "3", default-features = false, features = [
-  "json",
-  "rustls",
-] }
+ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"

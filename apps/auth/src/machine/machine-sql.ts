@@ -41,18 +41,25 @@ function selectMachine(
     .toArray()[0];
 }
 
-/** A person's machines, those waiting for their answer first, then the newest. */
+/**
+ * A person's machines, those waiting for their answer first, then the newest. At most MAX_MACHINES,
+ * by the key, sorted here: no index gives this order, and so few rows cost less to sort in memory.
+ */
 function listMachines(sql: SqlStorage, accountId: number): Machine.Val[] {
   return sql
     .exec<Machine.Val>(
-      "SELECT " +
-        COLUMNS +
-        " FROM MachineAnswer WHERE accountId = ? " +
-        "ORDER BY answer = 'unasked' DESC, askedAt DESC LIMIT ?",
+      "SELECT " + COLUMNS + " FROM MachineAnswer WHERE accountId = ? LIMIT ?",
       accountId,
       Machine.MAX_MACHINES,
     )
-    .toArray();
+    .toArray()
+    .sort((a, b) =>
+      a.answer === "unasked" && b.answer !== "unasked"
+        ? -1
+        : b.answer === "unasked" && a.answer !== "unasked"
+          ? 1
+          : b.askedAt - a.askedAt,
+    );
 }
 
 /**
@@ -75,14 +82,19 @@ function ensureMachine(
         accountId,
       )
       .toArray()[0]?.n ?? 0;
-  if (count >= Machine.MAX_MACHINES)
-    sql.exec(
-      "DELETE FROM MachineAnswer WHERE accountId = ? AND machineId = (" +
-        "SELECT machineId FROM MachineAnswer WHERE accountId = ? " +
-        "ORDER BY answer = 'unasked' DESC, askedAt LIMIT 1)",
-      accountId,
-      accountId,
-    );
+  if (count >= Machine.MAX_MACHINES) {
+    // The oldest unasked one, else the oldest: the last of its unasked, else the last of all, as
+    // listMachines orders them.
+    const all = listMachines(sql, accountId);
+    const unasked = all.filter((m) => m.answer === "unasked");
+    const gone = (unasked.length > 0 ? unasked : all).at(-1);
+    if (gone !== undefined)
+      sql.exec(
+        "DELETE FROM MachineAnswer WHERE accountId = ? AND machineId = ?",
+        accountId,
+        gone.machineId,
+      );
+  }
   sql.exec(
     "INSERT INTO MachineAnswer (accountId, machineId, name, answer, askedAt, answeredAt) " +
       "VALUES (?, ?, ?, 'unasked', ?, NULL)",
