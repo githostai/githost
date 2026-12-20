@@ -230,6 +230,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
 
   // 2. No: still nothing, from this session or the next.
+  await page.goto(computerPage);
   await page.getByRole("button", { name: `Only on ${COMPUTER}` }).click();
   await page.waitForLoadState();
   check(
