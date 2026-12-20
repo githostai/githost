@@ -140,6 +140,23 @@ interface Guide {
   readonly runsOn?: ModelChoice | undefined;
 }
 
+/** A role a start could name, and what its file gives whoever is started in it. */
+interface RoleHere extends ModelChoice {
+  readonly role: string;
+  readonly path: string;
+  /** Why a start in it would be refused; null when its file reads. */
+  readonly wrong: string | null;
+}
+
+/** GET /record/roles: the roles folder's files at `commit`; null before the first commit. */
+interface Roles {
+  readonly folder: string;
+  readonly commit: string | null;
+  readonly roles: readonly RoleHere[];
+  /** There are more files than it lists. */
+  readonly more: boolean;
+}
+
 /** GET /record/transcripts: days kept, 0 for none, null for githost's default. */
 interface Transcripts {
   readonly days: number | null;
@@ -229,6 +246,8 @@ export type {
   Stored,
   Transcripts,
   Guide,
+  RoleHere,
+  Roles,
   Summary,
   ProjectPage,
   ProjectList,

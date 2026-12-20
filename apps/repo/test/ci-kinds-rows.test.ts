@@ -146,3 +146,30 @@ describe("ci/schedule's rows", () => {
     }
   });
 });
+
+describe("ci/learn's rows", () => {
+  it("are the same however many workflows had files that are gone", async () => {
+    const reads: number[] = [];
+    for (const n of [50, 500]) {
+      const w = await world();
+      w.files = [workflow({ jobs: { build: {} } })];
+      // Workflows once on the branch: what they asked was cleared when their files went.
+      await exec(
+        w,
+        N +
+          "INSERT INTO ci_workflows (path, name, created_at, updated_at) SELECT 'gone' || i, 'Gone', 1, 1 FROM n",
+        n,
+      );
+      await pushed(w, "refs/heads/main", ZERO, A);
+      const r = await used(w, (c) =>
+        CiDefaultOps.receiveLearn(c, { type: "ci/learn" }, Date.now()),
+      );
+      within("ci/learn", r, 2);
+      reads.push(r.read);
+    }
+    const [few = 0, many = 0] = reads;
+    expect(many, `${String(few)}, ${String(many)}`).toBeLessThanOrEqual(
+      few + 5,
+    );
+  });
+});

@@ -546,14 +546,25 @@ describe("usage", () => {
     expect(after).toContain("call:new");
     expect(after).toHaveLength(4);
     expect(await read()).toEqual(before);
-    // Again, with one more that came late for that day: it joins the day's.
+    // Again, with one more that came late for that day, and one earlier than its first: they join the
+    // day's, which starts at the earliest.
     await spend("call:late", old + 20, null);
+    await spend("call:early", old - 1, null);
     await inAgent(ACCOUNTS.agent, (context) => {
       BudgetSpendOps.receiveClose(context);
       BudgetSpendOps.receiveClose(context);
     });
     expect(await spends()).toHaveLength(4);
-    expect((await stateOf(ACCOUNTS.agent)).spent).toBe(8 * 20);
+    expect((await stateOf(ACCOUNTS.agent)).spent).toBe(9 * 20);
+    expect(
+      await inAgent(ACCOUNTS.agent, (context) =>
+        context.sql
+          .exec<{ at: number }>(
+            "SELECT min(at) AS at FROM Ledger WHERE id LIKE 'day:%'",
+          )
+          .one(),
+      ),
+    ).toEqual({ at: old - 1 });
   });
 
   it("counts a report's turns for the goal its session had then, and those with none as not said", async () => {

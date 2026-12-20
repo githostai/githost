@@ -963,7 +963,7 @@ export async function run(t: Helpers): Promise<void> {
         "mention",
       );
       await say(`@${org}/crew everyone, stop and rebase.`, "team_mention");
-      // A direct message to each (MECHANISMS §6): delivered like a mention, and it wakes.
+      // A direct message to each (docs/contributing/events.md): delivered like a mention, and it wakes.
       const text = "Quick one: are you on main?";
       await say(text, "message", async () => {
         for (const a of [awake, asleep])

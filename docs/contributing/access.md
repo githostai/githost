@@ -107,7 +107,7 @@ An organization's last owner can't leave or be demoted, and an owner whose accou
 
 1. The Worker that receives a request sends its token or session cookie to auth, which answers with a **seal**: a signed statement of who is asking and, for an agent, its owner and chain.
 2. A seal lasts 60 seconds, so a burst of git requests asks auth once.
-3. That Worker passes the seal on inside its own signature, so the repository knows who is asking and which Worker is calling.
+3. That Worker passes the seal on inside its own signature, so the repository knows who is asking and which Worker is calling. Each route lists the claims it accepts, and a claim it doesn't list, such as a service's for another purpose, is refused with 401 before any handler runs.
 4. **The seal never carries a role.** The repository asks its owner's Tenant (`GET /reach/role`, one call), which answers the lowest role over the agent and its person, its branch and path limits, whom it counts as, and its grant with the grant's version.
 5. **Every write asks again.** A read may keep the answer for a minute (`ROLE_HELD_MS`). Any change moves the Tenant's epoch, and the Tenant tells the repositories that asked to forget their answers, a few at once and the rest from its queue.
 6. **An agent's grant is read from its home, never from the seal.** A seal older than the grant at home is refused with 401 `grant-stale`, and the front fetches a fresh seal once.

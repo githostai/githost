@@ -1,6 +1,6 @@
 // What the actor queue costs in rows, on a real object's storage: a message from enqueue to ack, a
 // trigger while one like it waits, a request that queues nothing, and the alarm with nothing due.
-// Rows as Cloudflare bills them (MECHANISMS.md, "Units"): each statement's cursor rowsRead and
+// Rows as Cloudflare bills them (docs/contributing/storage.md#what-rows-cost): each statement's cursor rowsRead and
 // rowsWritten, summed after it's consumed, and each setAlarm or deleteAlarm one row written. The
 // ceilings are §0's: a message ≤ 3 R and ≤ 4 W, arming the next alarm ≤ 1 W and only when it moves,
 // a request's overhead 0 W.

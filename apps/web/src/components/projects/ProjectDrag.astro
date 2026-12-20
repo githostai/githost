@@ -599,6 +599,8 @@ import Icon from "../Icon.astro";
   // turning to the chosen option's color at once.
   document.addEventListener("change", (e) => {
     // A text, number or date cell posts as it changes too (on Enter, or leaving it changed).
+    // A multi-select's boxes post together, once their list closes (MultiSelectCell).
+    if (e.target instanceof HTMLInputElement && e.target.type === "checkbox") return;
     if (e.target instanceof HTMLInputElement && e.target.type !== "hidden") {
       const at = e.target.closest<HTMLFormElement>("form[data-pj-op='set']");
       if (at !== null && e.target.validity.valid) at.requestSubmit();
