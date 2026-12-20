@@ -741,7 +741,7 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(msg.split("\n").length, 11);
     assert.match(
       msg,
-      /^The githost plugin sent a message: githost delivery [0-9a-f]{16}: 10 subjects/,
+      /^The githost plugin sent a message: githost delivery (?:[0-9a-f]{12})+: 10 subjects/,
     );
     assert.deepEqual(s.acks, [s.taken[0]?.id]);
     // Nothing else is pending: the next long-poll waits, and nothing is sent.
@@ -2582,7 +2582,7 @@ void describe("in Claude Code", () => {
       assert.equal(seen.context[0], "kept");
       assert.match(
         String(seen.context[1]),
-        /^The githost plugin, with what piled up while you worked: githost delivery [0-9a-f]{16}: 1 subject settled/,
+        /^The githost plugin, with what piled up while you worked: githost delivery (?:[0-9a-f]{12})+: 1 subject settled/,
       );
       assert.match(String(seen.context[1]), /> acme\/ana: Looks fine to me\./);
       for (let i = 0; i < 100 && s.acks.length === 0; i++) await sleep(10);

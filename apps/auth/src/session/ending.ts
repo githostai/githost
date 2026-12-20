@@ -174,7 +174,8 @@ function sentence(
     case "start-failed":
       return "couldn't start";
     case "closed":
-      return "closed on " + its;
+      // Only a person's own computer is closed by hand.
+      return "closed on its " + (place ?? "computer");
     case "ended":
       return "its session ended on " + its;
   }

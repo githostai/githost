@@ -141,7 +141,7 @@ for (const e of stream.entries) {
           <a href={sessionPath(login, e.session)}>{m.words}</a>{e.by !== null && <> by {e.by === viewer ? "you" : <Who name={e.by} kind={isAgent(e.by) ? "agent" : "User"} size={16} />}</>}{e.moment === "waiting" && e.until !== null && <>, until <Time at={e.until} format="moment" /></>}
           {" "}<span class="sx-when"><Time at={e.at} /></span>
           {((why) => why !== null && <span class="sx-why">{why}.</span>)(plainWhy(e))}
-          {e.detail !== null && <details class="sx-raw"><summary>What its {placeOf(e) ?? "machine"} said</summary><span class="sx-detail">{e.detail}</span></details>}
+          {e.detail !== null && endingOf(e)?.cause !== "closed" && <details class="sx-raw"><summary>What its {placeOf(e) ?? "machine"} said</summary><span class="sx-detail">{e.detail}</span></details>}
         </div>
       </li>
     ))(moment(e)) : e.kind === "visit" ? ((did) => (
