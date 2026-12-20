@@ -1144,7 +1144,7 @@ describe("Repo shell", () => {
           const now = Date.now();
           sql.exec(
             "UPDATE repo_deletion SET purged_at = ?, purge_drained = 1",
-            now - days * DAY,
+            now - Math.round(days * DAY),
           );
           QueueSql.forgetAll();
           const context = instance.initContext();
@@ -1178,6 +1178,11 @@ describe("Repo shell", () => {
         "INSERT OR IGNORE INTO audit_out (seq, home) SELECT MAX(seq), 11 FROM audit_log",
       );
     });
+    // A tenth of how long it has waited, in whole milliseconds, though the wait isn't a multiple of ten.
+    const early = await look(864_005 / DAY);
+    expect(early.titles).toEqual([]);
+    expect(early.next).toBeGreaterThanOrEqual(86_400);
+    expect(early.next).toBeLessThan(90_000);
     expect(await look(0.5)).toMatchObject({ titles: [] });
     const day = await look(1);
     expect(day.titles).toEqual([
