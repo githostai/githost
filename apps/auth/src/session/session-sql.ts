@@ -17,6 +17,7 @@ import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
+import open0001 from "../../migrations/session-open/0001-indexes.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import * as Session from "./session.ts";
@@ -34,6 +35,8 @@ const sessionMigrations: readonly Migration[] = [
   },
   // The limit its starter's grant set, held for the session's life: a column of Session, an aspect of its own.
   { aspect: "session-limit", version: 1, name: "limit", sql: limit0001 },
+  // The open sessions and the last end, by indexes of Session's: an aspect of its own.
+  { aspect: "session-open", version: 1, name: "indexes", sql: open0001 },
 ];
 
 /**
@@ -239,7 +242,7 @@ function setActivity(
 function selectLastEnded(sql: SqlStorage, accountId: number): number | null {
   return sql
     .exec<{ endedAt: number | null }>(
-      "SELECT max(endedAt) AS endedAt FROM Session WHERE accountId = ?",
+      "SELECT max(endedAt) AS endedAt FROM Session WHERE accountId = ? AND state = 'ended'",
       accountId,
     )
     .one().endedAt;

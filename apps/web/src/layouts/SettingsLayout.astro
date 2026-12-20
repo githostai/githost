@@ -163,7 +163,7 @@ const pickWhat = here?.group ?? short;
     font-size: var(--text-sm);
     text-decoration: none;
   }
-  .settings-nav a :global(.octicon) {
+  .settings-nav a :global(.octicon) { /* global: an icon this page draws (Icon's svg carries no scope) */
     color: var(--fg-muted);
   }
   .settings-nav a:hover {
@@ -177,7 +177,7 @@ const pickWhat = here?.group ?? short;
     color: var(--fg-default);
     font-weight: var(--fw-medium);
   }
-  .settings-nav a[aria-current="page"] :global(.octicon) {
+  .settings-nav a[aria-current="page"] :global(.octicon) { /* global: an icon this page draws (Icon's svg carries no scope) */
     color: var(--fg-default);
   }
   .settings-main {
@@ -216,10 +216,10 @@ const pickWhat = here?.group ?? short;
     .settings-pick > summary::-webkit-details-marker {
       display: none;
     }
-    .settings-pick > summary :global(.octicon) {
+    .settings-pick > summary :global(.octicon) { /* global: an icon this page draws (Icon's svg carries no scope) */
       color: var(--fg-muted);
     }
-    .settings-pick > summary :global(.octicon:last-child) {
+    .settings-pick > summary :global(.octicon:last-child) { /* global: an icon this page draws (Icon's svg carries no scope) */
       margin-left: auto;
     }
     .settings-pick-what {
@@ -259,7 +259,7 @@ const pickWhat = here?.group ?? short;
       font-size: var(--text-sm);
       text-decoration: none;
     }
-    .settings-pick a :global(.octicon) {
+    .settings-pick a :global(.octicon) { /* global: an icon this page draws (Icon's svg carries no scope) */
       color: var(--fg-muted);
     }
     /* The summary already names the page, so the list reads as a picker: the current entry is
@@ -271,7 +271,7 @@ const pickWhat = here?.group ?? short;
     .settings-pick a[aria-current="page"] {
       font-weight: var(--fw-medium);
     }
-    .settings-pick a :global(.settings-pick-here) {
+    .settings-pick a :global(.settings-pick-here) { /* global: an icon this page draws (Icon's svg carries no scope) */
       margin-left: auto;
       color: var(--fg-default);
     }

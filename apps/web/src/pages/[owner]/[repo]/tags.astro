@@ -53,7 +53,7 @@ const at = (p: number) => (p === 1 ? tagsPath(name) : `${tagsPath(name)}?page=${
 </Layout>
 <style>
   /* Links in the cells are at least 24px tall (WCAG target size), also on the phone cards. */
-  td :global(a), th :global(a:not(.ref)) { display: inline-block; min-height: 1.5rem; line-height: 1.5rem; }
+  td :global(a), th :global(a:not(.ref)) { display: inline-block; min-height: 1.5rem; line-height: 1.5rem; } /* global: reaches into the links Ref and Time draw, for a 24px target; waits for a variant (#392) */
   /* The name is the chip, so a long one ends in an ellipsis inside it (its title has it whole). The
      column takes what the others leave and never more, so the table fits an iPad without scrolling. */
   @media (min-width: 40.01rem) {
