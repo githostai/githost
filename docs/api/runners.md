@@ -319,7 +319,9 @@ the agent runs elsewhere since,
 and the new session says which it resumes in `resumes`. A start on another runner, named or chosen, begins a
 new conversation, and keeps the agent's role, its goal and whether its transcript is kept. The runner answers whether it could:
 `resumed` is true, or false with `fresh_why` saying why it started fresh in the same folder
-instead (its folder reclaimed, the conversation gone, the harness refusing it). `"fresh": true`
+instead (its folder reclaimed, the conversation gone). While the conversation is there but can't be
+gone on with, such as when somebody has it open in a terminal on that computer, the start fails and
+says why, and the next start tries it again. `"fresh": true`
 starts fresh from the agent's record on purpose, on any runner. A session that ended any other way
 (failed, renewed, retired) starts fresh, and `resumes` is null.
 
@@ -580,6 +582,14 @@ timeline has a `remote-control` moment each time the link is new (a resume that 
 makes one). `remote_control_url`, the `https://claude.ai/code/…` link itself, is there only for the
 person whose Claude login it runs on, the one person it opens for; it's null for everyone else.
 
+While it runs, `remote_control_link` says whether the Claude app can reach it over that link: `{live, since}`,
+with `cause` when `live` is false. It's null until its runner has said. A link that was up ends
+`disconnected`, `signed-out` (Claude Code there is signed out), `other-account` (it's signed in to
+another Claude account) or `refused` (Claude's server wouldn't take it back). One that never came up says
+`asked-consent`, `refused-settings`, `no-login`, `not-a-subscription`, `org-policy`, `base-url`,
+`nonessential-traffic`, `unreachable`, `did-not-start` or `other`. The runner reads this from what Claude
+Code prints, about once a minute, so a drop it prints nothing about isn't seen.
+
 A **running** session that nothing is taking deliveries for isn't woken: its plugin has died or
 never loaded. Its compact state reads `unheard` (and the session `unheard_since`) until
 something takes its deliveries again or the session next moves, sleeping, waking or stopping. If it's
@@ -608,7 +618,7 @@ against the caller's address, as an anonymous request does; past 60 a minute, th
 | `POST /api/runner/jobs/take` `{"wait": s}`                                                | `{"job": …}`, leased for two minutes, or `{"job": null}` after waiting up to `wait` seconds (≤ 50) for one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `POST /api/runner/jobs/<id>/ack` `{"ok", …}`                                              | `{"job": {"id", "kind", "state"}}`: the job done. A repeated ack changes nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `POST /api/runner/sessions/<id>/state` `{"state", "why"?, "until"?, "cause"?}`            | The session went to sleep (`asleep`), with `why` when its last turn failed for good or githost refused its model call at its [budget](#budgets), or is running again (`running`). Asleep with `until` (ms) and no `why`: its turn met its owner's Claude usage limit, which resets then. githost doesn't wake it before `until`, wakes it then to carry on, and tells whoever made it once. Asleep with `cause` `machine-stopped`: its machine stopped in the middle of its turn, as githost-runner finds when it starts again, and githost wakes it to carry on, telling it to check its work first; the third such stop in a row leaves it asleep, failed.                 |
-| `POST /api/runner/report` `{"sessions", "folders", "disk_free", "budgets", "conditions"}` | `{"stop", "unknown"}`: the reconcile, below. Each session is `{"session", "agent", "state", "native_id"?, "why"?, "remote_control_url"?, "ran"?: {"model", "effort"}}`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `POST /api/runner/report` `{"sessions", "folders", "disk_free", "budgets", "conditions"}` | `{"stop", "unknown"}`: the reconcile, below. Each session is `{"session", "agent", "state", "native_id"?, "why"?, "remote_control_url"?, "remote_control_link"?: {"live", "since", "cause"?}, "ran"?: {"model", "effort"}}`.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `POST /api/runner/sessions/<id>/token`                                                    | `{"token", "expires_at"}`: the session's token for the next hour, [below](#session-tokens).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `PUT /api/runner/sessions/<id>/transcript?offset=N[&final=1]` (raw bytes)                 | `{"bytes", "final"}`: an append to the session's transcript, [below](#transcripts).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
@@ -637,8 +647,8 @@ kind of job for it says so while it's on. Its `kind` is one of:
 
 - `start`: start a session for the agent, in its folder.
 - `resume`: start the session `session` by resuming the stopped session `resumes`, the harness's
-  conversation `native_id`, in the agent's folder; or, when it can't, start fresh there and say
-  why.
+  conversation `native_id`, in the agent's folder; or, when that conversation is gone, start fresh
+  there and say why.
 - `wake`: resume its sleeping session. With `cut`, its container stopped in the middle of its work, and
   `cut` says how.
 - `fresh`: renew: end the live session `ends` and start the new one `session` in the same folder.

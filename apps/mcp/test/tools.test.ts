@@ -472,6 +472,7 @@ const WHO: Account.WhoAmI = {
     waitsUntil: null,
     remoteControl: false,
     remoteControlUrl: null,
+    remoteControlLink: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -537,6 +538,7 @@ const SCOUT_SESSION: Session.View = {
   waitsUntil: null,
   remoteControl: false,
   remoteControlUrl: null,
+  remoteControlLink: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -4556,7 +4558,7 @@ describe("the merge tools", () => {
     });
     expect(at(top, "branches")).toBeUndefined();
     expect(at(top, "activity")).toBeUndefined();
-    expect(at(top, "page")).toMatch(/\/mona\/kiosk\/projects\/web$/);
+    expect(at(top, "page")).toMatch(/\/mona\/kiosk\/tree\?path=web$/);
     expect(w.repoCalls().map((c) => c.path)).toContain("/record?project=web");
   });
 
@@ -7713,6 +7715,7 @@ function projectAnswer(s: Sent): Answer {
       body: {
         ...framed,
         role: "write",
+        unasked: false,
         page: { rows: [{ ...P_ITEM, archivedAt: 2 }], total: 4, after: "a1" },
       } satisfies Projects.FramedArchive,
     };

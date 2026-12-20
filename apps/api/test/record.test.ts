@@ -63,7 +63,7 @@ describe("the record page", () => {
     expect(page.status).toBe(200);
     expect(page.body).toMatchObject({
       pending: false,
-      page: ORIGIN + "/acceptance/pin/projects/web",
+      page: ORIGIN + "/acceptance/pin/tree?path=web",
     });
     expect((page.body as Record<string, unknown>)["branches"]).toBeUndefined();
     expect(
