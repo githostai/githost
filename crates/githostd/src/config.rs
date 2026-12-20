@@ -109,6 +109,7 @@ impl Default for Config {
         Config {
             host: String::new(),
             account: None,
+            organization: false,
             capacity: 4,
             root: None,
             helper: None,
