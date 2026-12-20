@@ -1,7 +1,7 @@
 ---
 title: Backups
 description: "Getting a repository's data out whole, putting it back, backing up an instance, and what to do on a bad day."
-order: 4
+order: 5
 ---
 
 # Backups
@@ -315,4 +315,4 @@ Locally, githost proves that an export is consistent and whole, and that a resto
 - `wrangler rollback` of a real deployment onto migrated state.
 - Export and restore timings against R2 and the Workers limits in production, for a large repository.
 
-**Next:** [Data retention](retention.md): what an instance keeps forever, and what expires.
+**Next:** [Watching an instance](watch.md): knowing within minutes when it stops serving.
