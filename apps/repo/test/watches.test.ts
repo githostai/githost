@@ -361,6 +361,37 @@ describe("watches: a watch's writes", () => {
     expect(many.read).toBe(few.read);
   });
 
+  it("counts the globs a repository already held when the count arrives, and follows them from there", async () => {
+    await withCollab((access) => {
+      for (let i = 0; i < 3; i++)
+        WatchesOps.put(
+          access,
+          reader(2000 + i),
+          "w",
+          { ref: null, paths: ["a/**", "b/**"] },
+          T0,
+        );
+      // As a repository was before the count: its globs, and no count or triggers.
+      const sql = access.context.sql;
+      sql.exec("DROP TRIGGER watch_glob_count_ai");
+      sql.exec("DROP TRIGGER watch_glob_count_ad");
+      sql.exec("DROP TABLE watch_glob_count");
+      const glob = WatchesSql.migrations.find((m) => m.version === 4);
+      if (glob === undefined) throw new Error("watches/4 is missing");
+      sql.exec(glob.sql);
+      expect(WatchesSql.countGlobs(sql)).toBe(6);
+      WatchesOps.put(
+        access,
+        reader(2000),
+        "w",
+        { ref: null, paths: ["x"] },
+        T0,
+      );
+      WatchesOps.remove(access, reader(2001), "w", T0);
+      expect(WatchesSql.countGlobs(sql)).toBe(3);
+    });
+  });
+
   it("keeps a replaced or removed watch as a version, and restores it (also after removal)", async () => {
     await withCollab((access) => {
       const me = reader(PERSON);
