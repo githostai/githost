@@ -3,6 +3,7 @@
 // runner's side of the system's protocol: each job's calls home at /api/runner/ci/jobs/<repoId>/<jobId>/…
 // on the report claims the job carries (fake-runner.ts reportCall), and its GITHUB_TOKEN where a job
 // would use it. realRunnerChecks hands some repositories' jobs to the real runner (crates/runner).
+import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer, request as httpRequest } from "node:http";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -3042,6 +3043,10 @@ export async function ciChecks(t: Helpers) {
           status,
           { "x-githost-upload-id": r.uploadId },
         );
+      const hashed = (bytes: Buffer<ArrayBuffer>) => ({
+        size: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      });
       const save = async (
         j: SentJob,
         key: string,
@@ -3064,7 +3069,7 @@ export async function ciChecks(t: Helpers) {
           `/caches/${r.cacheId}/complete`,
           {
             uploadId: r.uploadId,
-            parts: [p],
+            parts: [{ ...p, ...hashed(bytes) }],
           },
         );
         expect(
@@ -3083,10 +3088,20 @@ export async function ciChecks(t: Helpers) {
             200,
           )
         ).hit;
-      const download = async (j: SentJob, id: number, status = 200) => {
+      const download = async (
+        j: SentJob,
+        id: number,
+        status = 200,
+        range?: string,
+      ) => {
         const res = await fetch(
           `${BASE}/api/runner/ci/jobs/${j.repoId}/${j.jobId}/caches/${id}`,
-          { headers: { authorization: `Bearer ${j.reportToken}` } },
+          {
+            headers: {
+              authorization: `Bearer ${j.reportToken}`,
+              ...(range === undefined ? {} : { range }),
+            },
+          },
         );
         expect(
           res.status === status,
@@ -3140,10 +3155,16 @@ export async function ciChecks(t: Helpers) {
           scope: "refs/heads/main",
           size: 10,
           exact: true,
+          parts: [hashed(Buffer.from("main-bytes"))],
         },
         "the pull request reads its base (the default branch)",
       );
       eq(await download(prJob, m.cacheId), "main-bytes", "and downloads it");
+      eq(
+        await download(prJob, m.cacheId, 206, "bytes=5-9"),
+        "bytes",
+        "or a part of it",
+      );
       // The same key from the pull request lands in its own scope; main still gets main's.
       const poison = await save(prJob, "deps-main", Buffer.from("poison"));
       eq(
@@ -5846,7 +5867,6 @@ async function realRunnerChecks(
           })
         ).jobs;
         // GitHub's hashFiles: SHA-256 over each file's SHA-256 digest, files in path order here.
-        const { createHash } = await import("node:crypto");
         const h = createHash("sha256");
         for (const body of ["cargo\n", "yarn\n"])
           h.update(createHash("sha256").update(body).digest());

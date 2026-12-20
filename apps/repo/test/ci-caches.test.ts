@@ -12,6 +12,9 @@ import {
 
 describe("the dependency cache", () => {
   const V = "c".repeat(64);
+  /** sha256 of "hello". */
+  const HELLO =
+    "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
   it("reserves against the plan, uploads through RepoService, restores by key or prefix, and deletes", async () => {
     const w = await world();
@@ -57,7 +60,7 @@ describe("the dependency cache", () => {
       "POST",
       JSON.stringify({
         uploadId: up.uploadId,
-        parts: [{ partNumber: 1, etag }],
+        parts: [{ partNumber: 1, etag, size: 5, sha256: HELLO }],
       }),
     );
     expect(done.status, await done.clone().text()).toBe(200);
@@ -68,11 +71,35 @@ describe("the dependency cache", () => {
       JSON.stringify({ keys: ["npm-other", "npm-linux-"], version: V }),
     );
     expect(await found.json()).toMatchObject({
-      hit: { id: up.cacheId, key: "npm-linux-1", exact: false, size: 5 },
+      hit: {
+        id: up.cacheId,
+        key: "npm-linux-1",
+        exact: false,
+        size: 5,
+        parts: [{ size: 5, sha256: HELLO }],
+      },
     });
     const got = await door("/" + String(up.cacheId), "GET");
     expect(got.status).toBe(200);
     expect(await got.text()).toBe("hello");
+    // Or a part of it, to its end at most.
+    const range = (bytes: string) =>
+      door("/" + String(up.cacheId), "GET", undefined, { range: bytes });
+    for (const [asked, has, of] of [
+      ["bytes=1-3", "ell", "bytes 1-3/5"],
+      ["bytes=3-99", "lo", "bytes 3-4/5"],
+    ] as const) {
+      const some = await range(asked);
+      expect(some.status).toBe(206);
+      expect(some.headers.get("content-range")).toBe(of);
+      expect(some.headers.get("content-length")).toBe(String(has.length));
+      expect(await some.text()).toBe(has);
+    }
+    for (const asked of ["bytes=5-9", "bytes=3-1", "bytes=-2", "lines=0-1"]) {
+      const none = await range(asked);
+      expect(none.status, asked).toBe(416);
+      expect(none.headers.get("content-range")).toBe("bytes */5");
+    }
     // GitHub's side: listed, measured, deleted by key.
     const seal = "Bearer " + (await personSeal());
     const call = (path: string, method = "GET", body?: unknown) =>
@@ -105,6 +132,55 @@ describe("the dependency cache", () => {
         )
       ).status,
     ).toBe(200);
+  });
+
+  it("keeps what an entry's parts hash to when every part says, and refuses a list that can't be right", async () => {
+    const w = await world();
+    const r = await registered(w);
+    const repo = (path: string, body: unknown) =>
+      w.stub.fetch("https://repo/ci" + r.path + "/caches" + path, {
+        method: "POST",
+        headers: { authorization: "Bearer " + r.seal },
+        body: JSON.stringify(body),
+      });
+    const complete = async (key: string, parts?: unknown) => {
+      const made = await repo("", { key, version: V, size: 5 });
+      expect(made.status, await made.clone().text()).toBe(201);
+      const path =
+        "/" + String((await made.json<{ cacheId: number }>()).cacheId);
+      const uploadId = "u" + key;
+      expect((await repo(path + "/upload", { uploadId })).status).toBe(200);
+      return repo(path + "/complete", {
+        uploadId,
+        size: 5,
+        ...(parts === undefined ? {} : { parts }),
+      });
+    };
+    const hit = async (key: string) =>
+      (
+        await (
+          await repo("/lookup", { keys: [key], version: V })
+        ).json<Ci.CacheLookup>()
+      ).hit;
+    const two = [
+      { size: 3, sha256: "a".repeat(64) },
+      { size: 2, sha256: "b".repeat(64) },
+    ];
+    expect((await complete("both", two)).status).toBe(200);
+    expect((await hit("both"))?.parts).toEqual(two);
+    // Saved without them: found, with none.
+    expect((await complete("none")).status).toBe(200);
+    expect((await hit("none"))?.parts).toEqual([]);
+    // They add up to what was reserved, or the entry isn't kept.
+    const short = await complete("short", two.slice(0, 1));
+    expect(await short.json()).toMatchObject({ remove: true });
+    expect(await hit("short")).toBeNull();
+    // Only some, or one that's no hash.
+    for (const [key, parts] of [
+      ["some", [two[0], { size: 2 }]],
+      ["shape", [{ size: 5, sha256: "A".repeat(64) }]],
+    ] as const)
+      expect((await complete(key, parts)).status, key).toBe(400);
   });
 
   it("evicts the oldest entries past the cap, refuses one larger than the cap or the plan, and releases an aborted one", async () => {

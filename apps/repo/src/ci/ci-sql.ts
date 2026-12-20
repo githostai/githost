@@ -6,6 +6,7 @@ import type { JobPerms } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import migration0029 from "../../migrations/ci/0029-tables.sql";
 import migration0030 from "../../migrations/ci/0030-delete-runs.sql";
+import migration0031 from "../../migrations/ci/0031-cache-parts.sql";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -14,6 +15,7 @@ import type * as Plans from "./ci-plans.ts";
 const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 29, name: "tables", sql: migration0029 },
   { aspect: "ci", version: 30, name: "delete-runs", sql: migration0030 },
+  { aspect: "ci", version: 31, name: "cache-parts", sql: migration0031 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
