@@ -446,19 +446,26 @@ function settleFold(
     .toArray();
 }
 
-/** Fired and rang: the ring and token the channel offers (`<rings>:<token>`). */
+/**
+ * Fired and rang: the ring and token the channel offers (`<rings>:<token>`). `listed`: it's for the
+ * notifications alone, so the channel has nothing to deliver, and no take walks past it.
+ */
 function settleRing(
   sql: SqlStorage,
   key: string,
   t: number,
   token: string,
   change: string,
+  listed: boolean,
 ): string {
   return sql
     .exec<{ fired: string }>(
       "UPDATE slots SET " +
         SETTLED +
-        ", rings = rings + 1, fired = (rings + 1) || ':' || ?, change = ? WHERE key = ? RETURNING fired",
+        ", rings = rings + 1, fired = (rings + 1) || ':' || ?2, change = ?3" +
+        // SETTLED's own is ?1.
+        (listed ? ", delivered = (rings + 1) || ':' || ?2" : "") +
+        " WHERE key = ?4 RETURNING fired",
       t,
       token,
       change,

@@ -1,8 +1,8 @@
-// The code tools (the gateway's read_file, list_tree, log, compare, pull_files and search;
-// program tests/parity/authority.ts A-701..A-705, A-713): repo's code surface (RepoService
-// `POST /code/:action`) on S(mcp, code) for the caller's seal. RepoService resolves the repository
-// by name and the Repo object authorizes the caller to read it (contents:read; others not found),
-// as the gateway's REST routes did for the tool, so each tool's check is the route's.
+// The code tools (read_file, list_tree, log, compare, pull_files and search): repo's code surface
+// (RepoService `POST /code/:action`) on S(mcp, code) for the caller's seal. RepoService resolves
+// the repository by name and the Repo object authorizes the caller to read it (contents:read;
+// others not found), as the gateway's REST routes did for the tool, so each tool's check is the
+// route's.
 //
 // Each tool is one code read, a subrequest, but pull_files: the pull's head and base from the
 // Repo (S(mcp, collab)), then its diff (S(mcp, code), the pull named so a fork's head reads).

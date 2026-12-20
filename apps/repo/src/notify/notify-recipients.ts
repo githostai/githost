@@ -131,6 +131,18 @@ function heardByParticipants(type: Events.Type): boolean {
   );
 }
 
+/**
+ * What a repository's watchers hear, as GitHub's do: each issue and pull request opened, what's said on
+ * them, and their changes of state. Not a reference from another issue, which GitHub tells no one.
+ */
+function heardByWatchers(type: Events.Type): boolean {
+  return (
+    type === "issues.opened" ||
+    type === "pulls.opened" ||
+    (heardByParticipants(type) && type !== "issues.cross_referenced")
+  );
+}
+
 /** Subscribed by taking part: heard as a commenter, as before subscriptions. */
 const TOOK_PART: ReadonlySet<Issues.SubscribedBy> =
   new Set<Issues.SubscribedBy>([
@@ -191,4 +203,9 @@ function recipientsOf(input: RecipientsInput): Notify.Recipients {
 }
 
 export type { RecipientsInput as Input };
-export { heardByParticipants, notifies, recipientsOf as recipients };
+export {
+  heardByParticipants,
+  heardByWatchers,
+  notifies,
+  recipientsOf as recipients,
+};

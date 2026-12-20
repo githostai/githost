@@ -17,6 +17,7 @@
 //
 // Only a removal makes calls: one for each copy, 1 + MAX_COPIES at most. It can be asked again: the
 // second time does what the first didn't.
+import { countItems } from "@githost/lib/row-meter-part";
 import type { Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { mintRepoSeal } from "../../repo/mint.ts";
@@ -493,6 +494,8 @@ function latest(
 ): Status.LatestPage {
   if (q.creatorId === null) requireAll(access);
   else requireCreator(access, q.creatorId);
+  // Held per agent of the page it asks for (the route's `each`), never per agent the Tenant has.
+  countItems(q.limit);
   const { sql, entity } = access.context;
   const places = DirectorySql.selectAgentIds(
     sql,

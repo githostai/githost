@@ -1,7 +1,7 @@
 // `node --test tests/backup/projects.test.ts`: a Project's restore when answers are lost. Once the
 // server has committed, a restore that gave up would leave a Project whose items don't follow their
 // issues, and a second one would find its number taken. So the commit, and each repository told after
-// it, are asked again until they answer.
+// it, are asked again until they answer; the commit, a bounded step a call, until it's done.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
@@ -40,6 +40,7 @@ async function instance(lost: ReadonlyMap<string, Lose>): Promise<{
   close: () => Promise<void>;
 }> {
   const asked: { what: string; body: string }[] = [];
+  let commits = 0;
   const server = createServer((req, res) => {
     const parts: Buffer[] = [];
     req.on("data", (c: Buffer) => parts.push(c));
@@ -71,8 +72,14 @@ async function instance(lost: ReadonlyMap<string, Lose>): Promise<{
         json(201, { id: 9, restore: "r1" });
       else if (what.startsWith(`POST ${RESTORE}/tables/`))
         json(200, { staged: 1 });
+      // In two steps, as the server takes it: the object built, then the rows.
       else if (what === `POST ${RESTORE}/commit`)
-        json(200, { rows: 3, repositories: [601, 602] });
+        json(
+          200,
+          ++commits < 2
+            ? { done: false, rows: 0, repositories: [] }
+            : { done: true, rows: 3, repositories: [601, 602] },
+        );
       else if (
         what.startsWith(`POST ${RESTORE}/repositories/`) ||
         req.method === "DELETE"
@@ -134,7 +141,7 @@ void test("only the repositories this restore put back are named", async () => {
     columns: ["id", "full_name", "linked"],
     rows: [[501, "acme/pin", 1]],
   });
-  assert.equal(count(asked, `POST ${RESTORE}/commit`), 1);
+  assert.equal(count(asked, `POST ${RESTORE}/commit`), 2);
 });
 
 for (const [how, lose] of [
@@ -145,7 +152,7 @@ for (const [how, lose] of [
 ] as const)
   void test(`a commit whose answer is lost is asked again, and its repositories are told: ${how}`, async () => {
     const asked = await restored(new Map([[`POST ${RESTORE}/commit`, lose]]));
-    assert.equal(count(asked, `POST ${RESTORE}/commit`), 2);
+    assert.equal(count(asked, `POST ${RESTORE}/commit`), 3);
     for (const r of [601, 602])
       assert.equal(
         count(asked, `POST ${RESTORE}/repositories/${String(r)}`),
