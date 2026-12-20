@@ -130,6 +130,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  theTokensAFormerOwnerMadeEnd: {
+    f: CredentialF.theTokensAFormerOwnerMadeEnd,
+    call: (sent) =>
+      CALLS["POST /tokens/owner-demoted"](
+        CredentialF.theTokensAFormerOwnerMadeEnd,
+        sent,
+      ),
+  },
   aLeakedHashThatNamesNothingIsCounted: {
     f: CredentialF.aLeakedHashThatNamesNothingIsCounted,
     call: (sent) =>
@@ -612,6 +620,11 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
     f: AgentsF.memberLeft,
     call: (sent) => CALLS["POST /agents/member-left"](AgentsF.memberLeft, sent),
   },
+  ownerDemoted: {
+    f: AgentsF.ownerDemoted,
+    call: (sent) =>
+      CALLS["POST /agents/owner-demoted"](AgentsF.ownerDemoted, sent),
+  },
   treeNear: {
     f: AgentsF.treeNear,
     call: (sent) => CALLS["GET /tree"](AgentsF.treeNear, sent),
@@ -964,6 +977,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   budgetSpare: {
     f: SessionF.budgetSpare,
     call: (sent) => CALLS["GET /budget/spare"](SessionF.budgetSpare, sent),
+  },
+  budgetAbove: {
+    f: SessionF.budgetAbove,
+    call: (sent) => CALLS["GET /budget/above"](SessionF.budgetAbove, sent),
   },
   allotShort: {
     f: SessionF.allotShort,

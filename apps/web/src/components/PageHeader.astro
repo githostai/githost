@@ -29,12 +29,16 @@ interface Props {
   id?: string;
 }
 const { title, description, mono = false, named = false, wordActions = false, id, code = false } = Astro.props;
+// Rendered to see whether there's anything in them: a slot whose content isn't shown still counts as
+// filled, and the empty row holds its place under a title that isn't shown (an archived repository's lists).
+const filled = async (slot: string) => (Astro.slots.has(slot) ? (await Astro.slots.render(slot)).trim() : "");
+const [actions, more] = [await filled("actions"), await filled("description")];
 ---
 <div class:list={["page-header", { "word-actions": wordActions }]}>
   <div class="page-header-title">
     <h1 id={id} class:list={{ mono, "sr-only": named }}>{code ? <TitleText text={title} /> : title}</h1>
     <slot name="status" />
   </div>
-  {Astro.slots.has("actions") && <div class="page-header-actions"><slot name="actions" /></div>}
-  {(description || Astro.slots.has("description")) && <p class="page-header-desc">{description}<slot name="description" /></p>}
+  {actions !== "" && <div class="page-header-actions" set:html={actions} />}
+  {((description !== undefined && description !== "") || more !== "") && <p class="page-header-desc">{description}<Fragment set:html={more} /></p>}
 </div>

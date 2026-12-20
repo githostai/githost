@@ -24,7 +24,7 @@ type Query {
   repositoryOwner(login: String!): RepositoryOwner
   "An issue's or a pull request's URL on this host."
   resource(url: URI!): UniformResourceLocatable
-  "Issues and pull requests of the one repository the query's repo: qualifier names, newest update first."
+  "Issues and pull requests of the one repository the query's repo: qualifier names, newest update first, or by sort:created or sort:updated."
   search(query: String!, type: SearchType!, first: Int, after: String, last: Int, before: String): SearchResultItemConnection!
 }
 

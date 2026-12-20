@@ -108,7 +108,12 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     if (lapses !== undefined) queueAsk(context, lapses);
     return undefined;
   });
-  if (asked === undefined || agentId === null) return;
+  if (asked === undefined || agentId === null) {
+    // What waited for a place was called off, or went another way: nothing waits for its machine now.
+    if (context.entity.machineState === "Queued")
+      await MachineOps.noteGone(context, false, now);
+    return;
+  }
   if (asked.since !== null && now - asked.since >= GIVE_UP_MS) {
     await giveUp(context, asked.lastError ?? NEVER_ASKED, false, now);
     return;
@@ -184,6 +189,8 @@ async function placed(
             String(answer.places) +
             " agents at once are running",
     );
+    // What its session says it waits for: told once, however long it waits (1 send).
+    if (answer !== undefined) await MachineOps.noteQueued(context, Date.now());
     return false;
   }
   const limitedAt = context.storage.transactionSync(() => {

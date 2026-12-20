@@ -75,6 +75,7 @@ type AuditWhy =
    * agent they headed there.
    */
   | "maker-left"
+  | "maker-demoted"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
   | "adopted-above"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
@@ -337,6 +338,8 @@ interface AuditListed {
   readonly names: readonly AuditNamedAccount[];
   /** The teams it names (as `who` or `on`), by slug: as they were then where that's known, else as now. */
   readonly teams: readonly AuditNamedAccount[];
+  /** The Project it's `on`, by its title as now: the Tenant reads it from the directory (none when it's gone). */
+  readonly projects: readonly AuditNamedAccount[];
   readonly repository: string | null;
 }
 

@@ -17,7 +17,7 @@ import Layout from "../../../../layouts/Layout.astro";
 import { nested } from "../../../../lib/nest";
 import { editReleasePath, newReleasePath, plural, releasePath, releasesPath, repoParam, tagsPath } from "../../../../lib/format";
 import { viewerCan } from "../../../../lib/can";
-import { flash, load } from "../../../../lib/page";
+import { flash, loadFound } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
 import { readReleases } from "../../../../lib/repo/releases";
 
@@ -25,7 +25,7 @@ const name = repoParam(Astro.params);
 const before = Astro.url.searchParams.get("before");
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
-const data = await load(Astro, () => readReleases(Astro.locals.services, found, before));
+const data = await loadFound(Astro, "This repository's releases", () => readReleases(Astro.locals.services, found, before));
 if (data instanceof Response) return data;
 const { items, next, latest } = data;
 const note = flash(Astro.url);

@@ -205,12 +205,6 @@ function tipMoved(context: Context, now: number): void {
   keep(context, was, judged(sql, row, 0, now), now);
 }
 
-/** The Tenant's one-time pass (directory-archived-ops.ts): a repository with no answer yet works it out. */
-function begin(context: Context, now: number): void {
-  if (DefaultChecksSql.select(context.sql) === undefined)
-    tipMoved(context, now);
-}
-
 /** A check or a status changed at `oid`. */
 function checksChanged(context: Context, oid: Repo.Oid, now: number): void {
   const was = DefaultChecksSql.select(context.sql);
@@ -270,4 +264,4 @@ function itemChanged(context: Context, number: number, now: number): void {
   if (row !== undefined) keep(context, row, row, now);
 }
 
-export { begin, checksChanged, itemChanged, tipMoved, written };
+export { checksChanged, itemChanged, tipMoved, written };

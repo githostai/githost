@@ -30,6 +30,7 @@ import * as Acts from "../acts/acts.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as RecordEvent from "../events/record.ts";
 import * as NotifyRecord from "../notify/notify-record.ts";
 import type * as CrossRefsPort from "../repo/cross-refs-port.ts";
@@ -166,6 +167,7 @@ async function outStep(
   message: XrefOutMessage,
   now: number,
 ): Promise<void> {
+  countItems(message.refs.length);
   const ids = await context.ports.crossRefs.repoIds(
     message.refs.map((r) => ({ owner: r.owner, name: r.name })),
   );
@@ -352,11 +354,20 @@ const xrefPolicies: Queue.Policies<XrefMessage> = {
     kind: "may-be-dropped",
     why: "A body's references to other repositories, resolved in one directory batch. Lost, those repositories' timelines miss one mention; nothing else depends on it.",
     cost: 1,
+    // Its items are the references: one to this repository in full records its event here, about 33 read
+    // and 9 written, and one to another queues its message.
+    rows: {
+      read: 10,
+      written: 6,
+      each: { read: 40, written: 11, most: IssuesRefs.MAX_CROSS_REFS },
+    },
   },
   "issues/xref-send": {
     kind: "may-be-dropped",
     why: "One target told of one mention, idempotently (the target records a source once). Lost, its timeline misses that mention.",
     cost: 1,
+    // The target's rows are its own: here, only the message leaves the queue.
+    rows: { read: 6, written: 6 },
   },
 };
 

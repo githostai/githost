@@ -32,7 +32,12 @@ import * as ReadsClient from "@githost/repo/reads";
 import type { Deps } from "./deps.ts";
 import { answered as codeAnswered } from "./code.ts";
 import { cloneUrl } from "./names.ts";
-import { issueQuery, repoQuery, type IssueQuery } from "./search-query.ts";
+import {
+  issueQuery,
+  readOrder,
+  repoQuery,
+  type IssueQuery,
+} from "./search-query.ts";
 
 /** repo: qualifiers one search takes, at most (main's MAX_REPO_QUALIFIERS). */
 export const MAX_REPO_QUALIFIERS = 5;
@@ -792,7 +797,7 @@ async function keep(
 }
 
 /** GitHub's issue search sorts: best match (none) and these. */
-const ISSUE_SORTS = new Set(["created", "updated", "comments"]);
+const ISSUE_SORTS = ["created", "updated", "comments"] as const;
 
 /** The people qualifiers an issue query names, as IssueQuery holds them. */
 const PEOPLE = [
@@ -840,7 +845,10 @@ export function narrowOf(
     involvesId: ids.get("involves"),
     ownerId: ids.get("owner"),
     labels: q.labels.length > 0 ? q.labels : undefined,
+    notLabels: q.notLabels.length > 0 ? q.notLabels : undefined,
     noLabel: q.noLabel ? true : undefined,
+    milestone: q.milestone ?? undefined,
+    noMilestone: q.noMilestone ? true : undefined,
     parent: q.parent?.number,
     type: q.issueType ?? undefined,
     hasParent: q.hasParent,
@@ -848,6 +856,9 @@ export function narrowOf(
     subIssues: q.subIssues,
     merged: q.merged,
     draft: q.draft,
+    base: q.base ?? undefined,
+    review: q.review,
+    status: q.status,
     // GitHub's search includes archived repositories unless archived: says otherwise.
     archived: q.archived ?? "any",
     inTitle: q.inTitle ? true : undefined,
@@ -863,8 +874,8 @@ export function narrowOf(
 /**
  * GET /search/issues: issues and pull requests the caller reads, as web's search reads them (repo's
  * merged reviews, the query's qualifiers narrowing them, user: and org: to an owner's repositories),
- * newest update first, or by `sort`'s
- * column over the window read. repo: names the repositories to look in, at most
+ * newest update first, or by `sort` (or the query's own sort:), in repo's order where it has one
+ * (readOrder) and over the window read where it hasn't. repo: names the repositories to look in, at most
  * MAX_REPO_QUALIFIERS, each read to the page's end and merged; a signed-in caller naming one it
  * can't read is GitHub's 422, a stranger's 404. A qualifier it can't apply is refused. A login the
  * directory doesn't know matches nothing. Calls: the names (1, when the query names any), each
@@ -874,24 +885,35 @@ export async function searchIssues(
   deps: Deps,
   query: MetaSearchQuery,
 ): Promise<MetaBody> {
-  const sort =
-    query.sort === null || query.sort === ""
-      ? null
-      : ISSUE_SORTS.has(query.sort)
-        ? query.sort
-        : invalid("sort must be created, updated or comments");
-  // Only the read's own order (newest update first) resumes where a page ended.
-  const ownOrder =
-    sort === null || (sort === "updated" && (query.order ?? "") !== "asc");
+  const q = issueQuery(query.q, { filter: "all", kind: null, state: "all" });
+  // The sort and order parameters, or the query's own sort: without them.
+  const given = query.sort === null || query.sort === "" ? null : query.sort;
+  const by =
+    given === null
+      ? q.sort?.by
+      : (ISSUE_SORTS.find((s) => s === given) ??
+        invalid("sort must be created, updated or comments"));
+  const sort = by ?? null;
+  const asked: MetaSearchQuery =
+    given === null && q.sort !== undefined
+      ? { ...query, order: q.sort.direction }
+      : query;
+  // An order repo reads in resumes where a page ended: any but null.
+  const reading = readOrder(
+    by === undefined
+      ? undefined
+      : { by, direction: asked.order === "asc" ? "asc" : "desc" },
+    q.repo !== null,
+  );
+  const ownOrder = reading !== null;
   const token =
     query.page !== null && KEPT.test(query.page) ? query.page : null;
   const { page, per, order } = windowOf(
-    token === null ? query : { ...query, page: null },
+    token === null ? asked : { ...asked, page: null },
     ownOrder,
   );
   const kept =
     token === null ? null : await keptOf(deps, token, query, sort, order);
-  const q = issueQuery(query.q, { filter: "all", kind: null, state: "all" });
   const named0 = [
     ...new Set(parse(query.q).repos.map((r) => r?.toLowerCase() ?? null)),
   ];
@@ -979,7 +1001,7 @@ export async function searchIssues(
         " results of this search are available: narrow it with qualifiers",
     );
   const per1 = kept === null ? per : Math.min(per, MAX_RESULTS - kept.state.at);
-  // A sort other than the read's own (newest update) orders the window read, so the window is
+  // A sort the read has no order for orders the window read, so the window is
   // every result there can be (MAX_PER_PAGE), not just this page's end: with per_page=1 and
   // sort=comments, the first item is the most commented of them all, not the newest.
   const resorted = !ownOrder;
@@ -991,25 +1013,37 @@ export async function searchIssues(
       kind: q.kind,
       q: q.words,
       repoId,
-      narrow: kept === null ? narrow : { ...narrow, count: false },
+      narrow: {
+        ...narrow,
+        count: kept === null,
+        order: reading ?? undefined,
+      },
       cursor: kept?.state.cursor ?? null,
       limit: window,
     });
   const answers = await Promise.all(
     repoIds.length === 0 ? [reviewsIn(null)] : repoIds.map(reviewsIn),
   );
-  // Each read is its repository's newest, to the page's end: the newest of them all are among them.
-  const read = answers
-    .flatMap((a) => a.reviews)
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, window);
   const dir = order === "asc" ? 1 : -1;
-  const keyOf = (e: (typeof read)[number]): number =>
+  const keyOf = (e: (typeof answers)[number]["reviews"][number]): number =>
     sort === "created"
       ? e.createdAt
       : sort === "comments"
         ? e.comments
         : e.updatedAt;
+  // Each read is its repository's first in the order, to the page's end: the first of them all are
+  // among them. One read is in order already.
+  const read =
+    answers.length === 1
+      ? (answers[0]?.reviews ?? [])
+      : answers
+          .flatMap((a) => a.reviews)
+          .sort((a, b) =>
+            reading === undefined || reading === null
+              ? b.updatedAt - a.updatedAt
+              : dir * (keyOf(a) - keyOf(b)),
+          )
+          .slice(0, window);
   const sorted = resorted
     ? [...read].sort((a, b) => dir * (keyOf(a) - keyOf(b)))
     : read;
@@ -1062,7 +1096,7 @@ export async function searchIssues(
   ]);
   return {
     total_count: Math.min(total, MAX_RESULTS),
-    // A sort other than the read's own orders only the window read: said so when more matched. So is
+    // A sort the read has no order for orders only the window read: said so when more matched. So is
     // a next page that couldn't be kept, or this one would look like the last.
     incomplete_results: incomplete || (more && keptNext === undefined),
     ...(next === undefined ? {} : { [NEXT]: next }),
