@@ -12384,7 +12384,7 @@ jobs:
           oj.html.includes("Waiting for the computer"),
         `${org} join page: ${oj?.status ?? "no link"}`,
       );
-      if (oj !== null && orgJoin !== undefined) {
+      if (orgJoin !== undefined) {
         v = await audit(orgJoin, oj.html);
         expect(v.length === 0, `${orgJoin}: ${v.join("\n    ")}`);
       }
