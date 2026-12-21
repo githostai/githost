@@ -486,22 +486,31 @@ try {
           SIGNED,
         )) {
           await tile.scrollIntoViewIfNeeded();
-          // The terminal's prompt names its machine: the container's hostname, the start of its id. A page just
-          // opened joins each terminal again, so it's there once that has drawn.
-          let host = "";
+          // Once it shows the sign-in, Ctrl-C leaves that for a prompt, and the shell says which container it's in.
+          const rows = async (): Promise<string> =>
+            tile
+              .locator(".xterm-rows")
+              .innerText()
+              .catch(() => "");
+          const type = tile.locator(".xterm-helper-textarea");
           for (const end = Date.now() + 90_000; Date.now() < end;) {
-            host =
-              /agent@([0-9a-f]{12})/.exec(
-                await tile
-                  .locator(".xterm-rows")
-                  .innerText()
-                  .catch(() => ""),
-              )?.[1] ?? "";
-            if (host !== "") break;
+            if ((await rows()).includes("Paste code here")) break;
             await p.waitForTimeout(1000);
           }
+          await type.focus();
+          await p.keyboard.press("Control+C");
+          await p.waitForTimeout(1500);
+          await p.keyboard.type("hostname\n");
+          let host = "";
+          for (const end = Date.now() + 30_000; Date.now() < end;) {
+            host = /^([0-9a-f]{12})\s*$/m.exec(await rows())?.[1] ?? "";
+            if (host !== "") break;
+            await p.waitForTimeout(500);
+          }
           if (host === "" || before.has(host))
-            throw new Error("no container of this walk's in the prompt");
+            throw new Error(
+              "the terminal didn't name a container of this walk's",
+            );
           docker(
             "exec",
             "-u",
@@ -518,9 +527,7 @@ try {
             "-c",
             `mkdir -p ~/.claude && umask 077 && printf %s '${signIn}' > ~/.claude/.credentials.json`,
           );
-          await tile.locator(".xterm-helper-textarea").focus();
-          await p.keyboard.press("Control+C");
-          await p.waitForTimeout(1500);
+          await type.focus();
           await p.keyboard.type("githost-runner\n");
           signed.push((await tile.getAttribute("id")) ?? "");
         }
