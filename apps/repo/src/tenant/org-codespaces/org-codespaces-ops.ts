@@ -245,23 +245,4 @@ function change(
   });
 }
 
-/** The whole of it for a backup; null for a person's Tenant. */
-function kept(context: Tenant.Context): OrgCodespaces.Kept | null {
-  const { sql, entity } = context;
-  if (entity.kind !== "Organization") return null;
-  const chosen = OrgCodespacesSql.selectChosen(
-    sql,
-    0,
-    OrgCodespaces.MAX_CHOSEN,
-  );
-  countItems(chosen.length);
-  return { visibility: OrgCodespacesSql.selectVisibility(sql), chosen };
-}
-
-/** A backup's, in place of what's here, in the caller's audited act: before anyone it names has a role. */
-function restore(context: Tenant.Context, to: OrgCodespaces.Kept): void {
-  replaceChosen(context.sql, to.chosen);
-  OrgCodespacesSql.putVisibility(context.sql, to.visibility);
-}
-
-export { change, kept, read, restore, set, use, useOriginal };
+export { change, read, set, use, useOriginal };

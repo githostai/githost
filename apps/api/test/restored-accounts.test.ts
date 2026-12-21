@@ -495,17 +495,9 @@ describe("POST /api/admin/accounts/:login/settings", () => {
     const w = running();
     const r = await call(w, "POST", PATH + "acceptance/settings", {
       auth: "Bearer " + (await restore()),
-      body: {
-        limits,
-        issueTypes,
-        codespaces: {
-          visibility: "selected_members",
-          chosen: ["Mona", "long-gone"],
-        },
-      },
+      body: { limits, issueTypes },
     });
-    // Whoever isn't here isn't chosen, and the restore hears who.
-    expect([r.status, r.body]).toEqual([200, { notChosen: ["long-gone"] }]);
+    expect(r.status).toBe(204);
     const sent = w.sent.filter((s) => s.to === "account" || s.to === "tenant");
     expect(sent.map((s) => [s.to, s.method, s.path, s.body])).toEqual([
       [
@@ -521,7 +513,6 @@ describe("POST /api/admin/accounts/:login/settings", () => {
         {
           issueTypes,
           limits: { jobs: 40, sessions: null, machineMicros: null },
-          codespaces: { visibility: "selected_members", chosen: [101] },
         },
       ],
     ]);
@@ -540,7 +531,7 @@ describe("POST /api/admin/accounts/:login/settings", () => {
     const body = { limits: { ...limits, caps: {} }, issueTypes: null };
     expect(
       (await call(w, "POST", PATH + "mona/settings", { auth, body })).status,
-    ).toBe(200);
+    ).toBe(204);
     expect(w.sent.some((s) => s.path === "/caps")).toBe(false);
     expect(
       (await call(w, "POST", PATH + "mona%2Fscout/settings", { auth, body }))

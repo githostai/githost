@@ -1373,9 +1373,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default; and codespaces: {visibility, chosen}, who may use them on an organization's private repositories, null for a person.",
-    // And each person chosen for codespaces.
-    rows: { read: 40, written: 0, each: { read: 1, written: 0, most: 1_000 } },
+      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
+    rows: { read: 40, written: 0 },
   },
   {
     aspect: "settings",
@@ -1384,13 +1383,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "instance-restore")],
     subrequests: 0,
     summary:
-      "The same put back, by the instance's restore alone: the issue types in place of the ones here, under their own numbers, each limit, and who may use codespaces. Answers as GET; the same again changes nothing. 409 for other issue types than the ones here once the organization has a repository; 422 malformed.",
-    // And each person chosen for codespaces, before and after.
-    rows: {
-      read: 150,
-      written: 150,
-      each: { read: 10, written: 6, most: 2_000 },
-    },
+      "The same put back, by the instance's restore alone: the issue types in place of the ones here, under their own numbers, and each limit. Answers as GET; the same again changes nothing. 409 for other issue types than the ones here once the organization has a repository; 422 malformed.",
+    rows: { read: 150, written: 150 },
   },
   // places
   {
