@@ -11,9 +11,9 @@
 // `pushhooks/schedule`: one run of the hooks due together: whether the agent that landed register.ts is
 // suspended (its home, 1; a person isn't asked about), the names (1) and the leaf's /event (1). While it
 // is, none runs, as no scheduled workflow it last changed does.
+// A hook that may call out runs by itself instead, off the queue (pushhooks-runs.ts).
 // Each hook's run is recorded once however often it runs; what it asked for is queued with it, as an
 // event's is (pushhooks-effects.ts, pushhooks-start.ts), and costs what an event's does there.
-import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import { simpleUser } from "@githost/github-shapes/users";
 import { orgListShape } from "@githost/github-shapes/orgs";
@@ -22,7 +22,6 @@ import {
   nextDue,
   type RegisteredHook,
   type Registration,
-  type Run,
   type RunCause,
   type Schedule,
 } from "@githost/hooks/types";
@@ -35,16 +34,19 @@ import type * as Repo from "../repo/repo.ts";
 import { withNames } from "../webhooks/webhooks-body.ts";
 import type { CheckedReaction } from "./pushhooks-check.ts";
 import { modOf } from "./pushhooks-about.ts";
-import * as PushHooksEffects from "./pushhooks-effects.ts";
+import { type After, carryOut, NO_MOVE } from "./pushhooks-after.ts";
 import {
   againAt,
   messageOf,
   nothing,
   react,
+  sandboxInput,
   TRIES,
+  waiting,
+  type LeafInput,
 } from "./pushhooks-events.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
-import * as PushHooksStart from "./pushhooks-start.ts";
+import * as PushHooksRuns from "./pushhooks-runs.ts";
 import type { Landing, Scheduled } from "./pushhooks.ts";
 
 interface TickMessage {
@@ -125,19 +127,139 @@ function receiveTick(access: Repo.ContextAccess, _m: TickMessage): void {
 
 const EVERY_WORD = { hour: "hourly", day: "daily", week: "weekly" } as const;
 
+/** What a schedule's hooks see beside their own `schedule` and `due_at`: the names (1). */
+const bodyOf = (
+  context: Repo.Context,
+): Promise<Readonly<Record<string, unknown>>> => {
+  const { entity } = context;
+  return withNames(context, (s) => {
+    const owner = s.people(entity.ownerId);
+    return {
+      repository: repositoryObject(s, entity),
+      ...(owner.type === "Organization"
+        ? { organization: orgListShape(s.origin, owner) }
+        : {}),
+      // Nobody acted: the repository's own mods bot did.
+      sender: simpleUser(s.origin, MODS_USER),
+    };
+  });
+};
+
+/** One schedule hook, due at `at`, by its place in the registration. */
+interface Due {
+  readonly i: number;
+  readonly hook: string;
+  readonly at: number;
+  readonly schedule: Schedule;
+  readonly start: RegisteredHook["start"];
+}
+
+const inputOf = (
+  payload: Readonly<Record<string, unknown>>,
+  due: readonly Due[],
+): LeafInput => ({
+  event: "schedule",
+  key: "schedule",
+  payload,
+  changed: null,
+  work: undefined,
+  each: Object.fromEntries(
+    due.map((d) => [
+      String(d.i),
+      { schedule: d.schedule, due_at: new Date(d.at).toISOString() },
+    ]),
+  ),
+});
+
+/** Who a schedule's runs are under: whoever landed register.ts, who answers for what it does. */
+interface Under {
+  readonly sender: string;
+  /** The act that landed register.ts, and whose it is. */
+  readonly landing: Acts.Id;
+  readonly accountId: number | null;
+  /** How it landed, read as the run began, which its acts name; null: unknown. */
+  readonly landed: Landing | null;
+}
+
+/** Why a schedule's hook ran: "on schedule (due 2026-12-16T07:00:00.000Z) by ann". */
+const causeOf = (at: number, u: Under): RunCause => ({
+  event: "schedule",
+  subject: { type: "due", id: new Date(at).toISOString() },
+  by: { accountId: u.accountId ?? 0, login: u.sender },
+});
+
+/** What a schedule's run's asks are judged by and say of themselves. `body`: what it was given. */
+function afterSchedule(
+  context: Repo.Context,
+  d: Pick<Due, "at" | "schedule">,
+  u: Under,
+  body: Readonly<Record<string, unknown>>,
+): After {
+  const when = `its ${EVERY_WORD[d.schedule.every]} schedule`;
+  return {
+    // Whoever landed register.ts could push here when it landed; auth asks again at a start.
+    standing: "writer",
+    sender: u.sender,
+    cause: causeOf(d.at, u),
+    brought: false,
+    landing: u.landing,
+    by: null,
+    url: `/repos/${String(context.entity.repoId)}`,
+    credit: `on ${when}`,
+    mod: modOf(when, body, null, u.landed),
+    // Nobody acted: whoever landed it wants to hear what it says too.
+    quiet: null,
+    build: null,
+  };
+}
+
+/** One hook's run on its schedule, from the queue (pushhooks-runs.ts): the names (1). */
+async function prepareSchedule(
+  access: Repo.ContextAccess,
+  now: PushHooksRuns.Now,
+  at: number,
+): Promise<PushHooksRuns.Prepared> {
+  const { context } = access;
+  const { i, hook, landed } = now;
+  const { schedule } = hook;
+  if (hook.event !== "schedule" || schedule === undefined)
+    return {
+      why: "register.ts has changed since, and this hook has no schedule now",
+    };
+  // Never past its next time: that has its own run.
+  if (Date.now() >= nextDue(schedule, at))
+    return { why: "it waited until the hook was due again" };
+  const payload = await bodyOf(context);
+  const due: Due = { i, hook: hook.name, at, schedule, start: hook.start };
+  return {
+    input: sandboxInput([i], inputOf(payload, [due])),
+    after: afterSchedule(
+      context,
+      due,
+      {
+        sender: landed.act.login ?? "githost",
+        landing: landed.act.id,
+        accountId: landed.act.accountId,
+        landed,
+      },
+      payload,
+    ),
+  };
+}
+
 /** pushhooks/schedule: never lets a throw out. */
 async function receiveSchedule(
   access: Repo.ContextAccess,
   m: ScheduleMessage,
 ): Promise<void> {
   const { context } = access;
-  const { sql, entity } = context;
+  const { sql } = context;
   const reg = PushHooksSql.selectRegistration(sql);
   const code = PushHooksSql.selectCode(sql);
   if (reg === null || code === null || reg.bundle !== m.bundle) return;
   const bundle = reg.bundle;
   // Each still registered, as the same schedule hook.
-  const due = m.due.flatMap((d) => {
+  const due = m.due.flatMap((d): Due[] => {
     const i = reg.hooks.findIndex((h) => h.name === d.hook);
     const h = reg.hooks[i];
     return h?.event === "schedule" && h.schedule !== undefined
@@ -157,12 +279,17 @@ async function receiveSchedule(
       context,
       due,
       due.map((d) => nothing(d.hook, "skipped", why)),
-      { sender: "githost", landing, landed, bundle },
+      { sender: "githost", landing, accountId: lander, landed },
+      bundle,
     );
     return;
   }
   // Its runs are under whoever landed it, who answers for what it does.
   const sender = act.login ?? "githost";
+  const under: Under = { sender, landing, accountId: lander, landed };
+  // One that may call out runs by itself (pushhooks-runs.ts); the rest here, together.
+  const own = due.filter((d) => reg.hooks[d.i]?.fetch !== undefined);
+  const here = due.filter((d) => !own.includes(d));
   let body: Readonly<Record<string, unknown>> = {};
   let runs: CheckedReaction[];
   try {
@@ -176,41 +303,22 @@ async function receiveSchedule(
         context,
         due,
         due.map((d) => nothing(d.hook, "skipped", why)),
-        { sender, landing, landed, bundle },
+        under,
+        bundle,
       );
       return;
     }
-    const payload = await withNames(context, (s) => {
-      const owner = s.people(entity.ownerId);
-      return {
-        repository: repositoryObject(s, entity),
-        ...(owner.type === "Organization"
-          ? { organization: orgListShape(s.origin, owner) }
-          : {}),
-        // Nobody acted: the repository's own mods bot did.
-        sender: simpleUser(s.origin, MODS_USER),
-      };
-    });
-    body = payload;
-    runs = await react(
-      context,
-      { ...reg, bundle },
-      code,
-      due.map((d) => d.i),
-      {
-        event: "schedule",
-        key: "schedule",
-        payload,
-        changed: null,
-        work: undefined,
-        each: Object.fromEntries(
-          due.map((d) => [
-            String(d.i),
-            { schedule: d.schedule, due_at: new Date(d.at).toISOString() },
-          ]),
-        ),
-      },
-    );
+    if (here.length > 0) body = await bodyOf(context);
+    runs = [
+      ...own.map((d) => waiting(d.hook)),
+      ...(await react(
+        context,
+        { ...reg, bundle },
+        code,
+        here.map((d) => d.i),
+        inputOf(body, here),
+      )),
+    ];
   } catch (error) {
     // Tried again while it's still worth it: never past the hook's next due time.
     const next = Math.min(...due.map((d) => nextDue(d.schedule, d.at)));
@@ -236,53 +344,40 @@ async function receiveSchedule(
       ),
     );
   }
-  record(context, due, runs, { sender, landing, landed, bundle, body });
+  record(context, due, runs, under, bundle, body);
 }
 
-/** Record each hook's run, with its last run on its row, and queue what it asked for. */
+/** Record each hook's run, with its last run on its row, and queue what it asked for, or its run. */
 function record(
   context: Repo.Context,
-  due: readonly {
-    readonly hook: string;
-    readonly at: number;
-    readonly schedule: Schedule;
-    readonly start: RegisteredHook["start"];
-  }[],
+  due: readonly Due[],
   runs: readonly CheckedReaction[],
-  who: {
-    readonly sender: string;
-    /** The act that landed register.ts. */
-    readonly landing: Acts.Id;
-    /** How it landed, read as the run began, which its acts name; null: unknown. */
-    readonly landed: Landing | null;
-    readonly bundle: string;
-    /** The body the hooks were given, whose `repository` their acts name; {} before it was read. */
-    readonly body?: Readonly<Record<string, unknown>>;
-  },
+  under: Under,
+  bundle: string,
+  /** The body the hooks were given, whose `repository` their acts name; {} before it was read. */
+  body: Readonly<Record<string, unknown>> = {},
 ): void {
   const { sql, entity } = context;
   const now = Date.now();
   context.storage.transactionSync(() => {
-    const { accountId } = ActsSql.select(sql, who.landing);
+    const queued: PushHooksRuns.RunMessage[] = [];
     for (const r of runs) {
       const d = due.find((x) => x.hook === r.hook);
       if (d === undefined) continue;
-      const cause: RunCause = {
-        event: "schedule",
-        // "on schedule (due 2026-12-16T07:00:00.000Z) by ann", where a session says why it started.
-        subject: { type: "due", id: new Date(d.at).toISOString() },
-        by: { accountId: accountId ?? 0, login: who.sender },
-      };
-      const of: Run = {
-        ...r,
-        ref: "",
-        old: "",
-        new: "",
-        event: "schedule",
-        bundle: who.bundle,
-        cause,
-      };
-      const [run] = PushHooksSql.insertRuns(sql, who.sender, [of], now);
+      const [run] = PushHooksSql.insertRuns(
+        sql,
+        under.sender,
+        [
+          {
+            ...r,
+            ...NO_MOVE,
+            event: "schedule",
+            bundle,
+            cause: causeOf(d.at, under),
+          },
+        ],
+        now,
+      );
       if (run === undefined) continue;
       PushHooksSql.setScheduleRun(sql, r.hook, {
         due: d.at,
@@ -290,48 +385,25 @@ function record(
         at: now,
         outcome: r.outcome,
       });
-      const { hook } = r;
-      for (const x of r.effects)
-        if (x.kind === "start")
-          PushHooksStart.planStart(
-            context,
-            {
-              run,
-              hook,
-              start: d.start,
-              agent: x.agent,
-              goal: x.goal,
-              message: x.message,
-            },
-            // Whoever landed register.ts could push here when it landed; auth asks again at the start.
-            { standing: "writer", sender: who.sender, cause, brought: false },
-            who.landing,
-            now,
-          );
-      const effects = r.effects.flatMap((x) => (x.kind === "start" ? [] : [x]));
-      PushHooksEffects.askEffects(
-        sql,
-        {
+      if (r.outcome === "running")
+        queued.push({
+          kind: "mod-run",
+          repoId: entity.repoId,
           run,
-          hook,
-          effects,
-          url: `/repos/${String(entity.repoId)}`,
-          credit: `on its ${EVERY_WORD[d.schedule.every]} schedule`,
-          mod: modOf(
-            `its ${EVERY_WORD[d.schedule.every]} schedule`,
-            who.body ?? {},
-            null,
-            who.landed,
-          ),
-          // Nobody acted: whoever landed it wants to hear what it says too.
-          quiet: null,
-          landing: who.landing,
-          by: null,
-        },
-        null,
-        now,
-      );
+          hook: r.hook,
+          of: { kind: "schedule", at: d.at },
+        });
+      else
+        carryOut(
+          context,
+          run,
+          { name: r.hook, start: d.start },
+          r.effects,
+          afterSchedule(context, d, under, body),
+          now,
+        );
     }
+    PushHooksRuns.queueRuns(sql, queued, now);
     QueueSql.finish(sql);
   });
 }
@@ -378,6 +450,7 @@ const schedulePolicies: Queue.Policies<TickMessage | ScheduleMessage> = {
 export type { ScheduleMessage, TickMessage };
 export {
   plan,
+  prepareSchedule,
   receiveSchedule,
   receiveTick,
   scheduled,

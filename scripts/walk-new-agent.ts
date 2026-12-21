@@ -152,4 +152,18 @@ export default async function walk({
     /Works everywhere it has a role, and can change code, issues and pull requests there\..*In mara\/commons it can read, open issues and comment, as anyone can\. It can't push there\./,
   );
   await four("takes-part");
+
+  // Three owners' repositories: the first two named as it's made, the third once it's made. One that can't be
+  // given is said on the step after, with why, and the rest stand.
+  await page.goto(`${base}/settings/agents?new=1`);
+  await page.locator("#agent-login").fill("wanderer");
+  await box(1).fill("mara/garden harbor/host nobody-here/plans");
+  await create();
+  await page.waitForURL((url) => url.searchParams.get("made") === "1");
+  await says("it's made with the first two owners'", /wanderer is made/);
+  await says(
+    "the third owner's, refused, with why",
+    /This one wasn't added: nobody-here\/plans: There's no nobody-here\/plans that you can see\./,
+  );
+  await four("three-owners");
 }
