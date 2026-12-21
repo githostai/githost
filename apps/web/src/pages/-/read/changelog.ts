@@ -1,5 +1,5 @@
 // The changelog asks this, same origin, as it opens (pages/changelog.astro's script):
-// `POST /-/read/changelog` with `{"at": <the newest entry's made-at, ms>}` answers `{"previous"}`,
+// `POST /-/read/changelog` with `{"at": <when the last entry was added, ms>}` answers `{"previous"}`,
 // where the reader had read to before (null on a first read), and moves their mark forward to `at`.
 // The mark is the Inbox's read marker "changelog" (lib/inbox/read.ts markSeen), which only moves
 // forward, so an older copy of the page can't take it back. Signed out, 401 (the middleware).

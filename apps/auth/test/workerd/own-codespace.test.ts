@@ -76,6 +76,7 @@ async function made(
                 devcontainerPath: null,
                 setupCommit: null,
                 image: null,
+                imageAsked: null,
               },
         size: "standard-1",
         idleMinutes: 30,
@@ -161,6 +162,13 @@ describe("whose a codespace is", () => {
       expect(one.status).toBe(200);
       expect(one.body).toMatchObject({ name, displayName: "harbor" });
     }
+    // And in an app they connected, which is them (githost#583).
+    const chat = await get(
+      await principalSeal("person", "session", true),
+      "/codespaces/" + name,
+    );
+    expect(chat.status).toBe(200);
+    expect(chat.body).toMatchObject({ name, displayName: "harbor" });
   });
 
   it("answers everyone else the same whether it exists or not", async () => {
@@ -171,11 +179,6 @@ describe("whose a codespace is", () => {
       "someone else": await principalSeal("stranger", "full"),
       "a site administrator": await principalSeal("admin", "session"),
       "their own agent": await principalSeal("agent", "session"),
-      "a connector acting for them": await principalSeal(
-        "person",
-        "session",
-        true,
-      ),
     };
     for (const [who, bearer] of Object.entries(seals)) {
       for (const path of [
@@ -185,8 +188,6 @@ describe("whose a codespace is", () => {
         "/codespaces",
       ]) {
         const refused = await get(bearer, path);
-        // A connected app is its person (githost#583), but opening a codespace still takes them in a
-        // browser, until actsAsPerson counts a connection: till then it's answered as anyone else is.
         expect(refused.status, who + " " + path).toBe(404);
       }
       expect(await get(bearer, "/codespaces/" + name), who).toEqual(

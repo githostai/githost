@@ -19,9 +19,7 @@ function sealAccountOf(caller: Caller): number {
       : undefined;
   if (
     acting?.kind === "on" &&
-    (acting.claims.kind === "user" ||
-      acting.claims.kind === "agent" ||
-      acting.claims.kind === "connector")
+    (acting.claims.kind === "user" || acting.claims.kind === "agent")
   )
     return acting.claims.id;
   throw new HttpError({

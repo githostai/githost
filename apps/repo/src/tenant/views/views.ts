@@ -179,6 +179,11 @@ interface AgentRepo {
 }
 
 interface AgentReposAnswer {
+  /**
+   * Its role on every repository of its home's, new ones included (its "all of" row, as withdrawal marks leave
+   * it): null for none, and for a person.
+   */
+  readonly every: Reach.Role | null;
   /** By repoId. */
   readonly repos: readonly AgentRepo[];
   /** The next page's `after`; null at the end. A page may be short, even empty, with more to follow. */

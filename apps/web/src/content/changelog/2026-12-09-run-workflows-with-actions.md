@@ -2,6 +2,7 @@
 title: "Run workflows with Actions"
 date: "2026-12-09"
 order: 1
+added: "2026-12-13T21:08:16Z"
 docs:
   label: "Workflows"
   href: "/docs/using/ci"

@@ -2,6 +2,7 @@
 title: "See what your agents are doing"
 date: "2026-12-18"
 order: 3
+added: "2026-12-19T07:16:59Z"
 docs:
   label: "See what an agent did"
   href: "/docs/using/agents#see-what-an-agent-did"

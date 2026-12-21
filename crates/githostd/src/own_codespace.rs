@@ -30,6 +30,9 @@ use crate::devcontainer::{self, Devcontainer, Env, Log, Phase, Place, Registry, 
 pub struct Opened {
     /// What its person calls it.
     pub name: String,
+    /// Its person's own login.
+    #[serde(default)]
+    pub login: Option<String>,
     /// What its person's commits are made as, until they set their own.
     #[serde(default)]
     pub git: Option<Git>,

@@ -462,14 +462,18 @@ function actsAsPerson(
   principal: Pick<ClaimsPrincipal, "kind" | "token" | "credential">,
 ): boolean {
   return (
-    (principal.kind === "user" &&
-      principal.token === null &&
-      (principal.credential.kind === "signed-in" ||
-        principal.credential.kind === "token")) ||
-    (principal.kind === "connector" &&
+    principal.kind === "user" &&
+    principal.token === null &&
+    (principal.credential.kind === "signed-in" ||
+      principal.credential.kind === "token" ||
       principal.credential.kind === "connector")
   );
 }
+
+/** Whether it acts through an app its person connected (githost#583): the person, by that app. */
+const viaConnection = (
+  principal: Pick<ClaimsPrincipal, "credential">,
+): boolean => principal.credential.kind === "connector";
 
 /** A new personal token's app id (viaAppOf): a random positive safe integer, 53 bits. */
 function newTokenAppId(): number {
@@ -497,8 +501,11 @@ function permissionsOfToken(
   return out;
 }
 
-/** The kinds of principal with an account: a person, an agent, or a connector acting for its owner. */
-type ClaimsPrincipalKind = "user" | "agent" | "connector";
+/**
+ * The kinds of principal with an account: a person or an agent. An app a person connected is that
+ * person, through a `connector` credential (githost#583).
+ */
+type ClaimsPrincipalKind = "user" | "agent";
 
 /** The credential a principal's seal was signed for. */
 type ClaimsCredential =
@@ -700,7 +707,6 @@ type ClaimsSealed = ClaimsPrincipal | ClaimsRunner | ClaimsJob | ClaimsMod;
 const SEALED_KINDS: readonly ClaimsSealed["kind"][] = [
   "user",
   "agent",
-  "connector",
   "runner",
   "job",
   "mod",
@@ -935,7 +941,6 @@ function kindRow(kind: (ClaimsSub | Claims)["kind"]): ClaimsKindRow {
   switch (kind) {
     case "user":
     case "agent":
-    case "connector":
       return "principal";
     case "job":
     case "mod":
@@ -1106,7 +1111,6 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   ...PAYLOAD_KEYS,
   // A credential's and a chain link's (parseCredential, parseChain).
   "app",
-  "acts",
   "via",
   "viaApp",
   "expiresAt",
@@ -1192,9 +1196,7 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
     case "browser":
       return hasOnly(value, ["kind"]) ? { kind: value.kind } : undefined;
     case "connector":
-      // `acts` is read and dropped: an auth from before githost#583 still seals it, for its seal's
-      // 60 s, while the Workers that open it deploy. It goes once githost.ai runs this everywhere.
-      return hasOnly(value, ["kind", "app", "acts"]) && isName(value.app)
+      return hasOnly(value, ["kind", "app"]) && isName(value.app)
         ? { kind: "connector", app: value.app }
         : undefined;
     case "keep":
@@ -1425,9 +1427,7 @@ function parseService(
 function parsePrincipalClaims(value: unknown): ClaimsPrincipal | undefined {
   if (!isRecord(value)) return undefined;
   const k = value.kind;
-  return k === "user" || k === "agent" || k === "connector"
-    ? parsePrincipal(value, k)
-    : undefined;
+  return k === "user" || k === "agent" ? parsePrincipal(value, k) : undefined;
 }
 
 /** A signed payload's sub, if it has a kind's shape. */
@@ -1436,7 +1436,6 @@ function parseSub(value: unknown): ClaimsSub | undefined {
   switch (value.kind) {
     case "user":
     case "agent":
-    case "connector":
       return parsePrincipal(value, value.kind);
     case "job":
       return parseJob(value);
@@ -1564,7 +1563,6 @@ function unverifiedKind(
   switch (sub.kind) {
     case "user":
     case "agent":
-    case "connector":
     case "job":
     case "mod":
     case "report":
@@ -1782,7 +1780,6 @@ function sealedOf(sub: ClaimsSub): ClaimsSealed {
   switch (sub.kind) {
     case "user":
     case "agent":
-    case "connector":
     case "runner":
     case "job":
     case "mod":
@@ -1890,8 +1887,7 @@ function stoppedPrincipal(claims: Claims): ClaimsPrincipal | undefined {
     claims.kind === "service" && claims.acting.kind === "on"
       ? claims.acting.claims
       : claims;
-  return (c.kind === "user" || c.kind === "agent" || c.kind === "connector") &&
-    c.stopped !== undefined
+  return (c.kind === "user" || c.kind === "agent") && c.stopped !== undefined
     ? c
     : undefined;
 }
@@ -2308,6 +2304,7 @@ export {
   getAuthClaims,
   stoppedPrincipal,
   stoppedRefusal,
+  viaConnection,
   parsePrincipalClaims,
   importIssuerKeys,
   isIssuerName,

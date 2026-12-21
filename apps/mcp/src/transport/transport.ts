@@ -1,5 +1,6 @@
 // MCP's Streamable HTTP as githost speaks it, copied from the
-// gateway's apps/gateway/src/mcp/mcp.ts: plain JSON responses, no SSE. MCP 2026-07-28 (every request
+// gateway's apps/gateway/src/mcp/mcp.ts: plain JSON responses, and SSE for
+// `subscriptions/listen` alone (listen.ts). MCP 2026-07-28 (every request
 // carries its version and the client's capabilities, with the MCP-Protocol-Version, Mcp-Method and
 // Mcp-Name headers) and, for older clients, the 2025 handshake (`initialize`). This module is the
 // protocol's pure part: versions, messages, headers, refusals and their responses.

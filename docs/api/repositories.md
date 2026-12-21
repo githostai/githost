@@ -47,7 +47,7 @@ Settings › Repositories, yours or an organization's, restores them and deletes
 
 They go by `id`, from the list, because a deleted repository answers to no name. Restoring one takes the
 name it was deleted under too, for whoever deleted a repository that isn't theirs, which no list shows them. After it's deleted for
-good, its storage stops counting and its name is free within moments.
+good, nobody can read or restore it, its storage stops counting and its name is free within moments. Backups keep it for up to 30 more days.
 
 ### A team's role (the organization's owners)
 
@@ -174,9 +174,9 @@ notification says so. Each person told has their notification marked read, still
 When the repository changes hands, its asks end along with every use.
 
 Every route needs `secrets: write` on the repository. Saving, changing and giving a key also need a person:
-signed in to githost, or on a token of their own, whether that token names `secrets: write` or has full
-access. A person's token is that person, and they answer for where they put it. What carries authority
-someone delegated can't do these three things: an agent's token or a connected app's. Nobody who delegates
+signed in to githost, in an app they connected, or on a token of their own, whether that token names
+`secrets: write` or has full access. Each of those is that person, and they answer for where they put it. An
+agent's token carries authority someone delegated, so it can't do these three things. Nobody who delegates
 work to an agent has chosen to let it hand their keys to others or send them somewhere new; an agent may
 save a value it holds and give it below itself, as above. Taking a use away needs only `secrets: write`,
 since it only makes things safer. Anyone else saving or giving answers 403 `sign-in-needed`.

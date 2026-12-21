@@ -236,12 +236,6 @@ function keep(
  */
 function requireHome(access: Tenant.ContextAccess): Principal {
   const p = TenantAuth.principalOf(access);
-  if (p.kind === "connector")
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message: "A user status is a person's or an agent's own",
-    });
   const home = p.kind === "agent" ? p.owner : p.id;
   if (home !== access.context.entity.tenantId) throw notFound();
   if (p.kind !== "agent") TenantAuth.requireFullCredential(p);

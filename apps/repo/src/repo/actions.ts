@@ -138,6 +138,13 @@ export const ACTIONS = {
     min: "admin",
     token: [["secrets", "write"]],
   },
+  // githost's own: the origins are what keeps a changed register.ts, which any writer can land, from sending
+  // a secret somewhere new. Its writers list the grants and take one back, which only narrows (githost#733).
+  "mods-secrets:admin": {
+    does: "choosing which secrets a repository's mods may send, and where",
+    min: "admin",
+    token: [["secrets", "write"]],
+  },
   // GitHub asks for a role here, not only sight of a public repository: the routes check `inside`.
   "variables:read": {
     does: "reading Actions variables",

@@ -1329,7 +1329,7 @@ async function mintSessionToken(
  * stands (connector-ops.ts standing). Only mcp may verify one, and its seal names mcp among the
  * Workers it is for; it carries the rest of mcp's aud, so repo and auth open it nested in mcp's
  * service claim (lib's openClaims checks the nested seal's aud too). It acts as its person with their own
- * reach, as a session would, but under kind `connector`, so a route can tell. Refusals are the one 401.
+ * reach, as a session would: kind `user`, with a `connector` credential that names the app. Refusals are the one 401.
  */
 async function verifyConnector(
   context: Account.Context,
@@ -1391,7 +1391,8 @@ async function verifyConnector(
     key,
     {
       sub: {
-        kind: "connector",
+        // Its person, through the app (githost#583).
+        kind: "user",
         id: entity.accountId,
         login: entity.login,
         owner: null,
