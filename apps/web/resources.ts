@@ -1,5 +1,7 @@
 // The web Worker's resources (config/resources.ts).
 import {
+  APPS_DOMAIN,
+  appsDomain,
   anonLimiter,
   pageLimiter,
   rawLimiter,
@@ -31,6 +33,7 @@ export const resources: ResourcesOf = (mode) => ({
   vars: {
     ...VERIFY_VARS,
     PUBLIC_ORIGIN: LOCAL_ORIGIN,
+    [APPS_DOMAIN]: appsDomain(mode),
     VAPID_PUBLIC_KEY: "",
   },
 });

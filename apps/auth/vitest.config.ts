@@ -24,6 +24,7 @@ const rings = {
   git: keys.service.git ?? "",
   repo: keys.service.repo ?? "",
   engine: keys.service.engine ?? "",
+  ports: keys.service.ports ?? "",
 };
 
 /** The directory's schema, applied to the test D1 by the world (replay.ts). */

@@ -51,6 +51,8 @@
     "./grant": "./src/grant.ts",
     "./end-day": "./src/end-day.ts",
     "./key-names": "./src/key-names.ts",
+    "./app-address": "./src/app-address.ts",
+    "./port-grant": "./src/port-grant.ts",
     "./agent-image": "./src/agent-image.ts",
     "./agent-model": "./src/agent-model.ts",
     "./remote-control": "./src/remote-control.ts",
