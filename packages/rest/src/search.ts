@@ -1357,8 +1357,9 @@ export async function searchRepositories(
     token === null ? query : { ...query, page: null },
     rankedOrder(query),
   );
-  const q = await mine(deps, repoQuery(query.q));
-  applied(q.ignored);
+  const parsed = repoQuery(query.q);
+  applied(parsed.ignored);
+  const q = await mine(deps, parsed);
   if (q === NOBODY)
     return await repositoriesBody(deps, [], { total: 0, incomplete: false });
   const updated = asked === "updated" || q.sort === "updated";
