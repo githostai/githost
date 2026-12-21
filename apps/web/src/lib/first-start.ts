@@ -3,6 +3,8 @@
 import type { MayDo, MaySentence } from "./account/may-do.ts";
 
 export interface FirstStart {
+  /** The agent, as a repository's Collaborators page is asked to add it. */
+  readonly login: string;
   /** Straight after New agent. */
   readonly made: boolean;
   /** Where it works and what it can do there; null where nothing's known of it, or it can work in none of them. */
@@ -27,6 +29,7 @@ export interface FirstStart {
  * `part` is what making it said it only takes part in.
  */
 export function firstStart(q: {
+  readonly login: string;
   readonly may: MayDo;
   readonly made: string | null;
   readonly without: readonly string[];
@@ -63,6 +66,7 @@ export function firstStart(q: {
     shutOut.length + takesPart.length > 0 &&
     left.length + (works?.more ?? 0) === 0;
   return {
+    login: q.login,
     made: q.made !== null,
     works: works === null || none ? null : { ...works, repos: left },
     shutOut,

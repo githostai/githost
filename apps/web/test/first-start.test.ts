@@ -24,6 +24,7 @@ const ask = (q: {
   org?: boolean;
 }) =>
   firstStart({
+    login: "ada/scout",
     may: mayDo(
       {
         grant: COVERS,

@@ -97,7 +97,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
         )}
         {first.shutOut.length > 0 && (
           <div class="sf-out">
-            <p>{short} can't work in {first.shutOut.map((r, i) => <>{i > 0 && (i === first.shutOut.length - 1 ? " or " : ", ")}<a href={repoSettingsPath(r, "access")} target="_blank" rel="noopener">{r}</a></>)} yet, because it hasn't been given access there.</p>
+            <p>{short} can't work in {first.shutOut.map((r, i) => <>{i > 0 && (i === first.shutOut.length - 1 ? " or " : ", ")}<a href={`${repoSettingsPath(r, "access")}?${new URLSearchParams({ add: "1", login: first.login })}#grant`} target="_blank" rel="noopener">{r}</a></>)} yet, because it hasn't been given access there.</p>
             <p>Give it access under Collaborators ({first.shutOut.length === 1 ? "the link opens" : "each link opens"} beside this page), then carry on here. If you start it first, give it work that doesn't need {first.shutOut.length === 1 ? "that repository" : "those repositories"}.</p>
           </div>
         )}
