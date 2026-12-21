@@ -2334,8 +2334,27 @@ export function movedText(name: string): string {
  * (githost#725): an agent with nobody at its window would otherwise work on unaware that what's
  * addressed to it now goes to that other session.
  */
-export function leftText(name: string): string {
-  return `githost: ${name}'s live session is no longer this window. Another window or session holds you now, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, and you'll be told.`;
+export function leftText(name: string, where?: string): string {
+  const holds =
+    where === undefined
+      ? "Another window or session holds you now"
+      : `${where[0]?.toUpperCase() ?? ""}${where.slice(1)} holds you now`;
+  return `githost: ${name}'s live session is no longer this window. ${holds}, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, as when that session is ended from your page on githost, and you'll be told.`;
+}
+
+/** Where come_back's `held` says the agent is held, in words: "a session in a codespace, asleep, since 3 hours ago". */
+export function heldWhere(held: unknown, now: number): string | undefined {
+  if (!isObj(held)) return undefined;
+  const where =
+    held.place === "codespace"
+      ? "a session in a codespace"
+      : held.place === "computer"
+        ? "another window on a computer"
+        : "another session";
+  const state = typeof held.state === "string" ? `, ${held.state}` : "";
+  const since =
+    typeof held.since === "number" ? `, since ${ago(held.since, now)}` : "";
+  return `${where}${state}${since}`;
 }
 
 /** What the model hears, once, when this window holds its run again. */
@@ -2413,6 +2432,8 @@ export class Courier {
   name = "This agent";
   /** Said to the model beside its next prompt, once: that this window was left, or holds the run again. */
   private notice: string | undefined;
+  /** Whether the notice waiting is that the agent was left, which a return before it's heard unsays. */
+  private leftUnheard = false;
 
   private readonly port: Port;
   private readonly now: () => number;
@@ -2717,7 +2738,10 @@ export class Courier {
     return {
       text: p === undefined ? said : `${said}\n\n${p.text}`,
       commit: async () => {
-        if (this.notice === said) this.notice = undefined;
+        if (this.notice === said) {
+          this.notice = undefined;
+          this.leftUnheard = false;
+        }
         await p?.commit();
       },
       release: () => p?.release(),
@@ -2833,6 +2857,17 @@ export class Courier {
     this.refused = false;
     this.port.log(movedText(this.name));
     this.notice = leftText(this.name);
+    this.leftUnheard = true;
+    this.onLeft?.();
+  }
+
+  /** Asked once the agent is left: whether it can come back at once, and if not, where it's held. */
+  onLeft: (() => void) | undefined;
+
+  /** Where githost says the agent is held, said in the left notice where the model hasn't heard it yet. */
+  heldAt(where: string | undefined): void {
+    if (this.moved && this.leftUnheard)
+      this.notice = leftText(this.name, where);
   }
 
   /**
@@ -2842,8 +2877,8 @@ export class Courier {
   back(live: number | undefined): void {
     this.live = live;
     if (this.moved)
-      this.notice =
-        this.notice === leftText(this.name) ? undefined : backText(this.name);
+      this.notice = this.leftUnheard ? undefined : backText(this.name);
+    this.leftUnheard = false;
     this.moved = false;
   }
 
@@ -6091,6 +6126,11 @@ async function comeBack($: Host): Promise<void> {
 /** A left window's one question at a turn's end, whether nothing else holds the agent now (githost#725). */
 const BACK = "come_back";
 let returning = false;
+/**
+ * Whether leaving asked already, in place of the next turn's end, so a left window costs at most one
+ * call a turn.
+ */
+let askedOnLeaving = false;
 
 /**
  * At a turn's end in a window the agent was moved from: its run begins here again where nothing else
@@ -6110,7 +6150,11 @@ async function returnIfFree($: Host): Promise<void> {
       BACK,
       await beginArgs($, start.nativeId),
     );
-    if (!isObj(answer) || answer.back !== true || open !== start) return;
+    if (!isObj(answer) || open !== start) return;
+    if (answer.back !== true) {
+      courier?.heldAt(heldWhere(answer.held, Date.now()));
+      return;
+    }
     await shipFrom($, start, true, answer);
   } catch {
     // Left, as it was.
@@ -6250,6 +6294,11 @@ export function register(on: On): void {
     if (courier === undefined) {
       const c = new Courier(port($));
       courier = c;
+      // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
+      c.onLeft = () => {
+        askedOnLeaving = true;
+        void returnIfFree($);
+      };
       const start = await startHere($).catch(() => undefined);
       // Where the runner reads what githost hasn't counted once the session is gone: set only by
       // a runner (githostd) that reads it.
@@ -6520,6 +6569,7 @@ export function register(on: On): void {
       void purse?.meter.completed();
       goalCheck?.turn(false);
       if (courier?.moved !== true) void nudge?.check();
+      else if (askedOnLeaving) askedOnLeaving = false;
       else void returnIfFree($);
       if (courier !== undefined) void courier.retry();
       if (desk !== undefined) void desk.settle();

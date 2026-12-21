@@ -6,9 +6,16 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { backText, type Host, leftText, register } from "../hooks/register.ts";
+import {
+  backText,
+  type Host,
+  heldWhere,
+  leftText,
+  register,
+} from "../hooks/register.ts";
 
 const ONE = "11111111-1111-4111-8111-111111111111";
+const HOUR = 3_600_000;
 
 type Hook = (
   $: Host,
@@ -29,7 +36,15 @@ void test("a left window asks once a turn whether anything else holds the agent,
   let knowsComeBack = true;
   const answer = (tool: string): unknown => {
     if (tool === "begin_session" || tool === "come_back") {
-      if (tool === "come_back" && elsewhere) return { back: false };
+      if (tool === "come_back" && elsewhere)
+        return {
+          back: false,
+          held: {
+            place: "codespace",
+            state: "asleep",
+            since: Date.now() - 3 * HOUR,
+          },
+        };
       live += 2;
       return {
         ...(tool === "come_back" ? { back: true } : {}),
@@ -146,17 +161,24 @@ void test("a left window asks once a turn whether anything else holds the agent,
   await turn();
   assert.equal(count("come_back"), 0, "a window that wasn't left never asks");
 
-  // A start elsewhere ends this window's run: its next take hears it moved.
+  // A start elsewhere ends this window's run: its next take hears it moved, and asks at once where
+  // the agent is held, in place of the next turn's end.
   elsewhere = true;
   await tick();
+  assert.equal(count("come_back"), 1, "asked once on leaving");
+  const where = "a session in a codespace, asleep, since 3 hours ago";
+  assert.equal(
+    heldWhere({ place: "codespace", state: "asleep", since: 0 }, 3 * HOUR),
+    where,
+  );
   const left = await turn();
   assert.ok(
     left.some((c) =>
-      c.includes(JSON.stringify(leftText("builder-7")).slice(1, -1)),
+      c.includes(JSON.stringify(leftText("builder-7", where)).slice(1, -1)),
     ),
-    "the model hears it was left",
+    "the model hears it was left, and where it's held",
   );
-  assert.equal(count("come_back"), 1, "once at the turn's end");
+  assert.equal(count("come_back"), 1, "and not again at that turn's end");
   // Still held elsewhere: it stays left, takes nothing, and the model isn't told again.
   const again = await turn();
   assert.equal(count("come_back"), 2, "one call a turn");

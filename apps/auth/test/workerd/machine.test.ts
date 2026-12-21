@@ -581,7 +581,10 @@ describe("an agent's session on a person's own machine", () => {
     const before = await sessions();
 
     // B is live and heard: A stays left, and nothing changes.
-    expect(await back()).toEqual({ back: false });
+    expect(await back()).toMatchObject({
+      back: false,
+      held: { place: "computer" },
+    });
     expect(await sessions()).toEqual(before);
 
     // B's plugin went away (asleep on its machine): A takes its own run back, as a start would.
@@ -629,6 +632,68 @@ describe("an agent's session on a person's own machine", () => {
     expect(closed.status).toBe(204);
     expect(await back()).toMatchObject({ back: true, session: a.session });
     expect(await liveCount()).toBe(1);
+  });
+
+  it("a left window stays left while a runner's session holds the agent, asleep too, and a stop refuses it (githost#725)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const a = await begin();
+    const back = async () =>
+      await call(AGENT, await agent(), "POST", "/session/machine/back", {
+        nativeId: NATIVE,
+        machine: MACHINE,
+      });
+    // A codespace start ended A's run, as moved, and went to sleep there.
+    const stub = env.AccountDomain.getByName(
+      Account.objectName({ accountId: AGENT }),
+    );
+    await runInDurableObject(stub, (_i, state) => {
+      const sql = state.storage.sql;
+      sql.exec(
+        "UPDATE Session SET state = 'ended', endedAt = ?, endedWhy = 'moved to another window' WHERE id = ?",
+        Date.now(),
+        a.session,
+      );
+      const ref = { accountId: AGENT, id: "c0dec0dec0dec0dec0de" };
+      SessionSql.insert(
+        sql,
+        {
+          ...ref,
+          runner: "r1",
+          runnerOwnerId: PERSON,
+          startedBy: PERSON,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          place: "codespace",
+          metered: true,
+        },
+        Date.now(),
+      );
+      SessionSql.move(sql, ref, "asleep", Date.now(), {});
+    });
+    const held = await back();
+    expect(held.status).toBe(200);
+    expect(held.body).toMatchObject({
+      back: false,
+      held: { place: "codespace", state: "asleep" },
+    });
+    expect((await sessions()).filter((s) => s.state !== "ended")).toEqual([
+      { id: "c0dec0dec0dec0dec0de", state: "asleep", endedWhy: null },
+    ]);
+
+    // Someone ends the codespace's session: nothing holds the agent, and A begins again.
+    await runInDurableObject(stub, (_i, state) =>
+      state.storage.sql.exec(
+        "UPDATE Session SET state = 'ended', endedAt = ? WHERE id = 'c0dec0dec0dec0dec0de'",
+        Date.now(),
+      ),
+    );
+    // Stopped, though, it's refused, as a begin is.
+    const stop = await call(AGENT, await person(), "PUT", "/stop", null);
+    expect(stop.status).toBe(200);
+    expect((await back()).status).toBeGreaterThanOrEqual(400);
+    expect(await liveCount()).toBe(0);
   });
 
   it("taken back where no window was live, tells its home it runs again (githost#315)", async () => {

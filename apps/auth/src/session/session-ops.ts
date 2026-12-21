@@ -7971,7 +7971,20 @@ async function backOnMachine(
   now: number,
 ): Promise<Machine.Back> {
   const begun = await beginOrLeave(access, body, now, true);
-  return begun === undefined ? { back: false } : { back: true, ...begun };
+  if (begun !== undefined) return { back: true, ...begun };
+  // What holds it, so the window can say where (read again: the begin's own read is inside it).
+  const live = SessionSql.selectLive(
+    access.context.sql,
+    access.context.entity.accountId,
+  );
+  return {
+    back: false,
+    held: {
+      place: live?.place ?? null,
+      state: live?.state ?? "ended",
+      since: live?.since ?? now,
+    },
+  };
 }
 
 /** Whether another session holds the agent, so a window it left stays left (backOnMachine). */
