@@ -6156,7 +6156,7 @@ async function returnIfFree($: Host): Promise<void> {
     );
     if (!isObj(answer) || open !== start) return;
     if (answer.back !== true) {
-      courier?.heldAt(heldWhere(answer.held, Date.now()));
+      courier.heldAt(heldWhere(answer.held, Date.now()));
       return;
     }
     await shipFrom($, start, true, answer);
