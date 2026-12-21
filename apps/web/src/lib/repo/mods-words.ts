@@ -48,6 +48,8 @@ export interface Mod {
   readonly last: LastRun | null;
   /** It may call this repository's API as it runs (its matcher's `fetch`). */
   readonly calls: boolean;
+  /** It may call addresses outside githost as it runs. */
+  readonly outside: boolean;
   /** Its latest run that stopped partway, however old: someone may need to look at what it did. */
   readonly stopped: Stopped | null;
   /** What the agents it started have spent, as this reader may see it; null: it starts none. */
@@ -380,6 +382,7 @@ export function modsOf(
       next: plan?.next ?? null,
       last,
       calls: h.fetch?.includes("githost") === true,
+      outside: h.fetch?.includes("https") === true,
       stopped: halted === undefined ? null : { at: halted.at },
       spent: h.start === undefined ? null : (line?.spent ?? null),
     };

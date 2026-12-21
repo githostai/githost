@@ -1,12 +1,16 @@
 // The reads behind a repository's Mods page and the Overview's panel (githost#574). One reading of the
 // registration for both, so they can't say different things about the same mod.
 //
-// Subrequests, at most 5: the registration and its agents' spend (./rules-here.ts, 4), and register.ts
-// itself for what its author says each mod does (1, the page only).
-import type { Listing } from "@githost/repo/pushhooks";
+// Subrequests, at most 6: the registration and its agents' spend (./rules-here.ts, 4), register.ts itself for
+// what its author says each mod does (1, the page only), and the secrets its mods may send (1, the page only,
+// for whoever can write here).
+import { HttpError } from "@githost/lib/http-error";
+import type { Listing, ModSecretGrant } from "@githost/repo/pushhooks";
+import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import type { Services } from "../services/request";
+import { onRepo } from "./collab";
 import { modsOf, type Mods } from "./mods-words";
-import { rulesHere } from "./rules-here";
+import { rulesHere, unlessRefused } from "./rules-here";
 
 export const REGISTER_PATH = ".githost/register.ts";
 /** The runs read for each mod's last one: the page's, a whole page of them; the panel says nothing of runs. */
@@ -26,25 +30,59 @@ export async function modsShort(
   return { listing, ...modsOf(listing, lines, null, false) };
 }
 
+/** Stop the mods in repository `repoId` sending secret `name`; false: they couldn't already. 1 subrequest. */
+export async function takeBack(
+  s: Services,
+  repoId: number,
+  name: string,
+): Promise<boolean> {
+  try {
+    await onRepo(s, "repo mod secret", (a) =>
+      PushHooksClient.revokeModSecret(a, repoId, name),
+    );
+    return true;
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return false;
+    throw e;
+  }
+}
+
+/** What the Mods page reads: the mods, and the secrets they may send. */
+export interface ModsPage extends ModsHere {
+  /** Null: this reader isn't told of them. */
+  readonly secrets: readonly ModSecretGrant[] | null;
+}
+
 /**
  * The mods in repository `repoId`, each with what the comment above it in `ref`'s register.ts says. `words`: the
- * reader can write here, so may read what a run said.
+ * reader can write here, so may read what a run said. `secrets`: they may list the secrets the mods may send.
  */
 export async function modsHere(
   s: Services,
   repoId: number,
   name: string,
   ref: string,
-  words: boolean,
-): Promise<ModsHere> {
+  may: { readonly words: boolean; readonly secrets: boolean },
+): Promise<ModsPage> {
   const code = await s.code();
-  const [{ listing, lines }, source] = await Promise.all([
+  const [{ listing, lines }, source, granted] = await Promise.all([
     rulesHere(s, repoId, RUNS),
     // The words are the only thing it's for: the page is whole without them.
     code
       .blob(name, { ref, path: REGISTER_PATH })
       .then((b) => b.content)
       .catch(() => null),
+    may.secrets
+      ? unlessRefused(
+          onRepo(s, "repo mod secrets", (a) =>
+            PushHooksClient.listModSecrets(a, repoId),
+          ),
+        )
+      : null,
   ]);
-  return { listing, ...modsOf(listing, lines, source, words) };
+  return {
+    listing,
+    secrets: granted?.secrets ?? null,
+    ...modsOf(listing, lines, source, may.words),
+  };
 }

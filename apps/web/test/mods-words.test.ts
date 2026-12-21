@@ -376,11 +376,13 @@ void test("no hook is registered with something the page doesn't know of", () =>
   assert.equal(KNOWN.start, true);
 });
 
-void test("a mod that calls githost's API says so, and what it can do then", () => {
+void test("a mod that calls githost's API or addresses outside it says so, and what it can do then", () => {
   const { mods } = modsOf(
     listing({}, [
       hook("triage", { event: "issues.opened", fetch: ["githost"] }),
       hook("quiet", { event: "issues.opened" }),
+      hook("chat", { event: "issues.opened", fetch: ["https"] }),
+      hook("both", { event: "issues.opened", fetch: ["githost", "https"] }),
     ]),
     [],
     null,
@@ -388,7 +390,11 @@ void test("a mod that calls githost's API says so, and what it can do then", () 
   );
   assert.deepEqual(
     mods.map((m) => m.calls),
-    [true, false],
+    [true, false, false, true],
+  );
+  assert.deepEqual(
+    mods.map((m) => m.outside),
+    [false, false, true, true],
   );
   const both = canOf({ issues: "write", pull_requests: "write" }, true);
   assert.equal(
