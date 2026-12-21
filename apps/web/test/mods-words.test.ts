@@ -192,6 +192,8 @@ void test("a schedule carries when it next runs, soonest first, and its last run
     word: "was skipped",
     trouble: true,
     why: "didn't run: ana is suspended",
+    running: false,
+    wrote: false,
   });
 });
 
@@ -221,6 +223,8 @@ void test("a run that passed but started nobody says so, and a push's hook never
     word: "ran",
     trouble: true,
     why: "didn't start acme/fixer: it has no budget",
+    running: false,
+    wrote: false,
   });
   // A refusal is the hook doing its job.
   assert.deepEqual(mods[1]?.last, {
@@ -228,6 +232,8 @@ void test("a run that passed but started nobody says so, and a push's hook never
     word: "refused a push",
     trouble: false,
     why: null,
+    running: false,
+    wrote: false,
   });
 });
 
@@ -252,6 +258,8 @@ void test("a run that failed says what went wrong, not what it logged first, and
     word: "failed",
     trouble: true,
     why: null,
+    running: false,
+    wrote: false,
   });
 });
 
@@ -271,12 +279,16 @@ void test("a reader who can't write sees how a run came out and that it started 
     word: "failed",
     trouble: true,
     why: null,
+    running: false,
+    wrote: false,
   });
   assert.deepEqual(last({ startRefused: true }), {
     at: 1000,
     word: "ran",
     trouble: true,
     why: "didn't start its agent",
+    running: false,
+    wrote: false,
   });
   // Whoever could start the agent hears why, writer or not.
   const refusal = { agent: "acme/fixer", why: "it has no budget" };
@@ -362,4 +374,80 @@ const KNOWN: Readonly<Record<keyof Hook, true>> = {
 
 void test("no hook is registered with something the page doesn't know of", () => {
   assert.equal(KNOWN.start, true);
+});
+
+void test("a mod that calls githost's API says so, and what it can do then", () => {
+  const { mods } = modsOf(
+    listing({}, [
+      hook("triage", { event: "issues.opened", fetch: ["githost"] }),
+      hook("quiet", { event: "issues.opened" }),
+    ]),
+    [],
+    null,
+    true,
+  );
+  assert.deepEqual(
+    mods.map((m) => m.calls),
+    [true, false],
+  );
+  const both = canOf({ issues: "write", pull_requests: "write" }, true);
+  assert.match(both, /open, close, reopen, label and assign issues/);
+  assert.match(both, /ask for reviews/);
+  assert.match(both, /can't merge/);
+  assert.doesNotMatch(canOf({ issues: "write" }, true), /reviews/);
+  // A file that may write nothing calls for nothing, whatever its hooks say.
+  assert.match(canOf({}, true), /can't comment/);
+});
+
+void test("a run waiting or running, one that stopped partway, and one that failed after a write", () => {
+  const of = (runs: Run[], stopped: Run[] = []) =>
+    modsOf(
+      listing({ runs, stopped }, [
+        hook("a", { event: "issues.opened", fetch: ["githost"] }),
+      ]),
+      [],
+      null,
+      false,
+    ).mods[0];
+  assert.deepEqual(of([run(2, "a", { outcome: "running" })])?.last, {
+    at: 2000,
+    word: "was set off",
+    trouble: false,
+    why: null,
+    running: true,
+    wrote: false,
+  });
+  // One that stopped stays on the row after later runs go well.
+  const old = run(1, "a", { outcome: "stopped", wrote: true });
+  const later = of([run(3, "a"), old], [old]);
+  if (later === undefined) throw new Error("no mod");
+  assert.deepEqual(later.stopped, { at: 1000 });
+  assert.equal(later.last?.trouble, false);
+  assert.equal(of([run(3, "a")])?.stopped, null);
+  // A failure after a write tells everyone it may have changed something, and a writer why too.
+  assert.equal(
+    of([run(4, "a", { outcome: "threw", wrote: true })])?.last?.why,
+    "it may have changed something before it failed",
+  );
+  const writer = modsOf(
+    listing(
+      {
+        runs: [
+          run(4, "a", {
+            outcome: "threw",
+            wrote: true,
+            message: "threw: githost answered 422",
+          }),
+        ],
+      },
+      [hook("a", { event: "issues.opened", fetch: ["githost"] })],
+    ),
+    [],
+    null,
+    true,
+  ).mods[0];
+  assert.equal(
+    writer?.last?.why,
+    "githost answered 422. It may have changed something before it failed",
+  );
 });
