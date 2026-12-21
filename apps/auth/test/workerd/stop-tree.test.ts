@@ -566,6 +566,55 @@ describe("stopping an agent with everyone under it", () => {
     ).toBeUndefined();
   });
 
+  it("hears its own session end when it's the top, so the stop is done", async () => {
+    const { lead, scout, relay, deep } = await team();
+    await storeRunner("person", false);
+    const started = await as("person", lead, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "work",
+      fresh: false,
+      resume: false,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const session = String(field(started.body, "id"));
+    await runDurableObjectAlarm(stub(lead));
+    const move = async (seq: number, state: string, why: string | null) => {
+      const moved = await send(
+        lead,
+        await serviceSeal("auth", "runner-queue/moved", { for: lead }),
+        "POST",
+        "/session/moved",
+        {
+          kind: "session/moved",
+          agentId: lead,
+          session,
+          runner: "r1",
+          seq,
+          state,
+          why,
+          nativeId: "n1",
+          workdir: "/w",
+          kept: null,
+        },
+      );
+      expect(moved.status, JSON.stringify(moved.body)).toBe(204);
+    };
+    await move(1, "running", null);
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [scout, relay, deep], 6);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      done: false,
+      counts: { stopping: 1, stopped: 3 },
+    });
+    await move(2, "ended", "stopped");
+    await settle(lead, [scout, relay, deep], 6);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      done: true,
+      counts: { stopping: 0, stopped: 4, working: 1 },
+    });
+  });
+
   it("asks one that doesn't answer again, and holds up nobody else meanwhile", async () => {
     const { lead, scout, relay, deep } = await team();
     // Its stops can't be read, so it answers nothing it's asked.

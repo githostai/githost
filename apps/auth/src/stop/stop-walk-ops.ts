@@ -669,6 +669,20 @@ interface Told {
  */
 async function tell(context: Account.Context, message: Told): Promise<void> {
   const { root, child, refused, attempt = 0 } = message;
+  const { sql, entity } = context;
+  // The top itself: its own row, here (a session of its own ending after the press).
+  if (root === entity.accountId) {
+    if (child === undefined)
+      context.storage.transactionSync(() => {
+        WalkSql.told(
+          sql,
+          root,
+          root,
+          standsOf(context, root, false, refused ?? null),
+        );
+      });
+    return;
+  }
   try {
     await StopWalkClient.told(
       {
