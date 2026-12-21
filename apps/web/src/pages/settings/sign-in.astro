@@ -52,10 +52,12 @@ if (Astro.request.method === "POST") {
   }
   const provider = String(form.get("provider") ?? "");
   const subject = String(form.get("subject") ?? "");
+  /** The account as the question named it, for the note after (the page's own words, never stored). */
+  const named = String(form.get("named") ?? "").slice(0, 200);
   try {
     services.budget.spend("auth unlink identity");
     await ServiceClient.unlinkIdentity(await access(), provider, subject);
-    return Astro.redirect(`${here}?${new URLSearchParams({ done: "Unlinked. That sign-in method no longer reaches your account." })}`, 303);
+    return Astro.redirect(`${here}?${new URLSearchParams({ done: named === "" ? "Unlinked. That sign-in method no longer reaches your account." : `Unlinked ${named}. It no longer reaches your account.` })}`, 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return Astro.redirect(`${here}?${new URLSearchParams({ failed: e.status === 409 ? "That's your only sign-in method. Link another before removing it." : `That didn't work: ${e.message}.` })}`, 303);
@@ -138,6 +140,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
                     <Fragment slot="fields">
                       <input type="hidden" name="provider" value={i.provider} />
                       <input type="hidden" name="subject" value={i.subject} />
+                      <input type="hidden" name="named" value={describe(i)} />
                     </Fragment>
                   </Confirm>
                 )}
