@@ -149,6 +149,8 @@ interface DeletionFacts {
   /** Its live agents, and those with a session open. */
   readonly agents: number;
   readonly working: number;
+  /** Those stopping now, their work being pushed. */
+  readonly stopping: number;
   /** Its agents' budget not yet spent, micro-dollars. */
   readonly budgetLeft: number;
   /** A paid plan's name for people, which deleting ends; null on a free plan or none. */

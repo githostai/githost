@@ -51,6 +51,26 @@ async function restoreOrg(
   return response.json<Deletion.View>();
 }
 
+/** `PUT /agents-stopped`: an owner signed in stops the organization's working agents, their work pushed. */
+async function stopAgents(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  await Client.callAccount(access, ref, "PUT", "/agents-stopped", null);
+}
+
+/**
+ * `PUT /org-stopped`, at an organization's agent (`S(auth, org-deleted)` acting for the organization):
+ * stopped if it has a session open, its work pushed.
+ */
+async function agentStopped(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: { readonly org: string },
+): Promise<void> {
+  await Client.callAccount(access, ref, "PUT", "/org-stopped", { json: body });
+}
+
 /**
  * `PUT /org-deleted`, at an organization's agent (`S(auth, org-deleted)` acting for the organization):
  * stopped and revoked; whether the deletion revoked it.
@@ -79,4 +99,12 @@ async function agentRestored(
 }
 
 export type { Deletion };
-export { agentDeleted, agentRestored, deleteOrg, getDeletion, restoreOrg };
+export {
+  agentDeleted,
+  agentRestored,
+  agentStopped,
+  deleteOrg,
+  getDeletion,
+  restoreOrg,
+  stopAgents,
+};

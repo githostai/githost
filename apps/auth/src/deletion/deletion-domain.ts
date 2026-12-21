@@ -22,6 +22,27 @@ async function deleteDeletion(
   return AccountOps.json(await DeletionOps.restore(access));
 }
 
+/** PUT /agents-stopped: stop the organization's working agents, their work pushed. 202. */
+async function putAgentsStopped(
+  access: Account.ContextAccess,
+): Promise<Response> {
+  await DeletionOps.pause(access);
+  return new Response(null, { status: 202 });
+}
+
+/** PUT /org-stopped `{org}`, at an organization's agent: stopped, if it has a session open. 204. */
+async function putOrgStopped(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  await TreeOps.stopForOrg(
+    access,
+    DeletionOps.parseAgentStopped(await AccountOps.readJson(request)),
+    Date.now(),
+  );
+  return new Response(null, { status: 204 });
+}
+
 /** PUT /org-deleted `{org, at}`, at an organization's agent: stopped and revoked by its deletion. */
 async function putOrgDeleted(
   access: Account.ContextAccess,
@@ -48,6 +69,8 @@ export {
   deleteDeletion,
   deleteOrgDeleted,
   getDeletion,
+  putAgentsStopped,
   putDeletion,
   putOrgDeleted,
+  putOrgStopped,
 };

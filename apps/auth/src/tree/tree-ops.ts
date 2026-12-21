@@ -52,6 +52,7 @@ import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Credential from "../credential/credential.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
@@ -445,6 +446,43 @@ async function revokeForOrg(
 
 /** Why a deleted organization's agents stand stopped: what the agent and its page are told. */
 const ORG_DELETED_WHY = "its organization was deleted";
+
+/** Why agents an owner stopped together stand stopped: what the agent and its page are told. */
+const ORG_STOPPED_WHY = "an owner stopped every working agent of it";
+
+/**
+ * PUT /org-stopped, at an organization's agent, from the walk an owner's "stop its working agents"
+ * starts: with a session open, it's stopped as its owner's Stop stops it, its runner told from its queue
+ * (session/stop) to push its work; without one, nothing. Repeating it changes nothing.
+ */
+async function stopForOrg(
+  access: Account.ContextAccess,
+  org: { readonly org: string },
+  now: number,
+): Promise<void> {
+  const by = { id: orgDeleting(access), login: org.org };
+  const { context } = access;
+  const { entity } = context;
+  if (entity.retiredAt !== null || entity.revokedAt !== null) return;
+  if (SessionSql.selectOpen(context.sql, entity.accountId) === undefined)
+    return;
+  const bumped = AuditActs.act(
+    context,
+    { actor: AuditActs.actorOf(access), now },
+    () => {
+      const stopped = StopOps.putStop(
+        context,
+        { ...by, rank: "owner" },
+        ORG_STOPPED_WHY,
+        now,
+      );
+      SessionOps.stopEnded(context, by, now);
+      return stopped && AgentsOps.bumpGrantVersion(context, now);
+    },
+  );
+  if (bumped)
+    await AgentsOps.deliverGrantChange(access, "The agent is stopped");
+}
 
 /**
  * DELETE /org-deleted, at an organization's agent, from its restore's walk: revoked by the deletion,
@@ -2213,4 +2251,5 @@ export {
   revoke,
   revokeForOrg,
   step,
+  stopForOrg,
 };

@@ -24,6 +24,7 @@ import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as DeletionOps from "../../src/deletion/deletion-ops.ts";
 import * as DeletionSql from "../../src/deletion/deletion-sql.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 
 const stubOfId = (id: number) =>
@@ -274,6 +275,88 @@ describe("its agents", () => {
       })
     ).status;
 
+  /** The agent's session `name` open on the organization's runner, and what it holds of it. */
+  async function working(id: number): Promise<void> {
+    await runInDurableObject(stubOfId(id), (_instance, state) => {
+      SessionSql.insert(
+        state.storage.sql,
+        {
+          accountId: id,
+          id: "s1",
+          runner: "r1",
+          runnerOwnerId: org,
+          startedBy: ACCOUNTS.person,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          metered: false,
+          place: "computer",
+        },
+        Date.now(),
+      );
+    });
+  }
+  const session = async (
+    id: number,
+  ): Promise<{ readonly state: string | undefined; readonly told: number }> =>
+    await runInDurableObject(stubOfId(id), (_instance, state) => ({
+      state: SessionSql.selectOpen(state.storage.sql, id)?.state,
+      told: state.storage.sql
+        .exec("SELECT 1 FROM actor_queue WHERE type = 'session/stop'")
+        .toArray().length,
+    }));
+
+  it("that are working stop first when an owner asks: their work pushed, nothing revoked, and the rest left as they were", async () => {
+    const owner = await signedIn("person");
+    const agents: { id: number; token: string }[] = [];
+    for (let i = 0; i < 10; i++)
+      agents.push(await agent(owner, "worker-" + String(i)));
+    const [idle, busy] = [agents[0], agents[9]];
+    if (idle === undefined || busy === undefined) throw new Error("no agents");
+    await working(busy.id);
+    // A member may not, nor a token of the owner's.
+    expect(
+      (await call(org, await signedIn("stranger"), "PUT", "/agents-stopped"))
+        .status,
+    ).toBe(403);
+    expect(
+      (await call(org, await fullTokenSeal(), "PUT", "/agents-stopped")).status,
+    ).toBe(403);
+    expect(await standing(busy.id)).toEqual({ revoked: false, stopped: null });
+
+    expect((await call(org, owner, "PUT", "/agents-stopped")).status).toBe(202);
+    await drain(org);
+    expect(await standing(busy.id)).toEqual({
+      revoked: false,
+      stopped: "an owner stopped every working agent of it",
+    });
+    // Its runner is told from its queue, and its token lives, to push with.
+    expect(await session(busy.id)).toEqual({ state: "stopping", told: 1 });
+    expect(await verified(busy)).toBe(200);
+    expect(await standing(idle.id)).toEqual({ revoked: false, stopped: null });
+    // The organization stands, and its walk is over.
+    expect((await call(org, owner, "GET", "/deletion")).body).toMatchObject({
+      deletion: null,
+    });
+    await runInDurableObject(stubOfId(org), (_instance, state) => {
+      expect(DeletionSql.selectWalk(state.storage.sql, org)).toBeUndefined();
+    });
+
+    // Deleted after, it's found by nobody, so nothing of it is stopped this way.
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    expect((await call(org, owner, "PUT", "/agents-stopped")).status).toBe(404);
+    // Restored, its walk still giving agents back: that isn't replaced.
+    expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(200);
+    await runInDurableObject(stubOfId(org), (_instance, state) => {
+      DeletionSql.putWalk(state.storage.sql, org, "restore", Date.now());
+    });
+    expect(await call(org, owner, "PUT", "/agents-stopped")).toMatchObject({
+      status: 409,
+      body: { type: "restoring" },
+    });
+  });
+
   it("all stop and are revoked, however many pages, and a restore gives back only those it took, stopped, with no old token alive again", async () => {
     const owner = await signedIn("person");
     const agents: { id: number; token: string }[] = [];
@@ -292,8 +375,8 @@ describe("its agents", () => {
       });
       expect(await verified(a)).toBe(401);
     }
-    // A full page of either walk stays within what its message declares, however many agents there are.
-    for (const kind of ["stop", "restore"] as const) {
+    // A full page of each walk stays within what its message declares, however many agents there are.
+    for (const kind of ["stop", "restore", "pause"] as const) {
       const spent = await runInDurableObject(
         stubOfId(org),
         async (instance) => {
@@ -304,7 +387,7 @@ describe("its agents", () => {
             reads(env.signin),
           );
           if (context === undefined) throw new Error("not constructed");
-          if (kind === "restore") DeletionSql.deleteMark(context.sql, org);
+          if (kind !== "stop") DeletionSql.deleteMark(context.sql, org);
           DeletionSql.putWalk(context.sql, org, kind, Date.now());
           return await spentBy(context, (c) => DeletionOps.step(c));
         },

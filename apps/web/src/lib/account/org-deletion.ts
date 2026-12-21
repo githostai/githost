@@ -3,7 +3,7 @@
 // copy makes its login resolve to nothing, so a deleted organization's page is found here, by its
 // own lookup, for its members alone.
 //
-// Calls: deletionFacts 2 (its Tenant's counts, its computers), deleteOrg 1, restoreOrg 1,
+// Calls: deletionFacts 2 (its Tenant's counts, its computers), deleteOrg 1, restoreOrg 1, stopOrgAgents 1,
 // deletedOrg 3 (the directory's primary, auth's mark as the viewer may read it, who deleted it).
 import * as DeletionClient from "@githost/auth/deletion-client";
 import { deletedOrgByLogin, accountsByIds } from "@githost/directory/read";
@@ -46,6 +46,21 @@ export async function deleteOrg(
   return await s.withSeal((on) => {
     s.budget.spend("auth delete organization");
     return DeletionClient.deleteOrg(
+      { AccountDomain: e.AccountDomain, token: on ?? undefined },
+      { accountId: org.id },
+    );
+  });
+}
+
+/** An owner, signed in, stops `org`'s working agents, their work pushed (1). */
+export async function stopOrgAgents(
+  s: Services,
+  org: { readonly id: number },
+): Promise<void> {
+  const e = await s.env();
+  await s.withSeal((on) => {
+    s.budget.spend("auth stop organization agents");
+    return DeletionClient.stopAgents(
       { AccountDomain: e.AccountDomain, token: on ?? undefined },
       { accountId: org.id },
     );

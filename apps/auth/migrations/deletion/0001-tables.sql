@@ -10,13 +10,14 @@ CREATE TABLE OrgDeletion (
   byLogin TEXT NOT NULL,
   until INTEGER NOT NULL
 ) STRICT;
--- The walk over the organization's agents that a delete or a restore starts (deletion-ops.ts step), a
--- page of DELETION_PAGE a step: `stop` goes through OwnedAgent in id order, stopping and revoking each;
--- `restore` goes through OrgDeletionRevoked, giving back what it took. `after` is the last id done.
+-- The walk over the organization's agents that a delete, a restore or "stop its working agents first"
+-- starts (deletion-ops.ts step), a page of DELETION_PAGE a step: `stop` goes through OwnedAgent in id order, stopping and revoking each;
+-- `restore` goes through OrgDeletionRevoked, giving back what it took; `pause`
+-- goes through OwnedAgent, stopping those with a session open, their work pushed. `after` is the last id done.
 -- One row while one runs; a newer act replaces it.
 CREATE TABLE OrgDeletionWalk (
   accountId INTEGER PRIMARY KEY NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('stop', 'restore')),
+  kind TEXT NOT NULL CHECK (kind IN ('stop', 'restore', 'pause')),
   after INTEGER NOT NULL DEFAULT 0,
   at INTEGER NOT NULL
 ) STRICT;

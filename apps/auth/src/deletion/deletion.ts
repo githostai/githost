@@ -22,8 +22,11 @@ interface DeletionView {
   readonly mayRestore: boolean;
 }
 
-/** A walk over the organization's agents: stopping them for a delete, or giving them back for a restore. */
-type DeletionWalkKind = "stop" | "restore";
+/**
+ * A walk over the organization's agents: stopping and revoking them for a delete, giving them back for a
+ * restore, or, before a delete, only stopping those with a session open, so their work is pushed.
+ */
+type DeletionWalkKind = "stop" | "restore" | "pause";
 
 interface DeletionWalk {
   readonly kind: DeletionWalkKind;

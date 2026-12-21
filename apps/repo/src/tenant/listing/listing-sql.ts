@@ -953,18 +953,25 @@ function page(
 
 /**
  * What deleting the organization stops (githost/githost#362's confirmation): its live agents, those
- * with a session open, and their budget not yet spent, micro-dollars. One pass over its agents, at
+ * with a session open, those stopping, and their budget not yet spent, micro-dollars. One pass over its agents, at
  * most the agents cap.
  */
 function deletionCounts(sql: SqlStorage): {
   readonly agents: number;
   readonly working: number;
+  readonly stopping: number;
   readonly budgetLeft: number;
 } {
   const row = sql
-    .exec<{ agents: number; working: number | null; left: number | null }>(
+    .exec<{
+      agents: number;
+      working: number | null;
+      stopping: number | null;
+      left: number | null;
+    }>(
       "SELECT COUNT(*) AS agents, " +
         "SUM(run_state IN ('starting', 'running', 'asleep')) AS working, " +
+        "SUM(run_state = 'stopping') AS stopping, " +
         "SUM(CASE WHEN budget > coalesce(spent, 0) THEN budget - coalesce(spent, 0) ELSE 0 END) AS left " +
         "FROM agent_listing WHERE revoked_at IS NULL",
     )
@@ -972,6 +979,7 @@ function deletionCounts(sql: SqlStorage): {
   return {
     agents: row.agents,
     working: row.working ?? 0,
+    stopping: row.stopping ?? 0,
     budgetLeft: row.left ?? 0,
   };
 }

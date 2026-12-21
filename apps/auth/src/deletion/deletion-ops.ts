@@ -206,6 +206,41 @@ async function restore(access: Account.ContextAccess): Promise<Deletion.View> {
   return { deletion: null, mayRestore: false };
 }
 
+/**
+ * PUT /agents-stopped: an owner stops every agent of the organization that has a session open, as Stop
+ * does each: its runner pushes its work, and it's started again by an owner. What the confirmation
+ * offers before a delete, which would lose work not pushed. 409 while a restore is still giving agents
+ * back, whose walk this would replace.
+ */
+async function pause(access: Account.ContextAccess): Promise<void> {
+  await requireOwner(access, "Stopping every agent of an organization");
+  const { context } = access;
+  const { entity, sql } = context;
+  const now = Date.now();
+  AuditActs.byCaller(access, now, () => {
+    // Read here, after the wait for its Tenant: a delete or a restore may have come meanwhile.
+    if (markOf(context) !== undefined) throw gone();
+    if (DeletionSql.selectWalk(sql, entity.accountId)?.kind === "restore")
+      throw new HttpError({
+        status: 409,
+        type: "restoring",
+        message:
+          entity.login +
+          " is still being restored, with its agents stopped. Try again in a minute",
+      });
+    AuditSql.entry(sql, {
+      what: "stop",
+      who: null,
+      on: { kind: "organization", id: entity.accountId },
+      before: null,
+      after: { at: now, agents: "working" },
+    });
+    DeletionSql.putWalk(sql, entity.accountId, "pause", now);
+    queueStep(context, now);
+    return true;
+  });
+}
+
 function queueStep(context: Account.Context, scheduled: number): void {
   QueueSql.ensure(
     context.sql,
@@ -216,7 +251,7 @@ function queueStep(context: Account.Context, scheduled: number): void {
 
 /**
  * deletion/agents: one step of the walk the last act started, up to DELETION_PAGE agents (1 each), in id
- * order. A delete's stops and revokes each of the organization's agents, and keeps which it revoked; a
+ * order. A pause's stops each that has a session open. A delete's stops and revokes each of the organization's agents, and keeps which it revoked; a
  * restore's un-revokes those, and no other. The page is asked together, and the cursor moves past every
  * agent before the first that didn't answer, to try again from there in STEP_RETRY_MS. A full page
  * queues the next at once; a short one
@@ -234,9 +269,9 @@ async function step(context: Account.Context): Promise<void> {
     return;
   }
   const ids =
-    walk.kind === "stop"
-      ? AgentsSql.ownedIdsAfter(sql, walk.after, DELETION_PAGE)
-      : DeletionSql.revokedAfter(sql, walk.after, DELETION_PAGE);
+    walk.kind === "restore"
+      ? DeletionSql.revokedAfter(sql, walk.after, DELETION_PAGE)
+      : AgentsSql.ownedIdsAfter(sql, walk.after, DELETION_PAGE);
   const agents = {
     AccountDomain: env.AccountDomain,
     token: await signService({
@@ -258,6 +293,12 @@ async function step(context: Account.Context): Promise<void> {
             { org: entity.login, at: mark.at },
           );
           if (revoked) DeletionSql.insertRevoked(sql, accountId);
+        } else if (walk.kind === "pause") {
+          await DeletionClient.agentStopped(
+            agents,
+            { accountId },
+            { org: entity.login },
+          );
         } else {
           await DeletionClient.agentRestored(agents, { accountId });
           DeletionSql.deleteRevoked(sql, accountId);
@@ -321,6 +362,18 @@ function parseAgentDeleted(body: unknown): {
   return { org, at: Number(at) };
 }
 
+/** `PUT /org-stopped`'s body. */
+function parseAgentStopped(body: unknown): { readonly org: string } {
+  const org = body instanceof Object ? Reflect.get(body, "org") : undefined;
+  if (typeof org !== "string" || org === "")
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "org-stopped takes {org}",
+    });
+  return { org };
+}
+
 function queueTold(context: Account.Context, now: number): void {
   QueueSql.enqueue(
     context.sql,
@@ -368,6 +421,8 @@ export {
   made,
   markOf,
   parseAgentDeleted,
+  parseAgentStopped,
+  pause,
   refuseMaking,
   refuseWhileDeleted,
   remove,
