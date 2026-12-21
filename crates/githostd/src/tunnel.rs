@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use futures_util::{SinkExt, StreamExt};
 use russh::server::{Auth, Msg, Session};
 use russh::{Channel, ChannelOpenFailure, MethodKind, MethodSet};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
@@ -341,12 +341,40 @@ impl russh::server::Handler for Tunnel {
         let door = self.state.door.clone();
         tokio::spawn(async move {
             let _ = tcp.set_nodelay(true);
-            let mut ch = channel.into_stream();
-            let mut tcp = tcp;
-            let _ = tokio::io::copy_bidirectional(&mut ch, &mut tcp).await;
+            bridge(channel.into_stream(), tcp).await;
             door.note(Use::Sign);
         });
         Ok(())
+    }
+}
+
+/// Pass bytes both ways between gh's channel and the app's connection, until the app closes its side. gh
+/// closing its own first leaves the app to finish its answer.
+///
+/// Both are dropped then, which closes the channel once all the app said has gone. An end-of-data mark alone
+/// isn't enough: gh passes that on to nobody and goes on taking what the browser sends. A server closes a
+/// connection it has kept idle (Node's, after 5 s), and the browser's next request on it would wait for ever,
+/// such as the changed file of a live update. On a closed channel gh drops the browser's connection at that
+/// request, and the browser asks again on a new one.
+async fn bridge<C, T>(gh: C, app: T)
+where
+    C: AsyncRead + AsyncWrite,
+    T: AsyncRead + AsyncWrite,
+{
+    let (mut from_gh, mut to_gh) = tokio::io::split(gh);
+    let (mut from_app, mut to_app) = tokio::io::split(app);
+    let there = async {
+        let _ = tokio::io::copy(&mut from_gh, &mut to_app).await;
+        let _ = to_app.shutdown().await;
+        std::future::pending::<()>().await;
+    };
+    let back = async {
+        let _ = tokio::io::copy(&mut from_app, &mut to_gh).await;
+        let _ = to_gh.shutdown().await;
+    };
+    tokio::select! {
+        () = there => {}
+        () = back => {}
     }
 }
 
@@ -463,4 +491,52 @@ fn tokio_stream_of<T: Send + 'static>(
     mut rx: tokio::sync::mpsc::Receiver<T>,
 ) -> impl futures_util::Stream<Item = T> + Send + 'static {
     futures_util::stream::poll_fn(move |cx| rx.poll_recv(cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn an_app_closing_ends_the_channel_and_gh_closing_leaves_it_to_answer() {
+        runtime().block_on(async {
+            // The app answers, then closes an idle connection: gh hasn't closed its side, and the bridge ends.
+            let (mut gh, channel) = tokio::io::duplex(1024);
+            let (mut app, tcp) = tokio::io::duplex(1024);
+            let bridged = tokio::spawn(bridge(channel, tcp));
+            gh.write_all(b"ask").await.unwrap();
+            let mut asked = [0u8; 3];
+            app.read_exact(&mut asked).await.unwrap();
+            app.write_all(b"answer").await.unwrap();
+            drop(app);
+            let mut said = Vec::new();
+            gh.read_to_end(&mut said).await.unwrap();
+            assert_eq!(said, b"answer");
+            tokio::time::timeout(Duration::from_secs(5), bridged)
+                .await
+                .expect("the bridge ends when the app closes")
+                .unwrap();
+            assert!(
+                gh.write_all(b"more").await.is_err(),
+                "the channel is still open"
+            );
+
+            // gh ends its side first: the app hears it, and what it still answers arrives.
+            let (mut gh, channel) = tokio::io::duplex(1024);
+            let (mut app, tcp) = tokio::io::duplex(1024);
+            let bridged = tokio::spawn(bridge(channel, tcp));
+            gh.write_all(b"ask").await.unwrap();
+            gh.shutdown().await.unwrap();
+            let mut asked = Vec::new();
+            app.read_to_end(&mut asked).await.unwrap();
+            assert_eq!(asked, b"ask");
+            app.write_all(b"late").await.unwrap();
+            drop(app);
+            let mut said = Vec::new();
+            gh.read_to_end(&mut said).await.unwrap();
+            assert_eq!(said, b"late");
+            bridged.await.unwrap();
+        });
+    }
 }
