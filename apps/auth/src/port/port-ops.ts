@@ -12,8 +12,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as CodespaceOpenOps from "../codespace/codespace-open-ops.ts";
 import * as Credential from "../credential/credential.ts";
-import * as CredentialOps from "../credential/credential-ops.ts";
-import * as CredentialSql from "../credential/credential-sql.ts";
+import * as OpenedWithOps from "../credential/opened-with-ops.ts";
 import * as Machine from "../machine/machine.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -63,29 +62,6 @@ function recordOf(body: unknown): Record<string, unknown> {
   return body;
 }
 
-/**
- * Whether the web session `tokenId` is its person's, signed in or opened by their full-access token
- * (which ends it with the token), and still stands, as they do.
- */
-function sessionStands(
-  context: Account.Context,
-  tokenId: string,
-  now: number,
-): boolean {
-  const entity = CredentialOps.refreshEntity(context);
-  const token = CredentialSql.select(context.sql, {
-    accountId: entity.accountId,
-    tokenId,
-  });
-  return (
-    entity.type === "User" &&
-    entity.revokedAt === null &&
-    token !== undefined &&
-    token.kind === "s" &&
-    Credential.isLive(token, now)
-  );
-}
-
 /** Whether pass `hash` is one for port `at`, unended, and the session it came from still stands. */
 function passStands(
   context: Account.Context,
@@ -99,7 +75,7 @@ function passStands(
     row.expiresAt > now &&
     row.machine === formatAppMachine(at) &&
     row.port === at.port &&
-    sessionStands(context, row.tokenId, now)
+    OpenedWithOps.stands(context, row.tokenId, now)
   );
 }
 
@@ -136,16 +112,15 @@ async function mintCode(
     Credential.hash(textOf(asked, "session")),
     Credential.hash(code),
   ]);
-  const token = CredentialSql.selectByHash(context.sql, session);
-  if (token === undefined || !sessionStands(context, token.tokenId, now))
-    throw refused();
+  const tokenId = OpenedWithOps.idOf(context, { session }, now);
+  if (tokenId === undefined) throw refused();
   const kept = PortSql.insertCode(
     context.sql,
     hash,
     {
       machine: formatAppMachine(at),
       port: at.port,
-      tokenId: token.tokenId,
+      tokenId,
       state,
       path,
       expiresAt: now + Port.CODE_MS,
@@ -183,7 +158,7 @@ async function takePass(
     row.machine !== formatAppMachine(at) ||
     row.port !== at.port ||
     row.state !== state ||
-    !sessionStands(context, row.tokenId, now)
+    !OpenedWithOps.stands(context, row.tokenId, now)
   )
     throw refused();
   const expiresAt = now + Port.PASS_MS;

@@ -3,7 +3,7 @@
 //! stopped and retired, and each step is checked from githost's side.
 
 // These drive githostd with stand-ins for Claude Code and its tools written as shell scripts, and
-// signal it as Unix does: on Windows, tests/walls.rs runs it with the real Claude Code instead.
+// signal it as Unix does: on Windows, tests/claude.rs runs it with the real Claude Code instead.
 #![cfg(unix)]
 
 mod support;
@@ -122,39 +122,10 @@ fn start_program(
     if knobs["untrusted"] != true {
         trust(&home);
     }
-    // Stand-ins for what Claude Code's sandbox runs on Linux, which a CI machine may not have or
-    // let run. `"bwrap": "refuses"` among the knobs is a computer where it's installed and can't start, and
-    // `"missing"` one that has neither program.
     let bin = home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let bwrap = if knobs["bwrap"] == "refuses" {
-        "[ \"$1\" = --version ] || { echo 'bwrap: setting up uid map: Permission denied' >&2; exit 1; }"
-    } else {
-        "exit 0"
-    };
-    for (name, does) in [("bwrap", bwrap), ("socat", "exit 0")] {
-        use std::os::unix::fs::PermissionsExt;
-        let f = bin.join(name);
-        std::fs::write(&f, format!("#!/bin/sh\n{does}\n")).unwrap();
-        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let all = std::env::var("PATH").unwrap_or_default();
-    let path = if knobs["bwrap"] == "missing" {
-        // Nothing of the system's, which may have them: what githostd and the fake run, alone.
-        std::fs::remove_file(bin.join("bwrap")).unwrap();
-        std::fs::remove_file(bin.join("socat")).unwrap();
-        for tool in ["node", "git", "sh", "ps"] {
-            if let Some(at) = std::env::split_paths(&all)
-                .map(|d| d.join(tool))
-                .find(|p| p.is_file())
-            {
-                std::os::unix::fs::symlink(at, bin.join(tool)).unwrap();
-            }
-        }
-        bin.display().to_string()
-    } else {
-        format!("{}:{all}", bin.display())
-    };
+    let path = format!("{}:{all}", bin.display());
     let mut run = Command::new(exe);
     // `"person"` among the knobs is the person's own home folder, with a Claude Code of theirs.
     if let Some(person) = knobs["person"].as_str() {
@@ -313,53 +284,38 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         &std::fs::read(r.home.join("sessions/s-alice-1/settings.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(settings["autoMemoryEnabled"], false);
+    assert!(settings.get("autoMemoryEnabled").is_none());
     assert_eq!(settings["worktree"]["bgIsolation"], "none");
     let tmp = r.home.join("tmp/s-alice-1");
     assert_eq!(
         settings["sandbox"]["filesystem"]["allowWrite"],
         json!([folder.display().to_string(), tmp.display().to_string()])
     );
-    // And Claude Code's shared scratch, unless githostd's own folder is in it, as it may be here.
-    let shared: Vec<String> = githostd::walls::shared_tmp()
-        .into_iter()
-        .filter(|d| {
-            let d = Path::new(d).canonicalize().unwrap_or_else(|_| d.into());
-            !r.home.canonicalize().unwrap().starts_with(&d)
-        })
-        .collect();
-    let mut deny_write = json!([folder.join(".claude"), folder.join(".mcp.json")]);
-    deny_write
-        .as_array_mut()
-        .unwrap()
-        .extend(shared.iter().map(|d| json!(d)));
-    assert_eq!(settings["sandbox"]["filesystem"]["denyWrite"], deny_write);
-    // It reads its own part of githostd's folder and no more (walls.rs), and leaves the sandbox never.
-    let reads = &settings["sandbox"]["filesystem"];
-    assert!(
-        reads["denyRead"]
-            .as_array()
-            .unwrap()
-            .contains(&json!(r.home))
+    // Claude Code as it is: nothing hidden, denied or allowed by githost, and the one hook that stops
+    // it once githostd is gone.
+    let fs = &settings["sandbox"]["filesystem"];
+    for k in ["denyRead", "allowRead", "denyWrite"] {
+        assert!(fs.get(k).is_none(), "{fs}");
+    }
+    for k in ["allowUnsandboxedCommands", "failIfUnavailable"] {
+        assert!(settings["sandbox"].get(k).is_none(), "{settings}");
+    }
+    assert_eq!(
+        settings["permissions"],
+        json!({ "allow": ["mcp__githost"] }),
+        "{settings}"
     );
     assert!(
-        reads["allowRead"]
-            .as_array()
-            .unwrap()
-            .contains(&json!(folder))
+        settings["env"]
+            .get("CLAUDE_CODE_DISABLE_FILE_MENTIONS")
+            .is_none()
     );
-    assert_eq!(settings["sandbox"]["allowUnsandboxedCommands"], false);
-    assert_eq!(settings["sandbox"]["failIfUnavailable"], true);
-    let deny = settings["permissions"]["deny"].as_array().unwrap();
-    assert!(deny.contains(&json!("EnterWorktree")));
-    assert!(deny.contains(&json!(format!("Read(/{}/runner-token)", r.home.display()))));
-    assert_eq!(settings["env"]["CLAUDE_CODE_DISABLE_FILE_MENTIONS"], "1");
-    let guard = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        .as_str()
-        .unwrap();
+    let hooks = settings["hooks"]["PreToolUse"].as_array().unwrap();
+    assert_eq!(hooks.len(), 1, "{hooks:?}");
+    let hook = hooks[0]["hooks"][0]["command"].as_str().unwrap();
     assert!(
-        guard.contains(" guard --rules ") && guard.ends_with("|| exit 2"),
-        "{guard}"
+        hook.contains(" alive --socket ") && hook.ends_with("|| exit 2"),
+        "{hook}"
     );
     assert_eq!(
         settings["env"]["TMPPREFIX"],
@@ -416,8 +372,8 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         "{row}"
     );
     assert_eq!(row["flags"]["noChrome"], true);
-    // On a person's computer, with no mode set, it's started in acceptEdits.
-    assert_eq!(row["flags"]["permissionMode"], "acceptEdits");
+    // On a person's computer, with no mode set, it's started in Claude Code's auto mode.
+    assert_eq!(row["flags"]["permissionMode"], "auto");
 
     // Asleep: what it left running was stopped, with a record.
     let swept = recorded(&r, |v| v["state"] == "asleep");
@@ -667,7 +623,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
 }
 
 #[test]
-fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
+fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
     // As Homebrew lays it out: a folder for each version, and a link to the one that's installed.
     // Not under /tmp/claude, as `home` may be: agents can write there, so a link in it isn't used.
     let brew = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("brew-{}", std::process::id()));
@@ -704,27 +660,22 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
         &std::fs::read(r.home.join("sessions/s-ivy-1/settings.json")).unwrap(),
     )
     .unwrap();
-    let guard = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    let hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
-    let asked = |file: PathBuf| {
+    let asked = {
         let mut c = Command::new("sh")
-            .args(["-c", guard])
+            .args(["-c", hook])
             .stdin(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let call = json!({ "tool_name": "Read", "tool_input": { "file_path": file }, "cwd": r.home.join("agents/ivy") });
+        let call = json!({ "tool_name": "Read", "tool_input": { "file_path": r.home.join("agents/ivy/notes.md") }, "cwd": r.home.join("agents/ivy") });
         std::io::Write::write_all(&mut c.stdin.take().unwrap(), call.to_string().as_bytes())
             .unwrap();
         c.wait().unwrap().code()
     };
-    assert_eq!(
-        asked(r.home.join("agents/ivy/notes.md")),
-        Some(0),
-        "{guard}"
-    );
-    assert_eq!(asked(r.home.join("runner-token")), Some(2), "{guard}");
+    assert_eq!(asked, Some(0), "{hook}");
 
     // Its git's helper is the last of the credential helpers in its environment.
     let env = settings["env"].as_object().unwrap();
@@ -1370,77 +1321,6 @@ fn refuses_to_start_on_a_full_disk_or_past_capacity() {
     let a = ack_of(&fake, "c2", 60);
     assert_eq!(a["ok"], false, "{a}");
     drop(r);
-}
-
-/// Where Claude Code's sandbox can't start, whether bubblewrap refuses or isn't installed, a session starts
-/// with the sandbox off and the same walls, with nothing asked, and the computer's page says so. Once the
-/// sandbox runs again, the next session is in it and the page stops saying so.
-#[cfg(target_os = "linux")]
-#[test]
-fn where_the_sandbox_cant_run_agents_run_without_it_until_it_runs_again() {
-    const SAYS: &str = "Agents here run without Claude Code's sandbox";
-    let fake = Fake::start();
-    let r = start_runner(
-        &fake,
-        json!({ "capacity": 3 }),
-        json!({ "bwrap": "refuses" }),
-    );
-    // A report after the first `from` that says it, or doesn't.
-    let says = |from: usize, yes: bool| {
-        for _ in 0..300 {
-            let reports = fake.calls("/api/runner/report");
-            if reports.iter().skip(from).any(|c| {
-                c.2["conditions"].is_array() && c.2["conditions"].to_string().contains(SAYS) == yes
-            }) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        panic!(
-            "no report {} it",
-            if yes { "said" } else { "stopped saying" }
-        );
-    };
-    let start = |login: &str, id: &str| {
-        fake.agent(login, "unused-until-minted");
-        fake.push_job(json!({
-            "id": id, "kind": "start", "session": format!("s-{id}"), "message": "Hello.", "by": "owner",
-            "agent": { "login": login, "name": login, "email": format!("1+{login}@noreply.githost.test") },
-            "repos": []
-        }));
-        let a = ack_of(&fake, id, 60);
-        assert_eq!(a["ok"], true, "{a}");
-        let settings: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(r.home.join(format!("sessions/s-{id}/settings.json"))).unwrap(),
-        )
-        .unwrap();
-        settings
-    };
-    says(0, true);
-    let without = start("ada", "j1");
-    assert_eq!(without["sandbox"], json!({ "enabled": false }));
-    // The walls stay: the guard, and the same permissions, Bash allowed so nothing waits on a prompt.
-    assert!(without["hooks"]["PreToolUse"].is_array(), "{without}");
-    assert_eq!(without["permissions"]["denyInsteadOfPrompting"], true);
-    assert!(
-        without["permissions"]["allow"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("Bash")),
-        "{without}"
-    );
-
-    std::fs::write(r.home.join("bin/bwrap"), "#!/bin/sh\nexit 0\n").unwrap();
-    let within = start("bea", "j2");
-    assert_eq!(within["sandbox"]["enabled"], true);
-    assert_eq!(within["sandbox"]["failIfUnavailable"], true);
-    says(fake.calls("/api/runner/report").len(), false);
-
-    std::fs::remove_file(r.home.join("bin/bwrap")).unwrap();
-    let from = fake.calls("/api/runner/report").len();
-    let missing = start("cal", "j3");
-    assert_eq!(missing["sandbox"], json!({ "enabled": false }));
-    says(from, true);
 }
 
 /// Without githost's plugin nothing counts what a session spends or stops it, so an agent that has
@@ -2428,131 +2308,6 @@ fn said_asleep(fake: &Fake) -> Vec<serde_json::Value> {
     said.filter(|b| b["state"] == "asleep").collect()
 }
 
-/// ivy started on a turn whose commands each fail with `text`, for its first `runs` runs.
-fn a_failing_start(fake: &Fake, text: &str, runs: Option<u32>) -> (Runner, serde_json::Value) {
-    a_scripted_start(
-        fake,
-        json!({ "failing": { "text": text, "times": 3, "runs": runs }, "stayAlive": true }),
-    )
-}
-
-/// ivy started with what the stand-in Claude Code does on its turn.
-fn a_scripted_start(fake: &Fake, script: serde_json::Value) -> (Runner, serde_json::Value) {
-    fake.agent("ivy", "x");
-    let r = start_runner(fake, json!({ "plugin_dir": plugin() }), json!({}));
-    std::fs::create_dir_all(r.home.join("agents/ivy")).unwrap();
-    std::fs::write(
-        r.home.join("agents/ivy/.fake-claude.json"),
-        script.to_string(),
-    )
-    .unwrap();
-    let agent = json!({ "login": "ivy", "name": "Ivy", "email": "9+ivy@noreply.githost.test" });
-    fake.push_job(
-        json!({ "id": "i1", "kind": "start", "agent": agent, "session": "s-ivy-1",
-        "message": "Water the ferns", "idle_timeout_minutes": 0 }),
-    );
-    assert_eq!(ack_of(fake, "i1", 60)["ok"], true);
-    (r, agent)
-}
-
-/// Every command failing because Claude Code's sandbox couldn't start, as on Ubuntu 24.04 with its
-/// restriction on: it's stopped rather than left to spend its turn on them, and githost hears why.
-/// Woken once that's put right, it runs (githost#485).
-#[test]
-fn a_session_whose_commands_all_fail_in_its_sandbox_is_stopped_and_says_so() {
-    let fake = Fake::start();
-    let seccomp = "Exit code 1\napply-seccomp: write /proc/self/setgroups (nested userns is \
-                   capability-restricted; caller must provide CAP_SYS_ADMIN): Permission denied";
-    let (r, agent) = a_failing_start(&fake, seccomp, Some(1));
-    let (_, _, said) = fake.wait_call(60, |c| {
-        c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
-    });
-    assert_eq!(said["cause"], "sandbox-failed", "{said}");
-    assert_eq!(said["status"], "waiting", "{said}");
-    let sentence = "Every command it ran failed: its sandbox can't run on this computer.";
-    assert_eq!(said["message"], sentence, "{said}");
-    assert_eq!(said["why"], format!("its last turn failed: {sentence}"));
-    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
-    assert!(
-        records.contains("\"walled\":\"apply-seccomp: write /proc/self/setgroups"),
-        "{records}"
-    );
-    fake.push_job(
-        json!({ "id": "i2", "kind": "wake", "agent": agent, "session": "s-ivy-1",
-        "idle_timeout_minutes": 0 }),
-    );
-    let a = ack_of(&fake, "i2", 60);
-    assert_eq!(a["ok"], true, "{a}");
-    // Its old failures are the turn it was stopped in: it isn't stopped again for them.
-    std::thread::sleep(std::time::Duration::from_secs(5));
-    let walled = said_asleep(&fake)
-        .into_iter()
-        .filter(|b| b["cause"] == "sandbox-failed")
-        .count();
-    assert_eq!(walled, 1);
-}
-
-/// Commands that fail for their own reasons, such as writes its sandbox refuses as it should, aren't a
-/// sandbox that can't run: the session goes on.
-#[test]
-fn a_session_whose_writes_its_sandbox_refuses_goes_on() {
-    let fake = Fake::start();
-    let denied = "Exit code 1\ntouch: cannot touch '/etc/ferns': Read-only file system";
-    let (r, _) = a_failing_start(&fake, denied, None);
-    std::thread::sleep(std::time::Duration::from_secs(6));
-    assert_eq!(said_asleep(&fake), Vec::<serde_json::Value>::new());
-    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
-    assert!(!records.contains("\"walled\""), "{records}");
-}
-
-/// Commands run through Claude Code's own sandbox (`srt`), on the system's bubblewrap, where
-/// githost-runner's check passed (it looks at the test's stand-in). walls.yml runs it twice on Ubuntu: with
-/// walls' own profile on bubblewrap, where the commands run and nothing stops the session, and with
-/// `WALLS_SANDBOX=restricted`, Ubuntu's own profile, where every command fails in Claude Code's words and the
-/// session is stopped with `sandbox-failed` (githost#485).
-#[test]
-#[ignore = "needs srt, and a Linux whose bubblewrap is set up as walls.yml does"]
-fn a_session_in_claude_codes_own_sandbox_is_stopped_only_where_it_cant_run() {
-    let fake = Fake::start();
-    let (r, _) = a_scripted_start(
-        &fake,
-        json!({ "srt": ["echo inside", "ls", "echo again"], "stayAlive": true }),
-    );
-    let asleep = || {
-        fake.calls("/api/runner/sessions/s-ivy-1/state")
-            .into_iter()
-            .map(|c| c.2)
-            .find(|b| b["state"] == "asleep")
-    };
-    let records = || std::fs::read_to_string(r.home.join("records.jsonl")).unwrap_or_default();
-    if std::env::var("WALLS_SANDBOX").as_deref() == Ok("restricted") {
-        let (_, _, said) = fake.wait_call(90, |c| {
-            c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
-        });
-        println!("githost heard: {said}");
-        assert_eq!(said["cause"], "sandbox-failed", "{said}");
-        let walled = records()
-            .lines()
-            .find(|l| l.contains("\"walled\""))
-            .map(str::to_string);
-        println!("what stopped it: {walled:?}");
-        assert!(
-            walled.is_some_and(|l| l.contains("apply-seccomp:")),
-            "{}",
-            records()
-        );
-    } else {
-        std::thread::sleep(std::time::Duration::from_secs(10));
-        assert_eq!(asleep(), None);
-        assert!(!records().contains("\"walled\""), "{}", records());
-        let conversation = ivys_answered(&r).join("\n");
-        assert!(
-            conversation.contains(r#""content":"inside""#),
-            "srt ran nothing: {conversation}"
-        );
-    }
-}
-
 /// Started, and nothing of it ever in its conversation, whatever Claude Code lists it as: it's stopped
 /// and given the same words again, and nobody needs to hear of it.
 #[test]
@@ -2947,11 +2702,10 @@ fn a_wake_given_its_flags_again_goes_on_in_the_copy_claude_code_makes() {
     );
 }
 
-/// On a person's own computer a session is started in acceptEdits whatever `permission_mode` says,
-/// with Claude Code's file-writing tools off, and githostd says so: once in its record, and in its
-/// reports' conditions, which githost's page for the computer shows.
+/// On a person's own computer a session runs in the mode its person set, as their own Claude Code
+/// does, with Claude Code's own tools and nothing of githost's on its first prompt about them.
 #[test]
-fn a_session_on_a_persons_computer_runs_in_accept_edits_whatever_the_mode_says() {
+fn a_session_on_a_persons_computer_runs_in_the_mode_its_person_set() {
     let fake = Fake::start();
     fake.agent("pm", "x");
     let r = start_runner(
@@ -2968,36 +2722,16 @@ fn a_session_on_a_persons_computer_runs_in_accept_edits_whatever_the_mode_says()
         serde_json::from_slice(&std::fs::read(r.home.join("claude/fake/roster.json")).unwrap())
             .unwrap();
     let row = &roster[0];
-    assert_eq!(row["flags"]["permissionMode"], "acceptEdits", "{row}");
-    let said: Vec<String> = records(&r)
-        .iter()
-        .filter_map(|x| x["warning"].as_str().map(String::from))
-        .filter(|w| w.contains("acceptEdits") && w.contains("bypassPermissions"))
-        .collect();
-    assert_eq!(said.len(), 1, "{said:?}");
-    fake.wait_call(30, |c| {
-        c.1 == "/api/runner/report"
-            && c.2["conditions"].as_array().is_some_and(|a| {
-                a.iter().any(|w| {
-                    w.as_str().is_some_and(|w| {
-                        w.contains("acceptEdits") && w.contains("bypassPermissions")
-                    })
-                })
-            })
-    });
-    // Its settings say the same, and refuse a prompt rather than wait for one.
+    assert_eq!(row["flags"]["permissionMode"], "bypassPermissions", "{row}");
     let settings: serde_json::Value = serde_json::from_slice(
         &std::fs::read(r.home.join("sessions/s-pm-1/settings.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(settings["permissions"]["defaultMode"], "acceptEdits");
-    assert_eq!(settings["permissions"]["denyInsteadOfPrompting"], true);
-    // Claude Code's own file-writing tools are on, as Claude Code has them, and the first prompt
-    // says nothing of them.
-    let deny = settings["permissions"]["deny"].as_array().unwrap();
-    for t in ["Write", "Edit", "MultiEdit", "NotebookEdit"] {
-        assert!(!deny.iter().any(|d| d == t), "{t} in {deny:?}");
-    }
+    assert_eq!(
+        settings["permissions"],
+        json!({ "allow": ["mcp__githost"] }),
+        "{settings}"
+    );
     let prompt = row["prompt"].as_str().unwrap();
     assert!(!prompt.contains("turned off"), "{prompt}");
 }

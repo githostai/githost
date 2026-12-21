@@ -19,6 +19,9 @@ import {
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
 
+/** A program's start, from its person's Account, acting for them (repo/program.ts): S(auth, program). */
+const PROGRAM = service(["auth"], "program");
+
 /** RepoService's `/repos`: no Domain addressed until the repository exists. */
 const REPO_SERVICE_ROUTES: readonly Route[] = [
   {
@@ -38,10 +41,11 @@ const REPO_SERVICE_ROUTES: readonly Route[] = [
       service(["api", "mcp", "web"], "create"),
       service(["api"], "acceptance"),
       service(["api"], "admin"),
+      PROGRAM,
     ],
     subrequests: 4,
     summary:
-      "Create ({owner: {id}, name, visibility?, description?} → 201 {repoId, name, owner}): D1 claims the name, the payer's Tenant reserves the slot, RepoDomain constructs (and queues the slot's settle), D1 settles the row. 422 name taken, 409 a deleted repository holds it (restorable_until), 403 a caller the owner's Tenant doesn't let create there (an org's members may; it checks in the reserve, no call of its own) or over the limit, 404 no such owner.",
+      "Create ({owner: {id}, name, visibility?, description?} → 201 {repoId, name, owner}): D1 claims the name, the payer's Tenant reserves the slot, RepoDomain constructs (and queues the slot's settle), D1 settles the row. 422 name taken, 409 a deleted repository holds it (restorable_until), 403 a caller the owner's Tenant doesn't let create there (an org's members may; it checks in the reserve, no call of its own) or over the limit, 404 no such owner. From a program's start, `cause` is its person's press, which the audit entry joins.",
   },
 ];
 
@@ -57,6 +61,16 @@ const REPO_ROUTES: readonly Route[] = [
       "Construct (RepoService's create, after the Tenant reserved and D1 claimed the name). 201, or 409 once constructed. The body must name this object. Its facts reach the owner's Tenant before the 201 (1), so the repository reads at once.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 10, written: 5 },
+  },
+  {
+    aspect: "repo",
+    method: "GET",
+    path: "/made",
+    accepts: [service(["repo"], "construct")],
+    subrequests: 0,
+    summary:
+      "Whether the act ?act= made this repository (RepoService's create, where a program's start asks again for a name that's taken): {made}, from the entry its making left in the audit log.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "repo",

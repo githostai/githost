@@ -91,6 +91,9 @@ struct Kept {
     name: String,
     repository: Option<String>,
     setup: Setup,
+    /// Its person's login, as githost last said: a shell may open before githost says it again.
+    #[serde(default)]
+    login: Option<String>,
     /// Its repository's clone, once it's whole.
     workspace: Option<PathBuf>,
     /// The setup it began with, which a later start goes on with.
@@ -135,6 +138,43 @@ pub struct Machine<'a> {
     pub told: &'a dyn Fn(&Setup),
 }
 
+/// What a shell that opens before the repository is there reads of it (first_shell.rs).
+#[derive(Debug)]
+pub struct Standing {
+    pub repository: Option<String>,
+    pub login: Option<String>,
+    /// Its folder, once it's there.
+    pub workspace: Option<PathBuf>,
+    pub over: bool,
+    /// Why its setup failed, with where to read more.
+    pub failed: Option<String>,
+}
+
+impl Standing {
+    /// None before githost has said what the codespace is opened on.
+    pub fn read(home: &Path) -> Option<Standing> {
+        let k: Kept = serde_json::from_slice(&std::fs::read(home.join(FILE)).ok()?).ok()?;
+        Some(Standing {
+            repository: k.repository,
+            login: k.login,
+            workspace: k.workspace.filter(|w| w.is_dir()),
+            over: k.setup.over(),
+            failed: match k.setup {
+                Setup::Failed { why, log } => Some(format!("{why}\nThe log: {}", log.display())),
+                _ => None,
+            },
+        })
+    }
+}
+
+/// The folder a repository, `owner/name`, is cloned into.
+pub fn folder_name(repository: &str) -> Option<&str> {
+    let dir = repository.rsplit('/').next().unwrap_or_default();
+    (!matches!(dir, "" | "." | "..")).then_some(dir)
+}
+
+const FILE: &str = "own-codespace.json";
+
 pub struct OwnCodespace {
     file: PathBuf,
     kept: Mutex<Option<Kept>>,
@@ -160,7 +200,7 @@ fn hold<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl OwnCodespace {
     /// As it was left, from githostd's own folder.
     pub fn load(home: &Path) -> Res<OwnCodespace> {
-        let file = home.join("own-codespace.json");
+        let file = home.join(FILE);
         let mut kept: Option<Kept> = match std::fs::read(&file) {
             // One that can't be read isn't a new codespace: setting up again would run over its person's work.
             Ok(b) => {
@@ -202,6 +242,16 @@ impl OwnCodespace {
             .filter(|w| w.is_dir())
     }
 
+    /// Its person's login, as githost last said.
+    pub fn login(&self) -> Option<String> {
+        hold(&self.kept).as_ref().and_then(|k| k.login.clone())
+    }
+
+    /// Whether its repository may still come: it isn't there, and its setup isn't over.
+    pub fn cloning(&self) -> bool {
+        self.workspace().is_none() && self.setup().is_none_or(|s| !s.over())
+    }
+
     /// What its person's first terminal says of it, above what they can do there.
     pub fn about(&self, missing: Option<&str>) -> String {
         let Some(k) = hold(&self.kept).clone() else {
@@ -226,8 +276,8 @@ impl OwnCodespace {
             out += &format!("{}\n", not_its_image(image));
         }
         out += &match &k.setup {
-            Setup::Done => String::new(),
-            Setup::Cloning => "Its repository is still being cloned.\n".into(),
+            // While it's cloned, the terminal says so itself (first_shell.rs).
+            Setup::Done | Setup::Cloning => String::new(),
             Setup::Running { step } => format!("Its setup is still running ({step}).\n"),
             Setup::Failed { why, log } => {
                 format!(
@@ -360,6 +410,7 @@ impl OwnCodespace {
         let mut k = hold(&self.kept).clone().unwrap_or(Kept {
             name: String::new(),
             repository: None,
+            login: None,
             setup: Setup::Cloning,
             workspace: None,
             devcontainer: opened.devcontainer.clone(),
@@ -378,6 +429,7 @@ impl OwnCodespace {
         }
         k.name = opened.name.clone();
         k.repository = opened.repository.as_ref().map(|r| r.name.clone());
+        k.login.clone_from(&opened.login);
         if !k.setup.over() {
             if let Some(image) = &m.missing {
                 log.line(&not_its_image(image));
@@ -460,10 +512,9 @@ impl OwnCodespace {
 
     /// Its repository, cloned beside where it goes and moved there whole.
     fn clone_of(&self, repo: &Repository, m: &Machine, log: &Log) -> Res<PathBuf> {
-        let dir = repo.name.rsplit('/').next().unwrap_or_default();
-        if matches!(dir, "" | "." | "..") {
+        let Some(dir) = folder_name(&repo.name) else {
             return Err(format!("{:?} isn't a repository's name", repo.name));
-        }
+        };
         let to = m.root.join(dir);
         if to.exists() {
             // Its person made it meanwhile, in a terminal that opened before this was done.
@@ -973,7 +1024,7 @@ mod tests {
             (own.setup(), t.told()),
             (Some(Setup::Cloning), vec!["cloning".into()])
         );
-        assert!(own.about(None).contains("still being cloned"));
+        assert!(own.cloning());
         t.live.set(true);
         t.refused.set(None);
         let own = t.open(&harbor(Some(commands())));

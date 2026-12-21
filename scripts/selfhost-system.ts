@@ -112,6 +112,7 @@ import {
   type MoveOf,
   type MovePorts,
 } from "./selfhost/take-address.ts";
+import { parsePlans } from "../packages/lib/src/plan-config.ts";
 import { deployInOrder } from "./selfhost/deploy-in-order.ts";
 import {
   REPO_VAR,
@@ -146,6 +147,7 @@ import {
   root,
 } from "./selfhost/images.ts";
 import { prepareImages, type ToPrepare } from "./selfhost/prepare-images.ts";
+import { removeForgotten } from "./selfhost/remove-disks.ts";
 import { INSTANCE_ENV, type Instance } from "./selfhost/instance.ts";
 import { BROWSER_CHECK, browserCheckChange } from "./selfhost/scripted.ts";
 import { zoneOf, type Zone } from "./selfhost/zone.ts";
@@ -1362,7 +1364,13 @@ for (const w of DEPLOYED) {
     if (configured !== undefined) vars[name] = configured;
     else if (kept !== undefined) vars[name] = kept;
     else if (k !== undefined) vars[name] = k;
-    else if (
+    else if (live !== undefined && name === "PLANS") {
+      // auth and repo hold the same plans, so one newly declaring them takes the other's.
+      const elsewhere = [...liveNow.values()]
+        .map((l) => l.vars[name])
+        .find((v) => v !== undefined && v !== "");
+      if (elsewhere !== undefined) vars[name] = elsewhere;
+    } else if (
       live !== undefined &&
       keyFor(keyNames, w.role, name) !== undefined
     ) {
@@ -1385,6 +1393,14 @@ for (const w of DEPLOYED) {
     else if (name === "R2_BUCKET" && packsBucket !== undefined)
       vars[name] = packsBucket;
     else if (signinVars[name] !== undefined) vars[name] = signinVars[name]!;
+  }
+  // Unreadable plans would leave accounts at their old limits, and fail every request that shows a plan.
+  try {
+    parsePlans(vars["PLANS"] ?? "");
+  } catch (e) {
+    problems.push(
+      `${workerName(w.role)}: ${e instanceof Error ? e.message : String(e)}`,
+    );
   }
   // A missing value would otherwise deploy and fail only when a request needs it.
   for (const p of secretProblems(r, new Set(declared)))
@@ -1659,6 +1675,15 @@ if (move?.stage === "undone") {
         ),
     );
   forgetMove(secretsDir);
+}
+
+// Last, once the deploy is done: the saved disks of codespaces their people deleted, with the sign-ins and
+// files in them. githost can't remove one itself, so each deploy does, and none of it can fail the deploy.
+const folders = prod.engine.r2.find((b) => b.binding === "folders");
+if (folders !== undefined) {
+  step("Deleted codespaces' disks");
+  for (const line of await removeForgotten(run, rn(folders.name), Date.now()))
+    say(`  ${line}`);
 }
 
 step("Done");

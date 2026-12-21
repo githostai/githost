@@ -2049,19 +2049,28 @@ async function main() {
         const session = `Bearer ${must(tess.session, "tess's session")}`;
         const mint = (body: object) =>
           ok<Minted>("POST", "/api/v3/user/tokens", { auth: session, body });
+        // A full-access token is its person, so it makes one too; a fine-grained one never does.
+        const byToken = await ok<Minted>("POST", "/api/v3/user/tokens", {
+          auth: bearer(tess),
+          body: {
+            name: "x",
+            permissions: { contents: "read" },
+            repositories: "all",
+          },
+        });
         eq(
           (
             await call("POST", "/api/v3/user/tokens", {
-              auth: bearer(tess),
+              auth: `Bearer ${byToken.token}`,
               body: {
-                name: "x",
+                name: "y",
                 permissions: { contents: "read" },
                 repositories: "all",
               },
             })
           ).status,
           403,
-          "a full token can't mint one",
+          "a fine-grained token can't mint one",
         );
         const ro = await mint({
           name: "ro",
@@ -3321,6 +3330,32 @@ async function main() {
         // A private repository answers a stranger as a missing one does (404), as its pages do
         // (docs/api/code.md, "Signed out").
         eq(anon.status, 404, "anonymous, private");
+        // By its owner, it isn't there: no match, no name, and nothing said to be left unindexed. Its
+        // members find the word in it (above).
+        for (const [kind, words] of [
+          ["code", "zebra_unicorn"],
+          ["commits", '"search fixture"'],
+        ] as const)
+          for (const [who, auth] of [
+            ["outsider", bearer(olga)],
+            ["anonymous", null],
+          ] as const) {
+            const owned = await call<Search>(
+              "GET",
+              `/api/v3/search/${kind}?q=${encodeURIComponent(words + " org:acceptance")}`,
+              { auth },
+            );
+            eq(
+              [
+                owned.status,
+                owned.json.total_count,
+                owned.json.incomplete_results,
+              ],
+              [200, 0, false],
+              `${who}, ${kind} by org: ${owned.text}`,
+            );
+            expect(!owned.text.includes(S), `${who}: ${owned.text}`);
+          }
       },
     );
     await check(
@@ -3648,7 +3683,7 @@ async function main() {
       auth: bearer(rita),
       body: {
         title: `Crash in the ${iw} parser`,
-        body: `ping @${alice.name} zb${R}`,
+        body: `ping @${alice.name} zbody${R}`,
       },
     });
     await ok("POST", ia(`/issues/${i1.number}/labels`), {
@@ -3790,9 +3825,9 @@ async function main() {
         );
         // Each in: matches its own text alone: zb is a word of i1's description, zc of its comment.
         for (const [q, found] of [
-          [`zb${R} in:title`, []],
-          [`zb${R} in:body`, [i1.number]],
-          [`zb${R} in:comments`, []],
+          [`zbody${R} in:title`, []],
+          [`zbody${R} in:body`, [i1.number]],
+          [`zbody${R} in:comments`, []],
           [`zc${R} in:title`, []],
           [`zc${R} in:body`, []],
           [`zc${R} in:comments`, [i1.number]],

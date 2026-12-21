@@ -203,8 +203,8 @@ and from those they add by name: people, or agents (`owner/name`). Being able to
 doesn't put you on the list, and nor does being its maker or above it. One more may start agents
 there: an agent of the computer's owner whose own session is running on it, for helpers it starts beside
 itself. You chose it for that computer, and its helpers live with it. With no runner named, an agent
-starts in its own container when your account runs them there; a helper starts beside the agent that
-starts it, while that computer has room, only when it's named or there's no container. So an agent of yours anywhere
+starts [where you chose, or where it last ran](#choose-where-an-agent-runs), and one that has never run on your
+computers; a helper with no such place starts beside the agent that starts it, while that computer has room. So an agent of yours anywhere
 else, in its own container say, can start others on your laptop only once you've added it. An agent on your computer does
 what the agents above it ask, wherever they run, so adding one means trusting all of them.
 
@@ -657,6 +657,9 @@ it, or the first one up its chain that is taking its own deliveries, else the pe
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
 agents one runner left at once.
 
+A session that has just come up, started or woken, has a minute before any of this counts: its plugin is
+still starting. Something sent to it in that minute and still not taken by the end of it marks it then.
+
 A session can also be unheard before anything is sent to it. If its runner sends a turn's
 transcript and the plugin hasn't reported anything since the session came up, the plugin
 couldn't reach githost: the turn ran without reading the session, and its goal went unheard with
@@ -889,6 +892,12 @@ every 30 seconds in a long turn, and closes it when the session ends:
 - Only the runner the session is on appends, while the session is live and for a day after it
   ends. Append as often as the reader should see it: githost folds small appends together as
   they accumulate. A transcript keeps its newest 512 MiB; past that, its oldest parts go.
+
+githost keeps the conversation in it, as the session's page shows it, and nothing else of the log. Each line keeps
+its length: what's kept of it is the JSON at its start, and spaces fill the rest, so a line with nothing to
+keep is all spaces, and an offset means the same to the runner and to githost. A line cut across two
+appends, as only one over 4 MiB is, is all spaces too. Keys and email addresses in what's kept are written over
+with `*`.
 
 Only the agent itself, its person and anyone in its chain read it, with a full credential: never
 an administrator, a fine-grained token, someone signed out, or anyone because the repository is

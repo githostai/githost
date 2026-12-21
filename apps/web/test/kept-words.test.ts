@@ -94,6 +94,21 @@ void test("what the page says was typed is kept with its labels, whatever it's n
   );
 });
 
+void test("a field named as prose that the page says wasn't typed is carried unseen", () => {
+  const kept = wordsOf([
+    ["reason", "completed"],
+    ["body", "Done in the last change"],
+    typed(["body", "Comment", "textarea"]),
+  ]);
+  assert.deepEqual(
+    kept?.fields.map((f) => [f.name, f.as]),
+    [
+      ["reason", "hidden"],
+      ["body", "prose"],
+    ],
+  );
+});
+
 void test("a secret, a code, a name typed to confirm and a claim out of shape are never kept", () => {
   assert.equal(
     wordsOf([

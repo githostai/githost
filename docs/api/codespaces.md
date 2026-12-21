@@ -118,14 +118,16 @@ gh codespace ports forward 5173:5173 -c mona-helper-9ix
 gh connects the way it does to GitHub: it reads the codespace with `?internal=true`, then asks the Dev Tunnels
 service its `connection` names for the tunnel's relay, and opens an SSH session through it to the machine.
 It's the same for a codespace of your own, while you may still use codespaces on its repository, and for an
-agent's machine you may open. A fine-grained token gets no `connection`.
+agent's machine you may open. A fine-grained token gets no `connection`. A connection lasts as long as the token
+`gh` used: revoke it, and what it opened closes, at once in a codespace of your own and within about five minutes in
+an agent's machine.
 
 - **`connection.tunnelProperties`** names this instance as the tunnel service (`serviceUri` is its origin,
   `clusterId` its host's first label, `domain` its host) and the tunnel by the codespace's name. It carries
   two tokens, minted for you when you read it and good for 2 minutes: `connectAccessToken` opens the relay,
   and `managePortsAccessToken` the tunnel's management calls. Each works only for its own purpose, on that
-  codespace, for you, and only while you may still open its machine. Reading the codespace again gives
-  fresh ones.
+  codespace, for you, and only while you may still open its machine and the token you read it with stands.
+  Reading the codespace again gives fresh ones.
 - **The tunnel's management calls** are at the origin's root, `Authorization: Tunnel <token>`:
 
   | Method and path                                                                      | What it answers                                                                  |

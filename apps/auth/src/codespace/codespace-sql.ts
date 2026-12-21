@@ -12,7 +12,7 @@ import migration0006 from "../../migrations/codespace/0006-keep.sql";
 import migration0007 from "../../migrations/codespace/0007-image.sql";
 import migration0008 from "../../migrations/codespace/0008-image-asked.sql";
 import migration0009 from "../../migrations/codespace/0009-unpushed.sql";
-import migration0010 from "../../migrations/codespace/0010-crashes.sql";
+import migration0011 from "../../migrations/codespace/0011-crashes.sql";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
@@ -38,7 +38,7 @@ const migrations: readonly Migration[] = [
     sql: migration0008,
   },
   { aspect: "codespace", version: 9, name: "unpushed", sql: migration0009 },
-  { aspect: "codespace", version: 10, name: "crashes", sql: migration0010 },
+  { aspect: "codespace", version: 11, name: "crashes", sql: migration0011 },
 ];
 
 const COLUMNS =

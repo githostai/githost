@@ -93,7 +93,7 @@ fn end_of(s: &str) -> &str {
 
 /// A path as one in the agent's folder, joined with `/` as the page reads it on every system (Windows
 /// included), or as it is when it's somewhere else.
-fn in_folder(path: &str, folder: &Path) -> String {
+pub(crate) fn in_folder(path: &str, folder: &Path) -> String {
     match Path::new(path).strip_prefix(folder) {
         Ok(inside) => inside
             .components()

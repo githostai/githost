@@ -331,7 +331,7 @@ async function appendTranscript(
   if (!("ok" in first)) return first;
   const ref = { accountId: context.entity.accountId, session };
   const objectKey = Transcript.partKey(ref, start, crypto.randomUUID());
-  // githost's own credentials in it are redacted before it's stored (transcript-leaks.ts).
+  // Only the conversation in it is stored, its credentials written over (transcript-leaks.ts).
   const scanned =
     length > 0
       ? await TranscriptLeaks.scanAppend(
@@ -339,7 +339,6 @@ async function appendTranscript(
           ref,
           start,
           new Uint8Array(bytes),
-          now,
         )
       : null;
   if (scanned !== null)

@@ -111,6 +111,30 @@ function showCaret(text: HTMLTextAreaElement): void {
   text.scrollIntoView({ block: "nearest" });
 }
 
+/**
+ * `words` in place of what's from `from` to `to`, with the writer's caret or selection left on the
+ * words it was on. (setRangeText's own "preserve" selects what it put when the caret stood at `to`,
+ * and the next key typed would take its place.)
+ */
+function swap(
+  text: HTMLTextAreaElement,
+  from: number,
+  to: number,
+  words: string,
+): void {
+  const moved = (n: number): number =>
+    n <= from
+      ? n
+      : n >= to
+        ? n + words.length - (to - from)
+        : from + words.length;
+  const start = moved(text.selectionStart);
+  const end = moved(text.selectionEnd);
+  const way = text.selectionDirection;
+  text.setRangeText(words, from, to);
+  text.setSelectionRange(start, end, way);
+}
+
 /** An upload's answer: the Markdown that shows it, or the server's words for why not. */
 interface ImageAnswer {
   readonly markdown?: string | undefined;
@@ -217,16 +241,18 @@ function imageBox(box: HTMLElement): void {
     uploads++;
     const holder = `![Uploading ${f.name === "" ? "an image" : f.name} (${String(uploads)})…]()`;
     // A paragraph of its own, whatever is written around it: beside words, Markdown draws it in their line.
-    const start = text.selectionStart;
+    // After any words selected, never in their place: a refused image would have lost them.
+    const start = text.selectionEnd;
+    const rest = text.value.slice(start);
     const lead = parted(text.value.slice(0, start), "end");
-    const tail = parted(text.value.slice(text.selectionEnd), "start");
-    text.setRangeText(
-      `${lead}${holder}${tail}`,
-      start,
-      text.selectionEnd,
-      "end",
-    );
-    // The box that asked is gone, so writing goes on just after the picture, in view.
+    // Writing goes on in a paragraph of its own too, apart from the picture and from what follows.
+    const tail = rest === "" ? "" : parted(rest, "start");
+    const before = `${lead}${holder}\n\n`;
+    const whole = `${before}${tail}`;
+    text.setRangeText(whole, start, start);
+    const caret = start + before.length;
+    text.setSelectionRange(caret, caret);
+    // The box that asked is gone, so writing goes on below the picture, in view.
     if (text.hidden !== false) q("[data-md-view=write]")?.click();
     else text.focus();
     showCaret(text);
@@ -249,24 +275,14 @@ function imageBox(box: HTMLElement): void {
     const markdown = ok ? answer.markdown : undefined;
     const placed = text.value.indexOf(holder);
     if (markdown !== undefined) {
-      if (placed >= 0)
-        text.setRangeText(markdown, placed, placed + holder.length, "preserve");
-      else
-        text.setRangeText(
-          `\n${markdown}\n`,
-          text.value.length,
-          text.value.length,
-          "end",
-        );
+      if (placed >= 0) swap(text, placed, placed + holder.length, markdown);
+      else swap(text, text.value.length, text.value.length, `\n${markdown}\n`);
       say(`Added ${f.name === "" ? "the image" : f.name}.`);
     } else {
       // With the lines put around it, unless something has been written there since.
-      const whole = `${lead}${holder}${tail}`;
       const around = text.value.indexOf(whole);
-      if (around >= 0)
-        text.setRangeText("", around, around + whole.length, "preserve");
-      else if (placed >= 0)
-        text.setRangeText("", placed, placed + holder.length, "preserve");
+      if (around >= 0) swap(text, around, around + whole.length, "");
+      else if (placed >= 0) swap(text, placed, placed + holder.length, "");
       say(
         answer.message ??
           `${f.name === "" ? "The image" : f.name} wasn't added. Your text is still here.`,

@@ -779,6 +779,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
     if (!this.actsForOwner(opened, def)) return notFound();
     this.schema.build();
     const { sql } = this.ctx.storage;
+    // Told before it's kept: a machine that didn't hear leaves the old limit here, so auth's next try tells it.
+    const now = this.initContext();
+    if (now !== undefined && !(await CodespaceOps.idleTold(now, def)))
+      throw new HttpError({
+        status: 503,
+        type: "unavailable",
+        message: "The codespace's machine didn't take its new idle limit",
+      });
     this.ctx.storage.transactionSync(() => {
       RunnerSql.insert(
         sql,
