@@ -42,7 +42,8 @@ test("a title is their first sentence, cut at a word", () => {
 });
 
 test("AGENTS.md quotes every line they wrote, so none of it is a heading or a file to bring in", () => {
-  const words = "A guide.\n\n# Not a heading\n@secrets.md\r\nThe end";
+  const words =
+    "A guide.\n\n# Not a heading\n@secrets.md\r\nThe end\r@alone.md";
   const file = agentsFile({
     name: "guide",
     person: "ines",
@@ -55,11 +56,12 @@ test("AGENTS.md quotes every line they wrote, so none of it is a heading or a fi
     "> # Not a heading",
     "> @secrets.md",
     "> The end",
+    "> @alone.md",
     "> @too",
   ])
-    ok(file.split("\n").includes(line), line);
+    ok(file.split(/[\r\n]/).includes(line), line);
   deepStrictEqual(
-    file.split("\n").filter((l) => l.startsWith("# ") || l.startsWith("@")),
+    file.split(/[\r\n]/).filter((l) => l.startsWith("# ") || l.startsWith("@")),
     ["# guide"],
   );
   ok(

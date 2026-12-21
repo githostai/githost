@@ -5,11 +5,12 @@
 // What makes a second press safe where an answer was lost:
 // - the repository: its name is taken, and it's this start's if it's the owner's, made since the press, as
 //   visible as the plan says, and empty;
-// - the files: each only where none is, and the same commit again answers `already`;
+// - the files: each only where none is, and the same commit again answers `already`; in a repository this start made,
+//   files that are there are its own;
 // - the issue: one with the same title and words, by the same person, opened since the press;
 // - the lead: its name is taken, and it's this start's if it was made since the press by this person with
 //   this grant and budget, and has never had a session;
-// - its access and place are puts, and a start asked again answers the session it made.
+// - its access and place are puts, and a start asked again answers the session it made, or finds it when it's over.
 // Recording each one renews the hold. A request that has lost it stops there.
 //
 // Bounds, in subrequests: programPlaces 2; ownersHere 2; readTarget 3; startProgram 13 at most in a new
@@ -269,7 +270,7 @@ export async function startProgram(
     if (proposal.made.commit === undefined)
       await record({
         repoId,
-        commit: await writeFiles(s, at, plan, me.login, of.roles),
+        commit: await writeFiles(s, at, plan, me.login, of.roles, again),
       });
     let { issue } = proposal.made;
     if (issue === undefined) {
@@ -320,6 +321,18 @@ export async function startProgram(
       ),
     ]);
     for (const r of settled) if (r.status === "rejected") throw r.reason;
+    // A lead an earlier press recorded may have been started by it too, its answer lost: startSession answers the same
+    // session only while that one lives, so one that's over would be started on the same words again.
+    if (again && had.agentId !== undefined) {
+      const { sessions } = await onAccount(s, "auth sessions", (a) =>
+        SessionClient.listSessions(a, lead, { before: null, limit: 1 }),
+      );
+      const before = sessions[0];
+      if (before !== undefined) {
+        await record({ sessionId: before.id }, "done");
+        return { kind: "started", id };
+      }
+    }
     const started = await onAccount(s, "auth start session", (a) =>
       SessionClient.startSession(a, lead, {
         // Where it runs was just chosen for it.
@@ -418,6 +431,7 @@ async function writeFiles(
   plan: Proposal.Plan,
   login: string,
   roles: Readonly<Record<RoleFile, string>>,
+  again: boolean,
 ): Promise<string> {
   if (plan.files.length === 0) return "none";
   const text = (path: string): string => {
@@ -447,6 +461,11 @@ async function writeFiles(
     return made.commit;
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    // In a repository this start made, files with other text are an earlier press's: its answer was lost, and
+    // the words were changed since. They stay as they are, and the start goes on: the issue has the words as they are
+    // now, and AGENTS.md says that what's on the issues comes before it.
+    if (again && plan.repository.repoId === null && e.type === "changed")
+      return "none";
     if (e.code === "branch_protected")
       throw new Stop(
         "files",

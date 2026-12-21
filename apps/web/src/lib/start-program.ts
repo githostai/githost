@@ -78,7 +78,10 @@ const TITLE = 100;
 
 /** What they want, as a title: their first sentence, cut at a word where it's long. */
 export function titleFrom(words: string): string {
-  const line = words.trim().split(/\r?\n/, 1)[0]!.trim();
+  const line = words
+    .trim()
+    .split(/[\r\n]/, 1)[0]!
+    .trim();
   const sentence = (/^.*?[.!?](?=\s|$)/.exec(line)?.[0] ?? line).trim();
   if (sentence.length <= TITLE) return sentence;
   const cut = sentence.slice(0, TITLE - 1);
@@ -93,7 +96,8 @@ export function titleFrom(words: string): string {
 const quoted = (text: string): string =>
   text
     .trim()
-    .split(/\r?\n/)
+    // Markdown ends a line at a lone \r too.
+    .split(/\r\n|\r|\n/)
     .map((l) => (l.trim() === "" ? ">" : `> ${l}`))
     .join("\n");
 
