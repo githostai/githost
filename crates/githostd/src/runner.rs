@@ -1122,7 +1122,11 @@ impl crate::machine_door::Machine for OnDoor {
     }
     fn greeting(&self) -> Option<String> {
         self.0.cfg.codespace().then(|| {
-            let about = self.0.own.as_ref().map(|o| o.about());
+            let about = self
+                .0
+                .own
+                .as_ref()
+                .map(|o| o.about(image_missing().as_deref()));
             match about.filter(|a| !a.is_empty()) {
                 Some(about) => format!("{about}\n{GREETING}"),
                 None => GREETING.into(),
@@ -1793,14 +1797,11 @@ impl Drop for AtWork {
     }
 }
 
-/// A setup's step, as `retry-setup` says it.
-fn step_line(s: &crate::own_codespace::Setup) -> String {
-    use crate::own_codespace::Setup;
-    match s {
-        Setup::Cloning => "Cloning its repository…".into(),
-        Setup::Running { step } => format!("Running {step}…"),
-        Setup::Done | Setup::Failed { .. } => String::new(),
-    }
+/// The image this machine's repository asks for, where githost had only its standard one to give.
+fn image_missing() -> Option<String> {
+    std::env::var("GITHOST_IMAGE_MISSING")
+        .ok()
+        .filter(|i| !i.is_empty())
 }
 
 impl Runner {
@@ -3385,7 +3386,8 @@ impl Runner {
             }
         };
         if let Some(opened) = opened {
-            own.end_agents_run();
+            // Somebody's own `retry-setup` may have come first.
+            let _turn = own.turn();
             self.make_ready(own, &opened, None, &|_| {});
         }
         if live() {
@@ -3405,6 +3407,7 @@ impl Runner {
         let machine = crate::own_codespace::Machine {
             root: "/workspaces".into(),
             start: container_start(),
+            missing: image_missing(),
             logs: vec![
                 crate::devcontainer::CREATION_LOG.into(),
                 self.home.join("own-codespace.log"),
@@ -3452,6 +3455,7 @@ impl Runner {
                 ),
             };
             let session = session.as_deref();
+            let _turn = own.try_turn().ok_or("The setup is still running.")?;
             // Before anything changes: an agent whose access can't be read runs nothing.
             self.door_env(session)?;
             let opened = self
@@ -3475,13 +3479,13 @@ impl Runner {
             };
             own.again(now, session.is_some())?;
             if let Some(s) = own.setup() {
-                say(&step_line(&s));
+                say(&own.step_line(&s));
                 let _ = self.report();
             }
             let first = own.setup();
             self.make_ready(own, &opened, session, &|s| {
                 if !s.over() && Some(s) != first.as_ref() {
-                    say(&step_line(s));
+                    say(&own.step_line(s));
                 }
             });
             Ok(match own.setup() {

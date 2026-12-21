@@ -98,6 +98,8 @@ pub struct Machine<'a> {
     pub root: PathBuf,
     /// This container start's name.
     pub start: String,
+    /// The image its repository asks for, where githost had only its standard one (`GITHOST_IMAGE_MISSING`).
+    pub missing: Option<String>,
     /// The creation log's files.
     pub logs: Vec<PathBuf>,
     /// Where features are kept once fetched.
@@ -117,6 +119,16 @@ pub struct Machine<'a> {
 pub struct OwnCodespace {
     file: PathBuf,
     kept: Mutex<Option<Kept>>,
+    turn: Mutex<()>,
+}
+
+/// So a setup that fails for want of what the image has isn't taken for a mistake in it. A codespace keeps
+/// the image it was made on.
+fn not_its_image(image: &str) -> String {
+    format!(
+        "This codespace is on githost's standard image: {image}, which its repository asks for, wasn't \
+         available when it was made. Something its setup needs may be missing."
+    )
 }
 
 /// What somebody types to run a setup that failed again.
@@ -130,7 +142,7 @@ impl OwnCodespace {
     /// As it was left, from githostd's own folder.
     pub fn load(home: &Path) -> Res<OwnCodespace> {
         let file = home.join("own-codespace.json");
-        let kept = match std::fs::read(&file) {
+        let mut kept: Option<Kept> = match std::fs::read(&file) {
             // One that can't be read isn't a new codespace: setting up again would run over its person's work.
             Ok(b) => {
                 Some(serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", file.display()))?)
@@ -138,9 +150,18 @@ impl OwnCodespace {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(format!("{}: {e}", file.display())),
         };
+        // A run an agent asked for that was cut short has failed: going on with it would be as the person.
+        if let Some(k) = kept.as_mut().filter(|k| k.by_agent && !k.setup.over()) {
+            k.by_agent = false;
+            k.setup = Setup::Failed {
+                why: "it was stopped partway while an agent was running it again".into(),
+                log: crate::devcontainer::CREATION_LOG.into(),
+            };
+        }
         Ok(OwnCodespace {
             file,
             kept: Mutex::new(kept),
+            turn: Mutex::new(()),
         })
     }
 
@@ -158,7 +179,7 @@ impl OwnCodespace {
     }
 
     /// What its person's first terminal says of it, above what they can do there.
-    pub fn about(&self) -> String {
+    pub fn about(&self, missing: Option<&str>) -> String {
         let Some(k) = hold(&self.kept).clone() else {
             return String::new();
         };
@@ -176,6 +197,9 @@ impl OwnCodespace {
                 })
                 .unwrap_or_default();
             out = format!("{}: {repository}{on}\n", k.name);
+        }
+        if let Some(image) = missing {
+            out += &format!("{}\n", not_its_image(image));
         }
         out += &match &k.setup {
             Setup::Done => String::new(),
@@ -253,17 +277,43 @@ impl OwnCodespace {
         Ok(())
     }
 
-    /// At githostd's start, before `open`: a run an agent asked for that was cut short has failed.
-    pub fn end_agents_run(&self) {
-        if let Some(k) = hold(&self.kept).as_mut()
-            && k.by_agent
-            && !k.setup.over()
-        {
-            k.by_agent = false;
-            k.setup = Setup::Failed {
-                why: "it was stopped partway while an agent was running it again".into(),
-                log: crate::devcontainer::CREATION_LOG.into(),
-            };
+    /// This turn at running the setup, which nothing else runs in until it's let go: githostd's own at its
+    /// start waits for it, and somebody's `retry-setup` is told instead (`try_turn`).
+    pub fn turn(&self) -> std::sync::MutexGuard<'_, ()> {
+        hold(&self.turn)
+    }
+
+    pub fn try_turn(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+        match self.turn.try_lock() {
+            Ok(turn) => Some(turn),
+            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
+
+    /// The step a setup is at, with what it runs, for whoever asked for it.
+    pub fn step_line(&self, s: &Setup) -> String {
+        let step = match s {
+            Setup::Cloning => return "Cloning its repository...".into(),
+            Setup::Running { step } => step,
+            Setup::Done | Setup::Failed { .. } => return String::new(),
+        };
+        let command = hold(&self.kept)
+            .as_ref()
+            .and_then(|k| k.devcontainer.as_ref())
+            .and_then(|dc| command_of(dc, step))
+            .and_then(|c| match serde_json::to_value(c) {
+                Ok(serde_json::Value::String(line)) => Some(line),
+                Ok(other) => Some(other.to_string()),
+                Err(_) => None,
+            });
+        match command {
+            // On a terminal, and a repository's own words.
+            Some(c) => format!(
+                "Running {step}: {}",
+                c.replace(|c: char| c.is_control(), " ")
+            ),
+            None => format!("Running {step}..."),
         }
     }
 
@@ -285,6 +335,9 @@ impl OwnCodespace {
         k.name = opened.name.clone();
         k.repository = opened.repository.as_ref().map(|r| r.name.clone());
         if !k.setup.over() {
+            if let Some(image) = &m.missing {
+                log.line(&not_its_image(image));
+            }
             let r = self.set_up(&mut k, opened, m, &log);
             if r.is_err() && !(m.live)() {
                 // Cut short, and not failed: the next start goes on from the last step done.
@@ -405,6 +458,16 @@ impl OwnCodespace {
     }
 }
 
+fn command_of<'a>(dc: &'a Devcontainer, step: &str) -> Option<&'a devcontainer::Cmd> {
+    match step {
+        "onCreateCommand" => dc.on_create_command.as_ref(),
+        "updateContentCommand" => dc.update_content_command.as_ref(),
+        "postCreateCommand" => dc.post_create_command.as_ref(),
+        "postStartCommand" => dc.post_start_command.as_ref(),
+        _ => None,
+    }
+}
+
 /// The last step done that `now` would do the same, of those done with `was`.
 fn unchanged(was: &Devcontainer, now: &Devcontainer, done: Option<Phase>) -> Option<Phase> {
     let upto = if was.features != now.features
@@ -503,6 +566,7 @@ mod tests {
             let machine = Machine {
                 root: self.d.join("workspaces"),
                 start: self.start.borrow().clone(),
+                missing: Some("devcontainers/python".into()),
                 logs: vec![self.d.join("creation.log")],
                 cache: self.d.join("features"),
                 clone: &clone,
@@ -633,7 +697,7 @@ mod tests {
         std::fs::write(t.d.join("workspaces/fail"), "").unwrap();
         let opened = harbor(Some(commands()));
         let own = t.open(&opened);
-        assert!(own.about().contains(RETRY), "{}", own.about());
+        assert!(own.about(None).contains(RETRY), "{}", own.about(None));
         t.told();
         // The step's line fixed in the folder: the one before it doesn't run again.
         let mut fixed = commands();
@@ -678,8 +742,23 @@ mod tests {
         t.refused.set(Some("no"));
         t.open(&harbor(None)).again(None, true).unwrap();
         let own = OwnCodespace::load(&t.d.join("home")).unwrap();
-        own.end_agents_run();
         assert!(matches!(own.setup(), Some(Setup::Failed { .. })));
+    }
+
+    #[test]
+    fn one_run_goes_at_a_time() {
+        let t = Try::new("turn");
+        let own = t.open(&harbor(Some(commands())));
+        let turn = own.try_turn();
+        assert!(turn.is_some() && own.try_turn().is_none());
+        drop(turn);
+        assert!(own.try_turn().is_some());
+        let at = |step: &str| own.step_line(&Setup::Running { step: step.into() });
+        assert_eq!(
+            at("onCreateCommand"),
+            "Running onCreateCommand: echo create >> ran"
+        );
+        assert_eq!(at("features"), "Running features...");
     }
 
     #[test]
@@ -720,7 +799,7 @@ mod tests {
             (own.setup(), t.told()),
             (Some(Setup::Cloning), vec!["cloning".into()])
         );
-        assert!(own.about().contains("still being cloned"));
+        assert!(own.about(None).contains("still being cloned"));
         t.live.set(true);
         t.refused.set(None);
         let own = t.open(&harbor(Some(commands())));
@@ -733,7 +812,13 @@ mod tests {
         let git = t.d.join("workspaces/harbor/.git");
         std::fs::create_dir_all(&git).unwrap();
         std::fs::write(git.join("HEAD"), "ref: refs/heads/week-numbers\n").unwrap();
-        assert_eq!(own.about(), "harbor: heron/harbor on week-numbers\n");
+        assert_eq!(own.about(None), "harbor: heron/harbor on week-numbers\n");
+        assert!(
+            own.about(Some("devcontainers/python"))
+                .contains("devcontainers/python, which")
+        );
+        let log = std::fs::read_to_string(t.d.join("creation.log")).unwrap();
+        assert!(log.contains("devcontainers/python, which"), "{log}");
     }
 
     #[test]
