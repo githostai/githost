@@ -715,6 +715,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "agents",
+    method: "POST",
+    path: "/grant/repositories",
+    accepts: [principal],
+    subrequests: 3,
+    summary:
+      "{repoId}: one repository more in the list the agent's grant keeps it to, and in its person's choice, if any (githost#648): whoever sets its grant, as they set it (its Tenant, 1; their token's Account, 1), never an agent. Nothing changes where it has no list or names it already. Unlike PUT /grant, the agents it made keep what they have. The new version reaches its home Tenant (1) before this answers {grant, version}. 422 past 100 repositories.",
+    rows: { read: 18, written: 10 },
+  },
+  {
+    aspect: "agents",
     method: "PUT",
     path: "/may-start",
     accepts: [principal],
