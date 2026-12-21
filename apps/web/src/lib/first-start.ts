@@ -15,6 +15,8 @@ export interface FirstStart {
   readonly takesPart: readonly string[];
   /** Whether it can open pull requests with changes of its own. */
   readonly opensPulls: boolean;
+  /** What couldn't be named for it once it was made (an owner after the first ones), with why. */
+  readonly notNamed: readonly { readonly name: string; readonly why: string }[];
   /** The model and effort chosen as it was made weren't kept. */
   readonly modelUnset: boolean;
   /** Where it's made a token, for running it outside githost. */
@@ -34,6 +36,8 @@ export function firstStart(q: {
   readonly made: string | null;
   readonly without: readonly string[];
   readonly part: readonly string[];
+  /** Each `owner/name:why` that couldn't be named once it was made. */
+  readonly refused?: readonly string[] | undefined;
   readonly has: readonly string[] | null;
   /** Whose agent it is; null for an organization's, whose grant is all the access it needs. */
   readonly person: string | null;
@@ -77,6 +81,10 @@ export function firstStart(q: {
     shutOut,
     takesPart,
     opensPulls: q.may?.opensPulls === true && !none,
+    notNamed: (q.refused ?? []).flatMap((r) => {
+      const at = r.indexOf(":");
+      return at > 0 ? [{ name: r.slice(0, at), why: r.slice(at + 1) }] : [];
+    }),
     modelUnset: q.made === "no-model",
     tokens: q.tokens,
   };

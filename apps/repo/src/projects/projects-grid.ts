@@ -1018,6 +1018,52 @@ function viewItems(
   };
 }
 
+/**
+ * GitHub's `items(query:)` and REST's `q`: the items `query` keeps, as a view's filter keeps them,
+ * in the order given (the Project's), a page at a time with an offset cursor.
+ */
+function queryItems(
+  input: FilterInput,
+  query: string,
+  q: {
+    readonly first: number;
+    readonly after: string | null;
+    readonly texts: boolean;
+  },
+): {
+  readonly items: readonly Projects.ItemVal[];
+  readonly total: number;
+  readonly after: string | null;
+} {
+  const { match } = ProjectsFilter.compile(query, {
+    fields: input.fields,
+    callerLogin: input.callerLogin,
+    zone: input.zone,
+    people: input.people,
+    now: input.now,
+  });
+  const items = input.items.filter(match);
+  const from = offsetOf("Q", q.after);
+  const asked = items.slice(from, from + q.first);
+  const page = q.texts ? Projects.withinTextRepos(asked) : asked;
+  const next = from + page.length;
+  return {
+    items: page,
+    total: items.length,
+    after: next < items.length ? cursorOf("Q", next) : null,
+  };
+}
+
+/** What a query is matched with: the items, their fields, and who's asking, where and when. */
+interface FilterInput {
+  readonly fields: readonly Projects.FieldVal[];
+  readonly items: readonly Projects.ItemVal[];
+  readonly callerLogin: string | undefined;
+  readonly zone?: string | undefined;
+  readonly people?: ReadonlyMap<string, number> | undefined;
+  readonly now: number;
+}
+
 // ---- insights ----
 
 /** What an insights chart is drawn from: the chart as resolved (its fields exist), every item not archived. */
@@ -1217,6 +1263,7 @@ function chart(
 
 export type { ChartInput, GridInput };
 export {
+  queryItems,
   ALL,
   MEASURE_NAMES,
   NONE,

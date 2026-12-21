@@ -21781,7 +21781,14 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
           ListingSql.setRun(
             sql,
             id,
-            { state: run, since: 1, session: null, resting: null },
+            {
+              state: run,
+              since: 1,
+              session: null,
+              resting: null,
+              cause: null,
+              last: null,
+            },
             null,
             { account: null, at: null, on: null, repoId: null, thing: null },
             null,
@@ -21807,7 +21814,14 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
         ListingSql.setRun(
           sql,
           7,
-          { state: "ended", since: 2, session: null, resting: null },
+          {
+            state: "ended",
+            since: 2,
+            session: null,
+            resting: null,
+            cause: null,
+            last: null,
+          },
           null,
           { account: null, at: null, on: null, repoId: null, thing: null },
           null,

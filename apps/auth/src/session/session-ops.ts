@@ -20,6 +20,7 @@
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
 import * as Ending from "./ending.ts";
+import { causeOfWire } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
@@ -73,6 +74,8 @@ import * as Ledger from "../budget/ledger.ts";
 import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
+import * as CodespaceClient from "../codespace/codespace-client.ts";
+import type * as Codespace from "../codespace/codespace.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import type * as Place from "../place/place.ts";
 import * as Runner from "../runner/runner.ts";
@@ -566,7 +569,12 @@ function recompact(context: Account.Context): boolean {
     before.state !== next.state ||
     before.since !== next.since ||
     before.session !== next.session;
-  const told = moved || said !== row.stopped;
+  // Why its run isn't working changes without a move when a sleeping session's wake is refused.
+  const told =
+    moved ||
+    said !== row.stopped ||
+    before.cause !== next.cause ||
+    before.last !== next.last;
   // Between turns is said of the session as it was: a move of its state is past it.
   const resting = moved ? null : row.restingSince;
   const listed =
@@ -652,6 +660,7 @@ function stoppedOf(
           waitsUntil: session.waitsUntil,
           exhausted: spentAt !== null,
           by: null,
+          cause: session.stopCause,
         });
   if (ending === null && budgetId === accountId && spentAt !== null)
     return {
@@ -741,7 +750,7 @@ function aboutOf(
  */
 function recordRun(
   context: Account.Context,
-  compact: Session.Compact,
+  compact: Session.Run,
   stopped: Ingest.AgentStopped | null,
   resting: number | null,
   open: Session.Val | undefined,
@@ -766,6 +775,8 @@ function recordRun(
       since: compact.since,
       session: compact.session,
       resting: compact.state === "running" ? resting : null,
+      cause: compact.cause,
+      last: compact.last,
       asks: asks?.account ?? null,
       asksAt: asks === null || rest === null ? null : rest.at,
       // What it asked on: a message, or a mention in a repository's issue or pull request.
@@ -1442,7 +1453,7 @@ function leftBehind(
     ? SessionSql.selectLastRan(sql, accountId)
     : undefined;
   return last?.state === "ended" &&
-    Ending.endedOf(last.endedWhy, null, null, null)?.cause ===
+    Ending.endedOf(last.endedWhy, null, null, null, last.stopCause)?.cause ===
       "computer-removed"
     ? last
     : undefined;
@@ -1805,7 +1816,8 @@ async function startAs(
     }
     if (renewed !== undefined)
       SessionSql.move(sql, renewed, "stopping", now, { by: by.id });
-    if (left !== undefined) endMachineSession(context, left, "renewed", now);
+    if (left !== undefined)
+      endMachineSession(context, left, "renewed", now, "renewed");
     if (lost !== undefined) leaveLost(context, lost, by, now);
     if (body.remoteControl !== undefined)
       SessionSql.setRemoteControl(
@@ -3241,7 +3253,10 @@ function endOverdue(
   now: number,
 ): void {
   const why = session.stopsBy === null ? OVERDUE_WHY : LOST_OVERDUE_WHY;
-  SessionSql.move(context.sql, session, "ended", now, { why });
+  SessionSql.move(context.sql, session, "ended", now, {
+    why,
+    cause: "stop-unconfirmed",
+  });
   recompact(context);
   TranscriptOps.scheduleAfterChange(context);
   endGrant(context, now);
@@ -3402,7 +3417,7 @@ async function queueStop(
   // refuses what its plugin asks of githost from now on.
   if (Machine.onMachine(open.runner)) {
     context.storage.transactionSync(() =>
-      endMachineSession(context, open, "stopped", Date.now()),
+      endMachineSession(context, open, "stopped", Date.now(), "stopped"),
     );
     return;
   }
@@ -3438,6 +3453,7 @@ async function queueStop(
           "stopped; the runner had nothing to stop (" +
           (error.type ?? "refused") +
           ")",
+        cause: "stopped",
       });
       recompact(context);
       TranscriptOps.scheduleAfterChange(context);
@@ -3542,6 +3558,7 @@ async function tellStop(
         session,
         retired ? "retired" : agent.revokedAt !== null ? "revoked" : "stopped",
         Date.now(),
+        retired ? "retired" : agent.revokedAt !== null ? "revoked" : "stopped",
       );
       if (retired) reclaimFolder(context, { login: message.by });
     });
@@ -4340,6 +4357,48 @@ async function openTunnel(
 }
 
 /**
+ * The 409 `starting` for a machine that's starting, with `codespace` (Codespace.Held) when it waits in a
+ * person's codespace: asked of the runner's owner (1), for this session's own runner alone, and only
+ * when `by` is that owner, since only they may learn their codespace's name and why. Anyone else, any
+ * other runner, or an answer that doesn't come, leaves it only starting. A response rather than a thrown error,
+ * since a thrown one's body carries only its type and message to the page.
+ */
+async function startingIn(
+  access: Account.ContextAccess,
+  by: number,
+  agent: ReturnType<typeof refreshAgent>,
+  live: Session.Val,
+): Promise<Response> {
+  const { context } = access;
+  let held: Codespace.Held | undefined;
+  if (by === live.runnerOwnerId)
+    try {
+      const token = await signService({
+        keys: context.env.SERVICE_KEYS,
+        purpose: "codespace-held",
+        aud: ["auth"],
+        acting: { for: agent.accountId },
+        rid: access.rid,
+      });
+      held = await CodespaceClient.heldIn(
+        { AccountDomain: context.env.AccountDomain, token },
+        { accountId: live.runnerOwnerId },
+        live.runner,
+      );
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+    }
+  return Response.json(
+    {
+      type: "starting",
+      message: "It's starting, and its machine opens once it runs",
+      ...(held === undefined ? {} : { codespace: held }),
+    },
+    { status: 409 },
+  );
+}
+
+/**
  * One call into the agent's machine for person `by`, whom the gate let in: carried through its runner's
  * queue (1), recorded on the agent's stream once the machine has done it, and a shell's or tunnel's
  * WebSocket relayed here, `gate` asked again while it's open. `protocol`: the subprotocol the 101 says.
@@ -4359,11 +4418,7 @@ async function carryMachine(
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   // Starting, or held until it may stand by: not asleep, so a page mustn't offer to wake it.
   if (live?.state === "starting")
-    throw new HttpError({
-      status: 409,
-      type: "starting",
-      message: "It's starting, and its machine opens once it runs",
-    });
+    return await startingIn(access, by, agent, live);
   if (
     live === undefined ||
     (live.state !== "running" && live.state !== "asleep") ||
@@ -4624,19 +4679,15 @@ async function portsOpen(
       () => Promise.resolve(),
     );
   } catch (error) {
-    // Starting, or not running: nothing listens there yet.
-    if (
-      error instanceof HttpError &&
-      (error.type === "not-running" || error.type === "starting")
-    )
-      return [];
+    if (error instanceof HttpError && error.type === "not-running") return [];
     throw error;
   }
   const body: unknown = await res.json().catch(() => null);
   const said = Session.isRecord(body) ? body : {};
   if (res.ok && Array.isArray(said.ports))
     return said.ports.slice(0, MAX_PORTS).flatMap(openPortOf);
-  if (said.type === "not-running") return [];
+  // Starting, or not running: nothing listens there yet.
+  if (said.type === "not-running" || said.type === "starting") return [];
   if (res.status === 403 && typeof said.message === "string")
     throw new HttpError({
       status: 403,
@@ -5920,7 +5971,7 @@ function turnRan(
     at < session.since
   )
     return;
-  SessionSql.setWakeRefused(context.sql, ref, null);
+  SessionSql.setWakeRefused(context.sql, ref, null, null);
   StreamOps.record(
     context,
     {
@@ -6375,9 +6426,12 @@ async function sessionMoved(
     )
       SessionSql.setResumed(context.sql, ref, body.why);
     const says = momentOf(session, body, until);
+    // A cause auth's table doesn't have yet is read as none: the move goes on, said by its words.
+    const cause = causeOfWire(body.cause);
     const toldBefore = session.momentTold;
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       why: body.state === "ended" ? body.why : null,
+      cause: body.state === "ended" ? cause : null,
       nativeId: body.nativeId,
       workdir: body.workdir,
       kept: body.kept,
@@ -6389,6 +6443,7 @@ async function sessionMoved(
         seq: body.seq,
         until,
         refused: body.why,
+        refusedCause: cause,
         moment: says !== undefined,
       },
     });
@@ -6405,8 +6460,8 @@ async function sessionMoved(
       body.why !== null
     ) {
       SessionSql.clearWoken(context.sql, ref);
-      if (body.why !== session.wakeRefused) {
-        SessionSql.setWakeRefused(context.sql, ref, body.why);
+      if (body.why !== session.wakeRefused || cause !== session.stopCause) {
+        SessionSql.setWakeRefused(context.sql, ref, body.why, cause);
         caught.resaid = true;
       }
     }
@@ -6496,8 +6551,8 @@ async function sessionMoved(
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.
       if (
-        Ending.endedOf(after.endedWhy, null, null, null)?.cause ===
-        "computer-removed"
+        Ending.endedOf(after.endedWhy, null, null, null, after.stopCause)
+          ?.cause === "computer-removed"
       )
         AgentsOps.bumpGrantVersion(context, now);
     }
@@ -7592,9 +7647,11 @@ function endMachineSession(
   session: Session.Val,
   why: string,
   now: number,
+  cause: Ending.Cause,
 ): void {
   if (
-    SessionSql.move(context.sql, session, "ended", now, { why }) === undefined
+    SessionSql.move(context.sql, session, "ended", now, { why, cause }) ===
+    undefined
   )
     return;
   recordMachineMoment(context, session, endedMoment(session, why), now);
@@ -7688,7 +7745,8 @@ async function beginOnMachine(
       };
     }
     // The agent goes on in this window: wherever it was, it was in another.
-    if (live !== undefined) endMachineSession(context, live, MOVED_THERE, now);
+    if (live !== undefined)
+      endMachineSession(context, live, MOVED_THERE, now, "moved");
     const back = SessionSql.selectNewestEndedAs(
       sql,
       accountId,
@@ -7778,7 +7836,7 @@ function endOnMachine(
     if (session === undefined || !Machine.onMachine(session.runner))
       throw noSession();
     if (body.how === "ended")
-      endMachineSession(context, session, ENDED_THERE, now);
+      endMachineSession(context, session, ENDED_THERE, now, "closed");
     else if (session.state === "running") {
       SessionSql.move(context.sql, ref, "asleep", now, {});
       recompact(context);
@@ -7787,6 +7845,7 @@ function endOnMachine(
 }
 
 export {
+  relayShell,
   goOnAfterStop,
   chainOf,
   enqueueLine,
