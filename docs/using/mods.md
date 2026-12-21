@@ -753,7 +753,7 @@ suggestion applied or a fork's sync.
 - **Protecting the branch is the sure way to hold a rule.** On an unprotected branch, a mod binds only
   people who leave it alone, unless it also refuses changes to itself. [Protection](access.md#protect-a-branch)
   that asks for a pull request and a review asks it of `register.ts` too.
-- **A [path grant](../api/auth.md#path-grants) still holds.** A writer limited to some folders
+- **A [path limit](../api/auth.md#path-limits) still holds.** A writer limited to some folders
   changes the hooks only if those folders take in `.githost/`.
 - **A CI job can't change `register.ts`,** on any branch, as it can't change a workflow: its token would
   leave behind code that outlives the run.
