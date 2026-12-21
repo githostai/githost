@@ -2270,7 +2270,14 @@ async function withDevcontainer(
     );
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) {
-      console.error("session/prepare: no devcontainer read", repo.id, error);
+      // Which refusal it was: the starter's read, or the agent's (repo's starts-devcontainer.ts).
+      console.error(
+        "session/prepare: no devcontainer read",
+        repo.id,
+        error.status,
+        error.type,
+        error.message,
+      );
       return job;
     }
     throw error;
