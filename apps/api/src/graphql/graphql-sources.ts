@@ -81,6 +81,7 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "Repo POST /issues/:n/sub_issues, DELETE …/sub_issue or PATCH …/sub_issues/priority, names; for a sub-issue in another repository, its end's PUT …/parent-elsewhere, the parent's POST …/sub-issues-elsewhere, and the first undone if the second refuses",
   ),
   S("commentsLast", 2, "Repo GET /issues/:n/comments?last=, names"),
+  S("contentEdits", 2, "Repo GET /issues/versions, names"),
   S("reviewsPage", 2, "Repo GET /pulls/:n/reviews, names"),
   S("checks", 1, "Repo GET /ci/commits/:oid/rollup"),
   S(
@@ -414,7 +415,8 @@ const PROJECT_WHOLE: readonly string[] = [
 const NEEDS: ReadonlyMap<string, string> = new Map([
   ...fields(
     "Issue",
-    SHARED + " stateReason comments issueType issueDependenciesSummary",
+    SHARED +
+      " stateReason comments issueType issueDependenciesSummary userContentEdits",
     "issue",
   ),
   ...fields(
@@ -422,7 +424,7 @@ const NEEDS: ReadonlyMap<string, string> = new Map([
     "parent subIssues subIssuesSummary blockedBy blocking",
     "family",
   ),
-  ...fields("PullRequest", SHARED + " comments", "issue"),
+  ...fields("PullRequest", SHARED + " comments userContentEdits", "issue"),
   ...fields(
     "PullRequest",
     "merged mergedAt mergedBy isDraft maintainerCanModify baseRef baseRefName headRefName headRefOid baseRefOid isCrossRepository headRepository headRepositoryOwner mergeable additions deletions changedFiles reviewRequests",
@@ -568,6 +570,10 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Release.isLatest", "release"],
   ["Issue.comments", "comments"],
   ["PullRequest.comments", "comments"],
+  // A body's edits: its history, one read per body, so never under a list.
+  ["Issue.userContentEdits", "contentEdits"],
+  ["PullRequest.userContentEdits", "contentEdits"],
+  ["IssueComment.userContentEdits", "contentEdits"],
   ["Commit.statusCheckRollup", "checks"],
   ["PullRequest.files", "pullFiles"],
   ["Mutation.createRepository", "createRepository"],

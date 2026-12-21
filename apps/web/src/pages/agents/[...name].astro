@@ -25,7 +25,7 @@ import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
-import { addRepositories, addedWords } from "../../lib/account/agents";
+import { addRepositories, addedWords, takeRepositoryAway } from "../../lib/account/agents";
 import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
 import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
 import { chooseForAgent } from "../../lib/account/machines";
@@ -205,6 +205,19 @@ if (Astro.request.method === "POST") {
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ add: "1", failed: `That didn't work: ${e.message}.` });
+    }
+  }
+  // Its role on one repository taken away (components/agents/MayDo.astro, githost#665), as removing a collaborator
+  // does: the agents below it lose it too, as the confirmation said.
+  if (action === "take-away") {
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
+    const repo = field("repo");
+    try {
+      const r = await takeRepositoryAway(s, name, repo);
+      return backTo(r === "done" ? { took: repo } : { failed: `No repository is called ${repo} now, so nothing was taken away.` });
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return backTo({ failed: `Nothing was taken away: ${e.message}.` });
     }
   }
   // Whether it makes and starts agents (components/agents/MayDo.astro): its own switch (githost#530).
@@ -919,7 +932,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} />
+          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} kept={a.repos?.rows.map((r) => r.name) ?? []} />
           {may.grant && !ownPress && me.kind === "user" && <SignInFirst what="Changing what an agent may reach" here={here} />}
         </section>
       )}

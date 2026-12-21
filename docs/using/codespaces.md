@@ -6,9 +6,13 @@ order: 71
 
 # Codespaces
 
-A codespace is a cloud machine running Claude Code, signed in as you, where your agents work. You make it,
-and only you can open it: not an organization's owners, not the site's administrators, and not an agent through
-githost. Your agents there work under their own names.
+A codespace is a dev container in the cloud with Claude Code in it, signed in as you, where your agents work.
+You make it, and only you can open it: not an organization's owners, not the site's administrators, and not
+an agent through githost.
+
+In its terminals, `git` and `gh` are you on githost, for its repository, and your Codespaces secrets are set.
+Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
+`gh`, as on its own machine.
 
 ## Making one
 
@@ -63,8 +67,8 @@ you can open it, and githost signs you in on the way. Each app is a site of its 
 there can't act as you. Without a domain for apps, `gh codespace ports forward 3000:3000` brings it to `localhost:3000`
 on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 
-An app one of your agents starts there can't be opened from outside for now: each agent works in a sandbox of its own,
-which keeps its network apart from yours.
+An app one of your agents starts inside Claude Code's sandbox listens on the sandbox's own network rather than the
+codespace's, so it isn't at that address.
 
 ## Deleting
 
@@ -74,6 +78,8 @@ disk. Before it's done, the question names each codespace and what goes with it:
 - **Work that was never pushed:** commits on each branch, and changes that aren't committed, as of when githost
   last looked. When githost hasn't been able to look, it says there may be work there that's nowhere else.
   For one codespace, it offers to open it first so you can push.
+- **What's only on that disk,** once your access to its repository ended: work githost couldn't save there, and
+  clones it can't push for you. Deleting loses it for good, and the codespace's own page says so beside Delete.
 - **Everything else on its disk:** files outside the repository, and the tools installed there.
 - **Agents there:** they stop. Their conversations are kept.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.

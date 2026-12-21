@@ -1265,7 +1265,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 200, written: 260 },
     summary:
-      "{names}, to 20: start each, by its queue after (codespace/ask). A result each, in order: {name, done} or `not-found`. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+      "{names}, to 20: start each, by its queue after (codespace/ask). A result each, in order: {name, done}, `not-found`, or `access-ended` for one whose person's access to its repository has ended, which doesn't come up. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -2129,6 +2129,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 620, written: 40 },
     summary:
       "The agent itself, from githost's plugin, as a Claude Code session starts on a person's own machine with no runner: its run, started by its person on that machine, idempotent on `nativeId` (a resumed conversation is the same run, woken if asleep); another conversation ends the one before, renewed. 409 busy while a runner's session is live. Answers whether its transcript may go up (`transcripts`: the answer of the person whose machine it is, asked each time, at most 2). 23 W at an agent's first start (measured, its queued messages included), none for a repeat that moves nothing.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/machine/back",
+    accepts: [principal, service(FRONTS, "session")],
+    // As /session/machine where it begins again; held elsewhere, it asks nobody and writes nothing.
+    subrequests: 2,
+    // As /session/machine where it begins again (session.test.ts measures both).
+    rows: { read: 620, written: 40 },
+    summary:
+      "The agent itself, from githost's plugin, at a turn's end in a window it was moved from (githost#725): begins its run there again as /session/machine does, only where nothing else holds the agent (no live session, or one asleep on a machine with its plugin gone). Another window still heard, or a runner's session, keeps it left: `{back: false}`, nothing asked or written.",
   },
   {
     aspect: "session",

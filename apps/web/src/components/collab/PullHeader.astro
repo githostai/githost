@@ -9,7 +9,7 @@
 import type { Pull } from "../../lib/collab";
 import { authorMove, checksFailing, headBranch, kindOf, ms, names, ownersOf, sentenceName, type PageNaming } from "../../lib/collab";
 import Session from "../Session.astro";
-import { commitPath, pageWhere, plural, pullCommitsPath, pullFilesPath, pullPath, queuePath } from "../../lib/format";
+import { commitPath, historyPath, pageWhere, plural, pullCommitsPath, pullFilesPath, pullPath, queuePath } from "../../lib/format";
 import { ordinal } from "../../lib/collab-forms";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
@@ -82,8 +82,11 @@ const count = commits && commits > 0 ? `${plural(commits, "commit")} ` : "";
 // In its base's merge queue, where it stands is the news: it's already on its way, whatever the
 // reviews say (feedback still matters: the review form stays below the merge box).
 const queued = open ? (pull.merge_queue_entry ?? null) : null;
+// A review its author just discarded: the notice links its history, where they restore it.
+const restoring = Astro.url.searchParams.get("restore") ?? "";
+const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restoring) ? { ...note, restore: historyPath(repo, restoring, pullPath(repo, n)) } : note;
 ---
-<ItemHead class="pull-header" noun="pull request" number={n} title={pull.title} editing={editing} note={note ?? null}>
+<ItemHead class="pull-header" noun="pull request" number={n} title={pull.title} editing={editing} note={shown ?? null}>
   <Fragment slot="meta">
       <IssueState state={pull.state} pull={pull} />
       {pushed ? (

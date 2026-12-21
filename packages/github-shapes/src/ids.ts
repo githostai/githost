@@ -25,6 +25,7 @@ const PREFIX = {
   MergeQueue: "MQ",
   MergeQueueEntry: "MQE",
   RepositoryInvitation: "RI",
+  UserContentEdit: "UCE",
 } as const;
 
 export type NodeType = keyof typeof PREFIX;

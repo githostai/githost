@@ -13,6 +13,7 @@ import {
 } from "@githost/directory/read";
 import type { Account } from "@githost/github-shapes/users";
 import { HttpError } from "@githost/lib/http-error";
+import { MAX_VERSIONS_LIMIT, type VersionListed } from "@githost/lib/versions";
 import type * as Ci from "@githost/repo/ci";
 import * as CiClient from "@githost/repo/ci-client";
 import type * as Issues from "@githost/repo/issues";
@@ -259,6 +260,9 @@ class GraphqlData {
     Named<Repo.Page<Issues.CommentVal>>
   >();
   private readonly families = new Memo<Issues.Family>();
+  private readonly editReads = new Memo<Named<
+    readonly VersionListed[]
+  > | null>();
   private readonly commentTails = new Memo<
     Named<readonly Issues.CommentVal[]>
   >();
@@ -988,6 +992,39 @@ class GraphqlData {
         );
       },
     );
+  }
+
+  /**
+   * `contentEdits` source: a body's kept versions, newest first (1), and the names of their editors
+   * and of `authors` (1). null for a reader who may not see its history: the Repo's 404, since a
+   * history is who may make the change's to read (docs/contributing/issues.md).
+   */
+  contentEdits(
+    r: GraphqlRepo,
+    thing: string,
+    authors: readonly number[],
+  ): Promise<Named<readonly VersionListed[]> | null> {
+    return this.editReads.once("edits " + r.dir.id + " " + thing, async () => {
+      let items: readonly VersionListed[];
+      try {
+        items = (
+          await IssuesClient.listVersions(this.deps.collab, r.dir.id, thing, {
+            limit: MAX_VERSIONS_LIMIT,
+          })
+        ).items;
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return null;
+        throw error;
+      }
+      return await this.named(
+        items,
+        [],
+        [
+          ...authors,
+          ...items.flatMap((v) => (v.actor === undefined ? [] : [v.actor])),
+        ],
+      );
+    });
   }
 
   /** `commentsLast` source: a conversation's last `last` comments, oldest first (1), and names (1). */
