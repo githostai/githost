@@ -13,6 +13,7 @@ import {
   mayOpenHolding,
   newDoorKey,
   relay,
+  used,
   type DoorPort,
 } from "../src/machine-door.ts";
 
@@ -24,7 +25,8 @@ void describe("machine door", () => {
         isMachineOp("tunnel") &&
         isMachineOp("file") &&
         isMachineOp("ports") &&
-        isMachineOp("watch"),
+        isMachineOp("watch") &&
+        isMachineOp("follow"),
     );
     assert.ok(!isMachineOp("rm") && !isMachineOp("../ls"));
     assert.ok(
@@ -44,6 +46,30 @@ void describe("machine door", () => {
     assert.equal(
       doorUrl("lately", new URLSearchParams("")),
       "http://door/lately",
+    );
+    // Whose work is followed, where agents share a machine.
+    assert.equal(
+      doorUrl("follow", new URLSearchParams("session=s-2&evil=1")),
+      "http://door/follow?session=s-2",
+    );
+  });
+
+  void it("hears when a codespace was last used, by its own clock, and says nothing it wasn't told", async () => {
+    const saying = (answer: () => Promise<Response>) =>
+      used({ port: { fetch: answer }, key: "k3y" }, () => 1_000_000);
+    const said = (body: unknown) => () => Promise.resolve(Response.json(body));
+    assert.deepEqual(await saying(said({ acted_secs: 90, stirred_secs: 2 })), {
+      actAt: 910_000,
+      signAt: 998_000,
+    });
+    assert.equal(await saying(said({ acted_secs: 90 })), undefined);
+    assert.equal(
+      await saying(() => Promise.resolve(new Response("no", { status: 404 }))),
+      undefined,
+    );
+    assert.equal(
+      await saying(() => Promise.reject(new Error("not listening"))),
+      undefined,
     );
   });
 
@@ -219,7 +245,7 @@ void describe("machine door", () => {
     let url = "";
     let touch = (): void => undefined;
     const open = async (
-      op: "shell" | "tunnel" | "watch",
+      op: "shell" | "tunnel" | "watch" | "follow",
     ): Promise<() => void> => {
       let ended = (): void => undefined;
       // A 101 with a socket, which only a Worker's Response can be.
@@ -255,6 +281,10 @@ void describe("machine door", () => {
     };
     await open("watch");
     assert.equal(sent?.get("upgrade"), "websocket");
+    // Following an agent is no visit either: it's what the agent does that keeps the machine up.
+    await open("follow");
+    assert.equal(sent.get("upgrade"), "websocket");
+    assert.equal(sent.get("x-githost-by"), "7");
     await open("shell");
     assert.equal(url, "http://door/shell?terminal=a-1&as=s-1");
     assert.equal(sent.get("x-githost-by"), "7");

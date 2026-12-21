@@ -9629,6 +9629,7 @@ jobs:
         });
       for (const path of [
         "/settings/sign-in",
+        "/settings/security-log",
         "/settings/instance/sign-in",
         "/settings/instance/organizations",
         "/settings/instance/version",
@@ -16848,6 +16849,7 @@ jobs:
       await asked("/organizations/new", 200);
       await asked("/orgs/guild/teams", 200, [guild]);
       await asked("/settings/repositories", 200);
+      await asked("/settings/security-log?what=token", 200);
       // A computer's transcripts page reads the person's computers once, whichever it is: one that
       // isn't theirs is the same read, then a 404.
       await asked("/settings/runners/computers/not-a-computer-of-yours", 404);
@@ -16906,6 +16908,38 @@ jobs:
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
+      // An open agent's page asking whether it's fallen behind: the agent, then its home's row.
+      await asked("/-/read/agent?agent=ada%2Fada-runs", 200, [adaRuns]);
+      // An agent's page asking where its branch is, at its most: a branch ahead of the default one, so the open
+      // pull request from it is looked up too. In ada's own repository, so no other check's lists change.
+      const aheadOfMain = async (): Promise<void> => {
+        const auth = `Bearer ${ada.token}`;
+        await api("POST", "/api/v3/user/repos", {
+          auth,
+          body: { name: "where-ahead", private: false, auto_init: true },
+        });
+        const R = "/api/v3/repos/ada/where-ahead";
+        const main = await api<{ object: { sha: string } }>(
+          "GET",
+          `${R}/git/ref/heads/main`,
+          { auth },
+        );
+        await api("POST", `${R}/git/refs`, {
+          auth,
+          body: { ref: "refs/heads/ahead", sha: main.object.sha },
+        });
+        await api("PUT", `${R}/contents/AHEAD.md`, {
+          auth,
+          body: { message: "Ahead", content: btoa("ahead\n"), branch: "ahead" },
+        });
+        await api("POST", `${R}/pulls`, {
+          auth,
+          body: { title: "Ahead", head: "ahead", base: "main" },
+        });
+      };
+      await asked("/-/read/where?repo=ada%2Fwhere-ahead&branch=ahead", 200, [
+        aheadOfMain,
+      ]);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
       // An app's address sent a browser here (lib/port-open.ts): ada-runs's machine, asked for and its name read
