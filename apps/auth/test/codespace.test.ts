@@ -138,3 +138,30 @@ void describe("a codespace's row", () => {
     }
   });
 });
+
+describe("why a start waits in a codespace", () => {
+  const val = (
+    over: Partial<Parameters<typeof Codespace.heldOf>[0]>,
+  ): Parameters<typeof Codespace.heldOf>[0] => ({
+    name: "wren-x1",
+    displayName: "wren",
+    sandboxRefused: null,
+    standingBy: true,
+    signedIn: true,
+    ...over,
+  });
+  it("is the most pressing reason, and none once nothing holds it", () => {
+    strictEqual(Codespace.heldOf(val({})).held, null);
+    strictEqual(Codespace.heldOf(val({ signedIn: false })).held, "sign-in");
+    // Not signed in is unknown yet: not a reason.
+    strictEqual(Codespace.heldOf(val({ signedIn: null })).held, null);
+    strictEqual(Codespace.heldOf(val({ standingBy: false, signedIn: false })).held, "not-standing-by");
+    deepStrictEqual(Codespace.heldOf(val({ sandboxRefused: "no namespaces", standingBy: false })), {
+      name: "wren-x1",
+      displayName: "wren",
+      held: "sandbox",
+      why: "no namespaces",
+    });
+    strictEqual(Codespace.heldOf(val({ signedIn: false })).why, null);
+  });
+});

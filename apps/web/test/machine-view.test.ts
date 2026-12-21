@@ -2,9 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  heldInOf,
   limitedAtOf,
   limitLookMs,
   refusalOf,
+  wentToSignIn,
 } from "../src/lib/machine-view.ts";
 
 void test("a refusal is read by its type, before its status", () => {
@@ -62,4 +64,39 @@ void test("when the month's machine time runs out is read from an answer, and as
   assert.equal(limitLookMs(5, 0), 1_000);
   // Past: it may be raised.
   assert.equal(limitLookMs(0, 5 * min), 2 * min);
+});
+
+void test("a start held in a person's codespace says which, and why, as auth writes it", () => {
+  const body = (codespace: unknown) => ({ type: "starting", message: "m", codespace });
+  const wren = { name: "wren-x1", displayName: "wren", held: "sign-in", why: null };
+  assert.deepEqual(heldInOf(body(wren)), {
+    name: "wren-x1",
+    displayName: "wren",
+    held: "sign-in",
+    why: undefined,
+  });
+  assert.deepEqual(
+    heldInOf(body({ ...wren, held: "sandbox", why: "no user namespaces" })),
+    { name: "wren-x1", displayName: "wren", held: "sandbox", why: "no user namespaces" },
+  );
+  // Nothing holds it: only starting.
+  assert.equal(heldInOf(body({ ...wren, held: null }))?.held, null);
+  // No display name: its address stands in.
+  assert.equal(heldInOf(body({ ...wren, displayName: "" }))?.displayName, "wren-x1");
+  // None, or not as auth writes it: nothing is guessed.
+  assert.equal(heldInOf({ type: "starting" }), undefined);
+  assert.equal(heldInOf(body({ ...wren, held: "asleep" })), undefined);
+  assert.equal(heldInOf(body({ ...wren, name: "" })), undefined);
+  assert.equal(heldInOf(null), undefined);
+  const r = refusalOf(409, "starting", "m", heldInOf(body(wren)));
+  assert.equal(r.kind === "starting" ? r.in?.displayName : "", "wren");
+  const plain = refusalOf(409, "starting", "m");
+  assert.equal(plain.kind === "starting" ? plain.in : "", undefined);
+});
+
+void test("a call sent to sign in reads as signed out, and nothing else does", () => {
+  assert.equal(wentToSignIn({ redirected: true, url: "https://githost.ai/signin?next=%2Fx" }), true);
+  assert.equal(wentToSignIn({ redirected: false, url: "https://githost.ai/signin" }), false);
+  assert.equal(wentToSignIn({ redirected: true, url: "https://githost.ai/agents/a/b/codespace" }), false);
+  assert.equal(wentToSignIn({ redirected: true, url: "" }), false);
 });

@@ -73,6 +73,8 @@ import * as Ledger from "../budget/ledger.ts";
 import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
+import * as CodespaceClient from "../codespace/codespace-client.ts";
+import type * as Codespace from "../codespace/codespace.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import type * as Place from "../place/place.ts";
 import * as Runner from "../runner/runner.ts";
@@ -4337,6 +4339,45 @@ async function openTunnel(
 }
 
 /**
+ * The 409 `starting` for a machine that's starting, with `codespace` (Codespace.Held) when it waits in a
+ * person's codespace: asked of the runner's owner (1), for this session's own runner alone. Any other
+ * runner, or an answer that doesn't come, leaves it only starting. A response rather than a thrown error,
+ * since a thrown one's body carries only its type and message to the page.
+ */
+async function startingIn(
+  access: Account.ContextAccess,
+  agent: ReturnType<typeof refreshAgent>,
+  live: Session.Val,
+): Promise<Response> {
+  const { context } = access;
+  let held: Codespace.Held | undefined;
+  try {
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "codespace-held",
+      aud: ["auth"],
+      acting: { for: agent.accountId },
+      rid: access.rid,
+    });
+    held = await CodespaceClient.heldIn(
+      { AccountDomain: context.env.AccountDomain, token },
+      { accountId: live.runnerOwnerId },
+      live.runner,
+    );
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+  }
+  return Response.json(
+    {
+      type: "starting",
+      message: "It's starting, and its machine opens once it runs",
+      ...(held === undefined ? {} : { codespace: held }),
+    },
+    { status: 409 },
+  );
+}
+
+/**
  * One call into the agent's machine for person `by`, whom the gate let in: carried through its runner's
  * queue (1), recorded on the agent's stream once the machine has done it, and a shell's or tunnel's
  * WebSocket relayed here, `gate` asked again while it's open. `protocol`: the subprotocol the 101 says.
@@ -4355,12 +4396,7 @@ async function carryMachine(
   // Running, or asleep with its machine woken for a visit (wakeMachine): the container answers which.
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   // Starting, or held until it may stand by: not asleep, so a page mustn't offer to wake it.
-  if (live?.state === "starting")
-    throw new HttpError({
-      status: 409,
-      type: "starting",
-      message: "It's starting, and its machine opens once it runs",
-    });
+  if (live?.state === "starting") return await startingIn(access, agent, live);
   if (
     live === undefined ||
     (live.state !== "running" && live.state !== "asleep") ||
@@ -4621,19 +4657,15 @@ async function portsOpen(
       () => Promise.resolve(),
     );
   } catch (error) {
-    // Starting, or not running: nothing listens there yet.
-    if (
-      error instanceof HttpError &&
-      (error.type === "not-running" || error.type === "starting")
-    )
-      return [];
+    if (error instanceof HttpError && error.type === "not-running") return [];
     throw error;
   }
   const body: unknown = await res.json().catch(() => null);
   const said = Session.isRecord(body) ? body : {};
   if (res.ok && Array.isArray(said.ports))
     return said.ports.slice(0, MAX_PORTS).flatMap(openPortOf);
-  if (said.type === "not-running") return [];
+  // Starting, or not running: nothing listens there yet.
+  if (said.type === "not-running" || said.type === "starting") return [];
   if (res.status === 403 && typeof said.message === "string")
     throw new HttpError({
       status: 403,

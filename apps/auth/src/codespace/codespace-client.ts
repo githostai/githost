@@ -151,10 +151,30 @@ async function lookAgain(
   );
 }
 
+/**
+ * `GET /codespaces/held/:id` (S(auth, codespace-held), acting for the agent): which of the person's
+ * codespaces the agent's start waits in, and why; 404 when `id` isn't one of theirs.
+ */
+async function heldIn(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  id: string,
+): Promise<Codespace.Held> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/held/" + encodeURIComponent(id),
+    null,
+  );
+  return response.json<Codespace.Held>();
+}
+
 export {
   actOnCodespaces as act,
   changeCodespace as change,
   getCodespace as get,
+  heldIn,
   listCodespaces as list,
   lookAgain as look,
   makeCodespaces as make,

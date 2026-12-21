@@ -242,6 +242,11 @@ async function postMachine(
   );
 }
 
+/** GET /codespaces/held/:id. */
+function getHeld(access: Account.ContextAccess, id: string): Response {
+  return AccountOps.json(CodespaceOps.held(access, id));
+}
+
 /** POST /codespaces/:id/look. */
 async function postLook(
   access: Account.ContextAccess,
@@ -254,6 +259,7 @@ async function postLook(
 export {
   getCodespace as get,
   getCodespaces as list,
+  getHeld as held,
   patchCodespace as patch,
   postAct as act,
   postCodespaces as make,

@@ -183,8 +183,30 @@ function list(
   };
 }
 
+/**
+ * GET /codespaces/held/:id: why an agent's start waits in this person's codespace `id`, for the agent's
+ * page. The route takes only auth's own seal for it, which the agent's object makes for its own live
+ * session's runner, acting for that agent; anyone else, and any id that isn't theirs, gets the 404 a
+ * missing one gets.
+ */
+function held(access: Account.ContextAccess, id: string): Codespace.Held {
+  const { caller, context } = access;
+  const gone = (): HttpError =>
+    new HttpError({ status: 404, type: "not-found", message: "No such codespace" });
+  if (
+    caller.kind !== "claims" ||
+    caller.opened.claims.kind !== "service" ||
+    caller.opened.claims.acting.kind !== "for"
+  )
+    throw gone();
+  const codespace = CodespaceSql.selectById(context.sql, id);
+  if (codespace === undefined) throw gone();
+  return Codespace.heldOf(codespace);
+}
+
 export {
   askRepo,
+  held,
   list,
   personSeal,
   requireLivePerson,

@@ -142,6 +142,43 @@ interface CodespaceChange extends Partial<CodespaceSettings> {
   readonly evenIfDue: boolean;
 }
 
+/**
+ * Why an agent's start waits in a person's codespace, most pressing first: its sandbox can't start, which
+ * nothing typed on a page fixes; nobody is signed in to Claude there; or its person hasn't let agents work
+ * there. Null: nothing holds it, so it's only starting.
+ */
+type CodespaceHeldWhy = "sandbox" | "sign-in" | "not-standing-by";
+
+/** GET /codespaces/held/:id: which codespace an agent's start waits in, and why, for its page. */
+interface CodespaceHeld {
+  /** Its address, for a link to its page. */
+  readonly name: string;
+  readonly displayName: string;
+  readonly held: CodespaceHeldWhy | null;
+  /** The sandbox's own reason, with `held: "sandbox"`; null otherwise. */
+  readonly why: string | null;
+}
+
+/** Why a start waits there, from what its record says now. */
+function heldOf(
+  c: Pick<CodespaceVal, "name" | "displayName" | "sandboxRefused" | "standingBy" | "signedIn">,
+): CodespaceHeld {
+  const held: CodespaceHeldWhy | null =
+    c.sandboxRefused !== null
+      ? "sandbox"
+      : !c.standingBy
+        ? "not-standing-by"
+        : c.signedIn === false
+          ? "sign-in"
+          : null;
+  return {
+    name: c.name,
+    displayName: c.displayName,
+    held,
+    why: held === "sandbox" ? c.sandboxRefused : null,
+  };
+}
+
 /** What one act did to each codespace it named, in the order they were named. */
 type CodespaceActed = { readonly name: string } & (
   | { readonly done: true }
@@ -355,6 +392,8 @@ export type {
   CodespaceTold as Told,
   CodespaceCount as Count,
   CodespaceGit as Git,
+  CodespaceHeld as Held,
+  CodespaceHeldWhy as HeldWhy,
   CodespaceOn as On,
   CodespacePage as Page,
   CodespaceQuery as Query,
@@ -376,6 +415,7 @@ export {
   cursorOf,
   displayNames,
   fromCodespaceRow as fromRow,
+  heldOf,
   isCodespaceName as isName,
   nameOf,
   newNumber,

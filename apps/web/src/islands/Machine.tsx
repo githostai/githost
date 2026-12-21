@@ -28,13 +28,16 @@ import {
   limitLookMs,
   live,
   lookOf,
+  heldInOf,
   machineUrl,
   SHOW_BYTES,
+  wentToSignIn,
   splitPath,
   TAIL_BYTES,
   type MachineChange,
   type MachineEntry,
   type MachineListing,
+  type HeldIn,
   type MachineRefusal,
   contentDigest,
   readChecked,
@@ -141,12 +144,16 @@ export default function Machine(props: Props): ReactNode {
   const arrive = useCallback(async (): Promise<MachineRefusal | Opened> => {
     const res = await fetch(machineUrl(agent, "ls"), {
       credentials: "same-origin",
-    });
+    }).catch(() => null);
+    if (res === null) return { kind: "unreachable", status: 0 };
+    // A session that ended is sent to sign in, and fetch follows it to that page.
+    if (wentToSignIn(res)) return { kind: "signed-out" };
     if (!res.ok) {
-      const { type, message } = await refusalBody(res);
-      return refusalOf(res.status, type, message);
+      const { type, message, held } = await refusalBody(res);
+      return refusalOf(res.status, type, message, held);
     }
-    const folder = (await res.json()) as MachineListing;
+    const folder = (await res.json().catch(() => null)) as MachineListing | null;
+    if (folder === null) return { kind: "unreachable", status: res.status };
     const changed = await fetch(
       machineUrl(agent, "lately", { within: "3600" }),
       { credentials: "same-origin" },
@@ -175,11 +182,13 @@ export default function Machine(props: Props): ReactNode {
         kind: "refused",
         refusal: { kind: "unreachable", status: 0 },
       });
+    else if (wentToSignIn(res))
+      setState({ kind: "refused", refusal: { kind: "signed-out" } });
     else if (!res.ok) {
-      const { type, message } = await refusalBody(res);
+      const { type, message, held } = await refusalBody(res);
       setState({
         kind: "refused",
-        refusal: refusalOf(res.status, type, message),
+        refusal: refusalOf(res.status, type, message, held),
       });
     }
   }, [agent]);
@@ -297,18 +306,7 @@ export default function Machine(props: Props): ReactNode {
     <section className="mc-wait" aria-labelledby="mc-refused-h">
       {mark}
       {r.kind === "starting" && (
-        <>
-          <h1 id="mc-refused-h">{short} is starting</h1>
-          <p>
-            Its machine opens here once {short} is running. This page looks
-            again by itself.
-          </p>
-          <div className="mc-acts">
-            <a className="btn" href={back}>
-              Back to {short}
-            </a>
-          </div>
-        </>
+        <Starting short={short} back={back} held={r.in} />
       )}
       {r.kind === "asleep" && (
         <>
@@ -507,21 +505,108 @@ function sanitized(html: string): string {
 }
 
 /** A refusal's body: `{message, type}`, or nothing readable. */
-async function refusalBody(
-  res: Response,
-): Promise<{ type: string | undefined; message: string | undefined }> {
+/**
+ * A machine that's starting, or held in a person's codespace until something there changes: which, and the
+ * one thing that frees it, with the way to that codespace. It starts by itself then, and this page looks
+ * again by itself, so nothing here asks to be pressed twice.
+ */
+function Starting({
+  short,
+  back,
+  held,
+}: {
+  short: string;
+  back: string;
+  held: HeldIn | undefined;
+}): ReactNode {
+  const there = held?.displayName ?? "";
+  const open =
+    held === undefined ? "" : `/codespaces/${encodeURIComponent(held.name)}`;
+  const backLink = (
+    <a className="btn" href={back}>
+      Back to {short}
+    </a>
+  );
+  if (held?.held === "sign-in")
+    return (
+      <>
+        <h1 id="mc-refused-h">
+          Waiting for you to sign in to Claude in {there}
+        </h1>
+        <p>{short} starts by itself once you have. This page looks again by itself.</p>
+        <div className="mc-acts">
+          <a className="btn btn-primary" href={open}>
+            Sign in in {there}
+          </a>
+          {backLink}
+        </div>
+      </>
+    );
+  if (held?.held === "not-standing-by")
+    return (
+      <>
+        <h1 id="mc-refused-h">Waiting for githost-runner in {there}</h1>
+        <p>
+          Type <code>githost-runner</code> in its terminal, or press{" "}
+          <strong>Let agents work here</strong> on its page. {short} starts by
+          itself then.
+        </p>
+        <div className="mc-acts">
+          <a className="btn btn-primary" href={open}>
+            Open {there}
+          </a>
+          {backLink}
+        </div>
+      </>
+    );
+  if (held?.held === "sandbox")
+    return (
+      <>
+        <h1 id="mc-refused-h">
+          {short} is waiting: Claude Code's sandbox can't start in {there}
+        </h1>
+        <p>
+          No agent starts there until it can.
+          {held.why === undefined ? "" : ` Its sandbox says: ${held.why}`}
+        </p>
+        <div className="mc-acts">
+          <a className="btn" href={open}>
+            Open {there}
+          </a>
+          {backLink}
+        </div>
+      </>
+    );
+  return (
+    <>
+      <h1 id="mc-refused-h">{short} is starting</h1>
+      <p>
+        Its machine opens here once {short} is running. This page looks again
+        by itself.
+      </p>
+      <div className="mc-acts">{backLink}</div>
+    </>
+  );
+}
+
+async function refusalBody(res: Response): Promise<{
+  type: string | undefined;
+  message: string | undefined;
+  held: HeldIn | undefined;
+}> {
+  const none = { type: undefined, message: undefined, held: undefined };
   try {
     const body: unknown = await res.json();
-    if (typeof body !== "object" || body === null)
-      return { type: undefined, message: undefined };
+    if (typeof body !== "object" || body === null) return none;
     const type: unknown = Reflect.get(body, "type");
     const message: unknown = Reflect.get(body, "message");
     return {
       type: typeof type === "string" ? type : undefined,
       message: typeof message === "string" ? message : undefined,
+      held: heldInOf(body),
     };
   } catch {
-    return { type: undefined, message: undefined };
+    return none;
   }
 }
 
