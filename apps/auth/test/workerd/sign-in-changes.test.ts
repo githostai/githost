@@ -109,18 +109,67 @@ describe("a way to sign in", () => {
     ).toBeNull();
   });
 
-  it("can't be added or taken away with nobody said to have done it", async () => {
-    await SignInOps.link(signin(), ACCOUNTS.person, external("1", null), NOW);
-    await expect(
-      env.signin.prepare("DELETE FROM identities").run(),
-    ).rejects.toThrow(/NOT NULL/);
-    await expect(
-      env.signin
+  it("goes on working, recorded as nobody's, while the auth before this runs beside the new tables", async () => {
+    // What it ran, as it wrote it: join, issue a link, follow it, unlink. It has no act to put in force.
+    const { signin: db } = env;
+    const columns =
+      "provider, issuer, subject, account_id, email, created_at, last_used_at";
+    const join = db
+      .prepare(
+        `INSERT INTO identities (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${columns}`,
+      )
+      .bind("github", GITHUB, "1", ACCOUNTS.person, null, NOW, NOW);
+    const issue = [
+      db
+        .prepare("DELETE FROM links WHERE account_id = ? RETURNING hash")
+        .bind(ACCOUNTS.person),
+      db
         .prepare(
-          "INSERT INTO identities (provider, issuer, subject, account_id, created_at) VALUES ('oidc', 'x', 'y', 1, 0)",
+          "INSERT INTO links (hash, account_id, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?) RETURNING hash",
         )
-        .run(),
-    ).rejects.toThrow(/NOT NULL/);
+        .bind("h1", ACCOUNTS.person, ACCOUNTS.admin, NOW, NOW + 3_600_000),
+    ];
+    const follow = [
+      db
+        .prepare(
+          `INSERT INTO identities (${columns}) SELECT ?, ?, ?, account_id, ?, ?, ? FROM links WHERE hash = ? ` +
+            `ON CONFLICT (provider, issuer, subject) DO NOTHING RETURNING ${columns}`,
+        )
+        .bind("github", GITHUB, "2", null, NOW, NOW, "h1"),
+      db
+        .prepare(
+          "DELETE FROM links WHERE hash = ? AND account_id = " +
+            "(SELECT account_id FROM identities WHERE provider = ? AND issuer = ? AND subject = ?) RETURNING hash",
+        )
+        .bind("h1", "github", GITHUB, "2"),
+    ];
+    const unlink = db
+      .prepare(
+        "DELETE FROM identities WHERE provider = ? AND issuer = ? AND subject = ? AND account_id = ? RETURNING subject",
+      )
+      .bind("github", GITHUB, "1", ACCOUNTS.person);
+    // This auth's own changes never go that way: every other test here refuses one that does.
+    await expect(db.batch([join])).rejects.toThrow(/nobody is said/);
+    await db.prepare("DROP TRIGGER sign_in_unsaid").run();
+    await db.batch([join]);
+    await db.batch(issue);
+    await db.batch(follow);
+    await db.batch([unlink]);
+    expect(await deliver(Date.now())).toEqual({ delivered: 5, failed: 0 });
+    const { entries } = await recorded();
+    expect(entries.map((e) => [e.what, e.before === null])).toEqual([
+      ["sign-in-method", true],
+      ["sign-in", true],
+      ["sign-in-method", true],
+      ["sign-in", false],
+      ["sign-in-method", false],
+    ]);
+    for (const e of entries)
+      expect(e).toMatchObject({
+        by: null,
+        admin: false,
+        from: { act: null, why: "during-upgrade" },
+      });
   });
 
   it("says it came with joining, or from a backup an administrator restored", async () => {
@@ -247,6 +296,23 @@ describe("the sweep", () => {
       .run();
     await deliver(NOW);
     expect(await due()).toEqual({ attempts: 41, due_at: NOW + 86_400_000 });
+  });
+
+  it("keeps an account's changes in order when an earlier one was put off", async () => {
+    await SignInOps.link(signin(), ACCOUNTS.person, external("1", null), NOW);
+    await env.signin
+      .prepare("UPDATE sign_in_changes SET attempts = 1, due_at = ?")
+      .bind(NOW + 60_000)
+      .run();
+    await SignInOps.link(signin(), ACCOUNTS.person, external("2", null), NOW);
+    expect(await deliver(NOW)).toEqual({ delivered: 0, failed: 0 });
+    expect(await deliver(NOW + 60_000)).toEqual({ delivered: 1, failed: 0 });
+    expect(await deliver(NOW + 60_000)).toEqual({ delivered: 1, failed: 0 });
+    const ids = (await recorded()).entries.map((e) => e.after?.["identity"]);
+    expect(ids).toEqual([
+      await SignInChanges.identityId(external("1", null)),
+      await SignInChanges.identityId(external("2", null)),
+    ]);
   });
 
   it("starts with the ways to sign in that stood before it was recorded", async () => {

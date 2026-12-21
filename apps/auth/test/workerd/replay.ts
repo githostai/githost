@@ -420,6 +420,20 @@ async function seedSignIn(
   ]);
 }
 
+/**
+ * Every change to how people sign in says who made it: here one that would be recorded as
+ * `during-upgrade` fails instead, whatever test makes it.
+ */
+async function refuseUnsaid(): Promise<void> {
+  await env.signin
+    .prepare(
+      "CREATE TRIGGER IF NOT EXISTS sign_in_unsaid BEFORE INSERT ON sign_in_changes " +
+        "WHEN json_extract(new.head, '$.from.why') = 'during-upgrade' " +
+        "BEGIN SELECT RAISE(ABORT, 'nobody is said to have made this change'); END",
+    )
+    .run();
+}
+
 /** Construct one of the world's accounts through auth's own route. */
 async function construct(account: FixtureAccount): Promise<Response> {
   return await stubOf(account).fetch("https://auth/", {
@@ -446,6 +460,7 @@ async function construct(account: FixtureAccount): Promise<Response> {
  */
 async function seedDirectory(): Promise<void> {
   await applyD1Migrations(env.signin, inject("signinMigrations"));
+  await refuseUnsaid();
   // The pool keeps D1 across tests: each world starts with signin empty.
   await seedSignIn(
     [

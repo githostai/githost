@@ -101,6 +101,8 @@ type AuditWhy =
   | "sign-in-link"
   /** A person's first way to sign in, as they joined. */
   | "joined"
+  /** Made while githost was being upgraded, by the version before, which didn't say who. */
+  | "during-upgrade"
   /** A credential was found somewhere public. */
   | "credential-leaked"
   /** A Project's creator, its admin as the Project was made (GitHub's rule, githost#133). */

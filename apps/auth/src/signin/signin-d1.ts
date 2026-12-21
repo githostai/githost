@@ -156,12 +156,17 @@ type ChangeRow = {
   detail: string;
 };
 
-/** The changes due by `now`, those due longest first. */
+/**
+ * The changes due by `now`, those due longest first. One made after a change of its account's that was
+ * put off waits until that one has gone, so an account's log has them in the order they were made.
+ */
 function dueChangesQuery(now: number, limit: number): Query<ChangeRow[]> {
   return {
     sql:
       "SELECT seq, account_id, what, made, head, detail FROM sign_in_changes " +
-      "WHERE due_at <= ? ORDER BY due_at, seq LIMIT ?",
+      "AS c WHERE due_at <= ? AND NOT EXISTS (SELECT 1 FROM sign_in_changes AS w " +
+      "WHERE w.account_id = c.account_id AND w.seq < c.seq AND w.due_at > c.due_at) " +
+      "ORDER BY due_at, seq LIMIT ?",
     params: [now, limit],
   };
 }
