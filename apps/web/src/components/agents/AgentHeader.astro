@@ -103,12 +103,6 @@ interface Props {
 }
 const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
-// The state says whose answer it waits for; with its words under it, the rest needn't say that again.
-const waits: RestShown | null = (() => {
-  if (resting === null || resting.kind !== "waiting" || resting.asking === null) return resting;
-  const clauses = resting.clauses.filter((c) => c.from?.text !== resting.asking);
-  return clauses.length === 0 ? null : { ...resting, clauses };
-})();
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
@@ -130,6 +124,14 @@ const steer = canAct && !gone;
 // came back for. Nothing needed is said only while it's in a turn, never between turns or once it's gone quiet,
 // which may be stuck without saying.
 const waitsOnGoal = goalWaits !== null && steer && !halted && state.live;
+// The state says whose answer it waits for, with its words under it, and a goal that waits on them has its own line:
+// the rest says neither again.
+const waits: RestShown | null = (() => {
+  if (resting === null || resting.kind !== "waiting") return resting;
+  const { asking } = resting;
+  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && (asking === null || c.from?.text !== asking));
+  return clauses.length === 0 ? null : { ...resting, clauses };
+})();
 // A start held on a computer that's off or full, or one that gave up waiting: said in place of Working, with
 // settings-pages' line under it. Amber only where it waits on the viewer, their own computer off.
 const heldHere = !waitsOnGoal && held !== null ? held : null;

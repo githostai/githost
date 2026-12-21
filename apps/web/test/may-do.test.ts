@@ -76,7 +76,7 @@ void test("whether it starts agents, and on what, only while it may", () => {
   );
   const off = on({ mayStart: false, models: ["claude-sonnet-5-5"] });
   assert.equal(off?.says.words, "Can't make or start agents");
-  assert.deepEqual(off?.limits, []);
+  assert.deepEqual(off.limits, []);
 });
 
 void test("a sentence names so many repositories, and counts the rest", () => {

@@ -867,7 +867,7 @@ void describe("server rendering", () => {
     assert.equal(ms.status, 200);
     assert.ok(Number(ms.headers.get("x-githost-web-subrequests")) <= 9);
     const mp = await ms.text();
-    assert.match(mp, /v1\.0[\s\S]*?No due date[\s\S]*?0%<\/strong> complete/);
+    assert.match(mp, /v1\.0[\s\S]*?No due date[\s\S]*?0% complete<\/strong>/);
     // Counts take in pull requests, so each kind has its own link, to where it's listed.
     assert.match(mp, /1 open<[\s\S]*?0 closed</);
     assert.match(
@@ -8813,6 +8813,29 @@ void describe("server rendering", () => {
       await text(send(`${ledgerSettings}?confirm=delete`)),
       /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes\. Deleting loses it for good\./,
     );
+    // Deleting names each repository's work, says what githost couldn't look at, and "nothing" only on a whole look.
+    const weeksAsk = await text(send(`${C}/${WEEKS}/settings?confirm=delete`));
+    assert.match(
+      weeksAsk,
+      /ada\/week-numbers: 3 commits and 1 changed file\.<\/li>\s*<li[^>]*>grace\/scratch-notes: 1 stash\.<\/li>\s*<li[^>]*>githost couldn(?:'|&#39;)t look in 1 more\./,
+    );
+    assert.doesNotMatch(weeksAsk, /data-unpushed=/);
+    assert.match(
+      await text(send(`${C}/scratch-6666666666666666/settings?confirm=delete`)),
+      /Everything in its repositories is pushed/,
+    );
+    // One that's awake is asked again from the browser, and until then says nobody could look.
+    const harborAsk = await text(
+      send(`${C}/${HARBOR}/settings?confirm=delete`),
+    );
+    assert.match(
+      harborAsk,
+      /data-unpushed="\/-\/machine\/unpushed\?codespace=harbor-2{16}&(?:amp;|#38;)?auto=1"/,
+    );
+    assert.match(harborAsk, /githost hasn(?:'|&#39;)t been able to look/);
+    const fresh = await send(`/-/machine/unpushed?codespace=${HARBOR}&auto=1`);
+    assert.equal(fresh.status, 200);
+    assert.match(await fresh.text(), /"commits":2/);
     // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
     assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
     assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);
@@ -8852,11 +8875,8 @@ void describe("server rendering", () => {
     );
     assert.match(both, /Delete harbor and week-numbers\?/);
     assert.match(both, />Delete 2 codespaces</);
-    assert.match(
-      both,
-      /3 commits on week-numbers, and changes that aren't committed/,
-    );
-    assert.match(both, /2 agents at work stop now/);
+    assert.match(both, /ada\/week-numbers: 3 commits and 1 changed file\./);
+    assert.match(both, /2 agents at work will stop/);
     assert.match(
       both,
       /Their repositories, and everything pushed there, stay as they are\./,

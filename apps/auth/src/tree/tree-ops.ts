@@ -592,6 +592,7 @@ async function retire(
       );
       bumped = AgentsOps.bumpVersion(context, now);
       BudgetMoneyOps.close(context, by?.id ?? null, now);
+      BudgetOps.settleAsk(context);
       TreeSql.markListed(context.sql, now);
       // Once, with the retirement: a repeat would hand back, and tell its maker, again.
       TreeSql.startRetire(context.sql);

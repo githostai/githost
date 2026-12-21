@@ -85,7 +85,9 @@ function selectEvent(
   return row === undefined ? undefined : parseEvent(row.event);
 }
 
-const EVENT_TYPES: ReadonlySet<string> = new Set<Ingest.AccountEvent["type"]>([
+const EVENT_TYPES: ReadonlySet<string> = new Set<
+  Ingest.AccountEvent["type"] | "account/session"
+>([
   "account/created",
   "account/renamed",
   "account/profile",
@@ -97,6 +99,8 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<Ingest.AccountEvent["type"]>([
   "account/retired",
   "account/standing",
   "account/chain",
+  // No longer recorded (githost#373). One recorded before is still sent, never deleted here: its seq
+  // could be given out again. This goes once no Account holds one.
   "account/session",
   "account/run",
   "account/spend",

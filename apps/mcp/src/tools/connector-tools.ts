@@ -28,16 +28,64 @@ const personSend: Tool = {
     " recipients (logins, an agent as owner/name); at most 16 KB. A refusal names who and why. Whether each was read: `receipts` with the `sent` list.",
 };
 
+type On = {
+  readonly kind: string;
+  readonly name: string | null;
+  readonly others: readonly { readonly name: string; readonly kind: string }[];
+};
+
+const isOn = (v: unknown): v is On =>
+  typeof v === "object" && v !== null && "kind" in v && "others" in v;
+
+/** Where a start went, in a person's words, and when it waits, where else it could go (githost#583). */
+function whereWords(on: On, waits: unknown): string {
+  const codespace = on.kind === "codespace";
+  const named = on.name === null ? "" : " " + on.name;
+  if (on.kind === "githost")
+    return "It's in githost's own container, on the Claude credential they keep there.";
+  const place = (codespace ? "their codespace" : "the computer") + named;
+  // Their own start brings their codespace up (program#474), so it isn't one to choose again for.
+  if (codespace && waits === "offline")
+    return "That's " + place + ", which is coming up for it now.";
+  if (waits !== "offline" && waits !== "full")
+    return "It's on " + place + ", as the Claude signed in there.";
+  const others = [
+    ...on.others.map((o) =>
+      o.kind === "codespace" ? "their codespace " + o.name : o.name,
+    ),
+    'githost\'s own container (`runner` "githost"), which uses the Claude credential they keep there, if they keep one: an API key there is billed for what it uses',
+  ];
+  return (
+    "That's " +
+    place +
+    (waits === "offline" ? ", which is off" : ", which is full") +
+    ". Tell them, and ask whether to wait or start it somewhere else now: " +
+    others.join(", or ") +
+    ". To move it, on their word: `cancel_session` first, which takes this start back so it can't begin when that computer returns, then `start_agent` with that `runner` and the same goal and message."
+  );
+}
+
 /**
  * `start_agent` for a person's connection, which is its person (githost#583): one of theirs, or a new
- * one, as they'd start it signed in. A stopped one is said in their words: who
- * stopped it and when, and how it starts again.
+ * one, as they'd start it signed in. It says where it went by name, and when that computer is off or full, where else it could go. A stopped one is said in their
+ * words: who stopped it and when, and how it starts again.
  */
 const personStart: Tool = {
   ...startAgent,
   async handler(a, ctx) {
     try {
-      return await startAgent.handler(a, ctx);
+      const r = await startAgent.handler(a, ctx);
+      const { on, waits } = r.structuredContent;
+      return r.isError === true || !isOn(on)
+        ? r
+        : toolResult(
+            false,
+            r.structuredContent,
+            // The answer's own first line, which says what was made and started.
+            (r.content[0]?.text.split("\n", 1)[0] ?? "") +
+              " " +
+              whereWords(on, waits),
+          );
     } catch (error) {
       if (!(error instanceof HttpError) || error.type !== "suspended")
         throw error;

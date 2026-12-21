@@ -276,6 +276,25 @@ async function carryListed(
   });
 }
 
+/**
+ * `POST /tokens/stands`: the id of the person's session or token `by` names, while it stands; null once it has
+ * ended, or if it's none of theirs (auth `machine`). Throws when it can't be asked.
+ */
+async function stands(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  by: Credential.OpenedWith,
+): Promise<Credential.Standing> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/tokens/stands",
+    { json: by },
+  );
+  return response.json<Credential.Standing>();
+}
+
 /** `POST /tokens/made-with`: whether an owner's tokens that made these agents ended since (auth `tree`). */
 async function madeWith(
   access: Client.AccountAccess,
@@ -434,6 +453,7 @@ export {
   forgetEnding,
   carryListed,
   madeWith,
+  stands,
   listEnding,
   carryOn,
   createToken,

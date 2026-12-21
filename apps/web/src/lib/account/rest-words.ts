@@ -44,6 +44,8 @@ export interface RestLink {
  * and what it's on, linked, then `after`; for a wake it set, when.
  */
 export interface RestClause {
+  /** What it waits for, in auth's word (`call`: its goal's Done or Not yet). */
+  readonly kind: string;
   readonly words: string;
   readonly from: RestLink | null;
   readonly pre: string;
@@ -162,6 +164,7 @@ function clauseOf(
       on,
     },
   ): RestClause => ({
+    kind: k,
     words,
     from: f,
     pre: o.pre,

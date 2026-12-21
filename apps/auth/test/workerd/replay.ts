@@ -167,6 +167,8 @@ async function principalSeal(
   stopped: { readonly at: number; readonly by: string } | null = null,
   // A token its person made signed in (auth's madeBy and madeWith): what Repo's keys take.
   madeSignedIn = false,
+  // The id of the stored token presented, for a check that looks it up.
+  tokenId: string | null = null,
 ): Promise<string> {
   const def = WORLD[as];
   const sub: Principal = {
@@ -201,7 +203,7 @@ async function principalSeal(
             ? { kind: "signed-in" }
             : {
                 kind: "token",
-                id: token === "full" ? "t-full" : "t-fine",
+                id: tokenId ?? (token === "full" ? "t-full" : "t-fine"),
                 expiresAt: null,
                 ...(madeSignedIn ? { madeSignedIn: true as const } : {}),
               },
@@ -382,6 +384,14 @@ async function rawToken(
       return await storeRunner(as, true);
   }
 }
+
+/** `as` with a full token of theirs that's stored, as gh presents it: its seal, naming it. */
+async function tokenSeal(as: FixtureAccount): Promise<string> {
+  await rawToken(as, "personal", as);
+  return await principalSeal(as, "full", false, null, null, false, TOKEN);
+}
+/** The id of the token tokenSeal stores, and rawToken a personal one's. */
+const TOKEN = "t-personal";
 
 /** The Authorization a fixture's caller sends, or undefined for an anonymous one. */
 async function authorizationOf(
@@ -910,6 +920,8 @@ export {
   ownsRepos,
   principalSeal,
   rawToken,
+  tokenSeal,
+  TOKEN,
   resetWorld,
   send,
   sentTo,

@@ -161,7 +161,8 @@ interface BudgetRaisedMessage {
 interface BudgetTellMessage {
   readonly type: "budget/tell";
   readonly to: number;
-  readonly news: "exhausted" | "funded" | "lowered";
+  /** `settled`: to a person, that what they were asked for is over (settleAsk). */
+  readonly news: "exhausted" | "funded" | "lowered" | "settled";
   readonly by: number | null;
   readonly title: string;
   readonly at: number;

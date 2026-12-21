@@ -92,8 +92,9 @@ const isUp = (c: OrgCodespace): boolean => c.state === "Available" || c.state ==
 const stopping = spaces.rows.find((c) => isUp(c) && String(c.id) === Astro.url.searchParams.get("stop"));
 const nameOf = (c: OrgCodespace): string => c.login ?? "Somebody whose account is gone";
 /** Nothing to lose is said only when somebody looked. */
-function unpushed({ git }: OrgCodespace): string | null {
-  if (git === null) return "Nobody has looked for work that was never pushed";
+function unpushed(c: OrgCodespace): string | null {
+  const { git } = c;
+  if (git === null) return isUp(c) ? "githost looks for work that was never pushed when it goes to sleep" : "Nobody has looked for work that was never pushed";
   const said = [git.ahead > 0 ? plural(git.ahead, "commit") : "", git.uncommitted ? "changes that aren't committed" : ""].filter((w) => w !== "");
   return said.length === 0 ? null : `Never pushed: ${said.join(", and ")}`;
 }
