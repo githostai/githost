@@ -9,7 +9,6 @@ import {
   activityPath,
   agentsPath,
   codespacesPath,
-  newCodespacePath,
   branchesPath,
   releasesPath,
   deploymentsPath,
@@ -72,7 +71,7 @@ export interface MenuLink {
 }
 
 /** The "+" menu. Empty until a create page exists; the header hides the button while it is. */
-export function createMenu(me: Me, codespaces: boolean): MenuLink[] {
+export function createMenu(me: Me): MenuLink[] {
   const all: MenuLink[] = [
     {
       label: "Start a program",
@@ -93,12 +92,6 @@ export function createMenu(me: Me, codespaces: boolean): MenuLink[] {
       enabled: true,
     },
     {
-      label: "New codespace",
-      href: newCodespacePath(),
-      icon: "terminal",
-      enabled: codespaces,
-    },
-    {
       label: "New organization",
       href: newOrgPath(),
       icon: "organization",
@@ -111,14 +104,12 @@ export function createMenu(me: Me, codespaces: boolean): MenuLink[] {
     (l) =>
       l.enabled &&
       (l.href !== newRepoPath() || me.kind !== "admin") &&
-      // Only a person has codespaces of their own.
-      (l.href !== newCodespacePath() || me.kind === "user") &&
       (l.href !== newOrgPath() || me.kind === "user"),
   );
 }
 
 /** The avatar menu, after the "signed in as" header. Sign out is a form, rendered separately. */
-export function avatarMenu(me: Me, codespaces: boolean): MenuLink[] {
+export function avatarMenu(me: Me): MenuLink[] {
   const all: MenuLink[] = [
     {
       label: "Your profile",
@@ -136,7 +127,9 @@ export function avatarMenu(me: Me, codespaces: boolean): MenuLink[] {
       label: "Your codespaces",
       href: codespacesPath(),
       icon: "terminal",
-      enabled: me.kind === "user" && codespaces,
+      // Only a person has codespaces of their own. The page is theirs whether or not this githost
+      // makes new ones: it lists those they have, so the header asks nothing to offer it.
+      enabled: me.kind === "user",
     },
     {
       label: "Your organizations",

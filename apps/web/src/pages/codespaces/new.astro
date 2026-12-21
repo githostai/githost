@@ -104,7 +104,7 @@ if (form !== null && open) {
 
 const [time, mine, use] = open
   ? await Promise.all([machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null), form === null ? useOf() : null])
-  : [null, [], null];
+  : [null, { items: [], next: null, omitted: 0 }, null];
 /** Of the repository a link filled in: whether they may, and whose setup it is. */
 async function useOf(): Promise<MayUse | null> {
   if (repo === "") return null;
