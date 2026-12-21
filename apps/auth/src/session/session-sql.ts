@@ -17,7 +17,6 @@ import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
-import woken0001 from "../../migrations/session-woken/0001-also.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -49,8 +48,6 @@ const sessionMigrations: readonly Migration[] = [
   { aspect: "session-open", version: 2, name: "by-ends", sql: open0002 },
   // Likewise a column of Session.
   { aspect: "session-link", version: 1, name: "link", sql: link0001 },
-  // What else woke it: likewise a column of Session.
-  { aspect: "session-woken", version: 1, name: "also", sql: woken0001 },
   // How long a stopping one has, when it isn't its runner's hour: likewise a column of Session.
   { aspect: "session-stops", version: 1, name: "stops-by", sql: stops0001 },
 ];
@@ -87,7 +84,7 @@ const SELECT =
   COLUMNS.split(", ")
     .map((c) => "s." + c)
     .join(", ") +
-  ", g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
+  ", s.momentToldAt, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
   "g.cut AS gCut, g.text AS gText, g.setAt AS gSetAt, g.setBy AS gSetBy " +
   "FROM Session s LEFT JOIN SessionGuide g ON g.accountId = s.accountId AND g.session = s.id ";
 
@@ -301,7 +298,15 @@ function selectLastEnded(sql: SqlStorage, accountId: number): number | null {
  * one it stops), `unheard` for a running one nothing takes for, else `none` since the last ended.
  */
 function selectCompact(sql: SqlStorage, accountId: number): Session.Compact {
-  const open = selectOpen(sql, accountId);
+  return compactOf(sql, accountId, selectOpen(sql, accountId));
+}
+
+/** selectCompact, from the newest session not ended (selectOpen) where it's read already. */
+function compactOf(
+  sql: SqlStorage,
+  accountId: number,
+  open: Session.Val | undefined,
+): Session.Compact {
   return open === undefined
     ? { state: "none", since: selectLastEnded(sql, accountId), session: null }
     : open.state === "running" && open.unheardAt !== null
@@ -539,6 +544,8 @@ interface SessionMove {
   readonly kept?: readonly Inbound.KeptWork[] | null | undefined;
   /** A runner's move: what else it says. One githost makes itself says nothing more. */
   readonly said?: SessionMoveSaid | undefined;
+  /** The session as this transaction read it already, so it isn't read again. */
+  readonly before?: Session.Val | undefined;
 }
 
 /** What its runner's move says beside its state, written with it. */
@@ -565,7 +572,7 @@ function moveSession(
   now: number,
   move: SessionMove,
 ): Session.Val | undefined {
-  const before = selectSession(sql, ref);
+  const before = move.before ?? selectSession(sql, ref);
   if (before === undefined || before.state === "ended") return undefined;
   noteCompact(sql, ref.accountId);
   const to =
@@ -914,19 +921,6 @@ function setWakeRefused(
       ref.id,
     )
     .toArray();
-}
-
-/** Whether the home has been told a moment of this session. */
-function isMomentTold(sql: SqlStorage, ref: Session.Ref): boolean {
-  return (
-    sql
-      .exec(
-        "SELECT 1 FROM Session WHERE accountId = ? AND id = ? AND momentToldAt IS NOT NULL",
-        ref.accountId,
-        ref.id,
-      )
-      .toArray().length > 0
-  );
 }
 
 /**
@@ -1829,7 +1823,7 @@ export {
   setHeld,
   setStopped,
   setWakeRefused,
-  isMomentTold,
+  compactOf,
   markMomentTold,
   setWaitsUntil,
   upsertGuide,

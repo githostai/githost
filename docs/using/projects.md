@@ -110,6 +110,16 @@ In a table, change a value where you see it: choose a status, or type a number, 
 On a board, drag a card to another column and its status changes with it. Without a mouse, use the card's **⋯** menu, or
 press Space on its title and move it with the arrow keys.
 
+To move several cards at once, choose them, then drag any one of them. They land together, in the order they had,
+and one **Undo** puts them all back.
+
+- With a mouse, hold Ctrl (⌘ on a Mac) and click each card, or Shift and click to choose every card in between.
+- On a touch screen, choose **Select** in a card's **⋯** menu, then tap the others. Hold one to drag them.
+- With the keyboard, press X on each card's title, then Space on one of them and the arrow keys.
+- Without dragging, open the **⋯** menu of any chosen card: it moves or archives all of them, and says how many.
+
+Up to 50 cards move at once, within one swimlane. A card whose column someone else changed stays where it is.
+
 A table also works from the keyboard, like a spreadsheet:
 
 - The arrow keys move from cell to cell. Enter edits a cell and Escape leaves it.

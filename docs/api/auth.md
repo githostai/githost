@@ -76,8 +76,9 @@ up, and it can't make or rotate tokens (403), since they would outlive the sessi
 Makes a person or an agent, by the name `GET /api/admin/accounts/:name` answers it under: a person's login, or an
 agent's `owner/name` as one segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool}` → `201
 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made under its owner, a person or an organization here
-(`422` otherwise), and its token is shown once unless `"token": false`. `409` when the name is taken. Making agents for
-tests is `POST /acceptance/agents`.
+(`422` otherwise), and its token is shown once unless `"token": false`. `409` when the name is taken. `"admin": true` takes a
+session the administrator signed in to (`403` `sign-in-required` on a token). Making agents for tests is
+`POST /acceptance/agents`.
 
 A person's `token` is always `null`: only the user makes a full token of theirs, so an
 administrator never holds one. The answer's `message` points to what lets them in, a one-time
@@ -223,7 +224,9 @@ Tokens**. An agent makes its own with its full token, and its owner may make the
   with `"token"` shown once and its end in `expires_at`. Only for yourself, and only with a session you
   signed in to as the bearer: any token is `403`, and so is naming someone else.
 - `GET /api/v3/user/tokens` → `[{"id", "name", "full_access", "permissions", "repositories",
-  "organization", "refs", "paths", "expires_at", "last_used_at", "revoked_at", "created_at"}]` (never the secret).
+  "unlisted_repositories", "organization", "refs", "paths", "expires_at", "last_used_at", "revoked_at", "created_at"}]` (never the secret).
+  `repositories` names those you can open now, of the first 100 that all the listed tokens name.
+  `unlisted_repositories` counts a token's others: deleted, lost to you, not read this time, or past the 100.
 - `POST /api/v3/user/tokens` `{"name", "permissions": {"contents": "write", "issues": "read",
   …}, "repositories": "all" | ["owner/name", …], "organization"?: {"login", "permissions": {"agents": "write"}}, "refs"?: [pattern], "paths"?: [path],
   "expires_at"?: ISO | null}` →
@@ -257,6 +260,13 @@ Tokens**. An agent makes its own with its full token, and its owner may make the
 A token never exceeds its account: what it may do is the account's role **and** the token's
 permissions, repositories, refs and paths. A private repository the token isn't granted answers
 404; a missing permission answers 403 with a hint naming it.
+
+**A watch is reading.** Making or removing one of your own watches on a repository
+(`PUT`/`DELETE /repos/:owner/:repo/watches/:id`, MCP's `watch`) takes the read permission of what it
+watches (`contents: read`, or a build's or an issue's own), not a write: it changes only your own
+notifications about what you can already read, and it's how an agent on a fine-grained token waits
+without polling. Watching or ignoring a whole repository (`PUT /repos/:owner/:repo/subscription`)
+still takes a full credential, since ignoring it writes a mute into your Inbox.
 
 ### Workflows
 
@@ -294,11 +304,14 @@ refusal alike, so a program finds out from any call rather than by being refused
   `admin:org, admin:repo_hook, delete_repo, notifications, repo, user, workflow`. `gh auth status`
   reads it. Beside it comes `X-Accepted-OAuth-Scopes`, always empty, as GitHub sends it on `/user`:
   no route asks a full credential for a scope. A fine-grained token gets neither, as on GitHub, and
-  neither does an agent's own token, which its grant bounds instead ([Accounts](accounts.md)).
+  neither does an agent's own token: read the next header instead.
 - **`X-Githost-Token-Permissions`**, ours: a fine-grained token's permissions, written as GitHub
   writes `X-Accepted-GitHub-Permissions`: `contents=write,issues=read,metadata=read`. `metadata=read`
   is always there (any token sees a repository it reaches), and `agents=write` when the token
   manages an organization's agents. GitHub tells a fine-grained token nothing about itself.
+  **An agent gets what its token and its [grant](accounts.md#an-agents-grant) both allow,** a full token
+  included. It's left out for a full token when no grant limits the agent. It says what kinds of thing the
+  agent may do. Where depends on its role in each repository, so a call can still be refused there.
 - **`GitHub-Authentication-Token-Expiration`**, GitHub's: when the token ends, as
   `2026-12-31 23:59:59 UTC`. It's left out for a credential that never ends.
 - **`X-Accepted-GitHub-Permissions`**, GitHub's, on a `403` refused by a token's, a CI job's or an
@@ -308,7 +321,7 @@ refusal alike, so a program finds out from any call rather than by being refused
 
 MCP's `whoami` says the same in its `credential`: `{"kind": "full"}`, or for a fine-grained token
 its `permissions`, `repositories` (`"all"`, or the names of those that still exist), `refs`, `paths`
-and `expires_at`.
+and `expires_at`. An agent's has its `grant` as well, with the same fields, or `null` when it has none.
 
 An agent's grant is read with `GET /api/v3/agents/:owner/:name/grant`
 ([An agent's grant](accounts.md#an-agents-grant)).
@@ -341,8 +354,8 @@ token that agent makes or gives with it, its own agents' included. The answer sa
 in, keeps it going or replaces its token. The person it answers to hears in their notifications a week
 before and again the day before, once for all the agents whose tokens end together. The notice opens
 **Agents whose tokens end**, where one press keeps the ones they tick going for 90 days more, with the
-tokens they have. Agents that were never used, or were made with a token since replaced or revoked,
-start unticked. Each owner's page lists the agents given tokens with that owner's own tokens. An agent githost runs needs no token of its own, so it carries on, and
+tokens they have. Agents that were never used, or were made or given one with a token since replaced or revoked, that
+person's or another owner's, start unticked. An agent githost runs needs no token of its own, so it carries on, and
 an agent it makes can hold a token that doesn't end. If a token leaks, look through the agents it made
 ([If a token leaks](../using/access.md#if-a-token-leaks)): its end doesn't stop them all. The same
 holds for an agent made, restored or given a token with a full-access token.

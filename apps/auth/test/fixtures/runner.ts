@@ -20,6 +20,9 @@ const runnerView: Runner.View = {
   online: false,
   revokedAt: null,
   revokedBy: null,
+  endsAt: null,
+  claudeSignedIn: null,
+  conditions: [],
 };
 
 const made: Join.Made = {
@@ -139,32 +142,6 @@ const getMissing = {
   answer: { type: "not-found", message: "No such runner" },
   match: ["type"],
 } satisfies Fixture<null, Runner.View>;
-
-const resize = {
-  name: "a person sizes their runner",
-  method: "PUT",
-  route: "/runners/:id/capacity",
-  path: "/runners/r1/capacity",
-  account: "person",
-  caller: { kind: "seal", as: "person", token: "session" },
-  body: { capacity: 8 },
-  status: 200,
-  answer: { ...runnerView, capacity: 8 },
-  match: ["id", "capacity"],
-} satisfies Fixture<Runner.Capacity, Runner.View>;
-
-const capacity = {
-  name: "a capacity past 64 is refused",
-  method: "PUT",
-  route: "/runners/:id/capacity",
-  path: "/runners/r1/capacity",
-  account: "person",
-  caller: { kind: "seal", as: "person", token: "session" },
-  body: { capacity: 65 },
-  status: 422,
-  answer: { type: "invalid", message: "capacity is 1 to 64" },
-  match: ["type"],
-} satisfies Fixture<Runner.Capacity, Runner.View>;
 
 const allowAgent = {
   name: "a person lets their agent start agents on their computer",
@@ -400,6 +377,32 @@ const link = {
   match: [],
 } satisfies Fixture<Inbound.RunnerLinkMessage, null>;
 
+const said = {
+  name: "the session-moved consumer says nobody is signed in on a computer",
+  method: "POST",
+  route: "/runner/said",
+  path: "/runner/said",
+  account: "person",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "person",
+  },
+  body: {
+    kind: "runner/said",
+    ownerId: ACCOUNTS.person,
+    runner: "r1",
+    claudeSignedIn: false,
+    conditions: ["Couldn't find a Claude Code sign-in on this computer"],
+    capacity: 4,
+    at: 1,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.RunnerSaidMessage, null>;
+
 const placeSet = {
   name: "a person chooses the computer their agent runs on",
   method: "PUT",
@@ -439,13 +442,12 @@ const RUNNER_FIXTURES = {
   list,
   get,
   getMissing,
-  resize,
-  capacity,
   allowAgent,
   allowedList,
   disallow,
   remove,
   link,
+  said,
   verifyRunner,
   verifyOrgRunner,
   verifyRemoved,

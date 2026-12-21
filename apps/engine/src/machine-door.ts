@@ -44,6 +44,8 @@ const OPS = new Set([
   "lately",
   "changes",
   "diff",
+  "names",
+  "search",
   "ports",
   "watch",
   "draft",
@@ -59,11 +61,27 @@ type MachineOp =
   | "lately"
   | "changes"
   | "diff"
+  | "names"
+  | "search"
   | "ports"
   | "watch"
   | "draft"
   | "commit"
   | "health";
+
+/**
+ * What a page left open asks by itself (what changed lately, to hear of
+ * the month's limit; the agent's changes; what's listening; the files' names), and its terminal joined
+ * again when a connection drops, and hearing when what it has open changes: that's nobody in it.
+ */
+const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
+  "lately",
+  "changes",
+  "ports",
+  "names",
+  "shell",
+  "watch",
+]);
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
 
@@ -104,6 +122,7 @@ const PASSED = [
   "length",
   "within",
   "terminal",
+  "as",
   "cols",
   "rows",
   "auto",
@@ -114,6 +133,13 @@ const PASSED = [
   "author_name",
   "author_email",
   "asked",
+  // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
+  "case",
+  "word",
+  "regex",
+  "include",
+  "ignored",
+  "page",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
@@ -205,14 +231,13 @@ async function relay(
   now: () => number,
   pipe: ShellPipe,
 ): Promise<Response> {
-  // What a page left open asks by itself is nobody in it: what changed lately (to hear of the month's limit), the
-  // agent's changes, what's listening, and its terminal joined again when a connection drops.
-  // So is hearing when a file it has open changes, the read that follows, and unsaved words sent only for it (`auto=1`).
   const search = new URL(request.url).searchParams;
   const url = doorUrl(op, search);
   const headers = new Headers({ [DOOR_HEADER]: key });
+  // A read a page makes again because a file it has open changed, and unsaved words sent only because somebody else's
+  // change came into them, say so with `auto=1`.
   const byItself =
-    ["lately", "changes", "ports", "shell", "watch"].includes(op) ||
+    ASKED_BY_THE_PAGE.has(op) ||
     ((request.method === "GET" || op === "draft") &&
       search.get("auto") === "1");
   if (!byItself) visits.touch(now());
@@ -238,13 +263,14 @@ async function relay(
     });
   }
   // `content-digest` both ways: the door keeps nothing damaged on its way in, and the page checks
-  // what it reads.
+  // what it reads. `x-githost-find` is what to find: never in the address, which logs keep.
   for (const name of [
     "content-type",
     "content-length",
     "content-digest",
     "if-none-match",
     "if-match",
+    "x-githost-find",
   ]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);

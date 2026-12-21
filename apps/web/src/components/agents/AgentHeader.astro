@@ -12,6 +12,7 @@
  *
  * @example <AgentHeader login="ines/builder-7" short="builder-7" state={s} viewer="ines" … />
  */
+import { gist } from "../../lib/feedrows";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import type { AgentState } from "../../lib/account/agent-state";
@@ -20,7 +21,7 @@ import type { Outran } from "../../lib/account/spend-since";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
-import { agentPath, orgPath, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, orgPath, peoplePath, profilePath, repoPath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, goalHref, goalWords, usd, type AgentSession, type Budget } from "../../lib/sessions";
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
@@ -80,6 +81,12 @@ interface Props {
   startHere?: boolean | undefined;
   /** Why it rests, for whoever it answers to, while it rests (agent-header.ts); null for nothing to say. */
   resting?: RestShown | null | undefined;
+  /** Its last words to the viewer, with nothing back from them since, on the page that has them whole (`#said-<id>`). */
+  wrote?: { readonly id: string; readonly at: number; readonly text: string } | null | undefined;
+  /** Where on this page the viewer answers it; null where they can't write to it here. */
+  answerAt?: string | null | undefined;
+  /** Repositories it's meant to work in and has no role in yet: said while it waits, since that may be what stopped it. */
+  noRole?: readonly string[] | undefined;
   /** Opening this page reaches for it, so an agent done for now is started; not on a past conversation, which is read. */
   reaches?: boolean | undefined;
   /** Revoked with its person, whose account an administrator revoked: said to those who may revoke it. */
@@ -89,8 +96,14 @@ interface Props {
   /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
   outran?: Outran | null | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wrote = null, answerAt = null, noRole = [], reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
+// The state says whose answer it waits for; with its words under it, the rest needn't say that again.
+const waits: RestShown | null = (() => {
+  if (resting === null || resting.kind !== "waiting" || resting.asking === null) return resting;
+  const clauses = resting.clauses.filter((c) => c.from?.text !== resting.asking);
+  return clauses.length === 0 ? null : { ...resting, clauses };
+})();
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
@@ -116,6 +129,14 @@ const asleep = state.live && state.state !== "running" && state.state !== "start
 // Working: on its goal, in the person's terms.
 const goal = state.label === "Working" && live !== undefined ? live.goal : null;
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
+// It waits for the viewer's words, which start it as they're sent: waking it without them would only spend.
+const answers = state.state === "asking" && state.label === "Waiting for you" && answerAt !== null;
+// Who can give it the role it lacks, from the repository's name alone: the reader, in their own, by the Access page's form
+// with it filled in; else whoever administers it, whom its People page names. The Access page is only for who may change
+// settings, so a link there would be a 404 to anyone else.
+const owners = [...new Set(noRole.map((r) => r.split("/")[0] ?? ""))];
+const ownOnly = owners.length === 1 && owners[0] === viewer;
+const giveHere = noRole.length === 1 && ownOnly ? `${repoSettingsPath(noRole[0]!, "access")}?${new URLSearchParams({ add: "1", login }).toString()}` : null;
 const ending = live !== undefined && live.state === "stopping";
 const running = state.live && !ending;
 // What it may use: its keys (null: not the viewer's to see) and whether it holds the viewer's Claude login now.
@@ -169,7 +190,15 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {state.unheard !== undefined && steer && !halted && <a href={`${sessionsPath(login, { confirm: "renew" })}#renew`}>Restart…</a>}
         </span>}
       </p>
-      {resting !== null && <Resting rest={resting} viewer={viewer} stateAt={state.at} />}
+      {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
+          read, by SinceLooked's script: read, it's news they have. */}
+      {wrote !== null && (state.state === "asking" || state.state === "done") && (
+        <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
+      )}
+      {state.state === "asking" && noRole.length > 0 && (
+        <p class="ah-wrote ink-links">It has no role yet in {noRole.map((r, i) => <>{i > 0 && (i === noRole.length - 1 ? " or " : ", ")}<a href={repoPath(r)}>{r}</a></>)}. {giveHere !== null ? <a href={giveHere}>Give it one</a> : ownOnly ? "You can give it one in each repository's Access settings." : noRole.length === 1 ? <>Whoever administers it can give it one: its <a href={peoplePath(noRole[0]!)}>People</a> page says who.</> : "Whoever administers each can give it one, as its People page says."}</p>
+      )}
+      {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line facts-line">
         {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>started by <a href={whoHref(creator)}>{who(creator)}</a></span>}
         {forWhom !== null && <span>for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}
@@ -209,7 +238,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {steer && !halted && (running
             ? !goalHere && <Button href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
             : !state.live && !startHere && <Button href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
-          {steer && !halted && asleep && (
+          {answers && answerAt !== null && <Button href={answerAt} variant="primary" icon="comment">Answer</Button>}
+          {steer && !halted && asleep && !answers && (
         <form method="post" action={sessionsPath(login)} class="ah-wake">
           <input type="hidden" name="session" value={live.id} />
           <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>
@@ -264,8 +294,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   </div>
 </header>
 {/* On its Claude limit, a wake as the page opens would only be refused again: githost starts it when the limit resets.
+    One that asked the viewer something waits for the answer, which starts it.
     One that kept failing the same way is started by a press: each look would set it off again (githost#240). */}
-{reaches && steer && !halted && asleep && state.next !== "wait" && state.keptFailing !== true && (
+{reaches && steer && !halted && asleep && !answers && state.next !== "wait" && state.keptFailing !== true && (
   <form method="post" action={sessionsPath(login)} data-wake-on-open hidden>
     <input type="hidden" name="session" value={live.id} />
     <input type="hidden" name="action" value="wake" />
@@ -300,6 +331,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   /* A name inside "started by ines" is told from the words around it by more than color (WCAG 1.4.1):
      a quiet underline, as Notifications' sentences have. */
   .ah-line a { text-decoration: underline; text-decoration-color: var(--border-default); text-underline-offset: 0.2em; }
+  .ah-wrote { margin: 0; max-inline-size: var(--measure); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .ah-wrote q { color: var(--fg-default); }
   .ah-uses { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* Its money, then its acts, on the right: More never takes a row of its own. */
   .ah-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-parts); }

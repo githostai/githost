@@ -8,6 +8,7 @@ import migration0011 from "../../migrations/credential/0011-origin.sql";
 import migration0012 from "../../migrations/credential/0012-session-index.sql";
 import migration0013 from "../../migrations/credential/0013-token-changed.sql";
 import migration0014 from "../../migrations/credential/0014-token-replaced.sql";
+import migration0015 from "../../migrations/credential/0015-ending-givers.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -34,6 +35,12 @@ const credentialMigrations: readonly Migration[] = [
     version: 14,
     name: "token-replaced",
     sql: migration0014,
+  },
+  {
+    aspect: "credential",
+    version: 15,
+    name: "ending-givers",
+    sql: migration0015,
   },
 ];
 
@@ -403,6 +410,79 @@ function pageTokenAgents(
     .toArray();
 }
 
+/**
+ * Record that a token of this person's added computer `runnerId` of `ownerId` (githost#549); a repeat,
+ * as a computer collects again, changes nothing.
+ */
+function insertTokenRunner(
+  sql: SqlStorage,
+  row: Credential.TokenRunner & { readonly name: string; readonly at: number },
+): void {
+  sql.exec(
+    "INSERT INTO TokenRunner (tokenId, ownerId, runnerId, name, at) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT (tokenId, runnerId) DO NOTHING",
+    row.tokenId,
+    row.ownerId,
+    row.runnerId,
+    row.name,
+    row.at,
+  );
+}
+
+/** Whether token `tokenId` (null: any of this person's) added a computer that's still recorded. */
+function hasTokenRunners(sql: SqlStorage, tokenId: string | null): boolean {
+  return (
+    (tokenId === null
+      ? sql.exec("SELECT 1 FROM TokenRunner LIMIT 1")
+      : sql.exec("SELECT 1 FROM TokenRunner WHERE tokenId = ? LIMIT 1", tokenId)
+    ).toArray().length > 0
+  );
+}
+
+/**
+ * A page of the computers token `tokenId` (null: every token of this person's) added, past `after`, in
+ * the key's order.
+ */
+function pageTokenRunners(
+  sql: SqlStorage,
+  tokenId: string | null,
+  after: { readonly tokenId: string; readonly runnerId: string } | null,
+  limit: number,
+): readonly Credential.TokenRunner[] {
+  const columns = "SELECT tokenId, ownerId, runnerId FROM TokenRunner ";
+  if (tokenId !== null)
+    return sql
+      .exec<Credential.TokenRunner>(
+        columns +
+          "WHERE tokenId = ? AND runnerId > ? ORDER BY runnerId LIMIT ?",
+        tokenId,
+        after?.runnerId ?? "",
+        limit,
+      )
+      .toArray();
+  return sql
+    .exec<Credential.TokenRunner>(
+      columns +
+        "WHERE (tokenId, runnerId) > (?, ?) ORDER BY tokenId, runnerId LIMIT ?",
+      after?.tokenId ?? "",
+      after?.runnerId ?? "",
+      limit,
+    )
+    .toArray();
+}
+
+/** Forget a computer a token added: its owner has heard the token ended. */
+function deleteTokenRunner(
+  sql: SqlStorage,
+  row: { readonly tokenId: string; readonly runnerId: string },
+): void {
+  sql.exec(
+    "DELETE FROM TokenRunner WHERE tokenId = ? AND runnerId = ?",
+    row.tokenId,
+    row.runnerId,
+  );
+}
+
 /** Delete the web session with this hash, if there is one. */
 function deleteTokenSession(
   sql: SqlStorage,
@@ -451,7 +531,7 @@ function deleteExpiredTokenSessions(
  * Returns how many were deleted; fewer than a page means none are left.
  */
 function pruneEndedTokens(sql: SqlStorage, now: number): number {
-  return sql
+  const deleted = sql
     .exec<{ tokenId: string }>(
       "DELETE FROM Token WHERE rowid IN (SELECT rowid FROM Token WHERE kind = 'p' AND " +
         ENDED +
@@ -461,7 +541,12 @@ function pruneEndedTokens(sql: SqlStorage, now: number): number {
       now - ENDED_TOKEN_KEEP_MS,
       RETENTION_PAGE,
     )
-    .toArray().length;
+    .toArray();
+  // The computers a token added go with it: they ended at its end, and nothing asks after them since.
+  if (hasTokenRunners(sql, null))
+    for (const { tokenId } of deleted)
+      sql.exec("DELETE FROM TokenRunner WHERE tokenId = ?", tokenId);
+  return deleted.length;
 }
 
 /** The retention pass's wake mark. */
@@ -741,6 +826,10 @@ export {
   changeToken as change,
   revokeAllTokens as revokeAll,
   insertTokenAgent,
+  insertTokenRunner,
+  hasTokenRunners,
+  pageTokenRunners,
+  deleteTokenRunner,
   pageTokenAgents,
   deleteTokenSession as deleteSession,
   deleteSessionTokenByHash,

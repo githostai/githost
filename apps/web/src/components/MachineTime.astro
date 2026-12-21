@@ -1,45 +1,65 @@
 ---
 /**
  * What an account's cloud machines took this month (repo's machine-time, through lib/account/billing.ts
- * machineTimeOf): used, the most they may and when the month turns, in settings rows, with what an hour of
- * each size takes beside them. It's a limit and never a bill: nobody is charged by it, and it says so.
+ * machineTimeOf): how much of the limit, who used the most, and the limit its own people set, whose form
+ * posts to the page (setMachineLimit there). Where whoever runs the githost set one too, it says which of
+ * the two applies. It's a limit and never a bill: nobody is charged by it, and it says so.
  *
- * @example <MachineTime time={t} />
+ * @example <MachineTime time={t} action={here} />
  */
 import { AGENT_SIZES, AGENT_SIZE_WORDS } from "@githost/lib/agent-size";
-import type * as Tenant from "@githost/repo/tenant";
+import type { MachineTimeView } from "../lib/account/billing";
+import { MACHINE_LIMIT_ACTION } from "../lib/billing";
+import AgentName from "./AgentName.astro";
+import Button from "./Button.astro";
 import Flash from "./Flash.astro";
 import Time from "./Time.astro";
-import { usdDown, usdExact } from "../lib/money";
+import { usdDown, usdExact, usdRow } from "../lib/money";
 
 interface Props {
-  time: Tenant.MachineTime.State;
+  time: MachineTimeView;
+  /** Where the form posts: the page itself. */
+  action: string;
   /** An organization's (its owners see it): the text speaks of the organization, not "you". */
   org?: boolean;
 }
-const { time: t, org = false } = Astro.props;
+const { time: t, action, org = false } = Astro.props;
 const money = (micros: number) => usdExact(micros / 1e6);
 /** The hourly rates, each to as many places as the finest of them needs, so the column reads evenly. */
 const places = Math.max(...AGENT_SIZES.map((size) => money(t.rates[size]).split(".")[1]?.length ?? 2));
 const rate = (micros: number) =>
   `$${(micros / 1e6).toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places })}`;
-const limit = t.limitMicros;
+const { limitMicros: limit, siteLimitMicros: site, ownLimitMicros: own } = t;
 const share = limit === null ? null : limit === 0 ? 1 : Math.min(1, t.usedMicros / limit);
 const reached = limit !== null && t.usedMicros >= limit;
+/** The account's own is the one that applies: the site's does when they're the same. */
+const ours = own !== null && limit !== site;
 const month = new Date(`${t.period}-01T00:00:00Z`).toLocaleString("en-US", { month: "long", timeZone: "UTC" });
-const whose = org ? "this organization's" : "your";
+const [whose, Whose, tells] = org
+  ? ["this organization's", "This organization's", "the organization's owners"]
+  : ["your", "Your", "you"];
+const computer = `a computer of ${org ? "someone's" : "your"} own`;
+/** As many as fit without scrolling past the rest of the page; the others open beneath them. */
+const SHOWN = 5;
+const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
 ---
 <section class="set-sec" id="machines" aria-labelledby="machines-h">
   <h2 id="machines-h">Cloud machines</h2>
-  <p class="set-sub">The time {whose} agents and codespaces spend on this githost's own machines. Time on a computer of {org ? "someone's" : "your"} own isn't counted.</p>
+  <p class="set-sub">The time {whose} agents and codespaces spend on this githost's own machines. Time on {computer} isn't counted.</p>
   {reached && (
     <Flash variant="attention" title={`${month}'s limit is reached.`} live={false}>
-      Nothing new starts on a cloud machine until <Time at={t.endsAt} format="moment" />, or until whoever runs this githost raises the limit. Agents then carry on by themselves, and a codespace waits to be opened. Until then, agents can run on a computer of {org ? "someone's" : "your"} own.
+      Nothing new starts on a cloud machine until <Time at={t.endsAt} format="moment" />, or until {ours ? <>{whose} limit is <a href="#machine-limit">raised</a></> : "whoever runs this githost raises the limit"}. Agents then carry on by themselves, and a codespace stays asleep until {org ? "someone opens" : "you open"} it. Until then, agents can run on {computer}.
     </Flash>
   )}
   <dl class="set-sheet mt-facts">
     <div class="set-row">
-      <dt class="set-row-h">Used in {month}</dt>
+      <dt class="set-row-main">
+        <span class="set-row-h">Used in {month}</span>
+        {site !== null && own !== null && (
+          <span class="set-row-d">{ours ? `${Whose} own limit applies. It's lower than this githost's, ${money(site)}.` : own === site ? `This githost's limit applies. ${Whose} own is the same.` : `This githost's limit applies. It's lower than ${org ? "this organization's" : "yours"}, ${money(own)}.`}</span>
+        )}
+        {site !== null && own === null && <span class="set-row-d">This githost's limit applies.</span>}
+      </dt>
       <dd class="mt-val">
         <span>{t.usedMicros === 0 ? `Nothing yet${limit === null ? ", no limit" : `, of ${money(limit)}`}` : <>{usdDown(t.usedMicros / 1e6)}{limit === null ? ", no limit" : <> of {money(limit)}</>}</>}</span>
         {share !== null && <span class="mt-bar" aria-hidden="true"><span style={`width: ${(share * 100).toFixed(1)}%`}></span></span>}
@@ -48,27 +68,68 @@ const whose = org ? "this organization's" : "your";
     {t.running > 0 && (
       <div class="set-row">
         <dt class="set-row-h">Running now</dt>
-        <dd class="mt-val"><span>{t.running.toLocaleString("en-US")}</span></dd>
+        <dd class="mt-val"><span>{t.running.toLocaleString("en-US")}{reached && ", finishing up"}</span></dd>
       </div>
     )}
     <div class="set-row">
       <dt class="set-row-h">Starts again from zero</dt>
       <dd class="mt-val"><span><Time at={t.endsAt} format="moment" /></span></dd>
     </div>
+  </dl>
+  <form method="post" action={action} class="set-sheet" id="machine-limit">
+    <div class="set-row">
+      <div class="set-row-main">
+        <label for="machine-limit-usd" class="set-row-h">{Whose} monthly limit, in dollars</label>
+        <p class="set-row-d" id="machine-limit-hint">At 80% and at the limit, githost tells {tells} in Notifications. At the limit nothing new starts, and an agent that's working has ten minutes to finish what it's doing; then its work is saved and it sleeps, with its memory, until the month turns or the limit is raised. Leave it empty for no limit{site === null ? "" : " but this githost's"}.</p>
+      </div>
+      <div class="set-row-side">
+        <span class="mt-field"><span class="mt-cur" aria-hidden="true">$</span><input id="machine-limit-usd" name="limit" type="text" inputmode="decimal" autocomplete="off" aria-describedby="machine-limit-hint" value={own === null ? "" : money(own).slice(1).replaceAll(",", "")} /></span>
+        <Button type="submit" name="action" value={MACHINE_LIMIT_ACTION}>Save</Button>
+      </div>
+    </div>
+  </form>
+  {t.most.length > 0 && (
+    <>
+      <h3 id="machines-most-h">Used the most in {month}</h3>
+      <div class="set-sheet">
+        {lists.map((list, i) => {
+          const rows = (
+            <ol class="set-rows" aria-labelledby="machines-most-h">
+              {list.map((u) => (
+                <li class="set-row mt-by">
+                  <span class="set-row-h">{u.kind === "codespace" ? <>Codespace {u.name}</> : u.login === null ? "An agent that's gone" : <AgentName login={u.login} />}</span>
+                  <span class="mt-val">{usdRow(u.micros / 1e6)}</span>
+                </li>
+              ))}
+            </ol>
+          );
+          return list.length === 0 ? null : i === 0 ? rows : (
+            <details class="mt-rest">
+              <summary>{list.length.toLocaleString("en-US")} more</summary>
+              {rows}
+              {t.more && <p class="mt-cut">These are the {t.most.length.toLocaleString("en-US")} that used the most.</p>}
+            </details>
+          );
+        })}
+        {t.running > 0 && <p class="mt-cut">A machine that's running joins this list when it's next charged, within the hour. The total above counts it already.</p>}
+      </div>
+    </>
+  )}
+  <h3 id="machines-rates-h">What an hour costs</h3>
+  <dl class="set-sheet mt-facts" aria-labelledby="machines-rates-h">
     {AGENT_SIZES.map((size) => (
       <div class="set-row">
-        <dt class="set-row-main"><span class="set-row-h">An hour of {size}</span><span class="set-row-d">{AGENT_SIZE_WORDS[size]}</span></dt>
+        <dt class="set-row-main"><span class="set-row-h">{size}</span><span class="set-row-d">{AGENT_SIZE_WORDS[size]}</span></dt>
         <dd class="mt-val"><span>{rate(t.rates[size])}</span></dd>
       </div>
     ))}
   </dl>
   <p class="mt-note">
-    Nobody is charged by this. It's {limit === null ? "what the machines cost to run, at the rates above" : "a limit on what the machines cost to run, set by whoever runs this githost, at the rates above"}.{" "}
-    {limit !== null && <>At 80% and at the limit, githost tells {org ? "the organization's owners" : "you"} in Notifications. </>}
-    What an agent spends on Claude is its own budget, on its page.
+    Nobody is charged by this. It's what the machines cost to run, at the rates above.
   </p>
 </section>
 <style>
+  #machines > h3 { margin-top: var(--space-parts); }
   .mt-facts { margin: 0; }
   .mt-facts dd { margin: 0; }
   .mt-facts dt.set-row-main { display: flex; flex-direction: column; }
@@ -84,9 +145,18 @@ const whose = org ? "this organization's" : "your";
   /* As PlanUsage's: ink on a hairline track, and the text carries the number. */
   .mt-bar { display: block; width: 12rem; height: 4px; background: var(--border-default); }
   .mt-bar > span { display: block; height: 100%; background: var(--fg-default); }
+  .mt-field { position: relative; display: inline-block; width: 8rem; }
+  .mt-cur { position: absolute; left: var(--space-3); top: 50%; transform: translateY(-50%); color: var(--fg-muted); pointer-events: none; }
+  .mt-field input { width: 100%; padding-left: calc(var(--space-parts) + 1ch) /* spacing: clears the $ drawn inside the field */; font-variant-numeric: tabular-nums; }
+  .mt-by { flex-direction: row; align-items: center; }
+  .mt-by .set-row-h { min-width: 0; overflow-wrap: anywhere; }
+  .mt-rest { border-top: 1px solid var(--border-muted); }
+  .mt-rest > summary { padding: var(--pad-sheet); font-size: var(--text-sm); color: var(--fg-muted); cursor: pointer; }
+  .mt-rest > .set-rows { border-top: 1px solid var(--border-muted); }
+  .mt-cut { margin: 0; padding: var(--pad-sheet); border-top: 1px solid var(--border-muted); font-size: var(--text-meta); color: var(--fg-muted); }
   .mt-note { margin: 0; padding-inline: var(--head-inset); max-width: 46rem; font-size: var(--text-meta); color: var(--fg-muted); }
   @media (max-width: 33.99rem) {
-    .mt-val { align-items: flex-start; text-align: left; width: 100%; }
+    .mt-facts .mt-val { align-items: flex-start; text-align: left; width: 100%; }
     .mt-bar { width: 100%; }
   }
 </style>

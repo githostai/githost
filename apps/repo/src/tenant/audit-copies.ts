@@ -4,7 +4,6 @@ import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
-import * as AuditNames from "./audit-names.ts";
 import * as DirectorySql from "./directory/directory-sql.ts";
 import type * as Tenant from "./tenant.ts";
 import { contract, isInt, isObject, isStr, type Json } from "./tenant-parse.ts";
@@ -85,14 +84,7 @@ function keep(access: Tenant.ContextAccess, body: Json, now: number): void {
   const parsed = copies.map(parseCopy);
   countItems(parsed.length);
   context.storage.transactionSync(() => {
-    const { named, heard } = AuditSql.insertCopies(
-      context.sql,
-      origin,
-      parsed,
-      now,
-    );
-    countItems(named);
-    if (heard > 0) AuditNames.heard(context.sql, now);
+    countItems(AuditSql.insertCopies(context.sql, origin, parsed, now));
   });
 }
 

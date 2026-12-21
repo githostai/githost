@@ -82,7 +82,7 @@ function receiveCiMessage(
     case "ci/abandon-artifact":
       return CiArtifactsOps.receiveAbandon(access.context, message, Date.now());
     case "ci/abandon-cache":
-      return CiCachesOps.receiveAbandon(access.context, message, Date.now());
+      return CiCachesOps.receiveAbandon(access.context, message);
     default:
       return Queue.unknownMessage(message);
   }

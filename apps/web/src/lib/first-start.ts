@@ -1,0 +1,78 @@
+// What an agent's start form says before its first start (githost#648): where it works, and any repository
+// it was named for and can't work in, so nobody gives it work it can't reach.
+import type { MayDo, MaySentence } from "./account/may-do.ts";
+
+export interface FirstStart {
+  /** The agent, as a repository's Collaborators page is asked to add it. */
+  readonly login: string;
+  /** Straight after New agent. */
+  readonly made: boolean;
+  /** Where it works and what it can do there; null where nothing's known of it, or it can work in none of them. */
+  readonly works: MaySentence | null;
+  /** The repositories it was named for and has no access to, as `owner/name`. */
+  readonly shutOut: readonly string[];
+  /** The public ones it was named for with no role there: it reads them, opens issues and comments, as anyone can. */
+  readonly takesPart: readonly string[];
+  /** Whether it can open pull requests with changes of its own. */
+  readonly opensPulls: boolean;
+  /** The model and effort chosen as it was made weren't kept. */
+  readonly modelUnset: boolean;
+  /** Where it's made a token, for running it outside githost. */
+  readonly tokens: string;
+}
+
+/**
+ * `has` is every repository it has a role in, by name, as its owner's account lists them; null where that
+ * isn't all of them. A team's aren't there, and another owner's reach the list a moment after they're
+ * given. So one is said to be shut out only when it isn't listed and either its own owner has it, whose
+ * list is exact, or making the agent just said it wasn't given (`without`).
+ * `part` is what making it said it only takes part in.
+ */
+export function firstStart(q: {
+  readonly login: string;
+  readonly may: MayDo;
+  readonly made: string | null;
+  readonly without: readonly string[];
+  readonly part: readonly string[];
+  readonly has: readonly string[] | null;
+  /** Whose agent it is; null for an organization's, whose grant is all the access it needs. */
+  readonly person: string | null;
+  readonly tokens: string;
+}): FirstStart {
+  const lower = (s: string) => s.toLowerCase();
+  const has = q.has === null ? null : new Set(q.has.map(lower));
+  const said = new Set(q.without.map(lower));
+  const own = q.person === null ? null : `${lower(q.person)}/`;
+  const works = q.may?.works.says ?? null;
+  const shutOut =
+    has === null
+      ? []
+      : (works?.repos ?? []).filter(
+          (r) =>
+            !has.has(lower(r)) &&
+            ((own !== null && lower(r).startsWith(own)) || said.has(lower(r))),
+        );
+  const joins = new Set(q.part.map(lower));
+  const takesPart = (works?.repos ?? []).filter(
+    (r) =>
+      joins.has(lower(r)) &&
+      has?.has(lower(r)) !== true &&
+      !shutOut.includes(r),
+  );
+  const left = (works?.repos ?? []).filter(
+    (r) => !shutOut.includes(r) && !takesPart.includes(r),
+  );
+  const none =
+    shutOut.length + takesPart.length > 0 &&
+    left.length + (works?.more ?? 0) === 0;
+  return {
+    login: q.login,
+    made: q.made !== null,
+    works: works === null || none ? null : { ...works, repos: left },
+    shutOut,
+    takesPart,
+    opensPulls: q.may?.opensPulls === true && !none,
+    modelUnset: q.made === "no-model",
+    tokens: q.tokens,
+  };
+}

@@ -81,6 +81,11 @@ interface RoleAnswer {
   /** Folders and files narrowing writes; empty when no grant narrows them. */
   readonly paths: readonly GrantScope[];
   /**
+   * The principal has a collaborator row of its own here, so it was told of this repository by name.
+   * Absent in an answer from code that predates the field: no.
+   */
+  readonly named?: boolean | undefined;
+  /**
   /**
    * Whom a required review counts the principal as, where that isn't itself: an agent an agent made,
    * holding no role here that somebody gave it, counts as the nearest agent above it that was given
@@ -151,8 +156,18 @@ interface AgentStop {
   readonly top?: string | null;
 }
 
+/**
+ * A grant as its home answers it, for whoever judges the agent by it. `repos` is "roles" for an
+ * organization's own agent: it works where it holds a role, and the list its stored grant keeps only says
+ * which roles that grant gave (githost#609). A value of its own, never "all", so every reader says what it
+ * does with it: "all" also stands for the whole organization, which "roles" never does by itself.
+ */
+type ServedGrant = Omit<AgentGrant, "repos"> & {
+  readonly repos: AgentGrant["repos"] | "roles";
+};
+
 /** A grant as /reach/role answers it: with its version. */
-type RoleGrant = AgentGrant & { readonly version: number };
+type RoleGrant = ServedGrant & { readonly version: number };
 
 /**
  * `GET /reach/grants/:accountId`: an agent homed here, its grant's version, the grant (null:
@@ -162,7 +177,7 @@ type RoleGrant = AgentGrant & { readonly version: number };
 interface GrantAnswer {
   readonly accountId: number;
   readonly version: number;
-  readonly grant: AgentGrant | null;
+  readonly grant: ServedGrant | null;
   readonly stopped: AgentStop | null;
   /** Who stopped it last, by login, kept once it begins again; null when it was revoked or retired. */
   readonly stoppedBy: string | null;
@@ -363,6 +378,34 @@ interface BulkAccessBody {
 }
 
 const MAX_BULK_GRANTS = 100;
+
+/**
+ * `POST /reach/named` (auth `named`, on the seal of the person making the agent): the repositories here that
+ * a new agent's grant names, each to be given at `role` (githost#648). `agentId` null asks which couldn't be,
+ * before the agent is made, and writes nothing. At most MAX_BULK_GRANTS.
+ */
+interface NamedBody {
+  readonly repos: readonly number[];
+  readonly role: Role;
+  readonly agentId: number | null;
+}
+
+/**
+ * Those that can't be given, or weren't: `not-found` where the person can't read it, as for one that isn't
+ * here at all; `not-admin` where they read it, on this credential, and don't administer it.
+ */
+interface NamedAnswer {
+  readonly refused: readonly {
+    readonly repoId: number;
+    readonly why: "not-found" | "not-admin";
+  }[];
+  /**
+   * Those the person reads that are public, whether or not they may give them. An agent with no role still
+   * reads one, and opens issues and comments there as its grant allows; in any other it can do nothing. By the
+   * repository being public, never by the person reading it.
+   */
+  readonly open: readonly number[];
+}
 const MAX_ROLES_ACCOUNTS = 64;
 
 /** Each (repository, account) pair with a role by the one rule; a pair without one is left out. */
@@ -1028,6 +1071,7 @@ export type {
   EndAnswer,
   GrantAnswer,
   RoleGrant,
+  ServedGrant,
   WhichBody,
   Leaving,
   WhichAnswer,
@@ -1040,6 +1084,8 @@ export type {
   MentionedQuery,
   MentionedAnswer,
   BulkAccessBody,
+  NamedAnswer,
+  NamedBody,
   MemberPut,
   Member,
   ListedMember,

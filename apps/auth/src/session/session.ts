@@ -14,7 +14,7 @@ import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
-import { causeOfText, type Place } from "./ending.ts";
+import { causeOfText, cutTo, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -287,16 +287,14 @@ type SessionFailedWhy = "turn" | "wake-refused" | "start";
 
 interface SessionFailed {
   readonly why: SessionFailedWhy;
-  /** The runner's own words, at most MAX_FAILED_DETAIL characters; null when none. */
+  /** The runner's own words, at most MAX_DETAIL characters; null when none. */
   readonly detail: string | null;
   readonly at: number;
 }
 
-const MAX_FAILED_DETAIL = 200;
-
-/** The runner's own words, cut to MAX_FAILED_DETAIL; null when there are none. */
+/** The runner's own words, cut to MAX_DETAIL; null when there are none. */
 const wordsOf = (text: string): string | null =>
-  text === "" ? null : text.slice(0, MAX_FAILED_DETAIL);
+  text === "" ? null : cutTo(text, MAX_DETAIL);
 
 /**
  * A refused wake's why (RunnerQueue's "failed: …") as its supervisors read it: its last turn, which
@@ -472,8 +470,8 @@ interface SessionReach {
   readonly chain: readonly number[];
   /** What its grant keeps its work to, whatever its role somewhere; null: no grant limits it. */
   readonly grant: {
-    /** Repository ids, or every one it reaches. */
-    readonly repos: readonly number[] | "all";
+    /** Repository ids, every one it reaches, or an organization's agent's: where it has a role, whatever its list. */
+    readonly repos: readonly number[] | "all" | "roles";
     readonly refs: readonly string[] | null;
     readonly paths: readonly string[] | null;
   } | null;
@@ -523,11 +521,13 @@ type SessionLine =
       readonly at: number;
     }
   | {
-      /** Nobody answered what it rested on: look at the goal again (goal/look). `by`: who set it. */
+      /**
+       * Nobody answered what it rested on: look at the goal again (goal/look). githost's own nudge, so
+       * no one's act: a wake for it names no one, not whoever set the goal.
+       */
       readonly kind: "look";
       readonly session: string;
       readonly goal: string;
-      readonly by: number;
       readonly at: number;
     };
 
@@ -913,6 +913,45 @@ type TranscriptAppended =
   | { readonly have: number }
   | { readonly refused: TranscriptRefusal };
 
+/** A file an agent changed and hasn't pushed: its name and how many lines, never what they say. */
+interface ChangedFile {
+  /** From its clone. */
+  readonly path: string;
+  /** Its old name, where it was only renamed; null otherwise. */
+  readonly was: string | null;
+  /** Null, like `deleted`, where lines aren't counted: a binary file, or a very large one. */
+  readonly added: number | null;
+  readonly deleted: number | null;
+  readonly gone: boolean;
+  readonly new: boolean;
+}
+
+/** A clone in an agent's folder, with what isn't pushed from it. */
+interface ChangedClone {
+  /** From the agent's folder. */
+  readonly path: string;
+  /** Null where it's on no branch. */
+  readonly branch: string | null;
+  /** How many commits aren't pushed. */
+  readonly commits: number;
+  /** How many files aren't, `files` cut or not. */
+  readonly total: number;
+  /** There was too much to compare, so some of them may be as they were: `total` is then the most it can be. */
+  readonly unsure: boolean;
+  readonly files: readonly ChangedFile[];
+}
+
+/** GET /transcripts/:session/changes: what its runner last saw, and when; `at` null where it never looked. */
+interface SessionChanges {
+  readonly at: number | null;
+  readonly clones: readonly ChangedClone[];
+}
+
+/** PUT /transcripts/:session/changes' answer. */
+type ChangesTaken =
+  | { readonly at: number }
+  | { readonly refused: TranscriptRefusal };
+
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
 interface TranscriptPage {
   readonly from: number;
@@ -1006,6 +1045,7 @@ type SessionRow = {
   readonly overflowed: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
+  readonly momentToldAt: number | null;
   readonly wakeRefused: string | null;
   readonly cause: string | null;
   readonly waitsUntil: number | null;
@@ -1038,6 +1078,8 @@ interface SessionVal extends SessionView {
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;
   readonly lastMoveSeq: number;
+  /** Its home has been told a moment of it (SessionSql.markMomentTold). */
+  readonly momentTold: boolean;
   /** Stopping: when it ends if its runner has not stopped it; null, an hour after it began. */
   readonly stopsBy: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
@@ -1259,6 +1301,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
+    momentTold: row.momentToldAt !== null,
     stopsBy: row.stopsBy,
     doing:
       (row.activity === "working" || row.activity === "idle") &&
@@ -1547,6 +1590,10 @@ export type {
   TranscriptAppended,
   TranscriptPage,
   TranscriptWholeState,
+  ChangedClone,
+  ChangedFile,
+  ChangesTaken,
+  SessionChanges as Changes,
 };
 
 export type {
@@ -1555,14 +1602,7 @@ export type {
   SessionFailed as Failed,
   SessionFailedWhy as FailedWhy,
 };
-export {
-  MAX_FAILED_DETAIL,
-  failedOf,
-  refusalOf,
-  waitsOnBudget,
-  waitsOnKey,
-  wordsOf,
-};
+export { failedOf, refusalOf, waitsOnBudget, waitsOnKey, wordsOf };
 export {
   MAX_REST_ON,
   NO_SESSION,

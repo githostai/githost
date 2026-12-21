@@ -304,16 +304,30 @@ interface ListingQuery {
 interface ListingListed extends Omit<ListingRow, "machine"> {
   /** Its machine, its repository null for one who doesn't read the agent's statuses. */
   readonly machine: ListingMachineListed | null;
-  /**
-   * The reader doesn't read its statuses or its goal, so `status`, `held` and `spend` null say nothing:
-   * what it spends and its budget go with its words.
-   */
+  /** The reader may not read its newest status, so `status` null doesn't mean it said nothing. */
   readonly statusWithheld: boolean;
-  /** When the budget it spends from ran out, to every reader: why it stopped, without the figures. */
-  readonly budgetSpentAt: number | null;
+  /**
+   * Withheld only because its words name another owner's repository, which a list doesn't ask: the
+   * agent's own page does, and may show them.
+   */
+  readonly statusElsewhere: boolean;
+  /**
+   * The reader doesn't answer for it, so `held` and `spend` null say nothing: what it spends, its budget
+   * and the goal it was set are for the agent, those above it and the owner's owners.
+   */
+  readonly spendWithheld: boolean;
+  /**
+   * It can't run now, and that's all this reader is told: not whether someone stopped it, its budget
+   * is spent or something went wrong, nor since when (`stop`, `incident` and `run` say nothing then).
+   * False for whoever reads its statuses, whom those tell.
+   */
+  readonly unavailable: boolean;
   /** It's on something the reader may not know of, so `goal` null doesn't mean it's on nothing. */
   readonly goalWithheld: boolean;
-  /** An organization's agent whose chain starts from a person who's no longer a member: stopped. */
+  /**
+   * An organization's agent whose chain starts from a person who's no longer a member: stopped. Said
+   * only to whoever reads its statuses, as why it's stopped is.
+   */
   readonly creatorLeft: boolean;
   /**
    * Whether the reader may call its goal done or not yet now, as auth's GoalOps.mayCall judges it from
@@ -376,6 +390,27 @@ interface ListingStartableAnswer {
   readonly states: readonly ListingStartableState[];
 }
 
+/** The run of an agent whose reader is told only that it isn't available. */
+const RUN_WITHHELD: ListingRun = {
+  state: "none",
+  since: null,
+  session: null,
+  resting: null,
+};
+
+/** Whether something holds it, whatever that is: a stop, a spent budget, a fault, or its creator having left. */
+function isHeld(
+  row: Pick<ListingListed, "stop" | "incident" | "spend" | "creatorLeft">,
+): boolean {
+  return (
+    row.stop !== null ||
+    row.incident !== null ||
+    row.creatorLeft ||
+    (row.spend?.exhaustedAt ?? null) !== null
+  );
+}
+
+export { isHeld, RUN_WITHHELD };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingChoice as Choice,

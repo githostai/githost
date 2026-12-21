@@ -71,7 +71,7 @@ export default async function walk({
   check("one box at a time", (await box.count()) === 1);
   check(
     "names everyone above a worker",
-    /Only you, main-fix(, [\w-]+)*( and [\w-]+)? can read this\./.test(
+    /Only you, main-fix and those it answers to can read this: [\w-]+((, [\w-]+)* and [\w-]+)?\./.test(
       await text("main-fix"),
     ),
     await text("main-fix"),

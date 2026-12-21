@@ -36,7 +36,8 @@
 //!   ?path=&tab=` with `{etag, base?, text}` keeps it: the version it started from, sent as `base` the first time
 //!   (409 `base` when it isn't here), and the words. `GET` lists them, `GET ?path=&tab=` answers one with both texts,
 //!   `PUT ?path=&tab=&act=remove` lets it go, and so does a `PUT /file` with that `tab`. `GET ?path=&saved=1`: that
-//!   person's last save of the file, with what it was `over`. `x-githost-by` names them.
+//!   person's last save of the file, with what it was `over`. `x-githost-by` names them. Only of the machine's own
+//!   folder: with `as=` it's 404.
 //! - `PUT /commit?path=<clone>&author_name=&author_email=` with `{files?, message?, branch?, push?}`: commits those
 //!   files as that person, on a new `branch` when it's given, and pushes (commit.rs). Answers a JSON object a line:
 //!   `{said}` as git prints, then `{done: {commit, pushed, why}}`. In an agent's machine it commits and never pushes
@@ -45,6 +46,11 @@
 //!   check.
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
+//! - `GET /names?ignored=`: every file's path, with an `ETag` (find.rs).
+//! - `GET /search?case=&word=&regex=&include=&ignored=&page=`: the lines that match, a file at a time as
+//!   they're found (find.rs). A flag is on when it's `1`.
+//!   What either looks for is in the header `x-githost-find`, percent-encoded: a request's address is kept
+//!   in logs on its way, and people search for a key they pasted by mistake.
 //!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
@@ -54,18 +60,28 @@
 //!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
 //! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
 //!   Holding it is no use of the machine, and nor is a GET with `auto=1`, which a page sends by itself on news.
+//!
+//! `/ls`, `/file`, `/tar`, `/lately`, `/changes` and `/diff` are of the machine's own folder, or with
+//! `as=<session>` of that agent's, as `/shell` has it.
+//!
+//! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
+//!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
 //!   `{ports: [{port, program, since}]}`, `since` when the program started.
-//! - `GET /shell?terminal=&cols=&rows=`: a WebSocket that joins one of this person's terminals
-//!   (terminals.rs), a login shell in the agent's folder with its session's environment.
+//! - `GET /shell?terminal=&as=&cols=&rows=`: a WebSocket that joins one of this person's terminals
+//!   (terminals.rs), a login shell in the machine's folder.
+//!   `as=<session>`, githost's id for it, is a shell that works as that agent: its folder, its name, its
+//!   access. With none it's the machine's own: its person's in a codespace, its agent's in an agent's
+//!   machine. `as` is read for a new terminal, and to tell which is their first.
 //!   `terminal=<id>` joins that one, `terminal=new` starts another, and with none it's their first,
 //!   started if there isn't one. `terminal=agent` steps into the agent's own session, beside it, and
 //!   `terminal=agent:<session>` into that one; leaving never stops the agent. `cols` and `rows` are a new one's size. `x-githost-by` names the
 //!   person, and a call that names nobody is refused. Closing the socket leaves the terminal running.
 //!   - Binary frames are what to draw, and what's typed. On joining, the first draws the whole screen.
-//!   - Text frames to the page: `{"terminal":id}`, the one joined; `{"terminals":[{id,title,agent}]}`, all of
-//!     theirs, again at each change; `{"size":[cols,rows]}`, the size to draw it at; `{"ended":true}`,
-//!     it's over, or isn't there, with `why` when there's no session to step into. A close without that is only the connection's.
+//!   - Text frames to the page: `{"terminal":id}`, the one joined; `{"terminals":[{id,title,agent,as}]}`, all of
+//!     theirs, again at each change (`agent`: it shows an agent's session; `as`: the session it works
+//!     as, null when it's the machine's own); `{"size":[cols,rows]}`, the size to draw it at; `{"ended":true}`,
+//!     it's over, or isn't there, with `why` when there's no such session to step into or work as. A close without that is only the connection's.
 //!   - Text frames from the page: `{"resize":[cols,rows]}`; `{"ack":n}`, the bytes drawn so far on this
 //!     socket, without which it's sent only so many; `{"colors":{foreground,background}}`, `#rrggbb`,
 //!     for programs that ask; `{"end":true}`, end the terminal.
@@ -86,6 +102,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::find;
 
 /// The door's port in a container.
 pub const PORT: u16 = 7703;
@@ -128,10 +146,12 @@ const SKIP: &[&str] = &[".git", "node_modules", "target"];
 
 /// The machine the door opens: what it shows, and what a terminal there runs.
 pub trait Machine: Send + Sync {
-    /// The folder whose files it shows, and a shell starts in.
-    fn folder(&self) -> Result<PathBuf, String>;
-    /// A shell's environment.
-    fn env(&self) -> Vec<(String, String)>;
+    /// The folder whose files it shows, and a shell starts in: that of the agent's `session`, as githost
+    /// names it, or the machine's own.
+    fn folder(&self, session: Option<&str>) -> Result<PathBuf, String>;
+    /// A shell's environment: one that works as the agent's `session`, or the machine's own. Err when
+    /// that session's can't be had, since any other would be someone else's.
+    fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String>;
     /// Where what people typed and haven't saved is kept (unsaved.rs), outside `folder`.
     fn keeps(&self) -> Option<PathBuf> {
         None
@@ -167,6 +187,8 @@ pub trait Machine: Send + Sync {
 pub struct Agent {
     /// The session as Claude Code names it here, which changes when it's started again.
     pub id: String,
+    /// The session as githost names it.
+    pub session: String,
     /// The program that shows it, and its arguments.
     pub show: Vec<String>,
 }
@@ -211,6 +233,8 @@ pub struct Door {
     open: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
+    searches: find::Searches,
+    names: find::Names,
 }
 
 impl Door {
@@ -236,6 +260,8 @@ impl Door {
             terminals: Arc::new(crate::terminals::Terminals::new(move |how| {
                 noted.lock().unwrap_or_else(|e| e.into_inner()).note(how);
             })),
+            searches: find::Searches::default(),
+            names: find::Names::default(),
         }))
     }
 
@@ -297,12 +323,12 @@ impl Door {
             .note(how);
     }
 
-    /// The environment a shell from the door gets.
+    /// The environment a shell from the door gets (`Machine::env`).
     #[cfg(unix)]
-    pub(crate) fn env(&self) -> Vec<(String, String)> {
-        let mut env = self.machine.env();
+    pub(crate) fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
+        let mut env = self.machine.env(session)?;
         env.retain(|(k, _)| k != KEY_ENV);
-        env
+        Ok(env)
     }
 
     /// Keep the machine up until the guard is dropped.
@@ -392,6 +418,16 @@ impl Head {
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     }
+    /// What to find: `x-githost-find`, decoded.
+    fn sought(&self) -> String {
+        self.header("x-githost-find")
+            .and_then(crate::web_door::decode)
+            .unwrap_or_default()
+    }
+    /// Whether the flag `name` is on.
+    fn on(&self, name: &str) -> bool {
+        self.param(name) == Some("1")
+    }
 }
 
 fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Head>> {
@@ -464,6 +500,11 @@ fn guard(door: &Door, h: &Head) -> Result<(), Vec<u8>> {
     }
 }
 
+/// The agent's session a call is for: none for the machine's own.
+fn whose(h: &Head) -> Option<&str> {
+    h.param("as").filter(|s| !s.is_empty())
+}
+
 fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut w = s.try_clone()?;
@@ -495,9 +536,15 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     match (h.method.as_str(), h.path.as_str()) {
         // What a page left open or githost asks by itself is nobody in it: whether it's up, what changed lately
         // (to hear of the month's limit), the agent's changes, a new port, whether anyone is here, a terminal
-        // joined again, and hearing of what's open.
-        (_, "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/watch") => {}
+        // joined again, the files' names, to hear of a new file, and hearing of what's open.
+        (
+            _,
+            "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/names"
+            | "/watch",
+        ) => {}
         _ if by_itself => {}
+        // Nothing searches by itself.
+        ("GET", "/search") => door.note(Use::Act),
         // Unsaved words are all that says somebody is writing here.
         ("PUT", "/file" | "/draft") => door.note(Use::Act),
         // A read somebody asked for and one the page made by itself look the same here, so the page says.
@@ -522,7 +569,13 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
         return w.write_all(&json_answer(&crate::ports::json()));
     }
-    let folder = match door.machine.folder() {
+    #[cfg(unix)]
+    if (h.method.as_str(), h.path.as_str()) == ("GET", "/shell") {
+        let cols = h.param("cols").and_then(|v| v.parse().ok()).unwrap_or(80);
+        let rows = h.param("rows").and_then(|v| v.parse().ok()).unwrap_or(24);
+        return shell(door, &h, (cols, rows), r, w);
+    }
+    let folder = match door.machine.folder(whose(&h)) {
         Ok(f) => f,
         Err(e) => return w.write_all(&plain(503, &e)),
     };
@@ -592,7 +645,10 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         ("PUT", "/commit") => commit(door, &folder, rel, &h, &mut r, &mut w),
         ("GET" | "PUT", "/draft") => {
             let Some(kept) = kept_of(door, &h) else {
-                return w.write_all(&plain(404, "nothing unsaved is kept here for nobody"));
+                return w.write_all(&plain(
+                    404,
+                    "unsaved words are kept for somebody named, in the machine's own folder",
+                ));
             };
             w.write_all(&match draft(&kept, rel, &h, &mut r) {
                 Ok(v) => json_answer(&v),
@@ -622,11 +678,32 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 None => plain(404, "no such file in a clone here"),
             })
         }
-        #[cfg(unix)]
-        ("GET", "/shell") => {
-            let cols = h.param("cols").and_then(|v| v.parse().ok()).unwrap_or(80);
-            let rows = h.param("rows").and_then(|v| v.parse().ok()).unwrap_or(24);
-            shell(door, &h, &folder, (cols, rows), r, w)
+        ("GET", "/names") => match find::root(&folder) {
+            Ok(root) => door.names.answer(
+                &root,
+                &h.sought(),
+                h.on("ignored"),
+                h.header("if-none-match"),
+                &mut w,
+            ),
+            Err((status, why)) => w.write_all(&plain(status, &why)),
+        },
+        ("GET", "/search") => {
+            let asked = find::Asked {
+                q: &h.sought(),
+                case: h.on("case"),
+                word: h.on("word"),
+                regex: h.on("regex"),
+                include: h.param("include").unwrap_or(""),
+                ignored: h.on("ignored"),
+                page: h.param("page").unwrap_or(""),
+            };
+            match find::root(&folder)
+                .and_then(|root| find::search(&door.searches, &root, &asked, &mut w))
+            {
+                Ok(done) => done,
+                Err((status, why)) => w.write_all(&plain(status, &why)),
+            }
         }
         _ => w.write_all(&plain(404, "no such route on the machine door")),
     }
@@ -918,8 +995,12 @@ fn changed(folder: &Path, rel: &str, now: Option<&str>, why: &str) -> Vec<u8> {
     }
 }
 
-/// What's kept for the person this call is by.
+/// What's kept for the person this call is by. Only for the machine's own folder: one path in an agent's session's
+/// folder is another file, and its words would be taken for this one's.
 fn kept_of(door: &Door, h: &Head) -> Option<crate::unsaved::Kept> {
+    if whose(h).is_some() {
+        return None;
+    }
     crate::unsaved::Kept::of(&door.machine.keeps()?, h.header("x-githost-by")?)
 }
 
@@ -1000,8 +1081,14 @@ fn commit(
             "a push from here would be the agent's, not yours",
         ));
     }
-    let mut env = door.machine.env();
-    env.retain(|(k, _)| k != KEY_ENV);
+    // The same environment as a terminal in that folder: the agent's session's with `as=`, else the machine's own.
+    let env = match door.machine.env(whose(h)) {
+        Ok(mut env) => {
+            env.retain(|(k, _)| k != KEY_ENV);
+            env
+        }
+        Err(e) => return w.write_all(&plain(503, &e)),
+    };
     let git = crate::commit::Git {
         clone: &clone,
         env,
@@ -1493,6 +1580,7 @@ fn watch(
     let say = |out: &Mutex<TcpStream>, f: &[u8]| {
         out.lock().unwrap_or_else(|e| e.into_inner()).write_all(f)
     };
+    let session = whose(h).map(str::to_owned);
     // What the page names goes to the thread that looks, which ends when this one stops sending.
     let (named, lists) = std::sync::mpsc::channel::<Vec<u8>>();
     let looking = {
@@ -1509,7 +1597,7 @@ fn watch(
                     Err(Disconnected) => break,
                 }
                 // Its folder can move while a page is open, and be missing for a moment.
-                let Ok(folder) = door.machine.folder() else {
+                let Ok(folder) = door.machine.folder(session.as_deref()) else {
                     continue;
                 };
                 for news in open.look(&folder) {
@@ -1850,6 +1938,10 @@ fn tunnel(
     let Some(key) = h.header("sec-websocket-key").filter(|_| upgrade) else {
         return w.write_all(&plain(426, "the tunnel is a WebSocket"));
     };
+    let env = match door.env(None) {
+        Ok(env) => env,
+        Err(e) => return w.write_all(&plain(503, &e)),
+    };
     let protocol = h
         .header("sec-websocket-protocol")
         .is_some_and(|p| p.split(',').any(|p| p.trim() == crate::tunnel::SUBPROTOCOL));
@@ -1870,7 +1962,7 @@ fn tunnel(
     let read = r.buffer().to_vec();
     let stream = r.into_inner();
     drop(w);
-    crate::tunnel::serve(door.clone(), stream, read, door.env());
+    crate::tunnel::serve(door.clone(), stream, read, env);
     Ok(())
 }
 
@@ -2053,11 +2145,31 @@ fn login_shell(env: &[(String, String)]) -> String {
 #[cfg(unix)]
 const UNREAD: Duration = Duration::from_secs(60);
 
+/// The answer that makes the connection a WebSocket.
+#[cfg(unix)]
+fn switching(key: &str) -> String {
+    format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+        accept_key(key)
+    )
+}
+
+/// Say there's no such terminal, and why: in the socket, since a browser can't read a refused one.
+#[cfg(unix)]
+fn refuse(mut w: TcpStream, key: &str, why: Option<String>) -> std::io::Result<()> {
+    let mut ended = serde_json::json!({ "ended": true });
+    if let Some(why) = why {
+        ended["why"] = why.into();
+    }
+    w.write_all(switching(key).as_bytes())?;
+    w.write_all(&frame(1, ended.to_string().as_bytes()))?;
+    w.write_all(&frame(8, &1000u16.to_be_bytes()))
+}
+
 #[cfg(unix)]
 fn shell(
     door: &Arc<Door>,
     h: &Head,
-    folder: &Path,
     (cols, rows): (u16, u16),
     mut r: BufReader<TcpStream>,
     mut w: TcpStream,
@@ -2081,10 +2193,15 @@ fn shell(
         Some(("agent", session)) => Some(Some(session)),
         _ => None,
     });
-    let (agent, mut why) = match agent.map(|session| door.machine.agent(session)) {
+    let (agent, why) = match agent.map(|session| door.machine.agent(session)) {
         None => (None, None),
         Some(Ok(a)) => (Some(a), None),
         Some(Err(why)) => (None, Some(why)),
+    };
+    // Whose it is: the agent stepped into, the one asked for, or the machine's own.
+    let session = match &agent {
+        Some(a) => Some(a.session.as_str()),
+        None => whose(h),
     };
     let which = match asked {
         _ if agent.is_some() => Which::Agent(agent.as_ref().map_or("", |a| &a.id)),
@@ -2092,7 +2209,16 @@ fn shell(
         Some("new") => Which::New,
         Some(id) => Which::Named(id),
     };
-    let mut env = door.env();
+    let place = door
+        .machine
+        .folder(session)
+        .and_then(|folder| Ok((folder, door.env(session)?)));
+    let (folder, mut env) = match place {
+        Ok(p) => p,
+        // Never the machine's own in its place: that would be somebody else's name and access.
+        Err(e) if session.is_some() => return refuse(w, key, Some(e)),
+        Err(e) => return w.write_all(&plain(503, &e)),
+    };
     for (name, value) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
         if !env.iter().any(|(k, _)| k == name) {
             env.push((name.into(), value.into()));
@@ -2101,36 +2227,28 @@ fn shell(
     let program = login_shell(&env);
     let terminals = &door.terminals;
     let machine = door.machine.clone();
-    let opened = terminals.open(by, &which, |first| Setup {
-        shell: &program,
-        run: agent.as_ref().map(|a| a.show.clone()),
-        folder,
-        env: &env,
-        cols: cols.clamp(2, 1000),
-        rows: rows.clamp(1, 1000),
-        greeting: first.then(|| machine.greeting()).flatten(),
-        first: first.then(|| Box::new(move || machine.first()) as _),
+    let opened = terminals.open(by, &which, session, |first| {
+        // The agent's isn't where a person is told what's here.
+        let mine = first && session.is_none();
+        Setup {
+            shell: &program,
+            run: agent.as_ref().map(|a| a.show.clone()),
+            folder: &folder,
+            env: &env,
+            cols: cols.clamp(2, 1000),
+            rows: rows.clamp(1, 1000),
+            greeting: mine.then(|| machine.greeting()).flatten(),
+            first: mine.then(|| Box::new(move || machine.first()) as _),
+        }
     });
     let terminal = match opened {
         Ok(t) => t,
         Err(why) => return w.write_all(&plain(503, &why)),
     };
-    w.write_all(
-        format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
-            accept_key(key)
-        )
-        .as_bytes(),
-    )?;
     let Some(t) = terminal else {
-        // Said in the socket, since a browser can't read why one was refused.
-        let mut ended = serde_json::json!({ "ended": true });
-        if let Some(why) = why.take() {
-            ended["why"] = why.into();
-        }
-        w.write_all(&frame(1, ended.to_string().as_bytes()))?;
-        return w.write_all(&frame(8, &1000u16.to_be_bytes()));
+        return refuse(w, key, why);
     };
+    w.write_all(switching(key).as_bytes())?;
     // No read timeout: the page may sit quiet for as long as it likes.
     r.get_ref().set_read_timeout(None)?;
     w.set_write_timeout(Some(UNREAD))?;
@@ -2200,17 +2318,22 @@ mod tests {
     struct Here(PathBuf);
 
     impl Machine for Here {
-        fn folder(&self) -> Result<PathBuf, String> {
-            Ok(self.0.clone())
+        fn folder(&self, session: Option<&str>) -> Result<PathBuf, String> {
+            match session {
+                None => Ok(self.0.clone()),
+                Some("s1") => Ok(self.0.join("s1")),
+                Some(_) => Err("no agent has that session here".into()),
+            }
         }
-        fn env(&self) -> Vec<(String, String)> {
-            vec![
+        fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
+            Ok(vec![
+                ("WHO".into(), session.unwrap_or("the-person").into()),
                 ("PATH".into(), "/usr/bin:/bin".into()),
                 ("HOME".into(), "/tmp".into()),
                 ("PS1".into(), "$ ".into()),
                 (KEY_ENV.into(), "leak".into()),
                 ("DB_URL".into(), "postgres://s3cret".into()),
-            ]
+            ])
         }
         fn greeting(&self) -> Option<String> {
             Some("two\nlines\n".into())
@@ -2233,6 +2356,7 @@ mod tests {
             ];
             Ok(Agent {
                 id: "a1".into(),
+                session: "s1".into(),
                 show: show.map(String::from).to_vec(),
             })
         }
@@ -2288,11 +2412,11 @@ mod tests {
         /// A codespace with a job under way, so it can't rest yet.
         struct Busy(PathBuf);
         impl Machine for Busy {
-            fn folder(&self) -> Result<PathBuf, String> {
+            fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
                 Ok(self.0.clone())
             }
-            fn env(&self) -> Vec<(String, String)> {
-                Vec::new()
+            fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
+                Ok(Vec::new())
             }
             fn asked(&self, ask: OfCodespace) -> Option<Result<serde_json::Value, String>> {
                 Some(match ask {
@@ -2747,11 +2871,11 @@ mod tests {
 
     struct Keeping(PathBuf);
     impl Machine for Keeping {
-        fn folder(&self) -> Result<PathBuf, String> {
+        fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
             Ok(self.0.join("work"))
         }
-        fn env(&self) -> Vec<(String, String)> {
-            Vec::new()
+        fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
+            Ok(Vec::new())
         }
         fn keeps(&self) -> Option<PathBuf> {
             Some(self.0.join("unsaved"))
@@ -2938,6 +3062,44 @@ mod tests {
             names.push(e.unwrap().path().unwrap().display().to_string());
         }
         assert!(names.iter().any(|n| n == "a/b/new.txt"), "{names:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn it_names_the_files_and_searches_them_for_what_the_header_says() {
+        let d = tmp("find");
+        std::fs::write(d.join("a b.txt"), "one\nsay a+b & c\n").unwrap();
+        std::fs::write(d.join("other"), "two\n").unwrap();
+        let (door, port) = door_on(&d);
+        let since = door.last_activity();
+        let asked = |target: &str, sought: &str| {
+            let head = format!(
+                "GET {target} HTTP/1.1\r\nHost: x\r\nx-githost-door: k3y\r\nx-githost-find: {sought}\r\n\r\n"
+            );
+            let (status, _, body) = ask(port, &head, b"");
+            (status, String::from_utf8(body).unwrap())
+        };
+        assert_eq!(
+            asked("/names", ""),
+            (
+                200,
+                r#"{"files":["a b.txt","other"],"truncated":false}"#.into()
+            )
+        );
+        assert_eq!(
+            asked("/names", "AB").1,
+            r#"{"files":["a b.txt"],"truncated":false}"#
+        );
+        // A page asks for the names by itself; a search is somebody's.
+        assert_eq!(door.last_activity(), since);
+        let (status, body) = asked("/search?case=1", "a%2Bb%20%26");
+        assert_eq!(status, 200);
+        assert_eq!(
+            body.lines().next().unwrap(),
+            r#"{"path":"a b.txt","lines":[{"line":2,"text":"say a+b & c","at":0,"hits":[[4,9]]}],"more":false}"#
+        );
+        assert!(door.last_activity() > since);
+        assert_eq!(asked("/search", "").0, 400);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -3318,6 +3480,48 @@ mod tests {
         let mut no = Win::open(port, "7", "terminal=agent:s2");
         no.until("refused", |w| w.closed);
         assert_eq!(no.last("why"), "it's asleep");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_shell_works_as_the_agent_its_asked_for_and_as_nobody_else() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("whose");
+        std::fs::create_dir_all(d.join("s1")).unwrap();
+        let (_door, port) = door_on(&d);
+        // The agent's is opened first, and isn't the person's first.
+        let mut agents = Win::open(port, "7", "as=s1");
+        agents.types("echo \"[$WHO $(basename \"$PWD\")]\"\r");
+        agents.shows("[s1 s1]");
+        let mut mine = Win::open(port, "7", "");
+        assert_ne!(mine.id(), agents.id());
+        mine.shows("first-2");
+        mine.types("echo \"[$WHO]\"\r");
+        mine.shows("[the-person]");
+        assert!(!String::from_utf8_lossy(&agents.seen).contains("first-"));
+        // Each is joined again by what it works as, and the list says which is which.
+        let mut again = Win::open(port, "7", "as=s1");
+        assert_eq!(again.id(), agents.id());
+        let mut again = Win::open(port, "7", "");
+        assert_eq!(again.id(), mine.id());
+        let mut stepped = Win::open(port, "7", "terminal=agent");
+        stepped.listed(3);
+        let list = stepped.last("terminals");
+        let each: Vec<_> = (0..3)
+            .map(|i| (&list[i]["as"], &list[i]["agent"]))
+            .collect();
+        let (s1, none) = (serde_json::json!("s1"), serde_json::Value::Null);
+        let (yes, no) = (serde_json::json!(true), serde_json::json!(false));
+        assert_eq!(each, [(&s1, &no), (&none, &no), (&s1, &yes)]);
+        // One that isn't here is refused, a new one too, and opens nothing in the person's name.
+        for asked in ["as=s2", "terminal=new&as=s2"] {
+            let mut gone = Win::open(port, "7", asked);
+            gone.until("refused", |w| w.closed);
+            assert_eq!(gone.last("why"), "no agent has that session here");
+        }
+        assert_eq!(stepped.last("terminals").as_array().unwrap().len(), 3);
         let _ = std::fs::remove_dir_all(&d);
     }
 

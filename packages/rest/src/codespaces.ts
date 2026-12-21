@@ -26,7 +26,7 @@
 // Tenant's listing (stateOf): no read asks a container, and a list says the same as one codespace's read.
 import { codespaceAct, getCodespace } from "@githost/auth/session-client";
 import type * as Session from "@githost/auth/session";
-import { isAgentId, repoByName, reposByIds } from "@githost/directory/read";
+import { isAgentId, reposByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
 import * as Tenant from "@githost/repo/tenant";
 import type { DirectoryRepo } from "@githost/directory/read";
@@ -49,7 +49,7 @@ import { idKeyOf, cursorOf, spanOf, type PageQuery } from "./page.ts";
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
-  listOwnCodespaces: 5,
+  listOwnCodespaces: 6,
   getOwnCodespace: 4,
   actOnCodespace: 5,
   codespaceMachines: 4,
@@ -173,7 +173,7 @@ export function codespaceShape(
       encodeURIComponent(ownerLogin) +
       "/" +
       encodeURIComponent(agentName) +
-      "/machine",
+      "/codespace",
     machines_url: url + "/machines",
     start_url: url + "/start",
     stop_url: url + "/stop",
@@ -251,11 +251,8 @@ export async function listOwnCodespaces(
     });
   let repo: number | null = null;
   if (asked !== null && "id" in asked) repo = asked.id;
-  else if (asked !== null) {
-    const found = await repoByName(deps.directory, asked.owner, asked.name);
-    if (found === undefined) throw notFound();
-    repo = found.id;
-  }
+  else if (asked !== null)
+    repo = (await readableRepo(deps, asked.owner, asked.name)).id;
   const page = await Tenant.listing(
     deps.tenant,
     { tenantId: viewer.accountId },
