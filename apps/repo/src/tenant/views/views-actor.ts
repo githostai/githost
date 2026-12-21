@@ -41,8 +41,8 @@ const viewsPolicies: Queue.Policies<ViewsMessage> = {
     why: "Queued with the mark it tells of: lost, its members' Home would go on asking a deleted organization, or never ask a restored one again. It makes no call, and queues its own successor.",
     cost: 0,
     // A full page: DELETION_PAGE (50) accounts, each its login row, its standing and its home read, an
-    // item and its delivery written.
-    rows: { read: 700, written: 600 },
+    // item and its delivery written. Measured: 401 read, 202 written.
+    rows: { read: 450, written: 250 },
   },
   "views/agent-reach": {
     kind: "must-not-be-lost",

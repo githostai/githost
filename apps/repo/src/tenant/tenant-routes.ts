@@ -1623,7 +1623,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The orgs the home reads, with their (sig, epoch) and the home account's role in each.",
-    rows: { read: 10, written: 0 },
+    // One each: every organization the account belongs to, in one pass (3 for 3, 30 for 30).
+    rows: { read: 100, written: 0 },
   },
   {
     aspect: "views",

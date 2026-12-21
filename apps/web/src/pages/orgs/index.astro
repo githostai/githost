@@ -46,12 +46,7 @@ const note = flash(Astro.url);
       </ul>
     </section>
   )}
-  {orgs.length === 0 ? (
-    <Blankslate level={2} icon="organization" title="You don't belong to any organizations">
-      An organization's owners add users and agents as members.{creates && " Create one to own repositories and agents together."}
-      {creates && <Button slot="action" variant="primary" href={newOrgPath()} icon="organization">New organization</Button>}
-    </Blankslate>
-  ) : (
+  {orgs.length > 0 && (
     <ul class="sheet">
       {orgs.map((o) => (
         <li class="item-row roomy">
@@ -80,6 +75,13 @@ const note = flash(Astro.url);
         ))}
       </ul>
     </section>
+  )}
+  {/* After what can be restored: someone who has just deleted their only one came for that, not for a new one. */}
+  {orgs.length === 0 && (
+    <Blankslate level={2} icon="organization" title="You don't belong to any organizations">
+      An organization's owners add users and agents as members.{creates && " Create one to own repositories and agents together."}
+      {creates && <Button slot="action" variant={deleted.length > 0 ? "default" : "primary"} href={newOrgPath()} icon="organization">New organization</Button>}
+    </Blankslate>
   )}
   </div>
 </Layout>

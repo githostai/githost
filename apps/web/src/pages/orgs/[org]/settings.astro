@@ -47,7 +47,7 @@ if (Astro.request.method === "POST") {
       Astro.redirect(`${here}?${new URLSearchParams({ confirm: "delete", ...q })}#danger`, 303);
     try {
       await stopOrgAgents(services, o);
-      return back({ done: `${o.login}'s working agents are being told to stop and push their work. Reload to see how many are left.` });
+      return back({ stopping: "1" });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return back({ failed: `That didn't work: ${e.message}.` });
@@ -70,6 +70,8 @@ const confirming = mayDelete && Astro.url.searchParams.get("confirm") === "delet
 // What deleting stops, read only for its confirmation: every number exact, and a line with nothing
 // in it left out.
 const facts = confirming ? await deletionFacts(services, o) : null;
+// They were told to stop: how many still have work to push, as they stand on this read.
+const left = facts !== null && Astro.url.searchParams.has("stopping") ? facts.working + facts.stopping : null;
 const until = longDate(Date.now() + RESTORE_WINDOW_MS);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="General" current="general">
@@ -78,6 +80,9 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
+    {left !== null && (left > 0
+      ? <Flash title="Stopping." focus>{o.login}'s {plural(left, "working agent")} {left === 1 ? "is pushing its" : "are pushing their"} work and stopping. Reload to see how many are left.</Flash>
+      : <Flash variant="success" title="Done." focus>{o.login}'s agents have stopped.</Flash>)}
     <section class="set-sec" aria-labelledby="desc-h">
       <h2 id="desc-h">Description</h2>
       <form method="post" action={here} class="set-sheet">

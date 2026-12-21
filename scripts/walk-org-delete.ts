@@ -37,7 +37,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("button", { name: /^Stop its .*first$/ }).click();
   await says(
     "it says they're told to stop",
-    "harbor's working agents are being told to stop and push their work.",
+    "working agents are pushing their work and stopping.",
   );
   const quiet = async (): Promise<boolean> => {
     // A reload: going to the same address with its #danger asks the server nothing.

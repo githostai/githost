@@ -27,7 +27,7 @@ if (Astro.request.method === "POST") {
   if (form.get("action") === "restore" && gone.mayRestore) {
     try {
       await restoreOrg(s, gone);
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${gone.login} is restored. Its agents stay stopped until someone starts them.` })}`, 303);
+      return Astro.redirect(`${here}?restored=1`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
