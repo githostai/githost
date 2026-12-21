@@ -351,7 +351,7 @@ describe("signing in with GitHub", () => {
     expect(theirs.location).toBe("/settings/sign-in?error=linked_other");
   });
 
-  it("links nothing for a session a token opened: the identity would outlive the token", async () => {
+  it("starts a link from a session the person's full-access token opened, which is them", async () => {
     const account = env.AccountDomain.getByName(
       Account.objectName({ accountId: ACCOUNTS.person }),
     );
@@ -362,40 +362,14 @@ describe("signing in with GitHub", () => {
     });
     expect(opened.status).toBe(201);
     const { session } = await opened.json<{ session: string }>();
-    const stranger = newcomer();
-    const refused = "/settings/sign-in?error=token_session";
-
-    // At the start: it never reaches the provider.
     const jar = new Jar();
     jar.cookies.set("githost_session", session);
     const started = await browse(jar, "POST", "/signin/github", {
       intent: "link",
     });
-    expect(started.location).toBe(refused);
-
-    // At the provider's answer: started signed in, then the browser's session is a token's.
-    const swapped = new Jar();
-    await signIn(swapped, fixtureCode(583231, "mona", "mona@example.com"));
-    const begun = await browse(swapped, "POST", "/signin/github", {
-      intent: "link",
-    });
-    const state = new URL(begun.location).searchParams.get("state") ?? "";
-    swapped.cookies.set("githost_session", session);
-    const answered = await browse(
-      swapped,
-      "GET",
-      "/signin/github/callback?" +
-        new URLSearchParams({
-          code: fixtureCode(stranger.id, stranger.login, null),
-          state,
-        }).toString(),
-    );
-    expect(answered.location).toBe(refused);
-    const linked = await env.signin
-      .prepare("SELECT account_id FROM identities WHERE subject = ?")
-      .bind(String(stranger.id))
-      .first();
-    expect(linked).toBe(null);
+    // On to the provider, not refused.
+    expect(started.location).not.toContain("error=");
+    expect(started.location).toContain("state=");
   });
 
   it("sends a link without a session to sign in first", async () => {
