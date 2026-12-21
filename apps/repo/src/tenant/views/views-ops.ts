@@ -16,6 +16,7 @@ import * as MadeOps from "../reach/made-ops.ts";
 import * as MadeRepos from "../reach/made-repos.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
+import * as FeedOps from "../feed/feed-ops.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as Reach from "../reach/reach.ts";
@@ -72,15 +73,59 @@ function standingChanged(
   const home = homeOf(context, accountId);
   if (home === null || home === tenantId) return null;
   const member = ReachSql.selectMember(context.sql, accountId);
+  const deleted = context.entity.deletion !== undefined;
   const item: Views.Item =
     member !== undefined
-      ? { kind: "source", accountId, role: member.role }
+      ? { kind: "source", accountId, role: member.role, deleted }
       : ReachSql.hasAccess(context.sql, accountId)
-        ? { kind: "source", accountId, role: null }
+        ? { kind: "source", accountId, role: null, deleted }
         : { kind: "unsource", accountId };
   ViewsSql.append(context.sql, home, item);
   scheduleDelivery(context, home, now, 0);
   return home;
+}
+
+/** Accounts a views/deletion step goes through. */
+const DELETION_PAGE = 50;
+
+/** The organization here was deleted, or restored: tell everyone with standing in it, from the first. */
+function deletionChanged(context: Tenant.Context, now: number): void {
+  queueDeletion(context, 0, now);
+}
+
+function queueDeletion(
+  context: Tenant.Context,
+  after: number,
+  now: number,
+): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "views/deletion", after },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/**
+ * views/deletion: a page of the accounts with standing here, by id (people before agents), each home
+ * told of the organization as it stands when this runs, and the next page queued. So Home, a feed and a
+ * search stop asking a deleted organization, and ask again once it's restored. An act during a walk
+ * starts its own from the first account, and what either says is true when it's said. No calls.
+ */
+function tellDeletion(context: Tenant.Context, after: number): void {
+  const now = Date.now();
+  context.storage.transactionSync(() => {
+    const ids = ReachSql.standingAfter(context.sql, after, DELETION_PAGE);
+    for (const id of ids) {
+      const known =
+        ReachSql.selectMember(context.sql, id) !== undefined ||
+        ReachSql.hasAccess(context.sql, id);
+      // Its own agents, and an account known here for something else, are no home's source.
+      if (known) standingChanged(context, id, now);
+    }
+    const last = ids.at(-1);
+    if (last !== undefined && ids.length === DELETION_PAGE)
+      queueDeletion(context, last, now);
+  });
 }
 
 /**
@@ -308,7 +353,7 @@ function feedItemOf(v: unknown): Feed.Item | null {
     !(title === null || typeof title === "string")
   )
     return null;
-  const about = subject === null ? null : subjectIn(subject);
+  const about = subjectIn(subject);
   if (about === undefined) return null;
   return {
     seq,
@@ -340,6 +385,7 @@ function parseItem(v: unknown): Views.Item | null {
             kind,
             accountId,
             role: role === "owner" ? "owner" : role === null ? null : "member",
+            deleted: Reflect.get(v, "deleted") === true,
           }
         : null;
     }
@@ -465,15 +511,19 @@ async function homeAccess(
 
 /**
  * One delivery of what `home` hasn't acked, up to MAX_RECEIVE_ITEMS: one call. `attempt` counts
- * the failures before it, which decides when a lasting 404 is taken as gone.
+ * the failures before it, which decides when a lasting 404 is taken as gone. `queued`: from
+ * `views/deliver`, which counts the items it sends.
  */
 async function deliver(
   context: Tenant.Context,
   home: number,
   attempt = 0,
+  queued = false,
 ): Promise<"done" | "more" | "failed"> {
   const { sql } = context;
   const rows = ViewsSql.selectPending(sql, home, MAX_RECEIVE_ITEMS);
+  // A queued delivery is held per item it sends (views-actor.ts); one within a request is its route's.
+  if (queued) countItems(rows.length);
   const first = rows[0];
   if (first === undefined) return "done";
   let answer: Views.ReceiveAnswer;
@@ -558,7 +608,7 @@ async function deliverQueued(
   home: number,
   attempt: number,
 ): Promise<void> {
-  const result = await deliver(context, home, attempt);
+  const result = await deliver(context, home, attempt, true);
   const now = Date.now();
   if (result === "more") scheduleDelivery(context, home, now, 0);
   if (result === "failed" && !ViewsSql.retryWaits(context.sql, home, attempt))
@@ -593,7 +643,13 @@ function receive(
       if (seq <= at) return;
       switch (item.kind) {
         case "source":
-          ViewsSql.putSource(sql, item.accountId, body.from, item.role);
+          ViewsSql.putSource(
+            sql,
+            item.accountId,
+            body.from,
+            item.role,
+            item.deleted,
+          );
           break;
         case "unsource":
           ViewsSql.removeSource(sql, item.accountId, body.from);
@@ -650,16 +706,31 @@ function sources(
 ): Views.SourcesAnswer {
   // An agent another agent made reaches what the agent above it that a person made is given.
   const from = MadeOps.of(context, accountId)?.anchorId ?? accountId;
+  const all = ViewsSql.selectSources(context.sql, from);
+  const read = all.filter((s) => s.deleted === 0);
   return {
-    sources: ViewsSql.selectSources(context.sql, from, MAX_SOURCES).map(
-      (s) => ({
-        sourceId: s.sourceId,
-        role: s.role,
-        sig: s.sig,
-        epoch: s.epoch,
-      }),
+    deleted: all
+      .filter((s) => s.deleted !== 0)
+      .slice(0, MAX_SOURCES)
+      .map((s) => ({ sourceId: s.sourceId, role: s.role })),
+    sources: read.slice(0, MAX_SOURCES).map((s) => ({
+      sourceId: s.sourceId,
+      role: s.role,
+      sig: s.sig,
+      epoch: s.epoch,
+    })),
+    total: read.length,
+  };
+}
+
+/** `GET /views/held`: what the person whose home this is holds at other Tenants. */
+function held(context: Tenant.Context, now: number): Views.HeldAnswer {
+  const { sql, entity } = context;
+  return {
+    tenants: ViewsSql.countSources(sql, entity.tenantId),
+    invitations: received(context, entity.tenantId, null, now).invitations.map(
+      ({ tenantId, inviteId }) => ({ tenantId, inviteId }),
     ),
-    total: ViewsSql.countSources(context.sql, from),
   };
 }
 
@@ -845,27 +916,28 @@ function activity(
   const page = rows.slice(0, q.limit);
   const last = page.at(-1);
   return {
-    events: page.map((r): Views.ActivityEvent => {
+    events: page.flatMap((r): Views.ActivityEvent[] => {
+      const subject = FeedOps.subjectOf(r);
+      if (subject === undefined) return [];
       const payload: unknown = JSON.parse(r.payload);
-      return {
-        tenantId: r.tenantId,
-        seq: r.seq,
-        at: r.at,
-        repoId: r.repoId,
-        actorId: q.accountId,
-        kind: r.kind,
-        payload:
-          typeof payload === "object" &&
-          payload !== null &&
-          !Array.isArray(payload)
-            ? Object.fromEntries(Object.entries(payload))
-            : {},
-        subject:
-          r.subjectKind !== null && r.subjectId !== null
-            ? { kind: r.subjectKind, id: r.subjectId }
-            : null,
-        title: r.title,
-      };
+      return [
+        {
+          tenantId: r.tenantId,
+          seq: r.seq,
+          at: r.at,
+          repoId: r.repoId,
+          actorId: q.accountId,
+          kind: r.kind,
+          payload:
+            typeof payload === "object" &&
+            payload !== null &&
+            !Array.isArray(payload)
+              ? Object.fromEntries(Object.entries(payload))
+              : {},
+          subject,
+          title: r.title,
+        },
+      ];
     }),
     cursor:
       rows.length > q.limit && last !== undefined
@@ -1007,12 +1079,15 @@ function publicWorked(
 }
 
 export {
+  deletionChanged,
+  tellDeletion,
   MAX_SOURCES,
   acted,
   reworded,
   activity,
   agentRepos,
   deliver,
+  held,
   deliverNow,
   deliverQueued,
   grantChanged,

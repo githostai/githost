@@ -89,6 +89,11 @@ issues then link each other, with the other's title and whether it's open. The i
 **Blocked** beside an issue while any issue blocking it is open, and stops by itself when the last one
 closes. The × beside a link takes it off.
 
+When nothing in the same repository blocks it any more, because the last open issue blocking it
+closed or its link was taken off, its assignees are told once ("Nothing blocks this now: #12
+"Billing" closed"). With nobody assigned, whoever is [subscribed](notifications.md#subscriptions) to
+it is told instead. A blocker in another repository closing tells nobody yet.
+
 It takes triage access. The page links issues in the same repository. For a blocker in another one, use
 `gh issue edit 12 --add-blocked-by <its address>`. Whoever can open that issue sees a link to it;
 anyone else is told only that this one is blocked by an issue they can't see.
@@ -127,7 +132,7 @@ issue shows on the issue's page.
 - **The list:** a repository's Issues tab opens on its open issues, newest first. The Label, Assignee,
   Milestone and Sort menus narrow it, and the box above it shows those filters as a query you can add
   to: type words to find in titles and bodies, or any qualifier [Search](search.md) takes, such as
-  `no:assignee` or `-label:wontfix`. The menus and tabs then change their own part of what you typed.
+  `no:assignee`, `is:blocked`, `blocked-by:#12` or `-label:wontfix`. The menus and tabs then change their own part of what you typed.
 - **Search:** `is:issue is:open label:bug repo:<owner>/<repo>` and `involves:@me` find them; see
   [Search](search.md).
 - **Events:** every change is an `issues` or `issue_comment` event, with who should hear of it; see

@@ -564,14 +564,17 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 4 + MAX_PASTE_REPOS,
     summary:
-      "Projects.ValuesSet {fieldId, sets ≤ MAX_PASTE of {itemId, value, was, reopen}} (a writer's; githost's web, a table's paste, clear and their Undo): one field's value on many items in one write → Projects.FramedValuesSet: the items that hold it and what each held before, those left because they no longer held `was`, and those waiting. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2); with Status, at most MAX_PASTE_REPOS of the issues' Repos, one call each, told all of theirs, to close them when Auto-close issue says so or take that close back. Items of the repositories past those wait, unset.",
+      "Projects.ValuesSet {fieldId, sets ≤ MAX_PASTE of {itemId, value, was, reopen, after}} (a writer's; githost's web, a table's paste and clear, several cards dragged together, and their Undo): one field's value on many items in one write, each with an `after` placed just after that item (null: the top) → Projects.FramedValuesSet: the items that hold it and what each held before, those left because they no longer held `was`, and those waiting. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2); with Status, at most MAX_PASTE_REPOS of the issues' Repos, one call each, told all of theirs, to close them when Auto-close issue says so or take that close back. Items of the repositories past those wait, unset.",
     // Each item read with its values, before and after (2 × MAX_PASTE × (1 + MAX_FIELDS)), the field
     // and the Project with the caller's role (≈ 20); written: each item's value and its own row, with
     // their indexes (2 × PER_ROW each), and with Status an issue closed: its row again and its
     // burn-up history (2 × PER_ROW). When it moved (movedAt) is its row once more, and no index's.
+    // Placed too, each item's neighbors (10 read) and its row and place in the index (2 × PER_ROW).
+    // MAX_PASTE in one gap halve it past what it holds, so the items around it are respread at most
+    // twice, RESPREAD_ITEMS each (300 read and written, as PUT /items/:id/position allows for one).
     rows: {
-      read: 2 * MAX_PASTE * (1 + MAX_FIELDS) + 20,
-      written: MAX_PASTE * 4 * PER_ROW + 10,
+      read: 2 * MAX_PASTE * (1 + MAX_FIELDS) + 20 + MAX_PASTE * 10 + 600,
+      written: MAX_PASTE * 6 * PER_ROW + 10 + 600,
     },
   },
   {

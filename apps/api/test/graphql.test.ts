@@ -1669,6 +1669,52 @@ describe("POST /api/graphql", () => {
     );
   });
 
+  it("says where to go on from after a page with no issues that has more to look through", async () => {
+    const asked: string[] = [];
+    const w = fakeWorld({
+      repo: (s) => {
+        if (s.method !== "GET" || !s.path.startsWith("/issues?"))
+          return graphqlRepo(s);
+        const cursor = new URLSearchParams(s.path.split("?")[1]).get("cursor");
+        asked.push(cursor ?? "");
+        const counts = { open: 1, closed: 0, atLeast: ["open"] };
+        return {
+          status: 200,
+          body:
+            cursor === null
+              ? { items: [], next: "9.9", counts }
+              : { items: [ISSUE], next: null, counts },
+        };
+      },
+    });
+    const q =
+      'query($a:String){ repository(owner:"acceptance",name:"pin"){ issues(first:1,after:$a){ nodes{ number } pageInfo{ hasNextPage endCursor } } } }';
+    const issuesOf = async (a: string | null) => {
+      const { data } = answerOf(await gql(w, q, { a })) as {
+        readonly data: {
+          readonly repository: {
+            readonly issues: {
+              readonly nodes: readonly { readonly number: number }[];
+              readonly pageInfo: {
+                readonly hasNextPage: boolean;
+                readonly endCursor: string | null;
+              };
+            };
+          };
+        };
+      };
+      return data.repository.issues;
+    };
+    const first = await issuesOf(null);
+    expect(first.nodes).toEqual([]);
+    expect(first.pageInfo.hasNextPage).toBe(true);
+    expect(first.pageInfo.endCursor).not.toBeNull();
+    const second = await issuesOf(first.pageInfo.endCursor);
+    expect(second.nodes).toEqual([{ number: ISSUE.number }]);
+    expect(second.pageInfo.hasNextPage).toBe(false);
+    expect(asked).toEqual(["", "9.9"]);
+  });
+
   it("makes a mutation one Domain write: closing a pull request", async () => {
     const w = world();
     const r = await gql(
@@ -1730,8 +1776,31 @@ describe("a fork head's repository", () => {
       description: "mona's fork",
     },
   };
-  /** The base's pull from mona/pin; the fork's own GET / as `fork` says. */
-  const forkWorld = (fork: "seen" | "hidden"): FakeWorld =>
+  const FORK_ENTRY: Reads.ReadableAnswer["found"][number]["repo"] = {
+    repoId: FORK.id,
+    name: "pin",
+    ownerId: 101,
+    ownerLogin: "mona",
+    visibility: "public",
+    archived: false,
+    hasWiki: true,
+    createdAt: 1,
+    description: "mona's fork",
+    topics: [],
+    defaultBranch: "main",
+    parentId: PIN.id,
+    updatedAt: 2,
+    pushedAt: null,
+    lastPush: null,
+    refs: 1,
+    openPulls: 0,
+    role: "read",
+  };
+  /** The base's pull from mona/pin; the fork as `fork` says, to its own GET / and to a read by id. */
+  const forkWorld = (
+    fork: "seen" | "hidden",
+    base: "public" | "private" = "public",
+  ): FakeWorld =>
     fakeWorld({
       repos: [FORK],
       repo: (s) => {
@@ -1744,13 +1813,40 @@ describe("a fork head's repository", () => {
             ? { status: 200, body: FORK_VIEW }
             : { status: 404, body: { message: "Not Found" } };
         if (
+          base !== "public" &&
+          s.name === "r" + String(PIN.id) &&
+          s.method === "GET" &&
+          s.path === "/"
+        )
+          return {
+            status: 200,
+            body: {
+              ...REPO_VIEW,
+              repo: { ...REPO_VIEW.repo, visibility: base },
+            },
+          };
+        if (
           s.method === "GET" &&
           (s.path.split("?")[0] ?? "").endsWith("/view")
         )
           return { status: 200, body: { ...VIEW, pull: FORK_PULL } };
         return graphqlRepo(s);
       },
+      service: (s) =>
+        s.path === "/reads/readable" && JSON.stringify(s.body).includes("502")
+          ? {
+              status: 200,
+              body: {
+                asOf: 0,
+                unread: { names: [], ids: [] },
+                found:
+                  fork === "seen" ? [{ asked: "502", repo: FORK_ENTRY }] : [],
+              } satisfies Reads.ReadableAnswer,
+            }
+          : undefined,
     });
+  const readsOf = (w: FakeWorld): number =>
+    w.sent.filter((s) => s.path === "/reads/readable").length;
   const forkReads = (w: FakeWorld): readonly Sent[] =>
     w.sent.filter((s) => s.to === "repo" && s.name === "r" + String(FORK.id));
   const q = (fields: string): string =>
@@ -1784,7 +1880,7 @@ describe("a fork head's repository", () => {
     expect(forkReads(w)[0]?.authorization).toMatch(/^Bearer \S+$/);
   });
 
-  it("reads nothing more for its names alone, as gh asks them", async () => {
+  it("reads whether the caller can open it for its names alone, as gh asks them, once and never its own Repo", async () => {
     const w = forkWorld("seen");
     const r = await gql(w, q("name nameWithOwner owner { login }"), {
       id: PR_ID,
@@ -1801,16 +1897,40 @@ describe("a fork head's repository", () => {
     });
     bounded(r);
     expect(forkReads(w)).toEqual([]);
+    expect(readsOf(w)).toBe(1);
   });
 
   it("answers null for a fork the caller can't see", async () => {
     const w = forkWorld("hidden");
-    const r = await gql(w, q("nameWithOwner isPrivate"), { id: PR_ID });
-    expect(answerOf(r)).toEqual({
-      data: { node: { isCrossRepository: true, headRepository: null } },
-      errors: [],
-    });
-    bounded(r);
+    for (const fields of ["nameWithOwner isPrivate", "nameWithOwner", "id"]) {
+      const r = await gql(w, q(fields), { id: PR_ID });
+      expect(answerOf(r)).toEqual({
+        data: { node: { isCrossRepository: true, headRepository: null } },
+        errors: [],
+      });
+      bounded(r);
+    }
+  });
+
+  it("names a private base's fork to whoever reads the base, private, as GitHub's private forks take on its access", async () => {
+    const w = forkWorld("hidden", "private");
+    for (const fields of [
+      "nameWithOwner isPrivate",
+      "nameWithOwner isPrivate description",
+    ]) {
+      const r = await gql(w, q(fields), { id: PR_ID });
+      expect(answerOf(r).data).toEqual({
+        node: {
+          isCrossRepository: true,
+          headRepository: {
+            nameWithOwner: "mona/pin",
+            isPrivate: true,
+            ...(fields.includes("description") ? { description: null } : {}),
+          },
+        },
+      });
+      bounded(r);
+    }
   });
 
   it("is a fork, and names its parent as the caller reads it", async () => {
@@ -3843,6 +3963,20 @@ describe("search, and gh pr status", () => {
     });
     expect(answerOf(r3).errors).toEqual([]);
     expect(reads(oldest, "/reads/reviews")[0]).toContain("order=created-asc");
+  });
+
+  it("gh issue list --search blocked-by: reads what the issue blocks, and holds the search to it", async () => {
+    const w = finding();
+    const r = await gql(
+      w,
+      '{ search(query: "repo:acceptance/pin is:blocked blocked-by:#1", type: ISSUE, first: 10){ issueCount } }',
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    bounded(r);
+    const asked = new URL(reads(w, "/reads/reviews")[0] ?? "", "http://x")
+      .searchParams;
+    expect(asked.get("blocked")).toBe("true");
+    expect(asked.get("among")).toMatch(/^\[\[\d+,\d+\]/);
   });
 
   it("finds nothing for a login nobody has, with no search made", async () => {

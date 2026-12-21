@@ -2553,6 +2553,32 @@ function itemBefore(
   );
 }
 
+/** As itemBefore, from the item's place as it is now: a write that moves several changes the others'. */
+function itemBeforeNow(sql: SqlStorage, itemId: number): number | null {
+  const [now] = sql
+    .exec<{ position: number }>(
+      "SELECT position FROM items WHERE item_id = ?",
+      itemId,
+    )
+    .toArray();
+  return now === undefined
+    ? null
+    : itemBefore(sql, { itemId, position: now.position });
+}
+
+/** Which of `ids` are items here, archived ones included. */
+function itemsHere(sql: SqlStorage, ids: readonly number[]): Set<number> {
+  return new Set(
+    sql
+      .exec<{ item_id: number }>(
+        "SELECT item_id FROM items WHERE item_id IN (SELECT value FROM json_each(?))",
+        JSON.stringify(ids),
+      )
+      .toArray()
+      .map((r) => r.item_id),
+  );
+}
+
 function deleteItem(sql: SqlStorage, itemId: number): boolean {
   const [gone] = sql
     .exec<{ archived_at: number | null }>(
@@ -3507,6 +3533,8 @@ export {
   itemBefore,
   itemOfContent,
   moveItem,
+  itemBeforeNow,
+  itemsHere,
   projectsMigrations as migrations,
   renameField,
   selectField,

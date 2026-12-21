@@ -497,9 +497,12 @@ async function paste(
       value,
       was: x.was === null ? null : { raw: x.was },
       reopen: x.reopen,
+      after: x.after,
     });
   }
   const name = field?.name ?? "a field";
+  // Several cards dragged together, or sent to one place by a menu (form.moved): said as a move.
+  const placed = form.sets.some((x) => x.after !== undefined);
   const w = await onProject(s, "project items set", (a) =>
     ProjectsClient.setValues(a, projectId, { fieldId: form.fieldId, sets }),
   );
@@ -509,14 +512,21 @@ async function paste(
     const keys = new Set(w.items.map((i) => keyOn(i, form.fieldId)));
     const [only] = keys;
     const on = `on ${count(n, "item")}`;
+    const to = only === undefined ? name : keyName(field, only);
     said.push(
       form.undo
-        ? `Put ${name} back ${on}.`
-        : form.sets.every((x) => x.raw === null)
-          ? `Cleared ${name} ${on}.`
-          : keys.size === 1 && only !== undefined
-            ? `Set ${name} to ${keyName(field, only)} ${on}.`
-            : `Set ${name} ${on}.`,
+        ? placed
+          ? `Put ${count(n, "item")} back.`
+          : `Put ${name} back ${on}.`
+        : placed
+          ? `Moved ${count(n, "item")} ${form.sets.every((x) => x.raw === x.was) ? "within" : "to"} ${to}.`
+          : form.sets.every((x) => x.raw === null)
+            ? `Cleared ${name} ${on}.`
+            : keys.size === 1 && only !== undefined
+              ? form.moved
+                ? `Moved ${count(n, "item")} to ${keyName(field, only)}.`
+                : `Set ${name} to ${keyName(field, only)} ${on}.`
+              : `Set ${name} ${on}.`,
     );
   }
   const closed = (how: string) =>
@@ -542,7 +552,7 @@ async function paste(
     said.push(await leftSaid(s, projectId, form, w.changed));
   if (w.waiting.length > 0)
     said.push(
-      `${count(w.waiting.length, "item")} not set yet: ${name} is set in ${String(MAX_PASTE_REPOS)} repositories at a time. Paste again for the rest.`,
+      `${count(w.waiting.length, "item")} not set yet: ${name} is set in ${String(MAX_PASTE_REPOS)} repositories at a time. ${placed ? "Move them again" : "Paste again"} for the rest.`,
     );
   const gone = form.sets.length - n - w.changed.length - w.waiting.length;
   if (gone > 0)
@@ -562,7 +572,8 @@ async function paste(
     pasted: {
       op: "paste",
       fieldId: form.fieldId,
-      sets: w.before.map((b) => {
+      // The last one placed goes back first, so each finds the item it came after where it was.
+      sets: w.before.toReversed().map((b) => {
         const now = after
           .get(b.itemId)
           ?.values.find((v) => v.fieldId === form.fieldId);
@@ -571,6 +582,7 @@ async function paste(
           raw: rawOf(b.value),
           was: now === undefined ? null : rawOfItem(now),
           reopen: b.closedAt,
+          after: b.after,
         };
       }),
     },

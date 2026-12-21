@@ -195,6 +195,7 @@ async function namesPage(
 }
 
 const NAMED_KINDS: readonly string[] = [
+  "sign-in",
   "account",
   "repository",
   "team",

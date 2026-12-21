@@ -450,7 +450,7 @@ const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "validation", message });
 
 /** A list's code read as REST answers it: an unknown ref is GitHub's 404 here, not 422. */
-function listed<T>(r: CodeAnswered<T> | CodeFailed | Refused): T {
+export function listed<T>(r: CodeAnswered<T> | CodeFailed | Refused): T {
   if (!("refused" in r) && !r.ok && r.status === 404)
     throw new HttpError({
       status: 404,

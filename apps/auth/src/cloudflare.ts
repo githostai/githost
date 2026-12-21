@@ -3,16 +3,25 @@
 // AccountDomain and binds repo's Domains) and resources.ts (D1, R2, queues, limiters, secrets and
 // vars): binding names PascalCase for DOs, services, queues and limiters, lowercase for D1 and R2,
 // SCREAMING_SNAKE for secrets and vars.
+import type { AddressNamespace } from "./address/address.ts";
 import type {
   D1Database,
   DurableObjectNamespace,
   R2Bucket,
   RateLimit,
+  WorkerVersionMetadata,
 } from "@cloudflare/workers-types";
 
 interface AuthEnv {
+  /** Which upload runs, and when it was made (config/worker-config.ts), and the commit a secret's change keeps. */
+  readonly VERSION?: WorkerVersionMetadata | undefined;
+  readonly GITHOST_COMMIT?: string | undefined;
+  /** The release deployed; absent when it's any other commit (config/workers.ts RELEASE_VAR). */
+  readonly GITHOST_RELEASE?: string | undefined;
   /** The Domain this Worker defines. */
   readonly AccountDomain: DurableObjectNamespace;
+  /** Strangers' addresses, each counted on its own object (address/address-domain.ts); web calls it, auth doesn't. */
+  readonly AddressDomain: AddressNamespace;
   /** repo's Domains (auth → repo): an account's Tenant and Inbox, the agents' RunnerQueue. */
   readonly RepoDomain: DurableObjectNamespace;
   readonly TenantDomain: DurableObjectNamespace;
@@ -43,6 +52,11 @@ interface AuthEnv {
    * Codespaces secret. Anything else runs none, for an operator who'd rather not (Claude.containersOn).
    */
   readonly AGENT_CONTAINERS: string;
+  /**
+   * "open": people make codespaces of their own here (program#474). Anything else makes none, and so
+   * none opens by any way in, until agents in one are walled off from its person's credential.
+   */
+  readonly PEOPLES_CODESPACES: string;
   /** Sign-in providers, each on when both of its pair are set (providers.ts). */
   readonly GITHUB_CLIENT_ID?: string | undefined;
   readonly GITHUB_CLIENT_SECRET?: string | undefined;

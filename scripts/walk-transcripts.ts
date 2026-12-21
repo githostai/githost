@@ -152,6 +152,8 @@ export default async function walk(w: Walk): Promise<void> {
     check(`${name} begins its run`, s !== undefined, start);
     if (s === undefined) throw new Error(`${name} didn't begin`);
     const say = async (text: string): Promise<void> => {
+      // As the plugin's prompt.submit hook does, before Claude Code writes the prompt.
+      await s.shipper.hear(s.id, true, new Promise(() => undefined));
       appendFileSync(path, line(text));
       await s.shipper.ship(s.id);
     };
@@ -276,7 +278,6 @@ export default async function walk(w: Walk): Promise<void> {
       .getAttribute("aria-pressed")) === "true",
   );
   await four("computer-yes");
-  await b.s.shipper.ship(b.s.id);
   await b.say("B: said after the yes");
   const bNow = await transcript(seed.token, b.s.session);
   check(
@@ -374,7 +375,6 @@ export default async function walk(w: Walk): Promise<void> {
       followed.includes("kept on githost, as you chose for that computer."),
     followed.slice(0, 2000),
   );
-  await b.s.shipper.ship(b.s.id);
   await b.say("B: said after following again");
   const bFollowed = await transcript(seed.token, b.s.session);
   check(

@@ -14,6 +14,7 @@
 //
 // Path parameters written `:name(\d+)` match digits only (route-guard.ts), so `/issues/versions` and
 // `/issues/comments/…` can't fall into `/issues/:number`.
+import { MAX_SKIP } from "@githost/lib/page-skip";
 import {
   anonymous,
   FRONTS,
@@ -48,6 +49,22 @@ const readMods = [...read, mod];
 /** The writes a mod's run may make. Each row that lists it was read by whoever owns access. */
 const writeMods = [...write, mod];
 
+/**
+ * The most a filtered list looks through for one page (issues-list-sql.ts): exact when a filter, or the
+ * state asked, has no more than this.
+ */
+const LIST_WALK = 1_000;
+/**
+ * What a list may read past its page's own rows, for each issue it looks through: its order's index, its
+ * row, and one for each filter. It looks through LIST_WALK at most for each filter's own index (9), for
+ * each tab's count (2), for the page, past those a numbered page skips, and for a state read whole (2).
+ */
+const LIST_ROWS = {
+  read: 10,
+  written: 0,
+  most: 14 * LIST_WALK + MAX_SKIP,
+} as const;
+
 const ISSUES_ROUTES: readonly Route[] = [
   {
     aspect: "issues",
@@ -56,8 +73,8 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: readMods,
     subrequests: 6,
     summary:
-      "A page of issues (and pull requests with `pulls=true`), with open and closed counts under the same filters (Issues.List): state, labels, assignee, author, mentioned, milestone, since, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100).",
-    rows: { read: 30, written: 0 },
+      "A page of issues (and pull requests with `pulls=true`), with open and closed counts under the same filters (Issues.List): state, labels, assignee, author, mentioned, milestone, since, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). A filter more than LIST_WALK match may answer a short page, or an empty one, with `next` to look on from, and counts that say which are lower bounds (`atLeast`).",
+    rows: { read: 30, written: 0, each: LIST_ROWS },
   },
   {
     aspect: "issues",
@@ -129,8 +146,10 @@ const ISSUES_ROUTES: readonly Route[] = [
     subrequests: 17,
     summary:
       "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value.",
-    // Rows: measured at most 189 R / 34 W past the floor (rows, system and api suites, 2026-12-20: api-1 83/17, api-2 189/34, api-3 70/23, rows 90/19, system 74/22), and a quarter more.
-    rows: { read: 250, written: 45 },
+    // Rows: measured at most 189 R / 34 W past the floor (rows, system and api suites, 2026-12-20: api-1 83/17, api-2 189/34, api-3 70/23, rows 90/19, system 74/22). Closing an issue that blocks
+    // Issues.MAX_DEPENDENCIES others costs more, for the count it moves on each: 520 R / 67 W, and 521 / 69 when that
+    // unblocks them all, which queues one issues/unblocked (issue-deps.test.ts, 2026-12-21). That, and a quarter more.
+    rows: { read: 660, written: 87 },
   },
   {
     aspect: "issues",
@@ -784,4 +803,4 @@ const ISSUES_ROUTES: readonly Route[] = [
   },
 ];
 
-export { ISSUES_ROUTES, MAX_MENTIONS_HEARD };
+export { ISSUES_ROUTES, LIST_ROWS, LIST_WALK, MAX_MENTIONS_HEARD };

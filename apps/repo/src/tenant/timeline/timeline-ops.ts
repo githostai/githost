@@ -68,7 +68,7 @@ function recordedOf(v: unknown): Timeline.Recorded {
     typeof v.steering !== "boolean"
   )
     return contract(
-      "each message is {id, at, accountId, direction, fromId, fromKind, toId, toKind, text, session, via?, steering}",
+      "each message is {id, at, accountId, direction, fromId, fromKind, toId, toKind, text, session, via?, steering, asks?}",
     );
   if ((v.direction === "sent" ? v.fromId : v.toId) !== v.accountId)
     return contract("a message is the agent's own: sent by it or to it");
@@ -85,6 +85,7 @@ function recordedOf(v: unknown): Timeline.Recorded {
     session: v.session,
     via: v.via ?? null,
     steering: v.steering,
+    ...(v.asks === true ? { asks: true } : {}),
   };
 }
 
@@ -231,6 +232,7 @@ function foldVisits(
         shell: was.shell + opened,
         took: was.took + (op === "take" ? 1 : 0),
         put: was.put + (op === "put" ? 1 : 0),
+        changed: was.changed || op === "change",
       };
       gathering.closed = Math.max(0, gathering.closed + closed - opened);
       continue;
@@ -249,6 +251,7 @@ function foldVisits(
       shell: opened,
       took: op === "take" ? 1 : 0,
       put: op === "put" ? 1 : 0,
+      changed: op === "change",
     });
   }
   return out;

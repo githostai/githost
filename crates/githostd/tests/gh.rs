@@ -33,19 +33,42 @@ fn home(name: &str) -> PathBuf {
     home
 }
 
+/// What githostd marks a person's own terminal in their codespace with.
+const OWN: (&str, &str) = ("GITHOST_OWN_TERMINAL", "1");
+
 fn gh(home: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
-    let out = Command::new(home.join("gh"))
-        .args(args)
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap())
-        .env("HOME", home)
-        .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GITHOST_URL", "https://githost.example")
-        .envs(env.iter().copied())
-        .output()
-        .unwrap();
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
+    String::from_utf8(run_gh(home, args, env).stdout)
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+fn run_gh(home: &Path, args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
+    let run = || {
+        Command::new(home.join("gh"))
+            .args(args)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", home)
+            .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GITHOST_URL", "https://githost.example")
+            .envs(env.iter().copied())
+            .output()
+    };
+    // On Linux a script just written can't be run while any process holds it open for writing, and a
+    // process another test starts meanwhile holds this one's until it has started its own program.
+    // That's over in moments, so it's tried again.
+    let mut tries = 0;
+    loop {
+        match run() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            done => break done.unwrap(),
+        }
+    }
 }
 
 #[test]
@@ -58,35 +81,69 @@ fn gh_is_signed_in_as_git_is() {
     fs::remove_dir_all(home).unwrap();
 }
 
+/// A person's own terminal in their codespace: while agents there run unwalled as the same user, nothing
+/// the person saves is used, and signing in says why, for GitHub too (githost/program#474, 1282).
 #[test]
-fn signing_in_and_out_is_left_to_gh() {
-    let home = home("login");
-    for act in ["login", "logout", "refresh", "switch", "setup-git"] {
-        assert_eq!(
-            gh(&home, &["auth", act], &[]),
-            format!("auth {act} | token=none host=none")
+fn their_own_terminal_signs_in_as_nobody_yet() {
+    let home = home("own");
+    fs::write(home.join("saved"), "").unwrap();
+    assert_eq!(
+        gh(&home, &["pr", "list"], &[OWN]),
+        "pr list | token=ours host=githost.example"
+    );
+    for args in [
+        &["auth", "login"][..],
+        &["auth", "login", "--hostname", "github.com"],
+        &["auth", "refresh"],
+    ] {
+        let out = run_gh(&home, args, &[OWN]);
+        assert!(!out.status.success());
+        assert_eq!(out.stdout, b"", "gh itself never ran for {args:?}");
+        assert!(
+            String::from_utf8(out.stderr)
+                .unwrap()
+                .starts_with("Signing in to gh isn't available")
         );
     }
-    // Asking who it is isn't changing it.
+    // Asking who it is isn't signing in.
     assert_eq!(
-        gh(&home, &["auth", "status"], &[]),
+        gh(&home, &["auth", "status"], &[OWN]),
         "auth status | token=ours host=githost.example"
     );
     fs::remove_dir_all(home).unwrap();
 }
 
+/// An agent's session, and a person's terminal in an agent's machine, which shares the agent's folders.
 #[test]
-fn a_sign_in_saved_by_the_person_is_used() {
-    let home = home("saved");
+fn without_the_mark_a_saved_sign_in_is_never_used_and_signing_in_is_refused() {
+    let home = home("agents");
     fs::write(home.join("saved"), "").unwrap();
+    for env in [&[][..], &[("GITHOST_OWN_TERMINAL", "")]] {
+        assert_eq!(
+            gh(&home, &["pr", "list"], env),
+            "pr list | token=ours host=githost.example"
+        );
+        // gh itself refuses to sign in to a host whose token it's given.
+        assert_eq!(
+            gh(&home, &["auth", "login"], env),
+            "auth login | token=ours host=githost.example"
+        );
+    }
+    // Nor when git has none to give, as while the agent is asleep. What gh means by itself doesn't change.
+    fs::write(home.join("gitconfig"), "").unwrap();
+    for args in [&["auth", "login"][..], &["pr", "list"]] {
+        assert_eq!(
+            gh(&home, args, &[]),
+            format!(
+                "{} | token=no-credential-from-githost host=none",
+                args.join(" ")
+            )
+        );
+    }
+    // Nor in their own terminal: a sign-in they saved stays unused.
     assert_eq!(
-        gh(&home, &["pr", "list"], &[]),
-        "pr list | token=none host=githost.example"
-    );
-    // A GitHub token saved as a key still says the session means GitHub.
-    assert_eq!(
-        gh(&home, &["pr", "list"], &[("GH_TOKEN", "github")]),
-        "pr list | token=none host=none"
+        gh(&home, &["pr", "list"], &[OWN]),
+        "pr list | token=no-credential-from-githost host=none"
     );
     fs::remove_dir_all(home).unwrap();
 }

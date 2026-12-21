@@ -13,12 +13,13 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** The views, by name: open (show_open). */
-export const VIEWS = ["open"] as const;
+/** The views, by name: open (show_open), program (propose_program). */
+export const VIEWS = ["open", "program"] as const;
 
 /** Each view's page title. */
 const TITLES: Record<(typeof VIEWS)[number], string> = {
   open: "What's open",
+  program: "A program to start",
 };
 
 /** Bundle one view into its .html; returns the file written. */

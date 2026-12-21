@@ -36,11 +36,14 @@ const { label, items, class: cls } = Astro.props;
     };
     const cur = nav.querySelector<HTMLElement>("[aria-current=page]");
     const center = () => (cur === null ? nav.scrollLeft : landOnTab(nav, cur, { edge: 0, clear: 0 }));
-    // Center again once the face has loaded (segment widths change with it), unless the reader has scrolled.
-    const first = center();
-    document.fonts?.ready.then(() => { if (nav.scrollLeft === first) { center(); mark(); } });
+    // Center again whenever a segment's width changes (the typeface arrives, a count
+    // comes in) and as the window does, unless the reader has scrolled it themselves.
+    let placed = center();
+    const again = () => { if (nav.scrollLeft === placed) placed = center(); mark(); };
+    const widths = new ResizeObserver(again);
+    for (const li of nav.querySelectorAll("li")) widths.observe(li);
     mark();
     nav.addEventListener("scroll", mark, { passive: true });
-    addEventListener("resize", mark);
+    addEventListener("resize", again);
   }
 </script>

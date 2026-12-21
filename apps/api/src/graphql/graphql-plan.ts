@@ -36,6 +36,7 @@ import {
 import { parseNodeId, parseProjectNodeId } from "@githost/github-shapes/ids";
 import { MAX_STATUS } from "@githost/repo/pulls";
 import { loginsIn, reposNamed } from "@githost/rest/search";
+import { linksNamed } from "@githost/rest/search-linked";
 import { accountLogin, issueQuery, leftOut } from "@githost/rest/search-query";
 import { CALLER_CALLS, GRAPHQL_SUBREQUESTS } from "../routes.ts";
 import {
@@ -368,6 +369,12 @@ function planOf(
     const repo = (owner + "/" + name).toLowerCase();
     if (ask.pulls) chargeOnce("searchPulls", repo);
     if (ask.issues) chargeOnce("searchIssues", repo);
+    // The issues blocked-by: and blocking: name are read in their own repositories.
+    for (const [i, link] of linksNamed(q).entries()) {
+      const [of = "", its = ""] = link.repo.split("/");
+      addName(of, its);
+      chargeOnce("searchLinked", key + "#" + String(i));
+    }
     chargeOnce("searchNames", "");
   };
 
@@ -535,6 +542,9 @@ function planOf(
           ),
           argsKey,
         );
+      // A fork's head is named only to a reader of the fork: a page's forks are read together.
+      if (key === "PullRequest.headRepository")
+        chargeOnce(sourceOf("forkHeads"), "");
       // A Project item's repository asked more than its names: every item's read together, once.
       if (
         owner === "Repository" &&

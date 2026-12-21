@@ -274,6 +274,47 @@ async function receiveEffects(
 const plain = (s: string): string =>
   s.replace(/[^\p{L}\p{N} .,:;#@/()'_·-]/gu, "�");
 
+/** A notice of what hooks `said`, each by name, `on` what set them off: one thread for each `subject.id`. */
+function noticeOf(
+  context: Pick<Repo.Context, "entity">,
+  n: {
+    readonly event: string;
+    readonly subject: Pick<Inbox.Subject, "id" | "title" | "url">;
+    readonly on: string;
+    readonly said: readonly (readonly [hook: string, text: string])[];
+  },
+  now: number,
+): Inbox.Delivery {
+  const { entity } = context;
+  return {
+    event: `r${String(entity.repoId)}.${n.event}`,
+    repo: {
+      repoId: entity.repoId,
+      tenantId: entity.tenantId,
+      visibility: entity.visibility,
+    },
+    subject: { type: "Hook", ...n.subject },
+    reason: "hook",
+    involved: null,
+    actor: null,
+    retiredMentionId: null,
+    watch: null,
+    state: {
+      v: now,
+      now: Object.fromEntries(
+        n.said.map(([hook, text]) => [
+          `said:${hook}`,
+          plain(n.on) + "\n" + text,
+        ]),
+      ),
+      was: Object.fromEntries(n.said.map(([hook]) => [`said:${hook}`, ""])),
+    },
+    look: false,
+    admin: false,
+    at: now,
+  };
+}
+
 /** One notice, to each of its readers' Inboxes. */
 function notify(
   context: Repo.Context,
@@ -285,37 +326,16 @@ function notify(
   outbox: Notify.Outbox,
   now: number,
 ): void {
-  const { entity } = context;
-  const delivery: Inbox.Delivery = {
-    event: `r${String(entity.repoId)}.hook.${String(m.run)}.${String(i)}`,
-    repo: {
-      repoId: entity.repoId,
-      tenantId: entity.tenantId,
-      visibility: entity.visibility,
+  const delivery = noticeOf(
+    context,
+    {
+      event: `hook.${String(m.run)}.${String(i)}`,
+      subject: { id: `${m.hook}|${e.key}`, title: e.text, url: m.url },
+      on: `${m.credit} · ${answersFor(m.mod)}`,
+      said: [[m.hook, e.text]],
     },
-    subject: {
-      type: "Hook",
-      id: `${m.hook}|${e.key}`,
-      title: e.text,
-      url: m.url,
-    },
-    reason: "hook",
-    involved: null,
-    actor: null,
-    retiredMentionId: null,
-    watch: null,
-    state: {
-      v: now,
-      now: {
-        [`said:${m.hook}`]:
-          plain(`${m.credit} · ${answersFor(m.mod)}`) + "\n" + e.text,
-      },
-      was: { [`said:${m.hook}`]: "" },
-    },
-    look: false,
-    admin: false,
-    at: now,
-  };
+    now,
+  );
   for (const login of e.to) {
     const id = readers.get(login.toLowerCase());
     if (id === undefined) continue;
@@ -386,4 +406,4 @@ const effectsPolicies: Queue.Policies<EffectsMessage> = {
 };
 
 export type { EffectsMessage, OwnEffect };
-export { askEffects, effectsPolicies as policies, receiveEffects };
+export { askEffects, effectsPolicies as policies, noticeOf, receiveEffects };

@@ -34,6 +34,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesAssignStart from "./issues-assign-start.ts";
+import type * as IssuesDeps from "./issues-deps.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesTypes from "./issues-types.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -270,6 +271,16 @@ function happened(
 
 // ---- labels and assignees on an issue ----
 
+/** A label's name as it's made by naming it on an issue: no longer than one made by itself. */
+function checkLabelName(name: string): void {
+  if (name.length > Issues.MAX_LABEL_NAME)
+    invalid(
+      "a label name is at most " +
+        String(Issues.MAX_LABEL_NAME) +
+        " characters",
+    );
+}
+
 /**
  * The live labels named, creating unknown names (as GitHub does, each with its own
  * issues.label_created), each once.
@@ -286,6 +297,7 @@ function labelsNamed(
     if (name.trim() === "") invalid("a label name is blank");
     let label = IssuesSql.selectLabelByName(sql, entity.repoId, name);
     if (label === undefined) {
+      checkLabelName(name);
       label = IssuesSql.insertLabel(
         sql,
         entity.repoId,
@@ -552,7 +564,7 @@ function setState(
     now,
   );
   const closing = change.state === "closed";
-  IssuesSql.update(sql, {
+  const unblocked = IssuesSql.update(sql, {
     number: row.number,
     state: change.state,
     stateReason: closing
@@ -599,6 +611,56 @@ function setState(
     closing && change.mergedAs !== undefined
       ? { merged: true, commitOid: change.mergedAs }
       : {},
+  );
+  // The issues here whose last open blocker this was (githost#640) are told it, a page at a time
+  // from the queue (issues-deps.ts unblockedStep): one message here, however many it unblocks.
+  if (unblocked.length > 0)
+    QueueSql.enqueue(
+      sql,
+      {
+        type: "issues/unblocked",
+        by: row.number,
+        title: row.title,
+        actor: acting?.actor ?? null,
+        numbers: unblocked,
+      } satisfies IssuesDeps.UnblockedMessage,
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+    );
+}
+
+/**
+ * Issue `number` unblocked: the last open issue here blocking it, `by`, closed (githost#640), by
+ * `actor`. One feed event on it, which its assignees hear, or its subscribers when it has none
+ * (notify-recipients.ts), and no timeline row: the issue page already shows the blocker closed and
+ * the issue no longer blocked. Nothing when it's closed, or blocked again, since. Githost's own
+ * event, done for the close: nobody's act. A blocker in another repository closing is out of scope:
+ * issues-deps-away.ts counts it here (issue_dependencies_elsewhere), and tells nobody.
+ */
+function unblocked(
+  access: Repo.ContextAccess,
+  number: number,
+  by: {
+    readonly number: number;
+    readonly title: string;
+    /** How it stopped blocking (Inbox.Unblocked). */
+    readonly how: "closed" | "unlinked";
+  },
+  actor: Repo.Actor | null,
+  now: number,
+): void {
+  const row = IssuesSql.selectRow(access.context.sql, number);
+  if (row === undefined || row.state !== "open" || row.blockedByOpen !== 0)
+    return;
+  RecordEvent.event(
+    access.context,
+    {
+      type: "issues.unblocked",
+      actor,
+      subject: issueSubject(number),
+      payload: { by: by.number, title: by.title, how: by.how },
+    },
+    now,
+    { act: Acts.NOBODY },
   );
 }
 
@@ -1145,6 +1207,11 @@ interface CommentPost {
   readonly now?: readonly Repo.AccountId[];
   /** The members of the teams the comment mentions (NotifyTeams.expand). */
   readonly teamMentions?: Notify.TeamMentions | undefined;
+  /**
+   * Its author can't go on until those it mentions answer: whoever waits on an agent reads it
+   * (tenant/waiting). Only the author knows a question from a report (githost/githost#653).
+   */
+  readonly asks?: true | undefined;
 }
 
 /** POST /issues/:n/comments. A locked conversation takes comments only from write access up. */
@@ -1205,6 +1272,7 @@ function commentOn(
       {
         issue: post.number,
         isPull: row.isPull !== 0,
+        ...(post.asks === true ? { asks: true } : {}),
         // How each mentioned agent hears it, for notify: {"<account id>": "now" | "send"}.
         // A mod's says how everyone else does too.
         ...(post.now !== undefined
@@ -2390,6 +2458,7 @@ export {
   rewriting,
   keep,
   happened,
+  unblocked,
   setAssignees,
   checkOpen,
   openIssue,

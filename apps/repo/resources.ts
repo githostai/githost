@@ -19,11 +19,14 @@ const RETRIES: Readonly<Record<string, number>> = {
   "githost-pack-jobs": 10,
   // Its own backoff retries 5 times (webhooks-queue.ts BACKOFF), then acks; one more for a throw.
   "githost-hook-deliveries": 6,
+  // Its own backoff retries 9 times (pushhooks-queue.ts BACKOFF), then says so on the run; one more for a throw.
+  "githost-mod-runs": 10,
 };
 
 /** What repo sends: its own queues, and what it tells Account (consumed in auth). */
 const PRODUCED: readonly QueueProducer[] = [
   { binding: "HookDeliveriesQueue", queue: "githost-hook-deliveries" },
+  { binding: "ModRunsQueue", queue: "githost-mod-runs" },
   { binding: "WakeQueue", queue: "githost-wake" },
   { binding: "SessionMovedQueue", queue: "githost-session-moved" },
   { binding: "MemberLeftQueue", queue: "githost-member-left" },
@@ -111,6 +114,8 @@ export const resources: ResourcesOf = (mode) => {
       NOTIFY_SETTLE: "",
       // What a saved key is sealed to, the engine's public half (config/keys.ts). "": none is kept.
       KEYS_PUBLIC_KEYS: "",
+      // Asked whether it takes a Claude API key as one is saved (src/codespaces/codespaces-claude-key.ts).
+      CLAUDE_API: "https://api.anthropic.com",
       // Imports' direct parts (src/imports): "" is unset, and parts come through RepoService.
       R2_S3_ENDPOINT: "",
       R2_BUCKET: "",

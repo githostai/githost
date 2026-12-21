@@ -33,6 +33,7 @@ describe("a timeline's visits", () => {
       act(40 * MIN, "closed"),
       status(35 * MIN),
       act(20 * MIN, "put"),
+      act(18 * MIN, "change"),
       act(12 * MIN, "shell"),
       act(11 * MIN, "take"),
       act(10 * MIN, "open"),
@@ -46,6 +47,7 @@ describe("a timeline's visits", () => {
       shell: 1,
       took: 1,
       put: 1,
+      changed: true,
       session: "s1",
     });
   });

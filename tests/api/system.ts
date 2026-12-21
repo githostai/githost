@@ -149,7 +149,7 @@ export async function startSystem(o: {
           await send(
             "PUT",
             `/api/admin/accounts/${encodeURIComponent(login)}`,
-            admin.token,
+            admin.session,
             { admin: true },
           );
         else await send("POST", "/api/v3/admin/users", admin.token, { login });

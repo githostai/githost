@@ -13,6 +13,8 @@ import { countItems } from "@githost/lib/row-meter-part";
 import { storageKey } from "../git/git-fetch.ts";
 import { JOB_GRANT_MS } from "../repo/mint.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as PacksActor from "../packs/packs-actor.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as ReleasesActor from "../releases/releases-actor.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -340,23 +342,11 @@ function completeArtifact(
     if (row.overwrite === 0 && older.some((o) => o.attempt === row.attempt))
       return fail(409, clashMessage(row.name));
     ArtifactsSql.setState(context.sql, artifactId, "ready", now);
-    ReleasesActor.enqueueSettle(
-      context,
-      "artifact:" + String(artifactId),
-      row.bytes,
-      row.reservationId ?? undefined,
-      now,
-    );
+    PacksActor.enqueueStored(context.sql, row.bytes, row.reservationId ?? "");
     const replaced = row.overwrite === 0 ? [] : older;
     for (const o of replaced) {
       ArtifactsSql.setState(context.sql, o.artifactId, "deleted", now);
-      ReleasesActor.enqueueSettle(
-        context,
-        "artifact-gone:" + String(o.artifactId),
-        -o.bytes,
-        undefined,
-        now,
-      );
+      StoredSql.addStoredBytes(context.sql, -o.bytes);
     }
     ReleasesActor.enqueueDelete(
       context,
@@ -600,14 +590,7 @@ function dropListed(
   const stored = rows.filter((a) => a.state === "ready");
   for (const a of rows)
     ArtifactsSql.setState(context.sql, a.artifactId, "deleted", now);
-  for (const a of stored)
-    ReleasesActor.enqueueSettle(
-      context,
-      "artifact-gone:" + String(a.artifactId),
-      -a.bytes,
-      undefined,
-      now,
-    );
+  for (const a of stored) StoredSql.addStoredBytes(context.sql, -a.bytes);
   ReleasesActor.enqueueDelete(
     context,
     stored.map((a) => artifactKey(a.repoId, a.artifactId)),
@@ -647,14 +630,7 @@ function expireArtifacts(context: Repo.Context, now: number): boolean {
         a.state === "ready" ? "expired" : "failed",
         now,
       );
-      if (a.state === "ready")
-        ReleasesActor.enqueueSettle(
-          context,
-          "artifact-gone:" + String(a.artifactId),
-          -a.bytes,
-          undefined,
-          now,
-        );
+      if (a.state === "ready") StoredSql.addStoredBytes(context.sql, -a.bytes);
     }
     ReleasesActor.enqueueDelete(
       context,

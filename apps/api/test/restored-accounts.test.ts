@@ -84,6 +84,22 @@ describe("PUT /api/admin/accounts/:name", () => {
     expect(w.sent[3]?.body).toEqual({ siteAdmin: true });
   });
 
+  it("makes a site administrator for one signed in, and no one at all on a token", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.adminToken.token;
+    const refused = await put(w, {
+      auth,
+      body: { name: "octocat", admin: true },
+    });
+    expect([refused.status, refused.body]).toMatchObject([
+      403,
+      { type: "sign-in-required" },
+    ]);
+    expect(w.sent.map((s) => s.path)).not.toContain("/service/accounts");
+    const person = await put(w, { auth, body: { name: "octocat" } });
+    expect(person.status).toBe(201);
+  });
+
   it("makes a person in one request without their token, which only they make, and points to their sign-in link", async () => {
     for (const asked of [{}, { token: true }]) {
       const w = fakeWorld();
@@ -279,6 +295,44 @@ describe("PUT /api/admin/accounts/:name", () => {
       expect(refused.status, String(bad)).toBe(400);
     }
     expect(w.sent.filter((s) => s.path === "/agents/restore")).toEqual([]);
+  });
+
+  it("makes an administrator and links an identity for the instance's restore while it runs, and nothing after", async () => {
+    let running = true;
+    const w = fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running } }
+          : undefined,
+    });
+    const auth =
+      "Bearer " +
+      (await instanceExportSeal({
+        purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d11",
+        forId: 101,
+      }));
+    const both = async () => [
+      (await put(w, { auth, body: { name: "octocat", admin: true } })).status,
+      (
+        await call(w, "POST", "/api/admin/accounts/mona/identities", {
+          auth,
+          body: {
+            provider: "github",
+            issuer: "https://github.com",
+            subject: "583231",
+          },
+        })
+      ).status,
+    ];
+    expect(await both()).toEqual([201, 201]);
+    running = false;
+    const sent = w.sent.length;
+    expect(await both()).toEqual([403, 403]);
+    // The engine is asked each time, and nothing goes on to auth or an account.
+    expect(w.sent.slice(sent).map((s) => s.path.split("?")[0])).toEqual([
+      "/restore/running",
+      "/restore/running",
+    ]);
   });
 
   it("never gives the instance's restore an agent's token, though it asks for one", async () => {
@@ -496,17 +550,9 @@ describe("POST /api/admin/accounts/:login/settings", () => {
     const w = running();
     const r = await call(w, "POST", PATH + "acceptance/settings", {
       auth: "Bearer " + (await restore()),
-      body: {
-        limits,
-        issueTypes,
-        codespaces: {
-          visibility: "selected_members",
-          chosen: ["Mona", "long-gone"],
-        },
-      },
+      body: { limits, issueTypes },
     });
-    // Whoever isn't here isn't chosen, and the restore hears who.
-    expect([r.status, r.body]).toEqual([200, { notChosen: ["long-gone"] }]);
+    expect(r.status).toBe(204);
     const sent = w.sent.filter((s) => s.to === "account" || s.to === "tenant");
     expect(sent.map((s) => [s.to, s.method, s.path, s.body])).toEqual([
       [
@@ -527,7 +573,6 @@ describe("POST /api/admin/accounts/:login/settings", () => {
             machineMicros: null,
             ownMachineMicros: null,
           },
-          codespaces: { visibility: "selected_members", chosen: [101] },
         },
       ],
     ]);
@@ -546,7 +591,7 @@ describe("POST /api/admin/accounts/:login/settings", () => {
     const body = { limits: { ...limits, caps: {} }, issueTypes: null };
     expect(
       (await call(w, "POST", PATH + "mona/settings", { auth, body })).status,
-    ).toBe(200);
+    ).toBe(204);
     expect(w.sent.some((s) => s.path === "/caps")).toBe(false);
     expect(
       (await call(w, "POST", PATH + "mona%2Fscout/settings", { auth, body }))

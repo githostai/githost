@@ -10,7 +10,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as Codespaces from "./codespaces.ts";
-import type { Context } from "./codespaces-ops.ts";
+import { act, type Context } from "./codespaces-ops.ts";
 import * as CodespacesSql from "./codespaces-sql.ts";
 
 /** GET /codespaces/export: a page by name, its boxes as sealed. `after`: the last page's `next`. */
@@ -37,6 +37,8 @@ function exportSecrets(
 function restoreSecrets(
   context: Context,
   body: Codespaces.RestoreSecretsBody,
+  write: Codespaces.Write,
+  now: number,
 ): Codespaces.RestoredSecrets {
   const { sql } = context;
   const source = Codespaces.scopeName({
@@ -44,7 +46,7 @@ function restoreSecrets(
     repoId: body.source,
   });
   countItems(body.secrets.length);
-  return context.storage.transactionSync(() => {
+  const restore = (): Codespaces.RestoredSecrets => {
     // Counted once, and kept as each new one goes in: a count per secret would read the level each time.
     let held = CodespacesSql.countSecrets(sql);
     for (const s of body.secrets) {
@@ -71,6 +73,11 @@ function restoreSecrets(
       if (had === undefined) held += 1;
     }
     return { restored: body.secrets.length };
+  };
+  // Only a site administrator's restore brings any.
+  return act(context, write, now, restore, {
+    admin: true,
+    from: { act: null, why: "restored" },
   });
 }
 

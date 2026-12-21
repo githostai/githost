@@ -24,7 +24,7 @@ type RouteAccepts =
    * `service` entry alone never takes one, so a route is closed to mods until its row names them.
    */
   | { readonly kind: "mod" }
-  /** A running CI job's report claims from the engine: its own calls home, and no other route. */
+  /** A running CI job's report claims, from the engine or (a person's computer's job) repo: its own calls home, and no other route. */
   | { readonly kind: "report" }
   /** A pack grant from repo (the engine's routes, and RepoService's code reads). */
   | { readonly kind: "packs" }
@@ -92,10 +92,15 @@ interface Route {
   readonly rows?: RowCeiling | undefined;
   readonly summary: string;
   /**
-   * A stopped agent may still call it, though it isn't a GET: it only reads, saves the agent's work
-   * (can() holds that to its own new ended/ branch), or records what the agent already spent.
+   * A stopped agent may still call it, which getAuthClaims refuses otherwise: it saves the agent's work (can() holds that to its own new
+   * ended/ branch), records what it already spent, says who stopped it, or leaves the check to can().
    */
   readonly whileStopped?: true;
+  /**
+   * A repository's route that moves a root (a ref, a pull request's head, an object made by the API):
+   * it waits out the hold a removal's last step takes (repo's packs/swap-hold.ts), 30 s at most.
+   */
+  readonly movesRoots?: true;
 }
 
 const PATTERN_CHARS = /[.*+?^${}()|[\]\\]/g;

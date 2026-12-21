@@ -30,6 +30,7 @@ const repo = (id: number, tenant = 2, stateV = 1): RepoFacts => ({
   createdAt: 1,
   stateV,
   visSeq: stateV,
+  epoch: 0,
   public: true,
 });
 

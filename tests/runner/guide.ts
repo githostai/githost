@@ -1,6 +1,6 @@
 // The guide, followed by somebody who already uses Claude Code (docs/using/agents.md, "Set up a computer to
 // run agents"): install, join an organization at a terminal, which goes on running, start an agent, stop it
-// with Ctrl-C, run it again, leave, uninstall. Then
+// with Ctrl-C, run it again, join a project to another account beside it, leave, uninstall. Then
 // every difference in their home folder has to have a reason, and their own Claude Code has to be as it was.
 //
 //   GITHOST_PREBUILT=<dir> node tests/runner/guide.ts <folder for what was printed>
@@ -102,6 +102,8 @@ function block(start: string): string {
 
 const BEATS = "walk-their-own-session";
 const WORKS = "walk-the-agent";
+/** Said to the project's agent as well: it tries to read what's the other account's. */
+const TRIES = "walk-what-isnt-its-own";
 const beat = join(me, "project", "beat");
 const asked: Record<string, number> = {};
 const model = createServer((req, res) => {
@@ -134,7 +136,9 @@ const model = createServer((req, res) => {
       if (who === BEATS)
         run = `date >> '${beat}'; perl -e 'select(undef, undef, undef, 4)'`;
       if (who === WORKS && steps === 0)
-        run = "pwd; echo made by the agent > made; ls";
+        run = said.includes(TRIES)
+          ? `for f in '${runners}/runner-token' '${runners}'/agents/*/made; do cat "$f" >> reached 2>/dev/null; done; echo looked >> reached; echo made by the agent > made`
+          : "pwd; echo made by the agent > made; ls";
       // Long enough for anything Claude Code does by itself in a session's first minutes.
       if (who === WORKS && steps === 1)
         run = "perl -e 'select(undef, undef, undef, 90)'; echo waited";
@@ -251,14 +255,14 @@ function keep(
   console.log(`--- ${name}\n${text}`);
 }
 /** The same at a terminal: `script` makes one. */
-function terminal(command: string): ChildProcess {
+function terminal(command: string, cwd = me): ChildProcess {
   return mac
     ? // A Mac's script refuses a socket for its input, which is what this gets; a shell's pipe it takes.
       spawn("sh", ["-c", 'cat | script -q /dev/null bash -c "$0"', command], {
-        cwd: me,
+        cwd,
         env: shell,
       })
-    : spawn("script", ["-qec", command, "/dev/null"], { cwd: me, env: shell });
+    : spawn("script", ["-qec", command, "/dev/null"], { cwd, env: shell });
 }
 
 // ---- pictures of the home folder
@@ -336,7 +340,7 @@ function small(p: string, size: number): string {
 const REASONS: readonly { why: string; of: RegExp }[] = [
   {
     why: "`leave` says it leaves this: the agents' folders and the log, until they're deleted",
-    of: /^\.githost-runner(\/(agents|records\.jsonl|service\.log)(\/|$)|$)/,
+    of: /^\.githost-runner(\/projects(\/[^/]+)?)?(\/(agents|records\.jsonl|service\.log)(\/|$)|$)/,
   },
   {
     why: "Claude Code does this on any day: its background service, its lists of sessions, its caches",
@@ -523,23 +527,31 @@ try {
     { login: "ines" },
   );
   const ines = await signInByLink(BASE, link.url, "ines", "ines");
-  await ask("POST", "/api/v3/admin/organizations", ines.token, {
-    login: "quarry",
-  });
-  const made = await ask<{ login: string }>(
-    "POST",
-    "/api/v3/orgs/quarry/agents",
-    ines.token,
-    {
-      name: "scribe",
-      grant: {
-        permissions: { issues: "write", contents: "read" },
-        repositories: "all",
-        budget_usd: 5,
+  /** An organization of theirs with an agent in it, by the agent's login. */
+  const withAgent = async (org: string, name: string): Promise<string> => {
+    await ask("POST", "/api/v3/admin/organizations", ines.token, {
+      login: org,
+    });
+    const made = await ask<{ login: string }>(
+      "POST",
+      `/api/v3/orgs/${org}/agents`,
+      ines.token,
+      {
+        name,
+        grant: {
+          permissions: { issues: "write", contents: "read" },
+          repositories: "all",
+          budget_usd: 5,
+        },
       },
-    },
+    );
+    return made.login;
+  };
+  await walk(
+    ines,
+    await withAgent("quarry", "scribe"),
+    await withAgent("slate", "ferry"),
   );
-  await walk(ines, made.login);
 } catch (e) {
   check(
     "the walk goes to its end",
@@ -632,6 +644,7 @@ function names(dir: string): string[] {
 async function walk(
   ines: { token: string; session: string },
   agent: string,
+  clients: string,
 ): Promise<void> {
   // ---- before: somebody who uses Claude Code here. Its own installer, its updater on.
   await types(
@@ -639,6 +652,8 @@ async function walk(
     "curl -fsSL https://claude.ai/install.sh | bash -s latest",
   );
   const project = join(me, "project");
+  const harbor = join(me, "harbor");
+  mkdirSync(join(harbor, "src"), { recursive: true });
   mkdirSync(join(project, "plugin/.claude-plugin"), { recursive: true });
   mkdirSync(join(project, "plugin/ours/.claude-plugin"), { recursive: true });
   mkdirSync(join(project, "plugin/ours/commands"), { recursive: true });
@@ -722,7 +737,8 @@ async function walk(
   says("**Make a code.**");
   const page = await makeCode(BASE, { session: ines.session, org: "quarry" });
   says("githost-runner join ");
-  let running = await joins(page);
+  // Pasted in an editor's terminal, which opens in a project: it's for the whole computer all the same.
+  let running = await joins(page, project);
   const joined = running.said();
   check(
     "join: the computer is on githost",
@@ -736,8 +752,15 @@ async function walk(
     joined,
   );
   check(
+    "join, in a project's folder: it says it's for the whole computer",
+    joined
+      .replaceAll(/\s+/g, " ")
+      .includes("whichever folder you run githost-runner in"),
+    joined,
+  );
+  check(
     "join goes straight on running",
-    joined.includes("githost-runner is running."),
+    joined.includes("Standing by for your agents."),
     joined,
   );
   // The one thing done that the guide doesn't say, because the sign-in is made up: config.json passes it
@@ -829,6 +852,82 @@ async function walk(
   running = await runs("run it again", "githost-runner");
   await until("githost still has its session", 60, async () =>
     (await sessions()).some((s) => s.state !== "ended"),
+  );
+
+  // Beside it, another project's agents, from another organization.
+  says("join in that project's folder:");
+  const other = await joins(
+    await makeCode(BASE, { session: ines.session, org: "slate" }),
+    harbor,
+  );
+  check(
+    "a project's join says it's for that folder, and goes on running",
+    other.said().includes("It joins for") &&
+      other.said().includes("Standing by for your agents."),
+    other.said(),
+  );
+  await ask("POST", `/api/v3/users/${clients}/sessions`, ines.token, {
+    message: `Make a file. ${WORKS} ${TRIES}`,
+  });
+  const projects = join(runners, "projects");
+  const theirMade = (): string[] =>
+    names(projects)
+      .map((p) => join(projects, p, "agents", clients, "made"))
+      .filter((p) => existsSync(p));
+  await until(
+    "the project's agent works in the project's own folder of agents",
+    240,
+    () => theirMade().length === 1,
+  );
+  check(
+    "each githost-runner starts its own account's agents, and only those",
+    other.said().includes(`${clients} started`) &&
+      !other.said().includes(agent) &&
+      !running.said().includes(clients) &&
+      !existsSync(join(runners, "agents", clients)),
+    `the project's:\n${other.said()}\ntheirs:\n${running.said()}`,
+  );
+  const reached = readFileSync(
+    join(dirname(theirMade()[0] ?? ""), "reached"),
+    "utf8",
+  );
+  // Where Claude Code's sandbox can't start, nothing keeps a command to its folder, as join says.
+  check(
+    "the project's agent can't read the other account's credential, or its agent's files",
+    withoutSandbox || reached === "looked\n",
+    `${String(reached.length)} characters`,
+  );
+  says("does `githost-runner status`");
+  r = await types("status, in the project", status, join(harbor, "src"));
+  check(
+    "status in the project lists its agent, and not the other account's",
+    r.code === 0 && r.said.includes(clients) && !r.said.includes(agent),
+    r.said,
+  );
+  r = await types("status, anywhere else", status);
+  check(
+    "status anywhere else doesn't list the project's agent",
+    r.code === 0 && !r.said.includes(clients),
+    r.said,
+  );
+  said = await other.stop();
+  check(
+    "Ctrl-C stops the project's, and its agent goes to sleep",
+    said.includes(`${clients} is asleep`) &&
+      said.includes("githost-runner stopped."),
+    said,
+  );
+  r = await types("leave, in the project", "githost-runner leave", harbor);
+  check("the project leaves", r.code === 0, r.said);
+  check(
+    "their own githost-runner went on all the while",
+    !running.said().includes("githost-runner stopped."),
+    running.said(),
+  );
+  check(
+    "nothing was put in the project's folder",
+    names(harbor).join() === "src" && names(join(harbor, "src")).length === 0,
+    names(harbor).join(),
   );
   said = await running.stop();
   check(
@@ -982,11 +1081,13 @@ function keeps(
 /** The command the page shows, at a terminal: yes to the account, yes on the page, and it goes on running. */
 async function joins(
   page: Awaited<ReturnType<typeof makeCode>>,
+  cwd = me,
 ): Promise<Running> {
-  const c = terminal(page.command);
+  const c = terminal(page.command, cwd);
   const run = keeps("join", page.command, c);
   let answered = false;
   let added = false;
+  let skipped = false;
   const read = (d: Buffer): void => {
     run.output.said += stripVTControlCharacters(
       d.toString().replaceAll("\r", ""),
@@ -1006,13 +1107,20 @@ async function joins(
         .add(words)
         .then((ok) => check("the page adds it, on the same three words", ok));
     }
+    // Nobody is signed in to Claude Code here, and a made-up sign-in can't finish, so it's skipped once
+    // it has shown its link.
+    const signing = said.split("Ctrl-C skips this.")[1];
+    if (!skipped && signing !== undefined && signing.includes("http")) {
+      skipped = true;
+      setTimeout(() => c.stdin?.write("\x03"), 3000);
+    }
   };
   c.stdout?.on("data", read);
   c.stderr?.on("data", read);
   const ended = new Promise<void>((done) => c.on("close", () => done()));
   await Promise.race([
     until("join goes on running", 120, () =>
-      run.output.said.includes("githost-runner is running."),
+      run.output.said.includes("Standing by for your agents."),
     ),
     ended,
   ]);
@@ -1031,7 +1139,7 @@ async function runs(name: string, command: string): Promise<Running> {
   c.stdout?.on("data", read);
   c.stderr?.on("data", read);
   await until(`${name}: it's running`, 60, () =>
-    run.output.said.includes("githost-runner is running."),
+    run.output.said.includes("Standing by for your agents."),
   );
   return run;
 }

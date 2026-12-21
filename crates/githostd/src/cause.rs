@@ -198,6 +198,8 @@ pub struct Report {
     pub until: Option<i64>,
     /// For people, only with a cause or a conclusion.
     pub message: Option<String>,
+    /// With `harness-failed`: a turn ended since it was last launched, so this crash begins a new row.
+    pub after_turn: bool,
 }
 
 impl Report {
@@ -208,6 +210,7 @@ impl Report {
             cause: None,
             until: None,
             message: None,
+            after_turn: false,
         }
     }
 
@@ -219,6 +222,7 @@ impl Report {
             cause,
             until: until.filter(|_| cause == Some(Cause::Limit)),
             message: cause.map(|c| c.sentence().to_string()),
+            after_turn: false,
         }
     }
 
@@ -230,6 +234,7 @@ impl Report {
             cause: Some(cause),
             until: None,
             message: Some(message),
+            after_turn: false,
         }
     }
 
@@ -247,6 +252,9 @@ impl Report {
         }
         if let Some(m) = &self.message {
             v["message"] = json!(m);
+        }
+        if self.after_turn {
+            v["after_turn"] = json!(true);
         }
     }
 }

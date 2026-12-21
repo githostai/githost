@@ -59,6 +59,7 @@ import type {
   ImportRequest,
   ImportResult,
   ReceiveResult,
+  OutsideFound,
   TokensFound,
   AdoptRequest,
   AdoptResult,
@@ -252,16 +253,26 @@ export function received(
     paths_outside: optional(v.paths_outside, listOf(isOutside)),
     tokens: optional(v.tokens, listOf(isTokensFound)),
     tokens_more: v.tokens_more === true ? true : undefined,
+    outside_found: optional(v.outside_found, listOf(isOutsideFound)),
+    outside_more: v.outside_more === true ? true : undefined,
     forgotten,
   };
 }
 
 /** One githost token found (leaked.rs Found): its holder, its hash and where, never its text. */
 const isTokensFound = (v: unknown): v is TokensFound =>
-  isRecord(v) &&
+  isPlaced(v) &&
+  "account" in v &&
   typeof v.account === "number" &&
   Number.isSafeInteger(v.account) &&
-  v.account > 0 &&
+  v.account > 0;
+
+/** Another service's key found (outside.rs Found): its type, its hash and where. */
+const isOutsideFound = (v: unknown): v is OutsideFound =>
+  isPlaced(v) && "type" in v && typeof v.type === "string";
+
+const isPlaced = (v: unknown): v is Omit<TokensFound, "account"> =>
+  isRecord(v) &&
   typeof v.hash === "string" &&
   /^[0-9a-f]{64}$/.test(v.hash) &&
   typeof v.object === "string" &&

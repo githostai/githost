@@ -227,7 +227,7 @@ export async function instanceProjects(
   const paged: Query<{ id: number; owner: string; number: number }[]> = {
     sql:
       "SELECT p.id AS id, a.login AS owner, p.number AS number FROM projects p " +
-      "JOIN accounts a ON a.id = p.owner_id WHERE p.id > ? ORDER BY p.id LIMIT ?",
+      "JOIN accounts a ON a.id = p.owner_id WHERE p.id > ? AND a.deleted_at IS NULL ORDER BY p.id LIMIT ?",
     params: [afterId, n + 1],
   };
   const [rows] = await primary(r, [paged] as const);

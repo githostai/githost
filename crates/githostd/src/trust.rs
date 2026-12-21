@@ -25,11 +25,20 @@ pub fn state_file() -> PathBuf {
 
 /// A path as its person would write it: from `~` when it's in their home folder.
 pub fn shown(path: &Path) -> String {
-    let person = std::env::var_os("HOME").filter(|h| !h.is_empty());
-    match person.and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
+    shown_from(&crate::util::person_home(), path)
+}
+
+/// `path` as `shown` has it, for the person whose home folder is `person`: given as it's named, or real.
+fn shown_from(person: &Path, path: &Path) -> String {
+    let real = person.real().unwrap_or_default();
+    [person, &real]
+        .into_iter()
+        .filter(|h| !h.as_os_str().is_empty())
+        .find_map(|h| path.strip_prefix(h).ok())
+        .map_or_else(
+            || path.display().to_string(),
+            |rest| format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        )
 }
 
 /// Whether `root` is trusted in `file`.
@@ -292,6 +301,18 @@ pub fn trust_root(root: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_in_the_persons_home_is_shown_from_a_tilde() {
+        let sep = std::path::MAIN_SEPARATOR;
+        let person = Path::new("/h/ada");
+        assert_eq!(
+            shown_from(person, &person.join("code")),
+            format!("~{sep}code")
+        );
+        assert_eq!(shown_from(person, Path::new("/h/adam")), "/h/adam");
+        assert_eq!(shown_from(Path::new(""), Path::new("/h/ada")), "/h/ada");
+    }
 
     #[test]
     fn trusts_the_root_once_and_keeps_everything_else() {

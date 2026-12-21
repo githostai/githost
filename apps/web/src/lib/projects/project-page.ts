@@ -24,6 +24,7 @@ import type { DirectoryProject } from "@githost/directory/project-reads";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { viewHref, type DrawnLayout, type ViewHref } from "./view-href";
+import { dateValue } from "../format";
 import { dayOf, isoOf, windowOf } from "../roadmap";
 import { outcomeOf, type Outcome } from "./moves";
 
@@ -217,7 +218,8 @@ export async function projectPage(
   if (found === undefined) return undefined;
   const n = Number(viewNumber);
   const asked = viewHref(url);
-  const today = new Date().toISOString().slice(0, 10);
+  // The reader's own day: what's due today isn't late, and Today is where they are.
+  const today = dateValue(Date.now());
   try {
     // One read, the view's page: the Grid or the roadmap, by the layout applied (the address's, else
     // the saved one). A cell's Load more or a group's Show more is the same read for that one cell,

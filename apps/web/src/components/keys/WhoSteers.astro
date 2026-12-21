@@ -1,0 +1,62 @@
+---
+/**
+ * Who can tell an agent what to do, and so have it use a key it's given: everyone above it, with the live
+ * full-access tokens that act as them, each with who made it and a link to end it. In the form that gives a key.
+ *
+ * @example <WhoSteers agent="ada/builder-1" steerers={steerers} />
+ */
+import type { Steerer } from "../../lib/account/who-steers";
+import { accountPath } from "../../lib/format";
+import Time from "../Time.astro";
+
+interface Props {
+  /** The agent, by login. */
+  agent: string;
+  /** Everyone above it, nearest first (lib/account/who-steers.ts); null when there's no such agent. */
+  steerers: readonly Steerer[] | null;
+}
+const { agent, steerers } = Astro.props;
+const tokensPath = (p: Steerer, more: Record<string, string> = {}) => {
+  const q = new URLSearchParams({ ...(p.isViewer ? {} : { for: p.login }), ...more }).toString();
+  return `/settings/tokens${q === "" ? "" : `?${q}`}`;
+};
+const endPath = (p: Steerer, id: string) => `${tokensPath(p, { confirm: "revoke", id })}#revoke`;
+---
+<div class="ws" id="reach" role="group" aria-labelledby="ws-h">
+  <p class="ws-h" id="ws-h">Who can have {agent} use this key</p>
+  {steerers === null ? <p class="ws-d">There's no agent {agent}.</p> : (
+    <>
+      <p class="ws-d">Whoever tells it what to do can have it use the key. That's {steerers.length === 1 ? steerers[0]?.login : `these ${String(steerers.length)} accounts`}, signed in or with a full-access token. Other agents can also message it, and it decides what to do about that.</p>
+      <ul class="ws-list">
+        {steerers.map((p) => (
+          <li>
+            <p class="ws-who"><a href={accountPath(p.login, p.isAgent ? "Bot" : "User")}>{p.login}</a>{p.isViewer && " (you)"}</p>
+            {p.tokens === null ? <p class="ws-d">{p.isViewer ? "This sign-in can't see your tokens." : `Only ${p.login} and those who answer for it can see its tokens.`}</p>
+            : p.tokens.length === 0 ? <p class="ws-d">No full-access tokens.</p> : (
+              <ul class="ws-tokens">
+                {p.tokens.map((t) => (
+                  <li>
+                    <span>{t.name}</span>
+                    <span class="ws-d">{t.madeBy !== null && <>Made by {t.madeBy} · </>}{t.lastUsedAt === null ? "Not used yet" : <>Used <Time at={t.lastUsedAt} /></>} · <a href={endPath(p, t.id)}>End it…<span class="sr-only"> {t.name}, {p.login}'s token</span></a></span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {p.more && <p class="ws-d"><a href={tokensPath(p)}>All of {p.isViewer ? "your" : `${p.login}'s`} tokens</a></p>}
+          </li>
+        ))}
+      </ul>
+    </>
+  )}
+</div>
+<style>
+  .ws { display: grid; gap: var(--space-inline); overflow-wrap: anywhere; }
+  .ws p { margin: 0; }
+  .ws-h, .ws-who { font-weight: 600; }
+  .ws-d { color: var(--fg-muted); font-size: var(--text-sm); }
+  .ws-list, .ws-tokens { list-style: none; margin: 0; padding: 0; display: grid; }
+  .ws-list { gap: var(--space-parts); }
+  .ws-list > li, .ws-tokens { min-width: 0; }
+  .ws-tokens { gap: var(--space-pair); font-size: var(--text-sm); }
+  .ws-tokens > li { display: flex; flex-wrap: wrap; column-gap: var(--space-inline); }
+</style>

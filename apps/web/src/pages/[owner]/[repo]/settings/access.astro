@@ -3,10 +3,12 @@
 // for writers, the refs and folders their pushes are limited to (the agent scoping), the invitations waiting
 // on people, and the teams granted it. Repository admins (viewerCan "members:admin") add, change
 // and remove; removal goes through Confirm. On the owner's Tenant with the viewer's seal
-// (lib/repo/access.ts). The repository's teams are its admins' to read:
+// (lib/repo/access.ts). `?add=1&login=<login>` opens the form with them in it, or theirs to change if they're here:
+// an agent's start form sends its person here when it can't work in the repository. The repository's teams are its admins' to read:
 // a maintainer sees the rest.
 import { accountPath, orgSettingsPath, peoplePath, repoParam, repoSettingsPath, teamPath } from "../../../../lib/format";
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
+import AgentMaker from "../../../../components/AgentMaker.astro";
 import Button from "../../../../components/Button.astro";
 import Label from "../../../../components/Label.astro";
 import InvitedRow from "../../../../components/InvitedRow.astro";
@@ -14,6 +16,7 @@ import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import Icon from "../../../../components/Icon.astro";
 import IdentityMark from "../../../../components/IdentityMark.astro";
+import LeavingKeys from "../../../../components/keys/LeavingKeys.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
@@ -22,6 +25,7 @@ import { unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { PERMISSIONS, parsePaths, parsePatterns, permissionLabel, refLimitWords, toPermission, type Permission } from "../../../../lib/access";
 import { accessView, cancelInvitation, grantAccess, grantTeam, removeAccess, removeTeam } from "../../../../lib/repo/access";
+import { leftIn, takeUses, unticked } from "../../../../lib/repo/key-uses";
 import { repoPage } from "../../../../lib/repo/page";
 import { peopleKey } from "../../../../lib/repo/people";
 import Count from "../../../../components/Count.astro";
@@ -47,9 +51,10 @@ let formError: string | null = null;
 let failed = "";
 /** Refused because the access isn't what the form showed: the form comes back with what was typed, beside what's stored. */
 let changedMeanwhile = false;
-/** Refused because the agent is the organization's own: the form says where what it can do is decided. */
 /** The save was refused by the agent's grant: the words for how to change one go with it. */
 let byGrant = false;
+/** Refused because the agent works only in the repositories its grant names, and this isn't one. */
+let outside = "";
 let typed = { login: "", permission: "push" as Permission, patterns: "", paths: "" };
 if (Astro.request.method === "POST" && manage) {
   const form = await Astro.request.formData();
@@ -78,7 +83,12 @@ if (Astro.request.method === "POST" && manage) {
     } else if (action === "cancel-invite") {
       await cancelInvitation(services, found, Number(form.get("id")));
       return Astro.redirect(withQ({ done: `${login}'s invitation is canceled.` }), 303);
+    } else if (action === "keys-next") {
+      // Its saved keys, a page at a time: what's unticked here goes, and the same question asks about the rest.
+      await takeUses(services, unticked(form));
+      return Astro.redirect(`${withQ({ confirm: "remove", login, keys: String(form.get("keys_next") ?? "") })}#remove`, 303);
     } else if (action === "remove") {
+      await takeUses(services, unticked(form));
       await removeAccess(services, found, login);
       return Astro.redirect(withQ({ done: `${login} no longer has direct access.` }), 303);
     } else if (action === "add-team") {
@@ -93,6 +103,7 @@ if (Astro.request.method === "POST" && manage) {
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     byGrant = e.type === "outside-grant" || e.type === "above-grant";
+    if (e.type === "outside-grant") outside = login;
     if ((action === "add" || action === "change") && e.type === "access-changed") changedMeanwhile = true;
     else if (action === "add" || action === "change") formError = byGrant ? `${e.message}.` : `That didn't work: ${e.message}.`;
     else return Astro.redirect(withQ({ failed: `That didn't work: ${e.message}.` }), 303);
@@ -132,7 +143,10 @@ if (changedMeanwhile) {
       : `${typed.login}'s access here was removed after you opened this form. Nothing is saved yet. The form has what you chose: add them again if you still want to.`
     : `${failed === "add" ? `${typed.login} has access here already` : `Someone changed ${typed.login}'s access after you opened this form`}: it's ${permissionLabel(taken.permission)} now${limits ? `, limited to ${limits}` : ", with no limits"}. Nothing is saved yet. The form has what you chose: save again to replace what's there.`;
 }
-const editLogin = taken !== undefined ? taken.login : formError && failed === "change" ? typed.login : q.get("edit");
+const asked = q.get("add") === "1" ? (q.get("login") ?? "").trim() : "";
+const askedHere = formError === null ? collaborators.find((c) => c.login.toLowerCase() === asked.toLowerCase()) : undefined;
+if (asked !== "" && Astro.request.method !== "POST") typed.login = asked;
+const editLogin = taken !== undefined ? taken.login : formError && failed === "change" ? typed.login : (askedHere?.login ?? q.get("edit"));
 // One shut out is let back in with a role, so it opens the same form.
 const readmit = view.shutOut.find((a) => a.login === editLogin);
 const editing = !manage
@@ -142,11 +156,18 @@ const editing = !manage
 const given = collaborators.some((c) => c.login === editing?.login);
 const adding = manage && !editing && (q.get("add") === "1" || (formError !== null && (failed === "add" || changedMeanwhile)));
 const removing = manage && q.get("confirm") === "remove" ? collaborators.find((c) => c.login === q.get("login")) : undefined;
+// What they saved and gave here stays when they go, so the question lists it, a page at a time.
+const keysAfter = q.get("keys");
+const left = removing === undefined ? null : await leftIn(services, found, removing.login, keysAfter);
 const canceling = manage && q.get("confirm") === "cancel-invite" ? invites.find((i) => String(i.id) === q.get("id")) : undefined;
 const removingTeam = ownsOrg && q.get("confirm") === "remove-team" ? teams.find((t) => t.slug === q.get("team")) : undefined;
 const formFor = editing ?? (adding ? null : undefined);
 const values = editing && !formError ? { login: editing.login, permission: editing.permission, patterns: editing.refPatterns?.join("\n") ?? "", paths: editing.paths?.join("\n") ?? "" } : typed;
 const note = flash(Astro.url);
+// Only the viewer's own agent or the owner's is given a role here (a person's of another account is invited), and
+// only its person, or an owner of its organization, may change where it works.
+const theirs = outside !== "" && (outside.split("/")[0]?.toLowerCase() === Astro.locals.me?.name.toLowerCase() || ownsOrg);
+const decides = org !== null ? `an owner of ${org}` : owner;
 const writes = (p: Permission) => order[p] <= order.push;
 ---
 <SettingsLayout title={heading} repo={{ name, detail: repo, openPulls: found.openPulls }} current="access">
@@ -161,7 +182,8 @@ const writes = (p: Permission) => order[p] <= order.push;
         <h2 id="grant-h">{readmit ? `Let ${readmit.login} back in` : editing ? `Change ${editing.login}'s access` : "Add users or agents"}</h2>
         <form method="post" action={back} class="set-sheet">
           <div class="set-body">
-            {formError && <Flash variant="danger" title="Couldn't save." focus>{formError}{byGrant && <> <a href="/docs/using/agents#agents-that-start-agents-and-their-grants">How to change its grant</a></>}</Flash>}
+            {outside !== "" && <Flash variant="danger" title={`${outside} can't be given access here yet.`} focus>{theirs ? <>It works only in the repositories named for it, and {name} isn't one of them. Add it to those first, then save this. <a href="/docs/using/agents#agents-that-start-agents-and-their-grants">How to add a repository</a></> : `It works only where ${decides} has said. Ask ${decides} to add ${name}, then save this.`} What you chose is still in the form.</Flash>}
+            {formError && outside === "" && <Flash variant="danger" title="Couldn't save." focus>{formError}{byGrant && <> <a href="/docs/using/agents#agents-that-start-agents-and-their-grants">How to change its grant</a></>}</Flash>}
             {readmit && <p class="set-row-d">It gets the role you choose here, and never does more than the person it acts for could.</p>}
             {editing ? (
               <>
@@ -219,32 +241,32 @@ const writes = (p: Permission) => order[p] <= order.push;
             <p class="set-empty">Nobody has been given access here{org !== null ? `: it's reached through ${org}` : ": only its administrators reach it"}.</p>
           ) : (
             <ul class="set-rows" aria-labelledby="direct-h">
-              {collaborators.map((c) => (
-                <li class="ac-row">
+              {collaborators.map((c) => {
+                const may = c.limitedBy === null ? c.permission : c.limitedBy.permission;
+                return <li class="ac-row">
                   <div class="set-row">
                     <div class="set-who">
                       <IdentityMark name={c.login} kind={c.type} size={32} />
                       <div class="set-row-main">
                         <p class="set-row-h"><a href={accountPath(c.login, c.type)} class="set-name">{c.login}</a>{c.type === "Bot" && <> <Label size="sm">Agent</Label></>}</p>
-                        {/* A cap that leaves nothing leads: the grant below it doesn't hold. */}
-                        {c.limitedBy?.permission === null && (
-                          <p class="set-row-d"><Label variant="attention" size="sm">no access</Label> <a href={accountPath(c.limitedBy.login, c.limitedBy.type)}>{c.limitedBy.login}</a> has none here, and an agent can do no more than whoever it works for.</p>
-                        )}
-                        <p class="set-row-d">
-                          <span class="ac-perm">{permissionLabel(c.permission)}</span>
-                          {" · "}
-                          {c.refPatterns?.length ? (
-                            <>limited to {c.refPatterns.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}</>
-                          ) : writes(c.permission) ? "pushes to any branch" : PERMISSIONS.find((p) => p.key === c.permission)?.hint}
-                          {c.paths?.length && writes(c.permission) ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
-                        </p>
-                        {c.maker !== null && (
-                          <p class="set-row-d">Made by <a href={accountPath(c.maker.login, c.maker.type)}>{c.maker.login}</a></p>
-                        )}
-                        {c.limitedBy && c.limitedBy.permission !== null && (
-                          <p class="set-row-d ac-limited">
-                            Limited to what <a href={accountPath(c.limitedBy.login, c.limitedBy.type)}>{c.limitedBy.login}</a> can do: {permissionLabel(c.limitedBy.permission)} here.
+                        {/* What it can do here, which for an agent its person's own role may hold below what it was given. */}
+                        {may === null ? (
+                          <p class="set-row-d"><Label variant="attention" size="sm">no access</Label></p>
+                        ) : (
+                          <p class="set-row-d">
+                            <span class="ac-perm">{permissionLabel(may)}</span>
+                            {" · "}
+                            {!writes(may) ? PERMISSIONS.find((p) => p.key === may)?.hint : c.refPatterns?.length ? (
+                              <>limited to {c.refPatterns.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}</>
+                            ) : "pushes to any branch"}
+                            {c.paths?.length && writes(may) ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
                           </p>
+                        )}
+                        {/* Who answers for an agent, and what that leaves it, in one sentence. */}
+                        {c.limitedBy !== null ? (
+                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, who has {may === null ? "no access" : `only ${permissionLabel(may)}`} here, so it can't use the {permissionLabel(c.permission)} it was given.</p>
+                        ) : (c.maker !== null || c.person !== null) && (
+                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.person} /></p>
                         )}
                       </div>
                     </div>
@@ -258,11 +280,12 @@ const writes = (p: Permission) => order[p] <= order.push;
                   {removing === c && (
                     <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm={`Remove ${c.login}`} cancel={back}>
                       {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git and the API alike. What a public repository shows everyone stays.` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
+                      <LeavingKeys slot="fields" who={c.login} left={left} first={keysAfter === null} within />
                       <input slot="fields" type="hidden" name="login" value={c.login} />
                     </Confirm>
                   )}
-                </li>
-              ))}
+                </li>;
+              })}
             </ul>
           )}
         </div>
@@ -284,7 +307,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                     <IdentityMark name={a.login} kind="Bot" size={32} />
                     <div class="set-row-main">
                       <p class="set-row-h"><a href={accountPath(a.login, "Bot")} class="set-name">{a.login}</a> <span class="set-kind">agent</span></p>
-                      <p class="set-row-d">Made by <a href={accountPath(a.maker.login, a.maker.type)}>{a.maker.login}</a>. It keeps the owner's other repositories, and so do the agents it made.</p>
+                      <p class="set-row-d"><AgentMaker maker={a.maker} person={a.person} />. It keeps the owner's other repositories, and so do the agents it made.</p>
                     </div>
                   </div>
                   {manage && <div class="set-row-side"><Button size="sm" href={`${withQ({ edit: a.login })}#grant`} ><span>Let back in…<span class="sr-only"> {a.login}</span></span></Button></div>}

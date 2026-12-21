@@ -1,10 +1,11 @@
 // Who may use codespaces on a repository (tenant/org-codespaces): the rule for each kind of repository,
 // person and setting, a private fork's original answering too, the setting's own routes, who stops being
-// chosen, the audit log, what a backup carries, and what each costs in rows with few and many chosen.
+// chosen, the audit log, the codespaces its owners see, and what each costs in rows with few and many.
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { codespaceStopOf } from "@githost/lib/codespace-stop";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
@@ -12,6 +13,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as OrgCodespacesList from "../src/tenant/org-codespaces/org-codespaces-list.ts";
 import * as OrgCodespaces from "../src/tenant/org-codespaces/org-codespaces.ts";
+import * as OrgCodespacesSql from "../src/tenant/org-codespaces/org-codespaces-sql.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
@@ -138,28 +140,6 @@ const set = (
   chosen?: readonly number[],
 ): Promise<number> =>
   status(OWNER, "PUT", "/codespaces/access", { visibility, chosen });
-
-/** The instance's own read of the settings, and its restore of them. */
-const backup = async (
-  method: "GET" | "POST",
-  body: unknown = null,
-  id: number = ORG,
-) =>
-  send(
-    id,
-    await testSeal({
-      iss: "api",
-      key: TEST_KEYS.apiPrivate,
-      sub: {
-        kind: "service",
-        purpose: method === "GET" ? "admin" : "instance-restore",
-        for: OWNER,
-      },
-    }),
-    method,
-    "/settings/backup",
-    body,
-  );
 
 const YES = { may: true };
 const HIDDEN = { may: false, why: "no-access" };
@@ -306,6 +286,26 @@ describe("who may use codespaces on a repository", () => {
     }
   });
 
+  it("is no one's while the organization is deleted, and the setting's again once it's restored", async () => {
+    const mark = (set: string) => put(ORG, `UPDATE tenant SET ${set}`);
+    await mark(
+      `deleted_at = 1, deleted_by = ${String(OWNER)}, restorable_until = 9999999999999`,
+    );
+    for (const who of [OWNER, MEMBER, OUTSIDE, STRANGER])
+      for (const r of [SHUT, OPEN, WITHIN])
+        expect(await use(who, r), `${String(who)} on ${String(r)}`).toEqual(
+          HIDDEN,
+        );
+    // A fork of one of its repositories hears the same from it.
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual({
+      may: false,
+      why: "original",
+    });
+    await mark("deleted_at = NULL, deleted_by = NULL, restorable_until = NULL");
+    expect(await use(MEMBER, SHUT)).toEqual(YES);
+    expect(await use(STRANGER, OPEN)).toEqual(YES);
+  });
+
   it("asks only about the person the claim is for, and never an agent", async () => {
     expect(await use(AGENT, SHUT)).toBe(422);
     const path = "/codespaces/use?repoId=" + String(SHUT);
@@ -433,33 +433,6 @@ describe("the setting", () => {
     await put(ORG, `DELETE FROM access WHERE account_id = ${String(OUTSIDE)}`);
     expect(await access()).toMatchObject({ chosen: [] });
   });
-
-  it("comes back from a backup as it was, before anyone has a role", async () => {
-    const read = async (id: number) =>
-      (await backup("GET", null, id)).json<{ codespaces: unknown }>();
-    for (const visibility of ["disabled", "selected_members"] as const) {
-      expect(await set(visibility, [MEMBER])).toBe(204);
-      const kept = await read(ORG);
-      expect(kept.codespaces).toEqual({ visibility, chosen: [MEMBER] });
-      expect(await set("all_members", [])).toBe(204);
-      await put(
-        ORG,
-        "DELETE FROM codespaces_access",
-        "DELETE FROM members WHERE role = 'member'",
-      );
-      const back = await backup("POST", kept);
-      expect(back.status, await back.text()).toBeLessThan(300);
-      expect((await read(ORG)).codespaces).toEqual(kept.codespaces);
-      await put(
-        ORG,
-        `INSERT INTO members (account_id, role) VALUES (${String(MEMBER)}, 'member')`,
-      );
-      expect(await use(MEMBER, SHUT)).toEqual(
-        visibility === "disabled" ? no("off") : YES,
-      );
-    }
-    expect((await read(MEMBER)).codespaces).toBeNull();
-  });
 });
 
 it("costs what its routes declare, with few chosen and with the most there can be", async () => {
@@ -489,7 +462,6 @@ it("costs what its routes declare, with few chosen and with the most there can b
     );
     const page = users.slice(-100);
     const owner = await signedIn(OWNER);
-    let kept: unknown = null;
     const uses = [
       ["GET", "/codespaces/use", 0, () => use(MEMBER, SHUT)],
       ["GET", "/codespaces/access", n, () => access()],
@@ -516,28 +488,6 @@ it("costs what its routes declare, with few chosen and with the most there can b
             visibility: "all_members",
             chosen: page,
           }),
-      ],
-      [
-        "GET",
-        "/settings/backup",
-        101,
-        async () => (kept = await (await backup("GET")).json()),
-      ],
-      [
-        "POST",
-        "/settings/backup",
-        101 + n,
-        async () => {
-          kept = {
-            ...(kept as object),
-            codespaces: {
-              visibility: "disabled",
-              chosen: users.slice(0, n + 1),
-            },
-          };
-          const res = await backup("POST", kept);
-          expect(res.status, await res.text()).toBeLessThan(300);
-        },
       ],
     ] as const;
     for (const [method, path, items, act] of uses) {
@@ -646,9 +596,11 @@ describe("the codespaces its owners see", () => {
       size: "standard-1",
       state: "Available",
       madeAt: 10,
+      stateAt: 15,
       usedAt: 30,
       git: null,
       secrets: ["KEY"],
+      accessEndedAt: null,
       access: true,
     });
     const first = await list("?limit=1");
@@ -669,6 +621,38 @@ describe("the codespaces its owners see", () => {
     await told(MEMBER, "aa-1", { seq: 4, state: "Available" });
     expect((await list()).codespaces.map((c) => c.state)).toEqual(["Shutdown"]);
     expect(await told(MEMBER, "aa-1", { seq: 9 }, OUTSIDE)).toBe(403);
+    // Since when its person may not use codespaces here, as their Account says: the list says when it goes.
+    expect(await told(MEMBER, "aa-1", { seq: 6, accessEndedAt: 77 })).toBe(204);
+    expect((await list()).codespaces.map((c) => c.accessEndedAt)).toEqual([77]);
+    expect(await told(MEMBER, "aa-1", { seq: 7, accessEndedAt: "x" })).toBe(
+      400,
+    );
+    expect(await told(MEMBER, "aa-1", { seq: 8, accessEndedAt: null })).toBe(
+      204,
+    );
+    expect((await list()).codespaces.map((c) => c.accessEndedAt)).toEqual([
+      null,
+    ]);
+  });
+
+  it("adds since when access ended to a list kept before it, each row null until its next word", async () => {
+    await told(MEMBER, "aa-1");
+    await runInDurableObject(
+      tenant(ORG),
+      (_i: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec("ALTER TABLE org_codespaces DROP COLUMN access_ended_at");
+        sql.exec(
+          "DELETE FROM _migrations WHERE aspect = 'org-codespaces' AND version = 3",
+        );
+        applyAspectMigrations(state.storage, OrgCodespacesSql.migrations);
+      },
+    );
+    expect((await list()).codespaces.map((c) => c.accessEndedAt)).toEqual([
+      null,
+    ]);
+    await told(MEMBER, "aa-1", { seq: 2, accessEndedAt: 50 });
+    expect((await list()).codespaces.map((c) => c.accessEndedAt)).toEqual([50]);
   });
 
   it("leaves out one on a public repository, unless it has the organization's secrets, until it's private", async () => {
@@ -697,7 +681,7 @@ describe("the codespaces its owners see", () => {
           ],
         },
       );
-      expect(await heard.json()).toMatchObject({ acked: 1, refused: [] });
+      expect(await heard.json()).toMatchObject({ acked: seq, refused: [] });
       return await looked();
     };
     const look = [
@@ -841,7 +825,6 @@ describe("the codespaces its owners see", () => {
         (r) => r.method === method && r.path === path,
       )?.rows;
       const each = d?.each ?? { read: 0, written: 0 };
-      console.log("rows", method, path, items, rows);
       expect(rows.read, method + path).toBeLessThanOrEqual(
         (d?.read ?? 0) + items * each.read,
       );

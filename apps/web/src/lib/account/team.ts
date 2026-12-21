@@ -183,7 +183,7 @@ export async function readMembers(
                     ? null
                     : { repo: st.issue.repo, number: st.issue.number },
               },
-        withheld: a.statusWithheld,
+        withheld: a.spendWithheld,
         spent: a.spend === null ? null : micro(a.spend.spent),
         budget:
           a.spend === null || a.spend.budget === null

@@ -2,7 +2,7 @@
 // one bounded step at a time behind member_logins_state's mark; and telling auth a member left, so
 // the credentials they made for the organization's agents end; and an invitation's
 // notice to the Inbox of whoever answers it (reach-invited-ops.ts); and deleting what a removed team
-// left, a page a step (ReachOps.teamGone).
+// left, a page a step (ReachOps.teamGone); and keeping team_ranks caught up (TeamRanksOps.step).
 import { MAX_LOOKUP } from "@githost/directory/read";
 import type {
   MemberLeftMessage,
@@ -18,7 +18,10 @@ import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as ReachOps from "./reach-ops.ts";
+import * as ReachSql from "./reach-sql.ts";
+import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
+import * as TeamRanksOps from "./team-ranks-ops.ts";
 
 interface ReachLoginsMessage {
   readonly type: "reach/logins";
@@ -60,9 +63,13 @@ type ReachMessage =
   | AccessSetOps.MovedMessage
   | AccessSetOps.RetiredMessage
   | ReachOps.TeamGoneMessage
+  | ReachOps.BroughtEndedMessage
+  | TeamRanksOps.Message
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
-  | ReachToldOps.ToldMessage;
+  | ReachToldOps.ToldMessage
+  | ReachAgentToldOps.AgentRoleMessage
+  | ReachAgentToldOps.BroughtLimitsMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
@@ -111,17 +118,39 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     cost: AccessSetOps.PATHS_PAGE,
     // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry: 8 written a row, and 9 more
     // where its agent has "all of" here and takes an exception. A page of a leaving person's places on
-    // teams is a step of its own: measured 596 read and 356 written for a full one (reach-rows.test.ts).
+    // teams is a step of its own: measured 469 read and 406 written for a full one, 57 and 38 for 5 places
+    // (reach-rows.test.ts, which before #685 also counted its own scan of the queue in each step).
     rows: { read: 1200, written: 900 },
   },
   "reach/team-gone": {
     kind: "must-not-be-lost",
     why: "Queued with a team's removal, one page of what it left a message: lost, its memberships and grants would stay, refused by every reader (the team is gone) but never deleted, and the team's note with them. The page and the next message are one transaction, so a step that throws runs again.",
     cost: 0,
-    // TEAM_GONE_PAGE (50) rows a page, each with its indexes and its audit entry: measured 547 read and
-    // 307 written for a full page of a team's 120 members and 120 grants, 228 and 68 for the whole of one
-    // with 5 of each (reach-rows.test.ts), the message's own dispatch included.
-    rows: { read: 700, written: 400 },
+    // TEAM_GONE_PAGE (50) rows a page, each with its indexes, its audit entry and reach/0033's triggers,
+    // which note each person's and repository's ranks to be worked out again (about 3 more reads a row):
+    // measured 465 read and 357 written for a full page of a team's 120 members and 120 grants, 101 and 78
+    // for the whole of one with 5 of each (reach-rows.test.ts), the message's own dispatch included.
+    rows: { read: 600, written: 400 },
+  },
+  "reach/brought-ended": {
+    kind: "must-not-be-lost",
+    why: "Queued with an organization's no to people bringing their own agents (githost#648), one page of the rows it ended a message: they stand no more from the no itself, but lost, they'd stay listed as collaborators and the agents below them would keep their rows. The page and the next message are one transaction, so a step that throws runs again.",
+    cost: 0,
+    // BROUGHT_ENDED_PAGE (20) rows a page, each with its path, its indexes and audit entry, a told message
+    // and a withdrawal mark queued for the agents below, and its views. Worked out from the code, not
+    // measured yet: about 25 read and 18 written a row.
+    rows: { read: 600, written: 450 },
+  },
+  "reach/team-ranks": {
+    kind: "must-not-be-lost",
+    why: "Queued in the act that changes a team's place or grant, one page of one change a message: lost, someone added to a team, or a team granted a repository, wouldn't hold what it gives until another change there queues it again (a removal is exact from its act whatever this does, read from the person's places until then). The page and the next message are one transaction, so a step that throws runs again.",
+    cost: 0,
+    // STEP_WORK (50): that many rows raised, or as many written again as read about 500 rows. Measured 225
+    // read and 53 written for people on 5 teams, 498 and 80 on 120 (reach-rows.test.ts). Of the 498, 456 is
+    // the one row that ends the step, written again whole: TeamRanksSql.refresh reads about 4 rows for
+    // each team its person is on, so a step passes STEP_WORK by that one row, which grows with that
+    // person's teams (#685). 700 holds to about 170 teams for one person.
+    rows: { read: 700, written: 200 },
   },
   "reach/limited": {
     kind: "must-not-be-lost",
@@ -176,6 +205,26 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // One call, with what to say in the message: the Tenant's own tables aren't read.
     rows: { read: 5, written: 2 },
   },
+  "told/agent-role": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that changed an agent's own role: the only way the agent, and its person where somebody else changed it, hear of it (githost#674). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
+    cost: 2,
+    // The owner, the repository, the agent, who did it and the agent's tree, each by its key, and the queue's own.
+    // Worked out from the code, not measured.
+    rows: { read: 12, written: 2 },
+  },
+  "told/brought-limits": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that narrowed a person's branches or folders on a repository: the only way the agents they brought there hear that their own work there narrowed with it (githost#648). It only queues one told/agent-role each, so it can't fail halfway.",
+    cost: 0,
+    // The person's brought rows, at most MAX_BROUGHT by the index, and a told/agent-role queued for each (its
+    // row, its index entry), and the queue's own. Worked out from the code, not measured.
+    rows: {
+      read: 5,
+      written: 2,
+      each: { read: 1, written: 3, most: ReachSql.MAX_BROUGHT },
+    },
+  },
 };
 
 async function receiveReachMessage(
@@ -210,6 +259,12 @@ async function receiveReachMessage(
     case "reach/team-gone":
       ReachOps.teamGone(access.context, Date.now());
       return;
+    case "reach/brought-ended":
+      ReachOps.broughtEnded(access.context, Date.now());
+      return;
+    case "reach/team-ranks":
+      TeamRanksOps.step(access.context, Date.now());
+      return;
     case "reach/owners":
       await OwnersOps.tellQueued(access.context, Date.now());
       return;
@@ -218,6 +273,12 @@ async function receiveReachMessage(
       return;
     case "told/role":
       await ReachToldOps.tell(access.context, message);
+      return;
+    case "told/agent-role":
+      await ReachAgentToldOps.tell(access.context, message);
+      return;
+    case "told/brought-limits":
+      ReachAgentToldOps.narrowed(access.context, message);
       return;
     case "reach/member-left": {
       const { context } = access;

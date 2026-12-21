@@ -14,11 +14,11 @@ What githost keeps, for how long, and what happens to what you delete. One rule 
 
 ## What you delete or replace
 
-| What                                              | What happens                                                                                                                                                                                                                                                                                                             |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A repository                                      | It's gone for everyone at once. For 90 days you can restore it, from **Settings › Repositories** or the organization's settings, and its name stays taken. After that it's gone for good, except in backups already made, which keep their copy for as long as they're kept ([Backups](backup.md#deleted-repositories)). |
-| A branch or tag, deleted or force-pushed          | The old tip is kept for 90 days, and anyone who can push the branch can put it back ([Kept tips](../api/archived-refs.md)).                                                                                                                                                                                              |
-| A comment, or an earlier version of an edited one | Kept for 90 days, then deleted.                                                                                                                                                                                                                                                                                          |
+| What                                              | What happens                                                                                                                                                                              |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A repository                                      | It's gone for everyone at once. For 90 days you can restore it, from **Settings › Repositories** or the organization's settings, and its name stays taken. After that it's gone for good. |
+| A branch or tag, deleted or force-pushed          | The old tip is kept for 90 days, and anyone who can push the branch can put it back ([Kept tips](../api/archived-refs.md)).                                                               |
+| A comment, or an earlier version of an edited one | Kept for 90 days, then deleted.                                                                                                                                                           |
 
 ### When a deletion doesn't finish
 
@@ -50,8 +50,6 @@ repository's number from the notification: repository 7 is `r7`, or `k7` for its
 | Webhook deliveries                                           | 30 days, and at most the last 500 for each webhook.                                                                                                                  |
 | Notifications                                                | 152 days after their last update, read or not.                                                                                                                       |
 | Revoked and expired tokens, in the list of your tokens       | 90 days after they ended. They stop working when they end.                                                                                                           |
-
-Each window counts from a time stored with the thing itself, so restoring a backup doesn't start it again.
 
 ## How much a repository can hold
 

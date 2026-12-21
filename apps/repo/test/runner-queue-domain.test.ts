@@ -56,6 +56,7 @@ interface Fakes {
   readonly batches: number[];
   readonly disks: Inbound.RunnerDiskMessage[];
   readonly links: Inbound.RunnerLinkMessage[];
+  readonly said: Inbound.RunnerSaidMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
   readonly backs: Inbound.RunnerBackMessage[];
   readonly machines: (
@@ -94,6 +95,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     batches: [],
     disks: [],
     links: [],
+    said: [],
     removed: [],
     backs: [],
     machines: [],
@@ -195,6 +197,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async sendLink(message) {
         if (f.failSends) throw new Error("queue unavailable");
         f.links.push(message);
+      },
+      async sendSaid(message) {
+        if (f.failSends) throw new Error("queue unavailable");
+        f.said.push(message);
       },
       async sendRemoved(message) {
         if (f.failSends) throw new Error("queue unavailable");
@@ -979,7 +985,44 @@ describe("jobs", () => {
       session: "s-1",
       state: "ended",
       why: "stopped, not confirmed: claude stop failed",
+      cause: "stop-unconfirmed",
     });
+  });
+
+  it("tells the cause its runner names with a failed start, and its kind's own for one this table doesn't have (#209)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-2", 902, "bob"),
+    );
+    const first = await take();
+    await ok(RN1, "POST", "/jobs/" + (first?.id ?? "") + "/ack", runnerSeal, {
+      ok: false,
+      error: "no space left on device",
+      cause: "disk-full",
+    });
+    const second = await take();
+    await ok(RN1, "POST", "/jobs/" + (second?.id ?? "") + "/ack", runnerSeal, {
+      ok: false,
+      error: "it broke",
+      cause: "a-cause-from-a-newer-runner",
+    });
+    await drain();
+    expect(f.sent).toMatchObject([
+      { session: first?.session, state: "ended", cause: "disk-full" },
+      { session: second?.session, state: "ended", cause: "start-failed" },
+    ]);
   });
 
   it("fails a job whose lease lapsed MAX_TRIES times, and ends its session", async () => {
@@ -1113,8 +1156,13 @@ describe("jobs", () => {
     await drain();
     expect(f.sent).toMatchObject([
       { session: "a-1", state: "running" },
-      { session: "a-1", state: "ended", why: "renewed" },
-      { session: "a-2", state: "ended", why: "failed: claude didn't start" },
+      { session: "a-1", state: "ended", why: "renewed", cause: "renewed" },
+      {
+        session: "a-2",
+        state: "ended",
+        why: "failed: claude didn't start",
+        cause: "start-failed",
+      },
     ]);
   });
 
@@ -1445,6 +1493,7 @@ describe("the outbox", () => {
             agentId: 901,
             state: "ended",
             why: null,
+            cause: null,
             nativeId: null,
             workdir: null,
             remoteControlUrl: null,
@@ -1822,6 +1871,51 @@ describe("a turn its computer stopped under", () => {
     expect(f.sent.at(-1)).not.toHaveProperty("cut");
   });
 
+  it("starts the row again at a crash after a turn that ended, which an idle session never sleeps for", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    const CRASHED = "Claude Code crashed in the middle of its turn";
+    const crashed = async (afterTurn: boolean): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        cut: "harness-failed",
+        ...(afterTurn ? { after_turn: true } : {}),
+      });
+      await drain();
+    };
+    const woken = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+    };
+    await crashed(false);
+    await woken();
+    await crashed(false);
+    await woken();
+    // It finished a turn after that wake, then crashed in the next: the first of a new row.
+    await crashed(true);
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why: null,
+      cut: CRASHED,
+    });
+    await woken();
+    await crashed(false);
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why: null,
+      cut: CRASHED,
+    });
+    await woken();
+    await crashed(false);
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why:
+        "failed: stopped 3 times in a row while it worked, the last time because " +
+        CRASHED,
+    });
+  });
+
   it("moves nothing for a session that isn't running", async () => {
     const f = await buildWorld();
     await ackOk(await handed());
@@ -2039,6 +2133,80 @@ describe("sessions", () => {
     });
   });
 
+  it("tells its owner's Account whether Claude Code is signed in on a computer and what stands on it, once each time either changes", async () => {
+    const f = await buildWorld();
+    const report = async (
+      said: Pick<RunnerQueue.Report, "conditions" | "claude_signed_in">,
+    ): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        ...said,
+      });
+      await drain();
+    };
+    const OUT = "Couldn't find a Claude Code sign-in on this computer";
+    await report({ claude_signed_in: false, conditions: [OUT] });
+    await report({ claude_signed_in: false, conditions: [OUT] });
+    expect(f.said).toMatchObject([
+      {
+        kind: "runner/said",
+        ownerId: 101,
+        runner: "rn1",
+        claudeSignedIn: false,
+        conditions: [OUT],
+      },
+    ]);
+    // Its queue couldn't be reached: told once it can, as things stand then.
+    f.failSends = true;
+    await report({ claude_signed_in: false, conditions: [] });
+    f.failSends = false;
+    await report({ claude_signed_in: true, conditions: [] });
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName(RN1),
+      (_instance: RunnerQueueDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+      },
+    );
+    await drain();
+    expect(f.said.slice(1)).toMatchObject([
+      { claudeSignedIn: true, conditions: [] },
+    ]);
+    // An older githostd that doesn't say: not known.
+    await report({ conditions: [] });
+    expect(f.said.at(-1)).toMatchObject({ claudeSignedIn: null });
+    expect(f.said).toHaveLength(3);
+  });
+
+  it("takes a computer's capacity from what its config file says, telling its owner once, and a number out of range changes nothing", async () => {
+    const f = await buildWorld();
+    const report = async (capacity: unknown): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        claude_signed_in: true,
+        capacity,
+      });
+      await drain();
+    };
+    const capacity = async (): Promise<unknown> =>
+      ok(RN1, "GET", "/", runnerSeal);
+    await report(7);
+    await report(7);
+    expect(await capacity()).toMatchObject({ runner: { capacity: 7 } });
+    expect(f.said).toMatchObject([{ capacity: 7 }]);
+    for (const no of [0, 65, 2.5, "8", null]) await report(no);
+    expect(await capacity()).toMatchObject({ runner: { capacity: 7 } });
+    expect(f.said).toHaveLength(1);
+    await report(2);
+    expect(await capacity()).toMatchObject({ runner: { capacity: 2 } });
+    expect(f.said.at(-1)).toMatchObject({ capacity: 2 });
+    expect(f.said).toHaveLength(2);
+  });
+
   it("drops a version that isn't one from a report, and keeps the rest of it", async () => {
     await buildWorld();
     const answer = await ok(RN1, "POST", "/report", runnerSeal, {
@@ -2156,8 +2324,9 @@ describe("who may call", () => {
     await ok(RN1, "POST", "/revoke", runnerSeal);
     const taken = await call(RN1, "POST", "/jobs/take", runnerSeal);
     expect(taken.status).toBe(403);
+    // auth's removal may reach the queue before githostd's own leave does: the same 204.
     const again = await call(RN1, "POST", "/revoke", runnerSeal);
-    expect(again.status).toBe(403);
+    expect(again.status).toBe(204);
   });
 
   it("is constructed by auth for the owner it names, and lets the owner and an owner of the owning org in, never an agent", async () => {
@@ -2214,24 +2383,24 @@ describe("who may call", () => {
     });
     // auth asked who owns the organization as the computer collected: the queue asks nobody.
     expect(f.reads).toEqual([]);
-    // The org's own agent, and a person's agent: neither sizes, revokes or stops through it.
-    for (const path of ["/capacity", "/revoke", "/jobs"]) {
+    // The org's own agent, and a person's agent: neither revokes or stops through it.
+    for (const path of ["/revoke", "/jobs"]) {
       const agent = await call(
         RN1,
-        path === "/capacity" ? "PUT" : "POST",
+        "POST",
         path,
         agentClaims(A.orgAgent, A.org, 1),
-        path === "/capacity" ? { capacity: 2 } : start("a-9", 902, "org"),
+        start("a-9", 902, "org"),
       );
       expect(agent.status).toBe(404);
     }
     expect(f.reads).toHaveLength(0);
     const elsewhere = await call(
       RN1,
-      "PUT",
-      "/capacity",
+      "POST",
+      "/revoke",
       agentClaims(A.agent, A.person, 0),
-      { capacity: 3 },
+      {},
     );
     expect(elsewhere.status).toBe(404);
   });
@@ -3077,26 +3246,27 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     await settle();
   });
 
-  it("a computer that shuts down before it was told online is told offline, once", async () => {
+  it("a computer is told online as it connects, and offline once when it shuts down", async () => {
     const f = await fresh(RN1);
     await register(RN1, 2);
     let { ws } = await connect();
-    await pass(ToldActor.TELL_MS);
+    await pass(0);
+    expect(f.links.map((l) => l.online)).toEqual([true]);
     ws.close(1000, "shutdown");
     await settle();
     await pass(ToldActor.TELL_MS);
     expect(f.links.map((l) => l.online)).toEqual([true, false]);
-    // Its first call marked it used at the Account, whose list may say online already.
+    // Back and gone again at once: online is told as it connects, so its going is told too.
     ({ ws } = await connect());
     ws.close(1000, "shutdown");
     await settle();
     await pass(ToldActor.TELL_MS);
-    expect(f.links.map((l) => l.online)).toEqual([true, false, false]);
-    expect(f.links[2]?.at).toBeGreaterThan(f.links[1]?.at ?? Infinity);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, true, false]);
+    expect(f.links[3]?.at).toBeGreaterThanOrEqual(f.links[2]?.at ?? Infinity);
     await leftLongAgo();
     await pass(0);
     await pass(ToldActor.TELL_MS);
-    expect(f.links).toHaveLength(3);
+    expect(f.links).toHaveLength(4);
   });
 
   it("an idle computer that goes silent, with nobody asking, is told offline", async () => {
@@ -3788,6 +3958,17 @@ describe("a person's own codespace", () => {
     });
   });
 
+  it("takes how many it runs at once from its own config file, as a computer does, and tells its person's Account", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    await report({ capacity: 6, budgets: true, conditions: [] });
+    await later(0);
+    expect(await ok(CS, "GET", "/", seal)).toMatchObject({
+      runner: { kind: "codespace", capacity: 6 },
+    });
+    expect(f.said.at(-1)).toMatchObject({ runner: "cs-1", capacity: 6 });
+  });
+
   it("starts nothing as it's made, and boots for its person with no job waiting", async () => {
     const f = await fresh(CS);
     await putOk();
@@ -3795,7 +3976,7 @@ describe("a person's own codespace", () => {
     expect(f.boots).toEqual([]);
     await putOk({ start: true });
     await later(0);
-    expect(f.boots).toEqual([ASKED]);
+    expect(f.boots).toEqual([{ ...ASKED, pressed: true }]);
     expect(f.machineAsked).toMatchObject(MACHINE);
     expect(states(f)).toEqual(["Starting"]);
     // Its githostd asks for work: it's up, so nothing asks again.
@@ -3884,7 +4065,7 @@ describe("a person's own codespace", () => {
     });
     await later(0);
     expect(f.boots).toEqual([
-      { ...ASKED, size: "standard-4", idleMinutes: 60 },
+      { ...ASKED, size: "standard-4", idleMinutes: 60, pressed: true },
     ]);
     expect(await ok(CS, "GET", "/", seal)).toMatchObject({
       runner: { capacity: 4 },
@@ -4118,6 +4299,57 @@ describe("a person's own codespace", () => {
       on: false,
       choice: 9,
     });
+  });
+
+  it("an agent stopped by an expired sign-in is woken once somebody signs in again, and not before", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ start: true });
+    await enqueue("a-1", 901);
+    await later(0);
+    const id: unknown = Reflect.get(Object(await takeOne()), "id");
+    await ok(CS, "POST", `/jobs/${String(id)}/ack`, seal, {
+      ok: true,
+      native_id: "n",
+    });
+    // As githostd says it: nobody is signed in, then the session's asleep, and why.
+    const running = { session: "a-1", agent: "a901", state: "running" };
+    await report({ claude_signed_in: false, sessions: [running] });
+    await ok(CS, "PUT", "/sessions/a-1/state", seal, {
+      state: "asleep",
+      why: "its last turn failed: It has no working sign-in for the model.",
+      cut: "credential",
+    });
+    await later(0);
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "a-1",
+      state: "asleep",
+      why: null,
+      cut: "nobody was signed in to Claude there any more",
+    });
+    // Its Account wakes it, as for any other cut.
+    await ok(CS, "POST", "/jobs", session("wake"), {
+      ...job("a-1", 901),
+      spec: { ...job("a-1", 901).spec, kind: "wake", native_id: "n" },
+    });
+    expect(await takeOne()).toBeNull();
+    const asleep = { ...running, state: "asleep" };
+    await report({ claude_signed_in: true, sessions: [asleep] });
+    expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+  });
+
+  it("a start that waits for a sign-in isn't work that keeps it awake", async () => {
+    await fresh(CS);
+    await ready();
+    const open = async (): Promise<unknown> =>
+      Reflect.get(Object(await ok(CS, "GET", "", seal)), "openJobs");
+    await putOk({ start: true });
+    await enqueue("a-1", 901);
+    expect(await open()).toBe(1);
+    await report({ claude_signed_in: false });
+    expect(await open()).toBe(0);
+    await report({ claude_signed_in: true });
+    expect(await open()).toBe(1);
   });
 
   it("a githostd waiting for work hears a press at once", async () => {
@@ -4827,6 +5059,74 @@ describe("a container runner", () => {
       sessions: [{ id: "c-1", state: "asleep" }],
       openJobs: 1,
     });
+  });
+
+  /** Its container ended, and the session sleeps: what's said of it from here on. */
+  async function asleep(): Promise<{ f: Fakes; said: number }> {
+    const f = await atWork();
+    await ok(CN, "POST", "/ended", seal, {});
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+      sessions: [{ id: "c-1", state: "asleep" }],
+    });
+    // What was said of it so far has gone.
+    await later(0);
+    expect(f.sent.at(-1)).toMatchObject({ session: "c-1", state: "asleep" });
+    return { f, said: f.sent.length };
+  }
+
+  const wake = (): Promise<unknown> =>
+    ok(CN, "POST", "/jobs", session("session"), {
+      ...firstJob("c-1"),
+      spec: { kind: "wake", agent: firstJob("c-1").spec.agent, session: "c-1" },
+    });
+
+  it("says why an asleep session's container couldn't start to wake it, once, and it can be woken again", async () => {
+    const { f, said } = await asleep();
+    f.booted = { kind: "refused", error: "no containers run here" };
+    await wake();
+    await later(0);
+    await later(0);
+    expect(f.sent.slice(said)).toMatchObject([
+      {
+        session: "c-1",
+        state: "asleep",
+        why: "failed: githost couldn't run it: no containers run here",
+      },
+    ]);
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 0 });
+    // Refused the same again: said again, so its Account hears that this wake is over too.
+    await wake();
+    await later(0);
+    await later(0);
+    expect(f.sent.slice(said + 1)).toMatchObject([
+      { session: "c-1", state: "asleep", why: f.sent[said]?.why },
+    ]);
+    // Once a container comes up, the wake runs it.
+    f.booted = { kind: "up", error: null };
+    await wake();
+    await later(0);
+    expect(await takeAs()).toMatchObject({ kind: "wake", session: "c-1" });
+  });
+
+  it("says why an asleep session wasn't woken when no container asks for its work in ten minutes", async () => {
+    const { f, said } = await asleep();
+    f.booted = {
+      kind: "retry",
+      error: "the container couldn't start (no image)",
+    };
+    await wake();
+    await later(0);
+    await later(9 * 60_000);
+    expect(f.sent).toHaveLength(said);
+    await later(2 * 60_000);
+    await later(0);
+    expect(f.sent.slice(said)).toMatchObject([
+      {
+        session: "c-1",
+        state: "asleep",
+        why: "failed: githost couldn't run it: the container couldn't start (no image)",
+      },
+    ]);
   });
 
   it("forgets its place and the limit as its container ends, though the Tenant doesn't answer", async () => {
@@ -6489,9 +6789,6 @@ describe("a computer's routes, within their declared rows, beside little and at 
     rows["POST /jobs/:jobId/ack"] = await rowsOf(stub(), () =>
       ok(RN1, "POST", "/jobs/j-0/ack", runnerSeal, { ok: true }),
     );
-    rows["PUT /capacity"] = await rowsOf(stub(), () =>
-      ok(RN1, "PUT", "/capacity", person, { capacity: 64 }),
-    );
     // With its socket open: each of these offers it what's ready, up to PUSH_BURST jobs.
     const open = await call(RN1, "GET", "/socket", runnerSeal, null, upgrade);
     open.webSocket?.accept();
@@ -6506,11 +6803,13 @@ describe("a computer's routes, within their declared rows, beside little and at 
     rows["PUT /sessions/:sessionId/state"] = await rowsOf(stub(), () =>
       ok(RN1, "PUT", "/sessions/s-0/state", runnerSeal, { state: "asleep" }),
     );
+    // Its computer's own number raised to the most: what's ready is offered to its socket too.
     rows["POST /report"] = await rowsOf(stub(), () =>
       ok(RN1, "POST", "/report", runnerSeal, {
         sessions: [],
         folders: [],
         budgets: true,
+        capacity: 64,
       }),
     );
     rows["POST /jobs/:jobId/ack (socket open)"] = await rowsOf(stub(), () =>

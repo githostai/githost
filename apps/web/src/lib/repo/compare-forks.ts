@@ -103,18 +103,47 @@ export async function headBranches(
   }
 }
 
-/** The repositories a head can be in, besides `found` itself: its parent, then the forks the viewer sees. */
+/** The repositories a head can be in, besides the page's own, as its picker lists them. */
+export interface Choices {
+  /** The parent, where the viewer reads it. */
+  readonly parent: string | null;
+  /** The newest forks the viewer sees. */
+  readonly forks: readonly string[];
+  /** There are older forks than these: the page takes one by name (forkNamed). */
+  readonly capped: boolean;
+}
+
+export const NO_CHOICES: Choices = { parent: null, forks: [], capped: false };
+
+/**
+ * The fork someone typed, as `owner/name`: an owner alone is their fork of `repo`, under its name.
+ * Undefined for nothing typed, or what can't be a repository's name.
+ */
+export function forkNamed(typed: string, repo: string): string | undefined {
+  const [owner = "", name = halves(repo).name, ...rest] = typed
+    .trim()
+    .replace(/^@/, "")
+    .split("/");
+  return rest.length === 0 &&
+    /^[\w-]{1,100}$/.test(owner) &&
+    /^[\w.-]{1,100}$/.test(name)
+    ? `${owner}/${name}`
+    : undefined;
+}
+
+/** What `found`'s picker lists: its parent, then the forks the viewer sees. */
 export async function choices(
   s: Services,
   found: FoundRepo,
   handle: string,
-): Promise<readonly string[]> {
+): Promise<Choices> {
   const [parent, forks] = await Promise.all([
     forkOf(s, found, null),
     forksOf(s, handle, null),
   ]);
-  return [
-    ...(parent?.parent === null || parent === null ? [] : [parent.parent]),
-    ...forks.items.map((f) => f.full_name),
-  ];
+  return {
+    parent: parent?.parent ?? null,
+    forks: forks.items.map((f) => f.full_name),
+    capped: forks.next !== null,
+  };
 }

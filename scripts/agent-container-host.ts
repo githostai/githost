@@ -19,14 +19,17 @@
 //
 // On Linux the container shares the machine's network (one at a time, since each door is port 7703).
 // On a Mac (Docker Desktop) it can't, so GITHOST_URL is rewritten to host.docker.internal, and a forwarder in the
-// container carries the instance's loopback port, where githost says it serves MCP, to this host.
+// container carries the instance's loopback port, where githost says it serves MCP, to this host. The machine
+// door listens on the container's own loopback, as on Cloudflare, where Docker's published port can't reach it:
+// another forwarder in the container takes DOOR_RELAY, which is published on this Mac's loopback alone, to it.
 //
 // To kill one mid-turn, as a machine dies: `docker kill githost-ac-<ContainerDomain's name>`.
 //
 // For ContainerDomain's stand-in, under /c/<name>:
 //   GET            whether it runs: {running}
-//   POST /start    {env, instance, internet, disk}: `docker run` with that environment, its calls to githost's
-//                  own hosts sent back here (below); `disk`, a saved one's id, instead of the image
+//   POST /start    {env, instance, internet, disk, entrypoint}: `docker run` with that environment, its calls to
+//                  githost's own hosts sent back here (below); `disk`, a saved one's id, instead of the image; and
+//                  `entrypoint`, the whole command, instead of the image's own
 //   POST /disk     saves its disk as it is (`docker commit`): {id, size}. Its environment isn't part of it.
 //   POST /wait     answers {exitCode} when it exits, then removes it
 //   POST /destroy  `docker rm -f`;  POST /signal?n=  `docker kill -s`
@@ -110,10 +113,16 @@ async function runs(name: string): Promise<boolean> {
   }
 }
 
+/** The machine door's port in the container (apps/engine/src/machine-door.ts DOOR_PORT), on its loopback. */
+const DOOR_PORT = 7703;
+/** Docker Desktop: the container's port that carries to the door, as Docker can't reach its loopback. */
+const DOOR_RELAY = 7704;
+
 /** The loopback port Docker published the container's `port` on. */
 async function published(name: string, port: number): Promise<number> {
   if (HOST_NETWORK) return port;
-  const out = await docker("port", dockerName(name), `${String(port)}/tcp`);
+  const inside = port === DOOR_PORT ? DOOR_RELAY : port;
+  const out = await docker("port", dockerName(name), `${String(inside)}/tcp`);
   const m = /:(\d+)\s*$/m.exec(out.split("\n")[0] ?? "");
   if (m === null) throw new Error(`port ${String(port)} isn't published`);
   return Number(m[1]);
@@ -274,6 +283,11 @@ async function start(name: string, body: unknown): Promise<void> {
   const https = Reflect.get(Object(body), "https") as string[] | undefined;
   const disk: unknown = Reflect.get(Object(body), "disk");
   const from = typeof disk === "string" ? `${DISKS}:${disk}` : image;
+  const command = Reflect.get(Object(body), "entrypoint") as
+    | string[]
+    | null
+    | undefined;
+  const [program, ...words] = command ?? [];
   const intercepts =
     HTTPS_HERE && https !== undefined && https.length > 0
       ? await intercepting(name, https)
@@ -303,7 +317,7 @@ async function start(name: string, body: unknown): Promise<void> {
           "--add-host",
           `${HOST_IN_CONTAINER}:host-gateway`,
           "-p",
-          "127.0.0.1::7703",
+          `127.0.0.1::${String(DOOR_RELAY)}`,
         ]),
     ...intercepts,
     ...(githostd === ""
@@ -311,14 +325,19 @@ async function start(name: string, body: unknown): Promise<void> {
       : ["-v", `${githostd}:/usr/local/bin/githost-runner:ro`]),
     ...(plugin === "" ? [] : ["-v", `${plugin}:/opt/githost/plugin:ro`]),
     ...(claude === "" ? [] : ["-v", `${claude}:/usr/local/bin/claude:ro`]),
+    ...(program === undefined ? [] : ["--entrypoint", program]),
     from,
+    ...words,
   ];
   try {
     await docker(...args);
   } finally {
     rmSync(file, { force: true });
   }
-  if (!HOST_NETWORK) await carryLoopback(name, env?.GITHOST_URL);
+  if (!HOST_NETWORK) {
+    await carryLoopback(name, env?.GITHOST_URL);
+    await carry(name, "0.0.0.0", DOOR_RELAY, "127.0.0.1", DOOR_PORT);
+  }
   log(`started ${dockerName(name)} (${from})`);
 }
 
@@ -339,12 +358,26 @@ async function carryLoopback(
     url ?? "",
   );
   if (m === null) return;
-  const port = m[1] ?? "";
+  const port = Number(m[1] ?? "");
+  await carry(name, "127.0.0.1", port, HOST_IN_CONTAINER, port);
+}
+
+/**
+ * A forwarder in the container, as its root beside its entrypoint: what reaches `host`:`port` there goes on to
+ * `toHost`:`toPort`. Waits until it takes a connection, since `exec -d` answers before node listens.
+ */
+async function carry(
+  name: string,
+  host: string,
+  port: number,
+  toHost: string,
+  toPort: number,
+): Promise<void> {
   const forward =
     `const net=require("node:net");` +
-    `net.createServer((c)=>{const u=net.connect(${port},${JSON.stringify(HOST_IN_CONTAINER)});` +
+    `net.createServer((c)=>{const u=net.connect(${String(toPort)},${JSON.stringify(toHost)});` +
     `c.pipe(u);u.pipe(c);c.on("error",()=>u.destroy());u.on("error",()=>c.destroy());})` +
-    `.listen(${port},"127.0.0.1");`;
+    `.listen(${String(port)},${JSON.stringify(host)});`;
   await docker(
     "exec",
     "-d",
@@ -355,11 +388,10 @@ async function carryLoopback(
     "-e",
     forward,
   ).catch((e: unknown) => {
-    log(`carrying loopback port ${port} in ${dockerName(name)}: ${String(e)}`);
+    log(`carrying port ${String(port)} in ${dockerName(name)}: ${String(e)}`);
   });
-  // `exec -d` answers before node listens: the start waits until the port takes a connection there, so
-  // a slow machine doesn't bring back the refused first connect this is here to end.
-  const listening = `require("node:net").connect(${port},"127.0.0.1").on("connect",()=>process.exit(0)).on("error",()=>process.exit(1));`;
+  const at = host === "0.0.0.0" ? "127.0.0.1" : host;
+  const listening = `require("node:net").connect(${String(port)},${JSON.stringify(at)}).on("connect",()=>process.exit(0)).on("error",()=>process.exit(1));`;
   for (let i = 0; i < 50; i++) {
     const up = await docker("exec", dockerName(name), "node", "-e", listening)
       .then(() => true)
@@ -367,7 +399,7 @@ async function carryLoopback(
     if (up) return;
     await new Promise((r) => setTimeout(r, 200));
   }
-  log(`loopback port ${port} in ${dockerName(name)} isn't listening`);
+  log(`port ${String(port)} in ${dockerName(name)} isn't listening`);
 }
 
 /**

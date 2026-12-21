@@ -343,6 +343,13 @@ pub fn person_home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
+/// The folder this was run in, as the disk has it: links resolved, and on a Mac and Windows in the case
+/// it was made with, however it was typed, so one folder is always the same path.
+pub fn here() -> PathBuf {
+    let here = std::env::current_dir().unwrap_or_default();
+    here.real().unwrap_or(here)
+}
+
 /// The lock one githostd holds on its home while it works there (`run`, `leave`): `<home>/githostd.lock`.
 /// The system lets go of it when the process ends, however it ends, so a crash leaves nothing held.
 pub struct HomeLock(#[allow(dead_code)] std::fs::File);
@@ -392,6 +399,42 @@ pub fn create_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let linked = std::fs::hard_link(&tmp, path);
     let _ = std::fs::remove_file(&tmp);
     linked
+}
+
+/// A test's own folder under the temporary one, removed when the test is done with it, passed or failed.
+/// Its path is canonical, as a door or a watcher reports paths.
+#[cfg(test)]
+pub struct TestDir(PathBuf);
+
+#[cfg(test)]
+impl TestDir {
+    pub fn new(name: &str) -> TestDir {
+        let d = std::env::temp_dir().join(format!("githostd-{name}-{}", hex(&rand_bytes::<6>())));
+        std::fs::create_dir_all(&d).unwrap();
+        TestDir(d.canonicalize().unwrap())
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Deref for TestDir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl AsRef<Path> for TestDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 #[cfg(test)]

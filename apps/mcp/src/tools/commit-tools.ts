@@ -377,6 +377,7 @@ const commitFiles: Tool = {
         message,
         edits,
         ...(session !== undefined ? { session } : {}),
+        starts: true,
       }),
     );
     const full = names.repo.owner + "/" + names.repo.name;

@@ -289,7 +289,8 @@ export async function userOrgs(
   const items: ReturnType<typeof orgListShape>[] = [];
   for (const id of page) {
     const a = orgs.get(id);
-    if (a?.type === "Organization")
+    // One deleted a moment ago: the caller's home hears of it just after the directory.
+    if (a?.type === "Organization" && a.deletion === undefined)
       items.push(orgListShape(deps.origin, a, listRole(roles.get(id) ?? null)));
   }
   const last = page.at(-1);

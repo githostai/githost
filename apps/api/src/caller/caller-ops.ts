@@ -15,7 +15,7 @@ import {
   createCache,
   forget,
   credentialHash,
-  getCached,
+  getCachedEntry,
   putCached,
   sealCacheKey,
   type Cache,
@@ -156,10 +156,22 @@ async function verify(
         String(sealKid(verified.seal)) +
         ")",
     });
-  putCached(sealCache, sealKey, { token: verified.seal, exp }, req.now);
+  const { grantScopes } = verified;
+  putCached(
+    sealCache,
+    sealKey,
+    { token: verified.seal, exp, grantScopes },
+    req.now,
+  );
   return {
     kind: "caller",
-    caller: { sealKey, seal: verified.seal, principal, rate: verified.rate },
+    caller: {
+      sealKey,
+      seal: verified.seal,
+      principal,
+      rate: verified.rate,
+      grantScopes,
+    },
   };
 }
 
@@ -238,8 +250,9 @@ async function authenticate(
   req: CallerRequest,
 ): Promise<CallerOutcome> {
   const sealKey = await sealCacheKey(credential);
-  const cached = getCached(sealCache, sealKey, req.now);
-  if (cached !== undefined) {
+  const entry = getCachedEntry(sealCache, sealKey, req.now);
+  if (entry !== undefined) {
+    const { token: cached, grantScopes } = entry;
     if (!(await chargeCredential(env.CredentialLimiter, sealKey)))
       return { kind: "limited", retryAfter: CREDENTIAL_PERIOD_S };
     const principal = await principalOf(env, cached, req.now);
@@ -262,7 +275,7 @@ async function authenticate(
         return { kind: "over", rate, principal };
       return {
         kind: "caller",
-        caller: { sealKey, seal: cached, principal, rate },
+        caller: { sealKey, seal: cached, principal, rate, grantScopes },
       };
     }
     // A cached seal that no longer opens (a key rotated away): verify afresh, as a miss.

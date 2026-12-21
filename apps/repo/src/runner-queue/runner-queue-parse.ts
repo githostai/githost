@@ -12,6 +12,7 @@ import {
   type JobDevcontainer,
 } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
+import { causeOfWire } from "@githost/lib/causes";
 import { isIdleMinutes } from "@githost/lib/machine-state";
 import {
   contract,
@@ -27,6 +28,10 @@ import {
   REPORT_MAX_FOLDERS,
   REPORT_MAX_SESSIONS,
   isRemoteControlUrl,
+  NO_AGENT,
+  platformOf,
+  reportWorkflowsOf,
+  workflowKey,
   type StandingBy,
   type CodespaceBody,
   type ContainerDef,
@@ -43,6 +48,9 @@ import {
   type Ran,
   type Report,
   type StateBody,
+  type WorkflowEnqueueBody,
+  type WorkflowOfferBody,
+  type WorkflowSpec,
 } from "./runner-queue.ts";
 
 const isJobKind = (v: unknown): v is JobKind =>
@@ -175,10 +183,6 @@ function parseDef(body: Json): Def {
   };
 }
 
-function parseCapacity(body: Json): number {
-  return capacityOf(body.capacity);
-}
-
 function goalOf(v: unknown): Goal | undefined {
   if (v === undefined) return undefined;
   if (!isObject(v)) return contract("goal must be an object");
@@ -301,6 +305,8 @@ function specOf(v: unknown): JobSpec {
       v.kind === "remove" && typeof v.by_id === "number" && isCount(v.by_id)
         ? v.by_id
         : undefined,
+    // A workflow job's own part: only on one, which comes only from repo's dispatch (parseWorkflowEnqueue).
+    workflow: v.kind === "workflow" ? workflowSpecOf(v.workflow) : undefined,
   };
 }
 
@@ -328,6 +334,71 @@ function containerOf(v: unknown): ContainerDef | undefined {
     ...(v.image === undefined ? {} : { image: v.image }),
     ...(v.sizeAtLeast === undefined ? {} : { sizeAtLeast: v.sizeAtLeast }),
   };
+}
+
+/**
+ * A workflow job's own part (githost#463): the repository's id (digits), the job's number in it, and its
+ * `owner/name`. Its `read` is the computer's, filled as it's handed, so one sent is refused.
+ */
+function workflowSpecOf(v: unknown): WorkflowSpec {
+  if (
+    !isObject(v) ||
+    typeof v.repo_id !== "string" ||
+    !/^[1-9][0-9]{0,15}$/.test(v.repo_id) ||
+    !isCount(v.job_id) ||
+    !isText(v.repo) ||
+    !isRepositoryName(v.repo) ||
+    v.read !== undefined
+  )
+    return contract(
+      "spec.workflow must be {repo_id, job_id, repo}: the repository's id, the job's number and its owner/name",
+    );
+  return { repo_id: v.repo_id, job_id: v.job_id, repo: v.repo };
+}
+
+/** Whether `POST /jobs`'s body asks for a workflow job: then it's read by parseWorkflowEnqueue. */
+function isWorkflowEnqueue(body: Json): boolean {
+  return isObject(body.spec) && body.spec.kind === "workflow";
+}
+
+/** `POST /jobs` for a workflow job: `{spec: {kind: "workflow", workflow}}`, and nothing of an agent's. */
+function parseWorkflowEnqueue(body: Json): WorkflowEnqueueBody {
+  const spec = body.spec;
+  if (!isObject(spec) || spec.kind !== "workflow")
+    return contract('spec.kind must be "workflow"');
+  return {
+    spec: { kind: "workflow", workflow: workflowSpecOf(spec.workflow) },
+  };
+}
+
+/** A workflow job as it's stored: its agent empty, its session its key (runner-queue.ts NO_AGENT). */
+function workflowJobSpec(body: WorkflowEnqueueBody): JobSpec {
+  const workflow = body.spec.workflow;
+  return {
+    kind: "workflow",
+    agent: NO_AGENT,
+    session: workflowKey(workflow),
+    workflow,
+  };
+}
+
+/** `PUT /workflows/repos/:repoId`'s id, from the path: a positive integer, or 404 as any path that isn't. */
+function parseRepoId(v: string): number {
+  const n = Number(v);
+  if (!/^[1-9][0-9]{0,15}$/.test(v) || !Number.isSafeInteger(n))
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "Not Found",
+    });
+  return n;
+}
+
+/** `PUT /workflows/repos/:repoId`. */
+function parseWorkflowOffer(body: Json): WorkflowOfferBody {
+  if (!isText(body.fullName) || !isRepositoryName(body.fullName))
+    return contract("fullName must be the repository's owner/name");
+  return { fullName: body.fullName };
 }
 
 function parseEnqueue(body: Json): EnqueueBody {
@@ -430,6 +501,7 @@ function parseResult(body: Json): JobResult {
     error: cutStr(body, "error", MAX_ERROR),
     resumed: body.resumed === undefined ? undefined : body.resumed === true,
     why: cutStr(body, "why", MAX_WHY),
+    cause: causeOfWire(body.cause) ?? undefined,
     kept: keptOf(body.kept),
     swept:
       swept === undefined
@@ -468,6 +540,7 @@ function parseState(body: Json): StateBody {
     ? {
         state: body.state,
         why: cutStr(body, "why", MAX_WHY),
+        cause: causeOfWire(body.cause) ?? undefined,
         // Lenient: a runner's until that isn't a time is no wait, never a refused report.
         until:
           typeof body.until === "number" &&
@@ -477,8 +550,14 @@ function parseState(body: Json): StateBody {
             : undefined,
         cut:
           body.state === "asleep" &&
-          (body.cut === "machine-stopped" || body.cut === "harness-failed")
+          (body.cut === "machine-stopped" ||
+            body.cut === "harness-failed" ||
+            body.cut === "credential")
             ? body.cut
+            : undefined,
+        after_turn:
+          body.state === "asleep" && body.after_turn === true
+            ? true
             : undefined,
       }
     : contract("state must be running or asleep");
@@ -526,6 +605,7 @@ function parseReport(body: Json): Report {
         ran: ranOnOf(s.ran),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),
+        cause: causeOfWire(s.cause) ?? undefined,
       };
     }),
     folders: folders.map((f: unknown) => {
@@ -544,6 +624,9 @@ function parseReport(body: Json): Report {
     conditions: conditionsOf(body.conditions),
     // Never refused: a field that isn't a version is dropped.
     versions: versionsOf(body.versions),
+    // Never refused either: what isn't one is not said.
+    platform: platformOf(body.platform),
+    workflows: reportWorkflowsOf(body.workflows),
     machine: machineSaid(body.machine),
     claude_signed_in:
       typeof body.claude_signed_in === "boolean"
@@ -553,6 +636,13 @@ function parseReport(body: Json): Report {
     setup: machineSetupOf(body.setup),
     sandbox_refused: cutStr(body, "sandbox_refused", MAX_WHY),
     standing_by: choiceSaid(body.standing_by),
+    // Never refused: a number out of range leaves it as it is.
+    capacity:
+      isInt(body.capacity) &&
+      body.capacity >= 1 &&
+      body.capacity <= MAX_CAPACITY
+        ? body.capacity
+        : undefined,
   };
 }
 
@@ -622,9 +712,13 @@ function parseRan(ran: unknown): Ran {
 
 export {
   MAX_KEPT,
+  isWorkflowEnqueue,
+  parseRepoId,
+  parseWorkflowEnqueue,
+  parseWorkflowOffer,
+  workflowJobSpec,
   parseRan,
   keptOf,
-  parseCapacity,
   parseCodespace,
   parseDef,
   parseEnded,

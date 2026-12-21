@@ -22,6 +22,7 @@ import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as OrgVariablesClient from "../org-variables/org-variables-client.ts";
 import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import type * as Ci from "./ci.ts";
 import * as CiSecretsSql from "./ci-secrets-sql.ts";
 import { b64, sealOpen, sealTo, unb64 } from "./secret-seal.ts";
@@ -191,11 +192,12 @@ async function sealedFor(
 
 /** PUT actions/secrets/:name: kept sealed. `created` when it's new. 422 past MAX_SECRETS or bytes. */
 async function putSecret(
-  context: Repo.Context,
+  access: Repo.ContextAccess,
   rawName: string,
   put: Ci.SecretPut,
   now: number,
 ): Promise<{ readonly created: boolean }> {
+  const { context } = access;
   const name = nameOf(rawName, "secret");
   const at = nameAt(name, "actions", "repository");
   if ("refused" in at) invalid(at.refused);
@@ -204,7 +206,7 @@ async function putSecret(
     invalid("a secret is at most " + String(MAX_SECRET_BYTES) + " bytes");
   const sealed = await seal(context, value);
   const { sql } = context;
-  return context.storage.transactionSync(() => {
+  return AuditActs.byCaller(access, { now }, () => {
     const had = CiSecretsSql.selectSecret(sql, name) !== undefined;
     if (!had && CiSecretsSql.countSecrets(sql) >= MAX_SECRETS)
       invalid("at most " + String(MAX_SECRETS) + " secrets per repository");
@@ -231,9 +233,16 @@ function listSecrets(
   };
 }
 
-function deleteSecret(context: Repo.Context, rawName: string): void {
-  if (!CiSecretsSql.deleteSecret(context.sql, nameOf(rawName, "secret")))
-    notFound("secret");
+function deleteSecret(
+  access: Repo.ContextAccess,
+  rawName: string,
+  now: number,
+): void {
+  const name = nameOf(rawName, "secret");
+  const gone = AuditActs.byCaller(access, { now }, () =>
+    CiSecretsSql.deleteSecret(access.context.sql, name),
+  );
+  if (!gone) notFound("secret");
 }
 
 /**

@@ -22,6 +22,7 @@ import { can } from "../repo/can.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RepoOps from "../repo/repo-ops.ts";
+import * as StoredActor from "../stored/stored-actor.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { wikiPort, type Port as WikiPort } from "./wiki-port.ts";
@@ -183,9 +184,11 @@ function sync(
     context.storage.transactionSync(() => {
       ReclaimOps.markReclaim(context.sql, now);
     });
-  // A new payer's Tenant has none of its pages: hand them all over again.
+  // A new payer's Tenant has none of its pages: hand them all over again. And its storage counts there
+  // now, not at the old one's.
   if (after !== undefined && after.tenantId !== tenantBefore)
     context.storage.transactionSync(() => {
+      StoredActor.enqueueLeft(context.sql, tenantBefore);
       WikiIndexSql.markAllShared(context.sql);
       noteShare(context.sql, now);
     });

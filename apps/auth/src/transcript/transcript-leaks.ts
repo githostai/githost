@@ -1,4 +1,4 @@
-// githost credentials in a transcript append (docs/contributing/secrets.md),
+// githost's credentials, and other services' keys, in a transcript append (docs/contributing/secrets.md),
 // scanned at the agent's own object before the bytes are stored, which is the only way a session's
 // text reaches a reader. The append is scanned with the last LEAK_TAIL bytes stored before it, so a
 // credential split across two appends is still found.
@@ -12,10 +12,14 @@
 // - A credential split across appends has its first half stored already, unredacted, so it's ended
 //   whoever's it is: the agent's own here, at no call.
 //
+// Another service's key is written over the same way, whoever's it is, and nothing more: githost can't end
+// it. One split across two appends has its first part stored already, and the rest is written over.
+//
 // Nothing is logged of a credential but its account and where it was: never its text or its hash.
 import { credentialHash } from "@githost/lib/claims-cache";
 import { HttpError } from "@githost/lib/http-error";
 import { findLeaks, LEAK_TAIL, redact, type Leak } from "@githost/lib/leaked";
+import { findOutside, LONGEST } from "@githost/lib/outside-tokens";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
@@ -26,6 +30,9 @@ import { signService } from "../sign.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type * as Transcript from "./transcript.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
+
+/** What's kept of a transcript's end for the next append's scan: a byte short of the longest credential. */
+const TAIL = Math.max(LEAK_TAIL, LONGEST - 1);
 
 /** Most other accounts one append calls: the rest are queued, a message each. */
 const MAX_REVOKE_NOW = 4;
@@ -48,7 +55,7 @@ interface Scanned {
 
 /**
  * Scan `bytes`, appended at `start`, with the stored bytes before it: what to store (redacted), and
- * the tail to keep. Credentials outside the agent's chain are ended (answerLeaks).
+ * the tail to keep. githost's credentials outside the agent's chain are ended (answerLeaks).
  */
 async function scanAppend(
   access: Account.ContextAccess,
@@ -66,19 +73,32 @@ async function scanAppend(
   const found = findLeaks(joined, Number.POSITIVE_INFINITY).leaks.filter(
     (l) => l.end > before.length,
   );
-  if (found.length === 0) return { stored: bytes, tail: tailOf(joined) };
-  await answerLeaks(
-    context,
-    access.rid,
-    {
-      session: ref.session,
-      offset: start - before.length,
-      stored: before.length,
-    },
-    found,
-    now,
-  );
-  const redacted = redact(joined, found);
+  const outside = findOutside(joined).filter((k) => k.end > before.length);
+  if (found.length === 0 && outside.length === 0)
+    return { stored: bytes, tail: tailOf(joined) };
+  if (found.length > 0)
+    await answerLeaks(
+      context,
+      access.rid,
+      {
+        session: ref.session,
+        offset: start - before.length,
+        stored: before.length,
+      },
+      found,
+      now,
+    );
+  const redacted = redact(joined, found).slice();
+  for (const k of outside) redacted.fill(0x2a, k.start, k.end);
+  if (outside.length > 0)
+    console.log(
+      JSON.stringify({
+        event: "outside-keys-redacted",
+        accountId: context.entity.accountId,
+        session: ref.session,
+        types: [...new Set(outside.map((k) => k.type))],
+      }),
+    );
   return {
     stored: redacted.slice(before.length),
     tail: tailOf(redacted),
@@ -225,7 +245,7 @@ function chainOf(context: Account.Context): ReadonlySet<number> {
 }
 
 function tailOf(bytes: Uint8Array): Uint8Array {
-  return bytes.slice(Math.max(0, bytes.length - LEAK_TAIL));
+  return bytes.slice(Math.max(0, bytes.length - TAIL));
 }
 
 /** End `message`'s credentials at their account (1): whether it answered. */

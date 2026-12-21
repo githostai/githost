@@ -14,7 +14,7 @@
 //   followed clone reads for may still read this repository (follow.ts). ≤ 2 (can()'s reach, an
 //   agent's home grant).
 // - `POST /git/receive/start` (ReceiveStart → ReceiveStarted) and `POST /git/receive/commit`
-//   (ReceiveCommit → {report}): S(git, push), a push's two halves (git-receive.ts). Start ≤ 2 (the
+//   (ReceiveCommit → ReceiveCommitted): S(git, push), a push's two halves (git-receive.ts). Start ≤ 2 (the
 //   reach, the reservation); commit 0 (its settle goes by queue).
 import { requireService } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -36,8 +36,8 @@ import { LINES } from "./git-lines.ts";
 import {
   type FetchPlan,
   type FetchWait,
+  type ReceiveCommitted,
   type ReceiveStarted,
-  type Report,
   GIT_FETCH,
   GIT_FOLLOW,
   GIT_PUSH,
@@ -64,7 +64,7 @@ const json = (
     | { reads: boolean }
     | FetchPlan
     | ReceiveStarted
-    | { report: Report }
+    | ReceiveCommitted
     | { uploadId: string },
 ): Response =>
   new Response(JSON.stringify(body), {
@@ -124,12 +124,12 @@ async function routeGit(
         ),
       );
     case "receive/commit":
-      return json({
-        report: await commitReceive(
+      return json(
+        await commitReceive(
           access,
           parseReceiveCommit(await readJson(routing.request)),
         ),
-      });
+      );
     default:
       return notFound();
   }
@@ -329,7 +329,9 @@ async function refs(
   const push = req.service === "receive-pack";
   try {
     requireService(opened(access), push ? GIT_PUSH : GIT_FETCH);
-    await allows(access, push ? "contents:write" : "contents:read");
+    await allows(access, push ? "contents:write" : "contents:read", {
+      namesRefs: push,
+    });
   } catch (error) {
     const refusal = refusalOf(error, anonymous(access));
     if (refusal === undefined) throw error;

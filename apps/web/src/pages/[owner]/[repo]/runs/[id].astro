@@ -10,6 +10,7 @@
 import Body from "../../../../components/collab/Body.astro";
 import CheckAnnotation from "../../../../components/CheckAnnotation.astro";
 import Oid from "../../../../components/Oid.astro";
+import BackLink from "../../../../components/BackLink.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Ref from "../../../../components/Ref.astro";
 import StateLabel from "../../../../components/StateLabel.astro";
@@ -58,9 +59,9 @@ const shown = page.annotations.length;
 const nextHref = page.next !== null ? `${Astro.url.pathname}?${new URLSearchParams({ after: page.next })}#annotations-h` : null;
 ---
 <Layout title={`${check.name} · ${short(page.headOid)} · ${name}`} repo={{ name, tab: "code", code: "commits", detail: found.detail, openPulls: found.openPulls }}>
+  <BackLink href={commitPath(name, page.headOid)} to={`Checks on ${short(page.headOid)}`} />
   <div class="stack-lg">
     <div class="stack">
-      <nav aria-label="Commit" class="small back"><a href={commitPath(name, page.headOid)}>← Checks on <span class="mono">{short(page.headOid)}</span></a></nav>
       <PageHeader title={check.name}>
         <StateLabel kind="run" slot="status" state={st} label={ciWord(st)} />
       </PageHeader>
@@ -115,6 +116,4 @@ const nextHref = page.next !== null ? `${Astro.url.pathname}?${new URLSearchPara
   .check-said { padding: var(--pad-sheet); overflow-x: auto; }
   .check-annotations { padding: 0; margin: 0; }
   .check-host { overflow-wrap: anywhere; }
-  .back a { color: var(--fg-muted); text-decoration: none; }
-  .back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
 </style>

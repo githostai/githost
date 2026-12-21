@@ -13,10 +13,12 @@ import migration0025 from "../../migrations/issues/0025-no-paths.sql";
 import migration0026 from "../../migrations/issues/0026-no-imports.sql";
 import migration0027 from "../../migrations/issues/0027-by-time.sql";
 import migration0028 from "../../migrations/issues/0028-milestone-counts.sql";
+import migration0029 from "../../migrations/issues/0029-list-orders.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
+import * as IssuesListSql from "./issues-list-sql.ts";
 import * as IssuesReach from "./issues-reach.ts";
 import * as IssuesRefs from "./issues-refs.ts";
 
@@ -31,6 +33,7 @@ const issuesMigrations: readonly Migration[] = [
     name: "milestone-counts",
     sql: migration0028,
   },
+  { aspect: "issues", version: 29, name: "list-orders", sql: migration0029 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -517,11 +520,13 @@ type IssueUpdate = IssueRowKey & {
 /**
  * Change the issue row; bumps its version and updated_at (never backwards). A state that changes
  * moves its parent's count of closed sub-issues with it, and the open counts of the issues it blocks
- * and is blocked by, so every close and reopen keeps them.
+ * and is blocked by, so every close and reopen keeps them. Returns the open issues here that a close
+ * left with nothing open blocking them (countState), lowest first: empty for any other write.
  */
-function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
+function updateIssue(sql: SqlStorage, update: IssueUpdate): readonly number[] {
   const columns: string[] = [];
   const values: (string | number | null)[] = [];
+  let unblocked: readonly number[] = [];
   if (update.state !== undefined) {
     // Before the row's own update, which this reads the old state from: nothing when the state
     // stays or there's no parent.
@@ -533,8 +538,8 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
         update.number,
       )
       .toArray();
-    countState(sql, update.number, update.state);
-    stateAway(sql, update.number, update.state, update.updatedAt);
+    unblocked = countState(sql, update.number, update.state);
+    stateTold(sql, update.number, update.state, update.updatedAt);
   }
   if (update.commentsDelta !== undefined) {
     columns.push("comments = comments + ?");
@@ -607,6 +612,7 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
       { cause: error },
     );
   }
+  return unblocked;
 }
 
 /** The issue row alone (no labels, assignees or reactions): what ops decide from. */
@@ -904,23 +910,35 @@ function selectFamily(
 
 // ---- dependencies ----
 
+/** An issue a close counted down, as the count's update returns it. */
+type CountedRow = {
+  readonly number: number;
+  readonly blockedByOpen: number;
+  readonly state: string;
+};
+
 /**
  * Before issue `number` becomes `state`: the open counts at the other end of each of its links, at
- * most MAX_DEPENDENCIES each way. Nothing when the state stays.
+ * most MAX_DEPENDENCIES each way. Nothing when the state stays. Returns the open issues a close left
+ * with nothing open blocking them, lowest first, read from the same update (no more rows): those
+ * whose last blocker this was. An issue elsewhere still blocking one counts in its blocked_by_open
+ * too, so it isn't returned; one elsewhere closing is issues-deps-away.ts's and not this.
  */
 function countState(
   sql: SqlStorage,
   number: number,
   state: Issues.State,
-): void {
+): readonly number[] {
   const delta = state === "closed" ? -1 : 1;
-  const changes =
-    "AND EXISTS (SELECT 1 FROM issues s WHERE s.number = ?2 AND s.state <> ?3) RETURNING number";
-  sql
-    .exec(
+  const where =
+    "AND EXISTS (SELECT 1 FROM issues s WHERE s.number = ?2 AND s.state <> ?3)";
+  const changes = where + " RETURNING number";
+  const counted = sql
+    .exec<CountedRow>(
       "UPDATE issues SET blocked_by_open = blocked_by_open + ?1 WHERE number IN " +
         "(SELECT blocked FROM issue_dependencies WHERE blocking = ?2) " +
-        changes,
+        where +
+        " RETURNING number, blocked_by_open AS blockedByOpen, state",
       delta,
       number,
       state,
@@ -936,6 +954,11 @@ function countState(
       state,
     )
     .toArray();
+  if (state !== "closed") return [];
+  return counted
+    .filter((r) => r.blockedByOpen === 0 && r.state === "open")
+    .map((r) => r.number)
+    .sort((a, b) => a - b);
 }
 
 /** Count a link from `blocking` to `blocked` in (1) or out (-1), on both rows. */
@@ -1207,6 +1230,43 @@ function setDependencyAwayOpen(
   return true;
 }
 
+/**
+ * An issue's standing among its dependencies, as search keeps it: blocked while it and an issue that
+ * blocks it are open, as the lists mark it, and blocking while it and one it blocks are.
+ */
+function blocksOf(
+  row: Pick<IssueRow, "state" | "blockedByOpen" | "blockingOpen">,
+): { readonly blocked: boolean; readonly blocking: boolean } {
+  const open = row.state === "open";
+  return {
+    blocked: open && row.blockedByOpen > 0,
+    blocking: open && row.blockingOpen > 0,
+  };
+}
+
+/** How the issues here that `number` blocks or is blocked by stand: at most MAX_DEPENDENCIES each way. */
+function selectBlocksAround(
+  sql: SqlStorage,
+  number: number,
+): {
+  readonly number: number;
+  readonly blocked: boolean;
+  readonly blocking: boolean;
+}[] {
+  const side = (own: string, other: string): string =>
+    `SELECT i.number, i.state, i.blocked_by_open AS blockedByOpen, i.blocking_open AS blockingOpen ` +
+    `FROM issue_dependencies d CROSS JOIN issues i ON i.number = d.${other} WHERE d.${own} = ?1`;
+  return sql
+    .exec<
+      Pick<IssueRow, "number" | "state" | "blockedByOpen" | "blockingOpen">
+    >(
+      `${side("blocking", "blocked")} UNION ALL ${side("blocked", "blocking")}`,
+      number,
+    )
+    .toArray()
+    .map((row) => ({ number: row.number, ...blocksOf(row) }));
+}
+
 /** Whether `number` keeps any end with an issue elsewhere: one seek, for a close or reopen to tell them. */
 function hasDependenciesAway(sql: SqlStorage, number: number): boolean {
   return (
@@ -1236,10 +1296,11 @@ function selectOtherOwnersAway(
 }
 
 /**
- * Before issue `number` becomes `state`: when it has ends with issues elsewhere and the state changes,
- * issues/dep-state enqueued, which tells each of them (issues-deps-away.ts). One seek otherwise.
+ * Before issue `number` becomes `state`: when it has dependencies and the state changes,
+ * issues/dep-state enqueued, which tells the ends elsewhere and the owner's search
+ * (issues-deps-away.ts). A seek in each index otherwise.
  */
-function stateAway(
+function stateTold(
   sql: SqlStorage,
   number: number,
   state: Issues.State,
@@ -1247,8 +1308,10 @@ function stateAway(
 ): void {
   const changes = sql
     .exec(
-      "SELECT 1 FROM issues i WHERE i.number = ?1 AND i.state <> ?2 AND EXISTS " +
-        "(SELECT 1 FROM issue_dependencies_elsewhere e WHERE e.number = ?1)",
+      "SELECT 1 FROM issues i WHERE i.number = ?1 AND i.state <> ?2 AND (EXISTS " +
+        "(SELECT 1 FROM issue_dependencies_elsewhere e WHERE e.number = ?1) OR EXISTS " +
+        "(SELECT 1 FROM issue_dependencies d WHERE d.blocked = ?1) OR EXISTS " +
+        "(SELECT 1 FROM issue_dependencies d WHERE d.blocking = ?1))",
       number,
       state,
     )
@@ -1710,20 +1773,6 @@ function touchIssue(sql: SqlStorage, number: number, now: Repo.Millis): void {
     .toArray();
 }
 
-/** A cursor: the sort key and number of the last item of the page before. */
-type ListCursor = { readonly key: number; readonly number: number };
-
-function encodeCursor(cursor: ListCursor): string {
-  return String(cursor.key) + "." + String(cursor.number);
-}
-
-/** The cursor, or undefined for a malformed one (the route refuses it as validation). */
-function decodeCursor(cursor: string): ListCursor | undefined {
-  const m = /^(-?\d{1,16})\.(\d{1,16})$/.exec(cursor);
-  if (m?.[1] === undefined || m[2] === undefined) return undefined;
-  return { key: Number(m[1]), number: Number(m[2]) };
-}
-
 /** The newest `limit` open issues and pull requests, by their titles. */
 function selectOpenTitles(
   sql: SqlStorage,
@@ -1738,155 +1787,7 @@ function selectOpenTitles(
     .map((r) => ({ ...r, isPull: r.isPull === 1 }));
 }
 
-/** What a list query matches, in its order: the same rows whether they're read whole or by key. */
-interface IssueMatch {
-  /** The column (or count) it's ordered by, `sortKey` in what's selected. */
-  readonly key: string;
-  /** From `FROM` on, ending in `LIMIT ? OFFSET ?`. */
-  readonly rest: string;
-  readonly values: readonly (string | number)[];
-  readonly counts: Issues.Counts;
-}
-
-function matchIssues(sql: SqlStorage, query: Issues.Query): IssueMatch {
-  const where: string[] = [];
-  const values: (string | number)[] = [];
-  if (query.pulls !== true) where.push("i.is_pull = 0");
-  if (query.numbers !== undefined) {
-    where.push("i.number IN (SELECT value FROM json_each(?))");
-    values.push(JSON.stringify(query.numbers));
-  }
-  if (query.author !== undefined) {
-    where.push("i.author_id = ?");
-    values.push(query.author);
-  }
-  if (query.assignee === "none")
-    where.push(
-      "NOT EXISTS (SELECT 1 FROM issue_assignees a WHERE a.number = i.number)",
-    );
-  else if (query.assignee === "any")
-    where.push(
-      "EXISTS (SELECT 1 FROM issue_assignees a WHERE a.number = i.number)",
-    );
-  else if (query.assignee !== undefined) {
-    where.push(
-      "EXISTS (SELECT 1 FROM issue_assignees a WHERE a.number = i.number AND a.account_id = ?)",
-    );
-    values.push(query.assignee);
-  }
-  if (query.mentioned !== undefined) {
-    where.push(
-      "EXISTS (SELECT 1 FROM issue_mentions m WHERE m.number = i.number AND m.account_id = ?)",
-    );
-    values.push(query.mentioned);
-  }
-  if (query.milestone === "none")
-    where.push(
-      "(i.milestone IS NULL OR i.milestone IN (SELECT number FROM milestones WHERE deleted_at IS NOT NULL))",
-    );
-  else if (query.milestone === "any")
-    where.push(
-      "i.milestone IN (SELECT number FROM milestones WHERE deleted_at IS NULL)",
-    );
-  else if (query.milestone !== undefined) {
-    where.push("i.milestone = ?");
-    values.push(query.milestone);
-  }
-  // A type no longer held (deleted by its organization) is no type.
-  if (query.type === "none")
-    where.push(
-      "(i.type_id IS NULL OR i.type_id NOT IN (SELECT type_id FROM issue_types_held))",
-    );
-  else if (query.type === "*")
-    where.push("i.type_id IN (SELECT type_id FROM issue_types_held)");
-  else if (query.type !== undefined) {
-    where.push(
-      "i.type_id IN (SELECT type_id FROM issue_types_held WHERE name = ? COLLATE NOCASE)",
-    );
-    values.push(query.type);
-  }
-  // Every label asked, in one parameter however many: no name without its label on the issue.
-  if (query.labels !== undefined && query.labels.length > 0) {
-    where.push(
-      "NOT EXISTS (SELECT 1 FROM json_each(?) q WHERE NOT EXISTS (" +
-        "SELECT 1 FROM issue_labels il JOIN labels l ON l.label_id = il.label_id " +
-        "WHERE il.number = i.number AND l.name = q.value AND l.deleted_at IS NULL))",
-    );
-    values.push(JSON.stringify(query.labels));
-  }
-  if (query.since !== undefined) {
-    where.push("i.updated_at >= ?");
-    values.push(query.since);
-  }
-  // Unfiltered, the tabs are the kept counts; filtered, they count what the filters match.
-  const counts =
-    where.length === 0
-      ? selectStateCounts(sql, "all")
-      : where.length === 1 && query.pulls !== true
-        ? selectStateCounts(sql, "issues")
-        : countStates(sql, "issues i", where, values);
-  const state = query.state ?? "open";
-  if (state !== "all") {
-    where.push("i.state = ?");
-    values.push(state);
-  }
-  const sort = query.sort ?? "created";
-  const key =
-    sort === "created"
-      ? "i.number"
-      : sort === "updated"
-        ? "i.updated_at"
-        : "i.comments";
-  const desc = (query.direction ?? "desc") === "desc";
-  const cursor =
-    query.cursor === undefined ? undefined : decodeCursor(query.cursor);
-  if (cursor !== undefined) {
-    // One comparison of both, which seeks an index: the same thing spelled with OR reads every row before it.
-    where.push("(" + key + ", i.number)" + (desc ? " < " : " > ") + "(?, ?)");
-    values.push(cursor.key, cursor.number);
-  }
-  const order = desc ? " DESC" : " ASC";
-  return {
-    key,
-    rest:
-      " FROM issues i" +
-      (where.length > 0 ? " WHERE " + where.join(" AND ") : "") +
-      " ORDER BY sortKey" +
-      order +
-      ", i.number" +
-      order +
-      " LIMIT ? OFFSET ?",
-    values,
-    counts,
-  };
-}
-
-/** The first `limit` places in the list `query` asks: what a merge with another list counts by. */
-function selectIssuePlaces(
-  sql: SqlStorage,
-  query: Issues.Query,
-  limit: number,
-): ListCursor[] {
-  const { key, rest, values } = matchIssues(sql, query);
-  return sql
-    .exec<{ readonly key: number; readonly number: number }>(
-      "SELECT s.sortKey AS key, s.number AS number FROM (SELECT i.number, " +
-        key +
-        " AS sortKey" +
-        rest +
-        ") s",
-      ...values,
-      limit,
-      0,
-    )
-    .toArray();
-}
-
-/**
- * One page of issues matching `query`, at most `limit`. Keyset paging on (sort key, number), so a
- * page costs the same whatever page it is. A malformed cursor reads as the first page: the route
- * validates cursors before calling.
- */
+/** One page of issues matching `query`, at most `limit`: which they are is issues-list-sql.ts's. */
 function selectIssues(
   sql: SqlStorage,
   repoId: number,
@@ -1894,64 +1795,31 @@ function selectIssues(
   limit: number,
   skip = 0,
 ): Issues.List<Issues.Val> {
-  const { key, rest, values, counts } = matchIssues(sql, query);
-  const rows = sql
-    .exec<IssueRow & { readonly sortKey: number }>(
-      "SELECT " + ISSUE_COLUMNS + ", " + key + " AS sortKey" + rest,
-      ...values,
-      limit + 1,
-      skip,
-    )
-    .toArray();
-  const page = rows.slice(0, limit);
-  const last = page[page.length - 1];
+  const { numbers, next, counts } = IssuesListSql.listIssues(
+    sql,
+    query,
+    limit,
+    skip,
+  );
+  const rows = new Map(
+    sql
+      .exec<IssueRow>(
+        "SELECT " +
+          ISSUE_COLUMNS +
+          " FROM json_each(?) n CROSS JOIN issues i ON i.number = n.value",
+        JSON.stringify(numbers),
+      )
+      .toArray()
+      .map((row) => [row.number, row]),
+  );
   return {
-    items: page.map((row) => fromIssueRow(sql, repoId, row)),
-    next:
-      rows.length > limit && last !== undefined
-        ? encodeCursor({ key: last.sortKey, number: last.number })
-        : null,
+    items: numbers.flatMap((number) => {
+      const row = rows.get(number);
+      return row === undefined ? [] : [fromIssueRow(sql, repoId, row)];
+    }),
+    next,
     counts,
   };
-}
-
-/**
- * Open and closed counts over `from` (which names the issues table `i`) under `where`: a list's
- * tabs, in one aggregate over the same filters as its page.
- */
-function countStates(
-  sql: SqlStorage,
-  from: string,
-  where: readonly string[],
-  values: readonly (string | number)[],
-): Issues.Counts {
-  const row = sql
-    .exec<{ open: number | null; closed: number | null }>(
-      "SELECT SUM(i.state = 'open') AS open, SUM(i.state = 'closed') AS closed FROM " +
-        from +
-        (where.length > 0 ? " WHERE " + where.join(" AND ") : ""),
-      ...values,
-    )
-    .toArray()[0];
-  return { open: row?.open ?? 0, closed: row?.closed ?? 0 };
-}
-
-/**
- * The repository's open and closed counts as kept (issue_state_counts' triggers): its issues', its
- * pull requests', or both together. Two rows at most, whatever the repository holds.
- */
-function selectStateCounts(
-  sql: SqlStorage,
-  of: "issues" | "pulls" | "all",
-): Issues.Counts {
-  const row = sql
-    .exec<{ open: number | null; closed: number | null }>(
-      "SELECT SUM(open) AS open, SUM(closed) AS closed FROM issue_state_counts WHERE is_pull BETWEEN ? AND ?",
-      of === "pulls" ? 1 : 0,
-      of === "issues" ? 0 : 1,
-    )
-    .toArray()[0];
-  return { open: row?.open ?? 0, closed: row?.closed ?? 0 };
 }
 
 /** Which of `numbers` exist here, and whether each is a pull request: body autolinks. */
@@ -4300,8 +4168,6 @@ export {
   setSweepDue,
   selectNextSweepDue,
   VERSIONS_TABLE,
-  decodeCursor,
-  encodeCursor,
   noReactions,
   allocateNumber,
   insertIssue as insert,
@@ -4331,6 +4197,8 @@ export {
   blocksThrough,
   insertDependency,
   deleteDependency,
+  blocksOf,
+  selectBlocksAround,
   selectBlockedNumbers,
   selectDependencies,
   selectDependencyIssues,
@@ -4349,7 +4217,6 @@ export {
   selectOpenPullsWithout,
   selectIssue as select,
   selectIssues as list,
-  selectIssuePlaces as listPlaces,
   selectLabelByName,
   selectLabelRow,
   selectLabels,
@@ -4413,9 +4280,7 @@ export {
   selectTimelineWindow,
   selectLabelPicker,
   selectMilestonePicker,
-  countStates,
   countOpenPulls,
-  selectStateCounts,
   selectLinkFacts,
   selectTexts,
   sentenceFrom,

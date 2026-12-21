@@ -60,8 +60,7 @@ function readableFor(
  * each page, where the index by head reads the stretch.
  */
 const visibleQueries = (repoId: number): readonly string[] => [
-  "SELECT rowid AS k, oid FROM refs WHERE name NOT LIKE 'refs/reviews/%'",
-  "SELECT rowid AS k, peeled AS oid FROM refs WHERE peeled IS NOT NULL AND name NOT LIKE 'refs/reviews/%'",
+  ...RefsSql.SHOWN_ROOTS,
   `SELECT rowid AS k, head_oid AS oid FROM pulls WHERE +head_repo_id = ${String(Math.trunc(repoId))} AND let_go_at IS NULL`,
 ];
 

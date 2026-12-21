@@ -22,6 +22,7 @@ import {
   lifetimeOf,
   MAX_CLAIMS_CHAIN,
   MAX_CLAIMS_NAME,
+  isActs,
   MAX_CLAIMS_QUEUES,
   MAX_LOGIN,
   MAX_PACKS_KEY_BYTES,
@@ -112,8 +113,8 @@ function withinBound(text: string, max: number): boolean {
 
 /**
  * Whether a token's ref or path `text` is within what MAX_SEAL_BYTES assumes of it: at most `max`
- * UTF-8 bytes, counted as creation counts them, and no long escape. A row stored before creation
- * counted bytes may hold a longer one; it is refused here, never cut, so its seal never names a
+ * UTF-8 bytes, counted as creation counts them, and no long escape. A stored row that
+ * doesn't keep that bound (a restore's, a damaged one) may hold a longer one; it is refused here, never cut, so its seal never names a
  * wider token or outgrows the bound.
  */
 function withinByteBound(text: string, max: number): boolean {
@@ -185,6 +186,12 @@ function principalRefusal(principal: Principal): string | undefined {
     return (
       "a seal's token name is over " + String(MAX_CLAIMS_NAME) + " characters"
     );
+  if (
+    principal.credential.kind === "connector" &&
+    principal.credential.acts !== undefined &&
+    !isActs(principal.credential.acts)
+  )
+    return "a connection's acts are 1 to 16 short names, or left out";
   // The verifier refuses any other pairing, so a sender that forgot the version learns it here.
   if (principal.kind === "agent") {
     if (

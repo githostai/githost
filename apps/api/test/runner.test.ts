@@ -261,12 +261,18 @@ describe("the runner protocol's calls", () => {
         sessions: [],
         folders: [],
         versions: { running: "0.1.0", installed: "0.2.0", claude: "<b>" },
+        machine: { state: "ShuttingDown", since: 5, idle_timeout_minutes: 30 },
+        claude_signed_in: false,
+        disk_total: 9e9,
       },
     });
     expect(r.status).toBe(200);
     expect(w.sent.find((s) => s.path === "/report")?.body).toEqual(
       expect.objectContaining({
         versions: { running: "0.1.0", installed: "0.2.0" },
+        machine: { state: "ShuttingDown", idle_timeout_minutes: 30 },
+        claude_signed_in: false,
+        disk_total: 9e9,
       }),
     );
   });
@@ -528,6 +534,7 @@ describe("the runner protocol's calls", () => {
           },
           sessions: [],
           openJobs: 0,
+          workflowRepos: [],
         },
       }),
     });
@@ -566,6 +573,7 @@ describe("the runner protocol's calls", () => {
           },
           sessions: [],
           openJobs: 0,
+          workflowRepos: [],
         },
       }),
     });
@@ -728,20 +736,22 @@ describe("what a person's codespace is opened on", () => {
   const said = { name: "harbor", git, refused: null, devcontainer: null };
 
   it("names its repository, and says when that's gone", async () => {
+    const fullName: unknown = expect.stringMatching(/^[^/]+\/[^/]+$/);
+    const anyString: unknown = expect.any(String);
     const r = await opened({ ...said, on: { repoId: 501, ref: "weeks" } });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
       codespace: {
         ...said,
         repository: {
-          name: expect.stringMatching(/^[^/]+\/[^/]+$/),
+          name: fullName,
           ref: "weeks",
         },
       },
     });
     const gone = await opened({ ...said, on: { repoId: 9_999, ref: "main" } });
     expect(gone.body).toMatchObject({
-      codespace: { repository: null, refused: expect.any(String) },
+      codespace: { repository: null, refused: anyString },
     });
     const none = await opened({ ...said, on: null });
     expect(none.body).toEqual({ codespace: { ...said, repository: null } });

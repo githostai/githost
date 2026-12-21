@@ -37,6 +37,11 @@ const runnerVal: RunnerQueue.Val = {
   runnerVersion: null,
   runnerInstalledVersion: null,
   claudeCodeVersion: null,
+  os: null,
+  arch: null,
+  workflowsRefused: null,
+  claudeSignedIn: null,
+  saidTold: null,
 };
 
 const agent: RunnerQueue.JobAgent = {
@@ -53,7 +58,9 @@ const wakeSpec: RunnerQueue.JobSpec = {
 };
 
 const job: RunnerQueue.Job = {
-  ...wakeSpec,
+  kind: "wake",
+  agent,
+  session: "s-1",
   id: "j-1",
   lease_until: 120_000,
 };
@@ -111,21 +118,10 @@ const RUNNER_QUEUE_FIXTURES = {
       jobsPrunedBefore: null,
       askedAt: null,
       online: false,
+      workflowRepos: [],
     },
     match: ["sessions", "jobsPrunedBefore"],
   } satisfies Fixture<null, RunnerQueue.ViewAnswer>,
-  theOwnerSetsCapacity: {
-    name: "the owner sets capacity",
-    method: "PUT",
-    route: "/capacity",
-    path: "/capacity",
-    object: queue,
-    caller: { kind: "seal", as: "person" },
-    body: { capacity: 3 },
-    status: 200,
-    answer: { ...runnerVal, capacity: 3 },
-    match: ["capacity"],
-  } satisfies Fixture<RunnerQueue.CapacityBody, RunnerQueue.Val>,
   theWakeConsumerEnqueuesAWake: {
     name: "the wake consumer enqueues a wake",
     method: "POST",

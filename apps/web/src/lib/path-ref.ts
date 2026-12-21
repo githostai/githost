@@ -9,6 +9,7 @@ import {
   blamePath,
   blobPath,
   commitsPath,
+  linkRef,
   repoParam,
   repoPath,
   treePath,
@@ -63,10 +64,14 @@ export async function fromGitHubPath(
       const refs = await onRepo(s, "repo refs leading", (a) =>
         RefsClient.leading(a, found.repoId, rest),
       );
-      split = splitAt(
+      const named = splitAt(
         rest,
         refs.map((r) => r.name),
       );
+      split = {
+        ref: linkRef(named.ref, found.detail.defaultBranch),
+        path: named.path,
+      };
     } catch (e) {
       // Not there, or not for this viewer: the two read alike.
       if (e instanceof HttpError && e.status < 500 && e.status !== 429)

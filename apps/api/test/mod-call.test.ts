@@ -50,6 +50,9 @@ describe("a mod's run", () => {
     expect(repo.map((s) => [s.name, s.path, s.authorization])).toEqual([
       ["r501", RATE, auth],
       ["r501", "/issues/7/comments", auth],
+      // A refusal asks whether the caller can see the repository at all, on the same seal, so one it
+      // can't answers as one that isn't there.
+      ["r501", "/", auth],
     ]);
     expect(repo[0]?.body).toMatchObject({ meter: { write: true } });
     expect(

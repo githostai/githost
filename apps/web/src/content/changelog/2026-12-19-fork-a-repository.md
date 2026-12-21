@@ -1,5 +1,5 @@
 ---
-title: "Fork a repository from its page"
+title: "Fork from the top of any repository"
 date: "2026-12-19"
 order: 2
 docs:
@@ -7,10 +7,8 @@ docs:
   href: "/docs/using/repositories#forks"
 shot:
   name: fork
-  alt: "A fork's front page, mara/host, forked from harbor/host. Above its README, it says main is 1 commit behind harbor/host, with a Sync fork button."
-  width: 2200
-  height: 1096
+  alt: "A fork says its main branch is 7 commits behind harbor/host, with a Sync fork button."
 ---
 
-**Fork**, at the top of a repository, makes your own copy to push to. The copy's page says how far it is
-behind the original, and **Sync fork** there catches it up in one press.
+**Fork**, at the top of every repository's page, makes your own copy to push to in one press. The copy's
+page says how far it is behind the original, and **Sync fork** there catches it up.

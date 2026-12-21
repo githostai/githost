@@ -5,9 +5,11 @@
 //
 // Each repository's row moves forward only: its facts by state_v, its visibility by vis_seq, so a
 // late or repeated write can't move it back. The Tenant's writer sends one version for both, the
-// time of the change in ms (repo's facts-ops.ts), which is why one number orders facts and visibility
-// alike, across a transfer too. A privatized repository keeps its row, with public = 0 and no description, topics,
-// branch or push time, as the mark that stops an older publicize; searches read public = 1 only.
+// time of the change in ms (repo's facts-ops.ts), so one number orders facts and visibility alike.
+// Across a transfer the two Tenants' times don't order: the old one may apply a late event after the
+// new one has written. So a row also holds its owner's epoch, and a higher one wins first. A privatized
+// repository keeps its row, with public = 0 and no description, topics, branch or push time, as the
+// mark that stops an older publicize; searches read public = 1 only.
 
 import { write, type Query, type Writer } from "./d1.ts";
 import { tokenCount } from "./tokens.ts";
@@ -34,6 +36,11 @@ export interface RepoFacts {
   readonly owner: string;
   readonly name: string;
   readonly createdAt: number;
+  /**
+   * The epoch of the stream its Tenant hears it by, which every transfer raises: the facts of a
+   * higher one win, whatever the versions say, and those of a lower one change nothing.
+   */
+  readonly epoch: number;
   /** The version these facts are from (the writer sends the time they changed, in ms). */
   readonly stateV: number;
   /** The version its visibility is from: the same as stateV, from the writer. */
@@ -78,6 +85,10 @@ function merge(xs: readonly RepoFacts[]): RepoFacts[] {
       by.set(x.id, x);
       continue;
     }
+    if (x.epoch !== had.epoch) {
+      if (x.epoch > had.epoch) by.set(x.id, x);
+      continue;
+    }
     const facts = x.stateV > had.stateV ? x : had;
     const vis = x.visSeq > had.visSeq ? x : had;
     const pushed = Math.max(x.pushedAt ?? -1, had.pushedAt ?? -1);
@@ -92,8 +103,8 @@ function merge(xs: readonly RepoFacts[]): RepoFacts[] {
 }
 
 // json_each's entries: [id, tenant, owner_lc, name, full_name, created_at, state_v, vis_seq,
-// public, description, default_branch, pushed_at, name_tokens, description_tokens, entry, topics],
-// read as c.value->>0 .. ->>15. The token counts are the index's own (src/tokens.ts), for fts_stats.
+// public, description, default_branch, pushed_at, name_tokens, description_tokens, entry, topics,
+// epoch], read as c.value->>0 .. ->>16. The token counts are the index's own (src/tokens.ts), for fts_stats.
 const row = (f: RepoFacts): unknown[] => [
   f.id,
   f.tenant,
@@ -111,7 +122,14 @@ const row = (f: RepoFacts): unknown[] => [
   tokenCount(f.description),
   f.entry === undefined ? null : JSON.stringify(f.entry),
   f.topics === undefined ? null : JSON.stringify(f.topics),
+  f.epoch,
 ];
+
+/** Whether what's sent is newer than its row: of a later owner, or of the same one at a later `version`. */
+const newer = (version: string): string =>
+  "(c.value->>16 > repo_facts.epoch OR (c.value->>16 = repo_facts.epoch AND " +
+  version +
+  "))";
 
 /**
  * Visibility by vis_seq. A privatize drops what search shows; a publicize fills it from the
@@ -119,7 +137,7 @@ const row = (f: RepoFacts): unknown[] => [
  */
 function visibilityQuery(json: string): Query<{ id: number }[]> {
   const pub = "c.value->>8 = 1";
-  const fill = pub + " AND c.value->>6 >= repo_facts.state_v";
+  const fill = pub + " AND " + newer("c.value->>6 >= repo_facts.state_v");
   return {
     sql:
       "UPDATE repo_facts SET vis_seq = c.value->>7, public = c.value->>8, " +
@@ -151,50 +169,70 @@ function visibilityQuery(json: string): Query<{ id: number }[]> {
       "pushed_at = CASE WHEN " +
       pub +
       " THEN coalesce(c.value->>11, repo_facts.pushed_at) END " +
-      "FROM json_each(?) c WHERE repo_facts.id = c.value->>0 AND repo_facts.vis_seq < c.value->>7 " +
+      "FROM json_each(?) c WHERE repo_facts.id = c.value->>0 AND " +
+      newer("repo_facts.vis_seq < c.value->>7") +
+      " " +
       "RETURNING repo_facts.id",
     params: [json],
   };
 }
 
-/** Facts by state_v: names and tenant always, description and branch only while public. */
+/** Facts by state_v: names, tenant and epoch always, description and branch only while public. */
 function stateQuery(json: string): Query<{ id: number }[]> {
   return {
     sql:
       "UPDATE repo_facts SET tenant = c.value->>1, owner_lc = c.value->>2, name = c.value->>3, " +
-      "full_name = c.value->>4, state_v = c.value->>6, name_tokens = c.value->>12, " +
+      "full_name = c.value->>4, state_v = c.value->>6, epoch = c.value->>16, name_tokens = c.value->>12, " +
       "description = CASE WHEN repo_facts.public = 1 THEN c.value->>9 END, " +
       "default_branch = CASE WHEN repo_facts.public = 1 THEN c.value->>10 END, " +
       "description_tokens = CASE WHEN repo_facts.public = 1 THEN c.value->>13 ELSE 0 END, " +
       "entry = CASE WHEN repo_facts.public = 1 THEN c.value->>14 END, " +
       "topics = CASE WHEN repo_facts.public = 1 THEN coalesce(c.value->>15, repo_facts.topics) END " +
-      "FROM json_each(?) c WHERE repo_facts.id = c.value->>0 AND repo_facts.state_v < c.value->>6 " +
+      "FROM json_each(?) c WHERE repo_facts.id = c.value->>0 AND " +
+      newer("repo_facts.state_v < c.value->>6") +
+      " " +
       "RETURNING repo_facts.id",
     params: [json],
   };
 }
 
-/** The last push of a public repository, forward only, by PUSHED_AT_STEP_MS or more. */
+/** The last push of a public repository, from the owner its row is of (stateQuery ran), forward only, by PUSHED_AT_STEP_MS or more. */
 function pushedQuery(json: string): Query<{ id: number }[]> {
   return {
     sql:
       "UPDATE repo_facts SET pushed_at = c.value->>11 FROM json_each(?) c " +
-      "WHERE repo_facts.id = c.value->>0 AND repo_facts.public = 1 AND c.value->>11 IS NOT NULL " +
+      "WHERE repo_facts.id = c.value->>0 AND repo_facts.epoch = c.value->>16 AND repo_facts.public = 1 AND c.value->>11 IS NOT NULL " +
       "AND (repo_facts.pushed_at IS NULL OR repo_facts.pushed_at <= c.value->>11 - ?) " +
       "RETURNING repo_facts.id",
     params: [json, PUSHED_AT_STEP_MS],
   };
 }
 
-/** A public repository the store hasn't seen. A private one gets no row. */
+/**
+ * A public repository the store hasn't seen. A private one gets no row, unless it has moved: then its
+ * row is the mark that stops the owner it left from publishing it here late.
+ */
 function insertQuery(json: string): Query<{ id: number }[]> {
+  // What a private repository's row never holds.
+  const shown = (at: number): string =>
+    `CASE WHEN c.value->>8 = 1 THEN c.value->>${String(at)} END`;
   return {
     sql:
       "INSERT INTO repo_facts (id, tenant, owner_lc, name, full_name, created_at, state_v, " +
-      "vis_seq, public, description, default_branch, pushed_at, name_tokens, description_tokens, entry, topics) " +
+      "vis_seq, public, description, default_branch, pushed_at, name_tokens, description_tokens, entry, topics, epoch) " +
       "SELECT c.value->>0, c.value->>1, c.value->>2, c.value->>3, c.value->>4, c.value->>5, " +
-      "c.value->>6, c.value->>7, 1, c.value->>9, c.value->>10, c.value->>11, c.value->>12, c.value->>13, c.value->>14, c.value->>15 " +
-      "FROM json_each(?) c WHERE c.value->>8 = 1 ON CONFLICT (id) DO NOTHING RETURNING id",
+      "c.value->>6, c.value->>7, c.value->>8, " +
+      shown(9) +
+      ", " +
+      shown(10) +
+      ", " +
+      shown(11) +
+      ", c.value->>12, CASE WHEN c.value->>8 = 1 THEN c.value->>13 ELSE 0 END, " +
+      shown(14) +
+      ", " +
+      shown(15) +
+      ", c.value->>16 " +
+      "FROM json_each(?) c WHERE c.value->>8 = 1 OR c.value->>16 > 0 ON CONFLICT (id) DO NOTHING RETURNING id",
     params: [json],
   };
 }
@@ -219,8 +257,9 @@ export async function indexFacts(
 
 /**
  * Drop tenant `tenant`'s rows for these repositories (released ones, or a rebuild's strays); at most
- * FORGET_PAGE ids (RangeError above it). Another tenant's rows are untouched. One subrequest; none
- * when empty. How many went.
+ * FORGET_PAGE ids (RangeError above it). Another tenant's rows are untouched. One that has moved keeps
+ * a blank private row, with only the date it was made and at no version, so its Tenant can write it afresh
+ * and one it left can't bring it back. One subrequest; none when empty. How many went.
  */
 export async function forgetFacts(
   w: Writer,
@@ -228,15 +267,25 @@ export async function forgetFacts(
   ids: readonly number[],
 ): Promise<number> {
   if (ids.length === 0) return 0;
-  const [gone] = await write(w, [
+  const params = [JSON.stringify(page(ids, FORGET_PAGE)), tenant];
+  const theirs =
+    "WHERE id IN (SELECT value FROM json_each(?)) AND tenant = ? AND ";
+  const [gone, blanked] = await write(w, [
+    statement<{ id: number }[]>({
+      sql: "DELETE FROM repo_facts " + theirs + "epoch = 0 RETURNING id",
+      params,
+    }),
     statement<{ id: number }[]>({
       sql:
-        "DELETE FROM repo_facts WHERE id IN (SELECT value FROM json_each(?)) AND tenant = ? " +
-        "RETURNING id",
-      params: [JSON.stringify(page(ids, FORGET_PAGE)), tenant],
+        "UPDATE repo_facts SET owner_lc = '', name = '', full_name = '/', description = NULL, " +
+        "default_branch = NULL, pushed_at = NULL, state_v = 0, vis_seq = 0, public = 0, " +
+        "name_tokens = 0, description_tokens = 0, entry = NULL, topics = NULL " +
+        theirs +
+        "epoch > 0 RETURNING id",
+      params,
     }),
   ]);
-  return gone.length;
+  return gone.length + blanked.length;
 }
 
 /**

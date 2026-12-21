@@ -21,6 +21,9 @@
  * kind each, led by a `<strong>` that says what happens to it ("Deleted:"), so the person can scan
  * for what they'd lose. Leave out a line with nothing in it.
  *
+ * Slot `also`, for a second act on the same words, beside the first (stopping an agent alone, or with
+ * everyone under it): a submit button of the same form.
+ *
  * Slot `first`, for an act that keeps the work and makes the confirmed one safer (stopping a computer's
  * sessions, their work pushed, before removing it): its own `<form>` with one `btn-primary` button,
  * shown first in the buttons' row as the one to press. The confirming button stays the act that can't be
@@ -83,6 +86,7 @@ const formId = `${id ?? "confirm"}-form`;
         {Astro.slots.has("fields") && <slot name="fields" />}
         <div class="confirm-acts">
           <button class:list={["btn", !neutral && "btn-danger"]} type="submit" name={name} value={value}>{confirm}</button>
+          <slot name="also" />
           <a class="btn" href={cancel}>Cancel</a>
         </div>
       </form>

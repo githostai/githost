@@ -3,7 +3,8 @@
 // skill's Environment section). Every read and write goes through
 // auth's and repo's typed clients, carrying the viewer's seal or web's own service claim.
 
-import type { Fetcher, RateLimit } from "@cloudflare/workers-types";
+import type { Fetcher } from "@cloudflare/workers-types";
+import type { AddressNamespace } from "@githost/auth/address";
 import type { D1Like } from "@githost/directory/read";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { AssetStore } from "./lib/image-proxy/serve";
@@ -52,12 +53,8 @@ export interface Env {
   readonly facts: D1Like;
   /** git's service: the entry hands it git's smart HTTP paths, unchanged (src/entry/worker.ts). */
   readonly GitService: Service;
-  /** Cookies and credentials that don't verify, by address (config/resources.ts). */
-  readonly AnonLimiter: RateLimit;
-  /** Strangers' page views, by address, apart from AnonLimiter (config/resources.ts). */
-  readonly PageLimiter: RateLimit;
-  /** Strangers' raw files (the images pages embed), by address, apart from page views (config/resources.ts). */
-  readonly RawLimiter: RateLimit;
+  /** auth's strangers' addresses: what each has spent of its limits this minute (@githost/auth/address). */
+  readonly AddressDomain: AddressNamespace;
   /** The static assets; the runtime serves them before the Worker runs, and no code calls it. */
   readonly ASSETS: Service;
   /** KV `assets`: images and similar assets (the image proxy's cache). */
@@ -70,6 +67,8 @@ export interface Env {
   readonly SERVICE_PUBLIC_KEYS: string;
   /** The origin every absolute URL web writes starts with (`https://host`). */
   readonly PUBLIC_ORIGIN: string;
+  /** The domain apps in agents' machines are served under (lib's app-address.ts); empty: none are. */
+  readonly APPS_DOMAIN: string;
   /** Web Push's VAPID public key, for the browser's subscription; "" when push is off. */
   readonly VAPID_PUBLIC_KEY: string;
   /**

@@ -62,16 +62,6 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     rows: { read: 21, written: 8 },
   },
   {
-    aspect: "runner-queue",
-    method: "PUT",
-    path: "/capacity",
-    accepts: [principal],
-    subrequests: 1,
-    summary: "Set capacity (1 to MAX_CAPACITY).",
-    // Its row, and what a raised capacity lets it hand a socket at once (PUSH_BURST, as an ack).
-    rows: { read: 950, written: 80 },
-  },
-  {
     aspect: "jobs",
     method: "POST",
     path: "/sessions/stop",
@@ -95,10 +85,40 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     ],
     subrequests: 1,
     summary:
-      "Enqueue a job (dispatch, session start, wake, fresh, stop, retire): auth's session or wake seal (mayRun was checked there), repo's dispatch, or the row's person owner. Sends 'ready' on the channel. An `open` (a codespace's) first asks the Tenant whether a machine may start (1): 403 over-limit.",
+      "Enqueue a job (session start, wake, fresh, stop, retire): auth's session or wake seal (mayRun was checked there), or the row's person owner. Sends 'ready' on the channel. An `open` (a codespace's) first asks the Tenant whether a machine may start (1): 403 over-limit. A `workflow` job (githost#463) is repo's `dispatch` seal's alone, and that seal asks for nothing else: taken and pushed at once (201), or 409 runner-offline, 403 workflows-not-offered or 403 workflows-refused, queuing nothing; the same job asked again while held is taken again, pushing nothing.",
     // At the caps (MAX_OPEN_JOBS open), with its socket open: the job, and what's ready handed to it
     // (PUSH_BURST jobs, each a few rows of the jobs' indexes and its live sessions counted once).
     rows: { read: 900, written: 80 },
+  },
+  {
+    aspect: "workflows",
+    method: "GET",
+    path: "/workflows",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "What the computer does with workflow jobs (githost#463): its system and processor, why githostd takes none (null: it takes them), and the repositories its person offered it to (at most 50).",
+    rows: { read: 60, written: 0 },
+  },
+  {
+    aspect: "workflows",
+    method: "PUT",
+    path: "/workflows/repos/:repoId",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Offer the computer for a repository's workflow jobs, {fullName}: its owner as a person on a full credential (403 otherwise). Written after the repository's own list. 409 workflows-full past 50. For an organization's computer that's any of its owners: that only whoever added it may offer it is the page's check (web's workflowsPost), since the queue doesn't know who did, so another caller has to check it too.",
+    rows: { read: 10, written: 2 },
+  },
+  {
+    aspect: "workflows",
+    method: "DELETE",
+    path: "/workflows/repos/:repoId",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Take a repository off the computer's workflows: its owner as a person on a full credential. Written before the repository's own list. Its jobs running there stop: githostd is asked for a report, whose answer names them. 204, idempotent.",
+    rows: { read: 10, written: 2 },
   },
   {
     aspect: "machine",
@@ -114,11 +134,11 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "machine",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [service(["auth"], "machine")],
     subrequests: 1,
     summary:
-      "A file put into a container runner's agent's machine: its body streamed to its ContainerDomain (1).",
+      "A file put into a container runner's agent's machine, or unsaved words kept there: its body streamed to its ContainerDomain (1).",
     // No SQL of its own: the runner is the object's entity, held in memory.
     rows: { read: 10, written: 0 },
   },
@@ -222,7 +242,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
       "The runner's reconcile: what it holds. 413 past the report caps. A container's renews its place among its owner's agents running at once when it nears its end (the Tenant's places, 1), and a container's free disk dropping past a mark tells its agent and whoever made it (githost-session-moved, 1).",
     // At the caps: its folders replaced whole (REPORT_MAX_FOLDERS), its live sessions reconciled
     // (MAX_LIVE_SESSIONS), and what's ready offered to its socket (PUSH_BURST).
-    rows: { read: 2700, written: 560 },
+    rows: { read: 2800, written: 560 },
   },
   {
     aspect: "limit",

@@ -472,11 +472,10 @@ describe("CI uploads: none left open", () => {
     // Their ci/abandon-cache messages, as the alarm runs them once they're due.
     await inRepo(w, async (context) => {
       for (const c of [served, failed, abandoned])
-        await CiCachesOps.receiveAbandon(
-          context,
-          { type: "ci/abandon-cache", cacheId: c.cacheId },
-          Date.now() + CiCachesOps.STALE_UPLOAD_MS,
-        );
+        await CiCachesOps.receiveAbandon(context, {
+          type: "ci/abandon-cache",
+          cacheId: c.cacheId,
+        });
     });
     expect([
       await isOpen(failed.key, failed.uploadId),

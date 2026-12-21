@@ -166,7 +166,10 @@ function displayName(raw: string): string {
 }
 
 /** At most DOC_MAX bytes of a response's body; undefined when it's longer. */
-async function capped(response: Response): Promise<string | undefined> {
+async function capped(
+  response: Response,
+  max: number,
+): Promise<string | undefined> {
   if (response.body === null) return "";
   // A fetched body's chunks are bytes; the Workers types leave them untyped.
   const reader: ReadableStreamDefaultReader<Uint8Array> =
@@ -178,7 +181,7 @@ async function capped(response: Response): Promise<string | undefined> {
     if (done) break;
     const chunk = value;
     size += chunk.byteLength;
-    if (size > DOC_MAX) {
+    if (size > max) {
       await reader.cancel();
       return undefined;
     }
@@ -217,7 +220,7 @@ async function clientOf(
     await response.body?.cancel();
     return "the client's metadata document answered " + String(response.status);
   }
-  const body = await capped(response);
+  const body = await capped(response, DOC_MAX);
   if (body === undefined)
     return "the client's metadata document is over 16 KiB";
   let doc: unknown;
@@ -254,4 +257,11 @@ async function clientOf(
 }
 
 export type { OAuthClient };
-export { clientOf, displayName, publicRefusal, redirectListed, usableRedirect };
+export {
+  capped,
+  clientOf,
+  displayName,
+  publicRefusal,
+  redirectListed,
+  usableRedirect,
+};

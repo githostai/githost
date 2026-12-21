@@ -4,7 +4,7 @@
 // one can().
 //
 // Bounds: every op makes at most 1 subrequest, can()'s Tenant call, and a deployment naming a commit
-// by its id that no branch or tag is at one more, the engine's reach of it (as a release's target
+// by its id that no branch or tag is at two more, the engine's reach of it (as a release's target
 // does). Everything else is local SQL over one index range.
 //
 // Interleaving: each write's can() awaits (the Tenant); its transaction re-reads every row it
@@ -100,8 +100,8 @@ function commitOf(
 }
 
 /**
- * `ref` when it's a commit id no branch is at, which only the engine can say is a commit here: one
- * subrequest when it is, none otherwise.
+ * `ref` when it's a commit id no branch is at, which only the engine can say is a commit here: at
+ * most two subrequests when it is, none otherwise.
  */
 async function reachedOf(
   context: Repo.Context,

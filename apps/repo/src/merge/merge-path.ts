@@ -703,7 +703,7 @@ function apply(
     }
     if (made.pack === null) {
       PacksSql.insertGarbage(sql, receive.packKey, "no pack written", now);
-      PacksActor.enqueueSettle(context, receive, 0);
+      PacksActor.enqueueSettle(context, receive);
     } else {
       // A version this merge made of two is the merger's: nobody pushed it.
       PacksSql.insert(
@@ -721,7 +721,7 @@ function apply(
         now,
       );
       JobsOps.noteInsert(sql, now);
-      PacksActor.enqueueSettle(context, receive, made.pack.bytes);
+      PacksActor.enqueueSettle(context, receive);
     }
     const merged: Pulls.Merged = {
       at: now,
@@ -926,7 +926,7 @@ async function queueGroup(
       return { ok: false, failed: "the group's build took too long" };
     if (pack === null) {
       PacksSql.insertGarbage(sql, receive.packKey, "no pack written", at);
-      PacksActor.enqueueSettle(context, receive, 0);
+      PacksActor.enqueueSettle(context, receive);
     } else {
       PacksSql.insert(
         sql,
@@ -944,7 +944,7 @@ async function queueGroup(
         at,
       );
       JobsOps.noteInsert(sql, at);
-      PacksActor.enqueueSettle(context, receive, pack.bytes);
+      PacksActor.enqueueSettle(context, receive);
     }
     // The runs are the base's push hooks for this merge, recorded with the group they judged.
     PushHooksWrite.commitWrite(

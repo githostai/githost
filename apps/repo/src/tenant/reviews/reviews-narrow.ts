@@ -1,7 +1,7 @@
 // What an issue and pull request search narrows a reviews read to beyond the list's own filters:
 // those of main's search qualifiers the Tenant's reviews table answers exactly (author:, assignee:
 // and no:assignee, review-requested:, mentions:, commenter:, involves:, user: and org:, label: and no:label, milestone: and no:milestone,
-// parent-issue: and type: (an issue type's name),
+// parent-issue: and type: (an issue type's name), is:blocked and is:blocking, blocked-by: and blocking: (as the issues they come to),
 // is:merged and is:unmerged, draft:, base:, review:, status:, comments:, and updated:, created:, closed: and merged:, and
 // archived:), its order (sort:), and
 // whether to count the matches. One wire form
@@ -31,6 +31,9 @@ const NARROW_KEYS = [
   "hasParent",
   "typed",
   "subIssues",
+  "blocked",
+  "blocking",
+  "among",
   "merged",
   "draft",
   "base",
@@ -77,6 +80,9 @@ function narrowParams(
     hasParent: n.hasParent === undefined ? null : String(n.hasParent),
     typed: n.typed === undefined ? null : String(n.typed),
     subIssues: n.subIssues === undefined ? null : String(n.subIssues),
+    blocked: n.blocked === true ? "true" : null,
+    blocking: n.blocking === true ? "true" : null,
+    among: n.among === undefined ? null : JSON.stringify(n.among),
     merged: n.merged === undefined ? null : String(n.merged),
     draft: n.draft === undefined ? null : String(n.draft),
     base: n.base ?? null,
@@ -127,6 +133,9 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
   const hasParent = boolOf(params, "hasParent");
   const typed = boolOf(params, "typed");
   const subIssues = boolOf(params, "subIssues");
+  const blocked = boolOf(params, "blocked");
+  const blocking = boolOf(params, "blocking");
+  const among = keysOf(params, "among");
   const merged = boolOf(params, "merged");
   const draft = boolOf(params, "draft");
   const base = params.get("base") ?? undefined;
@@ -176,6 +185,9 @@ function narrowOf(params: URLSearchParams): Reviews.Narrow {
     ...(hasParent === undefined ? {} : { hasParent }),
     ...(typed === undefined ? {} : { typed }),
     ...(subIssues === undefined ? {} : { subIssues }),
+    ...(blocked === true ? { blocked } : {}),
+    ...(blocking === true ? { blocking } : {}),
+    ...(among === undefined ? {} : { among }),
     ...(merged === undefined ? {} : { merged }),
     ...(draft === undefined ? {} : { draft }),
     ...(base === undefined ? {} : { base }),
@@ -215,6 +227,9 @@ function narrows(n: Reviews.Narrow): boolean {
     n.hasParent !== undefined ||
     n.typed !== undefined ||
     n.subIssues !== undefined ||
+    n.blocked === true ||
+    n.blocking === true ||
+    n.among !== undefined ||
     n.merged !== undefined ||
     n.draft !== undefined ||
     n.base !== undefined ||
@@ -286,6 +301,35 @@ function labelsOf(
     out.push(names);
   }
   return out.length === 0 ? undefined : out;
+}
+
+/** Issues as a JSON array of `[repoId, number]`, at most MAX_AMONG of them. */
+function keysOf(
+  params: URLSearchParams,
+  key: string,
+): readonly Reviews.Key[] | undefined {
+  const v = params.get(key);
+  if (v === null) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(v);
+  } catch {
+    return contract(key + " must be JSON");
+  }
+  if (!Array.isArray(parsed) || parsed.length > Reviews.MAX_AMONG)
+    return contract(
+      key + " must be at most " + String(Reviews.MAX_AMONG) + " issues",
+    );
+  const isId = (n: unknown): n is number =>
+    typeof n === "number" && Number.isSafeInteger(n) && n > 0;
+  return parsed.map((pair: unknown): Reviews.Key => {
+    const [repoId, number] = Array.isArray(pair)
+      ? (pair as readonly unknown[])
+      : [];
+    return isId(repoId) && isId(number)
+      ? [repoId, number]
+      : contract(key + " must hold [repoId, number] pairs");
+  });
 }
 
 function boolOf(params: URLSearchParams, key: string): boolean | undefined {

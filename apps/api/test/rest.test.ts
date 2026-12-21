@@ -1318,7 +1318,7 @@ describe("what the caller's credential may do", () => {
     accepted: h.get("x-accepted-github-permissions"),
   });
 
-  it("tells a person's full credential its classic scopes, a fine-grained token its permissions, and an agent neither", async () => {
+  it("tells a person's full credential its classic scopes, a fine-grained token its permissions, and an agent no grant limits neither", async () => {
     const w = fakeWorld();
     const as = async (token: string) =>
       told((await call(w, "GET", PIN, { auth: "Bearer " + token })).headers);
@@ -1354,6 +1354,24 @@ describe("what the caller's credential may do", () => {
       permissions: null,
       accepted: null,
     });
+  });
+
+  it("tells an agent what its token and its grant both allow, its full token's too", async () => {
+    const w = fakeWorld();
+    const as = async (token: string) =>
+      told((await call(w, "GET", PIN, { auth: "Bearer " + token })).headers);
+    // Twice: the second is served on the cached seal, with what auth said beside it.
+    for (const _ of [1, 2]) {
+      expect(await as(w.accounts.granted.token)).toMatchObject({
+        scopes: null,
+        permissions: "contents=write,issues=read,metadata=read",
+      });
+      // The lower of the two where both name one, and nothing only one of them names.
+      expect(await as(w.accounts.grantedToken.token)).toMatchObject({
+        scopes: null,
+        permissions: "contents=read,issues=read,metadata=read",
+      });
+    }
   });
 
   it("names what a refused request takes, beside what the token has", async () => {

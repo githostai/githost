@@ -232,7 +232,7 @@ export function gitEvent(
       : e.kind === "pulls.review_submitted" ||
           e.kind === "pulls.review_comment_created"
         ? num(p.pull)
-        : num(e.subject === null ? null : Number(e.subject.id));
+        : num(Number(e.subject.id));
   if (number === null) return null;
   const about = { number, title: e.title ?? "", pull: true };
   switch (e.kind) {
@@ -247,7 +247,11 @@ export function gitEvent(
         revision: num(p.revision) ?? 0,
       };
     case "pulls.closed":
-      return { ...base, ...about, type: "pull_request", action: "closed" };
+      // A merge closes its pull request too (GitHub's one `closed` with `merged`, for REST and
+      // webhooks): pulls.merged beside it is the row that says so, with how and into what.
+      return p.merged === true
+        ? null
+        : { ...base, ...about, type: "pull_request", action: "closed" };
     case "pulls.reopened":
       return { ...base, ...about, type: "pull_request", action: "reopened" };
     case "pulls.merged": {
@@ -266,7 +270,7 @@ export function gitEvent(
         ...(bypass === undefined
           ? {}
           : {
-              bypassed: bypassParts(bypass).map((x) => x.replaceAll("`", "")),
+              bypassed: bypassParts(bypass),
             }),
         ...(baseRef === null
           ? {}

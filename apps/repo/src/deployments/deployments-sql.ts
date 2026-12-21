@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/deployments/0001-deployments.sql";
 import migration0002 from "../../migrations/deployments/0002-succeeded.sql";
 import migration0003 from "../../migrations/deployments/0003-filters-and-count.sql";
+import migration0004 from "../../migrations/deployments/0004-replaced-logs.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Deployments from "./deployments.ts";
 
@@ -26,6 +27,12 @@ const deploymentsMigrations: readonly Migration[] = [
     version: 3,
     name: "filters-and-count",
     sql: migration0003,
+  },
+  {
+    aspect: "deployments",
+    version: 4,
+    name: "replaced-logs",
+    sql: migration0004,
   },
 ];
 
@@ -433,7 +440,11 @@ interface StatusInsert {
   readonly createdAt: number;
 }
 
-/** A status, and its deployment moved to it: its state, environment and environment_url. */
+/**
+ * A status, and its deployment moved to it: its state, environment, environment_url, description and
+ * log_url. An inactive status that names no log leaves the deployment's as it was: it says another
+ * replaced this one, and the log is still where to see what this one did.
+ */
 function insertStatus(sql: SqlStorage, s: StatusInsert): Deployments.StatusVal {
   const made = fromStatusRow(
     sql
@@ -458,12 +469,15 @@ function insertStatus(sql: SqlStorage, s: StatusInsert): Deployments.StatusVal {
   );
   sql.exec(
     "UPDATE deployments SET state = ?, environment = ?, environment_url = ?, " +
-      "status_description = ?, log_url = ?, statuses = statuses + 1, updated_at = ? " +
+      "status_description = ?, " +
+      "log_url = CASE WHEN ? = 'inactive' AND ? = '' THEN log_url ELSE ? END, statuses = statuses + 1, updated_at = ? " +
       "WHERE deployment_id = ?",
     s.state,
     s.environment,
     s.environmentUrl,
     s.description,
+    s.state,
+    s.logUrl,
     s.logUrl,
     s.createdAt,
     s.deploymentId,

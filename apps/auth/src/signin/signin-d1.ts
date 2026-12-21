@@ -11,6 +11,7 @@ import {
   type Writer,
 } from "@githost/directory/d1";
 import type * as Service from "../service/service.ts";
+import type { SignInAct } from "./signin-acts.ts";
 
 /**
  * The migrations this code was written against: the schema guard looks for the last. The first makes
@@ -19,6 +20,7 @@ import type * as Service from "../service/service.ts";
 const SIGNIN_MIGRATIONS: readonly string[] = [
   "0007-computer-joins.sql",
   "0008-role-compare-done.sql",
+  "0009-sign-in-changes.sql",
 ];
 
 /** Most identities one person may link, and most invites listed. */
@@ -114,6 +116,80 @@ async function selectIdentitiesOf(
     params: [accountId, MAX_IDENTITIES],
   });
   return rows.map(fromIdentityRow);
+}
+
+// ---- who is making a change, for the audit log (migrations/d1-signin/0009-sign-in-changes.sql)
+
+/** A batch's first statement: `act` in force for the rest, whose changes fail without one. */
+function beginActQuery(act: SignInAct): Query<{ id: number }[]> {
+  return {
+    sql: "INSERT INTO sign_in_act (id, head) VALUES (1, ?) RETURNING id",
+    params: [JSON.stringify(act)],
+  };
+}
+
+/** The same for what somebody does with the link `hash`: following from the act that made it. */
+function beginLinkActQuery(
+  act: SignInAct,
+  hash: string,
+): Query<{ id: number }[]> {
+  return {
+    sql:
+      "INSERT INTO sign_in_act (id, head) VALUES (1, json_set(?, '$.from', json_object(" +
+      "'act', (SELECT act FROM links WHERE hash = ?), 'why', 'sign-in-link'))) RETURNING id",
+    params: [JSON.stringify(act), hash],
+  };
+}
+
+/** A batch's last statement: nobody is acting after it. */
+function endActQuery(): Query<{ id: number }[]> {
+  return { sql: "DELETE FROM sign_in_act RETURNING id", params: [] };
+}
+
+/** A change waiting to be taken to its Account's audit log. */
+type ChangeRow = {
+  seq: number;
+  account_id: number;
+  what: "method" | "link";
+  made: number;
+  head: string;
+  detail: string;
+};
+
+/**
+ * The changes due by `now`, those due longest first. One made after a change of its account's that was
+ * put off waits until that one has gone, so an account's log has them in the order they were made.
+ */
+function dueChangesQuery(now: number, limit: number): Query<ChangeRow[]> {
+  return {
+    sql:
+      "SELECT seq, account_id, what, made, head, detail FROM sign_in_changes " +
+      "AS c WHERE due_at <= ? AND NOT EXISTS (SELECT 1 FROM sign_in_changes AS w " +
+      "WHERE w.account_id = c.account_id AND w.seq < c.seq AND w.due_at > c.due_at) " +
+      "ORDER BY due_at, seq LIMIT ?",
+    params: [now, limit],
+  };
+}
+
+function deleteChangesQuery(seqs: readonly number[]): Query<{ seq: number }[]> {
+  return {
+    sql: "DELETE FROM sign_in_changes WHERE seq IN (SELECT value FROM json_each(?)) RETURNING seq",
+    params: [JSON.stringify(seqs)],
+  };
+}
+
+/** Put a failed delivery off: a minute, then twice as long each time, a day at most. */
+function putOffChangesQuery(
+  seqs: readonly number[],
+  now: number,
+): Query<{ seq: number }[]> {
+  return {
+    sql:
+      "UPDATE sign_in_changes SET attempts = attempts + 1, " +
+      "due_at = ? + min(86400000, 60000 * (1 << min(attempts, 11))) " +
+      "WHERE seq IN (SELECT value FROM json_each(?)) RETURNING seq",
+    params: [now, JSON.stringify(seqs)],
+  };
 }
 
 /** Link an identity to a person, as it's first used; refused when the person has MAX_IDENTITIES. */
@@ -314,9 +390,12 @@ type LinkRow = {
   created_by: number;
   created_at: number;
   expires_at: number;
+  /** The act it was made in, in its account's audit log; null for one from before that was kept. */
+  act: string | null;
 };
 
-const LINK_COLUMNS = "hash, account_id, created_by, created_at, expires_at";
+const LINK_COLUMNS =
+  "hash, account_id, created_by, created_at, expires_at, act";
 
 /** A person's sign-in link, replacing any they had: one statement each, in one batch. */
 function issueLinkQueries(
@@ -331,7 +410,7 @@ function issueLinkQueries(
       sql:
         "INSERT INTO links (" +
         LINK_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?) RETURNING " +
         LINK_COLUMNS,
       params: [
         link.hash,
@@ -339,6 +418,7 @@ function issueLinkQueries(
         link.created_by,
         link.created_at,
         link.expires_at,
+        link.act,
       ],
     },
   ];
@@ -361,6 +441,18 @@ function revokeLinkQuery(accountId: number): Query<LinkRow[]> {
     sql: "DELETE FROM links WHERE account_id = ? RETURNING " + LINK_COLUMNS,
     params: [accountId],
   };
+}
+
+/**
+ * Everything that signs in as an account that's going: its identities, its link, and the invitation it
+ * joined by, whose email can then be invited again.
+ */
+function forgetQueries(accountId: number): readonly Query<never[]>[] {
+  return [
+    "DELETE FROM identities WHERE account_id = ?",
+    "DELETE FROM links WHERE account_id = ?",
+    "DELETE FROM invites WHERE used_by = ?",
+  ].map((sql) => ({ sql, params: [accountId] }));
 }
 
 /**
@@ -551,10 +643,18 @@ function deleteAdminQuery(accountId: number): Query<{ account_id: number }[]> {
 }
 
 export type { IdentityRef, IdentityRow, IdentityVal, InviteRow, LinkRow };
+export type { ChangeRow };
 export {
+  beginActQuery,
+  beginLinkActQuery,
+  deleteChangesQuery,
+  dueChangesQuery,
+  endActQuery,
+  putOffChangesQuery,
   issueLinkQueries,
   liveLinkQuery,
   revokeLinkQuery,
+  forgetQueries,
   useLinkQueries,
   deleteJoinQuery,
   joinKeyQuery,

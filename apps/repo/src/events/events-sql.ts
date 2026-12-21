@@ -234,10 +234,12 @@ function selectExpired(
   return out;
 }
 
-/** When the oldest row was written; undefined for an empty log. */
-function selectOldestAt(sql: SqlStorage): number | undefined {
+/** When the oldest row but the newest was written, as selectExpired never takes the newest; undefined with no other. */
+function selectOldestToLeaveAt(sql: SqlStorage): number | undefined {
   return sql
-    .exec<{ at: number }>("SELECT at FROM repo_events ORDER BY seq LIMIT 1")
+    .exec<{ at: number }>(
+      "SELECT at FROM repo_events WHERE seq < (SELECT MAX(seq) FROM repo_events) ORDER BY seq LIMIT 1",
+    )
     .toArray()[0]?.at;
 }
 
@@ -328,7 +330,7 @@ export {
   selectLastSeq as lastSeq,
   selectLastPayer as lastPayer,
   selectExpired,
-  selectOldestAt,
+  selectOldestToLeaveAt,
   segmented,
   sent,
 };

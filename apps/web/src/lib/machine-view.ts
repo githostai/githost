@@ -26,9 +26,73 @@ export interface MachineChange {
   readonly mtime: number;
 }
 
+/**
+ * The person's codespace an agent's start waits in, and why (auth's Codespace.Held): its sandbox can't
+ * start, nobody is signed in to Claude there, or its person hasn't let agents work there. `held` null:
+ * nothing holds it, so it's only starting.
+ */
+export interface HeldIn {
+  /** Its address, for a link to its page. */
+  readonly name: string;
+  readonly displayName: string;
+  readonly held: "sandbox" | "sign-in" | "not-standing-by" | null;
+  /** The sandbox's own reason, with `held: "sandbox"`. */
+  readonly why: string | undefined;
+}
+
+const HELD_WHYS: readonly unknown[] = ["sandbox", "sign-in", "not-standing-by"];
+
+/** The `codespace` a 409 `starting` carries, checked; undefined when it carries none, or not as auth writes it. */
+export function heldInOf(body: unknown): HeldIn | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const c: unknown = Reflect.get(body, "codespace");
+  if (typeof c !== "object" || c === null) return undefined;
+  const name: unknown = Reflect.get(c, "name");
+  const displayName: unknown = Reflect.get(c, "displayName");
+  const held: unknown = Reflect.get(c, "held");
+  const why: unknown = Reflect.get(c, "why");
+  if (
+    typeof name !== "string" ||
+    name === "" ||
+    typeof displayName !== "string"
+  )
+    return undefined;
+  if (held !== null && !HELD_WHYS.includes(held)) return undefined;
+  return {
+    name,
+    displayName: displayName === "" ? name : displayName,
+    held:
+      held === "sandbox" || held === "sign-in" || held === "not-standing-by"
+        ? held
+        : null,
+    why: typeof why === "string" && why !== "" ? why : undefined,
+  };
+}
+
+/**
+ * Whether a call was sent to sign in, as a session that ended is: fetch follows the redirect and gets
+ * the sign-in page, not the call's answer.
+ */
+export function wentToSignIn(res: {
+  readonly redirected: boolean;
+  readonly url: string;
+}): boolean {
+  if (!res.redirected) return false;
+  try {
+    return new URL(res.url).pathname === "/signin";
+  } catch {
+    return false;
+  }
+}
+
 /** Why a machine didn't open, as the page says it. */
 export type MachineRefusal =
   | { readonly kind: "asleep" }
+  /**
+   * Starting, or held until it may stand by: its machine opens once it runs, and isn't to be woken. `in`:
+   * the person's codespace it waits in, when it's one.
+   */
+  | { readonly kind: "starting"; readonly in: HeldIn | undefined }
   /** `line` is auth's own sentence: "Runs on c9r's Claude login, so only c9r can open its machine". */
   | { readonly kind: "login"; readonly line: string }
   | { readonly kind: "person-only" }
@@ -54,6 +118,7 @@ export function refusalOf(
   status: number,
   type: string | undefined,
   message: string | undefined,
+  held?: HeldIn,
 ): MachineRefusal {
   if (type === "no-machine") return { kind: "no-machine" };
   if (type === "own-computer") return { kind: "own-computer" };
@@ -65,12 +130,13 @@ export function refusalOf(
     };
   }
   if (type === "not-running") return { kind: "asleep" };
+  if (type === "starting") return { kind: "starting", in: held };
   if (type === "machine-login-person-only")
     return {
       kind: "login",
       line:
         message ??
-        "Runs on someone's Claude login, so only they can open its codespace",
+        "Runs on someone's Claude login, so only they can open its machine",
     };
   if (type === "machine-secrets-person-only") return { kind: "secrets" };
   if (type === "machine-person-only") return { kind: "person-only" };
@@ -80,13 +146,36 @@ export function refusalOf(
   return { kind: "unreachable", status };
 }
 
-/** A call to the agent's machine, from the page: `/-/machine/<op>?agent=…&…`. */
+/** A call to a machine, from the page: `/-/machine/<op>?agent=…&…`, or `?codespace=…` for a person's own. */
+/** Whose machine a page reaches: an agent's, by its `owner/name`, or a person's own codespace, by its name. */
+export type Whose =
+  | { readonly agent: string; readonly codespace?: never }
+  | { readonly codespace: string; readonly agent?: never };
+
+/** One string for each machine, for what a page keeps of it in the browser. */
+export const whoseKey = (whose: Whose): string =>
+  whose.agent ?? `codespace:${whose.codespace}`;
+
 export function machineUrl(
-  agent: string,
-  op: "ls" | "file" | "tar" | "lately" | "shell" | "wake",
+  whose: Whose,
+  op:
+    | "ls"
+    | "file"
+    | "draft"
+    | "commit"
+    | "tar"
+    | "lately"
+    | "changes"
+    | "diff"
+    | "names"
+    | "search"
+    | "watch"
+    | "follow"
+    | "shell"
+    | "wake",
   query: Readonly<Record<string, string>> = {},
 ): string {
-  return `/-/machine/${op}?${new URLSearchParams({ agent, ...query }).toString()}`;
+  return `/-/machine/${op}?${new URLSearchParams({ ...whose, ...query }).toString()}`;
 }
 
 /**

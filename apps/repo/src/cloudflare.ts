@@ -47,6 +47,8 @@ interface RepoEnv {
   readonly reads: KVNamespace;
   /** Webhook deliveries, consumed by this Worker. */
   readonly HookDeliveriesQueue: Queue;
+  /** Hooks that may call out, each run by itself (src/pushhooks/pushhooks-queue.ts). */
+  readonly ModRunsQueue: Queue;
   /** RunnerQueue's session moves, consumed in auth (Account applies each past its last seq). */
   readonly SessionMovedQueue: Queue;
   /** The Inbox's wakes and "took"s, consumed in auth. */
@@ -71,6 +73,8 @@ interface RepoEnv {
   readonly SERVICE_KEYS: string;
   /** Seals CI secrets and webhook secrets at rest, with rotation slots. */
   readonly DATA_KEYS: string;
+  /** Claude's API's origin: https://api.anthropic.com, or a test's stand-in, which gets made-up keys only. */
+  readonly CLAUDE_API: string;
   /** Who a saved key is sealed to, `{kid: publicJwk}`: the engine, which alone opens one. */
   readonly KEYS_PUBLIC_KEYS: string;
   /** The Inbox's Web Push signing key pair, `{publicKey, privateKey}`; "" is unset, and nothing is pushed. */

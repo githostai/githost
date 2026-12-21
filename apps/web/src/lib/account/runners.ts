@@ -5,11 +5,13 @@
 // lib/sessions.ts's Runner.
 //
 // Bounds, in subrequests: listRunners 1 (the Account's list);
-// loadRunner 4 (the Account's runner, who may start agents on it and its RunnerQueue's view together,
-// then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
-// Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's capacity or remove, then the same on the runner's
-// RunnerQueue: constructed, sized or revoked, so the queue takes no more than
-// the owner allows and a removed runner takes nothing).
+// loadRunner 5 (the Account's runner, who may start agents on it, its RunnerQueue's view and what it does
+// with workflow jobs together, then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
+// Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's remove, then the same on the runner's
+// RunnerQueue: constructed or revoked, so the queue takes no more than
+// the owner allows and a removed runner takes nothing); workflowsPost (githost#463) 5 at most: an offer
+// reads what the queue says of the computer, who added it, and the repository's id by name, then writes the
+// repository's list and the queue's, in that order; a withdrawal the queue's then the repository's.
 
 import * as RunnerClient from "@githost/auth/runner-client";
 import type * as AuthRunner from "@githost/auth/runner";
@@ -21,7 +23,10 @@ import {
   namedByIds,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import * as CiComputersClient from "@githost/repo/ci-computers-client";
+import { repoByName } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
+import { onRepo } from "../repo/collab";
 import type { Runner } from "../sessions";
 import type { Services } from "../services/request";
 import { makeJoin, type JoinMade } from "./join";
@@ -46,12 +51,22 @@ export interface RunnerAllowed {
 /** A runner's page: the runner, and who may start agents on it besides whoever registered it. */
 export interface RunnerPage extends Runner {
   readonly allowed: readonly RunnerAllowed[];
-  /** Only whoever registered it adds someone, whatever anyone's role: it's their machine. */
+  /** Only whoever registered it adds someone, or offers it for workflows, whatever anyone's role: it's their machine. */
   readonly mayAllow: boolean;
   /** Where its key was last found leaked; it still works. Null: never, or the viewer isn't an owner, who can end it. */
   readonly keyFound: AuthRunner.KeyFound | null;
   /** Work a session's end couldn't push, so it's only on this computer: the newest jobs' word. */
   readonly unsaved: readonly Unsaved[];
+  /** What it does with workflow jobs, and for which repositories (githost#463). */
+  readonly workflows: RunnerQueueClient.WorkflowsAnswer;
+}
+
+/** The repositories one computer takes workflow jobs for, at most (the queue's MAX_WORKFLOW_REPOS). */
+export const MAX_WORKFLOW_REPOS = RunnerQueueClient.MAX_WORKFLOW_REPOS;
+
+/** What an offer gives, said before the yes and beside each repository for as long as it's offered (githost#463). */
+export function offerWords(repo: string): string {
+  return `Workflows in ${repo} will run on this computer as you. Anyone who can push there can change what they run.`;
 }
 
 /** One repository's work left on a computer: whose, and the repository's name or folder. */
@@ -86,9 +101,6 @@ export function unsavedWork(
   return [...last.values()].flatMap(({ lost, ...u }) => (lost ? [u] : []));
 }
 
-/** Most sessions a runner runs at once (auth's MAX_CAPACITY). */
-const MAX_CAPACITY = 64;
-
 const accountAccess = async (s: Services, on: string | null) => ({
   AccountDomain: (await s.env()).AccountDomain,
   token: on ?? undefined,
@@ -117,7 +129,8 @@ function runnerOf(
     online: v.online,
     seenAt: null,
     diskFree: null,
-    conditions: [],
+    conditions: [...v.conditions],
+    claudeSignedIn: v.claudeSignedIn,
     runnerVersion: null,
     runnerInstalledVersion: null,
     claudeCodeVersion: null,
@@ -191,10 +204,11 @@ export async function loadRunner(
   id: string,
 ): Promise<RunnerPage> {
   const e = await s.env();
-  const [row, list, view] = await s.withSeal(async (on) => {
+  const [row, list, view, workflows] = await s.withSeal(async (on) => {
     s.budget.spend("auth runner");
     s.budget.spend("auth runner allowed");
     s.budget.spend("runner queue view");
+    s.budget.spend("runner queue workflows");
     return Promise.all([
       RunnerClient.getRunner(
         await accountAccess(s, on),
@@ -212,6 +226,10 @@ export async function loadRunner(
         { RunnerQueueDomain: e.RunnerQueueDomain, token: on ?? undefined },
         { runnerId: id },
       ),
+      RunnerQueueClient.workflowsOf(
+        { RunnerQueueDomain: e.RunnerQueueDomain, token: on ?? undefined },
+        { runnerId: id },
+      ),
     ]);
   });
   if (row.revokedAt !== null || view.runner.ownerId !== owner.id)
@@ -226,7 +244,7 @@ export async function loadRunner(
       row.createdBy,
       ...list.allowed.map((a) => a.allowedId),
       ...view.sessions.map((x) => x.agentId),
-      ...view.jobs.map((j) => j.agentId),
+      ...view.jobs.flatMap((j) => (j.kind === "workflow" ? [] : [j.agentId])),
     ]),
   ].slice(0, MAX_NAMED);
   s.budget.spend("directory names by id");
@@ -244,6 +262,7 @@ export async function loadRunner(
     })),
     mayAllow: list.createdBy === s.viewerId,
     keyFound: row.keyFound,
+    workflows,
     unsaved: unsavedWork(
       view.jobs.map((j) => ({
         agent: name(j.agentId),
@@ -255,6 +274,7 @@ export async function loadRunner(
     seenAt: view.runner.seenAt,
     diskFree: view.runner.diskFree,
     conditions: [...view.runner.conditions],
+    claudeSignedIn: view.runner.claudeSignedIn,
     runnerVersion: view.runner.runnerVersion,
     runnerInstalledVersion: view.runner.runnerInstalledVersion,
     claudeCodeVersion: view.runner.claudeCodeVersion,
@@ -273,7 +293,9 @@ export async function loadRunner(
     jobs: view.jobs.map((j) => ({
       id: j.id,
       kind: j.kind,
-      agent: name(j.agentId),
+      // A workflow job is no agent's: it's its repository's (githost#463).
+      agent:
+        j.kind === "workflow" ? (j.spec.workflow?.repo ?? "") : name(j.agentId),
       session: j.session,
       state: j.state,
       tries: j.tries,
@@ -288,12 +310,6 @@ const field = (form: FormData, name: string): string => {
   const v = form.get(name);
   return typeof v === "string" ? v : "";
 };
-
-/** A capacity from a form: a whole number from 1 to MAX_CAPACITY, or null. */
-function capacityOf(v: string): number | null {
-  const n = Number(v);
-  return Number.isInteger(n) && n >= 1 && n <= MAX_CAPACITY ? n : null;
-}
 
 /**
  * Who may start agents on a computer, changed: `allow` adds a login (a person's or an agent's),
@@ -346,8 +362,129 @@ async function changeAllowed(
   };
 }
 
+/** A repository's `owner/name` as someone typed it: a link's path or a leading @ is let go. */
+function repoNameOf(v: string): { owner: string; name: string } | null {
+  const m =
+    /^@?([A-Za-z0-9][A-Za-z0-9-]*)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(
+      v.trim().replace(/^https?:\/\/[^/]+\//, ""),
+    );
+  return m === null ? null : { owner: m[1]!, name: m[2]! };
+}
+
 /**
- * Settings → Runners' writes: a code to add a computer (`join`), capacity, allow, disallow, remove. A redirect
+ * The computer's Workflows section's writes (githost#463): offer a repository (`workflows-offer`,
+ * `repo` as owner/name), or take a repository off (`workflows-withdraw`). An offer is written to the
+ * repository's list first and the computer's queue second, and taking off the other way round, so a
+ * change half done leaves the computer refusing. The repository decides whether this person may offer
+ * it (an admin, as a person on a full credential), the queue whether the computer is theirs or their organization's, and this that they're
+ * who added it.
+ */
+async function workflowsPost(
+  s: Services,
+  owner: RunnersOwner,
+  id: string,
+  action: string,
+  form: FormData,
+): Promise<{ done: string } | { failed: string }> {
+  const ref = { runnerId: id };
+  if (action === "workflows-withdraw") {
+    const repoId = Number(field(form, "repoId"));
+    if (!Number.isSafeInteger(repoId) || repoId <= 0)
+      return { failed: "That isn't a repository on the list." };
+    const shown =
+      field(form, "repo") !== "" ? field(form, "repo") : "That repository";
+    await s.withSeal(async (on) => {
+      s.budget.spend("runner queue workflows withdraw");
+      return RunnerQueueClient.withdrawWorkflows(
+        await queueAccess(s, on),
+        ref,
+        repoId,
+      );
+    });
+    // The computer's own side is done: it takes no more and stops what's running. The repository's list
+    // follows when this person administers it, and otherwise at the next job it tries to send here.
+    await onRepo(s, "repo ci computers withdraw", (a) =>
+      CiComputersClient.withdraw(a, { repoId }, id),
+    ).catch((e: unknown) => {
+      if (!(e instanceof HttpError) || (e.status !== 403 && e.status !== 404))
+        throw e;
+    });
+    return {
+      done: `Workflows in ${shown} no longer run on this computer.`,
+    };
+  }
+  // An offer: what the computer is comes from its own queue, never the form.
+  // Whoever added it offers it, and no other owner of its organization: jobs run there as them.
+  const [workflows, { createdBy }] = await s.withSeal(async (on) => {
+    s.budget.spend("runner queue workflows");
+    s.budget.spend("auth runner allowed");
+    return Promise.all([
+      RunnerQueueClient.workflowsOf(await queueAccess(s, on), ref),
+      RunnerClient.listAllowed(
+        await accountAccess(s, on),
+        { accountId: owner.id },
+        id,
+      ),
+    ]);
+  });
+  if (createdBy !== s.viewerId)
+    return {
+      failed:
+        "Only whoever added this computer can offer it for workflows: jobs run there as them.",
+    };
+  if (workflows.refused !== null)
+    return {
+      failed: `This computer can't take workflow jobs: ${workflows.refused}`,
+    };
+  if (workflows.os === null || workflows.arch === null)
+    return {
+      failed:
+        "This computer hasn't said what system it runs yet. Start githost-runner on it, and try again once it's online.",
+    };
+  const asked = repoNameOf(field(form, "repo"));
+  if (asked === null) return { failed: "Name a repository as owner/name." };
+  s.budget.spend("directory repo by name");
+  const found = await repoByName(await s.directory(), asked.owner, asked.name);
+  const unseen = {
+    failed: `There's no repository called ${asked.owner}/${asked.name} that you can see.`,
+  };
+  if (found === undefined) return unseen;
+  const repoId = found.id;
+  const fullName = `${found.owner}/${found.name}`;
+  const { os, arch } = workflows;
+  try {
+    await onRepo(s, "repo ci computers offer", (a) =>
+      CiComputersClient.offer(
+        a,
+        { repoId },
+        {
+          runnerId: id,
+          ownerId: owner.id,
+          name: workflows.name,
+          os,
+          arch,
+        },
+      ),
+    );
+  } catch (e) {
+    // One that's there and isn't theirs to see is answered as one that isn't there.
+    if (e instanceof HttpError && e.status === 404) return unseen;
+    throw e;
+  }
+  await s.withSeal(async (on) => {
+    s.budget.spend("runner queue workflows offer");
+    return RunnerQueueClient.offerWorkflows(await queueAccess(s, on), ref, {
+      repoId,
+      fullName,
+    });
+  });
+  return {
+    done: `Workflows in ${fullName} that ask for self-hosted run on this computer.`,
+  };
+}
+
+/**
+ * Settings → Runners' writes: a code to add a computer (`join`), allow, disallow, remove. A redirect
  * back with a flash, or, for a code, the code to show once in this response (never in a URL).
  * auth decides who may: a refusal comes back as the page's flash, a 5xx throws.
  */
@@ -368,34 +505,6 @@ export async function runnersPost(
       return { made: await makeJoin(s, owner.id) };
     }
     const id = field(form, "id");
-    if (action === "capacity") {
-      const capacity = capacityOf(field(form, "capacity"));
-      if (capacity === null)
-        return back(`${list}/${encodeURIComponent(id)}`, {
-          failed: "Capacity is a whole number from 1 to 64.",
-        });
-      const r = await s.withSeal(async (on) => {
-        s.budget.spend("auth runner capacity");
-        return RunnerClient.setRunnerCapacity(
-          await accountAccess(s, on),
-          ref,
-          id,
-          { capacity },
-        );
-      });
-      // The queue leases no more at once than this: lowering it bites.
-      await s.withSeal(async (on) => {
-        s.budget.spend("runner queue capacity");
-        return RunnerQueueClient.setCapacity(
-          await queueAccess(s, on),
-          { runnerId: id },
-          { capacity },
-        );
-      });
-      return back(`${list}/${encodeURIComponent(id)}`, {
-        done: `${r.name} runs up to ${capacity} ${capacity === 1 ? "session" : "sessions"} at once.`,
-      });
-    }
     if (action === "allow" || action === "disallow") {
       const r = await changeAllowed(
         s,
@@ -404,6 +513,10 @@ export async function runnersPost(
         form,
         action === "allow" ? "added" : "removed",
       );
+      return back(`${list}/${encodeURIComponent(id)}`, r);
+    }
+    if (action.startsWith("workflows-")) {
+      const r = await workflowsPost(s, owner, id, action, form);
       return back(`${list}/${encodeURIComponent(id)}`, r);
     }
     if (action === "stop-sessions") {
@@ -451,7 +564,10 @@ export async function runnersPost(
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (action === "join") return { formError: e.message };
     const at =
-      action === "allow" || action === "disallow" || action === "stop-sessions"
+      action === "allow" ||
+      action === "disallow" ||
+      action === "stop-sessions" ||
+      action.startsWith("workflows-")
         ? `${list}/${encodeURIComponent(field(form, "id"))}`
         : list;
     return back(at, { failed: `That didn't work: ${e.message}.` });

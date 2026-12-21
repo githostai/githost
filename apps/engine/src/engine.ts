@@ -117,10 +117,14 @@ export interface ReceiveHead extends Granted, Sizing {
   tokens?: TokensRule | undefined;
 }
 
-/** A receive's rule for githost's own tokens (ReceiveHead's `tokens`). */
+/** A receive's rule for the credentials it holds (ReceiveHead's `tokens`). */
 export interface TokensRule {
+  /** By hash, those its pusher took a bypass for. */
   allow: string[];
+  /** Push protection is off: none refuses it. */
   report: boolean;
+  /** Other services' keys refuse it too (outside.rs), as githost's own tokens do. */
+  outside?: boolean | undefined;
 }
 
 /** Push hooks' matchers (pushhooks.rs Spec): at most the registration's caps, checked at registration. */
@@ -197,6 +201,15 @@ export interface ReceiveResult extends Forgotten {
    */
   tokens?: TokensFound[] | undefined;
   tokens_more?: boolean | undefined;
+  /** Other services' keys that refused the push (outside.rs), at most 32, and whether there were more. */
+  outside_found?: OutsideFound[] | undefined;
+  outside_more?: boolean | undefined;
+}
+
+/** Another service's key found in a push (crates/engine outside.rs Found): its type, hash and place; never its text. */
+export interface OutsideFound extends Omit<TokensFound, "account"> {
+  /** `npm_access_token` (outside-tokens.json). */
+  type: string;
 }
 
 /** One githost token found in a push (crates/engine leaked.rs Found): its holder and hash, and where; never its text. */
@@ -822,9 +835,13 @@ export interface CodeActions {
   };
   /** Newest first; resumes after `after` (an oid). 422 CodeTimeout. */
   log: {
-    /** `noMerges`: merge commits are walked through, not listed. */
+    /**
+     * `not`: a ref whose commits are left out, everything it reaches (git's `not..ref`). `noMerges`:
+     * merge commits are walked through, not listed.
+     */
     params: {
       ref?: string;
+      not?: string;
       limit?: number;
       after?: string;
       noMerges?: boolean;
@@ -1127,8 +1144,15 @@ export interface CodeActions {
       owners?: boolean;
       paths?: number;
       size?: boolean;
+      /** Answer `landing` when `ours` already holds `theirs`. */
+      landing?: boolean;
     };
     answer: {
+      /**
+       * `ours` already holds `theirs`: the commit along `ours`'s first parents that brought it (a
+       * merge, or `theirs` itself on that line). Absent otherwise, or past the log's caps.
+       */
+      landing?: string | undefined;
       merge?: CodeMergeMethodState;
       squash?: CodeMergeMethodState;
       rebase?: CodeMergeMethodState;
@@ -1344,6 +1368,11 @@ export interface CodeActions {
        */
       lent?: readonly string[] | undefined;
       reach?: string | null | undefined;
+      /**
+       * With push protection on, the hashes of the keys its writer took a bypass for: another service's key in what
+       * it makes refuses it otherwise (422 with `outside`, OutsideFound's). Absent, nobody looks for one.
+       */
+      outside?: readonly string[] | undefined;
     };
     answer: {
       oid: string;
@@ -1881,11 +1910,8 @@ export interface ScanResult {
   missing: number;
   /** The key its reachable set was stored under: the job's `reach`. */
   reach: string;
-  /**
-   * The SHA-256 (hex) of that set, computed from the ids before they're stored; absent from an engine
-   * before it.
-   */
-  reachSha256?: string;
+  /** The SHA-256 (hex) of that set, computed from the ids before they're stored. */
+  reachSha256: string;
 }
 /** `objects: 0`: nothing of the pack is live, nothing stored. */
 export interface RewriteResult extends RepackResult {

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GitEvent } from "../src/lib/api.ts";
-import { feedRows, ownersIn } from "../src/lib/feedrows.ts";
+import { feedRows, gist, ownersIn } from "../src/lib/feedrows.ts";
 
 const push = (
   id: number,
@@ -55,4 +55,21 @@ void test("an agent's owner comes from its login where no push in view says it",
       ["harbor/reviewer", "harbor"],
     ],
   );
+});
+
+void test("what a message says first stops at its list, unless the words lead into it", () => {
+  assert.equal(
+    gist(
+      "I can't push.\n\n**What I need:** a role.\n\n- tests pass\n- it's ready",
+    ),
+    "I can't push. What I need: a role.",
+  );
+  assert.equal(
+    gist(
+      "**What I need from you:**\n\n1. a role in\n   `ada/atlas`\n2. a key\n\nThe rest is done.",
+    ),
+    "What I need from you: a role in ada/atlas; a key",
+  );
+  assert.equal(gist("- one\n- two"), "one; two");
+  assert.equal(gist("Done.\r\nIt's merged."), "Done. It's merged.");
 });

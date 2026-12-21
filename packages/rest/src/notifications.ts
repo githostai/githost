@@ -180,6 +180,7 @@ function shapeThread(
       return d === undefined ? undefined : d.owner + "/" + d.name;
     },
     retired: (id) => names.retired.has(id),
+    ownerDeleted: (id) => names.ownerDeleted.has(id),
   });
 }
 

@@ -32,6 +32,8 @@ type RunnerQueueBoot = RunnerQueueMachineUser & {
   readonly size?: AgentSize | undefined;
   /** A boot's: the image the container starts with next; absent, the engine keeps what it has. */
   readonly image?: AgentImage | undefined;
+  /** A codespace's boot: its person pressed start and waits for it, so a stop they asked for before is off. */
+  readonly pressed?: true | undefined;
 };
 
 /**
@@ -73,6 +75,8 @@ interface RunnerQueuePorts {
   ): Promise<void>;
   /** One send of a computer's socket opening or closing to githost-session-moved. */
   sendLink(message: Inbound.RunnerLinkMessage): Promise<void>;
+  /** One send of what a computer says of itself to githost-session-moved. */
+  sendSaid(message: Inbound.RunnerSaidMessage): Promise<void>;
   /** One sendBatch to githost-session-moved of a lost computer's being back, to the agents it stopped (≤ 100). */
   sendBacks(messages: readonly Inbound.RunnerBackMessage[]): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */

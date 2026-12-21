@@ -18,7 +18,7 @@ interface FeedItem {
   readonly kind: string;
   readonly payload: Readonly<Record<string, unknown>>;
   /** What the event is about (an issue's or a pull request's number, a ref's name); null before it was kept. */
-  readonly subject: Ingest.Subject | null;
+  readonly subject: Ingest.Subject;
   /** An issue's or a pull request's title at the event; null for any other subject. */
   readonly title: string | null;
 }
@@ -139,7 +139,8 @@ interface AgentStats {
   readonly repos: number;
   /**
    * Its newest session moment, as its Account delivered it: at work, waiting until a time, failed
-   * (with the runner's or Claude Code's words) or ended. Null when none is known.
+   * (with the runner's or Claude Code's words) or ended. Null when none is known, and for a reader who
+   * doesn't read its statuses.
    */
   readonly now: Status.AgentNow | null;
 }

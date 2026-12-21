@@ -101,6 +101,9 @@ pub const UNTRUSTED: &[&str] = &[
     "gc.auto=0",
     "-c",
     "maintenance.auto=false",
+    // Windows' git stops at paths of 260 characters without it. Other systems' don't, and ignore it.
+    "-c",
+    "core.longpaths=true",
 ];
 
 /// The transports githostd's git may use in an agent's clone, whatever its config says

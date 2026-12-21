@@ -19,7 +19,7 @@ import RepoStart from "./repo/RepoStart.astro";
 import NoDefault from "./repo/NoDefault.astro";
 import Layout from "../layouts/Layout.astro";
 import { missingDefault, type CodeHomeData } from "../lib/code-home";
-import { archivePath, branchesPath, cloneUrl, newBranchPath, refName, shortRef, tagsPath } from "../lib/format";
+import { archivePath, branchesPath, cloneUrl, linkRef, newBranchPath, refName, shortRef, tagsPath, treePath } from "../lib/format";
 import { viewerCan } from "../lib/can";
 import { recentPushes } from "../lib/propose";
 import { proposedTips } from "../lib/repo/ref-log";
@@ -36,6 +36,8 @@ const { me } = Astro.locals;
 // Asked for no branch, and the default isn't there: say so, not another branch's files under its name.
 const missing = asked === undefined ? missingDefault(repo.defaultBranch, refs, capped) : undefined;
 const ref = asked ?? repo.defaultBranch ?? "";
+// What the page's links name: nothing on the default branch.
+const at = linkRef(ref, repo.defaultBranch);
 const latest = latestList?.[0] ?? null;
 const branches = refs.filter((r) => r.name.startsWith("refs/heads/"));
 const tags = refs.filter((r) => r.name.startsWith("refs/tags/"));
@@ -59,12 +61,12 @@ const note = flash(Astro.url);
           {note && !(forkShown(fork) && Astro.url.searchParams.get("at") === "sync") && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
           <ForkStanding repo={repo} fork={fork} back={Astro.url.pathname + Astro.url.search} />
           <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
-          <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={ref} branches={branches.map((b) => refName(b.name))} tags={tags.map((t) => shortRef(t.name))} defaultBranch={repo.defaultBranch} href={(r) => `${Astro.url.pathname}?${new URLSearchParams({ ref: r })}`} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped}>
+          <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={at} branches={branches.map((b) => refName(b.name))} tags={tags.map((t) => shortRef(t.name))} defaultBranch={repo.defaultBranch} href={(r) => treePath(name, r)} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped}>
             {canAdd && <AddFileMenu repo={name} branch={refName(current)} dir="" />}
             <CloneMenu url={url} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
           </RefBar>
-          <FileList repo={name} ref={ref} entries={tree.entries} latest={latest} commits={entryCommits} />
-          {readme && <RepoReadme name={name} ref={ref} readme={readme} />}
+          <FileList repo={name} ref={ref} at={at} entries={tree.entries} latest={latest} commits={entryCommits} />
+          {readme && <RepoReadme name={name} ref={at} readme={readme} />}
         </>
       )}
     </div>

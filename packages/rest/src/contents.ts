@@ -193,6 +193,8 @@ export async function postFiles(
     ...(from === undefined && expect !== undefined ? { expect } : {}),
     message,
     edits,
+    // Asked for, the caller shows them; otherwise whoever commits is told in their notifications.
+    ...(b["starts"] === true ? { starts: true } : {}),
   });
   // Every file already as asked (a retry whose first try landed): the tip as it is, which may be
   // another's commit with its own message, so none is named; nothing was written, so 200.
@@ -212,6 +214,8 @@ export async function postFiles(
       commit: commitShape(deps, owner, name, done, message),
       old: done.old,
       files: done.blobs,
+      // Asked for, where it put a register.ts in place: a line for each start it names that would be refused now.
+      ...(done.starts === undefined ? {} : { starts: done.starts }),
     },
   };
 }

@@ -63,6 +63,7 @@ import { unwant } from "./codespace/wanted.ts";
 import * as CodespaceSql from "./codespace/codespace-sql.ts";
 import * as LinkActor from "./link/link-actor.ts";
 import * as ToldActor from "./link/told-actor.ts";
+import * as SaidActor from "./said/said-actor.ts";
 import * as LinkOps from "./link/link-ops.ts";
 import * as OutboxActor from "./outbox/outbox-actor.ts";
 import * as OutboxSql from "./outbox/outbox-sql.ts";
@@ -73,7 +74,9 @@ import { RUNNER_QUEUE_ROUTES } from "./runner-queue-routes.ts";
 import * as RunnerSql from "./runner-queue-sql.ts";
 import * as RunnerQueue from "./runner-queue.ts";
 import * as SessionsOps from "./sessions/sessions-ops.ts";
+import * as WorkflowsSql from "./workflows/workflows-sql.ts";
 import * as SessionsSql from "./sessions/sessions-sql.ts";
+import * as WorkflowsOps from "./workflows/workflows-ops.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 
@@ -86,6 +89,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...OutboxSql.migrations,
   ...OutboxSql.cutMigrations,
   ...OutboxSql.stopMigrations,
+  ...OutboxSql.causeMigrations,
   ...BootSql.migrations,
   ...CodespaceSql.migrations,
 ];
@@ -100,7 +104,8 @@ type RunnerQueueMessage =
   | MachineOps.Message
   | UnansweredActor.Message
   | LinkActor.Message
-  | ToldActor.Message;
+  | ToldActor.Message
+  | SaidActor.Message;
 
 async function receive(
   access: Queue.ReceiveAccess<Ctx.Context>,
@@ -126,6 +131,8 @@ async function receive(
       return LinkActor.receive(access, message);
     case "link/told":
       return ToldActor.receive(access, message);
+    case "said/tell":
+      return SaidActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);
   }
@@ -141,6 +148,7 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...UnansweredActor.policies,
   ...LinkActor.policies,
   ...ToldActor.policies,
+  ...SaidActor.policies,
 };
 
 /** `size` raised to `least`, when either is said. */
@@ -276,11 +284,20 @@ class RunnerQueueDomain extends DurableObject<Env> {
     requireAccepted(route, opened);
     const key = route.method + " " + route.path;
     if (key === "POST /") return this.construct(request, opened);
-    // A `container` runner's first job makes its queue, so it's read before there's one to ask.
-    const enqueued =
-      key === "POST /jobs"
-        ? Parse.parseEnqueue(await readObject(request))
+    // A `container` runner's first job makes its queue, so it's read before there's one to ask. A
+    // workflow job is repo's dispatch's alone, and that seal asks for nothing else (githost#463).
+    const body = key === "POST /jobs" ? await readObject(request) : undefined;
+    const dispatch = opened?.iss === "repo" && isService(opened);
+    const workflow =
+      body !== undefined && Parse.isWorkflowEnqueue(body)
+        ? Parse.parseWorkflowEnqueue(body)
         : undefined;
+    const enqueued =
+      body !== undefined && workflow === undefined
+        ? Parse.parseEnqueue(body)
+        : undefined;
+    if (body !== undefined && dispatch !== (workflow !== undefined))
+      return notFound();
     if (enqueued !== undefined) this.constructContainer(opened, enqueued);
     if (key === "PUT /codespace")
       return await this.codespace(opened, await readObject(request));
@@ -294,7 +311,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
       this.requireRunner(
         opened,
         // A deleted codespace's container still tells how it ended, and its last minutes: the engine's calls.
+        // githostd's leave revokes here after auth revoked its row, whose actor may have got here first:
+        // removing a removed runner again is the same 204 (a repeat leave is refused at auth, 401).
         key !== "GET /" &&
+          key !== "POST /revoke" &&
           !(
             first.entity.kind === "codespace" &&
             (key === "POST /ended" || key === "POST /ran")
@@ -335,17 +355,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
         });
         return noContent();
       }
-      case "PUT /capacity": {
-        const capacity = Parse.parseCapacity(await readObject(request));
-        const entity = storage.transactionSync(() =>
-          RunnerSql.setCapacity(context.sql, capacity),
-        );
-        if (entity !== undefined)
-          context.entity = SessionsOps.withHeard(entity, context.heard);
-        LinkOps.offer(context, Date.now());
-        return json(context.entity);
-      }
       case "POST /jobs": {
+        if (workflow !== undefined) {
+          // Before the transaction: a silent socket found here is closed, and its leaving written.
+          const online = LinkOps.online(context, now);
+          const { jobId, job } = storage.transactionSync(() =>
+            JobsOps.enqueueWorkflow(context, workflow, now, online),
+          );
+          if (job !== undefined) LinkOps.give(context, job, Date.now());
+          const taken: RunnerQueue.EnqueueAnswer = { jobId };
+          return json(taken, 201);
+        }
         if (enqueued === undefined) return notFound();
         // A person is waiting for it to open, so a limit that keeps it shut is said now, not at its boot.
         if (enqueued.spec.kind === "open") {
@@ -392,18 +412,33 @@ class RunnerQueueDomain extends DurableObject<Env> {
         LinkOps.offer(context, Date.now());
         return json(answer);
       }
+      case "GET /workflows":
+        return json(WorkflowsOps.view(context));
+      case "PUT /workflows/repos/:repoId": {
+        const repoId = Parse.parseRepoId(params.repoId ?? "");
+        const offer = Parse.parseWorkflowOffer(await readObject(request));
+        return json(
+          storage.transactionSync(() =>
+            WorkflowsOps.offer(context, opened, repoId, offer, now),
+          ),
+        );
+      }
+      case "DELETE /workflows/repos/:repoId": {
+        const repoId = Parse.parseRepoId(params.repoId ?? "");
+        storage.transactionSync(() =>
+          WorkflowsOps.withdraw(context, opened, repoId),
+        );
+        LinkOps.askReport(context, now);
+        return noContent();
+      }
       case "GET /machine/:op":
-      case "PUT /machine/file":
+      case "PUT /machine/:op":
       case "POST /machine/down":
         return await this.machine(
           request,
           context,
           opened,
-          key === "PUT /machine/file"
-            ? "file"
-            : key === "POST /machine/down"
-              ? "down"
-              : (params.op ?? ""),
+          key === "POST /machine/down" ? "down" : (params.op ?? ""),
         );
       case "GET /channel":
         return this.channel(request, context);
@@ -465,8 +500,15 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const body = Parse.parseState(await readObject(request));
         const sessionId = params.sessionId ?? "";
         const out = storage.transactionSync(() =>
-          body.cut !== undefined
-            ? CutOps.stopped(context, sessionId, body.cut, now)
+          body.cut !== undefined &&
+          (body.cut !== "credential" || context.entity.kind === "codespace")
+            ? CutOps.stopped(
+                context,
+                sessionId,
+                body.cut,
+                now,
+                body.after_turn === true,
+              )
             : SessionsOps.sessionState(context, sessionId, body, now),
         );
         if (!out.found) return notFound();
@@ -482,13 +524,16 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "POST /report": {
         const report = Parse.parseReport(await readObject(request));
+        const room = context.entity.capacity;
         const out = storage.transactionSync(() =>
           SessionsOps.reconcile(context, report, now),
         );
         const chose =
           report.standing_by !== undefined &&
           StandingBy.choose(context, report.standing_by);
-        if (out.moved.length > 0) LinkOps.offer(context, Date.now());
+        // A session that moved, or more room (the computer's own number went up), may let a job go.
+        if (out.moved.length > 0 || context.entity.capacity > room)
+          LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           if (await MachineOps.noteReport(context, report, now, chose)) {
             storage.transactionSync(() => CodespaceOps.letGo(context, now));
@@ -503,12 +548,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
             report.disk_total,
             now,
           );
+        const stopping = WorkflowsOps.toStop(context, report);
         const standing = StandingBy.standing(context);
-        return json(
-          standing === undefined
-            ? out.answer
-            : { ...out.answer, standing_by: standing },
-        );
+        return json({
+          ...out.answer,
+          ...(stopping.length === 0 ? {} : { stop_workflows: stopping }),
+          ...(standing === undefined ? {} : { standing_by: standing }),
+        });
       }
       case "POST /limit/lifted":
         storage.transactionSync(() => LimitOps.lifted(context, now));
@@ -870,11 +916,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
       sessions: SessionsSql.selectLive(sql).map(SessionsSql.view),
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),
-      openJobs: JobsSql.countOpen(sql),
+      openJobs: JobsSql.countToDo(sql, Date.now(), StandingBy.isHeld(context)),
       limitedAt: BootSql.selectLimitedAt(sql),
       jobsPrunedBefore: JobsSql.selectPrunedBefore(sql),
       askedAt: this.askedAt ?? context.entity.askedAt,
       online,
+      workflowRepos: WorkflowsSql.selectRepos(sql),
     };
   }
 

@@ -125,7 +125,14 @@ export class ContainerEgress extends WorkerEntrypoint<
           message: "No container calls this",
         });
       if (!("agentId" in of))
-        return await codespaceEgress(req, { of, githost: githostOf(this.env) });
+        return await codespaceEgress(req, {
+          of,
+          githost: githostOf(this.env),
+          folders: this.env.folders,
+          saveDisk: () =>
+            this.env.ContainerDomain.getByName(of.runnerId).saveDisk(),
+          sleep: () => this.env.ContainerDomain.getByName(of.runnerId).kept(),
+        });
       return await agentEgress(req, {
         of,
         boot,
@@ -354,12 +361,6 @@ export class KeyDoor extends WorkerEntrypoint<
 
 /** EngineService: planning for repo (plan-route.ts), and streams and storage (service.ts: concat, tmp, delete, list, put; logs.ts: a CI log's put, range and get, and expired logs' delete. Imports' uploads are repo's, read back through EngineEgress). */
 export default class EngineService extends WorkerEntrypoint<EngineEnv> {
-  /** The backup (resources.ts crons): hourly, one call, to BackupDomain, which starts one when it's due. */
-  override async scheduled(): Promise<void> {
-    const r = await this.env.BackupDomain.getByName(BACKUP_OBJECT).run();
-    if (!r.started) console.log(`backup: not started: ${r.why}`);
-  }
-
   override async fetch(req: Request): Promise<Response> {
     try {
       const url = new URL(req.url);

@@ -6,6 +6,7 @@ import { BUDGET, Budget, serverTiming, timingLine } from "./lib/budget";
 import type { Env } from "./cloudflare";
 import {
   addressKey,
+  addressLimiter,
   chargeAddress,
   identify,
   limitedLine,
@@ -20,6 +21,7 @@ import {
   type Kept,
   KEPT_AS,
   keepable,
+  onlyToCopy,
   refusalOf,
   wordsOf,
 } from "./lib/kept-words";
@@ -31,7 +33,7 @@ import { imageProxy } from "./lib/image-proxy/serve";
 import { ZONE_COOKIE, onlyZoneCookie, runInZone, zoneOf } from "./lib/zone";
 import {
   RENDER_HEADER,
-  STRANGER_TTL_S,
+  STRANGER_PROFILE_TTL_S,
   beaconSays,
   keptControl,
   pagesEntrypoint,
@@ -132,14 +134,15 @@ export function projectRead(method: string, path: string): boolean {
 }
 
 /**
- * Whether a signed-out request may go on to an organization's People page: a GET or HEAD of
+ * Whether a signed-out request may go on to an organization's People or Agents page: a GET or HEAD of
  * `/orgs/<org>/people`, which shows a stranger only the members who made their membership public, as on
- * GitHub (#537). Its changes stay behind sign-in.
+ * GitHub (#537), or `/orgs/<org>/agents`, which shows what its agents said about its public repositories
+ * (#258). Their changes stay behind sign-in.
  */
 export function peopleRead(method: string, path: string): boolean {
   return (
     (method === "GET" || method === "HEAD") &&
-    /^\/orgs\/[^/]+\/people\/?$/.test(path)
+    /^\/orgs\/[^/]+\/(people|agents)\/?$/.test(path)
   );
 }
 
@@ -150,7 +153,6 @@ export function signInRead(method: string, path: string): boolean {
   );
 }
 
-export { STRANGER_TTL_S };
 /** The edge cache strangers' profiles go in (a named cache: opening it is local, no subrequest). */
 const STRANGER_CACHE = "strangers";
 
@@ -347,7 +349,7 @@ const handle = async (
           },
           {
             AccountDomain: env.AccountDomain,
-            AnonLimiter: env.AnonLimiter,
+            AnonLimiter: addressLimiter(env.AddressDomain, "AnonLimiter"),
             spend: () => undefined,
             now: Date.now(),
             over,
@@ -392,7 +394,7 @@ const handle = async (
           },
           {
             AccountDomain: env.AccountDomain,
-            AnonLimiter: env.AnonLimiter,
+            AnonLimiter: addressLimiter(env.AddressDomain, "AnonLimiter"),
             spend: (what) => budget.spend(what),
             now: Date.now(),
             over,
@@ -491,7 +493,7 @@ const handle = async (
     !isPublic &&
     !readerHeader &&
     (ctx.request.method === "GET" || ctx.request.method === "HEAD");
-  // Signed out, a repository's page, a profile, an org's people or a Project: the stranger's page-view limit, by the address Cloudflare saw
+  // Signed out, a repository's page, a profile, an org's people or agents, or a Project: the stranger's page-view limit, by the address Cloudflare saw
   // (one call; no viewer, so locals.me stays null and pages leave out what's someone's own). The
   // sign-in pages too: each reads auth's sign-in info, under the same per-address limit.
   const projects = projectRead(ctx.request.method, path);
@@ -511,8 +513,8 @@ const handle = async (
   // read any cookie it's sent, and the next cookie
   // someone adds that changes a page must not carry one visitor's page to another through here.
   // Projects are never kept: one just made private stops showing with the next request.
-  // An org's people are never kept either: someone who makes their membership private stops showing
-  // with the next request.
+  // An org's people and agents are never kept either: someone who makes their membership private, or a
+  // repository that stops showing its agents, stops showing with the next request.
   const people = peopleRead(ctx.request.method, path);
   const cacheable =
     read &&
@@ -536,7 +538,7 @@ const handle = async (
     // stranger's images don't spend their page views. Archives and release downloads are bytes a
     // script fetches, not pages, so they stay on AnonLimiter.
     const raw = image || (download && /\/raw$/.test(path));
-    const limiters = await boundEnv();
+    const env = await boundEnv();
     const limiter = raw
       ? "RawLimiter"
       : download
@@ -544,7 +546,7 @@ const handle = async (
         : "PageLimiter";
     const ok = await chargeAddress(
       raw ? `raw:${addressKey(ip)}` : addressKey(ip),
-      { name: limiter, binding: limiters[limiter] },
+      { name: limiter, binding: addressLimiter(env.AddressDomain, limiter) },
       {
         spend: (what) => budget.spend(what),
         now: Date.now(),
@@ -593,7 +595,7 @@ const handle = async (
         return out;
       }
     }
-    // Charged; a stranger's copy of a profile rendered in the last STRANGER_TTL_S seconds answers
+    // Charged; a stranger's copy of a profile rendered in the last STRANGER_PROFILE_TTL_S seconds answers
     // without reaching auth or repo (one cache call). A failing cache is a miss.
     if (cacheable && !repoPage) {
       budget.spend("cache.match");
@@ -629,7 +631,7 @@ const handle = async (
     (endedPage ||
       (!front && !read && !readerHeader && !tunnel && !scopedSearch))
   ) {
-    // A server island on a page a stranger may read (RulesHere beside a public repository's About)
+    // A server island on a page a stranger may read (ModsHere beside a public repository's About)
     // fetches its HTML and puts it in place: sent to sign in, it put the sign-in page, its h1 and
     // form, inside the repository's. Signed out, an island that isn't public draws nothing.
     if (path.startsWith("/_server-islands/")) {
@@ -713,7 +715,7 @@ const handle = async (
   if (!res.headers.has("cache-control"))
     res.headers.set("cache-control", "private, no-store");
   // A stranger's 200 page of a profile that sets no cookie goes into the named cache for
-  // STRANGER_TTL_S; a 404, a redirect or a cookie never does.
+  // STRANGER_PROFILE_TTL_S; a 404, a redirect or a cookie never does.
   if (
     cacheable &&
     !repoPage &&
@@ -725,7 +727,7 @@ const handle = async (
     const stored = new Response(res.clone().body, res);
     stored.headers.set(
       "cache-control",
-      `public, max-age=0, s-maxage=${STRANGER_TTL_S}`,
+      `public, max-age=0, s-maxage=${STRANGER_PROFILE_TTL_S}`,
     );
     // Counted now, and run after the response so the stranger isn't kept waiting for it.
     budget.spend("cache.put");
@@ -805,12 +807,10 @@ async function keepingWords(
   const kept: Kept = {
     action: from.pathname + from.search,
     fields: words.fields,
-    // A merge or a review is of the commit its page showed (`head`): refused, it's answered from the
-    // page as it is now, since the same form would only be refused again.
     sendAs:
       lost === "another" ||
       words.secret ||
-      (lost.status === 422 && words.fields.some((f) => f.name === "head"))
+      onlyToCopy(lost.status, words.fields)
         ? null
         : writer,
     secret: words.secret,

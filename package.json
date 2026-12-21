@@ -9,6 +9,7 @@
     "acceptance:serve": "node scripts/serve-system.ts",
     "serve:system": "node scripts/serve-system.ts",
     "backup": "node scripts/backup.ts",
+    "data": "node scripts/data.ts",
     "selfhost": "node scripts/selfhost-system.ts",
     "test:selfhost": "node tests/selfhost/run.ts",
     "test:api": "node tests/api/run.ts --serve",

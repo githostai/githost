@@ -35,9 +35,8 @@ function requireTeller(access: Tenant.ContextAccess, accountId: number): void {
 }
 
 /** Whether a repository is here and not public, so its owners see the codespaces on it. */
-function isShut(sql: SqlStorage, repoId: number | null): boolean {
-  const repo =
-    repoId === null ? undefined : DirectorySql.selectRepoFull(sql, repoId);
+function isShut(sql: SqlStorage, repoId: number): boolean {
+  const repo = DirectorySql.selectRepoFull(sql, repoId);
   return repo !== undefined && repo.visibility !== "public";
 }
 
@@ -82,10 +81,7 @@ function entryOf(
   row: OrgCodespacesList.Row,
 ): OrgCodespacesList.Entry {
   const { codespaceId: _id, seq: _seq, ...said } = row;
-  const repo =
-    row.repoId === null
-      ? undefined
-      : DirectorySql.selectRepoFull(context.sql, row.repoId);
+  const repo = DirectorySql.selectRepoFull(context.sql, row.repoId);
   return {
     ...said,
     access: OrgCodespacesOps.useHere(context, repo, row.accountId).may,
@@ -137,7 +133,6 @@ async function stop(
   if (
     row === undefined ||
     row.accountId !== accountId ||
-    row.repoId === null ||
     DirectorySql.selectRepoFull(sql, row.repoId) === undefined
   )
     return missing();

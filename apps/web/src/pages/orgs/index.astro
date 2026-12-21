@@ -4,25 +4,31 @@
 // /settings/organizations).
 import Blankslate from "../../components/Blankslate.astro";
 import Button from "../../components/Button.astro";
+import Flash from "../../components/Flash.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Layout from "../../layouts/Layout.astro";
-import { accountPath, newOrgPath, orgPath, orgPeoplePath } from "../../lib/format";
+import { accountPath, longDate, newOrgPath, orgPath, orgPeoplePath } from "../../lib/format";
 import Time from "../../components/Time.astro";
 import { waitingInvitations } from "../../lib/account/invitations";
-import { myOrgs } from "../../lib/account/orgs";
+import { myOrgsAndDeleted } from "../../lib/account/orgs";
+import { flash } from "../../lib/page";
 
 const { services } = Astro.locals;
-const [orgs, invited] = await Promise.all([myOrgs(services), waitingInvitations(services)]);
+const [{ orgs, deleted }, invited] = await Promise.all([myOrgsAndDeleted(services), waitingInvitations(services)]);
 // People create organizations; the administrator token and agents don't. With none yet, the
 // empty state offers it instead of the header.
 const creates = Astro.locals.me?.kind === "user";
+// Said once, as an organization deleted from its settings lands here.
+const note = flash(Astro.url);
 ---
 <Layout title="Your organizations">
   <PageHeader title="Your organizations">
     <Fragment slot="description">Organizations you belong to, and your role in each</Fragment>
     {creates && orgs.length > 0 && <Button slot="actions" variant="primary" href={newOrgPath()} icon="organization">New organization</Button>}
   </PageHeader>
+  <div class="oi-page">
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
   {invited.length > 0 && (
     <section class="oi-invited" aria-labelledby="oi-invited-h">
       <h2 id="oi-invited-h">Invitations</h2>
@@ -40,12 +46,7 @@ const creates = Astro.locals.me?.kind === "user";
       </ul>
     </section>
   )}
-  {orgs.length === 0 ? (
-    <Blankslate level={2} icon="organization" title="You don't belong to any organizations">
-      An organization's owners add users and agents as members.{creates && " Create one to own repositories and agents together."}
-      {creates && <Button slot="action" variant="primary" href={newOrgPath()} icon="organization">New organization</Button>}
-    </Blankslate>
-  ) : (
+  {orgs.length > 0 && (
     <ul class="sheet">
       {orgs.map((o) => (
         <li class="item-row roomy">
@@ -58,10 +59,36 @@ const creates = Astro.locals.me?.kind === "user";
       ))}
     </ul>
   )}
+  {deleted.length > 0 && (
+    <section class="oi-invited" aria-labelledby="oi-deleted-h">
+      <h2 id="oi-deleted-h">Deleted</h2>
+      <ul class="sheet">
+        {deleted.map((o) => (
+          <li class="item-row roomy oi-row-act">
+            <IdentityMark name={o.org} kind="Organization" size={32} />
+            <span class="item-main">
+              <a class="oi-name" href={orgPath(o.org)}>{o.org}</a>
+              <span class="oi-meta oi-said">{o.role === "owner" ? "You" : "An owner"} can restore it until {longDate(o.restorableUntil)}</span>
+            </span>
+            {o.role === "owner" && <Button size="sm" href={`${orgPath(o.org)}?confirm=restore#restore`}>Restore…<span class="sr-only"> {o.org}</span></Button>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+  {/* After what can be restored: someone who has just deleted their only one came for that, not for a new one. */}
+  {orgs.length === 0 && (
+    <Blankslate level={2} icon="organization" title="You don't belong to any organizations">
+      An organization's owners add users and agents as members.{creates && " Create one to own repositories and agents together."}
+      {creates && <Button slot="action" variant={deleted.length > 0 ? "default" : "primary"} href={newOrgPath()} icon="organization">New organization</Button>}
+    </Blankslate>
+  )}
+  </div>
 </Layout>
 <style>
   .oi-row-act { align-items: center; }
-  .oi-invited { display: flex; flex-direction: column; gap: var(--space-parts); margin-bottom: var(--gap-section); }
+  .oi-page { display: flex; flex-direction: column; gap: var(--gap-section); }
+  .oi-invited { display: flex; flex-direction: column; gap: var(--space-parts); }
   .oi-invited h2 { margin: 0; font-size: var(--text-body); }
   .oi-name { font-size: var(--text-body); font-weight: var(--fw-medium); color: var(--fg-default); text-decoration: none; }
   .oi-name:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
