@@ -68,6 +68,7 @@ void describe("what a form offers", () => {
       label: "On wren, your codespace",
       detail: `With the Claude signed in there. Standing by, up to 2 at once.${names}`,
       spend: STOPS,
+      onlyNamed: false,
     });
     assert.equal(
       line({ standingBy: false, state: "Shutdown" })?.detail,
@@ -227,6 +228,41 @@ void describe("a choice", () => {
     assert.equal(markedIn(two, null), null);
   });
 
+  void it("counts a codespace standing by as somewhere any start may go, and never one that isn't", () => {
+    const next = { place: "computer", runner: null } as const;
+    const view: Place.View = { chosen: null, holds: null, next };
+    const away = { ...wren, id: "cs0", displayName: "away", standingBy: false };
+    const both = [away, wren];
+    const words = (
+      runners: readonly WhereRunner[],
+      codespaces: readonly WhereCodespace[],
+    ) => placeWords(next, runners, codespaces, "your");
+    // Only codespaces: the one standing by, though another is listed first.
+    assert.equal(markedIn(offered([], null, true, both), view), "cs1");
+    assert.equal(words([], both), "on wren, your codespace");
+    // None standing by: nothing is marked.
+    assert.equal(markedIn(offered([], null, true, [away]), view), null);
+    // A computer, and a codespace that isn't standing by: the computer.
+    assert.equal(markedIn(offered([studio], null, true, [away]), view), "r1");
+    assert.equal(words([studio], [away]), "on studio");
+    // A computer and one standing by: either, with a line that says so.
+    const mixed = offered([studio], null, true, both);
+    assert.equal(markedIn(mixed, view), "computer");
+    assert.equal(
+      mixed[0]?.label,
+      "On any of your computers and codespaces standing by",
+    );
+    assert.equal(
+      words([studio], both),
+      "on any of your computers and codespaces standing by",
+    );
+    const two = [wren, { ...wren, id: "cs2", displayName: "tern" }];
+    assert.equal(
+      offered([], null, true, two)[0]?.label,
+      "On any of your codespaces standing by",
+    );
+  });
+
   void it("is said in words", () => {
     const words = (where: string): string => {
       const choice = choiceOf(where);
@@ -235,7 +271,6 @@ void describe("a choice", () => {
     };
     assert.equal(words("r1"), "on studio");
     assert.equal(words("githost"), "on githost");
-    assert.equal(words("computer"), "on studio");
     // A person's own codespace is named as itself, never as the one computer.
     assert.equal(words("cs1"), "on wren, your codespace");
     assert.equal(

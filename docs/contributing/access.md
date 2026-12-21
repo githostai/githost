@@ -176,6 +176,14 @@ its setup, the cause has always been main moving under it: an admin route's path
 longer takes. Read the first `AssertionError`. A fresh instance's first repository is id 1, so the walk compares ids only
 where they stand alone (`idAs`).
 
+## Someone blocked
+
+A person or an organization keeps a list of the people it blocks, in its own Tenant (`tenant/blocks`). `ReachOps.role` reads that list for the caller, for every link of its chain and for the person an agent belongs to, and says `blocked` in its answer. `can()` then refuses every action that isn't a read, after the archived check. So someone blocked, their agents, and any agent acting for them read what they could, and change nothing.
+
+On a public repository a write whose minimum is read (an issue, a comment, a reaction) was decided from the visibility's floor without asking the Tenant. That shortcut now covers reads only, so every write asks the owner's Tenant and the block holds. Writes are far rarer than reads, so the extra call isn't on the hot path.
+
+A block is refused for anyone with a standing there: a member, or someone with a direct role on one of its repositories. That has to be removed first, so a block never quietly overrides a role someone was given. Rows their agents hold stay, and give nothing while the block lasts. Blocking someone withdraws their pending invitations in the same act, and tells their home, so the invitations leave their list. Nobody blocked, and no agent of theirs, is invited or newly given a role until they're unblocked (`refuseBlocked`, 422 `blocked`): it would do nothing, and whoever gave it would never know. An invitation their agent already had can't be accepted while the block lasts. A site administrator who makes someone blocked a member or an owner unblocks them in the same act: where nobody can run an organization, nobody could have unblocked them first. Someone blocked can still subscribe to an issue or watch the repository, since that only tells them of what they can already read. Each block and unblock is audited, and it moves the Tenant's epoch, so a role an asking repository cached doesn't outlive it.
+
 ## Organizations nobody can run
 
 An organization's last owner can't leave or be demoted, and an owner whose account was revoked doesn't count. A site administrator names an owner where none can act ([Organizations with no owner](../api/accounts.md#organizations-with-no-owner)). The Tenant asks whether an owner can act and keeps no copy. The directory keeps one only to answer "which organizations would this leave?" in a fixed number of calls, and nothing that lets someone in is decided from it. A revoke is never refused, since a stolen account has to be shut at once.
@@ -197,7 +205,7 @@ Every Durable Object pays for each row it reads and writes, and writes cost most
 
 | Use                                                         | R       | W     |
 | ----------------------------------------------------------- | ------- | ----- |
-| A request's role (`GET /reach/role`)                        | ≤ 230   | ≤ 2   |
+| A request's role (`GET /reach/role`)                        | ≤ 240   | ≤ 2   |
 | Give an account a role on a repository                      | ≤ 66    | ≤ 40  |
 | Take it away, marking every agent below                     | ≤ 57    | ≤ 39  |
 | Give or take "all of <owner>'s repositories"                | ≤ 40    | ≤ 16  |
