@@ -13,6 +13,7 @@ import {
   type DirectoryAgent,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import type { ClonePushed } from "./not-pushed";
 import type { GitEvent } from "../api";
 import {
   SHOWN_KINDS,
@@ -309,6 +310,14 @@ export interface SessionPage {
     readonly at: number | null;
   } | null;
   readonly runners: readonly Runner[];
+  /**
+   * What it had changed and not pushed when its runner last looked; null where the viewer doesn't read it,
+   * its runner never looked, or the read failed.
+   */
+  readonly notPushed: {
+    readonly at: number;
+    readonly clones: readonly ClonePushed[];
+  } | null;
   readonly events: readonly GitEvent[];
   /** The agent itself, for the header its page has (agent-header.ts). */
   readonly about: HeaderFacts;
@@ -320,8 +329,8 @@ export interface SessionPage {
  *
  * Bounds, in subrequests: directory 1, the session 1, the two it follows 2 at most, the agent itself 1
  * (auth's page read) and what it may use 2, the transcript 1, names 1, runners 1, the agent's activity 4,
- * what woke it 2 (its first cause's issue, and which of the others' repositories the viewer reads): 16
- * at most.
+ * what woke it 2 (its first cause's issue, and which of the others' repositories the viewer reads), what
+ * it hasn't pushed 1: 17 at most.
  */
 export async function sessionPage(
   s: Services,
@@ -342,7 +351,7 @@ export async function sessionPage(
             SessionClient.getSessionById(a, ref, other),
           ),
         );
-  const [older, resumed, self, read, runners, feed, on, readable] =
+  const [older, resumed, self, read, runners, feed, on, readable, changes] =
     await Promise.all([
       byId(d.renews),
       d.resumes === d.renews ? Promise.resolve(undefined) : byId(d.resumes),
@@ -373,6 +382,17 @@ export async function sessionPage(
       readableNames(s, alsoRepos(d.wokenAlso, agent.id)).catch(
         (): ReadonlyMap<number, string> => new Map(),
       ),
+      // Worth less than the page: refused to whoever may not read its transcript, and said nothing of.
+      // Not yet begun, it has changed nothing (and its page may ask how many run at once instead).
+      d.state === "starting" || d.queued === true
+        ? null
+        : onAccount(s, "auth session changes", (a) =>
+            SessionClient.getChanges(a, ref, id),
+          ).catch((e: unknown) => {
+            if (!(e instanceof HttpError && e.status < 500))
+              console.error("session: changes", e);
+            return null;
+          }),
     ]);
   const deleted = read === "deleted";
   const transcript = deleted ? null : read;
@@ -456,6 +476,10 @@ export async function sessionPage(
           { by: "someone", at: null }
         : { by: who(d.transcriptDeleted.by), at: d.transcriptDeleted.at },
     runners,
+    notPushed:
+      changes === null || changes.at === null
+        ? null
+        : { at: changes.at, clones: changes.clones },
     events: feed.events,
   };
 }

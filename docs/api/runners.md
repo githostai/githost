@@ -899,6 +899,12 @@ every 30 seconds in a long turn, and closes it when the session ends:
   ends. Append as often as the reader should see it: githost folds small appends together as
   they accumulate. A transcript keeps its newest 512 MiB; past that, its oldest parts go.
 
+githost keeps the conversation in it, as the session's page shows it, and nothing else of the log. Each line keeps
+its length: what's kept of it is the JSON at its start, and spaces fill the rest, so a line with nothing to
+keep is all spaces, and an offset means the same to the runner and to githost. A line cut across two
+appends, as only one over 4 MiB is, is all spaces too. Keys and email addresses in what's kept are written over
+with `*`.
+
 Only the agent itself, its person and anyone in its chain read it, with a full credential: never
 an administrator, a fine-grained token, someone signed out, or anyone because the repository is
 public. Anyone else is answered 404, as if there were no such session, and so is

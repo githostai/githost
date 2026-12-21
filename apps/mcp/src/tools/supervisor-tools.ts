@@ -2184,6 +2184,22 @@ const renewAgent: Tool = {
 /** Bytes one transcript read asks for: JSON-escaped, a page stays within a tool result. */
 const TRANSCRIPT_BYTES = 40_000;
 
+/**
+ * A page without the spaces that keep each stored line at its length (@githost/lib/conversation), which
+ * would fill its reader's context; offsets count them still. A last line the page cuts may end in a space
+ * of somebody's words, so it's left as it is unless it's done.
+ */
+function unpadded(text: string): string {
+  const lines = text.split("\n");
+  return lines
+    .map((line, i) => {
+      const bare = line.trimEnd();
+      const cut = i === lines.length - 1 && bare !== "" && !bare.endsWith("}");
+      return cut ? line : bare;
+    })
+    .join("\n");
+}
+
 const transcript: Tool = {
   name: "transcript",
   title: "A report's transcript",
@@ -2303,7 +2319,7 @@ const transcript: Tool = {
       offset: page.from,
       next: page.next,
       complete: page.final && page.next === null,
-      text: page.text,
+      text: unpadded(page.text),
     });
   },
 };

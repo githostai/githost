@@ -7,6 +7,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/transcript/0004-tables.sql";
 import migration0005 from "../../migrations/transcript/0005-tail-on-row.sql";
 import migration0006 from "../../migrations/transcript/0006-changes.sql";
+import migration0007 from "../../migrations/transcript/0007-last-byte.sql";
 import * as Transcript from "./transcript.ts";
 
 /** The transcript aspect's migrations, spread into the Domain's list. Append only. */
@@ -14,6 +15,7 @@ const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 4, name: "tables", sql: migration0004 },
   { aspect: "transcript", version: 5, name: "tail-on-row", sql: migration0005 },
   { aspect: "transcript", version: 6, name: "changes", sql: migration0006 },
+  { aspect: "transcript", version: 7, name: "last-byte", sql: migration0007 },
 ];
 
 const COLUMNS =
@@ -339,7 +341,7 @@ function selectDeletion(
     .toArray()[0];
 }
 
-/** The transcript's last bytes as stored, if they end at `at`; empty otherwise. */
+/** The transcript's last byte as stored, if it ends at `at`; empty otherwise. */
 function selectTail(
   sql: SqlStorage,
   ref: Transcript.Ref,
