@@ -97,13 +97,12 @@ interface SessionUnheardMessage {
 }
 
 /**
- * Tell its home a session is between turns, if it still is since the turn's end at `since` (its
- * activitySince), so lists say it's done for now (SessionOps.tellResting).
+ * Tell its home a session is between turns once that has lasted, so lists say it's done for now
+ * (SessionOps.tellResting). One waits for a session at most: when it's due is read from the session.
  */
 interface SessionRestingMessage {
   readonly type: "session/resting";
   readonly session: string;
-  readonly since: number;
 }
 
 type SessionMessage =
@@ -121,7 +120,7 @@ type SessionMessage =
 const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/resting": {
     kind: "may-be-dropped",
-    why: "Scheduled for most of a minute after a turn ends, to tell the agent's home it's between turns. Dropped, its lists go on saying Working until the session sleeps or ends, as they did before it existed: wrong for a while, and nothing stranded. Its own page says it regardless, from the session. It reads its own rows and changes nothing when a turn or a state change came between.",
+    why: "Ensured for most of a minute after a turn ends, one a session at most, to tell the agent's home it's between turns. Dropped, its lists go on saying Working until the session sleeps or ends: wrong for a while, and nothing stranded. Its own page says it regardless, from the session. It reads when the rest began from the session, waits again if that hasn't lasted, and changes nothing when a turn or a state change came between.",
     cost: 0,
     // The agent's state and open session read; the mark and the home's stream record written.
     rows: { read: 8, written: 4 },
@@ -197,7 +196,7 @@ async function receiveSessionMessage(
 ): Promise<void> {
   switch (message.type) {
     case "session/resting":
-      SessionOps.tellResting(access.context, message);
+      SessionOps.tellResting(access.context, message, Date.now());
       return;
     case "session/prepare":
       return await SessionOps.tellPrepare(access.context, message);

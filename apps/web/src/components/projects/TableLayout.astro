@@ -156,7 +156,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
       <tbody class="pj-g" data-fold-box={grouped ? "" : undefined} {...(drags ? { "data-pj-list": "", "data-col": "all", "data-lane": g.key, "data-name": grouped ? g.name : view.name } : {})}>
         {grouped && (
           <tr class="pj-ghead">
-            <th scope="rowgroup" colspan={span}><GroupFold name={g.name} group={g.key} /><HeadingName heading={g} count={g.count} /><SumWords sums={g.sums} fields={grid.fields} /></th>
+            <th scope="rowgroup" colspan={span}><GroupFold name={g.name} group={g.key} /><HeadingName heading={g} count={grid.applied.fieldSums.count ? g.count : 0} /><SumWords sums={g.sums} fields={grid.fields} /></th>
           </tr>
         )}
         {/* With nothing in it, Add item is enough for who can add. Who can't is told, and so is anyone whose filter left nothing. */}
