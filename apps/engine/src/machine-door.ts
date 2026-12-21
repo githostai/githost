@@ -113,6 +113,7 @@ const PASSED = [
   "saved",
   "author_name",
   "author_email",
+  "asked",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
@@ -148,6 +149,47 @@ class Visits {
   under(now: number): boolean {
     return this.#tunnels > 0 || now - this.#lastAt < VISIT_IDLE_MS;
   }
+}
+
+/**
+ * A commit's answer, the machine in use until its end: a hook can run a whole test suite and print nothing. A page
+ * that goes away doesn't stop git, so the rest is read all the same.
+ */
+function inUseUntilRead(
+  body: ReadableStream<Uint8Array>,
+  visits: Visits,
+  now: () => number,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let open = true;
+  visits.opened(now());
+  const ended = (): void => {
+    if (open) visits.closed(now());
+    open = false;
+  };
+  return new ReadableStream<Uint8Array>({
+    async pull(page) {
+      try {
+        const { done, value } = await reader.read();
+        if (!done) {
+          page.enqueue(value);
+          return;
+        }
+        ended();
+        page.close();
+      } catch (error) {
+        ended();
+        throw error;
+      }
+    },
+    async cancel() {
+      try {
+        while (!(await reader.read()).done);
+      } finally {
+        ended();
+      }
+    },
+  });
 }
 
 /**
@@ -226,7 +268,11 @@ async function relay(
     const value = res.headers.get(name);
     if (value !== null) out.set(name, value);
   }
-  return new Response(res.body, { status: res.status, headers: out });
+  const body =
+    op === "commit" && res.body !== null
+      ? inUseUntilRead(res.body, visits, now)
+      : res.body;
+  return new Response(body, { status: res.status, headers: out });
 }
 
 export {

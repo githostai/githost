@@ -96,6 +96,11 @@ const STEP_COST =
   );
 /** A failed step tries again after this, doubling up to the cap. */
 const RETRY_BASE_MS = 2_000;
+/**
+ * How long after its retirement an agent's open work is read from its Inbox. A repository tells an Inbox
+ * from its own queue, just after the change, so what was asked of the agent a moment before it retired isn't there yet.
+ */
+const WORK_AFTER_MS = 5_000;
 const RETRY_CAP_MS = 5 * 60_000;
 
 /** A restored agent's new token, shown once. */
@@ -462,8 +467,9 @@ async function retire(
       bumped = AgentsOps.bumpGrantVersion(context, now);
       BudgetMoneyOps.close(context, by?.id ?? null, now);
       TreeSql.markListed(context.sql, now);
+      // Once, with the retirement: a repeat would hand back, and tell its maker, again.
+      TreeSql.startRetire(context.sql);
     }
-    TreeSql.startRetire(context.sql);
     queueStep(context, now);
     return bumped;
   });
@@ -2028,7 +2034,7 @@ async function narrowPage(
  * page of work, its cursor stopping before the first that failed: a revoke's cascade (CASCADE_PAGE)
  * first, else a narrowing, else pending moves, else a
  * retirement's hand-back (retirePage), else a new chain. What's left queues the next step: at once
- * after progress, with backoff after a failure.
+ * after progress (a retired agent's work not before WORK_AFTER_MS), with backoff after a failure.
  */
 async function step(context: Account.Context): Promise<void> {
   const { sql } = context;
@@ -2075,14 +2081,15 @@ async function step(context: Account.Context): Promise<void> {
   const now = Date.now();
   context.storage.transactionSync(() => {
     const next = TreeSql.selectState(sql);
-    const owed =
+    const soon =
       next.listedDirty ||
       next.cascadeAt !== null ||
       next.retirePhase !== null ||
-      next.workPending ||
       next.rechainAfter !== null ||
       next.narrowAfter !== null ||
       TreeSql.hasMoves(sql);
+    const owed = soon || next.workPending;
+    const from = soon ? now : (context.entity.retiredAt ?? 0) + WORK_AFTER_MS;
     const attempt = failed ? next.attempt + 1 : 0;
     TreeSql.setQueued(sql, owed, attempt);
     if (!owed) return;
@@ -2093,7 +2100,7 @@ async function step(context: Account.Context): Promise<void> {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: failed
           ? now + Math.min(RETRY_BASE_MS * 2 ** next.attempt, RETRY_CAP_MS)
-          : now,
+          : Math.max(now, from),
       },
     );
   });

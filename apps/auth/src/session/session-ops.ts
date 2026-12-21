@@ -2898,15 +2898,13 @@ function leaveLost(
   by: Pick<Principal, "id" | "login">,
   now: number,
 ): void {
-  SessionSql.move(context.sql, from, "stopping", now, { by: by.id });
+  SessionSql.move(context.sql, from, "stopping", now, {
+    by: by.id,
+    stopsBy: now + LOST_STOP_MS,
+  });
   QueueSql.enqueue(
     context.sql,
-    {
-      type: "session/stop",
-      session: from.id,
-      by: by.login,
-      endsAt: now + LOST_STOP_MS,
-    },
+    { type: "session/stop", session: from.id, by: by.login },
     { priority: Queue.PRIORITY_FOREGROUND },
   );
 }
@@ -3115,7 +3113,7 @@ async function stopAgent(
     });
   const open = SessionSql.selectOpen(context.sql, agent.accountId);
   // Past the hour (its tokens are done), it's ended here, as when the runner has nothing to stop.
-  const overdue = open !== undefined && isOverdue(open, now);
+  const overdue = open !== undefined && Session.isOverdue(open, now);
   const changed = AuditActs.byCaller(access, now, () => {
     const stopped = StopOps.putStop(context, by, params.why, now);
     const stopping = open !== undefined && open.state !== "stopping";
@@ -3146,13 +3144,6 @@ async function stopAgent(
   };
 }
 
-/** Has its runner had its hour to stop it? Its tokens are done. */
-function isOverdue(session: Session.Val, now: number): boolean {
-  return (
-    session.state === "stopping" && now - session.since >= Session.LAST_HOUR_MS
-  );
-}
-
 const OVERDUE_WHY =
   "stopped; its runner didn't finish stopping within the hour";
 
@@ -3165,8 +3156,8 @@ function endOverdue(
   context: Account.Context,
   session: Session.Val,
   now: number,
-  why: string = OVERDUE_WHY,
 ): void {
+  const why = session.stopsBy === null ? OVERDUE_WHY : LOST_OVERDUE_WHY;
   SessionSql.move(context.sql, session, "ended", now, { why });
   recompact(context);
   TranscriptOps.scheduleAfterChange(context);
@@ -3221,7 +3212,7 @@ async function endSession(
     });
     return;
   }
-  const overdue = isOverdue(open, now);
+  const overdue = Session.isOverdue(open, now);
   const changed = AuditActs.byCaller(access, now, () => {
     if (remoteControlOff)
       SessionSql.setRemoteControl(context.sql, agent.accountId, undefined);
@@ -3452,7 +3443,6 @@ async function tellStop(
     readonly session: string;
     readonly by?: string | undefined;
     readonly attempt?: number | undefined;
-    readonly endsAt?: number | undefined;
   },
 ): Promise<void> {
   const ref = { accountId: context.entity.accountId, id: message.session };
@@ -3477,19 +3467,14 @@ async function tellStop(
   const stillOpen = (): boolean =>
     SessionSql.select(context.sql, ref)?.state === "stopping";
   // Its runner's hour, or the day a session left on a computer that's gone waits for it (leaveLost).
-  const endsAt = message.endsAt ?? session.since + Session.LAST_HOUR_MS;
-  const overdue = session.state === "stopping" && Date.now() >= endsAt;
+  const endsAt = Session.endsBy(session);
+  const overdue = Session.isOverdue(session, Date.now());
   try {
     await queueStop({ context, rid: crypto.randomUUID() }, session, message.by);
     if (!overdue && stillOpen())
       QueueSql.enqueue(
         context.sql,
-        {
-          type: "session/stop",
-          session: session.id,
-          by: message.by,
-          ...(message.endsAt === undefined ? {} : { endsAt: message.endsAt }),
-        },
+        { type: "session/stop", session: session.id, by: message.by },
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: endsAt },
       );
     if (!overdue) return;
@@ -3498,10 +3483,9 @@ async function tellStop(
   }
   if (overdue) {
     const now = Date.now();
-    const why = message.endsAt === undefined ? OVERDUE_WHY : LOST_OVERDUE_WHY;
     const ended = context.storage.transactionSync(() => {
       if (!stillOpen()) return false;
-      endOverdue(context, session, now, why);
+      endOverdue(context, session, now);
       return true;
     });
     if (ended && context.entity.type === "Bot") {
@@ -3509,7 +3493,7 @@ async function tellStop(
       // Left on a computer that's gone: its stop still waits there, and githostd keeps the folder when
       // it comes back, but its token has ended, so nothing it hadn't pushed reaches githost. Its person
       // hears where that work is, as a computer's removal says it (githost#245).
-      if (message.endsAt !== undefined)
+      if (session.stopsBy !== null)
         await tellAbout(
           access,
           context.entity,
@@ -3522,7 +3506,7 @@ async function tellStop(
         await tellStopUnconfirmed(
           access,
           context.entity,
-          { moment: "ended", why: "stopped", until: null, detail: why },
+          { moment: "ended", why: "stopped", until: null, detail: OVERDUE_WHY },
           now,
         );
     }
@@ -3536,7 +3520,6 @@ async function tellStop(
       session: message.session,
       by: message.by,
       attempt: attempt + 1,
-      ...(message.endsAt === undefined ? {} : { endsAt: message.endsAt }),
     },
     {
       priority: Queue.PRIORITY_FOREGROUND,
@@ -6098,7 +6081,7 @@ function keepRest(
     JSON.stringify([
       of.as,
       of.on,
-      of.what.map((w) => [w.on, w.account, w.repoId, w.thing]),
+      of.what.map((w) => [w.on, w.account, w.repoId, w.thing, w.asks === true]),
       of.personOnly,
       of.wakeAt,
       of.lookAt,

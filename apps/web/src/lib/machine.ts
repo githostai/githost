@@ -46,6 +46,7 @@
 import * as SessionClient from "@githost/auth/session-client";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
+import { withoutAuthor } from "./machine-author";
 
 /** The ops the door serves, and the method each takes. */
 const OPS: Readonly<Record<string, readonly string[]>> = {
@@ -113,7 +114,7 @@ export async function machineCall(
       { AccountDomain: env.AccountDomain, token: on },
       { accountId: agent.id },
       op,
-      request,
+      withoutAuthor(request),
     );
   });
 }
