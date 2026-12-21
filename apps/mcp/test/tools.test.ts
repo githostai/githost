@@ -55,7 +55,6 @@ import type { Principal } from "@githost/lib/claims";
 import { around, aroundView } from "../src/tools/around-kit.ts";
 import { matchRoute } from "../../repo/src/route-guard.ts";
 import { OBJECT_ROUTES, SERVICE_ROUTES } from "../../repo/src/routes.ts";
-import * as ConnectorOpen from "../../auth/src/connector/connector-open.ts";
 import { ACCOUNT_ROUTES } from "../../auth/src/routes.ts";
 
 /** The readable read when every owner answered. */
@@ -1969,11 +1968,7 @@ describe("the tool table", () => {
     ]);
   });
 
-  it("asks an Account, for a person's connection, only what's open to one", async () => {
-    // An Account refuses a connection anything ConnectorOpen doesn't name, so a tool whose call is
-    // missing there would answer here, whose Account is a fake, and break in somebody's chat.
-    const asked = new Set<string>();
-    const closed: string[] = [];
+  it("answers every tool a person's connection has, as its person", async () => {
     for (const t of [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_ONLY]) {
       const w = fakeWorld({
         inbox: answerFor,
@@ -2006,24 +2001,7 @@ describe("the tool table", () => {
         });
         expect(at(r.body, "error"), t.name).toBeUndefined();
       }
-      for (const c of [...w.repoCalls(), ...w.authCalls()]) {
-        if (c.to !== "account") continue;
-        const [path = ""] = c.path.split("?");
-        const { route } = matchRoute(ACCOUNT_ROUTES, c.method, path);
-        asked.add(route.method + " " + route.path);
-        if (ConnectorOpen.standsFor(route, ConnectorOpen.ACTS) !== "open")
-          closed.push(`${t.name}: ${route.method} ${route.path}`);
-      }
     }
-    expect(closed).toEqual([]);
-    // And each route that's open is one a tool asks for.
-    expect([...asked].toSorted()).toEqual(
-      [
-        ...ConnectorOpen.OPEN_READS,
-        ...ConnectorOpen.OPEN_CHANGES,
-        ...ConnectorOpen.OPEN_FOR.keys(),
-      ].toSorted(),
-    );
   });
 
   it("gives one answer, in every tool that takes a repository, when there's none to answer about", async () => {

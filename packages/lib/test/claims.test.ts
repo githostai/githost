@@ -1292,16 +1292,15 @@ void describe("the program a person acted through (githost#112)", () => {
   });
 });
 
-void describe("a connection's acts", () => {
-  void it("come back as they were sealed, and are absent where none were approved", async () => {
+void describe("a connection's seal", () => {
+  void it("comes back as it was sealed: its person, through its app, and nothing else", async () => {
     const auth = await principalKey();
-    for (const credential of [
-      { kind: "connector", app: "Claude" },
-      { kind: "connector", app: "Claude", acts: ["goals", "stop"] },
-    ] as const) {
-      const sub = { ...connector, token: null, credential };
-      assert.deepEqual(await open(await sign(auth, sub)), sub);
-    }
+    const sub = {
+      ...connector,
+      token: null,
+      credential: { kind: "connector", app: "Claude" },
+    } as const;
+    assert.deepEqual(await open(await sign(auth, sub)), sub);
   });
 });
 

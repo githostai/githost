@@ -2,7 +2,13 @@
 // their repositories through mcp, as them, and uses every tool it's listed. Reached as the app, so what's held to
 // is the whole path: the app's metadata document as auth fetches it, the consent page, the seal that
 // names the app, and the reads it makes as the person.
-import { deepStrictEqual, match, ok, strictEqual } from "node:assert/strict";
+import {
+  deepStrictEqual,
+  doesNotMatch,
+  match,
+  ok,
+  strictEqual,
+} from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -39,7 +45,6 @@ void describe("a connected chat on serve:system", () => {
   let chat = "";
   let computer = "";
   let scout = "";
-  let appId = "";
 
   async function call(
     method: string,
@@ -137,7 +142,7 @@ void describe("a connected chat on serve:system", () => {
     });
 
   /** The app's connection to the person: authorize, their consent on the page, the code for a token. */
-  async function connect(clientId: string, approve = true): Promise<string> {
+  async function connect(clientId: string): Promise<string> {
     const verifier = randomBytes(32).toString("base64url");
     const asking = new URLSearchParams({
       client_id: clientId,
@@ -157,26 +162,15 @@ void describe("a connected chat on serve:system", () => {
     const page = await (
       await asBrowser("GET", consent.pathname + consent.search)
     ).text();
-    // The person is told what they're giving it before they give it.
-    match(page, /Read what you can read/);
-    match(page, /Comment on issues and pull requests as you/);
-    match(page, /Send messages as you/);
-    match(page, /Start your agents that aren(?:'|&#39;)t running/);
-    match(page, /Write down a program for you to start/);
-    match(page, /answer them when they say one is done/);
-    match(page, /Stop your agents\. Only you can start a stopped one again/);
-    // What the page names beyond every connection's is what its form sends back.
-    const acts = [...page.matchAll(/name="act" value="([a-z]+)"/g)].map(
-      (m) => m[1] ?? "",
-    );
-    deepStrictEqual(acts, ["goals", "stop"]);
+    // The person is told what they're giving it before they give it: everything they can do.
+    match(page, /can do anything you can do on githost/);
+    doesNotMatch(page, /name="act"/);
     const approved = await asBrowser(
       "POST",
       consent.pathname + consent.search,
       [
         ["req", req],
         ["action", "approve"],
-        ...(approve ? acts.map((a): [string, string] => ["act", a]) : []),
       ],
     );
     const back = new URL(approved.headers.get("location") ?? "", base);
@@ -259,7 +253,6 @@ void describe("a connected chat on serve:system", () => {
         },
       ],
     });
-    appId = clientId;
     chat = await connect(clientId);
   });
 
@@ -270,31 +263,25 @@ void describe("a connected chat on serve:system", () => {
     app?.close();
   });
 
-  void it("lists what a connection has, and of the writing tools only a person's own words and a restart", async () => {
+  void it("lists what its person does, and none of an agent's own session's", async () => {
     const tools = field(await rpc(chat, "tools/list", {}), "tools");
     ok(Array.isArray(tools));
-    const names = tools.map((t: unknown) => field(t, "name"));
-    for (const name of ["record", "search"]) ok(names.includes(name), name);
-    deepStrictEqual(
-      tools
-        .filter(
-          (t: unknown) => field(t, "annotations", "readOnlyHint") === false,
-        )
-        .map((t: unknown) => field(t, "name"))
-        .sort((a: unknown, b: unknown) => String(a).localeCompare(String(b))),
-      // A person reaches their agents from Claude (program#379): a comment and a message are the
-      // person's own words, and start_agent only restarts (it takes no grant, so it makes none).
-      // The goals and the stop are ones they approved by name on the Connect page.
-      [
-        "answer_goal",
-        "comment",
-        "propose_program",
-        "send",
-        "set_goal",
-        "start_agent",
-        "suspend_agent",
-      ],
-    );
+    const names = tools.map((t: unknown) => String(field(t, "name")));
+    for (const name of [
+      "record",
+      "search",
+      "commit_files",
+      "open_pull_request",
+      "start_agent",
+      "unsuspend_agent",
+      "fund",
+      "set_grant",
+      "waiting_for_me",
+      "propose_program",
+    ])
+      ok(names.includes(name), name);
+    for (const name of ["turn_end", "goal_done", "report_usage", "status"])
+      ok(!names.includes(name), name);
   });
 
   void it("reads a file, a directory, the history and a search as the person", async () => {
@@ -397,7 +384,7 @@ void describe("a connected chat on serve:system", () => {
     );
   });
 
-  void it("asks what's waiting, answers a goal in words, and stops an agent, as approved", async () => {
+  void it("asks what's waiting, answers a goal in words, and stops an agent and starts it again", async () => {
     const agent = "ines/scout";
     const words = async (token: string, name: string, args: object) => {
       const r = await rpc(token, "tools/call", { name, arguments: args });
@@ -428,22 +415,6 @@ void describe("a connected chat on serve:system", () => {
     const seen = await words(chat, "agent", { agent });
     strictEqual(field(seen.data, "goal", "state"), "says_done");
 
-    // An app connected without the acts can ask, and can't answer or stop anything.
-    const older = await connect(appId, false);
-    match(
-      (await words(older, "waiting_for_me", {})).text,
-      /says its goal is done/,
-    );
-    for (const [name, args] of [
-      ["answer_goal", { agent, answer: "done", reason: "Fine." }],
-      ["set_goal", { agent, goal: { text: "Sell teapots" } }],
-      ["suspend_agent", { agent }],
-    ] as const) {
-      const r = await words(older, name, args);
-      ok(r.refused, name + ": " + r.text);
-      match(r.text, /connect it again to allow it/);
-    }
-
     const notYet = await words(chat, "answer_goal", {
       agent,
       answer: "not_yet",
@@ -469,7 +440,7 @@ void describe("a connected chat on serve:system", () => {
       null,
     );
 
-    // Stopped from the chat, and nothing in the chat starts it again.
+    // Stopped from the chat, and started again from it, as its person would.
     const stopped = await words(chat, "suspend_agent", {
       agent,
       reason: "Enough for today.",
@@ -477,16 +448,22 @@ void describe("a connected chat on serve:system", () => {
     ok(!stopped.refused, stopped.text);
     match(
       stopped.text,
-      /^Stopped\. scout can change nothing on githost until you start it again from its page/,
+      /^Stopped\. scout can change nothing on githost until you start it again, here or from its page/,
     );
     const again = await words(chat, "start_agent", { agent });
     ok(again.refused);
     match(
       again.text,
-      /^You stopped scout just now\. Start it again from its page: /,
+      /^You stopped scout just now\. To start it again, lift the stop /,
     );
     const stands = await words(chat, "agent", { agent });
     match(JSON.stringify(field(stands.data, "suspended")), /Enough for today/);
+    const lifted = await words(chat, "unsuspend_agent", { agent });
+    ok(!lifted.refused, lifted.text);
+    strictEqual(
+      field((await words(chat, "agent", { agent })).data, "suspended"),
+      null,
+    );
   });
 
   void it("proposes it in a repository they have, and the page opens on it", async () => {

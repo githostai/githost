@@ -42,7 +42,6 @@ import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as ClaudeDomain from "../claude/claude-domain.ts";
 import * as CodespacesOps from "../codespaces/codespaces-ops.ts";
 import * as ConnectorDomain from "../connector/connector-domain.ts";
-import * as ConnectorOps from "../connector/connector-ops.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as DeviceDomain from "../device/device-domain.ts";
 import * as CredentialDomain from "../credential/credential-domain.ts";
@@ -376,7 +375,6 @@ class AccountDomain extends DurableObject<Env> {
     const access: Account.ContextAccess = { context, caller, rid };
     AgentsOps.requireFreshSeal(access);
     DeletionOps.refuseWhileDeleted(access, key);
-    ConnectorOps.requireOpen(access, route);
     switch (key) {
       case "POST /pitr/ended":
         BudgetSpendOps.endRuns(context);
