@@ -2,7 +2,6 @@
 // site): the page's own name where githost can name it, as other back links do, and undefined where it
 // can't, for the caller's general words.
 
-
 /** pages/agents/*.astro: lists, not an agent. */
 const AGENTS_LISTS: ReadonlySet<string> = new Set([
   "everyone",
