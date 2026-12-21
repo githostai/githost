@@ -81,15 +81,26 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const its = typeof made.token === "string" ? made.token : "";
   const repo = "/api/v3/repos/mara/tides";
-  // Its grant reaches the repository a moment after it's made.
+  // Her own repository's collaborator as well as named in its grant, and readable a moment later.
+  await call("PUT", `${repo}/collaborators/mara%2Falmanac`, seed.token, {
+    permission: "write",
+  });
   const from = Date.now();
+  let sees = 0;
   while (Date.now() - from < 60_000) {
-    const r = await fetch(`${base}${repo}`, {
-      headers: { authorization: `Bearer ${its}` },
-    });
-    if (r.status === 200) break;
+    sees = (
+      await fetch(`${base}${repo}`, {
+        headers: { authorization: `Bearer ${its}` },
+      })
+    ).status;
+    if (sees === 200) break;
     await new Promise((d) => setTimeout(d, 250));
   }
+  check(
+    "almanac sees mara/tides",
+    sees === 200,
+    `${String(sees)} after ${String(Date.now() - from)} ms`,
+  );
   const main = await call("GET", `${repo}/git/ref/heads/main`, its);
   const sha = (main.object as { sha?: string } | undefined)?.sha ?? "";
   await call("POST", `${repo}/git/refs`, its, {
