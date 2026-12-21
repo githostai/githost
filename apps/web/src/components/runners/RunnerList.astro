@@ -14,7 +14,7 @@ import RunnerRows from "./RunnerRows.astro";
 import Time from "../Time.astro";
 import type { Runner } from "../../lib/sessions";
 import type { RemovedRunner } from "../../lib/account/runners";
-import { joinCommand, UNINSTALL, type JoinMade } from "../../lib/account/join";
+import { joinCommand, UNINSTALL, UNINSTALL_WINDOWS, type JoinMade } from "../../lib/account/join";
 
 interface Props {
   runners: Runner[];
@@ -44,18 +44,28 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
         <h3 class="rl-made-h">Add a computer</h3>
         <ol class="rl-steps">
           <li>
-            <p>On the computer you're adding, open a terminal and run this. It installs githost-runner and joins with a code:</p>
+            <p>On the computer you're adding, open a terminal and run this. It installs githost-runner with Homebrew, on a Mac or Linux, and joins with a code:</p>
             <div class="rl-cmd-box" data-copy-scope>
               <pre class="rl-cmd"><code id="join-command">{joinCommand(host, made.code).slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
               <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>
               <p class="sr-only" role="status"><span class="copy-status"></span></p>
             </div>
+            <details class="rl-windows">
+              <summary>On Windows, in PowerShell</summary>
+              <div class="rl-cmd-box" data-copy-scope>
+                <pre class="rl-cmd"><code id="join-command-windows">{joinCommand(host, made.code, true).slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
+                <button type="button" class="btn copy-btn" data-copy="join-command-windows" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the Windows command</span></button>
+                <p class="sr-only" role="status"><span class="copy-status"></span></p>
+              </div>
+              <p class="rl-hint">To take it off later, stop githost-runner (Ctrl-C) and run <code>githost-runner leave</code>. Once that has finished, this removes it:</p>
+              <pre class="rl-cmd"><code>{UNINSTALL_WINDOWS}</code></pre>
+            </details>
             <p class="rl-hint">The code works once, for 15 minutes, and is shown only here. Don't send it to anyone. Joining marks the agents' folders as trusted in Claude Code's settings there (<code>~/.claude.json</code>); <code>githost-runner leave</code> undoes it.</p>
           </li>
           <li><p>githost-runner shows three words and asks whether {whose === "you" ? "your" : `${whose}'s`} agents may work on the computer. This page moves on by itself and shows three words too. If they're the same, answer yes there. If not, answer no.</p></li>
           <li><p>Add the computer here. Agents work there while githost-runner is running, and stop when it stops.</p></li>
         </ol>
-        <p class="rl-hint">To take the computer off later, run <code>{UNINSTALL}</code> there.</p>
+        <p class="rl-hint">To take the computer off later, stop githost-runner (Ctrl-C) and run <code>{UNINSTALL}</code> there.</p>
       </div>
       <div class="set-foot">
         <Button href={`${here}/join/${encodeURIComponent(made.id)}`}>I've run the command</Button>
@@ -130,6 +140,8 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
   .rl-steps > li::before { content: counter(rl-step); grid-column: 1; grid-row: 1; display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; border-radius: var(--radius-full); border: 1px solid var(--border-default); font-size: var(--text-xs); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
   /* The command wraps rather than scrolls, so the code in it is read whole on a phone. */
   .rl-cmd-box { display: flex; align-items: flex-start; gap: var(--space-inline); }
+  .rl-windows { display: grid; gap: var(--space-inline); margin-top: var(--space-inline); }
+  .rl-windows > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
   .rl-cmd { flex: 1; margin: 0; padding: var(--space-inline) var(--space-parts); background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
   /* The code is read and typed whole: it never breaks across lines. */
   .rl-code { white-space: nowrap; font-weight: var(--fw-semibold); }

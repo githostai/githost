@@ -4786,6 +4786,14 @@ void describe("server rendering", () => {
         `>brew install githostai/tap/githost-runner &amp;&amp; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
       ),
     );
+    // Windows has no Homebrew: the same code, in PowerShell, with install.ps1, and how to take it off there.
+    assert.match(
+      madeHtml,
+      new RegExp(
+        `>irm https://raw\\.githubusercontent\\.com/githostai/githost/main/scripts/release/install\\.ps1 \\| iex; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
+      ),
+    );
+    assert.match(madeHtml, /Remove-Item -Recurse -Force \$f/);
     const joinPath = `/settings/runners/join/101-${"0".repeat(31)}1`;
     assert.match(madeHtml, new RegExp(`href="${joinPath}"`));
     // The three words are compared before the yes at the computer, not after it.

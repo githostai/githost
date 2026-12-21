@@ -109,19 +109,27 @@ export const refuseJoin = (
     JoinClient.refuse(a, { accountId }, id),
   );
 
-/** Installing githost-runner, and taking it off again. */
+/** Installing githost-runner, and taking it off again: Homebrew on a Mac or Linux, install.ps1 in Windows' PowerShell. */
 export const INSTALL = "brew install githostai/tap/githost-runner";
+export const INSTALL_WINDOWS =
+  "irm https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.ps1 | iex";
 export const UNINSTALL =
   "githost-runner leave && brew uninstall githost-runner";
+/** Windows' second step, once `githost-runner leave` has finished: its folder, and that folder on the PATH. PowerShell
+ * 5.1 has no `&&`, and leave can stop before removing anything, so it's run on its own after. */
+export const UNINSTALL_WINDOWS =
+  "$f = \"$env:LOCALAPPDATA\\Programs\\githost-runner\"; Remove-Item -Recurse -Force $f; [Environment]::SetEnvironmentVariable('Path', (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -ne $f -and $_ -ne '' }) -join ';'), 'User')";
 
 /**
  * The command a person types on the computer: githost-runner installed, then joined with the code; `--host`
  * only where this githost isn't githost.ai.
  */
-export const joinCommand = (origin: string, code: string): string =>
-  origin === "https://githost.ai"
-    ? `${INSTALL} && githost-runner join ${code}`
-    : `${INSTALL} && githost-runner join --host ${origin} ${code}`;
+export const joinCommand = (
+  origin: string,
+  code: string,
+  windows = false,
+): string =>
+  `${windows ? `${INSTALL_WINDOWS}; ` : `${INSTALL} && `}githost-runner join ${origin === "https://githost.ai" ? "" : `--host ${origin} `}${code}`;
 
 /** A form's text field, "" for none or a file. */
 const text = (form: FormData, name: string): string => {
