@@ -688,6 +688,7 @@ async function forget(reads: Reads, accountId: number): Promise<void> {
 
 export type { Admission, External, LinkRefusal, LinkUsed, Refusal, Settings };
 export {
+  settingsFrom,
   forget,
   issueLink,
   liveLink,

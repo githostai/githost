@@ -64,6 +64,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
   "-/ui.astro": 2,
   "404.astro": 2,
+  "-/deleted-org/[org].astro": 6, // a deleted organization's page, rewritten to from [org].astro and counted there: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1), plus the shell's 2
   "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
   "-/edit-conflict.astro": 2, // an edit refused because its text changed since, with both versions: counted in the page it stands for; asked for directly, the shell's alone
@@ -199,7 +200,7 @@ export const CEILINGS: Record<string, number> = {
   // Home's rows: its calls declare at most 995 read, within a budget of 1,000 (the wiki's "What the main pages
   // read"). Measured on a program-sized team: 671. Its calls are 20 of web's 21: one to spare, so whatever
   // Home reads next fits, and the one after it takes a call away first.
-  "index.astro": 20, // the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
+  "index.astro": 21, // a site administrator's security fix waiting (1); the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
   "new.astro": 6,
   "new/program.astro": 22, // opened, 6 to 10: the shell's 2, a proposal (1), whom it may belong to, where it could run (2), whether the lead's name is free (1), a repository they have (3); the press's first part adds up to 9 (lib/account/start-program.ts: the repository, its files and the issue, each written down), and one after a lost answer looks that one up instead
   "new/program/[id].astro": 16, // the shell's 2; the proposal (1), then the issue, the session and the budget (3) and the comments' HTML (3); telling the lead names whom it mentions and comments (2). The press's second part, before there's a lead to read: the press (1), the lead and its record (2, or 6 when an earlier answer was lost and it's looked up), its access and where it runs (2), an earlier session (1, on a press after one that made the lead), the session and its record (2)
@@ -319,6 +320,8 @@ export const CEILINGS: Record<string, number> = {
   // refused (auth, the directory, the Tenant: 3) draws the list again. While some organizations haven't
   // told their owners, the list asks four of them and is read again (+6).
   "settings/instance/organizations.astro": 14,
+  // The shell's 2 and the sign-in info, then auth's one answer.
+  "settings/instance/version.astro": 4,
   // The shell's 2, the person's identities, the enabled providers.
   "settings/sign-in.astro": 4,
   "settings/index.astro": 2,
@@ -600,7 +603,7 @@ export function budgetRecorder(pagesDir: string) {
       for (const f of Object.keys(CEILINGS))
         if (!files.includes(f))
           problems.push(`a ceiling for a page that doesn't exist: ${f}`);
-      // 404, 429, 500, -/refused, -/kept.astro and -/edit-conflict.astro render inside another page's invocation
+      // 404, 429, 500, -/refused, -/kept.astro, -/deleted-org and -/edit-conflict.astro render inside another page's invocation
       // (a rewrite, a throw), so they're counted there; their ceilings bind only a direct request.
       for (const f of files)
         if (
@@ -611,6 +614,7 @@ export function budgetRecorder(pagesDir: string) {
           f !== "500.astro" &&
           f !== "-/refused.astro" &&
           f !== "-/kept.astro" &&
+          f !== "-/deleted-org/[org].astro" &&
           f !== "-/edit-conflict.astro"
         )
           problems.push(

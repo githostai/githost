@@ -116,13 +116,36 @@ const anyMember = (sql: SqlStorage): boolean =>
   sql.exec("SELECT 1 FROM project_items WHERE number > 0 LIMIT 1").toArray()
     .length > 0;
 
-/** The issues and pull requests that carry a label, or are in a milestone, from number `from`: `limit` at most. */
+/**
+ * The issues and pull requests that carry a label, or are in a milestone, or (`repository`) are a
+ * Project's item at all, from number `from`: `limit` at most.
+ */
 function carrying(
   sql: SqlStorage,
-  of: { readonly kind: "label" | "milestone"; readonly id: number },
+  of: {
+    readonly kind: "label" | "milestone" | "repository";
+    readonly id: number;
+  },
   from: number,
   limit: number,
 ): number[] {
+  if (of.kind === "repository") {
+    // One seek on the primary key a number, so an issue in many Projects is read once, not once each.
+    const found: number[] = [];
+    let at = Math.max(from, 1);
+    while (found.length < limit) {
+      const [row] = sql
+        .exec<{ number: number }>(
+          "SELECT number FROM project_items WHERE number >= ? ORDER BY number LIMIT 1",
+          at,
+        )
+        .toArray();
+      if (row === undefined) break;
+      found.push(row.number);
+      at = row.number + 1;
+    }
+    return found;
+  }
   return sql
     .exec<{ number: number }>(
       of.kind === "label"
