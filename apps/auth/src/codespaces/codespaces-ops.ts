@@ -4,7 +4,7 @@
 // engine; nothing here sees a value.
 //
 // Who may: the person itself, or an organization's owner, on a full credential (RunnerOps.requireRole
-// "owner"): never an agent, a connector or a fine-grained token, since a user secret reaches every machine
+// "owner"): never an agent or a fine-grained token, since a user secret reaches every machine
 // of the agents that person answers for, and an org's every agent of the org. Two names take more:
 // - CLAUDE_CODE_OAUTH_TOKEN, a subscription's setup-token, and REMOTE_CONTROL_CREDENTIALS_JSON, a
 //   subscriber's claude.ai sign-in, only from a site administrator: Anthropic's terms let only the
@@ -85,7 +85,7 @@ function requireManager(
   if (principal.kind !== "user")
     throw refused(
       kept +
-        " are managed by a person, not an agent or a connector: " +
+        " are managed by a person, not an agent: " +
         (what === "codespaces"
           ? "an agent's machine gets them"
           : "the organization's workflows read them"),

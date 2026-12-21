@@ -99,16 +99,12 @@ function actingOf(
 
 /**
  * Whether the caller presented a credential that could start an agent by hand, as auth judges one
- * (requireFullCredential): a person or an agent with no token limits, never a connector. A
- * fine-grained token is never full, however wide its limits.
+ * (requireFullCredential): a person or an agent with no token limits, an app the person connected
+ * included (githost#583). A fine-grained token is never full, however wide its limits.
  */
 function fullCredential(access: Pick<Repo.ContextAccess, "claims">): boolean {
   const c = decidingClaims(access.claims);
-  return (
-    (c?.kind === "user" || c?.kind === "agent") &&
-    c.token === null &&
-    c.credential.kind !== "connector"
-  );
+  return (c?.kind === "user" || c?.kind === "agent") && c.token === null;
 }
 
 /**
