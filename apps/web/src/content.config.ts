@@ -57,6 +57,9 @@ const changelog = defineCollection({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     /** Its place within its day, 1 the newest. */
     order: z.number().int().positive(),
+    /** When this entry was written, UTC, and never changed after. "Since you last looked" counts by it: an
+     * entry can join a day already read, and renumbering a day moves `order`. `date -u +%FT%TZ` says it. */
+    added: z.iso.datetime(),
     docs: z.object({ href: z.string(), label: z.string() }).optional(),
     /** A picture in assets/cuts/, by its name (components/Cut.astro). */
     shot: z

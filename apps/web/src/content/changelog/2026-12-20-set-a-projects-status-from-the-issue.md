@@ -2,6 +2,7 @@
 title: "Set an issue's Status from its own page"
 date: "2026-12-20"
 order: 2
+added: "2026-12-21T05:09:39Z"
 docs:
   label: "Take an issue"
   href: "/docs/using/issues#take-one"
