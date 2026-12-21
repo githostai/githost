@@ -326,18 +326,23 @@ export async function seedMore({
     };
     await tell("The first thing said.");
     await tell("And the next.");
-    // By offset, as it stands: the download of all of it is put together in the background, and a live
-    // session's is served for a few minutes after it has grown.
+    // By offset, a page at a time to its end, as it stands: the download of all of it is put together in the
+    // background, and a live session's is served for a few minutes after it has grown.
     const transcript = async (): Promise<string> => {
-      const r = await fetch(
-        `${base}${running.path}/${running.id}/transcript?offset=0`,
-        { headers: { authorization: `Bearer ${admin}` } },
-      );
-      const text = await r.text();
-      if (!r.ok) throw new Error(`transcript -> ${String(r.status)}`);
+      let text = "";
+      let next: string | undefined =
+        `${base}${running.path}/${running.id}/transcript?offset=0`;
+      for (let page = 0; next !== undefined; page++) {
+        if (page === 20) throw new Error("transcript: more than 20 pages");
+        const r: Response = await fetch(next, {
+          headers: { authorization: `Bearer ${admin}` },
+        });
+        if (!r.ok) throw new Error(`transcript -> ${String(r.status)}`);
+        text += await r.text();
+        next = /<([^>]+)>; rel="next"/.exec(r.headers.get("link") ?? "")?.[1];
+      }
       return text;
     };
-
     reads.set("transcript", transcript);
     append = async () => {
       try {
