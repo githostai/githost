@@ -16,6 +16,7 @@ import * as StopOps from "../../src/stop/stop-ops.ts";
 import * as StopSql from "../../src/stop/stop-sql.ts";
 import * as StopWalkOps from "../../src/stop/stop-walk-ops.ts";
 import * as WalkSql from "../../src/stop/stop-walk-sql.ts";
+import type * as Walk from "../../src/stop/stop-walk.ts";
 import * as TreeSql from "../../src/tree/tree-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import {
@@ -31,6 +32,8 @@ import {
   setMembers,
   storeRunner,
 } from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
+import { expectWithin } from "./rows-spent.ts";
 
 const stub = (id: number) =>
   env.AccountDomain.getByName(Account.objectName({ accountId: id }));
@@ -156,6 +159,17 @@ const stoppedOf = async (ids: readonly number[]): Promise<boolean[]> => {
   const all: boolean[] = [];
   for (const id of ids) all.push(await isStopped(id));
   return all;
+};
+
+/** How a stopped one stands, with nothing else to say. */
+const STANDS: Walk.Stands = {
+  login: "mona/scout",
+  state: "stopped",
+  ending: null,
+  working: false,
+  outside: false,
+  own: null,
+  refused: null,
 };
 
 /** lead over two, one of them over a third; and one beside them. */
@@ -381,6 +395,91 @@ describe("stopping an agent with everyone under it", () => {
       await StopWalkOps.step(context);
     });
     expect(before - (await waiting())).toBe(8);
+  });
+
+  it("reads and writes no more than its routes and messages declare, at a hundred agents", async () => {
+    await world();
+    expect((await construct("agent")).status).toBe(201);
+    const { person, agent } = ACCOUNTS;
+    const wide = 100;
+    await within(person, (c) => {
+      for (let i = 1; i <= wide; i++)
+        TreeSql.insertChild(c.sql, 2 ** 40 + 900_000 + i, 1);
+    });
+    // The one that's really there names a full page of its own.
+    await within(agent, (c) => {
+      for (let i = 1; i <= 50; i++)
+        TreeSql.insertChild(c.sql, 2 ** 40 + 800_000 + i, 1);
+    });
+    const top = await countRowsAt("person");
+    const under = await countRowsAt("agent");
+    await as("person", person, "PUT", "/stop/tree");
+    expectWithinRoute("PUT /stop/tree", top(), wide);
+    await as("person", person, "PUT", "/stop/tree");
+    expectWithinRoute("PUT /stop/tree", top(), wide);
+    under();
+    await as("person", person, "GET", "/stop/tree?which=all");
+    expectWithinRoute("GET /stop/tree", top(), wide);
+
+    // A step of agents that each name a full page, as the walk writes it.
+    await within(person, (c) => {
+      const due = WalkSql.due(c.sql, person, Date.now(), 8);
+      for (const [n, m] of due.entries()) {
+        WalkSql.answered(c.sql, person, m.memberId, STANDS, {
+          after: 1,
+          at: Date.now(),
+        });
+        WalkSql.add(
+          c.sql,
+          person,
+          Array.from({ length: 50 }, (_, i) => 2 ** 41 + n * 50 + i),
+          Date.now(),
+        );
+      }
+      WalkSql.nextDue(c.sql, person);
+    });
+    const step = top();
+    expectWithin("stop/step", step);
+
+    // The one that's there, asked, and started again.
+    const call = async (path: string, extra: object) => {
+      const answer = await send(
+        agent,
+        await serviceSeal("auth", "stop-tree", { for: person }),
+        "POST",
+        path,
+        {
+          root: { id: person, login: "mona", ownerId: person },
+          asked: { id: person, login: "mona", rank: "person" },
+          cause: null,
+          ...extra,
+        },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    };
+    await call("/stop/tree", {
+      mark: {
+        at: 1,
+        by: { id: person, login: "mona", rank: "person" },
+        why: "",
+      },
+      after: 0,
+    });
+    expectWithinRoute("POST /stop/tree", under());
+    await call("/stop/tree/lift", {});
+    expectWithinRoute("POST /stop/tree/lift", under());
+    top();
+    const told = await send(
+      person,
+      await serviceSeal("auth", "stop-tree", { for: agent }),
+      "POST",
+      "/stop/told",
+      { kind: "stands", stands: STANDS },
+    );
+    expect(told.status).toBe(204);
+    expectWithinRoute("POST /stop/told", top());
+    await as("person", person, "DELETE", "/stop/tree");
+    expectWithinRoute("DELETE /stop/tree", top(), 500);
   });
 
   it("ends a session at work, says it's stopping until its computer answers, and it carries on after", async () => {

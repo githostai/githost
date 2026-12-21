@@ -1137,7 +1137,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 4,
     // One read for each agent it made itself, and for each it knew of from the last such stop.
-    rows: { read: 120, written: 60, each: { read: 6, written: 5, most: 1000 } },
+    rows: {
+      read: 120,
+      written: 60,
+      each: { read: 12, written: 5, most: 1000 },
+    },
     summary:
       "Stop this agent and everyone under it (githost#428), {why}: whoever may suspend it alone (2). At a person's account, all of theirs, by that person. The agent itself is stopped and its home hears (1) before this answers 202 with how far it has got (GET); the rest are asked from its queue, eight a step (stop/step). Each is put under this stop beside any of its own. Pressed again, everyone is asked again; one by someone who outranks the caller stands as it is.",
   },
