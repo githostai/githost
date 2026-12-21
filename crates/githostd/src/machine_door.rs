@@ -38,6 +38,10 @@
 //!   `PUT ?path=&tab=&act=remove` lets it go, and so does a `PUT /file` with that `tab`. `GET ?path=&saved=1`: that
 //!   person's last save of the file, with what it was `over`. `x-githost-by` names them. Only of the machine's own
 //!   folder: with `as=` it's 404.
+//! - `PUT /commit?path=<clone>&author_name=&author_email=` with `{files?, message?, branch?, push?}`: commits those
+//!   files as that person, on a new `branch` when it's given, and pushes (commit.rs). Answers a JSON object a line:
+//!   `{said}` as git prints, then `{done: {commit, pushed, why}}`. In an agent's machine it commits and never pushes
+//!   (`agents-machine`), since git is signed in as the agent there.
 //! - `GET /tar?path=`: the folder as a .tar.gz, streamed, with no digest: gzip's CRC-32 is its only
 //!   check.
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
@@ -64,6 +68,11 @@
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
 //!   `{ports: [{port, program, since}]}`, `since` when the program started.
+//! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
+//!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
+//!   WebSocket's too, but with nothing of githost's in its head, and its final head saying
+//!   `Connection: close`. The page's own `Origin` comes as `x-githost-app-origin`, since a request with an
+//!   `Origin` is refused here.
 //! - `GET /shell?terminal=&as=&cols=&rows=`: a WebSocket that joins one of this person's terminals
 //!   (terminals.rs), a login shell in the machine's folder.
 //!   `as=<session>`, githost's id for it, is a shell that works as that agent: its folder, its name, its
@@ -83,7 +92,8 @@
 //!     for programs that ask; `{"end":true}`, end the terminal.
 //! - `GET /used`: `{"acted_secs","stirred_secs"}`: how long since a person last clearly did something here, and
 //!   since the last sign of any use. Typing in a terminal or a file, opening a terminal, saving a file and
-//!   connecting over SSH are acts, and so is a read whose request says `asked=1`, since only the page knows that somebody pressed for
+//!   connecting over SSH are acts, and so is a read whose request says `asked=1`, or an app's page githost says
+//!   a person opened (`x-githost-visit: 1` on `/port`), since only the page knows that somebody pressed for
 //!   it. A printed line, any other read and an SSH connection's bytes are signs. An open page is neither, nor
 //!   what it asks by itself (`auto=1`),
 //!   nor a size, nor what a program prints to draw itself again at a new one.
@@ -125,6 +135,16 @@ pub fn key() -> &'static str {
 
 /// Connections the door answers at once (shells included).
 const MAX_OPEN: usize = 256;
+/// Connections taken at once, whatever they turn out to ask.
+#[cfg(unix)]
+const MAX_CONNECTIONS: usize = MAX_OPEN + MAX_APP;
+#[cfg(not(unix))]
+const MAX_CONNECTIONS: usize = MAX_OPEN;
+/// A request's head, at most: an app's cookies and a long address are in it.
+const MAX_HEAD: usize = 64 << 10;
+/// Requests to apps' ports carried at once, beside those: a page can ask for a hundred files together.
+#[cfg(unix)]
+const MAX_APP: usize = 256;
 /// Entries `/ls` lists.
 const MAX_ENTRIES: usize = 2000;
 /// Bytes `/file` reads at once.
@@ -227,6 +247,9 @@ pub struct Door {
     used: Arc<Mutex<Used>>,
     tunnels: AtomicUsize,
     open: AtomicUsize,
+    /// Requests to apps' ports being carried.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "no app's port on Windows"))]
+    apps: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
     searches: find::Searches,
@@ -234,6 +257,40 @@ pub struct Door {
 }
 
 impl Door {
+    /// A new terminal for each person with a shell here, running `line` as its person would type it, so
+    /// a window already open on another sees it in the list and can go to it. How many were opened.
+    #[cfg(unix)]
+    pub fn open_running(&self, line: &str) -> Result<usize, String> {
+        use crate::terminals::{Setup, Which};
+        let people = self.terminals.people();
+        if people.is_empty() {
+            return Ok(0);
+        }
+        let mut env = self.machine.env(None)?;
+        for (name, value) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
+            if !env.iter().any(|(k, _)| k == name) {
+                env.push((name.into(), value.into()));
+            }
+        }
+        let folder = self.machine.folder(None)?;
+        let program = login_shell(&env);
+        for by in &people {
+            let line = line.to_string();
+            self.terminals.open(by, &Which::New, None, |_| Setup {
+                shell: &program,
+                run: None,
+                folder: &folder,
+                env: &env,
+                // The window that joins it gives its own size.
+                cols: 80,
+                rows: 24,
+                greeting: None,
+                first: Some(Box::new(move || Some(line))),
+            })?;
+        }
+        Ok(people.len())
+    }
+
     /// A door with `key`, None when the key is empty (the door then doesn't open).
     pub fn new(key: &str, machine: impl Machine + 'static) -> Option<Arc<Door>> {
         if key.is_empty() {
@@ -252,6 +309,7 @@ impl Door {
             used,
             tunnels: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
+            apps: AtomicUsize::new(0),
             #[cfg(unix)]
             terminals: Arc::new(crate::terminals::Terminals::new(move |how| {
                 noted.lock().unwrap_or_else(|e| e.into_inner()).note(how);
@@ -336,7 +394,7 @@ impl Door {
     }
 }
 
-/// A tunnel open on the door, which keeps the machine up.
+/// A tunnel open on the door, or git at work for a page, which keeps the machine up.
 #[cfg(unix)]
 pub(crate) struct Held(Arc<Door>);
 
@@ -354,7 +412,7 @@ pub fn serve(door: Arc<Door>, port: u16) -> std::io::Result<u16> {
     let bound = l.local_addr()?.port();
     std::thread::spawn(move || {
         for mut s in l.incoming().flatten() {
-            if door.open.fetch_add(1, Ordering::SeqCst) >= MAX_OPEN {
+            if door.open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
                 door.open.fetch_sub(1, Ordering::SeqCst);
                 let _ = s.write_all(&plain(503, "too many connections at once; try again"));
                 continue;
@@ -394,15 +452,15 @@ fn linger(mut s: TcpStream) {
 }
 
 /// One request's head.
-struct Head {
-    method: String,
-    path: String,
-    query: Vec<(String, String)>,
-    headers: Vec<(String, String)>,
+pub(crate) struct Head {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) query: Vec<(String, String)>,
+    pub(crate) headers: Vec<(String, String)>,
 }
 
 impl Head {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
@@ -436,7 +494,7 @@ fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Head>> {
             return Ok(None);
         }
         total += n;
-        if total > 16 << 10 {
+        if total > MAX_HEAD {
             return Ok(None);
         }
         let l = l.trim_end_matches(['\r', '\n']).to_string();
@@ -545,6 +603,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         ("PUT", "/file" | "/draft") => door.note(Use::Act),
         // A read somebody asked for and one the page made by itself look the same here, so the page says.
         _ if h.param("asked") == Some("1") => door.note(Use::Act),
+        // What an app's page asks for by itself is a sign; a page githost says a person opened is an act.
+        (_, "/port") if h.header("x-githost-visit") == Some("1") => door.note(Use::Act),
         _ => door.note(Use::Sign),
     }
     if h.path == "/health" {
@@ -555,6 +615,21 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             "acted_secs": door.last_act().elapsed().as_secs(),
             "stirred_secs": door.last_activity().elapsed().as_secs(),
         })));
+    }
+    #[cfg(unix)]
+    if h.path == "/port" {
+        if door.apps.fetch_add(1, Ordering::SeqCst) >= MAX_APP {
+            door.apps.fetch_sub(1, Ordering::SeqCst);
+            return w.write_all(&plain(503, "too many requests at once; try again"));
+        }
+        let carried = crate::app_port::carry(&h, r, w);
+        door.apps.fetch_sub(1, Ordering::SeqCst);
+        return carried;
+    }
+    // Beside those, so a page's many requests never keep a person out of their files and terminals.
+    let apps = door.apps.load(Ordering::SeqCst);
+    if door.open.load(Ordering::SeqCst).saturating_sub(apps) > MAX_OPEN {
+        return w.write_all(&plain(503, "too many connections at once; try again"));
     }
     // githost's containers are Linux: neither a tunnel nor a shell is served anywhere else.
     #[cfg(unix)]
@@ -638,6 +713,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 Err((status, why)) => plain(status, &why),
             })
         }
+        ("PUT", "/commit") => commit(door, &folder, rel, &h, &mut r, &mut w),
         ("GET" | "PUT", "/draft") => {
             let Some(kept) = kept_of(door, &h) else {
                 return w.write_all(&plain(
@@ -719,6 +795,7 @@ fn reason(status: u16) -> &'static str {
         422 => "Unprocessable Content",
         426 => "Upgrade Required",
         500 => "Internal Server Error",
+        502 => "Bad Gateway",
         503 => "Service Unavailable",
         _ => "Error",
     }
@@ -747,8 +824,18 @@ fn plain(status: u16, text: &str) -> Vec<u8> {
     typed(status, refusal_type(status), text)
 }
 
+/// `plain`, with these headers beside its own.
+pub(crate) fn plain_with(status: u16, text: &str, more: &[(&str, &str)]) -> Vec<u8> {
+    typed_with(status, refusal_type(status), text, more)
+}
+
 /// `plain`, a refusal's type said as `why` where its status alone doesn't tell it.
 fn typed(status: u16, why: &str, text: &str) -> Vec<u8> {
+    typed_with(status, why, text, &[])
+}
+
+/// `typed`, with these headers beside its own.
+fn typed_with(status: u16, why: &str, text: &str, more: &[(&str, &str)]) -> Vec<u8> {
     let (kind, body) = if status >= 400 {
         (
             "application/json",
@@ -757,8 +844,9 @@ fn typed(status: u16, why: &str, text: &str) -> Vec<u8> {
     } else {
         ("text/plain; charset=utf-8", format!("{text}\n"))
     };
+    let more: String = more.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {}\r\nContent-Type: {kind}\r\n{more}Cache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         reason(status),
         body.len()
     )
@@ -1035,6 +1123,109 @@ fn remember_save(
     }
 }
 
+/// `PUT /commit`: what git prints is told as it's printed, a JSON object a line, and how it ended last.
+fn commit(
+    door: &Arc<Door>,
+    folder: &Path,
+    rel: &str,
+    h: &Head,
+    body: &mut impl Read,
+    w: &mut TcpStream,
+) -> std::io::Result<()> {
+    let clone = match inside(folder, rel) {
+        Ok(p) if crate::commit::is_clone(&p) => p,
+        Ok(_) => return w.write_all(&plain(400, "no clone is there")),
+        Err((status, why)) => return w.write_all(&plain(status, &why)),
+    };
+    let (Some(name), Some(email)) = (h.param("author_name"), h.param("author_email")) else {
+        return w.write_all(&plain(403, "a commit is by someone, and nobody is named"));
+    };
+    let bytes = match body_of(h, body, MAX_FRAME) {
+        Ok(b) => b,
+        Err((status, kind, why)) => return w.write_all(&typed(status, kind, &why)),
+    };
+    let Ok(mut ask) = serde_json::from_slice::<crate::commit::Ask>(&bytes) else {
+        return w.write_all(&plain(
+            400,
+            "the body is `{files?, message?, branch?, push?}`",
+        ));
+    };
+    if !ask.files.is_empty() && ask.message.trim().is_empty() {
+        return w.write_all(&plain(400, "a commit says what it does, in `message`"));
+    }
+    // In an agent's machine git is signed in as the agent, and a person's push there would go on the record as its.
+    let theirs = door.machine.asked(OfCodespace::State).is_some();
+    let held = ask.push && !theirs;
+    ask.push &= theirs;
+    if held && ask.files.is_empty() {
+        return w.write_all(&typed(
+            409,
+            "agents-machine",
+            "a push from here would be the agent's, not yours",
+        ));
+    }
+    // The same environment as a terminal in that folder: the agent's session's with `as=`, else the machine's own.
+    let env = match door.machine.env(whose(h)) {
+        Ok(mut env) => {
+            env.retain(|(k, _)| k != KEY_ENV);
+            env
+        }
+        Err(e) => return w.write_all(&plain(503, &e)),
+    };
+    let git = crate::commit::Git {
+        clone: &clone,
+        env,
+        by: (name.to_string(), email.to_string()),
+    };
+    w.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+    )?;
+    // A hook can run a whole test suite, and the machine stays up for it.
+    #[cfg(unix)]
+    let _held = door.hold();
+    // A page that goes doesn't stop a commit halfway: what it isn't there to hear is let go.
+    let mut say = |v: serde_json::Value| {
+        let _ = w.write_all(format!("{v}\n").as_bytes());
+    };
+    let done = git.go(&ask, &mut |line| say(serde_json::json!({ "said": line })));
+    let end = match done {
+        Ok(mut d) => {
+            if held && d.why.is_none() {
+                d.why = Some("agents-machine");
+            }
+            serde_json::json!({ "done": d })
+        }
+        Err(e) => {
+            say(serde_json::json!({ "said": format!("git couldn't be run: {e}\n") }));
+            serde_json::json!({ "done": crate::commit::Done { why: Some("git"), ..Default::default() } })
+        }
+    };
+    say(end);
+    Ok(())
+}
+
+/// A call's whole body, of a length said or chunked, at most `most` bytes.
+fn body_of(h: &Head, body: &mut impl Read, most: u64) -> Result<Vec<u8>, crate::unsaved::Refused> {
+    let mut bytes = Vec::new();
+    let chunked = h
+        .header("transfer-encoding")
+        .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"));
+    let read = if chunked {
+        Chunked::new(body).take(most + 1).read_to_end(&mut bytes)
+    } else {
+        let len: u64 = h
+            .header("content-length")
+            .and_then(|v| v.parse().ok())
+            .ok_or((411, "length-required", "say its Content-Length".to_string()))?;
+        body.take(len.min(most + 1)).read_to_end(&mut bytes)
+    };
+    read.map_err(|e| (400, "invalid", format!("the body: {e}")))?;
+    if bytes.len() as u64 > most {
+        return Err((413, "too-large", format!("at most {most} bytes")));
+    }
+    Ok(bytes)
+}
+
 /// The most a `PUT /draft` may be: two texts, as JSON writes them.
 const MAX_DRAFT: u64 = 16 << 20;
 
@@ -1071,25 +1262,7 @@ fn draft(
         return Ok(json!({}));
     }
     let bad = |why: String| (400, "invalid", why);
-    let mut bytes = Vec::new();
-    let chunked = h
-        .header("transfer-encoding")
-        .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"));
-    let read = if chunked {
-        Chunked::new(body)
-            .take(MAX_DRAFT + 1)
-            .read_to_end(&mut bytes)
-    } else {
-        let len: u64 = h
-            .header("content-length")
-            .and_then(|v| v.parse().ok())
-            .ok_or((411, "length-required", "say its Content-Length".to_string()))?;
-        body.take(len.min(MAX_DRAFT + 1)).read_to_end(&mut bytes)
-    };
-    read.map_err(|e| bad(format!("the body: {e}")))?;
-    if bytes.len() as u64 > MAX_DRAFT {
-        return Err((413, "too-large", format!("at most {MAX_DRAFT} bytes")));
-    }
+    let bytes = body_of(h, body, MAX_DRAFT)?;
     let sent = serde_json::from_slice(&bytes)
         .map_err(|_| bad("the body is `{etag, base?, text}`".into()))?;
     let u = kept.keep(rel, tab, sent)?;
@@ -2218,11 +2391,8 @@ fn shell(
 mod tests {
     use super::*;
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("githostd-door-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d.canonicalize().unwrap()
+    fn tmp(name: &str) -> crate::util::TestDir {
+        crate::util::TestDir::new(&format!("door-{name}"))
     }
 
     struct Here(PathBuf);
@@ -2339,7 +2509,7 @@ mod tests {
         let d = tmp("machine");
         let (_, agents) = door_on(&d);
         assert_eq!(get(agents, "/machine").0, 404);
-        let door = Door::new("k3y", Busy(d.clone())).unwrap();
+        let door = Door::new("k3y", Busy(d.to_path_buf())).unwrap();
         let port = serve(door.clone(), 0).unwrap();
         let before = door.last_activity();
         let (status, _, body) = get(port, "/machine");
@@ -2729,6 +2899,56 @@ mod tests {
         assert!(d.join("moved").symlink_metadata().is_err());
     }
 
+    #[test]
+    fn a_commit_is_by_whoever_is_named_and_an_agents_machine_pushes_nothing() {
+        let d = tmp("commit");
+        let c = d.join("c");
+        std::fs::create_dir(&c).unwrap();
+        let git = |args: &[&str]| {
+            let o = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&c)
+                .output();
+            let o = o.unwrap();
+            assert!(o.status.success(), "{args:?}");
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        git(&["init", "-q"]);
+        std::fs::write(c.join("a"), "a").unwrap();
+        let (_door, port) = door_on(&d);
+        let put = |query: &str, body: &str| {
+            let (s, _, b) = ask(
+                port,
+                &format!(
+                    "PUT /commit?{query} HTTP/1.1\r\nx-githost-door: k3y\r\nContent-Length: {}\r\n\r\n",
+                    body.len()
+                ),
+                body.as_bytes(),
+            );
+            (s, String::from_utf8(b).unwrap())
+        };
+        let by = "author_name=rhea&author_email=7%2Brhea%40noreply.localhost";
+        let body = r#"{"files":["a"],"message":"First","push":true}"#;
+        assert_eq!(put("path=c", body).0, 403);
+        assert_eq!(put(&format!("path=&{by}"), body).0, 400, "no clone there");
+        assert_eq!(put(&format!("path=c&{by}"), r#"{"files":["a"]}"#).0, 400);
+        let (s, said) = put(&format!("path=c&{by}"), body);
+        assert_eq!(s, 200);
+        let last: serde_json::Value = serde_json::from_str(said.lines().last().unwrap()).unwrap();
+        assert_eq!(
+            last["done"]["commit"],
+            git(&["rev-parse", "HEAD"]),
+            "{said}"
+        );
+        assert_eq!(last["done"]["pushed"], false);
+        assert_eq!(last["done"]["why"], "agents-machine");
+        assert_eq!(
+            git(&["log", "-1", "--format=%an %ae"]),
+            "rhea 7+rhea@noreply.localhost"
+        );
+        assert_eq!(put(&format!("path=c&{by}"), r#"{"push":true}"#).0, 409);
+    }
+
     struct Keeping(PathBuf);
     impl Machine for Keeping {
         fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
@@ -2747,7 +2967,7 @@ mod tests {
         let d = tmp("draft");
         std::fs::create_dir(d.join("work")).unwrap();
         std::fs::write(d.join("work/a.txt"), "one").unwrap();
-        let door = Door::new("k3y", Keeping(d.clone())).unwrap();
+        let door = Door::new("k3y", Keeping(d.to_path_buf())).unwrap();
         let port = serve(door.clone(), 0).unwrap();
         let call = |method: &str, target: &str, by: &str, extra: &str, body: &str| {
             let (s, _, b) = ask(
@@ -3239,6 +3459,24 @@ mod tests {
         assert_eq!(a.told.iter().filter(|v| !v["ports"].is_null()).count(), 2);
         let mut b = Win::open(port, "8", "");
         b.until("the ports", said(2));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_program_githost_starts_opens_beside_each_persons_shell() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("beside");
+        let (door, port) = door_on(&d);
+        // Nobody has a shell here: nobody to open one for.
+        assert_eq!(door.open_running("true"), Ok(0));
+        let mut a = Win::open(port, "7", "");
+        a.listed(1);
+        assert_eq!(door.open_running("true"), Ok(1));
+        // A terminal of its own, in that person's list, and their own shell is left as it was.
+        a.listed(2);
+        assert_eq!(a.last("terminals")[1]["agent"], false);
         let _ = std::fs::remove_dir_all(&d);
     }
 

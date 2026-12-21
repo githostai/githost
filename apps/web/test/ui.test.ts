@@ -543,6 +543,26 @@ void describe("server rendering", () => {
       text(section("spend-h")),
       /\$12\.50 left in your agents' budgets/,
     );
+    // What a merge got done (githost#218), newest first, each issue with its repository and pull
+    // request; one in a repository the viewer doesn't read isn't there, title and all.
+    const done = section("done-h");
+    assert.match(
+      html,
+      /id="done-h"[^>]*>Done (?:since you last looked|lately)<\/h2>/,
+    );
+    assert.match(
+      text(done),
+      /Parse quoted newlines.*acceptance\/atlas.*Merged in #9, the pull request.*Read a header row.*Merged in #11, the pull request/s,
+    );
+    assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
+    // The title goes to the issue, "#9" to the pull request, and its name says so, after the words it shows.
+    assert.match(
+      done,
+      /href="\/acceptance\/atlas\/pull\/9"[^>]*>#9<span class="sr-only"[^>]*>, the pull request<\/span><\/a>/,
+    );
+    assert.doesNotMatch(html, /Rotate the signing keys/);
+    // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.
+    assert.doesNotMatch(done, /All activity/);
     // Decisions aren't a githost mechanism: none here.
     assert.doesNotMatch(html, /the secret plan|Approve the CI run/);
     // The words keep the person in charge.
@@ -871,10 +891,10 @@ void describe("server rendering", () => {
     // How its newest session started, in the words every page shares (lib/started.ts).
     assert.match(page, /class="ah-line"[\s\S]*?started by/);
     // What it may use: a line in the header, then under More each key with Change (its own page),
-    // and ada's Claude login with Revoke, which asks first.
+    // and Remote Control with Turn off, which asks first.
     assert.match(
       page,
-      /class="ah-uses"[^>]*>Uses TILE_CDN_TOKEN in acceptance\/atlas, and holds your Claude login for Remote Control\./,
+      /class="ah-uses"[^>]*>Uses TILE_CDN_TOKEN in acceptance\/atlas\.</,
     );
     assert.match(
       page,
@@ -891,14 +911,14 @@ void describe("server rendering", () => {
     );
     assert.match(
       page,
-      /href="\/agents\/ada\/builder-1\?confirm=release#release"[^>]*>Revoke</,
+      /href="\/agents\/ada\/builder-1\?confirm=release#release"[^>]*>Turn off</,
     );
     const release = await (
       await get("/agents/ada/builder-1?confirm=release")
     ).text();
-    assert.match(release, /Take your Claude login back from builder-1\?/);
+    assert.match(release, /Turn Remote Control off for builder-1\?/);
     assert.match(release, /name="action" value="release"/);
-    assert.match(release, /turns Remote Control off for it/);
+    assert.match(release, /it gives back your Claude login/);
     // Starting it asks for no key: with no credential kept, it says where to set the secret, in a tab of its own.
     const start = await (
       await get("/agents/ada/builder-1?tab=sessions&start")
@@ -3671,13 +3691,14 @@ void describe("server rendering", () => {
       stopped,
       /Somebody gave it to the branch main after this began/,
     );
-    // Failed: why first, then that it may still be here, and asking again offered without a promise.
+    // Failed: which commit, as while it was removing; why, in words; then which part had happened.
     const failed = await (
       await fetch(`${at}/8`, { headers: { cookie } })
     ).text();
+    assert.doesNotMatch(failed, /Removal 8/);
     assert.match(
       failed,
-      /It didn(?:'|&#39;)t finish\.[\s\S]*storage couldn(?:'|&#39;)t be read\. The commit may still be here\./,
+      /It didn(?:'|&#39;)t finish: githost couldn(?:'|&#39;)t read the repository(?:'|&#39;)s storage\.[\s\S]*2 saved copies and pull requests had already lost it, and stay that way\. The commit may still be stored here\.[\s\S]*Ask again<\/a> to finish\./,
     );
     assert.equal(
       (await fetch(`${at}/99`, { headers: { cookie } })).status,
@@ -6125,11 +6146,37 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
-    // However many agents (lib/account/spoke.ts).
-    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 18);
+    // However many agents (lib/account/spoke.ts), and one more where a row asked her in a comment
+    // (lib/account/asked-in.ts).
+    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 19);
     const mine = await res.text();
-    // What each agent last said, newest first; one that's never spoken where it was made.
-    const order = ["builder-1", "ledger-bot", "quiet", "new-hand"].map((n) =>
+    // One waiting for her answer first, under its own heading, and not again under its day (githost#653);
+    // then what each agent last said, newest first.
+    assert.match(
+      mine,
+      /<h2 id="day-asking"[^>]*>Waiting for you<\/h2>[\s\S]*?id="a-new-hand"[\s\S]*?class="sr-asks"[\s\S]*?Waiting for you</,
+    );
+    // What it asked leads its row, with Answer, where her own words would be; never "hasn't said anything".
+    const asking = rowOf(mine, "/agents/ada/new-hand");
+    assert.match(
+      asking,
+      /Wrote to you<\/a>[\s\S]*?<q[^>]*>I can(?:'|&#39;)t push to acceptance\/atlas: I have no role there\. Could you give me one that can write\?<\/q>/,
+    );
+    assert.match(asking, /class="sr-act"[^>]*>Answer/);
+    assert.doesNotMatch(asking, /hasn(?:'|&#39;)t said anything/);
+    // One that asked in a comment, as agents mostly do: where, linked, with Answer there; the longest waiting first.
+    const inComment = rowOf(mine, "/agents/ada/scribe");
+    assert.match(
+      inComment,
+      /Asked you on <a href="\/acceptance\/atlas\/issues\/3"[^>]*>acceptance\/atlas#3<\/a>/,
+    );
+    assert.match(
+      inComment,
+      /href="\/acceptance\/atlas\/issues\/3"[^>]*>Answer there/,
+    );
+    assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
+    assert.equal(mine.split('id="a-new-hand"').length, 2);
+    const order = ["new-hand", "builder-1", "ledger-bot", "quiet"].map((n) =>
       mine.indexOf(`id="a-${n}"`),
     );
     assert.ok(
@@ -6146,7 +6193,6 @@ void describe("server rendering", () => {
       part("builder-1"),
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>acceptance\/atlas#3</,
     );
-    assert.match(part("new-hand"), /It hasn(?:'|&#39;)t said anything yet/);
     // ledger-bot stopped by itself: the top names it, and its row says why, who has said something
     // about it since, and where to fund it.
     // Her two out of budget are one line, and what would fund one (builder-1, working) isn't named
@@ -8137,7 +8183,7 @@ void describe("docs", () => {
     assert.equal(out.status, 200);
     // Any other island, signed out, draws nothing: sent to sign in, its fetch put the sign-in page,
     // h1 and all, inside a public repository's.
-    const other = await fetch(`${base}/_server-islands/RulesHere?e=x&p=y&s=z`, {
+    const other = await fetch(`${base}/_server-islands/ModsHere?e=x&p=y&s=z`, {
       redirect: "manual",
     });
     assert.equal(other.status, 200);

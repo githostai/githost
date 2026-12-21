@@ -28,7 +28,9 @@ githost answers 401.
 ## Who sees a codespace
 
 Seeing a codespace takes the same as opening its machine. That's the agent's person, or a person in its chain,
-on a full-access token or signed in. A site administrator can't see one, and neither can an agent, its own
+on a full-access token or signed in. Your list has your own agents' machines, and those of each organization
+you belong to whose agents you started, from your own account and up to three organizations, lowest id first.
+An organization past those is left out of the list, and each of its machines still opens by name. A site administrator can't see one, and neither can an agent, its own
 included. A machine that runs on someone's Claude login (Remote Control) opens only for that person, so it's
 left out of everyone else's list, and reading it answers 403 `machine-login-person-only`. Anyone else gets 404.
 
@@ -74,6 +76,22 @@ more. Each change is in the organization's audit log, as `codespaces`.
 gh api -X PUT orgs/harbor/codespaces/access -f visibility=selected_members -f 'selected_usernames[]=mara'
 ```
 
+## What an organization's owners see
+
+| Method and path                                        | What it does                                                                                                                                                                                        |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/orgs/{org}/codespaces`                    | `{total_count, codespaces}`: people's own codespaces on the organization's private and internal repositories, and any that was given one of its secrets. Last used first, by `per_page` and `Link`. |
+| `GET /api/v3/orgs/{org}/members/{username}/codespaces` | The same, for one person, a member or not.                                                                                                                                                          |
+
+For the organization's owners. Each is GitHub's codespace object, with whose it is, its repository, machine,
+state and last use, which as on GitHub is when it was last started. `git_status` says whether there's work that was never pushed, and is empty when nobody has
+looked yet. githost adds `state_at`, since when it's been in its state, so when one that's asleep went to sleep;
+`secrets`, the names of the organization's secrets it was given; and `access`,
+whether its person may use codespaces on that repository now.
+
+An owner can't open one. Its name here, `codespace-12`, is only for this list: what its person calls it, its
+branch and its address are theirs, so those fields are null.
+
 ## Connecting: `gh codespace ssh`, `cp` and `ports`
 
 ```sh
@@ -113,6 +131,13 @@ service its `connection` names for the tunnel's relay, and opens an SSH session 
 - **`gh codespace ports forward <port>:<local port>`** makes an app in the codespace answer at
   `http://localhost:<local port>` on your computer, live updates included, for as long as it runs. It can be
   started before the app is, and carries on while the app restarts.
+- **In your browser,** where this githost has a domain for apps: an app on port 5173 of the machine
+  `mona-helper-9ix` opens at `https://m9ix-5173.<apps domain>`, live updates included. The app needs no changes
+  and can listen on `localhost`. githost signs you in on the way, and only someone who may open the machine gets
+  there. Each port is a site of its own, apart from githost, so a page there can't act as you. It takes requests
+  from its own pages only: if a front end calls an API on another port, have the front end's server pass those
+  requests on (in Vite, `server.proxy`). Without a domain for apps, use `ports forward`.
+  [How it works](../contributing/ports.md).
 - **`gh codespace cp` needs `-e`** (or `-- -O`), because of a bug in gh itself: it runs `scp` in a mode
   the server side doesn't take ([cli/cli#12775](https://github.com/cli/cli/issues/12775)). GitHub's own
   codespaces have it too.

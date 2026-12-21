@@ -13,6 +13,8 @@
 // It joins a terminal that githostd keeps (terminals.rs), so its end isn't the terminal's, and a page left
 // open with nobody using it is nobody in the machine: only what's typed or printed counts.
 
+import { toHttpErrorResponse } from "@githost/lib/http-error-response";
+
 /** The door's port in the container (machine_door.rs). */
 const DOOR_PORT = 7703;
 /** The header carrying the door's key. */
@@ -49,6 +51,7 @@ const OPS = new Set([
   "ports",
   "watch",
   "draft",
+  "commit",
   "health",
 ]);
 type MachineOp =
@@ -65,6 +68,7 @@ type MachineOp =
   | "ports"
   | "watch"
   | "draft"
+  | "commit"
   | "health";
 
 /**
@@ -85,6 +89,7 @@ const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
 
 /** The method each op takes: `file` and `draft` both read and write. */
 function allowed(op: MachineOp, method: string): boolean {
+  if (op === "commit") return method === "PUT";
   if (op === "file" || op === "draft")
     return method === "GET" || method === "PUT";
   return method === "GET";
@@ -104,6 +109,7 @@ function newDoorKey(): string {
 type ShellPipe = (
   door: unknown,
   on: { readonly touch: () => void; readonly ended: () => void },
+  headers?: Headers,
 ) => Response;
 
 /** What a relay uses of the container's port: workers-types' `Fetcher` from `getTcpPort`. */
@@ -127,6 +133,8 @@ const PASSED = [
   "from",
   "tab",
   "saved",
+  "author_name",
+  "author_email",
   "asked",
   // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
   "case",
@@ -170,6 +178,47 @@ class Visits {
   under(now: number): boolean {
     return this.#tunnels > 0 || now - this.#lastAt < VISIT_IDLE_MS;
   }
+}
+
+/**
+ * A commit's answer, the machine in use until its end: a hook can run a whole test suite and print nothing. A page
+ * that goes away doesn't stop git, so the rest is read all the same.
+ */
+function inUseUntilRead(
+  body: ReadableStream<Uint8Array>,
+  visits: Visits,
+  now: () => number,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let open = true;
+  visits.opened(now());
+  const ended = (): void => {
+    if (open) visits.closed(now());
+    open = false;
+  };
+  return new ReadableStream<Uint8Array>({
+    async pull(page) {
+      try {
+        const { done, value } = await reader.read();
+        if (!done) {
+          page.enqueue(value);
+          return;
+        }
+        ended();
+        page.close();
+      } catch (error) {
+        ended();
+        throw error;
+      }
+    },
+    async cancel() {
+      try {
+        while (!(await reader.read()).done);
+      } finally {
+        ended();
+      }
+    },
+  });
 }
 
 /**
@@ -248,10 +297,96 @@ async function relay(
     const value = res.headers.get(name);
     if (value !== null) out.set(name, value);
   }
-  return new Response(res.body, { status: res.status, headers: out });
+  const body =
+    op === "commit" && res.body !== null
+      ? inUseUntilRead(res.body, visits, now)
+      : res.body;
+  return new Response(body, { status: res.status, headers: out });
+}
+
+/** Where the ports Worker asks for an app: `/port` and then the path and query the browser asked for. */
+const APP = "/port/";
+/** Its grant (lib's port-grant.ts), and whether a person opened the page, which counts as a visit. */
+const GRANT_HEADER = "x-githost-grant";
+const VISIT_HEADER = "x-githost-visit";
+/** The door's names for what it's asked (app_port.rs). */
+const APP_PORT_HEADER = "x-githost-port";
+const APP_TARGET_HEADER = "x-githost-target";
+const APP_ORIGIN_HEADER = "x-githost-app-origin";
+
+/** On an answer that isn't the app's: why (app_port.rs says `none` and `closed`). */
+const SAYS_HEADER = "x-githost-app";
+
+/** A refusal of this object's, told apart from anything the app answers. */
+function appRefusal(error: unknown): Response {
+  const res = toHttpErrorResponse(error);
+  const headers = new Headers(res.headers);
+  headers.set(
+    SAYS_HEADER,
+    res.status === 409 ? "asleep" : res.status === 403 ? "refused" : "failed",
+  );
+  return new Response(res.body, { status: res.status, headers });
+}
+
+/** The path and query of the app that a `/port/…` address asks for. */
+function appTarget(url: URL): string {
+  return url.pathname.slice(APP.length - 1) + url.search;
+}
+
+/**
+ * Carry a browser's request to what listens on `port` in the container, as it came: the door hands it to
+ * the app, and the app's whole answer goes back. Whoever is looking was let in by a grant before here. A
+ * page's own requests and its live connection are nobody doing anything, so only a page somebody opened
+ * counts as a visit; otherwise a tab left open would keep the machine up for good.
+ */
+async function relayApp(
+  door: DoorPort,
+  key: string,
+  port: number,
+  request: Request,
+  visits: Visits,
+  now: () => number,
+  pipe: ShellPipe,
+): Promise<Response> {
+  const headers = new Headers();
+  for (const [name, value] of request.headers)
+    if (!name.startsWith("x-githost-") && name !== "origin")
+      headers.append(name, value);
+  const origin = request.headers.get("origin");
+  // The door refuses any `Origin`, so the app's own goes under another name and is put back there.
+  if (origin !== null) headers.set(APP_ORIGIN_HEADER, origin);
+  headers.set(DOOR_HEADER, key);
+  headers.set(APP_PORT_HEADER, String(port));
+  headers.set(APP_TARGET_HEADER, appTarget(new URL(request.url)));
+  if (request.headers.has(VISIT_HEADER)) {
+    headers.set(VISIT_HEADER, "1");
+    visits.touch(now());
+  }
+  const res = await door.fetch("http://door/port", {
+    method: request.method,
+    headers,
+    redirect: "manual",
+    ...(request.body === null ? {} : { body: request.body }),
+  });
+  if (res.status !== 101) return res;
+  // The subprotocol the app chose: a browser that offered some drops a connection that names none.
+  const chosen = new Headers();
+  const protocol = res.headers.get("sec-websocket-protocol");
+  if (protocol !== null) chosen.set("sec-websocket-protocol", protocol);
+  return pipe(
+    Reflect.get(res, "webSocket"),
+    { touch: () => {}, ended: () => {} },
+    chosen,
+  );
 }
 
 export {
+  APP,
+  appRefusal,
+  appTarget,
+  GRANT_HEADER,
+  relayApp,
+  VISIT_HEADER,
   BY_HEADER,
   mayOpenHolding,
   DOOR_HEADER,

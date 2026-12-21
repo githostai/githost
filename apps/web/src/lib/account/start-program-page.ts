@@ -121,7 +121,11 @@ function sent(form: FormData, understood: string): Draft {
 function stored(p: Proposal.View, me: string): Draft {
   const { plan } = p;
   const repo = plan?.repository ?? p.repository;
-  const had = plan !== null && plan.repository.repoId !== null;
+  // Pressed: whether it was one they had. Only asked: whether the chat named one they have.
+  const had =
+    plan !== null
+      ? plan.repository.repoId !== null
+      : p.repository?.exists === true;
   const budget = plan?.budget ?? p.budget;
   return {
     words: plan?.words ?? p.words,

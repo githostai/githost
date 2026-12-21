@@ -27,7 +27,7 @@ interface Named {
   readonly takesPart: readonly number[];
 }
 
-/** What was named and not given: `notGiven` can be given again, `takesPart` needs somebody who administers it. */
+/** What was named and not given: `notGiven` can be given again, `takesPart` needs somebody who can write there. */
 type Left = Pick<Agents.Created, "notGiven" | "takesPart">;
 
 /** The most a grant's permissions come to on a repository, as repo's grantRank ranks an organization's agent's. */
@@ -71,21 +71,36 @@ const missing = (repoId: number, where: string): FieldError => ({
 function said(
   repoId: number,
   repo: DirectoryRepo | undefined,
-  why: "not-found" | "not-admin",
+  why: TenantClient.Reach.NamedRefusal,
 ): FieldError {
   if (repo === undefined || why === "not-found")
     return missing(repoId, "that you can see");
   const name = repo.owner + "/" + repo.name;
+  const admin =
+    (repo.ownerType === "Organization" ? "an owner of " : "") + repo.owner;
+  const message = {
+    "not-admin":
+      "You can't write to " +
+      name +
+      ", so you can't give an agent access to it. Ask " +
+      admin,
+    removed:
+      "An administrator of " +
+      name +
+      " took this agent off it, so only they can give it a role again. Ask " +
+      admin,
+    "too-many":
+      "You've brought as many agents to " +
+      name +
+      " as one person may. Ask " +
+      admin +
+      " to give this one a role",
+  }[why];
   return {
     resource: "Repository",
     field: String(repoId),
     code: "custom",
-    message:
-      "You don't administer " +
-      name +
-      ", so you can't give an agent access to it. Ask " +
-      (repo.ownerType === "Organization" ? "an owner of " : "") +
-      repo.owner,
+    message,
   };
 }
 
