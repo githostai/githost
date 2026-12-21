@@ -205,7 +205,7 @@ void describe("prunable", () => {
 
   void it("names what's in use that no tag names, and not another program's", async () => {
     const used = inUse(["b", "f"], ["a", "9"]);
-    used.refs.add(`registry.cloudflare.com/acc/cs-trial@${sha("8")}`);
+    used.refs.add(`registry.cloudflare.com/acc/githost-probe@${sha("8")}`);
     assert.deepEqual(untagged(used, await tagged(reg, "acc", all)), {
       refs: [`githost-agent@${sha("f")}`],
       disks: [sha("9")],

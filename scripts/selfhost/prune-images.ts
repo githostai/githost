@@ -227,11 +227,12 @@ export function untagged(
   images: TaggedImage[],
 ): { refs: string[]; disks: string[] } {
   const digests = new Set(images.map((t) => t.digest));
+  const repos = new Set(images.map((t) => t.repo));
   return {
     refs: [...used.refs]
       .filter((r) => !digests.has(digestOf(r)))
       .map((r) => r.slice(r.lastIndexOf("/") + 1))
-      .filter((r) => r.startsWith("githost-")),
+      .filter((r) => repos.has(r.slice(0, r.indexOf("@")))),
     disks: [...used.disks].filter((d) => !digests.has(d)),
   };
 }
