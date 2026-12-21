@@ -85,6 +85,8 @@ interface Props {
   wrote?: { readonly id: string; readonly at: number; readonly text: string } | null | undefined;
   /** Where on this page the viewer answers it; null where they can't write to it here. */
   answerAt?: string | null | undefined;
+  /** Its goal says it's done, and this viewer may call it: something waits on them. */
+  goalToCall?: boolean | undefined;
   /** Repositories it's meant to work in and has no role in yet: said while it waits, since that may be what stopped it. */
   noRole?: readonly string[] | undefined;
   /** Opening this page reaches for it, so an agent done for now is started; not on a past conversation, which is read. */
@@ -96,7 +98,7 @@ interface Props {
   /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
   outran?: Outran | null | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wrote = null, answerAt = null, noRole = [], reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wrote = null, answerAt = null, goalToCall = false, noRole = [], reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
 // The state says whose answer it waits for; with its words under it, the rest needn't say that again.
 const waits: RestShown | null = (() => {
@@ -120,7 +122,7 @@ const spentShare = limited ? share(budget.spent) : 1;
 const givenShare = limited ? Math.max(0, share(budget.spent + budget.allotted) - spentShare) : 0;
 const gone = revoked || retired;
 const steer = canAct && !gone;
-const needsNothing = steer && !halted && state.state === "running" && state.unheard === undefined && wrote === null;
+const needsNothing = steer && !halted && state.state === "running" && state.unheard === undefined && wrote === null && !goalToCall;
 // Done for now, its machine may be shut down: opening its page is reaching for it, so the page
 // starts it, by the same start a message makes (githost#145).
 // For whoever may steer it, the page's script posts the wake as it opens, and Wake beside its state does the same by hand.

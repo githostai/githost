@@ -116,7 +116,7 @@ all.
   "Asked for: … It's done.", with who called it done on the line under it. "Done" never stands without who called it.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
 - **While it's in a turn, the header says "It needs nothing from you"** to whoever answers for it, when it hasn't
-  written to them. Never between turns or once it's gone quiet, since an agent that's stuck without saying so looks
+  written to them and its goal isn't waiting on their Done or Not yet. Never between turns or once it's gone quiet, since an agent that's stuck without saying so looks
   the same as one getting on.
 - **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`). The
   section further down that lists each push, pull request, issue and review is "What it did".

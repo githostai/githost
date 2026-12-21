@@ -10,10 +10,10 @@ const ROWS: readonly (readonly [string, string, RegExp])[] = [
   [
     "waiting",
     "agents-routes",
-    /You asked for: .* agents-routes says it's done\./,
+    /You asked for .* agents-routes says it's done\./,
   ],
   ["working", "tide-tables", /It needs nothing from you/],
-  ["finished", "harbor-notes", /lead asked for: .* It's done\./],
+  ["finished", "harbor-notes", /Asked for .* It's done\./],
   ["stopped", "keys-door", /Suspended|Stopped/],
 ];
 
