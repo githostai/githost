@@ -616,6 +616,18 @@ const CREDENTIAL_FIXTURES = {
     answer: { madeWith: [null] },
     match: ["madeWith"],
   } satisfies Fixture<Credential.MadeWithBody, Credential.MadeWithAnswer>,
+  anAgentsAccountAsksWhetherATokenStands: {
+    name: "a person's account says whether what opened their agent's machine still stands",
+    method: "POST",
+    route: "/tokens/stands",
+    path: "/tokens/stands",
+    account: "person",
+    caller: { kind: "service", iss: "auth", purpose: "machine", for: "person" },
+    body: { token: "t-gone" },
+    status: 200,
+    answer: { token: null },
+    match: ["token"],
+  } satisfies Fixture<Credential.OpenedWith, Credential.Standing>,
   theAgentsATokenMade: {
     name: "the account lists the agents its token made or issued a token for",
     method: "GET",

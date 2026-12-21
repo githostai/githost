@@ -506,6 +506,20 @@ interface SessionStarted extends SessionView {
   readonly again: boolean;
   /** Why it isn't running yet: the computer it's on is offline or full, and has it when it isn't. */
   readonly waits?: SessionShort;
+  /** The place it went, to whoever started it just now; absent for a start asked again. */
+  readonly on?: SessionOn;
+}
+
+/** Where a start went, in what a person calls it (githost#583). */
+interface SessionOn {
+  readonly kind: "computer" | "codespace" | "githost";
+  /** Null for githost's container, and for a codespace to anyone but its person. */
+  readonly name: string | null;
+  /** While it waits: where else its starter could start it now. */
+  readonly others: readonly {
+    readonly name: string;
+    readonly kind: "computer" | "codespace";
+  }[];
 }
 
 /** PUT /session/goal. */
@@ -1757,6 +1771,7 @@ export type {
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
+  SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,
   SessionGoalBody as GoalBody,

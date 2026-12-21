@@ -59,6 +59,8 @@
 //!   `{diff, truncated}`, a unified diff.
 //! - `GET /machine`, `POST /machine/rest`, `POST /machine/rise`: in a person's codespace, what githost asks
 //!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
+//! - `GET /unpushed`: in a person's codespace, the work in every clone there that no remote has, looked at now
+//!   (left_here.rs). Somebody asks before they delete it, so it's no visit either.
 //! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
 //!   Holding it is no use of the machine, and nor is a GET with `auto=1` (a search aside), which a page sends
 //!   by itself on news.
@@ -184,6 +186,12 @@ pub trait Machine: Send + Sync {
     fn keeps(&self) -> Option<PathBuf> {
         None
     }
+    /// What to start in the place of a person's `shell`, that becomes it once it can start where they work
+    /// (first_shell.rs). `first`: it's their first terminal.
+    fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
+        let _ = (shell, first);
+        None
+    }
     /// What a person's first terminal says before its shell does, as lines.
     fn greeting(&self) -> Option<String> {
         None
@@ -267,6 +275,8 @@ pub enum OfCodespace {
     State,
     Rest,
     Rise,
+    /// What a delete would take with it, looked at now.
+    Unpushed,
 }
 
 pub struct Door {
@@ -308,6 +318,7 @@ impl Door {
             self.terminals.open(by, &Which::New, None, |_| Setup {
                 shell: &program,
                 run: None,
+                before: self.machine.before(&program, true),
                 folder: &folder,
                 env: &env,
                 // The window that joins it gives its own size.
@@ -630,6 +641,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         ("GET", "/machine") => Some(OfCodespace::State),
         ("POST", "/machine/rest") => Some(OfCodespace::Rest),
         ("POST", "/machine/rise") => Some(OfCodespace::Rise),
+        ("GET", "/unpushed") => Some(OfCodespace::Unpushed),
         _ => None,
     };
     if let Some(ask) = ask {
@@ -2430,6 +2442,10 @@ fn shell(
         Setup {
             shell: &program,
             run: agent.as_ref().map(|a| a.show.clone()),
+            before: match session {
+                None => machine.before(&program, first),
+                Some(_) => None,
+            },
             folder: &folder,
             env: &env,
             cols: cols.clamp(2, 1000),
@@ -2633,6 +2649,7 @@ mod tests {
                     OfCodespace::State => Ok(serde_json::json!({ "resting": false })),
                     OfCodespace::Rest => Err("a job here is still under way".into()),
                     OfCodespace::Rise => Ok(serde_json::json!({})),
+                    OfCodespace::Unpushed => Ok(crate::left_here::not_looked(1)),
                 })
             }
         }

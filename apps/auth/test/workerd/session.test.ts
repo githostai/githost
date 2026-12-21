@@ -8758,6 +8758,7 @@ describe("an agent's machine (program#394)", () => {
         body: "234",
         headers: { "content-digest": digest },
       }),
+      null,
     );
     expect(res.status).toBe(204);
     const put = (await sentTo(env.RunnerQueueDomain, "rr1")).filter((s) =>
@@ -8781,6 +8782,7 @@ describe("an agent's machine (program#394)", () => {
         "https://web/-/machine/commit?path=shop&author_name=hubot&author_name=x&author_email=hubot%40example.com",
         { method: "PUT", body: JSON.stringify(body) },
       ),
+      null,
     );
     expect(res.status).toBe(204);
     const sent = (await sentTo(env.RunnerQueueDomain, "rr1")).filter((s) =>
@@ -8846,6 +8848,10 @@ describe("an agent's machine (program#394)", () => {
 
   it("says what listens in it on a `ports` token, to someone the machine rule lets in now", async () => {
     await world();
+    // The token each of them asked gh's tunnel with, at their own Account.
+    for (const as of ["stranger", "admin"] as const) await construct(as);
+    for (const as of ["person", "stranger", "admin"] as const)
+      await rawToken(as, "personal", as);
     const id = await started();
     const ask = async (
       by: number,
@@ -8853,7 +8859,13 @@ describe("an agent's machine (program#394)", () => {
     ): Promise<{ status: number; body: unknown }> => {
       const { token } = await mintTunnelToken(
         env.SERVICE_KEYS,
-        { purpose: "ports", accountId: AGENT, codespace: undefined, by },
+        {
+          purpose: "ports",
+          accountId: AGENT,
+          codespace: undefined,
+          by,
+          openedWith: "t-personal",
+        },
         Date.now(),
       );
       const res = await stubOf("agent").fetch("https://auth/codespace/tunnel", {
@@ -8915,6 +8927,10 @@ describe("an agent's machine (program#394)", () => {
 
   it("carries gh's tunnel on its connect token alone, for the person it names, as that person", async () => {
     await world();
+    // The token each of them asked gh's tunnel with, at their own Account.
+    for (const as of ["stranger", "admin"] as const) await construct(as);
+    for (const as of ["person", "stranger", "admin"] as const)
+      await rawToken(as, "personal", as);
     const id = await started();
     await move(moveOf(id, 1, "running"));
     await setChain("agent", ["stranger"]);
@@ -8944,7 +8960,13 @@ describe("an agent's machine (program#394)", () => {
       (
         await mintTunnelToken(
           env.SERVICE_KEYS,
-          { purpose, accountId: agentId, codespace: undefined, by },
+          {
+            purpose,
+            accountId: agentId,
+            codespace: undefined,
+            by,
+            openedWith: "t-personal",
+          },
           Date.now(),
         )
       ).token;

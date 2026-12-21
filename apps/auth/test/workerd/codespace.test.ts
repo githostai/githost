@@ -23,9 +23,11 @@ import {
   keeps,
   makeWorld,
   principalSeal,
+  rawToken,
   sentTo,
   serviceSeal,
   stubOf,
+  TOKEN,
 } from "./replay.ts";
 
 const AGENT = ACCOUNTS.agent;
@@ -341,6 +343,7 @@ describe("an agent's codespace (program#394)", () => {
 
   it("reads and writes the rows each of its routes declares", async () => {
     await world();
+    await rawToken("person", "personal", "person");
     await startInContainer("standard-2");
     const live = await inAccount(AGENT, (c) =>
       SessionSql.selectLive(c.sql, AGENT),
@@ -404,6 +407,7 @@ describe("an agent's codespace (program#394)", () => {
             accountId: AGENT,
             codespace: undefined,
             by: ACCOUNTS.person,
+            openedWith: TOKEN,
           },
           Date.now(),
         )

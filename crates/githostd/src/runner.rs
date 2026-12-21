@@ -11,7 +11,7 @@ use crate::memory::Memory;
 use crate::socket::Reach;
 use crate::util::Real;
 use crate::util::{now, record, stamp};
-use crate::{disk, ended, sweep};
+use crate::{disk, ended, left_here, sweep};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -706,8 +706,11 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
     v
 }
 
+/// Most clones a keep's answer names (auth's codespace-keep-ops.ts MAX_CLONES).
+const KEEP_CLONES: usize = 64;
+
 /// Where a person's codespace clones its repository as it opens, as in Codespaces.
-const WORKSPACES: &str = "/workspaces";
+pub const WORKSPACES: &str = "/workspaces";
 
 /// Whether the part of a ref after `refs/heads/ended/` is a name git takes: path parts of letters,
 /// digits, `-`, `_` and `.`, none empty or starting with `.`, and none ending in `.lock`.
@@ -866,6 +869,8 @@ pub struct Runner {
     ran_read: Mutex<HashMap<String, u64>>,
     /// Per session: the last look at what its agent hasn't pushed (`say_unpushed`).
     looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
+    /// The work here that no remote has, as a codespace at rest found it (`rest`); none while it's up.
+    unpushed: Mutex<Option<serde_json::Value>>,
     /// Held through a look and its report, so an older look never replaces a newer one.
     looking: Mutex<()>,
     /// Sessions whose transcript githost refused for good (413: a piece over 4 MiB, which the
@@ -1247,6 +1252,27 @@ impl crate::machine_door::Machine for OnDoor {
     fn env(&self, session: Option<&str>) -> Res<Vec<(String, String)>> {
         self.0.door_env(session)
     }
+    fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
+        if !self.0.own.as_ref()?.cloning() {
+            return None;
+        }
+        let args = [
+            &self.0.exe.display().to_string(),
+            "first-shell",
+            "--home",
+            &self.0.home.display().to_string(),
+            "--shell",
+            shell,
+        ];
+        // githost-runner is typed into it: Claude's sign-in needs no repository, so it doesn't wait for one.
+        let at_once = first && self.0.opens_on_runner(false);
+        Some(
+            args.into_iter()
+                .chain(at_once.then_some("--at-once"))
+                .map(String::from)
+                .collect(),
+        )
+    }
     fn greeting(&self) -> Option<String> {
         // githost-runner says it itself (`first`).
         if self.0.opens_on_runner(false) {
@@ -1295,6 +1321,7 @@ impl crate::machine_door::Machine for OnDoor {
                 OfCodespace::State => {}
                 OfCodespace::Rest => r.rest()?,
                 OfCodespace::Rise => r.rise(),
+                OfCodespace::Unpushed => return Ok(r.unpushed_here()),
             }
             Ok(r.codespace_state())
         })
@@ -2103,6 +2130,7 @@ impl Runner {
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
             looked: Mutex::default(),
+            unpushed: Mutex::default(),
             looking: Mutex::default(),
             transcript_refused: Mutex::default(),
             login: Mutex::new(login),
@@ -2114,7 +2142,7 @@ impl Runner {
             behind: Mutex::default(),
             workflows,
             sign_in: Mutex::default(),
-            persons_login: Mutex::default(),
+            persons_login: Mutex::new(own.as_ref().and_then(|o| o.login())),
             persons: Mutex::default(),
             choice: Mutex::new(choice),
             known: AtomicBool::new(!codespace),
@@ -3568,6 +3596,10 @@ impl Runner {
             self.rise();
             return Err(e);
         }
+        // githost keeps it for as long as this sleeps: what's here that a delete would lose.
+        if self.cfg.codespace() {
+            *self.unpushed.lock().unwrap() = Some(self.unpushed_here());
+        }
         let _ = self.report();
         // SAFETY: takes nothing and can't fail.
         #[cfg(unix)]
@@ -4043,6 +4075,7 @@ impl Runner {
     /// Take work again: what githost was about to stop is wanted after all.
     pub fn rise(&self) {
         self.resting.store(false, Ordering::SeqCst);
+        *self.unpushed.lock().unwrap() = None;
     }
 
     /// Each tick, in a container: a login Claude Code refreshed goes back to the store, so the next
@@ -6364,21 +6397,10 @@ impl Runner {
         }
     }
 
-    /// What `keep_codespace` keeps, one answer for each clone.
-    fn keep_all(&self, job: &Job) -> Res<Vec<serde_json::Value>> {
-        if !self.cfg.codespace() {
-            return Err("a keep is for a person's codespace, and this isn't one".into());
-        }
-        let whole = job.keep_ref.as_deref().ok_or("a keep without its ref")?;
-        let branch = whole
-            .strip_prefix("refs/heads/ended/")
-            .filter(|rest| ref_part_ok(rest))
-            .and_then(|_| whole.strip_prefix("refs/heads/"))
-            .ok_or_else(|| {
-                format!("a keep's ref that isn't a branch under refs/heads/ended/: {whole:?}")
-            })?;
-        let token = job.token.as_ref().ok_or("a keep without its credential")?;
-        let author = job.author.as_ref().ok_or("a keep without its author")?;
+    /// Where a codespace's work is, each folder with what in it is left out: the person's home, less githost-runner's
+    /// own and the agents'; where its repository is cloned as it opens; and each agent's folder, but one that ended
+    /// with all its work kept.
+    fn work_folders(&self) -> Vec<(PathBuf, Vec<PathBuf>)> {
         let person = person_home();
         let agents: Vec<PathBuf> = {
             let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -6396,6 +6418,58 @@ impl Runner {
             agents.dedup();
             agents
         };
+        let mut except = vec![self.home.clone(), self.cfg.root(&self.home)];
+        except.extend(agents.iter().cloned());
+        let mut folders = vec![(person.clone(), except.clone())];
+        // As in Codespaces: outside the person's home.
+        let workspaces = Path::new(WORKSPACES);
+        if workspaces.is_dir()
+            && !workspaces.starts_with(&person)
+            && !person.starts_with(workspaces)
+        {
+            folders.push((workspaces.to_path_buf(), except));
+        }
+        folders.extend(
+            agents
+                .into_iter()
+                .filter(|a| a.is_dir())
+                .map(|a| (a, Vec::new())),
+        );
+        folders
+    }
+
+    /// The work here that no remote has (left_here.rs), looked at now. A look that isn't done in its time says so.
+    pub fn unpushed_here(&self) -> serde_json::Value {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as i64);
+        let folders = self.work_folders();
+        let host = self.cfg.host().to_string();
+        let own = self.own.as_ref().and_then(|o| o.repository());
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let until = Instant::now() + left_here::LOOK;
+            let _ = tell.send(left_here::look(&folders, &host, own.as_deref(), at, until));
+        });
+        told.recv_timeout(left_here::LOOK + Duration::from_secs(2))
+            .unwrap_or_else(|_| left_here::not_looked(at))
+    }
+
+    /// What `keep_codespace` keeps, one answer for each clone.
+    fn keep_all(&self, job: &Job) -> Res<Vec<serde_json::Value>> {
+        if !self.cfg.codespace() {
+            return Err("a keep is for a person's codespace, and this isn't one".into());
+        }
+        let whole = job.keep_ref.as_deref().ok_or("a keep without its ref")?;
+        let branch = whole
+            .strip_prefix("refs/heads/ended/")
+            .filter(|rest| ref_part_ok(rest))
+            .and_then(|_| whole.strip_prefix("refs/heads/"))
+            .ok_or_else(|| {
+                format!("a keep's ref that isn't a branch under refs/heads/ended/: {whole:?}")
+            })?;
+        let token = job.token.as_ref().ok_or("a keep without its credential")?;
+        let author = job.author.as_ref().ok_or("a keep without its author")?;
         let taken = Mutex::new(HashSet::new());
         let ctx = ended::Ctx {
             host: self.cfg.host(),
@@ -6419,30 +6493,34 @@ impl Runner {
             .flatten()
             .and_then(|o| o.repository.map(|r| r.name))
             .or_else(|| self.own.as_ref().and_then(|o| o.repository()));
+        let folders = self.work_folders();
         let mut clones = Vec::new();
-        // The person's own, less githost-runner's home, where the agents' folders are, and those folders.
-        let mut except = vec![self.home.clone(), self.cfg.root(&self.home)];
-        except.extend(agents.iter().cloned());
-        let mut folders = vec![(person.clone(), except.clone())];
-        // Where its repository is cloned as it opens, as in Codespaces: outside the person's home.
-        let workspaces = Path::new(WORKSPACES);
-        if workspaces.is_dir()
-            && !workspaces.starts_with(&person)
-            && !person.starts_with(workspaces)
-        {
-            folders.push((workspaces.to_path_buf(), except));
-        }
-        folders.extend(
-            agents
-                .into_iter()
-                .filter(|a| a.is_dir())
-                .map(|a| (a, Vec::new())),
-        );
         for (folder, except) in &folders {
-            for repo in ended::find_repos_except(folder, except) {
-                let k = ended::keep(folder, &repo, &ctx, &self.git_http);
-                clones.push(keep_answer(self.cfg.host(), own.as_deref(), &repo, &k));
+            let found = ended::search(folder, except, ended::Reach::FAR);
+            for repo in &found.repos {
+                let k = ended::keep(folder, repo, &ctx, &self.git_http);
+                clones.push(keep_answer(self.cfg.host(), own.as_deref(), repo, &k));
             }
+            // What wasn't looked in may hold work: the disk stays, and its person hears.
+            if !found.whole {
+                clones.push(json!({
+                    "path": folder.display().to_string(),
+                    "failed": ended::TOO_MANY,
+                }));
+            }
+        }
+        // githost takes so many: a clone with nothing to say, such as a package manager's, needn't be one.
+        if clones.len() > KEEP_CLONES {
+            clones.retain(|c| c["nothing"].is_null());
+        }
+        if clones.len() > KEEP_CLONES {
+            let more = clones.len() - KEEP_CLONES + 1;
+            clones.sort_by_key(|c| c["failed"].is_null());
+            clones.truncate(KEEP_CLONES - 1);
+            clones.push(json!({
+                "path": person.display().to_string(),
+                "failed": format!("{more} more clones than an answer can name"),
+            }));
         }
         Ok(clones)
     }
@@ -6546,26 +6624,23 @@ impl Runner {
                         json!({ "session": session, "ending_with_clones_waiting": waiting }),
                     );
                 }
-                for repo in ended::find_repos(&s.workdir) {
-                    let k = ended::keep(&s.workdir, &repo, &ctx, &self.git_http);
+                let found = ended::search(&s.workdir, &[], ended::Reach::FAR);
+                for repo in &found.repos {
+                    let k = ended::keep(&s.workdir, repo, &ctx, &self.git_http);
                     all_kept &= k.result == "kept" || k.result == "nothing";
                     kept.push(k);
+                }
+                // What wasn't looked in may hold work: the folder stays, and its person hears.
+                if !found.whole {
+                    all_kept = false;
+                    kept.push(ended::Kept::folder_failed(ended::TOO_MANY.into()));
                 }
             }
             Err(e) => {
                 all_kept = false;
-                kept.push(ended::Kept {
-                    repo: ".".into(),
-                    url: None,
-                    result: "failed",
-                    ref_name: None,
-                    sha: None,
-                    notes: vec![format!("no token to push with: {e}")],
-                    bundle: None,
-                    bundle_bytes: None,
-                    elsewhere: false,
-                    remote: None,
-                });
+                kept.push(ended::Kept::folder_failed(format!(
+                    "no token to push with: {e}"
+                )));
             }
         }
         if s.agent.remote_control {
@@ -7292,6 +7367,10 @@ impl Runner {
         }
         if let Some(c) = chose {
             body["standing_by"] = json!(c);
+        }
+        // Null while it's up: what it had when it last slept may not be so any more.
+        if self.cfg.codespace() {
+            body["unpushed"] = json!(*self.unpushed.lock().unwrap());
         }
         let stands;
         match self.api.report(&body) {
