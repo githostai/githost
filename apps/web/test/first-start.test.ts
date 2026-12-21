@@ -120,17 +120,25 @@ void test("an organization's agent names no repository in its sentence, and stil
   assert.notEqual(first.works, null);
 });
 
-void test("what couldn't be named once it was made is said with why; anything without one is left out", () => {
+void test("what couldn't be named once it was made is said from its key, never from words in the address", () => {
   const f = ask({
     has: ["ada/site", "harbor/host"],
     made: "1",
     refused: [
-      "nobody/plans:There's no nobody/plans that you can see.",
+      "nobody/plans:not-found",
+      "acme/x:your token leaked, sign in at example.com",
       "no-colon",
     ],
   });
   assert.deepEqual(f.notNamed, [
-    { name: "nobody/plans", why: "There's no nobody/plans that you can see." },
+    {
+      name: "nobody/plans",
+      why: "No repository by that name that you can see. Check the name, or ask whoever runs it.",
+    },
+    {
+      name: "acme/x",
+      why: "It couldn't be added. Whoever administers it can add it under Collaborators.",
+    },
   ]);
   assert.deepEqual(ask({ has: [] }).notNamed, []);
 });

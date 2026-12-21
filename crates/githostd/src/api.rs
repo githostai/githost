@@ -251,6 +251,37 @@ impl Client {
         Ok(self.me()?.sessions)
     }
 
+    /// What this codespace is opened on (`GET /api/runner/codespace`). None where githost has no codespace for
+    /// this runner.
+    pub fn opened(&self) -> Res<Option<crate::own_codespace::Opened>> {
+        #[derive(Deserialize)]
+        struct Answer {
+            codespace: crate::own_codespace::Opened,
+        }
+        let url = format!("{}/api/runner/codespace", self.host);
+        let mut r = self
+            .http
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", self.token))
+            .call()
+            .map_err(|e| format!("/api/runner/codespace: {e}"))?;
+        let status = r.status().as_u16();
+        let mut s = String::new();
+        r.body_mut()
+            .as_reader()
+            .read_to_string(&mut s)
+            .map_err(|e| e.to_string())?;
+        match status {
+            200 => serde_json::from_str::<Answer>(&s)
+                .map(|a| Some(a.codespace))
+                .map_err(|e| format!("/api/runner/codespace: {e}")),
+            404 => Ok(None),
+            _ => Err(format!(
+                "/api/runner/codespace: githost answered {status}: {s}"
+            )),
+        }
+    }
+
     /// The runner as githost has it (`GET /api/runner`): which runner this token is, and its sessions.
     pub fn me(&self) -> Res<View> {
         let url = format!("{}/api/runner", self.host);
@@ -270,6 +301,20 @@ impl Client {
             return Err(format!("/api/runner: githost answered {status}: {s}"));
         }
         serde_json::from_str(&s).map_err(|e| format!("/api/runner: {e}"))
+    }
+
+    /// A devcontainer.json's text, as githost reads one (`POST /api/runner/devcontainer`).
+    pub fn read_devcontainer(
+        &self,
+        path: &str,
+        text: &str,
+    ) -> Res<crate::devcontainer::Devcontainer> {
+        let v = self.post(
+            "/api/runner/devcontainer",
+            &serde_json::json!({ "path": path, "text": text }),
+        )?;
+        serde_json::from_value(v["devcontainer"].clone())
+            .map_err(|e| format!("/api/runner/devcontainer: {e}"))
     }
 
     /// Whether anything answers HTTP at `url` within `within`: any status, a 401 included. No
