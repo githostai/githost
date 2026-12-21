@@ -50,6 +50,7 @@ import * as Collaborator from "../src/rest/collaborator-ops.ts";
 import * as Reach from "../src/rest/reach-ops.ts";
 import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
+import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
 import * as AdminOrgs from "../src/admin/admin-orgs.ts";
@@ -60,6 +61,7 @@ import {
   CALLER_CALLS,
   GRAPHQL_SUBREQUESTS,
   REST_ROUTES,
+  REFUSAL_CALLS,
   apiMaxSubrequests,
 } from "../src/routes.ts";
 import {
@@ -73,7 +75,7 @@ import {
   update,
   type FakeWorld,
 } from "./fakes.ts";
-import { ADMIN_AUTH, ORIGIN, call } from "./http.ts";
+import { ADMIN_AUTH, ORIGIN, call, lastStatus } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
 
@@ -115,11 +117,13 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path.startsWith("/transcripts/")
-            ? { status: 200, body: { bytes: 1, final: false } }
-            : s.path === "/session/ends"
-              ? { status: 200, body: {} }
-              : undefined,
+          : s.path === "/transcripts/s-1/changes"
+            ? { status: 200, body: { at: 1 } }
+            : s.path.startsWith("/transcripts/")
+              ? { status: 200, body: { bytes: 1, final: false } }
+              : s.path === "/session/ends"
+                ? { status: 200, body: {} }
+                : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -216,6 +220,13 @@ const RUNNER_CALLS: readonly (readonly [
     "/api/runner/sessions/:id/transcript",
     "/api/runner/sessions/s-1/transcript?offset=0",
     "x",
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/changes",
+    "/api/runner/sessions/s-1/changes",
+    '{"clones":[]}',
     true,
   ],
 ];
@@ -2069,6 +2080,20 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       OrgV3.BOUNDS.patchOrg,
     ],
     [
+      "DELETE",
+      "/api/v3/orgs/:org",
+      "/api/v3/orgs/acceptance",
+      undefined,
+      OrgV3.BOUNDS.deleteOrg,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/restore",
+      "/api/v3/orgs/gone/restore",
+      undefined,
+      OrgV3.BOUNDS.restoreOrg,
+    ],
+    [
       "GET",
       "/api/v3/orgs/:org/plan",
       "/api/v3/orgs/acceptance/plan",
@@ -2102,6 +2127,34 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/issue-types/1",
       undefined,
       OrgV3.BOUNDS.deleteIssueType,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/codespaces/access",
+      "/api/v3/orgs/acceptance/codespaces/access",
+      undefined,
+      OrgCodespaces.BOUNDS.getAccess,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/codespaces/access",
+      "/api/v3/orgs/acceptance/codespaces/access",
+      { visibility: "selected_members", selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.putAccess,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/codespaces/access/selected_users",
+      "/api/v3/orgs/acceptance/codespaces/access/selected_users",
+      { selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.changeUsers,
+    ],
+    [
+      "DELETE",
+      "/api/v3/orgs/:org/codespaces/access/selected_users",
+      "/api/v3/orgs/acceptance/codespaces/access/selected_users",
+      { selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.changeUsers,
     ],
     [
       "PUT",
@@ -3933,6 +3986,43 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
+  // Adding a computer with a code, on a person's own token (runners-ops.ts joinsRoute).
+  ...(
+    [
+      ["POST", "", undefined],
+      ["GET", "/:join_id", undefined],
+      ["POST", "/:join_id/add", { words: "apple river stone" }],
+      ["POST", "/:join_id/refuse", undefined],
+    ] as const
+  ).flatMap(([method, suffix, body]) =>
+    (
+      [
+        ["/api/v3/user/runners/joins", "/api/v3/user/runners/joins"],
+        [
+          "/api/v3/orgs/:org/runners/joins",
+          "/api/v3/orgs/acceptance/runners/joins",
+        ],
+      ] as const
+    ).map(([base, path]): Case => ({
+      method,
+      route: base + suffix,
+      name: "a join on a person's own token",
+      exact: false,
+      async run() {
+        const w = fakeWorld();
+        await call(
+          w,
+          method,
+          path + suffix.replace(":join_id", "101-" + "ab".repeat(16)),
+          {
+            auth: "Bearer " + w.accounts.person.token,
+            ...(body === undefined ? {} : { body }),
+          },
+        );
+        return w;
+      },
+    })),
+  ),
   // Codespaces secrets at a person's and an organization's level (codespaces-secrets-ops.ts).
   ...(
     [
@@ -4102,7 +4192,11 @@ const CASES: readonly Case[] = [
           s.method === "GET"
             ? {
                 status: 200,
-                body: { totalCount: 1, agentIds: [2 ** 40 + 1] },
+                body: {
+                  totalCount: 1,
+                  agentIds: [2 ** 40 + 1],
+                  passedOn: false,
+                },
               }
             : { status: 204, body: null },
       });
@@ -4496,6 +4590,13 @@ const CASES: readonly Case[] = [
         "GET",
         "/:session_id/transcript",
         "/" + SESSION + "/transcript",
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
+        "/:session_id/changes",
+        "/" + SESSION + "/changes",
         undefined,
         "person",
       ],
@@ -5196,7 +5297,11 @@ describe("each route's subrequest bound", () => {
   for (const c of CASES)
     it(c.method + " " + c.route + ": " + c.name, async () => {
       const w = await c.run();
-      const bound = boundOf(c.method, c.route);
+      // A refusal under a repository's path is checked once more on its way out.
+      const refused =
+        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(c.route) &&
+        lastStatus(w) >= 400;
+      const bound = boundOf(c.method, c.route) + (refused ? REFUSAL_CALLS : 0);
       if (c.exact) expect(w.subrequests()).toBe(bound);
       else expect(w.subrequests()).toBeLessThanOrEqual(bound);
     });
@@ -6069,6 +6174,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
+      "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [
           "POST ",
