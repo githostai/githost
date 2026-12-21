@@ -22,7 +22,7 @@ if (me.kind !== "user" || services.viewerId === null) return Astro.rewrite("/404
 const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
 const read = await programPage(services, { id: services.viewerId, login: me.name }, Astro.url, form, PROGRAM_ROLES);
 if (read === null) return Astro.rewrite("/404");
-if ("redirect" in read) return Astro.redirect(read.redirect, 303);
+if ("redirect" in read) return Astro.redirect(read.redirect, read.status);
 const p = read;
 Astro.response.status = p.status;
 
