@@ -189,6 +189,8 @@ const TENANT_TABLES: OwnerTables = {
     usage:
       "derived: the bytes and repositories it has, counted as they're restored",
     usage_repos: "derived, with usage",
+    usage_images:
+      "the images it put in comments on the source, in any repository: a restored image counts with its repository",
     usage_periods: "the time the source spent for it each month",
     usage_applied: "which changes to usage are counted: with usage",
     reservations: "bytes held for pushes in flight",

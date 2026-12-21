@@ -38,6 +38,11 @@ export const homeOf = (v: Viewer): number => v.ownerId ?? v.accountId;
 export interface Deps {
   /** The public origin every URL in an answer starts with (`https://host`). */
   readonly origin: string;
+  /**
+   * Rendered HTML as it leaves for a client outside the site: its images signed for the image proxy
+   * and their addresses whole (@githost/lib/image-sign wholeImages). No subrequest.
+   */
+  readonly wholeImages: (html: string) => Promise<string>;
   /** The request's reads of the `directory` database. */
   readonly directory: Reads;
   /** Account objects (auth), with the caller's principal seal for auth. */
