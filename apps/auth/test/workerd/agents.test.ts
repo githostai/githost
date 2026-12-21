@@ -756,18 +756,20 @@ describe("a site administrator sets a restored agent's grant once", () => {
       });
       const id = field(made.body, "agent", "accountId");
       if (typeof id !== "number") return made.status;
-      return await runInDurableObject(
-        env.AccountDomain.getByName(Account.objectName({ accountId: id })),
-        (_instance: AccountDomain, state: DurableObjectState) => {
-          const rows = state.storage.sql
-            .exec<{ event: string }>(
-              "SELECT event FROM StreamEvent ORDER BY seq",
-            )
-            .toArray()
-            .map((r): unknown => JSON.parse(r.event));
-          return rows.find((e) => field(e, "type") === "account/grant");
-        },
+      // What its home was told: the delivery to the owner's Tenant (worker.ts's fake records it).
+      const sent = await sentTo(
+        env.TenantDomain,
+        "t" + String(ACCOUNTS.person),
       );
+      return sent
+        .filter((x) => x.path === "/replication/deliver")
+        .flatMap((x): unknown[] => {
+          const events: unknown = field(x.body, "events");
+          return field(x.body, "stream", "id") === id && Array.isArray(events)
+            ? events
+            : [];
+        })
+        .find((e) => field(e, "type") === "account/grant");
     };
     expect(await firstGrant("ended", 1_500)).toMatchObject({
       version: 0,

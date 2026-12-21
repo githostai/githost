@@ -583,6 +583,60 @@ describe("the invitations and makers a restore puts back (#197)", () => {
     ]);
   });
 
+  it("sets a restored agent's end at its home as the backup has it, the restore's alone (#188)", async () => {
+    const w = running();
+    const path = "/api/admin/accounts/mona%2Fscout/ended";
+    const ended = "2026-12-01T10:00:00.000Z";
+    const r = await call(w, "PUT", path, {
+      auth: await asRestore(),
+      body: { endedAt: ended },
+    });
+    expect(r.status).toBe(204);
+    const sent = w.sent.filter((s) => s.to === "tenant");
+    expect(sent.map((s) => [s.method, s.name, s.body])).toEqual([
+      ["PUT", "t101", { endedAt: Date.parse(ended) }],
+    ]);
+    expect(sent[0]?.path).toMatch(/^\/reach\/grants\/\d+\/backup$/);
+    const [tenant] = sent;
+    if (tenant === undefined) throw new Error("no call to the Tenant");
+    expect(await claimAt(tenant, "repo")).toEqual({
+      iss: "api",
+      purpose: "instance-restore",
+      acting: "for",
+    });
+    // Never ended there: none here.
+    expect(
+      (
+        await call(w, "PUT", path, {
+          auth: await asRestore(),
+          body: { endedAt: null },
+        })
+      ).status,
+    ).toBe(204);
+    expect(w.sent.at(-1)?.body).toEqual({ endedAt: null });
+    // An earlier end gives back what was given since: a site administrator's token doesn't move it.
+    const before = w.sent.length;
+    const admin = await call(w, "PUT", path, {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: { endedAt: null },
+    });
+    expect(admin.status).toBe(403);
+    for (const body of [{ endedAt: "yesterday" }, { endedAt: 1_500 }, {}])
+      expect(
+        (await call(w, "PUT", path, { auth: await asRestore(), body })).status,
+        JSON.stringify(body),
+      ).toBe(422);
+    expect(
+      (
+        await call(w, "PUT", "/api/admin/accounts/mona/ended", {
+          auth: await asRestore(),
+          body: { endedAt: null },
+        })
+      ).status,
+    ).toBe(422);
+    expect(w.sent.slice(before).filter((s) => s.to === "tenant")).toEqual([]);
+  });
+
   it("is the restore's alone, and takes nothing malformed", async () => {
     const w = running();
     const paths = [

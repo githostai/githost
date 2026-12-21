@@ -412,6 +412,11 @@ try {
     backup.failed.length === 0 && backup.accounts !== null,
   );
   if (backup.failed.length > 0) step("what failed", backup.failed);
+  const agentName = encodeURIComponent(`${ROOT}/${AGENT}`);
+  const endedOnA = field(
+    await onA("GET", `/api/admin/accounts/${agentName}`),
+    "endedAt",
+  );
   await a.stop();
 
   // ---- 3. B: its own keys, but A's for saved keys, as --saved-keys-from deploys; A's backup restored ----
@@ -441,6 +446,16 @@ try {
   const onB = (method: string, path: string, body?: unknown) =>
     rest(b.base, b.admin, method, path, body);
   step("on B, the key as restored", await onB("GET", keyPath));
+  // Its access ended on A when it was revoked, before WALK_KEY was given: B keeps that end, not the restore's.
+  const endedOnB = field(
+    await onB("GET", `/api/admin/accounts/${agentName}`),
+    "endedAt",
+  );
+  step("when the agent's access last ended", { onA: endedOnA, onB: endedOnB });
+  check(
+    "B keeps the end A had, not the restore's",
+    typeof endedOnA === "string" && endedOnB === endedOnA,
+  );
 
   // ---- 4. On B, the agent uses both ----
   const agents = await onB("GET", "/api/v3/user/agents");

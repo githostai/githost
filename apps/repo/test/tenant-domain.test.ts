@@ -3165,87 +3165,114 @@ describe("agents' grants", () => {
               .one().n,
           }),
         );
-      /** A home that holds a repository the agent made, and hears its first grant, the restore's empty one. */
-      const restoredAt = async (restoredEnd: {
-        restoredEnd?: number | null;
-      }): Promise<string> => {
-        const t = tenantName("person");
-        await deliver(t, { kind: "repo", id: repoId }, [
-          {
-            type: "repo/created",
-            seq: 1,
-            at: 0,
-            repoId,
-            name: "made",
-            ownerId: A.person,
-            visibility: "private",
+      const t = tenantName("person");
+      await deliver(t, { kind: "repo", id: repoId }, [
+        {
+          type: "repo/created",
+          seq: 1,
+          at: 0,
+          repoId,
+          name: "made",
+          ownerId: A.person,
+          visibility: "private",
+        },
+        {
+          type: "repo/made",
+          seq: 2,
+          at: 0,
+          repoId,
+          makers: [A.agent, A.person],
+          cause: null,
+        },
+      ]);
+      /** The home hears the agent's first grant, the restore's empty one, as on a new instance: it held none. */
+      const restored = async (
+        seq: number,
+        restoredEnd: { restoredEnd?: number | null },
+      ): Promise<void> => {
+        await runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (_d: TenantDomain, s: DurableObjectState) => {
+            s.storage.sql.exec(
+              "DELETE FROM agent_grants WHERE account_id = ?",
+              A.agent,
+            );
           },
-          {
-            type: "repo/made",
-            seq: 2,
-            at: 0,
-            repoId,
-            makers: [A.agent, A.person],
-            cause: null,
-          },
-        ]);
-        await deliver(t, stream, [grantAt(3, 0, none, 9_000, restoredEnd)]);
-        return t;
+        );
+        await deliver(t, stream, [grantAt(seq, 0, none, 9_000, restoredEnd)]);
       };
+      const endRead = () =>
+        ok(t, "GET", `/reach/grants/${String(A.agent)}/backup`, ADMIN);
 
       // Ended where it was backed up: that end, as it is, and nothing taken or audited for this one.
-      const carried = await restoredAt({ restoredEnd: 1_500 });
-      expect(await state(carried)).toMatchObject({
+      await restored(3, { restoredEnd: 1_500 });
+      expect(await state(t)).toMatchObject({
         held: { version: 0, endedAt: 1_500 },
         made: [repoId],
         ended: 0,
       });
-      expect(
-        await ok(
-          carried,
-          "GET",
-          `/reach/grants/${String(A.agent)}/backup`,
-          ADMIN,
-        ),
-      ).toEqual({ endedAt: 1_500 });
+      expect(await endRead()).toEqual({ endedAt: 1_500 });
       // Its grant given back keeps the end: what was given before 1,500 stays over.
-      await deliver(carried, stream, [grantAt(4, 1, makes, 10_000, {})]);
-      expect(await state(carried)).toMatchObject({
+      await deliver(t, stream, [grantAt(4, 1, makes, 10_000, {})]);
+      expect(await state(t)).toMatchObject({
         held: { version: 1, endedAt: 1_500 },
         made: [repoId],
       });
 
       // Never ended there: none here either.
-      const never = await restoredAt({ restoredEnd: null });
-      expect(await state(never)).toMatchObject({
-        held: { endedAt: null },
+      await restored(5, { restoredEnd: null });
+      expect(await state(t)).toMatchObject({
+        held: { version: 0, endedAt: null },
         made: [repoId],
         ended: 0,
       });
-      expect(
-        await ok(
-          never,
-          "GET",
-          `/reach/grants/${String(A.agent)}/backup`,
-          ADMIN,
-        ),
-      ).toEqual({ endedAt: null });
+      expect(await endRead()).toEqual({ endedAt: null });
+
+      // Only a first grant: an empty one heard after another is the live rule's, whatever it carries.
+      await deliver(t, stream, [
+        grantAt(6, 1, none, 11_000, { restoredEnd: null }),
+      ]);
+      expect((await state(t)).held?.endedAt).toBeGreaterThan(1_500);
 
       // A backup that can't say: the restore's empty grant is the end, as any first empty grant (fail closed).
-      const unsaid = await restoredAt({});
-      const { held } = await state(unsaid);
-      expect(held?.endedAt).toBeGreaterThan(1_500);
+      await restored(7, {});
+      expect((await state(t)).held?.endedAt).toBeGreaterThan(1_500);
 
-      // Only a first grant: one heard after another is the live rule's, whatever it carries.
-      await deliver(carried, stream, [
-        grantAt(5, 2, none, 11_000, { restoredEnd: null }),
-      ]);
-      const after = (await state(carried)).held;
-      expect(after?.endedAt).toBeGreaterThan(1_500);
+      // The restore's last step puts the backup's end back in place of any its own steps made.
+      const backupPath = `/reach/grants/${String(A.agent)}/backup`;
+      expect(
+        await ok(t, "PUT", backupPath, RESTORE, { endedAt: 1_500 }),
+      ).toEqual({ endedAt: 1_500 });
+      expect((await state(t)).held?.endedAt).toBe(1_500);
+      expect(
+        await ok(t, "PUT", backupPath, RESTORE, { endedAt: null }),
+      ).toEqual({
+        endedAt: null,
+      });
+      expect((await state(t)).held?.endedAt).toBeNull();
+      // The instance's restore alone moves it, and only to a time or none.
+      for (const [caller, body, status] of [
+        [ADMIN, { endedAt: 1_500 }, 403],
+        [RESTORE, { endedAt: "yesterday" }, 422],
+        [RESTORE, {}, 422],
+      ] as const) {
+        const res = await call(t, "PUT", backupPath, caller, body);
+        expect(res.status, JSON.stringify(body)).toBe(status);
+        await res.text();
+      }
+      const nobody = await call(
+        t,
+        "PUT",
+        `/reach/grants/${String(A.person)}/backup`,
+        RESTORE,
+        { endedAt: null },
+      );
+      expect(nobody.status).toBe(404);
+      await nobody.text();
 
       // Nobody but api's administrator reads it.
       const refused = await call(
-        carried,
+        t,
         "GET",
         `/reach/grants/${String(A.agent)}/backup`,
         auth("replication"),

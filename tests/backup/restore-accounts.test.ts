@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   restoreAccounts,
+  restoreEnds,
   restoreSignin,
   type Client,
 } from "../../scripts/backup.ts";
@@ -170,7 +171,18 @@ void test("an agent's end comes back as the backup has it, and a line that can't
     ];
     writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
     const { c, calls } = recording();
-    await restoreAccounts(c, file);
+    const out = await restoreAccounts(c, file);
+    // Set again last, once grants are back: the restore's own steps each read as an end at the home.
+    assert.deepEqual(out.ends, [
+      { login: "bob/ended", endedAt: ended },
+      { login: "bob/never", endedAt: null },
+    ]);
+    const last = recording();
+    assert.deepEqual(await restoreEnds(last.c, out.ends), []);
+    assert.deepEqual(last.calls, [
+      `PUT /api/admin/accounts/bob%2Fended/ended ${JSON.stringify({ endedAt: ended })}`,
+      `PUT /api/admin/accounts/bob%2Fnever/ended ${JSON.stringify({ endedAt: null })}`,
+    ]);
     const restoreOf = (name: string): Record<string, unknown> => {
       const line = calls.find((l) =>
         l.startsWith(`PUT /api/admin/accounts/bob%2F${name} `),

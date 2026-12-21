@@ -2437,6 +2437,26 @@ function grantRowOf(row: StoredGrantRow): GrantRow {
 }
 
 /**
+ * An agent's end as its backup has it, in place of any this home took during the restore (POST
+ * /reach/grants/:accountId/backup). False where the home holds no grant row for it.
+ */
+function setEndedAt(
+  sql: SqlStorage,
+  accountId: number,
+  endedAt: number | null,
+): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE agent_grants SET ended_at = ? WHERE account_id = ? RETURNING account_id",
+        endedAt,
+        accountId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/**
  * Keep the newest grant delivered for an agent: a delivery at its row's version or newer replaces
  * it (a repeat is the same grant), an older one changes nothing. Returns the row as it stands.
  */
@@ -2764,6 +2784,7 @@ export type {
   TeamRow,
 };
 export {
+  setEndedAt,
   deleteMadeRepo,
   deleteMadeRepos,
   selectGiven,

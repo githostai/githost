@@ -155,6 +155,18 @@ interface RestoreLater {
   readonly leftOut: readonly string[];
   /** Agents given all of an owner's repositories, given back after their grants. A run begun before it has none. */
   readonly agentsAll?: readonly RestoreAllOf[] | undefined;
+  /**
+   * When each agent this run made last had its access end, as its backup line has it (ISO, or null for
+   * never), set last, once its grants are back. One whose line can't say isn't here. A run begun before
+   * it has none, and its agents keep the restore as their end.
+   */
+  readonly ends?: readonly RestoreEnd[] | undefined;
+}
+
+/** An agent's end as its backup line has it. */
+interface RestoreEnd {
+  readonly login: string;
+  readonly endedAt: string | null;
 }
 
 /** An agent holding all of a made owner's repositories, as the backup has it. */
@@ -383,6 +395,7 @@ export type {
   RestoreFailure,
   RestoreLater,
   RestoreAllOf,
+  RestoreEnd,
   RestoreProgressBody,
   RestoreRepoState,
   RestoreResume,

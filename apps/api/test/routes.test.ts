@@ -5898,6 +5898,8 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/accounts/:login/audit/names": 6 + FOUND_RETRIES,
       "POST /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
       "POST /api/admin/accounts/:login/settings": 6 + FOUND_RETRIES,
+      // The caller's, auth's site-admin, the directory twice (the agent and its owner), its home.
+      "PUT /api/admin/accounts/:login/ended": 7 + FOUND_RETRIES,
       // The caller's and auth's ids-above.
       "POST /api/admin/ids-above": 4 + FOUND_RETRIES,
       "GET /api/admin/orgs/:org/invitations": 7 + FOUND_RETRIES,
@@ -5936,7 +5938,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/me": CALLER + Me.BOUNDS.viewerMe,
       "PUT /api/admin/instance": 4 + FOUND_RETRIES,
       "GET /api/events": CALLER + Events.BOUNDS.feed,
-      "GET /api/admin/accounts/:name": 10 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:name": 11 + FOUND_RETRIES,
       "GET /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "PUT /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name": CALLER + 2,

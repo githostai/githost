@@ -74,6 +74,7 @@ import type {
   JoinWas,
   RestoreCounts,
   RestoreFailure,
+  RestoreEnd,
   RestoreLater,
   RestoreProgressBody,
   RestoreRepoState,
@@ -285,6 +286,8 @@ export interface AccountsRestored {
   grants: AgentGrant[];
   /** Each made owner's agents' "all of" rows, given back once the agents' repositories are. */
   agentsAll: (AllOf & { owner: string })[];
+  /** Each made agent's end as its line has it, set once its grants are back (restoreEnds). */
+  ends: RestoreEnd[];
 }
 
 /**
@@ -2151,7 +2154,15 @@ export async function restoreAccounts(
     if (fresh.has(a.login))
       for (const held of a.agentsAll ?? [])
         agentsAll.push({ owner: a.login, ...held });
-  return { made, existing, leftOut, failed, grants, agentsAll };
+  // Each agent made here, with the end its line says: one that can't say keeps the restore as its end.
+  const ends: RestoreEnd[] = all.flatMap((a) =>
+    a.type === "Bot" &&
+    fresh.has(a.login) &&
+    (a.endedAt === null || typeof a.endedAt === "string")
+      ? [{ login: a.login, endedAt: a.endedAt }]
+      : [],
+  );
+  return { made, existing, leftOut, failed, grants, agentsAll, ends };
 }
 
 /**
@@ -2187,6 +2198,34 @@ export async function regrantAgents(
       });
       break;
     }
+  }
+  return failed;
+}
+
+/**
+ * Set each restored agent's end at its home as its backup has it (#188), once its grants are back: the
+ * restore's own steps (its empty first grant, a revocation, a grant given before its creator's) each
+ * read as an end there, and what the agent was given before an end stays unusable. One that fails keeps
+ * the restore as its end, which takes nothing it wasn't given here, and is listed.
+ */
+export async function restoreEnds(
+  c: Client,
+  ends: readonly RestoreEnd[],
+): Promise<AccountFailure[]> {
+  const failed: AccountFailure[] = [];
+  for (const e of ends) {
+    const r = await c.req(
+      "PUT",
+      `/api/admin/accounts/${encodeURIComponent(e.login)}/ended`,
+      { body: { endedAt: e.endedAt }, ok: [204, 404, 422] },
+    );
+    const text = await r.text();
+    if (!r.ok)
+      failed.push({
+        login: e.login,
+        step: "ended",
+        error: `${text.slice(0, 200)}: its end is the restore's, so a key given to it before isn't usable until it's given again`,
+      });
   }
   return failed;
 }
@@ -2938,6 +2977,7 @@ export async function restoreAll(
       })),
       leftOut: a.leftOut,
       agentsAll: a.agentsAll,
+      ends: a.ends,
     };
     later = kept;
     await say({
@@ -3175,6 +3215,8 @@ export async function restoreAll(
     await regrantAgents(c, (later?.grants ?? []) as AgentGrant[])
   )
     .concat(await restoreAgentsAll(c, later?.agentsAll ?? []))
+    // Last, each agent's end as its backup has it, in place of any the steps before made (#188).
+    .concat(await restoreEnds(c, later?.ends ?? []))
     .map((f) => fail(`${f.login}: ${f.step}`, f.error));
   // Then each one the backup has as deleted is deleted again, with the time it had left: who may read it
   // and what names it are all back, so whoever undeletes it finds it as it was. Its restore's id is kept

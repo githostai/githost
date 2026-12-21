@@ -344,6 +344,44 @@ function endOf(context: Tenant.Context, accountId: number): EndAnswer {
 }
 
 /**
+ * `PUT /reach/grants/:accountId/backup`, by the instance's restore alone: the agent's end as its backup
+ * has it, once its grants are back, in place of any this home took from the restore's own steps (an
+ * empty grant, a revocation, a grant given before its creator's). Nothing given here since the restore
+ * began is older than the restore, so only what the backup gave it, and gave after that end, is its own.
+ */
+function restoreEnd(
+  context: Tenant.Context,
+  accountId: number,
+  body: unknown,
+): EndAnswer {
+  const endedAt: unknown =
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "endedAt")
+      : undefined;
+  if (
+    endedAt !== null &&
+    !(
+      typeof endedAt === "number" &&
+      Number.isSafeInteger(endedAt) &&
+      endedAt > 0
+    )
+  )
+    return refuse(422, "invalid", "endedAt: null or a time in ms");
+  const a = DirectorySql.selectAccount(context.sql, accountId);
+  if (
+    a === undefined ||
+    a.kind !== "Bot" ||
+    !ReachSql.setEndedAt(context.sql, accountId, endedAt)
+  )
+    return refuse(
+      404,
+      "not-found",
+      "No such agent here, or no grant for it yet",
+    );
+  return { endedAt };
+}
+
+/**
  * An agent's grant, as its Account's stream delivered it: kept, with when the agent began again if
  * this ends a stop or a revocation. An older version than the one held changes nothing: false.
  */
@@ -3745,6 +3783,7 @@ export { agentAll, agentsAll, putAgentAll, removeAgentAll, restoreAgentAll };
 export type { MembersPage };
 export {
   endOf,
+  restoreEnd,
   judgedRank,
   narrowTo,
   overtaken,

@@ -91,4 +91,54 @@ async function postAdminSettings(
   return new Response(null, { status: 204 });
 }
 
-export { postAdminSettings, restoreCaller };
+/**
+ * @route PUT /api/admin/accounts/:login/ended
+ *
+ * {endedAt: ISO | null}: when a restored agent's access last ended where it was backed up (GET
+ * /api/admin/accounts/:name's `endedAt`), set at its home once its grants are back, in place of any end the
+ * restore's own steps made there. The instance's own restore alone, since an earlier end gives back what
+ * was given between the two: nobody else moves it.
+ */
+async function putAdminAgentEnd(
+  call: AdminCall,
+  login: string,
+): Promise<Response> {
+  const { caller, req } = await restoreCaller(call);
+  const { endedAt } = await bodyOf(call.request);
+  const ms =
+    endedAt === null
+      ? null
+      : typeof endedAt === "string"
+        ? Date.parse(endedAt)
+        : Number.NaN;
+  if (ms !== null && !(ms > 0))
+    return invalid("endedAt: null or an ISO 8601 time");
+  const slash = login.indexOf("/");
+  if (slash <= 0) return invalid("an agent, as owner/name");
+  const [accountId, homeId] = await Promise.all([
+    idOf(call, login),
+    idOf(call, login.slice(0, slash)),
+  ]);
+  if (!isAgentId(accountId)) return invalid("an agent, as owner/name");
+  await TenantClient.restoreAgentEnd(
+    {
+      TenantDomain: call.env.TenantDomain,
+      token: await serviceClaim(
+        call.env.SERVICE_KEYS,
+        {
+          callee: "repo",
+          purpose: INSTANCE_RESTORE,
+          acting: { kind: "for", id: caller.principal.id },
+          rid: req.rid,
+        },
+        req.now,
+      ),
+    },
+    { tenantId: homeId },
+    accountId,
+    ms,
+  );
+  return new Response(null, { status: 204 });
+}
+
+export { postAdminSettings, putAdminAgentEnd, restoreCaller };

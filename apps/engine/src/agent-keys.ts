@@ -270,6 +270,7 @@ async function keysFor(
   taken: ReadonlySet<string>,
 ): Promise<AgentKeys> {
   const secret = await standInSecret(opens);
+  console.error("WALK-DEBUG held", JSON.stringify(held.map((k) => [k.name, k.key, k.hosts])), JSON.stringify([...taken]));
   const env: Record<string, string> = {};
   const hosts = new Map<string, KeySwap.StandIn[]>();
   for (const key of held) {
