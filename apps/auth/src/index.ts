@@ -11,6 +11,7 @@ import { consumeUsageNotice } from "./notice/notice-queue.ts";
 import { consumeModStarts } from "./session/mod-start-queue.ts";
 import { consumeSessionMoves, consumeWakes } from "./session/session-queue.ts";
 import { AccountDomain } from "./account/account-domain.ts";
+import { AddressDomain } from "./address/address-domain.ts";
 import type { ExportedHandler } from "@cloudflare/workers-types";
 import type { Env } from "./cloudflare.ts";
 import { fetchPublic } from "./public.ts";
@@ -23,7 +24,7 @@ import * as DeviceD1 from "./device/device-d1.ts";
 import { deliverChanges } from "./signin/signin-changes.ts";
 import * as SignInD1 from "./signin/signin-d1.ts";
 
-export { AccountDomain };
+export { AccountDomain, AddressDomain };
 
 /** The queues auth consumes, as the code names them; an instance's carry its prefix (queueNamed). */
 const CONSUMED = [

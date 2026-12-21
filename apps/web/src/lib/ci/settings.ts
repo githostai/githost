@@ -3,8 +3,9 @@
 // seal.
 //
 // Bounds, in subrequests: actionsSettings 2 (the secrets' names, a page of variables); pullTarget 1;
-// variable 1; each write 1.
+// computers 1; variable 1; each write 1.
 import * as CiClient from "@githost/repo/ci-client";
+import * as CiComputersClient from "@githost/repo/ci-computers-client";
 import type * as Ci from "@githost/repo/ci";
 import { onRepo } from "../repo/collab";
 import type { Services } from "../services/request";
@@ -82,3 +83,20 @@ export async function setPullTarget(
     CiClient.setPullTarget(a, repoId, { allowed }),
   );
 }
+
+/** The computers offered to the repository for its workflow jobs (githost#463), for its admins. */
+export const computers = (
+  s: Services,
+  repoId: number,
+): Promise<Ci.Computer[]> =>
+  onRepo(s, "repo ci computers", (a) => CiComputersClient.list(a, { repoId }));
+
+/** A computer taken off the repository: its jobs go to it no more. Any admin's. */
+export const withdrawComputer = (
+  s: Services,
+  repoId: number,
+  runnerId: string,
+): Promise<void> =>
+  onRepo(s, "repo ci computers withdraw", (a) =>
+    CiComputersClient.withdraw(a, { repoId }, runnerId),
+  );

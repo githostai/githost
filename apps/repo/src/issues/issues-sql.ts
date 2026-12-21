@@ -520,11 +520,13 @@ type IssueUpdate = IssueRowKey & {
 /**
  * Change the issue row; bumps its version and updated_at (never backwards). A state that changes
  * moves its parent's count of closed sub-issues with it, and the open counts of the issues it blocks
- * and is blocked by, so every close and reopen keeps them.
+ * and is blocked by, so every close and reopen keeps them. Returns the open issues here that a close
+ * left with nothing open blocking them (countState), lowest first: empty for any other write.
  */
-function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
+function updateIssue(sql: SqlStorage, update: IssueUpdate): readonly number[] {
   const columns: string[] = [];
   const values: (string | number | null)[] = [];
+  let unblocked: readonly number[] = [];
   if (update.state !== undefined) {
     // Before the row's own update, which this reads the old state from: nothing when the state
     // stays or there's no parent.
@@ -536,7 +538,7 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
         update.number,
       )
       .toArray();
-    countState(sql, update.number, update.state);
+    unblocked = countState(sql, update.number, update.state);
     stateTold(sql, update.number, update.state, update.updatedAt);
   }
   if (update.commentsDelta !== undefined) {
@@ -610,6 +612,7 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): void {
       { cause: error },
     );
   }
+  return unblocked;
 }
 
 /** The issue row alone (no labels, assignees or reactions): what ops decide from. */
@@ -907,23 +910,35 @@ function selectFamily(
 
 // ---- dependencies ----
 
+/** An issue a close counted down, as the count's update returns it. */
+type CountedRow = {
+  readonly number: number;
+  readonly blockedByOpen: number;
+  readonly state: string;
+};
+
 /**
  * Before issue `number` becomes `state`: the open counts at the other end of each of its links, at
- * most MAX_DEPENDENCIES each way. Nothing when the state stays.
+ * most MAX_DEPENDENCIES each way. Nothing when the state stays. Returns the open issues a close left
+ * with nothing open blocking them, lowest first, read from the same update (no more rows): those
+ * whose last blocker this was. An issue elsewhere still blocking one counts in its blocked_by_open
+ * too, so it isn't returned; one elsewhere closing is issues-deps-away.ts's and not this.
  */
 function countState(
   sql: SqlStorage,
   number: number,
   state: Issues.State,
-): void {
+): readonly number[] {
   const delta = state === "closed" ? -1 : 1;
-  const changes =
-    "AND EXISTS (SELECT 1 FROM issues s WHERE s.number = ?2 AND s.state <> ?3) RETURNING number";
-  sql
-    .exec(
+  const where =
+    "AND EXISTS (SELECT 1 FROM issues s WHERE s.number = ?2 AND s.state <> ?3)";
+  const changes = where + " RETURNING number";
+  const counted = sql
+    .exec<CountedRow>(
       "UPDATE issues SET blocked_by_open = blocked_by_open + ?1 WHERE number IN " +
         "(SELECT blocked FROM issue_dependencies WHERE blocking = ?2) " +
-        changes,
+        where +
+        " RETURNING number, blocked_by_open AS blockedByOpen, state",
       delta,
       number,
       state,
@@ -939,6 +954,11 @@ function countState(
       state,
     )
     .toArray();
+  if (state !== "closed") return [];
+  return counted
+    .filter((r) => r.blockedByOpen === 0 && r.state === "open")
+    .map((r) => r.number)
+    .sort((a, b) => a - b);
 }
 
 /** Count a link from `blocking` to `blocked` in (1) or out (-1), on both rows. */

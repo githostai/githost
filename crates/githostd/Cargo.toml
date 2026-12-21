@@ -48,6 +48,8 @@ rand = { version = "0.10", features = ["thread_rng"] }
 
 [target.'cfg(unix)'.dependencies]
 alacritty_terminal = { version = "0.26.0", default-features = false }
+# Workflow jobs on a person's own computer (workflows.rs), run by the same code as in githost's containers.
+githost-job-runner = { path = "../runner" }
 libc = "0.2"
 
 # Windows' own calls for what libc does elsewhere: whether a process lives, ending one, a console's Ctrl-C.

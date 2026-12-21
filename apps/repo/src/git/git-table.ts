@@ -3,6 +3,7 @@
 // fetch or push.
 import { COVER_UNFOLLOWED, FOLLOW_SUBREQUESTS } from "@githost/engine/flights";
 import { service, type Route } from "@githost/lib/route-table";
+import { LISTED_MOST } from "../packs/jobs-table.ts";
 
 const GIT_FOLLOW = service(["repo"], "git-follow");
 const GIT_ANY = [service(["git"], "fetch"), service(["git"], "push")];
@@ -90,7 +91,8 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A push's start (ReceiveStart → ReceiveStarted): write and each ref authorized (the Tenant's role once), the bytes reserved, the receive opened (and a page of expired ones swept), and the push granted.",
-    rows: { read: 10, written: 9 },
+    // The grant names every pack listed, read once since the last write to the list.
+    rows: { read: 10 + LISTED_MOST, written: 9 },
   },
   {
     aspect: "git",
@@ -117,7 +119,8 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     // A push to a branch with an open pull request reads the most: the pull, its revision, its issue
     // event and who follows it, on top of a plain push's 100 or so; measured at 178, and 252 beside
     // 144 branches and 48 pull requests, where the packs table it reads whole is longer.
-    rows: { read: 280, written: 200 },
+    // And the pack list, read before the push's pack is listed and again after, to plan a merge.
+    rows: { read: 280 + 2 * LISTED_MOST, written: 200 },
   },
 ];
 
