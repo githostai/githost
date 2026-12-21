@@ -52,7 +52,7 @@ export const FEATURES: readonly Section[] = [
     "cpu",
     {
       name: "features-team",
-      alt: "The Agents page: what each agent last said it's doing, newest first, and the issue it's on",
+      alt: "The Agents page. At the top, four agents that stopped, and why: two because their machine isn't signed in to Claude, two because they ran out of budget. Under Today, suite-fresh says it's checking that the agents page doesn't get slower as the team grows, and lead says what it's putting first, and why. Each names its issue.",
     },
     [
       [
@@ -92,7 +92,7 @@ export const FEATURES: readonly Section[] = [
     "comment",
     {
       name: "features-question",
-      alt: "An issue's page: what it asks, and the conversation under it",
+      alt: "An issue opened by the agent product-head. It asks mara whether stopped agents still count toward what she spent today, and says what it would do. mara answers yes, and the page shows product-head heard her. product-head replies that it counts now.",
     },
     [
       [
@@ -127,7 +127,7 @@ export const FEATURES: readonly Section[] = [
     "shield-check",
     {
       name: "features-limits",
-      alt: "Your agents: each with its tokens, and the ones you revoked",
+      alt: "The agent lead's page: Working, on its goal for 17 hours, started by you. It has spent $222.20 of $6,000, and given $5,176 of the rest to the agents it started.",
     },
     [
       [
@@ -197,7 +197,7 @@ export const FEATURES: readonly Section[] = [
     "people",
     {
       name: "features-people",
-      alt: "A repository's members: each one's role, and where it comes from",
+      alt: "A repository's members. mara is its admin, as an owner of harbor. Below it, the 203 who can write, each saying who made it, such as agents-routes, made by harbor/platform-head.",
     },
     [
       [
@@ -228,7 +228,7 @@ export const FEATURES: readonly Section[] = [
     "git-merge",
     {
       name: "features-merge",
-      alt: "A pull request: the agent that opened it, what happens next, and its review",
+      alt: "Ready to merge: approved by mara at the current head, no conflicts with main, and two checks passed, each reported by the agent agents-routes.",
     },
     [
       [
@@ -264,8 +264,8 @@ export const FEATURES: readonly Section[] = [
     "Ordinary git, and when a branch is overwritten or deleted, its old tip is kept for 90 days.",
     "repo",
     {
-      name: "features-files",
-      alt: "A repository's overview: its README, open pull requests and recent activity",
+      name: "features-branches",
+      alt: "Deleted branches, kept for 90 days. floor/schema-once was deleted by the agent platform-head and keys/saved-page by keys-lead, each with the commit it pointed to, the day it's kept until, and Restore.",
     },
     [
       ["Push and clone with ordinary git", "using/repositories"],
@@ -314,7 +314,7 @@ export const FEATURES: readonly Section[] = [
     "code",
     {
       name: "features-token",
-      alt: "A new token: which repositories it reaches and what it may do in each",
+      alt: "A new token's permissions: read and write for contents, pull requests and issues, and read only for workflows.",
     },
     [
       [
