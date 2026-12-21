@@ -2354,10 +2354,15 @@ function revokeToken(
     !Credential.isLive(token, now)
   )
     throw noSuchToken();
-  // One act: the token, and the first page of what came from it.
+  // One act: the token, the codespaces that it and all that came from it made, and the first page of those tokens.
   const act = crypto.randomUUID();
   const made = AuditActs.act(context, { actor, now, act }, () => {
     CredentialSql.revoke(context.sql, ref, now);
+    CodespaceActOps.hold(
+      context,
+      CredentialSql.selectBelow(context.sql, ref.accountId, tokenId, now),
+      now,
+    );
     return CredentialSql.revokeTokensMadeWith(
       context.sql,
       context.entity.accountId,
@@ -2381,10 +2386,7 @@ function revokeToken(
  */
 const MADE_WITH_PAGE = 20;
 
-/**
- * What goes with each ended token: the web sessions it opened, the codespaces it made, which are held, and the
- * computers it added hear of it.
- */
+/** What goes with each ended token: the web sessions it opened, and the computers it added hear of it. */
 function endWithTokens(
   context: Account.Context,
   tokenIds: readonly string[],
@@ -2397,7 +2399,6 @@ function endWithTokens(
     });
     TokenRunnersOps.queueRunnersEnd(context, tokenId, now);
   }
-  CodespaceActOps.hold(context, tokenIds, now);
 }
 
 /** The next page of what `tokenId`, revoked at `at` by the press `act`, made, from the queue. */

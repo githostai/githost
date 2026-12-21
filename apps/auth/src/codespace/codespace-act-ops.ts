@@ -135,9 +135,9 @@ function stop(
 }
 
 /**
- * What the tokens `tokenIds`, revoked now, made is held: each stops, its agents may not work there, its terminals'
- * credentials end, and nobody is in it until its person starts it (`start`). In the revoke's own act. One whose
- * person's access has ended is only marked: nobody is in it already, and it may be up to have its work kept.
+ * What the tokens `tokenIds`, revoked now, made is held: its terminals' credentials end, it stops (stopHeld), and
+ * nobody is in it until its person starts it (`start`). In the revoke's own act. One whose person's access has ended
+ * is only marked, as nobody is in it already and it may be up to have its work kept: it stops if that comes back.
  */
 function hold(
   context: Account.Context,
@@ -147,12 +147,21 @@ function hold(
   const { sql, entity } = context;
   for (const id of CodespaceSql.hold(sql, entity.accountId, tokenIds, now)) {
     const c = CodespaceSql.selectById(sql, id);
-    if (c === undefined || c.accessEndedAt !== null) continue;
-    CodespaceActor.ask(sql, id, { standing: false }, now);
-    stopOne(context, c, null, now);
-    CodespaceSql.setExpiry(sql, id);
+    if (c !== undefined && Codespace.shutBy(c) === "held")
+      stopHeld(context, c, now);
   }
   CodespaceActor.queueExpiry(sql);
+}
+
+/** `c`, which is held, stops, and its agents may not work there. In the caller's transaction. */
+function stopHeld(
+  context: Account.Context,
+  c: Codespace.Val,
+  now: number,
+): void {
+  CodespaceActor.ask(context.sql, c.id, { standing: false }, now);
+  stopOne(context, c, null, now);
+  CodespaceSql.setExpiry(context.sql, c.id);
 }
 
 /** One that isn't there, or that the claim's organization has no say over: the same to whoever asked. */
@@ -313,15 +322,20 @@ function told(context: Account.Context, said: Codespace.Told): void {
             : (machineUnpushedOf(said.unpushed) ?? null),
         );
       CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
-      // Up after all, as one is whose machine was already on its way: it's stopped again.
-      const c = CodespaceSql.selectById(sql, said.runner);
-      if (c !== undefined && Codespace.shutBy(c) === "held")
-        stopOne(context, c, null, said.at);
     }
     CodespaceSql.setStandingBy(sql, said.runner, {
       standingBy: said.standing.on,
       choice: said.standing.choice,
     });
+    // Up after all, as one is whose machine was already on its way, or its agents let in from inside it as it went
+    // down: neither stands while it's held.
+    const c = CodespaceSql.selectById(sql, said.runner);
+    if (
+      c !== undefined &&
+      Codespace.shutBy(c) === "held" &&
+      (c.standingBy || !(isDown(c) || c.state === "ShuttingDown"))
+    )
+      stopHeld(context, c, Date.now());
     CodespaceActor.queueExpiry(sql);
   });
 }
@@ -565,6 +579,7 @@ export {
   stand,
   start,
   stop,
+  stopHeld,
   stopOne,
   told,
 };

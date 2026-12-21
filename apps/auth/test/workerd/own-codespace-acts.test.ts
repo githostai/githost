@@ -33,6 +33,7 @@ import {
   runnerSeal,
   sentTo,
   serviceSeal,
+  storeToken,
   stubOf,
   tokenSeal,
 } from "./replay.ts";
@@ -610,6 +611,85 @@ describe("held, once the token that made it is revoked", () => {
     await machineSays(c.id, { state: "Available" });
     await settle();
     expect(await downs()).toBe(2);
+  });
+
+  it("lets no agents in on a word from inside it as it goes down", async () => {
+    const { c } = await held();
+    await settle();
+    const puts = async () =>
+      (await heard(c.id)).filter((h) => h === "PUT /codespace").length;
+    const before = await puts();
+    await machineSays(c.id, {
+      state: "ShuttingDown",
+      standing: { on: true, choice: 9 },
+    });
+    await settle();
+    expect(await puts()).toBe(before + 1);
+    expect(await lastPut(c.id)).toMatchObject({ press: false, start: false });
+  });
+
+  it("goes with a token above the one that made it, though that one has run out", async () => {
+    await world();
+    const made = await send(
+      "POST",
+      "/codespaces",
+      PLAIN,
+      await tokenSeal("person"),
+    );
+    const [c] = made.body as readonly Codespace.Val[];
+    if (c === undefined) throw new Error(JSON.stringify(made));
+    await storeToken("person", "p", {
+      full: true,
+      revoked: false,
+      tokenId: "t-above",
+    });
+    await sql((s) => {
+      s.exec(
+        "UPDATE Token SET madeWithId = 't-above', expiresAt = ? WHERE tokenId = ?",
+        Date.now() - 1_000,
+        TOKEN,
+      );
+    });
+    await revoke("t-above");
+    expect((await read(c.id))?.held).not.toBeNull();
+  });
+
+  it("is left up to have its work kept once access ended, and stops if that comes back", async () => {
+    await world();
+    const made = await send(
+      "POST",
+      "/codespaces",
+      { ...ON_REPO, standingBy: true },
+      await tokenSeal("person"),
+    );
+    const [c] = made.body as readonly Codespace.Val[];
+    if (c === undefined) throw new Error(JSON.stringify(made));
+    await settle();
+    await machineSays(c.id, { standing: { on: true, choice: 1 } });
+    await sql((s) => {
+      s.exec(
+        "UPDATE Codespace SET accessEndedAt = ? WHERE id = ?",
+        Date.now(),
+        c.id,
+      );
+    });
+    await revoke(TOKEN);
+    await settle();
+    expect(await read(c.id)).toMatchObject({ state: "Available" });
+    expect(await heard(c.id)).not.toContain("POST /machine/down");
+    const looked = await send(
+      "POST",
+      `/codespaces/${c.id}/look`,
+      undefined,
+      await serviceSeal("auth", "codespace-look", { for: ACCOUNTS.person }),
+    );
+    expect(looked.status, JSON.stringify(looked.body)).toBe(204);
+    await settle();
+    const now = await read(c.id);
+    expect(now).toMatchObject({ accessEndedAt: null, state: "ShuttingDown" });
+    expect(now?.held).not.toBeNull();
+    expect(await heard(c.id)).toContain("POST /machine/down");
+    expect(await lastPut(c.id)).toMatchObject({ press: false });
   });
 
   it("is kept a week at least from then, however short it's kept", async () => {
