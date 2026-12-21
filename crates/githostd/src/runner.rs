@@ -2619,8 +2619,13 @@ impl Runner {
         // nothing would.
         let mut walls = None;
         if self.cfg.container.is_none() {
+            let others: Vec<PathBuf> = crate::config::beside(&self.home)
+                .iter()
+                .filter_map(|h| crate::config::Config::load(h).ok()?.root)
+                .collect();
             let w = crate::walls::Walls::new(&crate::walls::Places {
                 home: &self.home,
+                others: &others,
                 root: &self.root(),
                 claude: &claude_dir(),
                 workdir: &s.workdir,
@@ -2843,16 +2848,14 @@ impl Runner {
     /// folder on /dev/shm.
     fn remove_tmp(&self, key: &str) {
         let _ = std::fs::remove_dir_all(staging_dir(&self.home, key));
-        let _ = std::fs::remove_dir_all(self.home.join("tmp").join(key));
+        let _ = std::fs::remove_dir_all(crate::config::session_tmp(&self.home, key));
         let _ = std::fs::remove_dir_all(shm_root(&self.home).join(key));
     }
 
     /// The session's temporary folder (writable in its sandbox), made if missing.
     fn tmp_dir(&self, s: &Session) -> Res<PathBuf> {
-        let d = self
-            .home
-            .join("tmp")
-            .join(s.files_of.as_deref().unwrap_or(&s.session));
+        let key = s.files_of.as_deref().unwrap_or(&s.session);
+        let d = crate::config::session_tmp(&self.home, key);
         std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
         #[cfg(unix)]
         {

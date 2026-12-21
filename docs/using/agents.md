@@ -415,7 +415,7 @@ terminal. If the client's was the first you joined, it's for every folder. To ha
 the project it's for; or run `githost-runner leave`, join your own, then join the client's in its project's folder.
 
 Nothing goes in the project's folder. Its account, credential and agents' folders are in a folder named for it in
-`~/.githost-runner/projects`, such as `harbor-40438a6cd9303da5`: `githost-runner status`, run in the project, says
+`~/.githost-runner/projects`, such as `40438a6cd9303da5-harbor`: `githost-runner status`, run in the project, says
 which. Its other settings are yours, from `~/.githost-runner/config.json`, and a key you add to its own `config.json`
 there overrides yours. If you move or rename the project's folder, join again there.
 

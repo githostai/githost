@@ -373,9 +373,11 @@ pub const OWN: [&str; 7] = [
     "helper",
 ];
 
-/// Where a project's own computer keeps its files: under the person's own home, by the folder's name,
-/// to be read, and a hash of its whole path, so no two folders share one (`harbor-web` and
-/// `harbor/web`). Short, since agents' folders are inside it and Windows' paths end at 260 characters.
+/// Where a project's own computer keeps its files: under the person's own home, by a hash of the folder's
+/// whole path, so no two folders share one (`harbor-web` and `harbor/web`), and its name, to be read. The
+/// hash is first since its letters are what tells one project's from another's in the rules that keep
+/// their agents apart (`walls::Walls::rules`). Short, since agents' folders are inside it and Windows'
+/// paths end at 260 characters.
 pub fn project_home(own: &Path, folder: &Path) -> PathBuf {
     let name: String = folder
         .file_name()
@@ -386,7 +388,32 @@ pub fn project_home(own: &Path, folder: &Path) -> PathBuf {
         .take(40)
         .collect();
     let whole = crate::util::hex(&fnv(folder.as_os_str().as_encoded_bytes()));
-    own.join("projects").join(format!("{name}-{whole}"))
+    own.join("projects").join(format!("{whole}-{name}"))
+}
+
+/// The folder that holds everything githost-runner keeps here, for the person's own computer and every
+/// project's: the person's home, whichever `home` is.
+pub fn everyones(home: &Path) -> &Path {
+    person_of(home).unwrap_or(home)
+}
+
+/// The homes of the other computers here: the person's own, and each project's, but `home`.
+pub fn beside(home: &Path) -> Vec<PathBuf> {
+    let all = everyones(home);
+    let projects = std::fs::read_dir(all.join("projects"));
+    let projects = projects.into_iter().flatten().flatten().map(|d| d.path());
+    std::iter::once(all.to_path_buf())
+        .chain(projects)
+        .filter(|h| h != home && h.join("runner-token").exists())
+        .collect()
+}
+
+/// A session's temporary folder. All of them are in the person's home, a project's too, under a short
+/// name: Claude Code's sandbox puts its sockets there, and a socket's path has 107 characters at most on
+/// Linux, and 103 on a Mac. `key` is random, so its first letters are enough.
+pub fn session_tmp(home: &Path, key: &str) -> PathBuf {
+    let short: String = key.chars().take(12).collect();
+    everyones(home).join("tmp").join(short)
 }
 
 /// The person's own home, if `home` is a project's.
@@ -564,12 +591,13 @@ mod tests {
         let harbor = person.join("code/harbor");
         let home = project_home(&own, &harbor);
         assert_eq!(home.parent().unwrap(), own.join("projects"));
-        assert!(
-            home.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with("harbor-")
-        );
+        assert!(home.to_string_lossy().ends_with("-harbor"));
+        // The longest socket Claude Code's sandbox makes there fits, with room for a long user name.
+        let deep = PathBuf::from("/home/christopher.montgomery/.githost-runner");
+        let deep = project_home(&deep, &person.join("a-project-with-quite-a-long-name"));
+        let socket =
+            session_tmp(&deep, "0123456789abcdef0123").join("claude-socks-0123456789abcdef.sock");
+        assert!(socket.as_os_str().len() <= 103, "{socket:?}");
         // Each folder's is its own, whatever its path would read as with its separators gone.
         assert_ne!(
             project_home(&own, &person.join("code/harbor-web")),
@@ -612,6 +640,14 @@ mod tests {
         assert_eq!(joins_for(&own, &person, &person), own);
         assert_eq!(found(&own, &inside), home);
         assert_eq!(found(&own, &person.join("code/other")), own);
+        // Whichever leaves last takes what they share.
+        assert_eq!(beside(&home), [own.clone()]);
+        assert!(
+            beside(&own).is_empty(),
+            "the project hasn't its credential yet"
+        );
+        std::fs::write(home.join("runner-token"), "").unwrap();
+        assert_eq!(beside(&own), [home.clone()]);
 
         let c = Config::load(&home).unwrap();
         assert_eq!(

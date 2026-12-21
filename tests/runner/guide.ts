@@ -102,6 +102,8 @@ function block(start: string): string {
 
 const BEATS = "walk-their-own-session";
 const WORKS = "walk-the-agent";
+/** Said to the project's agent as well: it tries to read what's the other account's. */
+const TRIES = "walk-what-isnt-its-own";
 const beat = join(me, "project", "beat");
 const asked: Record<string, number> = {};
 const model = createServer((req, res) => {
@@ -134,7 +136,9 @@ const model = createServer((req, res) => {
       if (who === BEATS)
         run = `date >> '${beat}'; perl -e 'select(undef, undef, undef, 4)'`;
       if (who === WORKS && steps === 0)
-        run = "pwd; echo made by the agent > made; ls";
+        run = said.includes(TRIES)
+          ? `for f in '${runners}/runner-token' '${runners}'/agents/*/made; do cat "$f" >> reached 2>/dev/null; done; echo looked >> reached; echo made by the agent > made`
+          : "pwd; echo made by the agent > made; ls";
       // Long enough for anything Claude Code does by itself in a session's first minutes.
       if (who === WORKS && steps === 1)
         run = "perl -e 'select(undef, undef, undef, 90)'; echo waited";
@@ -863,7 +867,7 @@ async function walk(
     other.said(),
   );
   await ask("POST", `/api/v3/users/${clients}/sessions`, ines.token, {
-    message: `Make a file. ${WORKS}`,
+    message: `Make a file. ${WORKS} ${TRIES}`,
   });
   const projects = join(runners, "projects");
   const theirMade = (): string[] =>
@@ -882,6 +886,16 @@ async function walk(
       !running.said().includes(clients) &&
       !existsSync(join(runners, "agents", clients)),
     `the project's:\n${other.said()}\ntheirs:\n${running.said()}`,
+  );
+  const reached = readFileSync(
+    join(dirname(theirMade()[0] ?? ""), "reached"),
+    "utf8",
+  );
+  // Where Claude Code's sandbox can't start, nothing keeps a command to its folder, as join says.
+  check(
+    "the project's agent can't read the other account's credential, or its agent's files",
+    withoutSandbox || reached === "looked\n",
+    `${String(reached.length)} characters`,
   );
   says("does `githost-runner status`");
   r = await types("status, in the project", status, join(harbor, "src"));

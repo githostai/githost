@@ -1632,7 +1632,7 @@ fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fe
     } = bare(
         &fake,
         &claude,
-        "g/projects/harbor-0123456789abcdef",
+        "g/projects/0123456789abcdef-harbor",
         |base| {
             let at = base.join("bin/githost-runner.exe");
             std::fs::create_dir_all(at.parent().unwrap()).unwrap();

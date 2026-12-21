@@ -325,8 +325,13 @@ fn leave(home: &std::path::Path, without_saving: bool) {
     ] {
         let _ = std::fs::remove_file(home.join(f));
     }
-    for d in ["sessions", "plugin", "tmp"] {
+    for d in ["sessions", "plugin"] {
         let _ = std::fs::remove_dir_all(home.join(d));
+    }
+    // Every computer's sessions here have their temporary folders in one place, so the last to leave
+    // takes it.
+    if config::beside(home).is_empty() {
+        let _ = std::fs::remove_dir_all(config::everyones(home).join("tmp"));
     }
     println!(
         "removed this computer's githost credential and settings from {}",
