@@ -177,13 +177,22 @@ describe("rotating a token", () => {
 describe("rotating an agent's full-access token", () => {
   it("is the agent's own to do", async () => {
     await makeWorld(AGENTS_FIXTURES.narrowGrant);
-    await rawToken("agent", "personal", "agent");
+    const token = await rawToken("agent", "personal", "agent");
+    const verified = await stubOf("agent").fetch("https://auth/verify", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ aud: ["auth"], rid: "test", meter: null }),
+    });
+    const { seal } = await verified.json<Credential.Verified>();
     const rotated = await stubOf("agent").fetch(
       "https://auth/tokens/t-personal/rotate",
       {
         method: "POST",
         headers: {
-          Authorization: "Bearer " + (await principalSeal("agent", "full")),
+          Authorization: "Bearer " + String(seal),
         },
       },
     );

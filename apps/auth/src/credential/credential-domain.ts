@@ -501,7 +501,7 @@ async function postTokenRunner(
 
 /**
  * POST /tokens/:tokenId/agents `{agentId}`: auth recording, for this account, an agent its token is
- * about to be issued a token for (`S(auth, tree)`). A repeat changes nothing.
+ * about to be issued a token for (`S(auth, tree)`). A repeat changes nothing; 401 once the token has ended.
  */
 async function postTokenAgent(
   access: Account.ContextAccess,
@@ -520,7 +520,11 @@ async function postTokenAgent(
     agentId <= 0
   )
     throw invalid("agentId: an account id");
-  CredentialSql.insertTokenAgent(context.sql, tokenId, agentId, Date.now());
+  const now = Date.now();
+  // Its seal outlasts its revoke by up to a minute: it gives nothing in that time.
+  if (CredentialOps.isEnded(context, tokenId, now))
+    throw CredentialOps.badCredentials();
+  CredentialSql.insertTokenAgent(context.sql, tokenId, agentId, now);
   return new Response(null, { status: 204 });
 }
 

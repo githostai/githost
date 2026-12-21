@@ -11,13 +11,7 @@ import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import { ACCOUNT_FIXTURES } from "../fixtures/account.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
-import {
-  makeWorld,
-  principalSeal,
-  rawToken,
-  serviceSeal,
-  stubOf,
-} from "./replay.ts";
+import { makeWorld, rawToken, serviceSeal, stubOf } from "./replay.ts";
 
 const FULL = {
   name: "minted",
@@ -270,7 +264,7 @@ describe("an agent's token made with its token", () => {
         "agent",
       ),
     );
-    const agent = await principalSeal("agent", "full");
+    const agent = await sealFor(token, "agent");
     const next = made(
       await call("POST", "/tokens/t-personal/rotate", agent, {}, "agent"),
     );
@@ -290,6 +284,98 @@ describe("an agent's token made with its token", () => {
     ).toBe(204);
     expect(await verifies(next.text, "agent")).toBe(401);
     expect(await verifies(child.text, "agent")).toBe(401);
+  });
+});
+
+describe("an agent's token rotated by its own line", () => {
+  it("stays in the line it came from, and ends with the token that began it", async () => {
+    for (const by of ["itself", "one it made"]) {
+      await makeWorld(AGENTS_FIXTURES.narrowGrant);
+      const at = async (path: string, text: string, body: unknown) =>
+        made(
+          await call("POST", path, await sealFor(text, "agent"), body, "agent"),
+        );
+      const first = await rawToken("agent", "personal", "agent");
+      // The agent's full-access token made by its full-access token, as its rotation leaves one.
+      const second = await at("/tokens", first, NARROW);
+      await runInDurableObject(stubOf("agent"), (_instance, state) => {
+        AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+          state.storage.sql.exec(
+            "UPDATE Token SET full = 1 WHERE tokenId = ?",
+            second.id,
+          );
+        });
+      });
+      const third = await at("/tokens", second.text, NARROW);
+      await runInDurableObject(stubOf("agent"), (_instance, state) => {
+        AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+          state.storage.sql.exec(
+            "UPDATE Token SET full = 1 WHERE tokenId = ?",
+            third.id,
+          );
+        });
+      });
+      const next = await at(
+        "/tokens/" + second.id + "/rotate",
+        by === "itself" ? second.text : third.text,
+        {},
+      );
+      expect(await verifies(second.text, "agent")).toBe(401);
+      for (const t of [next, third])
+        expect(await verifies(t.text, "agent")).toBe(200);
+      expect(
+        (
+          await call(
+            "DELETE",
+            "/tokens/t-personal",
+            await sealFor(first, "agent"),
+            undefined,
+            "agent",
+          )
+        ).status,
+      ).toBe(204);
+      for (const t of [next, third])
+        expect(await verifies(t.text, "agent"), by).toBe(401);
+    }
+  });
+});
+
+describe("a token revoked while its seal still lasts", () => {
+  it("makes no token, for its own account or for an agent", async () => {
+    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await rawToken("agent", "fine-grained", "agent");
+    const token = await rawToken("person", "personal", "person");
+    const seal = await sealFor(token);
+    await revoke("t-personal");
+    expect((await post("/tokens", seal, NARROW)).status).toBe(401);
+    for (const path of ["/tokens", "/tokens/t-fine-grained/rotate"])
+      expect(
+        (
+          await call(
+            "POST",
+            path,
+            seal,
+            path === "/tokens" ? NARROW : {},
+            "agent",
+          )
+        ).status,
+        path,
+      ).toBe(401);
+  });
+
+  it("rotates none of its account's", async () => {
+    await makeWorld(AGENTS_FIXTURES.narrowGrant);
+    await rawToken("agent", "fine-grained", "agent");
+    const token = await rawToken("agent", "personal", "agent");
+    const seal = await sealFor(token, "agent");
+    expect(
+      (await call("DELETE", "/tokens/t-personal", seal, undefined, "agent"))
+        .status,
+    ).toBe(204);
+    expect(
+      (await call("POST", "/tokens/t-fine-grained/rotate", seal, {}, "agent"))
+        .status,
+    ).toBe(401);
   });
 });
 

@@ -1828,6 +1828,50 @@ function isEnded(
   return token === undefined || !Credential.isLive(token, now);
 }
 
+/**
+ * Refuse a giver whose own token here has ended (401). A seal outlasts its token's revoke by up to a
+ * minute, and a token made under it then would name one whose revoke has already ended what it made,
+ * so nothing would end this one. Asked with the insert, nothing between. A giver from another account
+ * is asked there, as what it gives is recorded (postTokenAgent).
+ */
+function requireGiverStands(
+  context: Account.Context,
+  by: CredentialGiver,
+  now: number,
+): void {
+  if (
+    by.madeWithId !== null &&
+    by.madeBy === context.entity.accountId &&
+    isEnded(context, by.madeWithId, now)
+  )
+    throw badCredentials();
+}
+
+/**
+ * What made the token that takes `old`'s place: what the caller presented, who holds the new one's
+ * text. But where they presented `old` itself, or one that came from it, the new one takes `old`'s
+ * maker: what `old` made becomes the new one's, so naming one of those would close the line on itself,
+ * out of reach of the revoke of any token above it.
+ */
+function makerAfter(
+  context: Account.Context,
+  old: Credential.Val,
+  by: CredentialGiver,
+): string | null {
+  const { accountId } = context.entity;
+  if (by.madeBy !== accountId) return by.madeWithId;
+  const seen = new Set<string>();
+  let id = by.madeWithId;
+  while (id !== null && !seen.has(id)) {
+    if (id === old.tokenId) return old.madeWithId;
+    seen.add(id);
+    id =
+      CredentialSql.select(context.sql, { accountId, tokenId: id })
+        ?.madeWithId ?? null;
+  }
+  return by.madeWithId;
+}
+
 /** The caller as a token's giver; nobody when it's no principal. */
 function giverOf(access: Account.ContextAccess): CredentialGiver {
   const principal = AccountOps.principalOf(access);
@@ -2030,7 +2074,10 @@ async function createToken(
       expiresAt: expiryAt(context, body, now, by.end),
     },
     now,
-    standing,
+    () => {
+      requireGiverStands(context, by, now);
+      standing?.();
+    },
   );
   return { token: minted.token, view: viewOf(minted.val) };
 }
@@ -2477,7 +2524,7 @@ async function rotateToken(
       actor: by.actor,
       madeBy: by.madeBy,
       madeWith: by.madeWith,
-      madeWithId: by.madeWithId,
+      madeWithId: makerAfter(context, old, by),
       origin: by.origin,
       name: old.name,
       ownHands: old.ownHands,
@@ -2501,6 +2548,7 @@ async function rotateToken(
       openedBy: null,
     },
     now,
+    () => requireGiverStands(context, by, now),
   );
   // After the await: the old token may have been revoked meanwhile; ending it again changes nothing.
   // The token goes on as the new row; the old value is marked replaced, so the list neither shows nor reads it.
@@ -2906,6 +2954,7 @@ export {
   refreshEntity,
   originOf,
   isEnded,
+  badCredentials,
   mintBrowserCode,
   openBrowser,
   parseBrowserCodeBody,

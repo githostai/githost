@@ -25,7 +25,9 @@ END;
 -- An ended token is deleted after 90 days (pruneEndedTokens). What it made may still work, when its own
 -- end was moved earlier after it made them, so they become its maker's then, and the line holds: the
 -- revoke of one above it still finds them. One that was revoked ended what it made, so it leaves none.
-CREATE TRIGGER token_line_kept BEFORE DELETE ON Token
+-- AFTER, not BEFORE: a page may delete a maker and what it made in one statement, and SQLite leaves a
+-- BEFORE trigger that changes a row its own statement is still to delete undefined.
+CREATE TRIGGER token_line_kept AFTER DELETE ON Token
   WHEN old.kind = 'p' AND old.revokedAt IS NULL BEGIN
   UPDATE Token SET madeWithId = old.madeWithId
     WHERE accountId = old.accountId AND madeWithId = old.tokenId;
