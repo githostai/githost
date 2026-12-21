@@ -12,6 +12,7 @@ import migration0004 from "../../../migrations/listing/0004-no-fill.sql";
 import migration0005 from "../../../migrations/listing/0005-stopped-top.sql";
 import listingIncident0001 from "../../../migrations/listing-incident/0001-tables.sql";
 import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
+import listingSpend0002 from "../../../migrations/listing-spend/0002-live.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
 import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
@@ -69,6 +70,13 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "tables",
     sql: listingCounts0001,
+  },
+  // The team's money counted again with revoked agents left out (githost/githost#699).
+  {
+    aspect: "listing-spend",
+    version: 2,
+    name: "live",
+    sql: listingSpend0002,
   },
 ];
 
@@ -453,11 +461,12 @@ function setChain(
     return;
   const money = sql
     .exec<{
+      revokedAt: number | null;
       spent: number | null;
       budget: number | null;
       allotted: number | null;
     }>(
-      "SELECT spent, budget, allotted FROM agent_listing WHERE account_id = ?",
+      "SELECT revoked_at AS revokedAt, spent, budget, allotted FROM agent_listing WHERE account_id = ?",
       accountId,
     )
     .one();
@@ -1069,8 +1078,8 @@ const WORKING: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A row's share: nothing once it's revoked, since it can spend none of its budget. What's left is
- * the team's money's count of it, so a lead's budget and what it gave its reports count once.
+ * A row's share: nothing once it's revoked. What's left is the team's money's count of it, so a
+ * lead's budget and what it gave its reports count once.
  */
 function countedOf(r: Row): Counted {
   if (r.revokedAt !== null) return NOT_COUNTED;
