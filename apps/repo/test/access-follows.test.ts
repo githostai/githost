@@ -1060,9 +1060,6 @@ describe("an organization's agent acting for the organization", () => {
 
   it("administers it only with all of: admin, and reads it with all of: read", async () => {
     await made(MAKER, administers);
-    await ok(await owner(), "PUT", "/reach/members/" + String(PLAIN), {
-      role: "member",
-    });
     const { teamId: id } = (await ok(await owner(), "POST", "/reach/teams", {
       slug: "core",
       name: "Core",
@@ -1071,7 +1068,7 @@ describe("an organization's agent acting for the organization", () => {
       (
         await asks(
           "PUT",
-          `/reach/teams/${String(id)}/members/${String(PLAIN)}`,
+          `/reach/teams/${String(id)}/members/${String(PERSON)}`,
           { role: "member" },
         )
       ).status;
