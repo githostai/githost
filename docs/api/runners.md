@@ -122,7 +122,7 @@ works once, and is shown only on the page that made it. Five may wait at once.
 ### From a script, with your own token
 
 Your own full-access token makes the code and says yes through the API, for a computer you set up from
-a script. A browser your full-access token opened may too. A fine-grained token, an agent's and a connector's are refused (403).
+a script. A browser your full-access token opened may too, and so may an app you connected. A fine-grained token and an agent's are refused (403).
 `…` is `/api/v3/user/runners` for your own computers, or `/api/v3/orgs/<org>/runners` for an
 organization's, whose owners may.
 
