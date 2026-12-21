@@ -280,7 +280,20 @@ const moveOf = (
 });
 
 /** The session-moved consumer's call: a runner moved the session. */
+/**
+ * The agent's runner moves a session, and its home is told as the agent's queue tells it moments
+ * after (session/told).
+ */
 async function move(message: Inbound.SessionMovedMessage): Promise<void> {
+  await moveOnly(message);
+  await inAccount(AGENT, (c) => {
+    c.sql.exec("DELETE FROM actor_queue WHERE type = 'session/told'");
+    SessionOps.tellMoved(c, Date.now());
+  });
+}
+
+/** The runner's move, its request alone. */
+async function moveOnly(message: Inbound.SessionMovedMessage): Promise<void> {
   const answer = await call(
     AGENT,
     await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
@@ -5270,7 +5283,7 @@ describe("what a move writes (#373)", () => {
     ): Promise<{ read: number; written: number; by: string[] }> => {
       cursors = [];
       queries = [];
-      await move(m);
+      await moveOnly(m);
       return {
         read: cursors.reduce((n, c) => n + c.rowsRead, 0),
         written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
@@ -5286,37 +5299,94 @@ describe("what a move writes (#373)", () => {
         c.sql.exec("DELETE FROM actor_queue WHERE type = 'stream/deliver'");
         StreamSql.ackThrough(c.sql, Infinity);
       });
-    const asleep = await rowsOf(moveOf(id, 2, "asleep"));
-    const running = await rowsOf(moveOf(id, 3, "running"));
+    // The told pass (session/told) as its message would run it, measured by itself.
+    const told = (): Promise<{ read: number; written: number }> =>
+      inAccount(AGENT, async (c) => {
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'session/told'");
+        return await spentBy(c, (inner) =>
+          SessionOps.tellMoved(inner, Date.now()),
+        );
+      });
+    await told();
     await delivered();
-    const first = await rowsOf(moveOf(id, 4, "asleep"));
-    // Measured for #373: the session's row and the event for its home; and, when no delivery waits
-    // already, the queue's message (its row and index). A move to asleep also queues its Inbox's word
-    // (session/asleep, its row and index), so a lost call is tried again (#279). The agent's compact state is read from its
-    // sessions (session-state/0001), so nothing else is written. Before session-open/0002, stream/0004
-    // and that, the session's row cost 3, the compact state 1 and the event 2 (5 with the queue's): 6
-    // and 9.
+    const asleep = await rowsOf(moveOf(id, 2, "asleep"));
+    const toldAsleep = await told();
+    const running = await rowsOf(moveOf(id, 3, "running"));
+    const toldRunning = await told();
+    // A move while a pass waits already: the session's row alone.
+    await moveOnly(moveOf(id, 4, "asleep"));
+    const again = await rowsOf(moveOf(id, 5, "running"));
+    // Measured for #373: the session's row and the pass's message (its row and index), ensured, so a
+    // move while one waits writes the row alone. A move to asleep also queues its Inbox's word
+    // (session/asleep, its row and index), so a lost call is tried again (#279). Its home's event and
+    // the delivery's message are the pass's. Before session/told, a move wrote the event too: 4, 2 and
+    // 6, from 6 and 9 before session-open/0002 and stream/0004.
     const session = "1 UPDATE Session SET";
-    const event = "1 INSERT INTO StreamEvent";
     const starts = (by: string[]): string[] =>
       by.map((b) => b.split(" ").slice(0, 4).join(" "));
     const queued = "2 INSERT INTO actor_queue";
-    expect(starts(asleep.by)).toEqual([session, event, queued]);
-    expect(asleep.written).toBe(4);
-    expect(starts(running.by)).toEqual([session, event]);
-    expect(running.written).toBe(2);
-    expect(starts(first.by)).toEqual([session, event, queued, queued]);
-    expect(first.written).toBe(6);
-    // What it reads (#373): the agent, its session, its open session once for the compact state, the
-    // run and what stops it, the stream's cursor and the queue. Before the open session was read once
-    // and the run's delivery queued without reading the cursor again: 28, 28 and 27. Before the
-    // session was read once for the move and whether its home was told a moment with it: 19 each.
-    // A move to asleep reads 1 more, queueing its Inbox's word. And each, as a request that writes,
-    // reads 1 to look for codespaces whose owners are still to hear of them (CodespaceActor.queueTell).
-    // The moved session, live before and after, is the open one: neither the compact state before the
-    // move nor recompact reads it again (#209 step 2), where they read 19, 18 and 19. Nor is the
-    // session read again after its UPDATE, which returns it: 17, 16 and 17 before.
-    expect([asleep.read, running.read, first.read]).toEqual([16, 15, 16]);
+    expect(starts(asleep.by)).toEqual([session, queued, queued]);
+    expect(asleep.written).toBe(5);
+    expect(starts(running.by)).toEqual([session, queued]);
+    expect(running.written).toBe(3);
+    expect(starts(again.by)).toEqual([session]);
+    expect(again.written).toBe(1);
+    // What it reads (#373): the agent, its session, the UPDATE (3), the pass's message, and, as a
+    // request that writes, 1 to look for codespaces whose owners are still to hear of them
+    // (CodespaceActor.queueTell); a move to asleep 1 more, queueing its Inbox's word. Telling its home
+    // read the run, what stops it, the stream's cursor and the queue: 16, 15 and 16 before session/told,
+    // and 28 before #373's trims.
+    expect([asleep.read, running.read, again.read]).toEqual([8, 7, 7]);
+    // The pass, off the request: it reads the open session, the untold ends, the state row, what stops
+    // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
+    // columns and the event, and the delivery's message when none waits (2).
+    expect([toldAsleep, toldRunning]).toEqual([
+      { read: 18, written: 5 },
+      { read: 18, written: 3 },
+    ]);
+  });
+
+  it("tells each end once, in order, when one pass tells a session that ended and one that started", async () => {
+    await world();
+    const runs = async (): Promise<readonly unknown[]> => {
+      await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
+      return (
+        await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person))
+      ).flatMap((s) => {
+        const events = field(s.body, "events");
+        const list: readonly unknown[] = Array.isArray(events) ? events : [];
+        return list.filter((e) => field(e, "type") === "account/run");
+      });
+    };
+    const first = await started();
+    await move(moveOf(first, 1, "running"));
+    await runDurableObjectAlarm(stubOf("agent"));
+    const told = (await runs()).length;
+    // A renewal: the first stops and a second starts, told in place. Then its runner ends the first and
+    // runs the second, two moves that one pass tells.
+    const second = await start({ fresh: true, goal: null });
+    expect(second.status).toBe(202);
+    const renewed = text(second.body, "id");
+    const toldStart = (await runs()).length;
+    await moveOnly(
+      moveOf(first, 2, "ended", { why: "renewed", cause: "renewed" }),
+    );
+    await moveOnly(moveOf(renewed, 1, "running"));
+    const pass = await inAccount(AGENT, async (c) =>
+      spentBy(c, (inner) => SessionOps.tellMoved(inner, Date.now())),
+    );
+    const after = (await runs()).slice(toldStart);
+    expect(toldStart).toBeGreaterThan(told);
+    expect(after).toMatchObject([
+      { state: "none", session: null, last: first, cause: "renewed" },
+      { state: "running", session: renewed },
+    ]);
+    // Told: a second pass, or the message's own run, tells nothing again.
+    await inAccount(AGENT, (c) => SessionOps.tellMoved(c, Date.now()));
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await runs()).slice(toldStart)).toHaveLength(2);
+    // Two flags cleared, the state row, two events and the delivery's message (2).
+    expect(pass).toEqual({ read: 24, written: 7 });
   });
 });
 
@@ -7311,7 +7381,7 @@ describe("a session's move, on its own row", () => {
       message: Inbound.SessionMovedMessage,
     ): Promise<string[]> => {
       seen.length = 0;
-      await move(message);
+      await moveOnly(message);
       return [...seen];
     };
     expect(await updates(moveOf(id, 1, "running"))).toHaveLength(1);
