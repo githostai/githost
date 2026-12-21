@@ -1082,14 +1082,16 @@ jobs:
         const d = await b.get(href);
         expect(d.status === 200, `${href}: ${d.status}`);
       }
-      // Each area's picture is a docs shot that's there, in both themes.
-      for (const s of FEATURES)
-        for (const cut of ["light", "dark"]) {
-          const at = `/docs/shots/${s.shot.id}.${cut}.webp`;
-          expect(
-            r.html.includes(`/docs/shots/${s.shot.id}.`),
-            `no picture of ${s.shot.id}`,
-          );
+      // Each area's picture is there, in both themes.
+      const pictures = [
+        ...r.html.matchAll(/<picture class="cut"[^>]*>([\s\S]*?)<\/picture>/g),
+      ].map((m) => m[1] ?? "");
+      expect(
+        pictures.length === FEATURES.length,
+        `${pictures.length} pictures for ${FEATURES.length} areas`,
+      );
+      for (const picture of pictures)
+        for (const [, at] of picture.matchAll(/ src(?:set)?="([^"]*)"/g)) {
           const d = await fetch(`${BASE}${at}`);
           expect(d.status === 200, `${at}: ${d.status}`);
         }

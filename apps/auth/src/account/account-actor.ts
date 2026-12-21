@@ -111,6 +111,7 @@ async function receiveAccountMessage(
     case "session/unheard":
     case "session/listed":
     case "session/line":
+    case "session/asleep":
     case "session/stop":
     case "session/waited":
     case "session/cut":

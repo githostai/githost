@@ -1503,6 +1503,37 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     }
   });
 
+  void test("a yes heard just as a turn ends waits for its last lines, or for the next prompt", async () => {
+    for (const settles of [true, false]) {
+      const w = world({ answer: "machine", earlier: false });
+      const ship = new Shipper(w.dock);
+      await begin(w, ship, "n1", RUN);
+      w.write(say("under no"));
+      await ship.ship(N1);
+      w.state.answer = "githost";
+      let settle = (): void => undefined;
+      const settled = new Promise<void>((r) => {
+        settle = r;
+      });
+      let over = (): void => undefined;
+      const until = new Promise<void>((r) => {
+        over = r;
+      });
+      const heard = ship.hear(N1, true, until, settled);
+      // githost has answered by now; the turn's last line lands after.
+      await new Promise((r) => setTimeout(r, 5));
+      w.write(say("its last line, under the no"));
+      if (settles) settle();
+      else over();
+      await heard;
+      if (!settles) await ship.hear(N1, true, forever);
+      w.write(say("next"));
+      await ship.ship(N1);
+      assert.equal(w.githost(), KEPT_BEFORE + say("next"));
+      assert.ok(!w.sent.some((c) => c.text.includes("last line")));
+    }
+  });
+
   void test("githost answering a yes too late, or not at all, leaves the turn on the machine", async () => {
     for (const answers of [true, false]) {
       const w = world({ answer: "machine", earlier: false });
