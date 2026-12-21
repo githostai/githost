@@ -2680,7 +2680,7 @@ async function modStart(
   if (mark !== undefined)
     throw refusedByMod(
       entity.login +
-        " is stopped, and a mod doesn't lift a stop: whoever may can start it by hand",
+        " is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
     );
   const budget = await BudgetSpendOps.standing(context, access.rid, 2);
   if (budget.state.budget === null)
