@@ -223,16 +223,14 @@ describe("an assignment's start", () => {
       (await machine("/session/machine/end", { session, how: "away" })).status,
     ).toBe(204);
     await ModStartQueue.assignStartOne(env, message());
+    const inWindow: unknown = expect.stringMatching(
+      / is in a window on its machine, and hears the assignment there$/,
+    );
     expect(
       await Money.inAccount(AGENT, ({ sql }) =>
         SessionSql.selectModStart(sql, AGENT, message().key),
       ),
-    ).toMatchObject({
-      session: null,
-      why: expect.stringMatching(
-        / is in a window on its machine, and hears the assignment there$/,
-      ),
-    });
+    ).toMatchObject({ session: null, why: inWindow });
     expect(await jobs()).toEqual([]);
     expect(await newest()).toMatchObject({ id: session, state: "asleep" });
     expect(await told(ACCOUNTS.person)).toEqual([]);
