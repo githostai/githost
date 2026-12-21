@@ -23,7 +23,7 @@ use gix::ObjectId;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::checked::hex;
@@ -36,7 +36,7 @@ pub(crate) struct Readable {
     /// first, when every pack in `fresh` is all there is to go by.
     #[serde(default)]
     pub(crate) reach: Option<String>,
-    /// The SHA-256 (hex) its scan computed; none for a set stored before scans said.
+    /// The SHA-256 (hex) its scan computed. Nothing is read from a set without one.
     #[serde(default, rename = "reachSha256")]
     pub(crate) reach_sha256: Option<String>,
     /// Listed packs whose every object may be read: those listed since the scan that aren't stray.
@@ -96,7 +96,7 @@ impl std::error::Error for SetChanged {}
 /// The check, ready: the reachable set mapped, and the fresh packs' indices.
 pub(crate) struct Judge {
     reach: Option<Set>,
-    fresh: Vec<gix_pack::index::File>,
+    fresh: Vec<Arc<gix_pack::index::File>>,
 }
 
 impl Judge {
@@ -106,7 +106,7 @@ impl Judge {
         for k in &r.fresh {
             // Not in the view: listed after the call's packs were, rewritten since the list was read,
             // or a hidden pack it left out. Nothing is read from it here, so it vouches for nothing.
-            fresh.extend(view.index(k)?);
+            fresh.extend(view.index(k)?.map(Arc::new));
         }
         Ok(Judge { reach: reach(cfg, repo, r)?, fresh })
     }
@@ -118,7 +118,7 @@ impl Judge {
         for k in &r.fresh {
             // Rewritten since the list was read: its output is listed in its place.
             let Some(p) = packs.iter().find(|p| p.key() == k.as_str()) else { continue };
-            fresh.push(gix_pack::index::File::at(p.idx.path(), gix::hash::Kind::Sha1)?);
+            fresh.push(Arc::clone(&p.idx));
         }
         Ok(Judge { reach: reach(cfg, repo, r)?, fresh })
     }
@@ -270,8 +270,8 @@ fn fetched(cfg: &Cfg, repo: &str, key: &str, sha256: Option<&str>) -> Res<PathBu
         let whole = match (&read, sha256) {
             (None, _) => false,
             (Some(read), Some(want)) => read == want,
-            // Stored before scans gave a hash: its length is all there is to go by.
-            (Some(_), None) => std::fs::metadata(&tmp)?.len() % 20 == 0,
+            // Without its hash, nothing says the set read is the one its scan stored.
+            (Some(_), None) => false,
         };
         if whole {
             install(&tmp, &path)?;
@@ -424,8 +424,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_set_stored_before_scans_gave_its_hash_is_read_as_it_is() {
-        assert_eq!(judged("unhashed", vec![Some(set_of(&[1, 3, 5]))], false), (vec![Some(true), Some(true), Some(false)], 1));
+    fn a_set_without_its_hash_says_nothing() {
+        assert_eq!(judged("unhashed", vec![Some(set_of(&[1, 3, 5]))], false), (vec![None; 3], 2));
     }
 
     #[test]
