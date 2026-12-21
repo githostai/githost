@@ -17,7 +17,6 @@ import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
-import woken0001 from "../../migrations/session-woken/0001-also.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
 import open0001 from "../../migrations/session-open/0001-indexes.sql";
@@ -48,8 +47,24 @@ const sessionMigrations: readonly Migration[] = [
   { aspect: "session-open", version: 2, name: "by-ends", sql: open0002 },
   // Likewise a column of Session.
   { aspect: "session-link", version: 1, name: "link", sql: link0001 },
-  // What else woke it: likewise a column of Session.
-  { aspect: "session-woken", version: 1, name: "also", sql: woken0001 },
+  // What else woke it, as JSON {count, also}: how many waiting lines others caused, and what the session
+  // names of the rest (at most Inbound.WAKE_ALSO); null when one woke it. A column of Session, added only
+  // where it's missing: its first release had it at session-woken/1, a number that accounts older than
+  // session/0013 had already recorded for `wokenFrom`, so they skipped it, and newer ones have it.
+  {
+    aspect: "session-woken-also",
+    version: 1,
+    name: "column",
+    run: ({ sql }) => {
+      const has = sql
+        .exec(
+          "SELECT 1 FROM pragma_table_info('Session') WHERE name = 'wokenAlso'",
+        )
+        .toArray();
+      if (has.length === 0)
+        sql.exec("ALTER TABLE Session ADD COLUMN wokenAlso TEXT");
+    },
+  },
 ];
 
 /**
