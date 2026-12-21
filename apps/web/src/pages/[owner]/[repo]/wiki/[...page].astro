@@ -183,7 +183,7 @@ if (writing) {
       // Not there after the edit: it was the one that deleted the page. Any other trouble reading it: back.
       const [was, became] = await Promise.all([parent, undo].map((ref) => code.blob(wiki, { ref, path }).catch((e: unknown) => (notFound(e) ? null : undefined))));
       if (was == null || became === undefined || was.content === null || was.encoding !== "utf-8") return Astro.redirect(back, 303);
-      form = { ...form, action: "save", name: route.name, content: was.content, base: became?.oid ?? "", message: became === null ? `Bring back ${pageTitle(route.name)}` : undoMessage(pageTitle(route.name), subject(edit.message)) };
+      form = { ...form, action: "save", name: route.name, content: was.content, base: became?.oid ?? "", message: became === null ? `Bring back ${pageTitle(route.name)}` : undoMessage(pageTitle(route.name), subject(edit.message), was.content, became.content ?? "") };
     }
     const pageName = isNew ? nameOfTitle(form.name) : route.name;
     // A page given another title is renamed. Home stays: it's the page the wiki opens on.
