@@ -1169,7 +1169,7 @@ async function routeIssues(
     case "POST /issues/versions/delete": {
       const revision = Parse.parseRestore(await readBody(request));
       const acting = await writer(access, "issues:write");
-      IssuesOps.deleteRevision(access, acting, revision);
+      IssuesOps.deleteRevision(access, acting, revision, now);
       return noContent();
     }
     default:

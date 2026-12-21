@@ -218,6 +218,22 @@ function emit(
   );
 }
 
+/** What a history's thing is, as an event names it: `issue/12/body` an issue, `comment/40` its comment, … */
+function thingSubject(thingId: string): Events.Subject {
+  const [kind, id] = thingId.split("/");
+  const subjectKind: Events.Subject["kind"] =
+    kind === "comment"
+      ? "issue-comment"
+      : kind === "label" || kind === "milestone" || kind === "review-comment"
+        ? kind
+        : kind === "review" || kind === "pending" || kind === "thread"
+          ? "review"
+          : kind === "pull"
+            ? "pull"
+            : "issue";
+  return { kind: subjectKind, id: id ?? "" };
+}
+
 function issueSubject(number: number): Events.Subject {
   return { kind: "issue", id: String(number) };
 }
@@ -1899,6 +1915,7 @@ function deleteRevision(
   access: Repo.ContextAccess,
   acting: Issues.Acting,
   revision: Issues.Restore,
+  now: number,
 ): void {
   const { context } = access;
   if (!mayReadHistory(access, acting, revision.thingId))
@@ -1913,6 +1930,15 @@ function deleteRevision(
     if (gone === undefined)
       notFound("no such version " + String(revision.version));
     StoredSql.addStoredBytes(context.sql, -gone.bytes);
+    // The act stays accountable, as GitHub's "deleted a revision": who took which version out.
+    emit(
+      access,
+      acting,
+      "issues.revision_deleted",
+      thingSubject(revision.thingId),
+      { thing: revision.thingId, version: revision.version },
+      now,
+    );
   });
 }
 
@@ -2497,6 +2523,7 @@ export {
   checkTitle,
   checkBody,
   emit,
+  thingSubject,
   atLeast,
   labelIssue,
   assignIssue,

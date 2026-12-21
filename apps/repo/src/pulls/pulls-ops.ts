@@ -2646,6 +2646,7 @@ function deleteRevision(
   access: Repo.ContextAccess,
   acting: Issues.Acting,
   revision: Issues.Restore,
+  now: number,
 ): void {
   const { context } = access;
   const { sql } = context;
@@ -2671,6 +2672,14 @@ function deleteRevision(
     if (gone === undefined)
       notFound("no such version " + String(revision.version));
     StoredSql.addStoredBytes(sql, -gone.bytes);
+    IssuesOps.emit(
+      access,
+      acting,
+      "pulls.revision_deleted",
+      IssuesOps.thingSubject(revision.thingId),
+      { thing: revision.thingId, version: revision.version },
+      now,
+    );
   });
 }
 

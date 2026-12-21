@@ -116,6 +116,11 @@ const reasonOf = (r: string) => (r === "edit" ? "edited" : r === "delete" ? "del
               {asking === v.version ? (
                 <Confirm id={`v${v.version}-delete`} title={`Delete version ${v.version} from the history?`} action={here} value="delete-version" confirm="Delete this version" cancel={`${here}#v${v.version}`}>
                   Nobody can read or restore it afterward. The current text, and the other versions, stay as they are.
+                  {(() => {
+                    // Each version holds only the text one edit replaced: what stayed through later edits is in theirs too.
+                    const later = versions.filter((o) => o.version > v.version).map((o) => o.version).sort((a, b) => a - b);
+                    return later.length === 0 ? null : <> If what you're taking out stayed through later edits, {later.length === 1 ? `version ${later[0]} holds it too` : `versions ${later.slice(0, -1).join(", ")} and ${later.at(-1)} hold it too`}: delete each, and edit the current text if it's still there.</>;
+                  })()}
                   <input slot="fields" type="hidden" name="version" value={String(v.version)} />
                 </Confirm>
               ) : (

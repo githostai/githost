@@ -880,7 +880,7 @@ async function routePulls(
     case "POST /pulls/versions/delete": {
       const revision = Parse.parseRestore(await readBody(request));
       const acting = await writer(access, "pulls:write");
-      PullsOps.deleteRevision(access, acting, revision);
+      PullsOps.deleteRevision(access, acting, revision, now);
       return noContent();
     }
     default:
