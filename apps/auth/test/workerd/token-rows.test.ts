@@ -129,6 +129,52 @@ it("reads one row more for each live token, and none for the ended ones kept", a
   expect(many).toEqual({ read: few.read + 1, written: few.written });
 });
 
+it("walks to what a token made, by its line and not the account's tokens", async () => {
+  await makeWorld(RATELIMIT_FIXTURES.anAgentLeasesFromItsOwnerSSharedBucket);
+  await makeToken();
+  await keepEnded(200);
+  const measure = async (line: number): Promise<number> =>
+    await runInDurableObject(stubOf("agent"), (_instance, state) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "INSERT INTO audit_act (id, head, homes) VALUES (1, '{}', '[]')",
+      );
+      const { accountId } = sql
+        .exec<{ accountId: number }>("SELECT accountId FROM Token LIMIT 1")
+        .one();
+      // Each made by the one before, all run out: nothing to revoke, so this is the walk alone.
+      const root = crypto.randomUUID();
+      let maker = root;
+      for (let i = 0; i < line; i++) {
+        const id = crypto.randomUUID();
+        sql.exec(
+          "INSERT INTO Token SELECT accountId, ?1, kind, name, ?1, full, permissions, repositories, refs, " +
+            "paths, 1, lastUsedAt, NULL, createdAt, openedBy, madeBy, agentsOrg, madeWith, ownHands, NULL, NULL, NULL, NULL, ?2 " +
+            "FROM Token WHERE kind = 'p' LIMIT 1",
+          id,
+          maker,
+        );
+        maker = id;
+      }
+      const cursor = sql.exec(
+        CredentialSql.REVOKE_MADE_WITH,
+        accountId,
+        root,
+        Date.now(),
+        Date.now(),
+        20,
+      );
+      expect(cursor.toArray()).toEqual([]);
+      sql.exec("DELETE FROM audit_act");
+      return cursor.rowsRead;
+    });
+  const none = await measure(0);
+  const fifty = await measure(50);
+  console.log("the walk: none " + String(none) + ", 50 " + String(fifty));
+  expect(none).toBeLessThanOrEqual(10);
+  expect(fifty - none).toBeLessThanOrEqual(50 * 8);
+});
+
 it("finds when a live token was last used, whatever ended ones are kept", async () => {
   await makeWorld(RATELIMIT_FIXTURES.anAgentLeasesFromItsOwnerSSharedBucket);
   await makeToken();

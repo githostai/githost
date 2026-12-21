@@ -146,7 +146,7 @@ interface TokenVal extends TokenDef {
   readonly originBy: number | null;
   readonly originAt: number | null;
   /** The token that made it, by id in its maker's account, when a token did; null otherwise. */
-  readonly madeWithToken: string | null;
+  readonly madeWithId: string | null;
 }
 
 /** Whose token another came from, and when they made it: what ends with their standing. */
@@ -179,7 +179,7 @@ type TokenRow = {
   readonly appId: number | null;
   readonly originBy: number | null;
   readonly originAt: number | null;
-  readonly madeWithToken: string | null;
+  readonly madeWithId: string | null;
 };
 
 /** A stored row that doesn't decode: the row is damaged, never the caller's error. */
@@ -396,7 +396,7 @@ const TOUCH_MS = 3_600_000;
  */
 type TokenView = Omit<
   TokenVal,
-  "hash" | "openedBy" | "appId" | "originBy" | "originAt" | "madeWithToken"
+  "hash" | "openedBy" | "appId" | "originBy" | "originAt" | "madeWithId"
 >;
 
 /**
@@ -558,8 +558,8 @@ interface CredentialFullTokenBody {
  */
 interface CredentialIssueBody extends CredentialTokenCreateBody {
   readonly madeWith: MadeWith | null;
-  /** The token the creator presented, by id, when it's a token (TokenVal's madeWithToken). */
-  readonly madeWithToken: string | null;
+  /** The token the creator presented, by id, when it's a token (TokenVal's madeWithId). */
+  readonly madeWithId: string | null;
   readonly origin: TokenOrigin | null;
 }
 

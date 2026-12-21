@@ -213,7 +213,7 @@ async function postTokens(
   const now = Date.now();
   if (issued !== undefined) {
     // A new agent's first token, for its creator.
-    const { madeWith, madeWithToken, origin, ...first } =
+    const { madeWith, madeWithId, origin, ...first } =
       CredentialOps.parseIssueBody(await AccountOps.readJson(request), now);
     const madeBy = issued.acting.kind === "for" ? issued.acting.id : null;
     return AccountOps.json(
@@ -224,7 +224,7 @@ async function postTokens(
         {
           madeBy,
           madeWith,
-          madeWithToken,
+          madeWithId,
           origin,
           // As its body says: whoever asked has worked it out from the token they're on.
           end: null,
@@ -241,6 +241,7 @@ async function postTokens(
     now,
   );
   if (body.full) throw CredentialOps.fullIsMadeInASession();
+  await recordGiven(access);
   return AccountOps.json(
     await CredentialOps.createToken(
       access.context,
@@ -250,6 +251,29 @@ async function postTokens(
       false,
     ),
     201,
+  );
+}
+
+/**
+ * Record at the caller's Account (1) that the token they're on gives this agent one, before it's given,
+ * so they find it once they revoke theirs (GET /tokens/:tokenId/agents, and the revoke's audit entry).
+ * Nothing for an agent's own, which its account's line has, nor for a caller on no token.
+ */
+async function recordGiven(access: Account.ContextAccess): Promise<void> {
+  const principal = AccountOps.principalOf(access);
+  const tokenId = AgentsOps.tokenUsed(access);
+  if (
+    access.context.entity.type !== "Bot" ||
+    principal === undefined ||
+    tokenId === null ||
+    AccountOps.isSelf(access)
+  )
+    return;
+  await AgentsOps.recordTokenAgent(
+    access,
+    principal.id,
+    tokenId,
+    access.context.entity.accountId,
   );
 }
 
@@ -725,6 +749,7 @@ async function postTokenRotate(
       message:
         "A token can't renew itself to a new end: renew it signed in, or with another full-access token",
     });
+  await recordGiven(access);
   const { rotated, bumped } = await CredentialOps.rotateToken(
     access.context,
     tokenId,

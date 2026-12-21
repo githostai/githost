@@ -5604,7 +5604,10 @@ void describe("server rendering", () => {
     const asks = await (
       await get("/settings/tokens?confirm=revoke&id=t3")
     ).text();
-    assert.match(asks, /It made 1 agent that(?:'|&#39;)s still working/);
+    assert.match(
+      asks,
+      /It made, or gave access to, 1 agent that(?:'|&#39;)s still working/,
+    );
     assert.match(asks, /name="agents" value="keep" checked/);
     assert.match(
       asks,

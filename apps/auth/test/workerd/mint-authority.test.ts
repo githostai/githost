@@ -4,6 +4,10 @@
 // revocation. Every credential here goes through the real sign-in and the real POST /verify, and tries
 // the seal it got too, not a seal a fixture made up.
 import { describe, expect, it } from "vitest";
+import { NOBODY } from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
+import { runInDurableObject } from "cloudflare:test";
+import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import { ACCOUNT_FIXTURES } from "../fixtures/account.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -160,6 +164,71 @@ describe("a person's full-access token", () => {
     for (const t of [child, sibling]) expect(await verifies(t.text)).toBe(401);
   });
 
+  it("ends with the token its line began with, past one between them that ran out", async () => {
+    await world();
+    const token = await rawToken("person", "personal", "person");
+    const child = made(await post("/tokens/full", token, MADE));
+    const grandchild = made(await post("/tokens/full", child.text, MADE));
+    // Its end moved earlier (PATCH /tokens/:tokenId), and passed.
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        state.storage.sql.exec(
+          "UPDATE Token SET expiresAt = ? WHERE tokenId = ?",
+          Date.now() - 1,
+          child.id,
+        );
+      });
+    });
+    expect(await verifies(child.text)).toBe(401);
+    expect(await verifies(grandchild.text)).toBe(200);
+    await revoke("t-personal");
+    expect(await verifies(grandchild.text)).toBe(401);
+  });
+
+  it("ends with the token its line began with, past one between them that was deleted", async () => {
+    await world();
+    const token = await rawToken("person", "personal", "person");
+    const child = made(await post("/tokens/full", token, MADE));
+    const grandchild = made(await post("/tokens/full", child.text, MADE));
+    // As retention deletes it, 90 days after its end was moved earlier and passed.
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        const { sql } = state.storage;
+        sql.exec("UPDATE Token SET expiresAt = 1 WHERE tokenId = ?", child.id);
+        expect(CredentialSql.pruneEnded(sql, Date.now())).toBe(1);
+      });
+    });
+    expect(await verifies(grandchild.text)).toBe(200);
+    await revoke("t-personal");
+    expect(await verifies(grandchild.text)).toBe(401);
+  });
+
+  it("ends no later than the token that makes it, on its text or in a browser it opened", async () => {
+    await world();
+    const token = await rawToken("person", "personal", "person");
+    const end = Date.now() + 5 * 86_400_000;
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        state.storage.sql.exec(
+          "UPDATE Token SET expiresAt = ? WHERE tokenId = 't-personal'",
+          end,
+        );
+      });
+    });
+    const opened = await post("/sessions", token, {});
+    expect(opened.status).toBe(201);
+    for (const credential of [token, String(opened.body["session"])]) {
+      const child = await post("/tokens/full", credential, MADE);
+      expect(child.status).toBe(201);
+      expect(child.body["view"]).toMatchObject({ expiresAt: end });
+      const longer = { kind: "at", at: end + 86_400_000 };
+      expect(
+        (await post("/tokens/full", credential, { ...MADE, expires: longer }))
+          .status,
+      ).toBe(422);
+    }
+  });
+
   it("isn't ended by revoking a token that didn't make it", async () => {
     await world();
     const token = await rawToken("person", "personal", "person");
@@ -221,5 +290,39 @@ describe("an agent's token made with its token", () => {
     ).toBe(204);
     expect(await verifies(next.text, "agent")).toBe(401);
     expect(await verifies(child.text, "agent")).toBe(401);
+  });
+});
+
+describe("a token given to an agent that already existed", () => {
+  it("is found from its giver's token, made or rotated, and works on once that one is revoked", async () => {
+    for (const path of ["/tokens", "/tokens/t-fine-grained/rotate"]) {
+      await makeWorld(AGENTS_FIXTURES.narrowGrant);
+      await rawToken("agent", "fine-grained", "agent");
+      const token = await rawToken("person", "personal", "person");
+      const seal = await sealFor(token);
+      const listed = async (): Promise<unknown> =>
+        (
+          await call(
+            "GET",
+            "/tokens/t-personal/agents",
+            await sealFor(await signedIn()),
+            undefined,
+          )
+        ).body["agents"];
+      expect(await listed()).toEqual([]);
+      const given = made(
+        await call(
+          "POST",
+          path,
+          seal,
+          path === "/tokens" ? NARROW : {},
+          "agent",
+        ),
+      );
+      expect(await listed()).toMatchObject([{ agentId: ACCOUNTS.agent }]);
+      await revoke("t-personal");
+      expect(await verifies(token)).toBe(401);
+      expect(await verifies(given.text, "agent")).toBe(200);
+    }
   });
 });

@@ -262,9 +262,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/tokens",
     accepts: [principal, service(["auth"], "issue")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "Make a fine-grained token, shown once. A person's: themselves or an administrator, signed in or on a full-access token (403 for a fine-grained token or a connector). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) as themselves, or auth's own issue (an agent's first token, the one full token made here). An organization holds none (422).",
+      "Make a fine-grained token, shown once. A person's: themselves or an administrator, signed in or on a full-access token (403 for a fine-grained token or a connector). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) as themselves, or auth's own issue (an agent's first token, the one full token made here). For an agent, the token it's given on is recorded at its person's Account (1). An organization holds none (422).",
     // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
     // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
     rows: { read: 40, written: 25 },
@@ -356,7 +356,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tokens/:tokenId",
     // The token and the web sessions it opened, about 13 rows read and 1 written each, as many as it opened within a session's life (tests/system/rows.json): 101 R, 45 W beside 20 of them.
     // And the first page of the tokens it made, all the way down (MADE_WITH_PAGE, 20), each as the token itself; the rest from the queue (credential/made-with-end).
-    // The walk to them reads every token that came from this one before the page's limit: not a fixed bound, but the account's token cap at most, and a real line is a few.
+    // The walk to them reads every token that came from this one before the page's limit: not a fixed bound. The cap holds the live ones, and those that ran out are kept 90 days; a real line is a few (token-rows.test.ts has what each reads).
     rows: { read: 600, written: 300 },
     accepts: [principal],
     subrequests: 3,
@@ -382,9 +382,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // And its audit entry reads the agents it names, 100 at most (madeAgents): 432 R beside many (credential-rows.test.ts), 331 without them. Moving what the old one made to the new one reads 1, and each it made.
     rows: { read: 520, written: 90 },
     accepts: [principal],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1; a person's fine-grained one, only by them, signed in or on a full-access token, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
+      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1; a person's fine-grained one, only by them, signed in or on a full-access token, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: the token it's given on is recorded at its person's Account (1), its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
   },
   {
     aspect: "ratelimit",

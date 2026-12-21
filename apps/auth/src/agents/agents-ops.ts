@@ -2077,7 +2077,7 @@ async function makeOwned(
         {
           ...FIRST_TOKEN,
           madeWith: giver.madeWith,
-          madeWithToken: giver.madeWithToken,
+          madeWithId: giver.madeWithId,
           origin,
           expires:
             lineage.tokenEnd === null

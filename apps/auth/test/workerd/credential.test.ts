@@ -252,23 +252,23 @@ describe("making a person's full-access token", () => {
   it("makes one on their full-access token's text and a session it opened, never a fine-grained token's", async () => {
     await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
     // Which token made it, as its row keeps it (architect's ask: so a line of them can be found).
-    const madeWithToken = async (response: Response): Promise<unknown> => {
+    const madeWithId = async (response: Response): Promise<unknown> => {
       expect(response.status).toBe(201);
       const made = await response.json<Credential.TokenCreated>();
       return await runInDurableObject(stubOf("person"), (_i, state) => {
         const row = state.storage.sql
-          .exec<{ madeWith: string | null; madeWithToken: string | null }>(
-            "SELECT madeWith, madeWithToken FROM Token WHERE tokenId = ?",
+          .exec<{ madeWith: string | null; madeWithId: string | null }>(
+            "SELECT madeWith, madeWithId FROM Token WHERE tokenId = ?",
             made.view.tokenId,
           )
           .one();
-        return { madeWith: row.madeWith, madeWithToken: row.madeWithToken };
+        return { madeWith: row.madeWith, madeWithId: row.madeWithId };
       });
     };
     const full = await rawToken("person", "personal", "person");
-    expect(await madeWithToken(await makeFull("person", full))).toEqual({
+    expect(await madeWithId(await makeFull("person", full))).toEqual({
       madeWith: "token",
-      madeWithToken: "t-personal",
+      madeWithId: "t-personal",
     });
     const fine = await rawToken("person", "fine-grained", "person");
     expect(await statusOf(await makeFull("person", fine))).toBe(403);
@@ -277,15 +277,15 @@ describe("making a person's full-access token", () => {
       headers: { Authorization: "Bearer " + full },
     });
     const { session } = await opened.json<Credential.SessionOpened>();
-    expect(await madeWithToken(await makeFull("person", session))).toEqual({
+    expect(await madeWithId(await makeFull("person", session))).toEqual({
       madeWith: "token",
-      madeWithToken: "t-personal",
+      madeWithId: "t-personal",
     });
     // Signed in, no token made it.
     const own = await rawToken("person", "session", "person");
-    expect(await madeWithToken(await makeFull("person", own))).toEqual({
+    expect(await madeWithId(await makeFull("person", own))).toEqual({
       madeWith: "signed-in",
-      madeWithToken: null,
+      madeWithId: null,
     });
   });
 

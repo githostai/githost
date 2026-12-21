@@ -237,8 +237,8 @@ their full-access token, or a browser it opened. A fine-grained token and a conn
   `pull_requests`, `checks`, `actions`, `secrets`, `variables`, `repository_hooks`, `administration`, `metadata`,
   `workflows` (write only; [Workflows](#workflows)).
   `"expires_at": null` is never. Left out, a user's expires in 90 days and an agent's never does; a
-  time is at most a year away. An agent's token made with another token ends when that one does at the
-  latest: left out, it ends then, and asking for longer is `422` with the date. `organization` lets a person's token manage the agents of an
+  time is at most a year away. A token made with another token, or in a browser one opened, ends when that one does at the
+  latest, an agent's and a person's alike: left out, it ends then, and asking for longer is `422` with the date. `organization` lets a person's token manage the agents of an
   organization they own ([Managing an organization's agents](#managing-an-organizations-agents)). `refs` narrows pushes further (an agent on `refs/heads/bot/**`), and
   `paths` narrows them to folders and files ([Path grants](#path-grants)).
 - `PATCH /api/v3/user/tokens/:id` `{"name"?, "permissions"?, "repositories"?, "expires_at"?}` →

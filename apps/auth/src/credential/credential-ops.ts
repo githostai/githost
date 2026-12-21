@@ -185,6 +185,23 @@ function endGivenBy(access: Account.ContextAccess): number | null {
   return credential?.kind === "token" ? credential.expiresAt : null;
 }
 
+/**
+ * endGivenBy for a credential's own text: with the token it is, or the token that opened the session,
+ * so a leaked one makes nothing that outlasts it. null for a session signed in to.
+ */
+function endOfText(
+  context: Account.Context,
+  credential: Credential.Val,
+): number | null {
+  if (credential.kind === "p") return credential.expiresAt;
+  if (credential.openedBy === null) return null;
+  const opener = CredentialSql.select(context.sql, {
+    accountId: credential.accountId,
+    tokenId: credential.openedBy,
+  });
+  return opener === undefined ? credential.expiresAt : opener.expiresAt;
+}
+
 /** The principal a token's seal names: who, and the token's own ceiling. Never authority. */
 function principalOf(
   context: Account.Context,
@@ -1663,7 +1680,7 @@ function parseIssueBody(body: unknown, now: number): Credential.IssueBody {
       return {
         ...token,
         madeWith,
-        madeWithToken: parseMadeWithToken(body),
+        madeWithId: parseMadeWithId(body),
         origin: parseOrigin(body),
       };
     default:
@@ -1672,14 +1689,14 @@ function parseIssueBody(body: unknown, now: number): Credential.IssueBody {
 }
 
 /**
- * A body's `madeWithToken`: a token's id, or null. Absent is null: a body from code that didn't say
+ * A body's `madeWithId`: a token's id, or null. Absent is null: a body from code that didn't say
  * names no token, which is what null records. 422 when it's anything else.
  */
-function parseMadeWithToken(body: unknown): string | null {
-  const id: unknown = AccountOps.isRecord(body) ? body["madeWithToken"] : null;
+function parseMadeWithId(body: unknown): string | null {
+  const id: unknown = AccountOps.isRecord(body) ? body["madeWithId"] : null;
   if (id === undefined || id === null) return null;
   if (typeof id !== "string" || id === "" || id.length > 64)
-    throw invalid("madeWithToken: a token's id, or null");
+    throw invalid("madeWithId: a token's id, or null");
   return id;
 }
 
@@ -1772,8 +1789,8 @@ interface CredentialGiver {
   readonly madeWith: Credential.MadeWith | null;
   /** Where the token they presented came from, when it's the agent's own (originOf); null: nowhere else. */
   readonly origin: Credential.Origin | null;
-  /** The token they presented, by id, when it's a token (Credential.Val's madeWithToken). */
-  readonly madeWithToken: string | null;
+  /** The token they presented, by id, when it's a token (Credential.Val's madeWithId). */
+  readonly madeWithId: string | null;
   readonly end: number | null;
   /** Who the audit log says made or ended a personal token (AccountOps.actorOf). */
   readonly actor: Audit.Actor;
@@ -1818,7 +1835,7 @@ function giverOf(access: Account.ContextAccess): CredentialGiver {
   return {
     madeBy: principal?.id ?? null,
     madeWith: credential?.kind ?? null,
-    madeWithToken: credential?.kind === "token" ? credential.id : null,
+    madeWithId: credential?.kind === "token" ? credential.id : null,
     origin:
       credential?.kind === "token" && AccountOps.isSelf(access)
         ? originOf(access.context, credential.id)
@@ -1958,7 +1975,7 @@ function store(
         ownHands: params.ownHands,
         originBy: params.origin?.by ?? null,
         originAt: params.origin?.at ?? null,
-        madeWithToken: params.madeWithToken,
+        madeWithId: params.madeWithId,
         ...(params.appId === undefined ? {} : { appId: params.appId }),
         ...(params.lastUsedAt === undefined
           ? {}
@@ -2007,7 +2024,7 @@ async function createToken(
       actor: by.actor,
       madeBy: by.madeBy,
       madeWith: by.madeWith,
-      madeWithToken: by.madeWithToken,
+      madeWithId: by.madeWithId,
       origin: by.origin,
       ownHands,
       expiresAt: expiryAt(context, body, now, by.end),
@@ -2056,6 +2073,7 @@ async function createDeviceToken(
       type: "forbidden",
       message: "A device is approved only by a person, signed in on the web",
     });
+  const end = endOfText(context, session);
   return await createToken(
     context,
     {
@@ -2066,15 +2084,19 @@ async function createDeviceToken(
       refs: null,
       paths: null,
       agentsOrg: null,
-      expires: { kind: "at", at: body.expiresAt },
+      // The approval names no end of its own, so it's cut to the opener's and not refused.
+      expires: {
+        kind: "at",
+        at: Math.min(body.expiresAt, end ?? body.expiresAt),
+      },
     },
     now,
     {
       madeBy: context.entity.accountId,
       madeWith: session.openedBy === null ? "signed-in" : "token",
-      madeWithToken: session.openedBy,
+      madeWithId: session.openedBy,
       origin: null,
-      end: null,
+      end,
       actor: AuditActs.selfActor(context.entity),
     },
     true,
@@ -2122,9 +2144,9 @@ async function createFullToken(
         session.kind === "s" && session.openedBy === null
           ? "signed-in"
           : "token",
-      madeWithToken: session.kind === "p" ? session.tokenId : session.openedBy,
+      madeWithId: session.kind === "p" ? session.tokenId : session.openedBy,
       origin: null,
-      end: null,
+      end: endOfText(context, session),
       actor: AuditActs.selfActor(context.entity),
     },
     false,
@@ -2196,7 +2218,7 @@ async function openSession(
       expiresAt,
       openedBy: opener?.tokenId ?? null,
       // A session isn't made by a token: its opener is openedBy.
-      madeWithToken: null,
+      madeWithId: null,
       actor,
       madeBy: null,
       madeWith: null,
@@ -2455,7 +2477,7 @@ async function rotateToken(
       actor: by.actor,
       madeBy: by.madeBy,
       madeWith: by.madeWith,
-      madeWithToken: by.madeWithToken,
+      madeWithId: by.madeWithId,
       origin: by.origin,
       name: old.name,
       ownHands: old.ownHands,
@@ -2673,7 +2695,7 @@ const REPLACEMENT_TOKEN = {
   ownHands: false,
 } as const satisfies Omit<
   CredentialMint,
-  "madeBy" | "madeWith" | "madeWithToken" | "origin" | "expiresAt" | "actor"
+  "madeBy" | "madeWith" | "madeWithId" | "origin" | "expiresAt" | "actor"
 >;
 
 /**
@@ -2704,7 +2726,7 @@ async function replaceTokens(
         actor: by.actor,
         madeBy: by.madeBy,
         madeWith: by.madeWith,
-        madeWithToken: by.madeWithToken,
+        madeWithId: by.madeWithId,
         origin: by.origin,
         expiresAt: by.end,
       },

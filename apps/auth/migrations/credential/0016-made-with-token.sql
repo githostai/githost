@@ -1,12 +1,11 @@
--- Which token made this one, when a token did (madeWith 'token'): its id, in the maker's account
--- (madeBy). A full-access token is its person, so what it makes outlives it, as what a person makes
--- signed in outlives that session; this keeps the line, so the Security log can name the token and
--- ending what came from one stays possible. Null where no token made it.
-ALTER TABLE Token ADD COLUMN madeWithToken TEXT;
+-- What made this token, when that wasn't its person signed in: with madeWith 'token', the token's id, in
+-- the maker's account (madeBy). A full-access token is its person, so it makes tokens too; this keeps
+-- the line, so revoking one ends what came from it. Null where nothing is recorded.
+ALTER TABLE Token ADD COLUMN madeWithId TEXT;
 
 -- What a token made, for its revoke to end with it, all the way down (credential-sql.ts
 -- revokeTokensMadeWith). Only rows a token made carry it, so the index holds only those.
-CREATE INDEX TokenMadeWithToken ON Token (accountId, madeWithToken) WHERE madeWithToken IS NOT NULL;
+CREATE INDEX TokenMadeWithId ON Token (accountId, madeWithId) WHERE madeWithId IS NOT NULL;
 
 -- A token's revoke names the agents it made, which live in their own accounts and go on working: its
 -- person can retire them (the Tokens page offers it). The first 100, by id; TokenAgent has them all.
@@ -21,4 +20,13 @@ CREATE TRIGGER audit_token_revoked AFTER UPDATE OF revokedAt ON Token
       'madeAgents', (SELECT json_group_array(agentId) FROM
         (SELECT agentId FROM TokenAgent WHERE tokenId = old.tokenId ORDER BY agentId LIMIT 100))),
     NULL;
+END;
+
+-- An ended token is deleted after 90 days (pruneEndedTokens). What it made may still work, when its own
+-- end was moved earlier after it made them, so they become its maker's then, and the line holds: the
+-- revoke of one above it still finds them. One that was revoked ended what it made, so it leaves none.
+CREATE TRIGGER token_line_kept BEFORE DELETE ON Token
+  WHEN old.kind = 'p' AND old.revokedAt IS NULL BEGIN
+  UPDATE Token SET madeWithId = old.madeWithId
+    WHERE accountId = old.accountId AND madeWithId = old.tokenId;
 END;

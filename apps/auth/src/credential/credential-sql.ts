@@ -53,7 +53,7 @@ const credentialMigrations: readonly Migration[] = [
 
 const TOKEN_COLUMNS =
   "accountId, tokenId, kind, name, hash, full, permissions, repositories, refs, paths, " +
-  "expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy, madeWith, ownHands, appId, originBy, originAt, madeWithToken";
+  "expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy, madeWith, ownHands, appId, originBy, originAt, madeWithId";
 
 /** When a token ended: the earlier of its revocation and its expiry (TokenEnded's expression). */
 const ENDED =
@@ -148,7 +148,7 @@ function insertToken(
         : (params.appId ?? null),
       params.originBy ?? null,
       params.originAt ?? null,
-      params.madeWithToken ?? null,
+      params.madeWithId ?? null,
     )
     .one();
   return Credential.fromRow(row);
@@ -360,16 +360,26 @@ function revokeTokensMadeBy(
     .map((r) => r.tokenId);
 }
 
+/** revokeTokensMadeWith's statement: the account, the root, when it was revoked, now, and the page. */
+const REVOKE_MADE_WITH =
+  "WITH RECURSIVE below(tokenId) AS (SELECT ?2 UNION " +
+  "SELECT t.tokenId FROM below CROSS JOIN Token t INDEXED BY TokenMadeWithId ON t.accountId = ?1 AND t.madeWithId = below.tokenId " +
+  "WHERE t.kind = 'p' AND (t.revokedAt = ?3 OR t.revokedAt IS NULL)) " +
+  "UPDATE Token SET revokedAt = ?3 WHERE accountId = ?1 AND tokenId IN (" +
+  "SELECT b.tokenId FROM below b CROSS JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.tokenId " +
+  "WHERE x.revokedAt IS NULL AND (x.expiresAt IS NULL OR x.expiresAt > ?4) LIMIT ?5) RETURNING tokenId";
+
 /**
  * Revoke, at `at`, up to `limit` live personal tokens that came from `root` (revoked at `at`): those it
- * made (madeWithToken), those they made, all the way down. Their ids. The walk goes by TokenMadeWithToken
- * through the live ones and those this revoke already ended (revoked at `at`), so a later page meets
- * what an earlier one ended and goes past it; it stops at one ended otherwise, since a token's revoke
- * ended what it made then, and one that ran out has nothing live below it (a made token ends no later
- * than its maker, endGivenBy). Same account only: madeWithToken names a token in its maker's account.
- * Another token revoked in the same millisecond is walked through too, which is harmless: what it made,
- * its own revoke ended. The walk reads the whole line below `root` before the page's limit, so a page's
- * reads grow with how many tokens came from it, bounded by the account's token cap; a real line is a few.
+ * made (madeWithId), those they made, all the way down. Their ids. The walk goes by TokenMadeWithId
+ * through every one that wasn't revoked, ended by time or not, and those this revoke already ended
+ * (revoked at `at`), so a later page goes past what an earlier one ended. One that ran out is gone
+ * through because what it made may still work: its own end can be moved earlier after it made them. It
+ * stops at one revoked otherwise, since that revoke ended what it made. Same account only: madeWithId
+ * names a token in its maker's account. Another token revoked in the same millisecond is walked through
+ * too, which is harmless: what it made, its own revoke ended. The walk reads the whole line below `root`
+ * before the page's limit, so a page's reads grow with how many tokens came from it, those kept 90 days
+ * past their end included; a real line is a few.
  */
 function revokeTokensMadeWith(
   sql: SqlStorage,
@@ -381,12 +391,7 @@ function revokeTokensMadeWith(
 ): readonly string[] {
   return sql
     .exec<{ tokenId: string }>(
-      "WITH RECURSIVE below(tokenId) AS (SELECT ?2 UNION " +
-        "SELECT t.tokenId FROM below CROSS JOIN Token t INDEXED BY TokenMadeWithToken ON t.accountId = ?1 AND t.madeWithToken = below.tokenId " +
-        "WHERE t.kind = 'p' AND (t.revokedAt = ?3 OR (t.revokedAt IS NULL AND (t.expiresAt IS NULL OR t.expiresAt > ?4)))) " +
-        "UPDATE Token SET revokedAt = ?3 WHERE accountId = ?1 AND tokenId IN (" +
-        "SELECT b.tokenId FROM below b CROSS JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.tokenId " +
-        "WHERE x.revokedAt IS NULL LIMIT ?5) RETURNING tokenId",
+      REVOKE_MADE_WITH,
       accountId,
       root,
       at,
@@ -399,7 +404,7 @@ function revokeTokensMadeWith(
 
 /**
  * What the token `from` made, live, is `to`'s now (a rotation's new token in its place): its revoke
- * ends them. As many as it made, by TokenMadeWithToken.
+ * ends them. As many as it made, by TokenMadeWithId.
  */
 function moveTokensMadeWith(
   sql: SqlStorage,
@@ -408,7 +413,7 @@ function moveTokensMadeWith(
   to: string,
 ): void {
   sql.exec(
-    "UPDATE Token INDEXED BY TokenMadeWithToken SET madeWithToken = ? WHERE accountId = ? AND madeWithToken = ? AND revokedAt IS NULL",
+    "UPDATE Token INDEXED BY TokenMadeWithId SET madeWithId = ? WHERE accountId = ? AND madeWithId = ? AND revokedAt IS NULL",
     to,
     accountId,
     from,
@@ -881,6 +886,7 @@ export {
   insertToken as insert,
   revokeTokensMadeBy,
   revokeTokensMadeWith,
+  REVOKE_MADE_WITH,
   moveTokensMadeWith,
   touchToken as touch,
   slideSession as slide,
