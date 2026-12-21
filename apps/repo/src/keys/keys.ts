@@ -309,6 +309,47 @@ interface GiveBody extends KeysWrite {
   readonly admin: boolean;
 }
 
+/** Who a use is: an agent, by its id, or the repository's workflows or its mirror. */
+type UseBy = number | "workflows" | "mirror";
+/** One use of a key. */
+interface UseRef extends KeyRef {
+  readonly user: UseBy;
+}
+
+/** A use somebody gave: of which key, by its name now, to whom, and until when. */
+interface GivenUse extends UseRef {
+  readonly name: string;
+  readonly givenAt: number;
+  readonly until: number | null;
+}
+
+/** A key somebody saved, or last gave its value. */
+interface SavedKey {
+  readonly number: number;
+  readonly name: string;
+}
+
+/** GET /by/:accountId: what this account saved here and the uses it gave that stand. */
+interface ByAnswer {
+  /** On the first page alone: every one. */
+  readonly saved: readonly SavedKey[];
+  readonly uses: readonly GivenUse[];
+  /** The `after` of the next page of uses; null: that's all. */
+  readonly next: string | null;
+}
+
+/** Uses on a page of ByAnswer. */
+const BY_PAGE = 50;
+
+/** Most uses one POST /keys/take takes away: every key a repository can have, from one agent. */
+const MAX_TAKEN = MAX_KEYS;
+
+/** POST /keys/take, from Repo. */
+interface TakeBody extends KeysWrite {
+  /** At most MAX_TAKEN. */
+  readonly uses: readonly UseRef[];
+}
+
 /** A request that would carry a key: each header it was found in. */
 interface Use extends KeyPlace.Request {
   /** The key's id. */
@@ -689,6 +730,12 @@ export type {
   Told,
   ChangeBody,
   GiveBody,
+  TakeBody,
+  UseBy,
+  ByAnswer,
+  GivenUse,
+  SavedKey,
+  UseRef,
   SaverKind,
   KeyDef as Def,
   KeyGiven as Given,
@@ -745,6 +792,8 @@ export {
   MAX_KEYS,
   MAX_USERS,
   MAX_USES,
+  MAX_TAKEN,
+  BY_PAGE,
   MAX_VALUE,
   keysName,
 };

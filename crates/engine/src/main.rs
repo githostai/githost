@@ -4335,7 +4335,8 @@ fn selected(cfg: &Cfg, repo: &str, inputs: &[gix_pack::index::File], kept: &[ran
         && !unsure.is_empty()
     {
         let judge = readable::Judge::of_packs(cfg, repo, kept, r)?;
-        unsure.retain(|id| !judge.holds(id));
+        // A set that isn't what its scan stored vouches for nothing: what only it could say stays.
+        unsure.retain(|id| !judge.holds(id).unwrap_or(false));
     }
     let duplicates = unsure.len();
     ids.extend(unsure);

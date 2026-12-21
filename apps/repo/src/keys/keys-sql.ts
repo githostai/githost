@@ -263,6 +263,76 @@ function selectUsesOf(
     .map(fromUserRow);
 }
 
+/** Workflows and the mirror among a key's users, whose ids are all above these. */
+const WORKFLOWS_USER = 0;
+const MIRROR_USER = -1;
+
+type GivenByRow = {
+  readonly number: number;
+  readonly userId: number;
+  readonly givenAt: number;
+  readonly until: number | null;
+};
+
+const useBy = (userId: number): Keys.UseBy =>
+  userId === WORKFLOWS_USER
+    ? "workflows"
+    : userId === MIRROR_USER
+      ? "mirror"
+      : userId;
+
+/**
+ * The uses `by` gave that stand, past the use (`number`, `user`), `limit` at most: agents', the workflows' and the
+ * mirror's, by key, then user. It reads every use there is (at most MAX_KEYS keys of MAX_USERS agents), only when a
+ * person looks over what somebody leaving gave.
+ */
+function selectGivenBy(
+  sql: SqlStorage,
+  by: number,
+  after: { readonly number: number; readonly user: number },
+  now: number,
+  limit: number,
+): readonly (Keys.GivenUse & { readonly userId: number })[] {
+  const names = new Map(
+    sql
+      .exec<{ readonly number: number; readonly name: string }>(
+        "SELECT number, name FROM keys_saved",
+      )
+      .toArray()
+      .map((k) => [k.number, k.name]),
+  );
+  // Each table down its own key, and merged here: a sort of all three in SQL reads each row three times.
+  const from = (uses: string): readonly GivenByRow[] =>
+    sql
+      .exec<GivenByRow>(
+        "SELECT number, given_at AS givenAt, " +
+          uses +
+          " WHERE given_by = ? AND (number, userId) > (?, ?) AND (until IS NULL OR until > ?) " +
+          "ORDER BY number, userId LIMIT ?",
+        by,
+        after.number,
+        after.user,
+        now,
+        limit,
+      )
+      .toArray();
+  return [
+    ...from("until, agent_id AS userId FROM keys_users"),
+    ...from("until, 0 AS userId FROM keys_workflows"),
+    ...from("NULL AS until, -1 AS userId FROM keys_mirror"),
+  ]
+    .sort((a, b) =>
+      a.number === b.number ? a.userId - b.userId : a.number - b.number,
+    )
+    .slice(0, limit)
+    .flatMap((row) => {
+      const name = names.get(row.number);
+      return name === undefined
+        ? []
+        : [{ ...row, name, user: useBy(row.userId) }];
+    });
+}
+
 /**
  * Each key's first `most` agents, by when they were given it, with how many it has in all: a row a key
  * (its count, kept by triggers) and its first `most` by keys_users_given (migrations/keys 0015).
@@ -879,6 +949,7 @@ export {
   putJob,
   selectJobKeys,
   deleteKey,
+  selectGivenBy,
   deleteUser,
   deleteUsers,
   hasName,

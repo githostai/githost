@@ -10,12 +10,33 @@ type AdvertisedRow = {
 
 /**
  * ls-refs' ref-prefix arguments the advertisement narrows by at most; past them, every ref. A query
- * binds at most 100 values in a Durable Object, and this one 1 + 2 for each.
+ * binds at most 100 values in a Durable Object, and this one 2 + 2 for each.
  */
 const MAX_PREFIXES = 49;
 
 /** Past every ref name that starts with a prefix: the prefix with the highest code point after it. */
 const LAST = String.fromCodePoint(0x10ffff);
+
+const PULLS = "refs/pull/";
+
+/**
+ * Which pull requests' heads `prefixes` can name: these alone, or "any" when one stops short of a number's
+ * end. A pull's ref is made from its number, so no index finds it by name: without this, a fetch of
+ * one branch reads every pull request there has been.
+ */
+function pullsNamed(prefixes: readonly string[]): readonly number[] | "any" {
+  const numbers: number[] = [];
+  for (const prefix of prefixes) {
+    if (!prefix.startsWith(PULLS)) {
+      if (PULLS.startsWith(prefix)) return "any";
+      continue;
+    }
+    const number = /^(\d{1,15})\//.exec(prefix.slice(PULLS.length))?.[1];
+    if (number === undefined) return "any";
+    numbers.push(Number(number));
+  }
+  return numbers;
+}
 
 /**
  * Every ref a client that fetches sees, by name: review refs (`refs/reviews/*`) are the server's and stay out,
@@ -27,7 +48,7 @@ const LAST = String.fromCodePoint(0x10ffff);
  * that too, while its head repository lends it, for upload-pack, whose fetch
  * of one borrows the head's packs (git-fetch.ts). Never for the clones' cover, which is of this
  * repository's own packs. A push is told of the refs alone (RefsSql.selectForPush). With `prefixes`, only refs under one of them (ls-refs' ref-prefix), each a
- * range of the names' index, so a narrow fetch reads only the refs it names. ref-prefix only ever
+ * range of the names' index, and only the pull requests they can name (pullsNamed), so a narrow fetch reads only the refs it names. ref-prefix only ever
  * narrows what a client must be told, so past MAX_PREFIXES the advertisement is whole. `peel`: an
  * annotated tag's target too.
  */
@@ -43,7 +64,7 @@ function selectAdvertised(
     prefixes.length > 0 &&
     prefixes.length <= MAX_PREFIXES;
   // Numbered, so each bound is bound once for both sides: ?1 the repository, then each prefix's two,
-  // then whether fork pulls' heads are advertised.
+  // then the pull requests they name.
   const ranges = narrow
     ? prefixes.map(
         (_, i) =>
@@ -52,22 +73,32 @@ function selectAdvertised(
     : [];
   const within = narrow ? " AND (" + ranges.join(" OR ") + ")" : "";
   const bounds = narrow ? prefixes.flatMap((p) => [p, p + LAST]) : [];
+  const named = narrow ? pullsNamed(prefixes) : "any";
+  const which =
+    named === "any"
+      ? ""
+      : ` AND number IN (SELECT value FROM json_each(?${String(bounds.length + 2)}))`;
   // Each side narrowed on its own, so the refs side keeps its index.
+  const pulls =
+    named !== "any" && named.length === 0
+      ? ""
+      : " UNION ALL SELECT name, oid, peeled FROM (SELECT 'refs/pull/' || number || '/head' AS name, " +
+        "head_oid AS oid, NULL AS peeled FROM pulls WHERE (head_repo_id = ?1 OR head_kept_at IS NOT NULL OR EXISTS (" +
+        "SELECT 1 FROM fork_pull_heads h WHERE h.number = pulls.number AND h.held_oid = pulls.head_oid)" +
+        (forks ? " OR head_gone_at IS NULL" : "") +
+        ") AND let_go_at IS NULL" +
+        which +
+        ") WHERE 1" +
+        within;
   const rows = sql
     .exec<AdvertisedRow>(
       "SELECT name, oid, peeled FROM refs WHERE name NOT LIKE 'refs/reviews/%'" +
         within +
-        " UNION ALL SELECT name, oid, peeled FROM (SELECT 'refs/pull/' || number || '/head' AS name, " +
-        "head_oid AS oid, NULL AS peeled FROM pulls WHERE (head_repo_id = ?1 OR head_kept_at IS NOT NULL OR EXISTS (" +
-        "SELECT 1 FROM fork_pull_heads h WHERE h.number = pulls.number AND h.held_oid = pulls.head_oid) OR (?" +
-        String(bounds.length + 2) +
-        " AND head_gone_at IS NULL)) AND let_go_at IS NULL) WHERE 1" +
-        within +
+        pulls +
         " ORDER BY name",
       repoId,
       ...bounds,
-      // Last, after the prefixes' bounds: whether fork pulls' heads are advertised too.
-      forks ? 1 : 0,
+      ...(pulls === "" || named === "any" ? [] : [JSON.stringify(named)]),
     )
     .toArray();
   return rows.map((r) =>

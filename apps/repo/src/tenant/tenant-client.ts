@@ -406,6 +406,23 @@ async function tenantAgentKeyUses(
   ).json<Reach.AgentKeyUses>();
 }
 
+/** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */
+async function tenantKeysBy(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  after: string | null = null,
+): Promise<Reach.KeysBy> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/keys-by/" + seg(accountId) + query({ after }),
+    )
+  ).json<Reach.KeysBy>();
+}
+
 /** `POST /reach/members/which` (auth `members`, or a principal). 422 `too-many-ids` past MAX_WHICH. */
 async function tenantMembersWhich(
   access: Tenant.DomainAccess,
@@ -1941,6 +1958,16 @@ async function tenantReceivedInvitations(
   ).json<Views.ReceivedAnswer>();
 }
 
+/** `GET /views/held` (S(auth, remove)): what the person whose home this is holds elsewhere. */
+async function tenantHeld(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Views.HeldAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/views/held")
+  ).json<Views.HeldAnswer>();
+}
+
 /** `GET /views/sources` (a principal). */
 async function tenantViewSources(
   access: Tenant.DomainAccess,
@@ -2412,6 +2439,7 @@ export {
   tenantFeedHead as head,
   tenantGrant as grant,
   tenantAgentKeyUses as agentKeyUses,
+  tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,
   tenantKeyGrant as keyGrant,
   tenantKeySaver as keySaver,
@@ -2462,6 +2490,7 @@ export {
   bulkTenantAccess as bulkAccess,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
+  tenantHeld as held,
   unlistTenantRepo as unlist,
   keepTenantAudit as audit,
   listTenantAudit as auditLog,

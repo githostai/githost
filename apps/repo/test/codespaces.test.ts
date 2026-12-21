@@ -659,6 +659,61 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     return { id, name, token, put, start, use };
   }
 
+  it("asks Anthropic whether it takes a Claude API key, and keeps none it refuses", async () => {
+    const p = await person();
+    const save = (key: string, more: Record<string, unknown> = {}) =>
+      p.put("ANTHROPIC_API_KEY", {
+        value: { value: key },
+        selected: [501],
+        ...more,
+      });
+    const refused = await save("sk-ant-stand-in-refused");
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({
+      type: "key-refused",
+      message: "Anthropic refused this key: invalid x-api-key …",
+    });
+    // Into machines, it's a Claude key all the same.
+    expect(
+      (await save("sk-ant-stand-in-refused", { place: null })).status,
+    ).toBe(422);
+    expect((await save("sk-ant-stand-in a b")).body).toMatchObject({
+      type: "key-refused",
+    });
+    // None of those was kept: this one is new. An Anthropic that's away says nothing about the key.
+    expect((await save("sk-ant-stand-in-away\n")).status).toBe(201);
+    expect((await save("sk-ant-stand-in-good\n")).status).toBe(200);
+    // Refused in place of a good one, the good one stays.
+    expect((await save("sk-ant-stand-in-refused")).status).toBe(422);
+    expect((await p.start(AGENT)).map((s) => s.name)).toEqual([
+      "ANTHROPIC_API_KEY",
+    ]);
+    // A save that waited on Anthropic never lands over one made since.
+    const slow = save("sk-ant-stand-in-slow");
+    await new Promise((done) => setTimeout(done, 200));
+    expect((await save("sk-ant-stand-in-newer")).status).toBe(200);
+    expect(await slow).toMatchObject({
+      status: 409,
+      body: { type: "changed" },
+    });
+    // A gateway's key under the same name is never Anthropic's to judge, nor is another secret.
+    const gateway = {
+      hosts: ["gateway.example.com"],
+      headers: [{ header: "x-api-key", how: "bare" }],
+      calls: null,
+    };
+    expect((await save("stand-in-refused", { place: gateway })).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await p.put("OTHER_KEY", {
+          value: { value: "sk-ant-stand-in-refused" },
+        })
+      ).status,
+    ).toBe(201);
+  });
+
   it("starts the model login for all their agents, held back to Anthropic's API, and anything else for none", async () => {
     const p = await person();
     const key = await p.put("ANTHROPIC_API_KEY", {
