@@ -37,6 +37,7 @@ import {
   agentsByLogins,
   namedByIds,
   type Named,
+  reposByIds,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
