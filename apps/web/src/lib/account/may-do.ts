@@ -282,17 +282,11 @@ function worksIn(
   }
   if (g.scopes["contents"] === "write") limits.push(...kept(g));
   limits.push(ROLE_IN_EACH);
-  // A repository is added to the list in its grant from this page (githost#665); the rest is changed through the API.
-  if (org || g.repos !== "all")
+  // Its list is changed on this page, a repository added or taken away (githost#665); what an organization's own agent
+  // may do there is changed through the API.
+  if (org)
     limits.push(
-      said(
-        g.repos === "all"
-          ? "The most it can do is changed through the API"
-          : org
-            ? "The most it can do, and taking a repository away, are changed through the API"
-            : "Taking a repository away is changed through the API",
-        { api: true },
-      ),
+      said("The most it can do is changed through the API", { api: true }),
     );
   if (g.expiresAt !== null) limits.push(ends(g.expiresAt));
   return { says, limits };

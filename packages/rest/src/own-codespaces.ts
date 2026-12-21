@@ -324,6 +324,13 @@ async function act(
     what,
     [name],
   );
+  if (acted !== undefined && !acted.done && acted.why === "access-ended")
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "Your access to this codespace's repository has ended, so it can't be started",
+    });
   if (acted === undefined || !acted.done) throw notFound();
 }
 

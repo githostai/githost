@@ -340,6 +340,8 @@ interface CodespaceStopped {
 type CodespaceActed = { readonly name: string } & (
   | { readonly done: true }
   | { readonly done: false; readonly why: "not-found" }
+  // Its person's access to its repository ended: it doesn't come up again, as it doesn't open.
+  | { readonly done: false; readonly why: "access-ended" }
 );
 
 /**

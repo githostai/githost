@@ -302,6 +302,8 @@ function sessions(): Record<
       activity: "working",
       activitySince: at - 60_000,
       activityAt: at - 60_000,
+      waits: null,
+      wakeAt: null,
       models: [
         {
           model: "claude-opus-5-5",

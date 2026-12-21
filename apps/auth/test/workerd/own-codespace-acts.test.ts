@@ -413,6 +413,30 @@ describe("starting and stopping", () => {
     expect(await lastPut(c.id)).toMatchObject({ start: true });
   });
 
+  it("doesn't come up once its person's access to its repository has ended, as it doesn't open", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    await send("POST", "/codespaces/stop", { names: [c.name] });
+    await settle();
+    await machineSays(c.id, { state: "Shutdown" });
+    const heardBefore = await heard(c.id);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = 5 WHERE id = ?", c.id);
+    });
+    expect(
+      await send("POST", "/codespaces/start", { names: [c.name] }),
+    ).toMatchObject({
+      status: 200,
+      body: [{ name: c.name, done: false, why: "access-ended" }],
+    });
+    await settle();
+    expect((await read(c.id))?.state).toBe("Shutdown");
+    expect(await heard(c.id)).toEqual(heardBefore);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, c.id))).toBeUndefined();
+  });
+
   it("is shut at once when it has no machine to stop", async () => {
     await world();
     const c = await makeOne();
