@@ -415,8 +415,8 @@ export default function Machine(props: Props): ReactNode {
         <>
           <h1 id="mc-refused-h">{short} isn't running, so it has no machine</h1>
           <p>
-            Its machine comes with a session. Start {short} from its page, or
-            try again once a session that's starting or stopping has settled.
+            Its machine comes with a session. Starting {short} starts one, and
+            its files and terminals open here once it's up.
           </p>
           <div className="mc-acts">
             {whose.agent !== undefined && (
@@ -424,7 +424,7 @@ export default function Machine(props: Props): ReactNode {
                 className="btn btn-primary"
                 href={sessionsPath(whose.agent, { start: "1" })}
               >
-                Start a session…
+                Start {short}…
               </a>
             )}
             <a className="btn" href={back}>
