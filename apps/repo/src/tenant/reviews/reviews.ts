@@ -1,6 +1,7 @@
 // The reviews aspect's contract: the Tenant's index of pull requests and issues, for review pages,
 // built from the Repo streams' `review/upsert` and `review/removed`.
 
+import type * as Issues from "../../issues/issues.ts";
 import type * as Reach from "../reach/reach.ts";
 
 /** A pull request as the Repo held it at its last event: what a review list shows of it. */
@@ -76,6 +77,8 @@ interface ReviewEntry {
   readonly state: "open" | "closed" | "merged";
   readonly title: string;
   readonly authorId: number;
+  /** How its author stood to the repository when they wrote it; null where its Repo hasn't said. */
+  readonly authorRelation: Issues.AuthorRelation | null;
   /** Accounts asked to review, or assigned: `assignees` and `requested`, each once. */
   readonly involved: readonly number[];
   /** Its assignees, every one (the Repo caps them). */
@@ -350,7 +353,21 @@ export type {
   ReviewQueue as Queue,
   ReviewListedQueue as ListedQueue,
 };
+const RELATIONS: readonly Issues.AuthorRelation[] = [
+  "owner",
+  "member",
+  "collaborator",
+  "contributor",
+  "first-time",
+  "none",
+];
+
+/** How an author stood, read back from an event or a row; null where it isn't said. */
+const relationOf = (v: unknown): Issues.AuthorRelation | null =>
+  RELATIONS.find((r) => r === v) ?? null;
+
 export {
+  relationOf,
   MAX_COUNT,
   MAX_FAILING_REQUIRED,
   MAX_FAILING_URL,

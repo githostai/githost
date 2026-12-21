@@ -807,6 +807,10 @@ function parseResult(v: unknown): JobResult {
             typeof value.reach === "string"
               ? value.reach
               : bad("a scan names the reachable set it stored"),
+          ...(typeof value.reachSha256 === "string" &&
+          /^[0-9a-f]{64}$/.test(value.reachSha256)
+            ? { reachSha256: value.reachSha256 }
+            : {}),
         },
       };
     case "index":
