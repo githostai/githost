@@ -32,6 +32,8 @@ export interface Now {
   readonly turn: number | undefined;
   readonly thinking: number | undefined;
   readonly waiting: number | undefined;
+  /** Writing a call: a command, or what goes in a file. */
+  readonly writing: boolean;
 }
 
 /** What one message comes to. */
@@ -103,6 +105,7 @@ export class Follower {
         turn: number(now, "turn_since"),
         thinking: number(now, "thinking_since"),
         waiting: number(now, "waiting_since"),
+        writing: writing !== undefined,
       },
     };
   }

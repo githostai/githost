@@ -1090,3 +1090,67 @@ tr.ch-del {
   color: var(--fg-muted);
   border-bottom: 1px solid var(--border-muted);
 }
+
+/* Following the agent (islands/Following.tsx): one line over its files saying what it's doing, with its face while
+   it runs something. */
+.fl {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  min-height: var(--control-md);
+  padding: 0 var(--space-parts);
+  border-block-end: 1px solid var(--border-muted);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.fl-face,
+.fl-gap {
+  flex: none;
+  display: inline-flex;
+  width: 16px; /* spacing: the face's own size */
+}
+.fl-w {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-inline);
+  white-space: nowrap;
+}
+.fl-why {
+  flex: none;
+  color: var(--fg-default);
+}
+.fl-c {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.fl-bad {
+  color: var(--fg-danger);
+  font-weight: var(--fw-medium);
+}
+.fl-good {
+  color: var(--fg-success);
+  font-weight: var(--fw-medium);
+}
+.fl-dots::after {
+  content: "…";
+  animation: fl-breathe 1.6s ease-in-out infinite;
+}
+@keyframes fl-breathe {
+  50% {
+    opacity: 0.3;
+  }
+}
+.ws-face {
+  display: inline-flex;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-dots::after {
+    animation: none;
+  }
+}

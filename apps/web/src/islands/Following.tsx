@@ -120,15 +120,22 @@ export function useFollowing({
         timer = window.setTimeout(step, next.wait);
     };
 
-    const onNow = (now: Now, writing: boolean): void => {
+    const onNow = (now: Now): void => {
       setDoing((had) => {
         if (now.waiting !== undefined)
           return { kind: "waiting", since: now.waiting };
         if (now.thinking !== undefined)
           return { kind: "thinking", since: now.thinking };
-        if (writing) return had.kind === "writing" ? had : had;
-        if (now.turn === undefined) return { kind: "idle" };
-        return had.kind === "writing" ? { kind: "idle" } : had;
+        // Its turn over, that stays said until the next begins.
+        if (now.turn === undefined)
+          return had.kind === "idle" || had.kind === "waiting"
+            ? had
+            : { kind: "waiting", since: Date.now() };
+        // What it's writing stays until the call it was for begins, or it stops writing.
+        if (had.kind === "writing" && !now.writing) return { kind: "idle" };
+        if (had.kind === "thinking" || had.kind === "waiting")
+          return { kind: "idle" };
+        return had;
       });
     };
 
@@ -148,14 +155,8 @@ export function useFollowing({
           text: (had.kind === "writing" ? had.text : "") + text,
         }));
       }
-      if (heard.now !== undefined) {
-        const writing = Reflect.get(
-          Reflect.get(Object(message), "now") ?? {},
-          "writing",
-        );
-        onNow(heard.now, writing !== undefined);
-      }
-      if (heard.changed.length > 0) workspace.current?.changed?.();
+      if (heard.now !== undefined) onNow(heard.now);
+      if (heard.changed.length > 0) workspace.current?.changed();
       const at = performance.now();
       for (const s of heard.sights) pace.add(s, at);
       if (heard.sights.length > 0) step();
@@ -175,7 +176,10 @@ export function useFollowing({
       s.addEventListener("close", () => {
         if (closed || socket !== s || document.visibilityState === "hidden")
           return;
-        timer = window.setTimeout(connect, Math.min(30_000, 1000 * 2 ** tries++));
+        timer = window.setTimeout(
+          connect,
+          Math.min(30_000, 1000 * 2 ** tries++),
+        );
       });
     };
 
@@ -250,7 +254,8 @@ function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
     case "thinking":
       return (
         <p className="fl-w">
-          {short} is thinking<span className="fl-dots" aria-hidden="true" />
+          {short} is thinking
+          <span className="fl-dots" aria-hidden="true" />
         </p>
       );
     case "waiting":
