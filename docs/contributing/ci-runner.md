@@ -59,13 +59,19 @@ and result read the same.
   (`administersHere`). Nothing tells the list when they lose their role or the repository is transferred, and
   their computer would go on being given its code and secrets. If they don't, the computer is taken off and the
   job goes to another.
-- **Taking a computer off ends the jobs it has taken, from both ends.** The repository ends them
-  (`endJobsOn`), and their runner hears so at its next report. One only sent to it goes to another computer.
+- **Taking a computer off ends the jobs it has taken, from both ends.** The repository tells them to stop
+  (`endJobsOn`), as a person's cancel does, with the reason on each as an annotation. Their runner hears so at
+  its next report and ends each cancelled, its log whole; the pump ends one that doesn't, as for any stop.
+  Ending them here at once would end their report credential with them, and their log with it. One only sent
+  to it goes to another computer. A job told to stop, by this or any cancel, ends cancelled whatever its last
+  report says, and keeps no outputs, artifacts or caches, so a computer taken off can't turn a check green.
   The computer's own queue stops them too, because its person may have lost their role at the repository, and
   then the repository refuses to hear them. The queue asks githostd for a report (a `report` frame), githostd
   says which workflow jobs it's `running`, and the answer's `stop_workflows` names those it no longer takes.
-- **A computer whose queue refuses is taken off the repository's list, and its jobs there end**
+- **A computer whose queue refuses is taken off the repository's list, and its jobs there end at once**
   (`computerGone`). That's how a removed or revoked computer leaves every repository without a call to each.
+- **A job names the computer it was sent to** (`ranOn`, from its plan's `computer_name`): REST's `runner_name`, with
+  `labels` `self-hosted` and the system it asked for as GitHub spells them, and "Ran on" on its page.
 - **No places, no minutes, no saved keys.** The places are githost's Containers. A key's stand-in is
   answered only behind a Container's way out.
 - **Secrets never wait in a queue.** The pump sends the computer's queue only `{repoId, jobId}`, and only

@@ -18,10 +18,13 @@
 //   made keeps it.
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as BudgetClient from "./budget-client.ts";
@@ -87,6 +90,8 @@ function queueLand(
   entry: Ledger.Entry,
   more: Pick<Budget.LandMessage, "undoes" | "removed"> = {},
 ): void {
+  // The act in force goes with it, so where it lands its audit entry joins that act (githost#732).
+  const cause = AuditSql.currentCause(context.sql);
   QueueSql.enqueue<Budget.LandMessage>(
     context.sql,
     {
@@ -94,6 +99,7 @@ function queueLand(
       to,
       entry,
       ...more,
+      ...(cause === null ? {} : { cause }),
     },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
@@ -130,13 +136,14 @@ async function receiveLand(
   context: Account.Context,
   message: Budget.LandMessage,
 ): Promise<void> {
-  const { to, undoes, removed } = message;
+  const { to, undoes, removed, cause } = message;
   const entry = asItStands(context, message.entry);
   if (entry === undefined) return;
   try {
     const { state } = await send(context, crypto.randomUUID(), to, {
       entry,
       ...(undoes === undefined ? {} : { undoes }),
+      ...(cause === undefined ? {} : { cause }),
     });
     if (removed !== undefined) goOnAbove(context, removed, state);
   } catch (error) {
@@ -175,7 +182,7 @@ function land(
 
 function landHere(
   context: Account.Context,
-  { entry, undoes }: Budget.LandBody,
+  { entry, undoes, cause }: Budget.LandBody,
   now: number,
 ): Budget.Landed {
   const self = context.entity.accountId;
@@ -189,7 +196,12 @@ function landHere(
     (entry.agentId !== self || context.entity.retiredAt !== null)
   )
     return { ask: from };
-  return context.storage.transactionSync((): Budget.Landed => {
+  // In the act that moved it, where it came with one: its audit entry joins it (audited).
+  const landing = (change: () => Budget.Landed): Budget.Landed =>
+    cause === undefined
+      ? context.storage.transactionSync(change)
+      : AuditActs.following(context, now, "budget-moved", change, cause);
+  return landing((): Budget.Landed => {
     const e = { ...entry, at: now };
     if (entry.agentId === self) return fundedBy(context, e, false, now);
     const books = LedgerSql.booksOf(context);
@@ -238,6 +250,68 @@ function replayOf(
 
 // ---- What a movement sets off
 
+/** Who moved money, as its Ledger row keeps them: an id, with no credential (the Ledger keeps none). */
+function moverOf(byId: number | null): Audit.Actor {
+  return {
+    by:
+      byId === null
+        ? null
+        : {
+            kind: isAgentId(byId) ? "agent" : "user",
+            id: byId,
+            owner: null,
+            chain: [],
+          },
+    through: null,
+    login: null,
+  };
+}
+
+/**
+ * Run `change`, which writes `entries` to this account's ledger, with the audit log's record of what it
+ * did to this agent's own budget (githost#732): one `funds` entry for the act, `on` the agent, from its
+ * budget before to after, when it changed. Every funding, raise, lowering, removal, hand-on and
+ * return comes through here, so no route can move money without it. Under the act in force when the
+ * caller's request began one (byCaller), else as who its Ledger row says moved it. A repeat moves
+ * nothing and writes nothing. In the caller's transaction.
+ */
+function audited<T>(
+  context: Account.Context,
+  entries: readonly Ledger.Entry[],
+  now: number,
+  change: () => T,
+): T {
+  const self = context.entity.accountId;
+  const own = entries.find((e) => e.kind !== "spend" && e.agentId === self);
+  if (own === undefined) return change();
+  return AuditActs.within(
+    context,
+    now,
+    moverOf(own.byId),
+    "budget-moved",
+    () => {
+      const before = Ledger.stateOf(LedgerSql.booksOf(context)).budget;
+      const result = change();
+      const after = Ledger.stateOf(LedgerSql.booksOf(context)).budget;
+      if (after !== before)
+        AuditSql.entry(context.sql, {
+          what: "funds",
+          who: { kind: "account", id: self },
+          on: { kind: "agent", id: self },
+          before: before === null ? null : { allotted: before },
+          // Where it came from (an agent's budget, or null: its people's own), and its Ledger row.
+          after: {
+            allotted: after,
+            from: own.otherId,
+            kind: own.kind,
+            entry: own.id,
+          },
+        });
+      return result;
+    },
+  );
+}
+
 /**
  * Write movements to this account's ledger, and what they change: agents stopped for want of money hear
  * when there's some again. `uses`: this agent handed it on itself, so using it up that way is said as
@@ -250,7 +324,9 @@ function move(
   uses = false,
 ): void {
   const wasSpent = LedgerSql.booksOf(context).exhaustedAt !== null;
-  for (const e of entries) LedgerSql.append(context, e);
+  audited(context, entries, now, () => {
+    for (const e of entries) LedgerSql.append(context, e);
+  });
   const books = LedgerSql.booksOf(context);
   if (wasSpent && books.exhaustedAt === null)
     BudgetSpendOps.noteRaised(context);
@@ -387,7 +463,8 @@ async function fund(
     agentId: context.entity.accountId,
     byId: by,
   });
-  return context.storage.transactionSync((): Budget.Funded => {
+  // As the caller: the audit log's `funds` entry names them and their credential (audited).
+  return AuditActs.byCaller(access, now, (): Budget.Funded => {
     const replayed = replayOf(context, entry);
     if (replayed !== undefined) return replayed;
     const budget = ownBudget(context);
@@ -554,7 +631,7 @@ function remove(
     back: [...backTo.values()].reduce((sum, m) => sum + Math.max(0, m), 0),
   } as const;
   if (above !== null) {
-    LedgerSql.append(context, ended);
+    audited(context, [ended], now, () => LedgerSql.append(context, ended));
     LedgerSql.setFrom(context.sql, self, above, now);
     BudgetToldOps.moved(context);
     const state = Ledger.stateOf(LedgerSql.booksOf(context));
@@ -588,7 +665,8 @@ async function setBudget(
   const stopped = await stoppedAbove(access);
   // After the awaits: the agent and its budget as they stand now.
   if (context.entity.retiredAt !== null) throw retired();
-  return context.storage.transactionSync((): Budget.SetAnswer => {
+  // As the caller: the audit log's `funds` entry names them and their credential (audited).
+  return AuditActs.byCaller(access, now, (): Budget.SetAnswer => {
     const books = LedgerSql.booksOf(context);
     const { self } = books;
     const was = Ledger.stateOf(books);
@@ -818,8 +896,17 @@ async function handOn(
   });
   const { budgetId, given } = await giveFrom(context, rid, entry, true);
   if (!given.allotted) return given;
+  // Its act, by the agent and its credential, goes with the money: the child's audit entry joins it.
+  const { by, through } = AuditActs.actorOf(access);
+  const cause: Audit.Cause = {
+    act: crypto.randomUUID(),
+    by,
+    admin: false,
+    through,
+  };
   const child = await send(context, rid, childId, {
     entry: { ...entry, otherId: budgetId },
+    cause,
   });
   return { allotted: true, state: given.state, child };
 }
@@ -1006,7 +1093,11 @@ function close(context: Account.Context, by: number | null, now: number): void {
     agentId: self,
     byId: by,
   });
-  if (left !== null && !LedgerSql.append(context, ended)) return;
+  if (
+    left !== null &&
+    !audited(context, [ended], now, () => LedgerSql.append(context, ended))
+  )
+    return;
   const { creatorId } = BudgetOps.treeOf(context);
   const above = isAgentId(creatorId) ? creatorId : null;
   if (left !== null) leaveOthers(context, books, id, above, now);
