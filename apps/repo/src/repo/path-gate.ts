@@ -5,14 +5,14 @@ import { inside } from "./paths.ts";
 
 /** A limit on the folders and files a caller may change, and whose it is (for the refusal). */
 interface PathScope {
-  /** Whose limit this is: "builder-7's grant", "this token", "lead-2's grant (builder-7's creator)". */
+  /** Whose limit this is: "builder-7's grant" (a row here), "this token". */
   readonly source: string;
   /** Folders (`projects/geocoding/`) and files (`AGENTS.md`). */
   readonly paths: readonly string[];
   /** `paths` are the ones the caller may not change, and it may change every other. */
   readonly except?: boolean;
   /**
-   * Set when a permission would lift this limit (a token's or grant's `workflows: write`): the
+   * Set when a permission would lift this limit (a token's `workflows: write`): the
    * refusal names it, says who can give it, and carries `accepted` for GitHub's header.
    */
   readonly needs?: PathNeeds;
@@ -26,8 +26,8 @@ interface PathNeeds {
   readonly permission: string;
   /** Who can give it: `create a token with workflows: write`. */
   readonly hint: string;
-  /** Which refusal it is: a token's (`token_limit`) or an agent grant's (`agent_grant`). */
-  readonly code: "token_limit" | "agent_grant";
+  /** Which refusal it is. */
+  readonly code: "token_limit";
 }
 
 /** A repository's hooks, which judge its pushes. */
@@ -35,9 +35,8 @@ const HOOKS_PATH = ".githost/register.ts";
 
 /**
  * What runs with a repository's secrets: workflows, in GitHub's folder and ours, and the hooks.
- * Changing one takes `workflows: write` on a fine-grained token or an agent's grant (GitHub's rule
- * for workflows; ours for the hooks), and a CI job's token can't at all. A person's role and a full
- * credential are unchanged.
+ * Changing one takes `workflows: write` on a fine-grained token (GitHub's rule for workflows; ours
+ * for the hooks), and a CI job's token can't at all. Without one, a person's role or an agent's decides.
  */
 const WORKFLOW_PATHS: readonly string[] = [
   ".github/workflows/",
@@ -48,7 +47,7 @@ const WORKFLOW_PATHS: readonly string[] = [
 /**
  * A repository's own settings in a file, `.githost/config` (where its record lives, whether agents'
  * transcripts are kept): policy, as a repository's settings are on GitHub. Changing it takes
- * `administration: write` on a token or an agent's grant.
+ * `administration: write` on a token.
  */
 const CONFIG_PATH = ".githost/config";
 
@@ -75,14 +74,10 @@ const HELD_PATHS: Readonly<Record<HeldBy, readonly string[]>> = {
 };
 
 /**
- * The limit on a token (`by` "token") or an agent's grant ("grant") without `permission: write`:
- * it may change everything but that permission's paths. `source` names whose limit it is.
+ * The limit on a token without `permission: write`: it may change everything but that permission's paths.
+ * `source` names whose limit it is.
  */
-function heldScope(
-  permission: HeldBy,
-  source: string,
-  by: "token" | "grant",
-): PathScope {
+function heldScope(permission: HeldBy, source = "this token"): PathScope {
   return {
     source,
     paths: HELD_PATHS[permission],
@@ -90,11 +85,8 @@ function heldScope(
     needs: {
       accepted: permission + "=write",
       permission: permission + ": write",
-      hint:
-        by === "token"
-          ? `create a token with ${permission}: write`
-          : `the agent's creator can give its grant ${permission}: write`,
-      code: by === "token" ? "token_limit" : "agent_grant",
+      hint: `create a token with ${permission}: write`,
+      code: "token_limit",
     },
   };
 }

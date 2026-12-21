@@ -80,13 +80,13 @@ function needed(
 const neededForEntry = (kind: Reviews.Entry["kind"]): ReadPermission =>
   ENTRIES[kind];
 
-/** The permissions the reader's token or grant leaves out; none for a reader neither narrows. */
+/** The permissions the reader's token leaves out; none for a reader without one. */
 function missing(reader: Directory.Reader): ReadonlySet<ReadPermission> {
   if (reader.kind !== "account") return new Set();
-  const scopes = [reader.tokenScopes, reader.grant?.scopes ?? null];
+  const { tokenScopes } = reader;
   return new Set(
-    READ_PERMISSIONS.filter((p) =>
-      scopes.some((s) => s !== null && s[p] === undefined),
+    READ_PERMISSIONS.filter(
+      (p) => tokenScopes !== null && tokenScopes[p] === undefined,
     ),
   );
 }

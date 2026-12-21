@@ -92,7 +92,6 @@ interface RoleAnswer {
    */
   readonly named?: boolean | undefined;
   /**
-  /**
    * Whom a required review counts the principal as, where that isn't itself: an agent an agent made,
    * holding no role here that somebody gave it, counts as the nearest agent above it that was given
    * one, and as the topmost agent if none was. An agent a person made counts as itself.
@@ -105,17 +104,14 @@ interface RoleAnswer {
    */
   readonly cappedBy: CappedBy | null;
   /**
-   * For an agent, its grant's version at its home Tenant: read from this Tenant's own rows when
-   * it's the agent's home, else from the home's `GET /reach/grants/:accountId` inside this route
-   * (one Tenant → Tenant call). Null for a person.
+   * For an agent, its standing's version at its home Tenant: read from this Tenant's own rows when
+   * it's the agent's home, else from the home's `GET /reach/standings/:accountId` inside this route
+   * (one Tenant → Tenant call). Null for a person. An agent whose home doesn't know it, or was told what
+   * it couldn't read, isn't answered: 403 `no-grant`.
    */
-  readonly grantVersion: number | null;
-  /**
-   * For an agent with a grant, the grant and its version: the limit its owner set, which can()
-   * applies beside the token's own (an expired one reads as no reach). Null for an unrestricted
-   * agent and for a person. An agent whose home holds no grant row isn't answered: 403 `no-grant`.
-   */
-  readonly grant: RoleGrant | null;
+  readonly version: number | null;
+  /** For an agent, whether it has been revoked or retired: then nothing is done as it. False for a person. */
+  readonly ended: boolean;
   /**
    * For an agent, its stop at its home while one stands (null: none, and null for a person). A
    * sealed caller carries its own; whatever acts for the agent without a seal (repo/can.ts canStill)
@@ -126,31 +122,11 @@ interface RoleAnswer {
   readonly teams: readonly number[];
 }
 
-/**
- * An agent's grant: the limit its owner set, shaped like a token's own
- * limits and within the same caps. It lives in the agent's home Tenant, delivered whole by auth on
- * the Account stream (account/grant), and is read there on every call: never sealed.
- */
-interface AgentGrant {
-  /** Permissions by GitHub name: `{contents: "write", issues: "read"}`. */
-  readonly scopes: Readonly<Record<string, "read" | "write">>;
-  /** Repository ids (at most MAX_GRANT_REPOS), or every repository the agent reaches. */
-  readonly repos: readonly number[] | "all";
-  /** Ref patterns narrowing writes (at most MAX_GRANT_REFS); null: every ref. */
-  readonly refs: readonly string[] | null;
-  /** Folders and files narrowing writes (at most MAX_GRANT_PATHS); null: every path. */
-  readonly paths: readonly string[] | null;
-  /** ms since the epoch; null: it doesn't expire. Expired reads as no reach, never as no limit. */
-  readonly expiresAt: number | null;
-  /**
-   * May it make repositories here, where its chain may. Each it makes joins `repos` at its home
-   * (agent_made_repos), so it reaches what it makes; a stored list may then pass MAX_GRANT_REPOS.
-   */
-  readonly makesRepos: boolean;
-}
+/** Whether an agent may act (reach 0037): `denied` where what auth last said of it couldn't be read or applied. */
+type AgentState = "live" | "ended" | "denied";
 
 /**
- * An agent's stop, while one stands: when, and the login of who stopped it. Delivered with its grant,
+ * An agent's stop, while one stands: when, and the login of who stopped it. Delivered with its standing,
  * for whatever acts for the agent on its home's word and not on a seal, which carries its own.
  */
 interface AgentStop {
@@ -163,27 +139,14 @@ interface AgentStop {
 }
 
 /**
- * A grant as its home answers it, for whoever judges the agent by it. `repos` is "roles" for an
- * organization's own agent: it works where it holds a role, and the list its stored grant keeps only says
- * which roles that grant gave (githost#609). A value of its own, never "all", so every reader says what it
- * does with it: "all" also stands for the whole organization, which "roles" never does by itself.
+ * `GET /reach/standings/:accountId`: whether an agent homed here may act, with its stop (null: none). 404 for
+ * any other account, and for an agent whose home doesn't know it may: the caller refuses it (fail closed).
  */
-type ServedGrant = Omit<AgentGrant, "repos"> & {
-  readonly repos: AgentGrant["repos"] | "roles";
-};
-
-/** A grant as /reach/role answers it: with its version. */
-type RoleGrant = ServedGrant & { readonly version: number };
-
-/**
- * `GET /reach/grants/:accountId`: an agent homed here, its grant's version, the grant (null:
- * unrestricted) and its stop (null: none). 404 for any other account, and for an agent whose grant hasn't been delivered:
- * the caller refuses it (fail closed).
- */
-interface GrantAnswer {
+interface StandingAnswer {
   readonly accountId: number;
   readonly version: number;
-  readonly grant: ServedGrant | null;
+  /** Revoked or retired. */
+  readonly ended: boolean;
   readonly stopped: AgentStop | null;
   /** Who stopped it last, by login, kept once it begins again; null when it was revoked or retired. */
   readonly stoppedBy: string | null;
@@ -212,7 +175,7 @@ interface KeyQuery {
 type KeyRefusal = "agent" | "stopped" | "repository";
 
 /**
- * `endedAt`: when the agent last had no grant at all. What it was given before then isn't its any more.
+ * `endedAt`: when the agent was last revoked or retired. What it was given before then isn't its any more.
  * `chain`: who is above it now, as its home keeps it (creator first): an agent gives a key only to those below it.
  */
 type KeyStanding =
@@ -1066,11 +1029,9 @@ export type {
   CountsAs,
   RoleAnswer,
   GrantScope,
-  AgentGrant,
+  AgentState,
   AgentStop,
-  GrantAnswer,
-  RoleGrant,
-  ServedGrant,
+  StandingAnswer,
   WhichBody,
   Leaving,
   WhichAnswer,

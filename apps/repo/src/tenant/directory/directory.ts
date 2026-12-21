@@ -52,7 +52,7 @@ interface RepoEntry {
 /**
  * Who a listing is for. `all`: Account acting for an account (its deletion and billing), which
  * reads every repository; `public`: a signed-out reader; `account`: a principal and its chain,
- * each link's reach bounding it, and an agent's grant (null: none, or not an agent) narrowing it.
+ * each link's reach bounding it.
  */
 type Reader =
   | { readonly kind: "all" }
@@ -61,7 +61,6 @@ type Reader =
       readonly kind: "account";
       /** The principal first, then each link of its chain. */
       readonly accounts: readonly number[];
-      readonly grant: Reach.ServedGrant | null;
       /** A fine-grained token's repositories (null: it names none, or there's no token). */
       readonly tokenRepos: readonly number[] | null;
       /** A fine-grained token's permissions, by GitHub's names (null: there's no token). */

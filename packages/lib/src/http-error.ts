@@ -25,11 +25,10 @@ type RefusalCode =
   // Ask for access.
   | "role_required"
   | "token_limit"
-  | "agent_grant"
   | "ref_limit"
   | "path_limit"
-  | "grant_expired"
   | "agent_stopped"
+  | "agent_ended"
   // Ask for money.
   | "budget_spent"
   | "budget_limit"
@@ -50,11 +49,10 @@ const REFUSAL_CODES: Readonly<Record<RefusalCode, true>> = {
   agents_limit: true,
   role_required: true,
   token_limit: true,
-  agent_grant: true,
   ref_limit: true,
   path_limit: true,
-  grant_expired: true,
   agent_stopped: true,
+  agent_ended: true,
   budget_spent: true,
   budget_limit: true,
   instance_limit: true,
@@ -70,7 +68,6 @@ const isRefusalCode = (v: unknown): v is RefusalCode =>
 /** The types that are one refusal each, wherever they're thrown. */
 const CODE_OF_TYPE: ReadonlyMap<string, RefusalCode> = new Map([
   ["agent-stopped", "agent_stopped"],
-  ["grant-expired", "grant_expired"],
   ["grant-pending", "grant_pending"],
   ["no-grant", "grant_pending"],
   ["budget", "budget_spent"],

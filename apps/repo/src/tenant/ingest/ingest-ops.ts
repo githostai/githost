@@ -19,7 +19,7 @@ import * as FactsOps from "../facts/facts-ops.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
 import * as MadeOps from "../reach/made-ops.ts";
-import { beforeOf, grantOf, stopOf } from "../reach/reach-grant.ts";
+import { standingOf, standingOfGrant } from "../reach/agent-standing.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as AccessSetOps from "../reach/access-set-ops.ts";
 import * as AccessSetSql from "../reach/access-set-sql.ts";
@@ -658,23 +658,20 @@ function parseEvent(v: unknown): StreamEvent | null {
           }
         : null;
     }
-    case "account/grant": {
-      const grant = grantOf(v.grant);
-      const stopped = stopOf(v.stopped);
+    case "account/standing":
+    // Until auth's half of githost#734 has deployed too (githost#369).
+    case "account/grant":
       return isInt(v.accountId) && isInt(v.version) && v.version >= 0
         ? {
             ...base,
-            type: v.type,
+            type: "account/standing",
             accountId: v.accountId,
             version: v.version,
-            grant:
-              grant === undefined || stopped === undefined
-                ? "unreadable"
-                : grant,
-            stopped: stopped ?? null,
+            ...(v.type === "account/grant"
+              ? standingOfGrant(v)
+              : standingOf(v)),
           }
         : null;
-    }
     case "repo/created":
       return isInt(v.repoId) &&
         isStr(v.name) &&
@@ -936,15 +933,6 @@ function parseDeliver(body: unknown): ParsedBatch {
 
 // ---- applying ----
 
-/** No permission on no repository. */
-function allowsNothing(grant: Reach.AgentGrant): boolean {
-  return (
-    Object.keys(grant.scopes).length === 0 &&
-    grant.repos !== "all" &&
-    grant.repos.length === 0
-  );
-}
-
 /** Apply one event that belongs to `stream`; false when this Tenant can't (it's then refused). */
 function applyEvent(
   context: Tenant.Context,
@@ -962,7 +950,7 @@ function applyEvent(
     case "account/caps":
     case "account/revoked":
     case "account/retired":
-    case "account/grant":
+    case "account/standing":
     case "account/chain":
     case "account/session":
     case "account/run":
@@ -1189,23 +1177,16 @@ function applyEvent(
         e.accountId,
         e.chain === "unreadable" ? null : e.chain,
       );
-      // As it's made, it's given its maker's rows, or its grant's (docs/contributing/access.md).
-      AccessSetOps.chained(
-        context,
-        e.accountId,
-        e.chain === "unreadable" ? null : e.chain,
-        was === undefined,
-        Date.now(),
-      );
       AccessSetOps.moved(context, e.accountId, was, Date.now());
       return e.chain !== "unreadable";
     }
-    case "account/grant":
+    case "account/standing": {
+      const now = Date.now();
       if (
-        !ReachOps.putGrant(context, e.accountId, e, Date.now()) &&
+        !ReachOps.putStanding(context, e.accountId, e, now) &&
         e.seq > IngestSql.selectStream(sql, stream).ackedSeq
       )
-        ReachOps.overtaken(context, e.accountId, e, Date.now());
+        ReachOps.overtaken(context, e.accountId, e, now);
       ListingSql.setStop(
         sql,
         e.accountId,
@@ -1219,27 +1200,27 @@ function applyEvent(
             },
         e.at,
       );
-      // auth tells a revoked agent's home a grant that allows nothing (agents-ops.ts homeGrant), and
-      // its own again on a restore. One its owner left with nothing can't work either.
-      if (e.grant !== "unreadable") {
-        const revokedAt =
-          e.grant !== null && allowsNothing(e.grant) ? e.at : null;
-        DirectorySql.setRevoked(sql, e.accountId, revokedAt);
-        ListingSql.setRevoked(sql, e.accountId, revokedAt);
-      }
-      // An unreadable one is logged as refused, saying what it does to the agent: until its grant
-      // is saved again, it's refused everything (no-grant), and only this log says why.
-      if (e.grant === "unreadable")
+      if (e.given !== null)
+        AccessSetOps.madeWith(context, e.accountId, e.given, now);
+      if (e.state === "denied") {
+        // Logged as refused, saying what it does to the agent: only this log says why it's refused everything.
         console.error(
           "tenant t" +
             String(context.entity.tenantId) +
             ": agent " +
             String(e.accountId) +
-            "'s grant version " +
+            "'s standing at version " +
             String(e.version) +
-            " is unreadable (off its shape or past a cap), so the agent is refused (no-grant) until its owner saves its grant again",
+            " is unreadable, so the agent is refused (no-grant) until auth says it again",
         );
-      return e.grant !== "unreadable";
+        return false;
+      }
+      // Revoked or retired, and back on a restore.
+      const revokedAt = e.state === "ended" ? e.at : null;
+      DirectorySql.setRevoked(sql, e.accountId, revokedAt);
+      ListingSql.setRevoked(sql, e.accountId, revokedAt);
+      return true;
+    }
     case "repo/created":
       DirectorySql.putRepo(sql, {
         repoId: e.repoId,
@@ -1444,9 +1425,9 @@ function applied(context: Tenant.Context, apply: () => boolean): Applied {
 /**
  * The events that narrow someone's authority, and what one that throws does instead of being
  * refused and acked past, which would leave the old, wider authority standing, silently:
- * - `deny`: an agent's grant, revoke, retire or delete. The agent is denied here (its grant reads as
- *   none, so every Domain refuses it no-grant) until a grant applies again: its next one, or this
- *   event replayed. Only an agent has a grant here; a person's event stalls.
+ * - `deny`: an agent's standing, revoke, retire or delete. The agent is denied here (every Domain refuses it
+ *   no-grant) until a standing applies again: its next one, or this
+ *   event replayed. Only an agent has a standing here; a person's event stalls.
  * - `stall`: the batch fails and its sender retries it, as every throw did before: a repository cap
  *   an administrator lowered, an agent's chain
  *   (who reads and steers it), a repository made private, deleted or removed. Loud, and nothing
@@ -1455,7 +1436,7 @@ function applied(context: Tenant.Context, apply: () => boolean): Applied {
 const AUTHORITY: Readonly<
   Partial<Record<StreamEvent["type"], "deny" | "stall">>
 > = {
-  "account/grant": "deny",
+  "account/standing": "deny",
   "account/revoked": "deny",
   "account/retired": "deny",
   "account/deleted": "deny",
@@ -1481,7 +1462,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "account/plan",
   "account/caps",
   "account/chain",
-  "account/grant",
+  "account/standing",
   "account/revoked",
   "account/retired",
   "account/deleted",
@@ -1515,7 +1496,9 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
 
 /** The event type in a raw body, if it carries one as a string. */
 function rawEventType(raw: unknown): string | undefined {
-  return isObject(raw) && isStr(raw.type) ? raw.type : undefined;
+  const type = isObject(raw) && isStr(raw.type) ? raw.type : undefined;
+  // Its name until githost#734 (parseEvent).
+  return type === "account/grant" ? "account/standing" : type;
 }
 
 /** How AUTHORITY ranks a raw type (undefined: not an authority type, or no type). */
@@ -1525,40 +1508,27 @@ function rawAuthority(type: string | undefined): "deny" | "stall" | undefined {
     : AUTHORITY[type as StreamEvent["type"]];
 }
 
-/** The account id in a raw body, if it carries one as an integer (an agent's grant, revoke, retire, delete). */
+/** The account id in a raw body, if it carries one as an integer (an agent's standing, revoke, retire, delete). */
 function rawAccountId(raw: unknown): number | undefined {
   return isObject(raw) && isInt(raw.accountId) ? raw.accountId : undefined;
 }
 
 /**
- * Deny an agent here: its grant row keeps its version and reads as no grant (ReachOps.putGrant's
- * unreadable grant), and the repositories that hold its grant forget it. A grant at that version or
- * newer replaces it. False when it has no grant here, so it's denied already (no-grant). `early`: for
- * an event heard before its turn, so what it's given here still follows its grants in turn.
+ * Deny an agent here: its row keeps its version and it's refused (no-grant), and the repositories that hold
+ * an answer about it forget it. A standing at that version or newer replaces it. False when it has none
+ * here, so it's refused already. `early`: for an event heard before its turn.
  */
 function deny(
   context: Tenant.Context,
   accountId: number,
   early = false,
 ): boolean {
-  const held = ReachSql.selectGrant(context.sql, accountId);
+  const held = ReachSql.selectStanding(context.sql, accountId);
   if (held === undefined) return false;
-  const inTurn = ReachSql.selectInTurn(context.sql, accountId);
-  ReachSql.putGrant(context.sql, accountId, {
-    version: held.version,
-    limits: JSON.stringify("unreadable"),
-    given: null,
-    stopped: held.stopped,
-    stoppedBy: held.stoppedBy,
-    resumedAt: held.resumedAt,
-    endedAt: held.endedAt,
-    before: beforeOf(held, inTurn, "unreadable", early),
-    inTurn: early
-      ? (inTurn ?? ReachSql.selectGiven(context.sql, accountId) ?? "null")
-      : // Its turn's grant didn't apply: the next in turn follows one that can't be read.
-        inTurn === undefined
-        ? null
-        : JSON.stringify("unreadable"),
+  ReachSql.putStanding(context.sql, accountId, {
+    ...held,
+    state: "denied",
+    early: early || held.early,
   });
   ReachAskersOps.changed(context);
   return true;
@@ -1614,7 +1584,7 @@ function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
         ": " +
         errorText(error),
     );
-    // Nothing of it stands, but a grant it held mustn't wait for whatever threw.
+    // Nothing of it stands, but what it takes away mustn't wait for whatever threw.
     if (!(error instanceof HttpError && error.status === 410))
       context.storage.transactionSync(() => {
         narrowAhead(context, batch, ackedOf(context, batch.stream));
@@ -1632,10 +1602,10 @@ function ackedOf(context: Tenant.Context, stream: StreamRef): number {
 /**
  * What an agent's stream says of its authority past `applied`, the last event applied in order: where
  * the stream is stuck, or behind, an agent stopped, revoked, retired or given less since is held to
- * that now. Its newest grant applies as the narrower of itself and the one held, at its own version,
- * so nothing it adds is given early, and its turn, at the same version, gives the rest. One that can't
- * be read, or an end with no grant after it, denies the agent until one applies. Call it in a
- * transaction. Nothing for a person or a repository, whose streams carry no grant.
+ * that now. Its newest standing applies as the narrower of itself and the one held, at its own version,
+ * so nothing comes back early, and its turn, at the same version, does the rest. One that can't
+ * be read, or an end with no standing after it, denies the agent until one applies. Call it in a
+ * transaction. Nothing for a person or a repository, whose streams carry none.
  */
 function narrowAhead(
   context: Tenant.Context,
@@ -1659,7 +1629,7 @@ function narrowAhead(
   );
   if (newest === undefined) return;
   const { event } = newest;
-  if (event?.type !== "account/grant") deny(context, stream.id, true);
+  if (event?.type !== "account/standing") deny(context, stream.id, true);
   else ReachOps.narrowTo(context, stream.id, event, Date.now());
 }
 
@@ -1667,7 +1637,7 @@ function narrowAhead(
  * The events that say what something is now, each replacing the one before on its stream: a name, a
  * profile, a plan, a cap, a chain, a visibility, a repository's facts. A refused one replayed after a
  * newer one applied would set it back (an old visibility or chain re-widening), so replay
- * refuses it. A grant carries its own version; the rest add (a moment, a feed event) or end.
+ * refuses it. A standing carries its own version; the rest add (a moment, a feed event) or end.
  */
 const STATES: ReadonlySet<StreamEvent["type"]> = new Set<StreamEvent["type"]>([
   "account/renamed",
@@ -1742,7 +1712,7 @@ function applyBatch(
       );
     if (epoch > here.epoch) {
       if (batch.stream.kind === "account")
-        RecoveredOps.checkGrant(
+        RecoveredOps.checkVersion(
           context,
           batch.stream,
           batch.events.map((e) => e.event),
@@ -1799,7 +1769,7 @@ function applyBatch(
           continue;
         }
         if (how === "deny") {
-          // An agent's grant, revoke, retire or delete we can't read, but whose agent id we still can:
+          // An agent's standing, revoke, retire or delete we can't read, but whose agent id we still can:
           // deny that agent (its grant reads as none until one applies) and carry on, so the old wider
           // grant doesn't stand and nothing behind it waits.
           const accountId = rawAccountId(raw);

@@ -4,10 +4,10 @@
 // be a person, a team member must be an org member, only the invitee accepts), and bumps the epoch
 // when it changes a rule input, so every older cached signature misses.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import type { Principal } from "@githost/lib/claims";
+import type { Principal, Token as ClaimsToken } from "@githost/lib/claims";
 import type * as Usage from "../usage/usage.ts";
 import { idsOf } from "@githost/lib/creator-path";
-import { excessOfToken } from "@githost/lib/grant";
+import { beyondToken, tokenRole } from "@githost/lib/agent-roles";
 import { HttpError } from "@githost/lib/http-error";
 import { pastCounting } from "@githost/lib/page-skip";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -31,15 +31,7 @@ import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit-acts.ts";
 import * as ViewsOps from "../views/views-ops.ts";
-import {
-  beforeOf,
-  isCutOff,
-  isNoGrant,
-  lastInTurn,
-  narrowerOf,
-  served,
-  storedGrant,
-} from "./reach-grant.ts";
+import { isCutOff } from "./agent-standing.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as MadeOps from "./made-ops.ts";
@@ -47,7 +39,6 @@ import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as TeamRanksOps from "./team-ranks-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
-import * as MadeRepos from "./made-repos.ts";
 import * as OwnersOps from "./owners-ops.ts";
 import * as OwnersSql from "./owners-sql.ts";
 import * as ReachSql from "./reach-sql.ts";
@@ -68,11 +59,9 @@ import {
   MAX_MENTION_TEAMS,
   MAX_TEAM_MENTION_PAGE,
   ROLES,
-  type AgentGrant,
-  type ServedGrant,
+  type AgentState,
   type AgentStop,
   type BulkAccessBody,
-  type GrantAnswer,
   type GrantChange,
   type GrantPut,
   type GrantScope,
@@ -106,6 +95,7 @@ import {
   type UsersAnswer,
   type User,
   type Standing,
+  type StandingAnswer,
   type InvitationsQuery,
   type RolesAnswer,
   type Team,
@@ -296,9 +286,9 @@ async function role(
   const home =
     q.homeId === null
       ? null
-      : await TenantAuth.homeGrant(context, q.accountId, q.homeId);
+      : await TenantAuth.homeStanding(context, q.accountId, q.homeId);
   if (home !== null && q.homeId !== context.entity.tenantId)
-    MadeOps.visited(context, q.repoId, q.accountId, q.chain, home, Date.now());
+    MadeOps.visited(context, q.repoId, q.accountId, q.chain, Date.now());
   return {
     role: ReachSql.roleAt(lowest),
     inside: lowest > 0,
@@ -308,11 +298,8 @@ async function role(
     named,
     countsAs: countsAs(context, q.repoId, accounts),
     cappedBy: cappedBy(context, accounts, ranks),
-    grantVersion: home?.version ?? null,
-    grant:
-      home === null || home.grant === null
-        ? null
-        : { ...home.grant, version: home.version },
+    version: home?.version ?? null,
+    ended: home?.ended ?? false,
     stopped: home?.stopped ?? null,
     teams:
       context.entity.kind === "Organization"
@@ -322,26 +309,28 @@ async function role(
 }
 
 /**
- * `GET /reach/grants/:accountId`: an agent homed here, its grant and version. 404 for any other
- * account, and for an agent whose grant hasn't arrived: the caller refuses it (fail closed).
+ * `GET /reach/standings/:accountId`: whether an agent homed here may act. 404 for any other account, and
+ * for an agent that was never said to, or is denied: the caller refuses it (fail closed).
  */
-function grantOf(context: Tenant.Context, accountId: number): GrantAnswer {
+function standingOf(
+  context: Tenant.Context,
+  accountId: number,
+): StandingAnswer {
   const a = DirectorySql.selectAccount(context.sql, accountId);
   const row =
     a === undefined || a.kind !== "Bot"
       ? undefined
-      : ReachSql.selectGrant(context.sql, accountId);
-  const grant = row === undefined ? undefined : storedGrant(row.limits);
-  if (row === undefined || grant === undefined)
+      : ReachSql.selectStanding(context.sql, accountId);
+  if (row === undefined || row.state === "denied")
     return refuse(
       404,
       "not-found",
-      "No such agent here, or no grant for it yet",
+      "No such agent here, or it isn't known to be able to act yet",
     );
   return {
     accountId,
     version: row.version,
-    grant: served(context.entity.kind, grant, row.early),
+    ended: row.state === "ended",
     stopped: row.stopped,
     stoppedBy: row.stoppedBy,
     resumedAt: row.resumedAt,
@@ -349,243 +338,121 @@ function grantOf(context: Tenant.Context, accountId: number): GrantAnswer {
   };
 }
 
-/**
- * An agent's grant, as its Account's stream delivered it: kept, with when the agent began again if
- * this ends a stop or a revocation. An older version than the one held changes nothing: false.
- */
-function putGrant(
-  context: Tenant.Context,
-  accountId: number,
-  next: {
-    readonly version: number;
-    readonly grant: AgentGrant | null | "unreadable";
-    readonly stopped: AgentStop | null;
-    /** Heard before its turn: the last one that came in turn, as ReachSql.selectInTurn has it. */
-    readonly inTurn?: string | undefined;
-  },
-  now: number,
-): boolean {
-  const { sql } = context;
-  const { version, stopped } = next;
-  const old = ReachSql.selectGrant(sql, accountId);
-  const inTurn = ReachSql.selectInTurn(sql, accountId);
-  // A grant that replaces one, or a cap whose turn has come: the repositories here forget what they hold.
-  if (
-    old !== undefined &&
-    (version > old.version || (version === old.version && inTurn !== undefined))
-  )
-    ReachAskersOps.changed(context);
-  const wasCutOff =
-    old !== undefined &&
-    isCutOff({ grant: storedGrant(old.limits), stopped: old.stopped });
-  const isNow = isCutOff({
-    grant: next.grant === "unreadable" ? undefined : next.grant,
-    stopped,
-  });
-  const began = wasCutOff && !isNow;
-  // An older version than the one held, replayed or late, changes nothing here either.
-  const stale = old !== undefined && version < old.version;
-  const ended =
-    !stale &&
-    next.grant !== null &&
-    next.grant !== "unreadable" &&
-    isNoGrant(next.grant);
-  // Revoked or retired: what it made isn't its again if it's restored, whatever it's given then.
-  if (ended)
-    AuditActs.following(context, now, "agent-ended", () =>
-      ReachSql.deleteMadeRepos(sql, accountId),
-    );
-  const given = next.grant === null ? null : JSON.stringify(next.grant);
-  const limits =
-    next.grant === null || next.grant === "unreadable"
-      ? given
-      : JSON.stringify(MadeRepos.withMade(sql, accountId, next.grant));
-  ReachSql.putGrant(sql, accountId, {
-    version,
-    // An unreadable grant keeps its version with limits that read as no grant, so the agent is
-    // refused until a readable one arrives.
-    limits,
-    given: limits === given ? null : given,
-    stopped,
-    stoppedBy: isNow ? (stopped?.by ?? null) : (old?.stoppedBy ?? null),
-    resumedAt: began ? now : (old?.resumedAt ?? null),
-    // Revoked or retired: what it was given until now isn't its again if it's restored.
-    endedAt: ended ? now : null,
-    inTurn: next.inTurn ?? null,
-    before: beforeOf(old, inTurn, next.grant, next.inTurn !== undefined),
-  });
-  // An organization's agent's rows follow its grants in turn, and its rows are what it reaches (githost#609). One
-  // heard early is only a cap, so what it adds is given in its turn, at the same version.
-  if (
-    next.inTurn === undefined &&
-    old !== undefined &&
-    !stale &&
-    (version > old.version || inTurn !== undefined)
-  )
-    followed(
-      context,
-      accountId,
-      inTurn === undefined ? storedGrant(old.limits) : lastInTurn(inTurn),
-      next.grant,
-      now,
-      old.before,
-    );
-  return !stale;
+/** What an agent's Account says of whether it may act, at one version. */
+interface Said {
+  readonly version: number;
+  readonly state: AgentState;
+  readonly stopped: AgentStop | null;
 }
 
 /**
- * In its turn, what an organization's agent is given here follows its grant `is` from `was`, the one
- * before it, each with what the agent made (withMade), which its rows have already. `before`: the last
- * that allowed something, where `was` allows nothing (beforeOf).
+ * An agent's standing, as its Account's stream delivered it: kept, with when the agent began again if
+ * this ends a stop or a revocation. `early`: heard before its turn (narrowTo). An older version than the
+ * one held changes nothing: false.
  */
-function followed(
+function putStanding(
   context: Tenant.Context,
   accountId: number,
-  was: AgentGrant | null | undefined,
-  is: AgentGrant | null | "unreadable",
+  next: Said,
   now: number,
-  before: string | null,
+  early = false,
+): boolean {
+  const { sql } = context;
+  const { version, state, stopped } = next;
+  const old = ReachSql.selectStanding(sql, accountId);
+  // An older version than the one held, replayed or late, changes nothing.
+  if (old !== undefined && version < old.version) return false;
+  // One that replaces another, or whose turn has come: the repositories here forget what they hold.
+  if (old !== undefined && (version > old.version || old.early))
+    ReachAskersOps.changed(context);
+  const isNow = isCutOff(next);
+  const began = old !== undefined && isCutOff(old) && !isNow;
+  const ended = state === "ended";
+  // Revoked or retired: what it made isn't its again if it's restored.
+  if (ended) forgetMade(context, accountId, now);
+  ReachSql.putStanding(sql, accountId, {
+    version,
+    state,
+    early,
+    stopped,
+    stoppedBy: isNow ? (stopped?.by ?? null) : (old?.stoppedBy ?? null),
+    resumedAt: began ? now : (old?.resumedAt ?? null),
+    // Revoked or retired: the keys it was given until now aren't its again if it's restored.
+    endedAt: ended ? now : null,
+  });
+  return true;
+}
+
+/** An agent ended: the repositories it made here are forgotten, with the role making them gave it. */
+function forgetMade(
+  context: Tenant.Context,
+  accountId: number,
+  now: number,
 ): void {
-  if (is === "unreadable") return;
-  const made = (grant: AgentGrant): AgentGrant =>
-    MadeRepos.withMade(context.sql, accountId, grant);
-  AccessSetOps.regranted(
-    context,
-    accountId,
-    was === undefined || was === null ? was : made(was),
-    is === null ? null : made(is),
-    now,
-    before === null ? undefined : lastInTurn(before),
+  AuditActs.following(context, now, "agent-ended", () =>
+    ReachSql.deleteMadeRepos(context.sql, accountId),
   );
 }
 
 /**
- * A grant whose turn came after a newer one was heard early (narrowTo). The newer one stands. What the
- * agent is given follows this one all the same, as the stream's order has it, under the newer one's cap.
- * And it still does what can't be undone: an end forgets what the agent made and was given until then, and
- * a stop or an end keeps off what it had set going. As of the event, not now, so what it's given or
- * does since it was restored stays. Only for an event in its turn while one was heard early: an older
- * one arriving late or replayed, with nothing heard ahead of it, changes nothing, as in putGrant.
+ * A standing whose turn came after a newer one was heard early (narrowTo). The newer one stands, and this
+ * one still does what can't be undone: an end forgets what the agent made and the keys it was given until
+ * then, and a stop or an end keeps off what it had set going. As of the event, not now, so what it's given
+ * or does since it was restored stays. Only for an event in its turn while one was heard early: an older
+ * one arriving late or replayed, with nothing heard ahead of it, changes nothing, as in putStanding.
  *
  * Two edges, both only while the home was behind. A repository the agent made once restored is forgotten
- * too, since nothing kept says when it was made; its grant or a person can give it back. A role given
- * between the end and the home hearing of it stays: it was given to an agent already ended, on purpose.
+ * too, since nothing kept says when it was made; a person can give it back. A key given between the end and
+ * the home hearing of it stays: it was given to an agent already ended, on purpose.
  */
 function overtaken(
   context: Tenant.Context,
   accountId: number,
-  was: {
-    readonly at: number;
-    readonly grant: AgentGrant | null | "unreadable";
-    readonly stopped: AgentStop | null;
-  },
+  was: Omit<Said, "version"> & { readonly at: number },
   now: number,
 ): void {
-  const { grant, stopped } = was;
-  const { sql } = context;
-  const inTurn = ReachSql.selectInTurn(sql, accountId);
-  if (inTurn === undefined) return;
-  const held = ReachSql.selectGrant(sql, accountId);
-  followed(
-    context,
-    accountId,
-    lastInTurn(inTurn),
-    grant,
-    now,
-    held?.before ?? null,
-  );
-  ReachSql.setInTurn(
-    sql,
-    accountId,
-    JSON.stringify(grant),
-    beforeOf(held, inTurn, grant, false),
-  );
-  if (!isCutOff({ grant: grant === "unreadable" ? undefined : grant, stopped }))
-    return;
-  const ended = grant !== null && grant !== "unreadable" && isNoGrant(grant);
-  if (ended) {
-    AuditActs.following(context, now, "agent-ended", () =>
-      ReachSql.deleteMadeRepos(sql, accountId),
-    );
-    MadeRepos.joined(sql, accountId);
-  }
-  ReachSql.putOvertaken(sql, accountId, {
+  if (ReachSql.selectStanding(context.sql, accountId)?.early !== true) return;
+  if (!isCutOff(was)) return;
+  const ended = was.state === "ended";
+  if (ended) forgetMade(context, accountId, now);
+  ReachSql.putOvertaken(context.sql, accountId, {
     at: was.at,
     ended,
-    stoppedBy: stopped?.by ?? null,
+    stoppedBy: was.stopped?.by ?? null,
   });
   // Held by the repositories too: what's going there is judged by when it began again.
   ReachAskersOps.changed(context);
 }
 
 /**
- * What both grants allow here (narrowerOf). An organization's agent with no grant has the least of any,
- * what members read (AccessSetOps.grantCap), so beside one that has a grant it's that grant, to read.
- */
-function narrower(
-  context: Tenant.Context,
-  a: AgentGrant | null,
-  b: AgentGrant | null,
-): AgentGrant | null | "unreadable" {
-  const both = narrowerOf(a, b);
-  if (
-    context.entity.kind !== "Organization" ||
-    (a === null) === (b === null) ||
-    both === null ||
-    both === "unreadable" ||
-    isNoGrant(both)
-  )
-    return both;
-  if (AccessSetOps.grantCap(context, null) === 0) return "unreadable";
-  return {
-    ...both,
-    scopes: Object.fromEntries(
-      Object.keys(both.scopes).map((name) => [name, "read"] as const),
-    ),
-    makesRepos: false,
-  };
-}
-
-/**
- * A grant heard before its turn (ingest's narrowAhead): what it takes away, at its version, and
- * nothing it adds. No more than the one held, whoever lifts a stop included, until its turn comes and
- * puts it whole at the same version. Nothing for an agent with none here, which is refused already,
- * or for a version held.
+ * A standing heard before its turn (ingest's narrowAhead): what it takes away, at its version, and nothing
+ * it gives back. An agent stopped, ended or denied here stays so until its turn comes and says otherwise, at
+ * the same version. Nothing for an agent with none here, which is refused already, or for a version held.
  */
 function narrowTo(
   context: Tenant.Context,
   accountId: number,
-  next: {
-    readonly version: number;
-    readonly grant: AgentGrant | null | "unreadable";
-    readonly stopped: AgentStop | null;
-  },
+  next: Said,
   now: number,
 ): void {
-  const held = ReachSql.selectGrant(context.sql, accountId);
+  const held = ReachSql.selectStanding(context.sql, accountId);
   if (held === undefined || next.version <= held.version) return;
-  // As auth gave it, so what the agent made stays apart (made-repos.ts) and an end can take it back.
-  const given = ReachSql.selectGiven(context.sql, accountId) ?? null;
-  const had = storedGrant(given);
-  putGrant(
+  putStanding(
     context,
     accountId,
     {
       version: next.version,
-      grant:
-        had === undefined || next.grant === "unreadable"
-          ? "unreadable"
-          : narrower(context, had, next.grant),
+      state: held.state === "live" ? next.state : held.state,
       stopped: next.stopped ?? held.stopped,
-      inTurn: ReachSql.selectInTurn(context.sql, accountId) ?? given ?? "null",
     },
     now,
+    true,
   );
 }
 
 /**
- * An agent homed here was retired, as its Account's stream says before the grant that closes it. One
- * that might act until now leaves the runs it set going to finish (GrantAnswer.retiredAt); one
+ * An agent homed here was retired, as its Account's stream says before the standing that closes it. One
+ * that might act until now leaves the runs it set going to finish (StandingAnswer.retiredAt); one
  * stopped or revoked already had them cut off, and stays so.
  */
 function retired(
@@ -594,10 +461,9 @@ function retired(
   now: number,
 ): void {
   const { sql } = context;
-  const held = ReachSql.selectGrant(sql, accountId);
+  const held = ReachSql.selectStanding(sql, accountId);
   if (held === undefined) return;
-  if (!isCutOff({ grant: storedGrant(held.limits), stopped: held.stopped }))
-    ReachSql.setRetired(sql, accountId, now);
+  if (!isCutOff(held)) ReachSql.setRetired(sql, accountId, now);
 }
 
 /** An agent homed here was revoked: one retired before leaves nothing to finish. */
@@ -848,7 +714,7 @@ async function bulkAccess(
 function grantWhole(
   context: Tenant.Context,
   repoId: number,
-  grants: BulkAccessBody["grants"],
+  grants: readonly { readonly id: number; readonly role: Role }[],
   now: number,
   root: number | null = null,
 ): void {
@@ -873,7 +739,7 @@ function grantWhole(
 
 /**
  * A repository here was just made by an owned agent (`makers`: the agent, then its chain, creator first, up to the
- * person): the maker becomes its admin (an organization's own agent, what its grant gives: AccessSetOps.madeRole), in
+ * person): the maker becomes its admin (in an organization, at the role it has on all of them: AccessSetOps.madeRole), in
  * the transaction that lists it (ingest's `repo/made`, right behind `repo/created`), when it's this account's own
  * agent, since ownership gives an agent no role. It alone: a chain answers for an agent, it doesn't own what the
  * agent makes. The agents above it reach the repository only through their own roles and grants; in the
@@ -900,8 +766,7 @@ function made(
     context.entity.tenantId
       ? AccessSetOps.madeRole(context, maker)
       : null;
-  const own: BulkAccessBody["grants"] =
-    role === null ? [] : [{ id: maker, role }];
+  const own = role === null ? [] : [{ id: maker, role }];
   AuditActs.following(
     context,
     now,
@@ -909,10 +774,9 @@ function made(
     () => {
       // Nobody outside its tree gave it this, so in a required review it counts as before.
       grantWhole(context, repoId, own, now, rootOf(makers));
-      // It reaches what it made, besides the repositories its grant names.
+      // Ended, it keeps no role that making them gave it (forgetMade).
       const agents = own.map((o) => o.id).filter(isAgentId);
       ReachSql.insertMadeRepo(context.sql, agents, repoId);
-      for (const id of agents) MadeRepos.joined(context.sql, id);
     },
     cause === null ? AuditActs.causeBy(by) : { ...cause, by },
   );
@@ -2106,17 +1970,8 @@ async function putAccess(
   const path = await AccessSetOps.pathOf(context, accountId);
   if (isAgentId(accountId)) {
     const homeId = agentOwner(context, accountId, home);
-    // Before its home is asked: a stranger's agent's grant is nobody's business here.
     requireTheirs(homeId);
     requireBringer(brought, homeId);
-    if (homeId !== null)
-      requireGrantTakes(
-        context,
-        await grantAtHome(context, accountId, homeId),
-        homeId,
-        repoId,
-        change.role,
-      );
   }
   // After the await: the repository and the caller's standing are read again, with the write.
   const bringer = requireGiver();
@@ -2264,65 +2119,25 @@ async function giveNamed(
   return answer;
 }
 
-/** An agent's grant at its home; null too where its home holds none yet, which refuses its requests itself. */
-async function grantAtHome(
+/** Whether every role agent `accountId` holds here is one `token` could have given it. */
+const withinToken = (
   context: Tenant.Context,
   accountId: number,
-  homeId: number,
-): Promise<ServedGrant | null> {
-  try {
-    return (await TenantAuth.homeGrant(context, accountId, homeId)).grant;
-  } catch (error) {
-    if (error instanceof HttpError && error.type === "no-grant") return null;
-    throw error;
-  }
-}
+  token: Pick<ClaimsToken, "scopes" | "repos">,
+): boolean =>
+  !ReachSql.holdsBeyond(
+    context.sql,
+    accountId,
+    token.repos === "all" ? null : token.repos,
+    tokenRole(token.scopes),
+  );
 
 /**
- * A role an agent's grant would leave without effect is refused, with what to change: a person's agent's
- * grant names the repositories it reaches, and an organization's own agent has at most the role its
- * grant's permissions give (AccessSetOps.grantCap). One that's revoked or retired has a grant of nothing, and keeps its rows for
- * when it's back, so it's given one as before
- * (docs/contributing/access.md).
- */
-function requireGrantTakes(
-  context: Tenant.Context,
-  grant: ServedGrant | null,
-  homeId: number,
-  repoId: number,
-  role: Role,
-): void {
-  if (grant === null || isNoGrant(grant)) return;
-  if (Array.isArray(grant.repos) && !grant.repos.includes(repoId))
-    refuse(
-      422,
-      "outside-grant",
-      "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
-    );
-  if (
-    context.entity.kind !== "Organization" ||
-    homeId !== context.entity.tenantId
-  )
-    return;
-  const most = AccessSetOps.grantCap(context, grant);
-  if (ReachSql.rankOf(role) > most)
-    refuse(
-      422,
-      "above-grant",
-      "This agent's grant gives it at most " +
-        String(ReachSql.roleAt(most)) +
-        " on any repository, so " +
-        role +
-        " wouldn't last. Give its grant more first, or choose a lower role",
-    );
-}
-
-/**
- * A role given on a token that manages an organization's agents ("agents: write"): up to what
- * the agent's grant gives and never admin, on a repository the token names, to an agent of this organization whose grant fits inside the
- * token, while its person owns the organization (this Tenant's row, now), so is an admin of its
- * every repository. Never a person, another owner's agent, or one that already holds admin here: a
- * leaked token must not bring anyone in, nor change who runs the repository. It needs no
+ * A role given on a token that manages an organization's agents ("agents: write"): at most what the token's own
+ * permissions amount to (lib's tokenRole) and never admin, on a repository the token names, to an agent of this
+ * organization that holds nothing here past the token, while its person owns the organization (this Tenant's row,
+ * now), so is an admin of its every repository. Never a person, another owner's agent, or one that already holds
+ * admin here: a leaked token must not bring anyone in, nor change who runs the repository. It needs no
  * `administration`; with it, it does here only what it would without.
  */
 function requireAgentsRole(
@@ -2345,24 +2160,25 @@ function requireAgentsRole(
       "This token gives roles only to its organization's agents, while its person owns the organization",
     );
   TenantAuth.requireWithin(access, caller, repoId, "metadata", "read");
-  // Only an agent homed here has a grant row here: auth delivers each to its owner's Tenant.
-  const row = isAgentId(accountId)
-    ? ReachSql.selectGrant(sql, accountId)
+  // Only an agent homed here has a standing here: auth tells each one's owner's Tenant.
+  const standing = isAgentId(accountId)
+    ? ReachSql.selectStanding(sql, accountId)
     : undefined;
-  const limits = row === undefined ? undefined : storedGrant(row.limits);
-  if (limits === undefined)
+  if (standing === undefined)
     return TenantAuth.forbidden(
       "This token gives roles only to the organization's own agents",
     );
-  // No grant is no limit. An empty one is what a revoked agent's home is told, and its own, which a
-  // restore brings back, may be wider.
   if (
-    limits === null ||
-    Object.keys(limits.scopes).length === 0 ||
-    excessOfToken(token, limits).length > 0
+    standing.state !== "live" ||
+    !withinToken(access.context, accountId, token)
   )
     return TenantAuth.forbidden(
-      "This agent's grant isn't inside the token's: it has none, is wider, or the agent is revoked",
+      "This agent holds a role past what this token may give, or it's revoked",
+    );
+  const beyond = beyondToken(token, { role, repos: [repoId] });
+  if (beyond.length > 0)
+    return TenantAuth.forbidden(
+      "This token can't give that (" + beyond.join(", ") + ")",
     );
   if (
     role === "admin" ||
@@ -3430,8 +3246,8 @@ function users(access: Tenant.ContextAccess, q: UsersQuery): UsersAnswer {
       viewer.kind === "agent" &&
       viewer.owner === tenant.tenantId);
   if (!inside) refuse(404, "not-found", "No such account here");
-  // The repositories listed are only those the viewer's token and grant reach (main's only()).
-  const within = TenantAuth.reposWithin(access, viewer);
+  // The repositories listed are only those the viewer's token reaches.
+  const within = TenantAuth.reposWithin(viewer);
   const seen = TenantAuth.isOwner(access, viewer)
     ? null
     : ReachSql.lowestRank([viewer.id, ...viewer.chain], {
@@ -3631,25 +3447,22 @@ function mayCreate(context: Tenant.Context, accountId: number): boolean {
 }
 
 /**
- * Refuse the owner's agent a repository unless its grant says it makes repositories (or it has no
- * grant), each of its chain may create here, and each agent of its chain is homed here. What it
- * makes joins its grant's list, and that of each agent above it, here (made), so it reaches what it
- * makes; an agent of its chain homed elsewhere couldn't be told, so it's refused, in words. Its
- * grant's version and expiry are judged as every later request's are, so a create never succeeds
- * where the read after it is refused. A refusal names who to ask.
+ * Refuse the owner's agent a repository unless it has "all of" the owner's at write or more (githost#734), so it
+ * has its role on the new one as on the rest; each of its chain may create here; and each agent of its chain is
+ * homed here, since one homed elsewhere couldn't be told of it. Its seal is judged as every later request's
+ * is, so a create never succeeds where the read after it is refused. A refusal names who to ask.
  */
 function requireMayMake(
   context: Tenant.Context,
   agent: Usage.MakingAgent,
-  now: number,
 ): void {
-  const { version, grant } = TenantAuth.heldGrant(context, agent.id);
+  const { version } = TenantAuth.heldStanding(context, agent.id);
   if (agent.grantVersion === null || agent.grantVersion < version)
     throw new HttpError({
       status: 401,
       type: "grant-stale",
       message:
-        "this agent's grant has changed: fetch a fresh seal and retry once",
+        "what this agent may do has changed: fetch a fresh seal and retry once",
     });
   // An agent does at most what each of its chain may: an organization's agent whose creator is no
   // longer an owner creates no more, as its creator can't. Agents in it make what it makes (made).
@@ -3692,41 +3505,20 @@ function requireMayMake(
         " to make it, or to start an agent of its own to",
     );
   }
-  if (grant === null) return;
-  if (grant.expiresAt !== null && grant.expiresAt <= now)
-    throw new HttpError({
-      status: 401,
-      type: "grant-expired",
-      message: "this agent's grant has expired: its creator makes a new agent",
-    });
-  if (!grant.makesRepos) {
-    const who = heldLogin(context, whoMayLetMake(context, agent.chain));
+  if (ReachSql.heldAll(context.sql, agent.id) < ReachSql.rankOf("write")) {
+    const owner = here();
     refuse(
       403,
       "forbidden",
-      "This agent may not make repositories. Ask " +
-        (who ?? "whoever started it") +
-        " to let it make repositories (its grant's makesRepos)",
+      "An agent makes repositories for " +
+        owner +
+        " once it works in all of its repositories, at write or more, and this one doesn't. " +
+        (context.entity.kind === "Organization"
+          ? "An owner of " + owner
+          : owner) +
+        " can give it that",
     );
   }
-}
-
-/**
- * Who can let an agent make repositories: the nearest of its chain (creator first) that's a person,
- * or an agent homed here that may make them itself (no grant, or one that says so). Its person when
- * none is: the chain always ends with one.
- */
-function whoMayLetMake(
-  context: Tenant.Context,
-  chain: readonly number[],
-): number {
-  for (const id of chain) {
-    if (!isAgentId(id)) return id;
-    const row = ReachSql.selectGrant(context.sql, id);
-    const grant = row === undefined ? undefined : storedGrant(row.limits);
-    if (grant === null || grant?.makesRepos === true) return id;
-  }
-  return chain.at(-1) ?? context.entity.tenantId;
 }
 
 // ---- invitations ----
@@ -4213,7 +4005,8 @@ export {
   judgedRank,
   narrowTo,
   overtaken,
-  putGrant,
+  putStanding,
+  withinToken,
   retired,
   revoked,
   answersFor,
@@ -4235,7 +4028,7 @@ export {
   MAX_INVITATIONS,
   accept,
   createTeam,
-  grantOf,
+  standingOf,
   invitations,
   invite,
   nameOwner,

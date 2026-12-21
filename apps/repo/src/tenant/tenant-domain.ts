@@ -9,13 +9,14 @@
 // Interleaving
 // - await getAuthClaims (crypto.subtle.verify): not storage, so the input gate opens and other
 //   requests may run. After it, initContext re-reads the entity row.
-// - await requireFreshGrant: for an agent homed elsewhere, one read of its grant version at its
+// - await requireFreshSeal: for an agent homed elsewhere, one read of its grant version at its
 //   home. After it, initContext re-reads the entity.
 // - await ReachOps.role: one read of an agent's grant version at its home Tenant, after every
 //   local read; the answer is assembled from rows read before the await and the version after.
 // - Every write runs in one transactionSync, so nothing interleaves inside a write.
 import { DurableObject } from "cloudflare:workers";
 import { FOUND_RETRIES } from "@githost/directory/read";
+import { agentEnded } from "./reach/agent-standing.ts";
 import type {
   AlarmInvocationInfo,
   DurableObjectState,
@@ -71,7 +72,6 @@ import {
   MAX_ROLES_ACCOUNTS,
   isRole,
   isTeamRole,
-  type ServedGrant,
   type BulkAccessBody,
   type GrantPut,
   type InvitationAsk,
@@ -939,11 +939,11 @@ class TenantDomain extends DurableObject<Env> {
       return noContent();
     }
     if (this.kept() === undefined) return notFound();
-    const grant = await this.requireFreshGrant(opened, directory);
+    await this.requireFreshSeal(opened, directory);
     // Re-read the entity after the await: another request may have changed it meanwhile.
     const context = this.initContext(directory);
     if (context === undefined) return notFound();
-    const access: Tenant.ContextAccess = { context, opened, grant };
+    const access: Tenant.ContextAccess = { context, opened };
     // A deleted organization is found by nobody (githost/githost#362): only githost's own objects
     // reach it, which its agents' stopping, its owners' standing and the purge are made of.
     if (context.entity.deletion !== undefined && !TenantAuth.isGithost(access))
@@ -1105,26 +1105,25 @@ class TenantDomain extends DurableObject<Env> {
   }
 
   /**
-   * An agent's seal names the grant version auth sealed; its home Tenant (its owner's) holds the
-   * grant and its version. An older one, or none where the home holds a version past 0, is 401
-   * `grant-stale`, and the front fetches a fresh seal once. An agent whose
-   * home holds no grant is 403 `no-grant` (fail closed). This is the +1 subrequest every principal
-   * route counts, and no subrequest when the agent's home is this Tenant.
+   * An agent's seal names the version auth sealed; its home Tenant (its owner's) holds the latest. An
+   * older one, or none where the home holds a version past 0, is 401 `grant-stale`, and the front fetches a
+   * fresh seal once. An agent its home doesn't know, or that has been revoked or retired, is 403 `no-grant`
+   * (fail closed). This is the +1 subrequest every principal route counts, and no subrequest when the
+   * agent's home is this Tenant.
    */
-  /** The acting agent's grant, after refusing a seal older than it (null: no agent acts). */
-  async requireFreshGrant(
+  async requireFreshSeal(
     opened: OpenedClaims | undefined,
     directory: Reads,
-  ): Promise<ServedGrant | null> {
+  ): Promise<void> {
     // The route has just read the entity: what's kept will do, with no row read again.
     const context = this.view(directory);
     const c = actingAgent(opened);
     if (opened === undefined || context === undefined || c === undefined)
-      return null;
-    if (c.owner === null) return null;
-    const home = await TenantAuth.homeGrant(context, c.id, c.owner);
+      return;
+    if (c.owner === null) return;
+    const home = await TenantAuth.homeStanding(context, c.id, c.owner);
     checkGrantVersion(opened.claims, home.version);
-    return home.grant;
+    if (home.ended) agentEnded();
   }
 
   /**
@@ -1365,8 +1364,8 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
-      case "GET /reach/grants/:accountId":
-        return json(ReachOps.grantOf(context, param(params, "accountId")));
+      case "GET /reach/standings/:accountId":
+        return json(ReachOps.standingOf(context, param(params, "accountId")));
       case "GET /reach/key-standing":
         return json(await ReachKeysOps.keyStanding(context, keyQueryOf(url)));
       case "GET /reach/key-saver":
@@ -1378,9 +1377,7 @@ class TenantDomain extends DurableObject<Env> {
         );
       case "GET /reach/key-grant": {
         const q = keyQueryOf(url);
-        return json(
-          ReachKeysOps.keyGrant(context, q.accountId, q.repoId, Date.now()),
-        );
+        return json(ReachKeysOps.keyGrant(context, q.accountId));
       }
       case "PUT /reach/agent-keys/:accountId": {
         const { repoId } = await readObject(request);
@@ -2614,7 +2611,7 @@ class TenantDomain extends DurableObject<Env> {
             message: "You can't create repositories under this account",
           });
         if (body.agent !== undefined)
-          ReachOps.requireMayMake(access.context, body.agent, now);
+          ReachOps.requireMayMake(access.context, body.agent);
         return json(
           storage.transactionSync(() => {
             UsageOps.prune(sql, now);

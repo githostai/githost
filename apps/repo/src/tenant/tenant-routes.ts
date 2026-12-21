@@ -7,7 +7,7 @@
 
 //
 // A route a principal calls may be acting for an agent, so its bound counts one read of the agent's
-// grant version at its home Tenant (`GET /reach/grants/:accountId`; 401
+// grant version at its home Tenant (`GET /reach/standings/:accountId`; 401
 // grant-stale on an older seal). A Tenant that is the agent's home reads its own row instead.
 //
 // A route that changes who may do what also tells up to TOLD_AT_ONCE repositories to forget the
@@ -277,7 +277,7 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
-    path: "/reach/grants/:accountId",
+    path: "/reach/standings/:accountId",
     accepts: [service(["repo"], "authorize"), service(["auth"], "replication")],
     subrequests: 0,
     summary:

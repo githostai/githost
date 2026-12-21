@@ -25,7 +25,6 @@ function requireSelf(access: Tenant.ContextAccess): {
 } {
   const p = TenantAuth.principalOf(access);
   // An expired grant is 401 here, as everywhere the agent acts.
-  TenantAuth.reposWithin(access, p);
   const { sql, entity } = access.context;
   if (p.kind !== "agent" || p.owner !== entity.tenantId)
     throw new HttpError({
@@ -36,9 +35,7 @@ function requireSelf(access: Tenant.ContextAccess): {
   return {
     id: p.id,
     makerId: DirectorySql.selectChain(sql, p.id)?.[0] ?? null,
-    readsIssues: [access.grant, p.token].every(
-      (limits) => limits === null || limits.scopes["issues"] !== undefined,
-    ),
+    readsIssues: p.token === null || p.token.scopes["issues"] !== undefined,
   };
 }
 

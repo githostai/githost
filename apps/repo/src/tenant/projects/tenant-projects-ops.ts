@@ -14,32 +14,14 @@ import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 
 /**
- * The level of GitHub's org-wide `organization_projects` an agent's grant and token both give it (an
- * expired grant gives none). Org-wide: their repositories don't narrow it.
+ * The level of GitHub's org-wide `organization_projects` an agent's token leaves it: its own full credential
+ * leaves everything its standing gives (githost#734). Org-wide: a token's repositories don't narrow it.
  */
-function orgProjects(
-  access: Tenant.ContextAccess,
-  p: ClaimsPrincipal,
-): "read" | "write" | undefined {
-  const grant = access.grant;
-  if (
-    grant !== null &&
-    grant.expiresAt !== null &&
-    grant.expiresAt <= Date.now()
-  )
-    return undefined;
-  let level: "read" | "write" | undefined = "write";
-  for (const scopes of [grant?.scopes, p.token?.scopes]) {
-    if (scopes === undefined) continue;
-    const has = scopes["organization_projects"];
-    if (has === undefined) return undefined;
-    if (has === "read") level = "read";
-  }
-  return level;
-}
+const orgProjects = (p: ClaimsPrincipal): "read" | "write" | undefined =>
+  p.token === null ? "write" : p.token.scopes["organization_projects"];
 
 /**
- * Whether an agent is the org's: the org's own (it owns the agent) or inside it (its chain, grant
+ * Whether an agent is the org's: the org's own (it owns the agent) or inside it (its chain, roles
  * and token, isInside).
  */
 const orgAgent = (access: Tenant.ContextAccess, p: ClaimsPrincipal): boolean =>
@@ -50,7 +32,7 @@ const orgAgent = (access: Tenant.ContextAccess, p: ClaimsPrincipal): boolean =>
 /**
  * The caller's standing here, as this Tenant judges its own people: a person's Tenant counts them and
  * their agents as its owner; an org's owners own it and its members are members. An org's agent
- * (orgAgent) stands by its grant's `organization_projects`, as GitHub's fine-grained tokens do: write
+ * (orgAgent) stands as a member would, within its token's `organization_projects`, if it has one: write
  * a member (an owner, with the org's owner rights: TenantAuth.ownsAsAgent), read a reader (read only,
  * whatever the base role). Without it, one the org owns is still a reader; another is outside. Anyone else is outside.
  */
@@ -79,17 +61,15 @@ const tokenProjects = (
     : p.token?.scopes["organization_projects"];
 
 /**
- * The cap on what a collaborator's role gives the caller: an agent's grant and token, and a person's
- * fine-grained token, by their Projects permission ("none" without it); null for a full credential.
+ * The cap on what a collaborator's role gives the caller: a fine-grained token,
+ * by their Projects permission ("none" without it); null for a full credential.
  */
 function collaboratorCap(
   access: Tenant.ContextAccess,
   p: ClaimsPrincipal,
 ): Projects.StandingAnswer["cap"] {
   if (p.kind === "agent")
-    return access.grant === null && p.token === null
-      ? null
-      : (orgProjects(access, p) ?? "none");
+    return p.token === null ? null : (orgProjects(p) ?? "none");
   return p.token === null ? null : (tokenProjects(access, p) ?? "none");
 }
 
@@ -102,7 +82,7 @@ function standingHeld(
   if (TenantAuth.isOwner(access, p)) return "owner";
   if (kind !== "User" && p.kind === "agent") {
     if (!orgAgent(access, p)) return "outside";
-    const level = orgProjects(access, p);
+    const level = orgProjects(p);
     if (level === "write")
       return TenantAuth.ownsAsAgent(access, p) ? "owner" : "member";
     // The org's own agents read its Projects by default, as its members do: they're

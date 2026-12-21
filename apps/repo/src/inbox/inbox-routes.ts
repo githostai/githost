@@ -4,7 +4,7 @@
 // other outside work runs on the queue, behind marks.
 //
 // A route a principal calls may be acting for an agent, so its bound counts one read of the agent's
-// grant version at its home Tenant (`GET /reach/grants/:accountId`; 401
+// grant version at its home Tenant (`GET /reach/standings/:accountId`; 401
 // grant-stale on an older seal). A Tenant that is the agent's home reads its own row instead.
 //
 // A front (mcp, api, web, git) calls a principal's route with its service claim for `inbox` on the

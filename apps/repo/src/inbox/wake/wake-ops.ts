@@ -53,7 +53,6 @@ import {
 } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as AsksSql from "../asks/asks-sql.ts";
-import * as ChainSql from "../chain/chain-sql.ts";
 import * as Handed from "../slots/handed.ts";
 import * as SlotsSql from "../slots/slots-sql.ts";
 import * as WakeSql from "./wake-sql.ts";
@@ -241,11 +240,7 @@ function waiting(context: Ctx.Context): {
   /** When the newest waiting line's event happened. */
   readonly newest: number;
 } {
-  const rows = SlotsSql.waiting(
-    context.sql,
-    CAUSE_ROWS,
-    ChainSql.selectScope(context.sql),
-  );
+  const rows = SlotsSql.waiting(context.sql, CAUSE_ROWS, null);
   const authors = new Set<number>();
   const reasons = new Set<string>();
   const self = context.entity.accountId;
@@ -426,10 +421,7 @@ function checkWake(
 ): Exclude<Judgment, { kind: "took" | "gone" | "unheard" }> {
   const sql = context.sql;
   const agentId = context.entity.accountId;
-  if (
-    AsksSql.anyToAsk(sql) &&
-    SlotsSql.askOutside(sql, ChainSql.selectScope(sql))
-  )
+  if (AsksSql.anyToAsk(sql) && SlotsSql.askOutside(sql, null))
     return { kind: "cover", message: { kind: "cover", agentId, at } };
   // A channel is open: the session is there to hear it, and the channel's close judges again.
   if (listening) return { kind: "none", next: undefined };
@@ -571,10 +563,7 @@ function listen(context: Ctx.Context, at: number): void {
 
 /** Whether a line that may wake the agent waits unacked: one row of the partial index, at most. */
 function anyWaiting(context: Ctx.Kept): boolean {
-  return (
-    SlotsSql.waiting(context.sql, 1, ChainSql.selectScope(context.sql)).length >
-    0
-  );
+  return SlotsSql.waiting(context.sql, 1, null).length > 0;
 }
 
 /**

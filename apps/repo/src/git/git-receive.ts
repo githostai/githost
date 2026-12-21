@@ -185,19 +185,19 @@ function pushWindowMs(declared: number | null): number {
 const HEADS = "refs/heads/";
 
 /**
- * The Tenant's role, and for a job the grant of the agent that set its run going, each asked once per
+ * The Tenant's role, and for a job the standing of the agent that set its run going, each asked once per
  * request however many refs can() checks.
  */
 function roleOnce(access: Repo.ContextAccess): Repo.ContextAccess {
   const ports = access.context.ports;
   let asked: ReturnType<typeof ports.tenant.role> | undefined;
   // One caller's, so always the same agent's.
-  let granted: ReturnType<typeof ports.tenant.grant> | undefined;
+  let standing: ReturnType<typeof ports.tenant.standing> | undefined;
   const tenant: typeof ports.tenant = {
     ...ports.tenant,
     role: (tenantId, q) => (asked ??= ports.tenant.role(tenantId, q)),
-    grant: (homeId, accountId) =>
-      (granted ??= ports.tenant.grant(homeId, accountId)),
+    standing: (homeId, accountId) =>
+      (standing ??= ports.tenant.standing(homeId, accountId)),
   };
   return {
     ...access,

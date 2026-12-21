@@ -62,7 +62,6 @@ async function write(context: Tenant.Context, now: number): Promise<void> {
           sql,
           a.accountId,
           made?.anchorId ?? a.accountId,
-          made?.repos ?? null,
         ),
       };
     });

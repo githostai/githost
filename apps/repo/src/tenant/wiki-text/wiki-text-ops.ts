@@ -50,7 +50,7 @@ function found(
     return { wikis: [], withheld: ["contents"] };
   const { match, terms } = wordsOf(q, narrow.in);
   const rank = DirectoryOps.readerRank(reader, false);
-  const granted = DirectoryOps.readerGrants(reader, now);
+  const granted = DirectoryOps.readerGrants(reader);
   // FTS5 orders by its own rank, and the rows joined follow: what's read past the last page taken is
   // nothing, and only those taken are marked. The reader's rank and grant are in the query, so pages
   // they can't read use up none of the limit; WIKI_WALK bounds how many matches are looked at.

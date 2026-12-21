@@ -454,14 +454,11 @@ interface Taken {
 }
 
 /**
- * What a narrowed credential sees (inbox-scope.ts): a fine-grained token's, an agent's grant's, or
- * both. Null in its place: nothing narrows the caller.
+ * What a fine-grained token sees (inbox-scope.ts). Null in its place: nothing narrows the caller.
  */
 interface Scope {
   /** The token's repositories; null: every one. */
   readonly repos: readonly number[] | null;
-  /** The grant's, which a public repository needn't be among; null: every one. */
-  readonly granted: readonly number[] | null;
   /** The permissions it leaves out, of those a line may ask for. */
   readonly lacks: readonly string[];
   /** Whether it sees lines with no repository: notices, messages and goals. */

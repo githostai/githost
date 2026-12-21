@@ -6,6 +6,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0016 from "../../../migrations/views/0016-tables.sql";
 import migration0017 from "../../../migrations/views/0017-acted-elsewhere.sql";
 import migration0018 from "../../../migrations/views/0018-source-deleted.sql";
+import migration0019 from "../../../migrations/views/0019-agent-standing-marks.sql";
 import { POSTED_SQL } from "../../events/excerpt.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Reach from "../reach/reach.ts";
@@ -20,6 +21,12 @@ const viewsMigrations: readonly Migration[] = [
     sql: migration0017,
   },
   { aspect: "views", version: 18, name: "source-deleted", sql: migration0018 },
+  {
+    aspect: "views",
+    version: 19,
+    name: "agent-standing-marks",
+    sql: migration0019,
+  },
 ];
 
 // ---- a home's sources ----
@@ -616,21 +623,11 @@ function latestActed(
 }
 
 /** How many grants another Tenant told this home of, counted to at most `cap`. */
-function countGrants(
-  sql: SqlStorage,
-  accountId: number,
-  only: readonly number[] | null,
-  cap: number,
-): number {
+function countGrants(sql: SqlStorage, accountId: number, cap: number): number {
   return sql
     .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM received_grants WHERE account_id = ?" +
-        (only === null
-          ? ""
-          : " AND repo_id IN (SELECT value FROM json_each(?))") +
-        " LIMIT ?)",
+      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM received_grants WHERE account_id = ? LIMIT ?)",
       accountId,
-      ...(only === null ? [] : [JSON.stringify(only)]),
       cap,
     )
     .one().n;

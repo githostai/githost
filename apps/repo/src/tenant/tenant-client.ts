@@ -312,17 +312,17 @@ async function tenantRole(
 }
 
 /**
- * `GET /reach/grants/:accountId` (repo `authorize`, auth `replication`): an agent's grant and its version at its home.
+ * `GET /reach/standings/:accountId` (repo `authorize`, auth `replication`): whether an agent may act, at its home.
  * 404 when the home holds none: refuse the agent (fail closed).
  */
-async function tenantGrant(
+async function tenantStanding(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   accountId: number,
-): Promise<Reach.GrantAnswer> {
+): Promise<Reach.StandingAnswer> {
   return (
-    await callTenant(access, ref, "GET", "/reach/grants/" + seg(accountId))
-  ).json<Reach.GrantAnswer>();
+    await callTenant(access, ref, "GET", "/reach/standings/" + seg(accountId))
+  ).json<Reach.StandingAnswer>();
 }
 
 const keyQuery = (q: Reach.KeyQuery): string =>
@@ -2488,7 +2488,7 @@ export {
   tenantFeedAgentsNow as feedAgentsNow,
   tenantFeedEvents as feedEvents,
   tenantFeedHead as head,
-  tenantGrant as grant,
+  tenantStanding as agentStanding,
   tenantAgentKeyUses as agentKeyUses,
   tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,

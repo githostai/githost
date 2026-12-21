@@ -87,9 +87,9 @@ function tenantPort(env: Env): Tenant.Port {
         body,
       );
     },
-    async grant(homeId, accountId) {
+    async standing(homeId, accountId) {
       const ref = { tenantId: homeId };
-      return TenantClient.grant(
+      return TenantClient.agentStanding(
         await tenantAccess(env, ref, "authorize"),
         ref,
         accountId,

@@ -190,8 +190,6 @@ async function say(
       type: "not-an-agent",
       message: "Only an agent says what it's on",
     });
-  // An expired grant is 401 here, as everywhere the agent acts.
-  TenantAuth.reposWithin(access, p);
   if (p.owner !== access.context.entity.tenantId) throw notFound();
   // Its emoji, expiry and scope are GitHub's user status's alone: this never sets them.
   const shownRepos = await StatusShownOps.reposOf(access.context, def);
@@ -244,8 +242,6 @@ function requireHome(access: Tenant.ContextAccess): Principal {
       type: "forbidden",
       message: "A user status is a person's or an agent's own",
     });
-  // An expired grant is 401 here, as everywhere the agent acts.
-  TenantAuth.reposWithin(access, p);
   const home = p.kind === "agent" ? p.owner : p.id;
   if (home !== access.context.entity.tenantId) throw notFound();
   if (p.kind !== "agent") TenantAuth.requireFullCredential(p);
@@ -300,8 +296,6 @@ function clearUser(access: Tenant.ContextAccess, now: number): void {
  */
 function readsAll(access: Tenant.ContextAccess): boolean {
   const p = TenantAuth.principalOf(access);
-  // An expired grant is 401 here, as everywhere the agent acts.
-  TenantAuth.reposWithin(access, p);
   if (p.token !== null && p.token.repos !== "all")
     throw new HttpError({
       status: 403,
