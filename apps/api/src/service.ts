@@ -2742,7 +2742,10 @@ async function handleApiRequest(
   after: (work: Promise<void>) => void,
 ): Promise<Response> {
   const read = asRead(request, new URL(request.url));
-  const whole = await answerApiRequest(read, env, after);
+  // Every call that leaves the Worker counts, and the one past the most any route declares throws
+  // instead of being made, in every mode (@githost/lib/subrequest-budget; main's enforced budget).
+  const budget = new Budget(apiMaxSubrequests());
+  const whole = await answerApiRequest(read, budgeted(env, budget), after);
   const answer = read === request ? whole : await withoutBody(whole);
   // A copy: a response passed on from another Worker has headers that can't be set.
   const out = new Response(answer.body, answer);
@@ -2752,7 +2755,7 @@ async function handleApiRequest(
     out.headers.set("X-GitHub-Media-Type", mediaTypeFor(read));
   stampCredential(read, out.headers);
   // Charged as `read`, the request the routes saw.
-  console.log(JSON.stringify(requestLine(read, out.status)));
+  console.log(JSON.stringify(requestLine(read, out.status, budget.spent())));
   return out;
 }
 
@@ -2762,9 +2765,6 @@ async function answerApiRequest(
   after: (work: Promise<void>) => void,
 ): Promise<Response> {
   const url = new URL(request.url);
-  // Every call that leaves the Worker counts, and the one past the most any route declares throws
-  // instead of being made, in every mode (@githost/lib/subrequest-budget; main's enforced budget).
-  env = budgeted(env, new Budget(apiMaxSubrequests()));
   // The request's one Reads of the directory, passed down to every route: its reads after it writes
   // or reads the primary see what it did, and `found` asks the primary once (directory's d1.ts).
   const directory = reads(env.directory);
