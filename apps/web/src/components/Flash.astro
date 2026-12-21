@@ -17,14 +17,16 @@ interface Props {
   focus?: boolean;
   /** role="alert" for danger, role="status" otherwise; `false` for none (static notes). */
   live?: boolean;
+  /** In place of the variant's own (a locked conversation's lock on a quiet note). */
+  icon?: IconName | undefined;
   class?: string;
 }
-const { variant = "default", title, focus = false, live = focus, class: cls } = Astro.props;
+const { variant = "default", title, focus = false, live = focus, icon: shown, class: cls } = Astro.props;
 const icon: Record<NonNullable<Props["variant"]>, IconName> = { default: "info", success: "check-circle", danger: "alert", attention: "alert", quiet: "check" };
 const role = live ? (variant === "danger" ? "alert" : "status") : undefined;
 ---
 <div class:list={["flash", `flash-${variant === "default" ? "accent" : variant}`, cls]} role={role} {...(focus ? { tabindex: "-1", "data-focus-on-load": "" } : {})}>
-  <Icon name={icon[variant]} />
+  <Icon name={shown ?? icon[variant]} />
   <div class="flash-body">{title && <strong>{title}</strong>} <slot /></div>
   {Astro.slots.has("actions") && <div class="flash-actions"><slot name="actions" /></div>}
 </div>

@@ -295,6 +295,12 @@ with one table of what each action needs: roles are
 - **Protected refs** (matching a `protected` pattern) are refused to every direct push,
   including admins'; they change only by merging a pull request, unless their branch protection
   rule says otherwise (bypass list, no pull request required; see "Branch protection").
+  A rule's required checks hold a direct push as they hold a merge: the pushed commit has
+  passed each (as the merge gate reads it), or the push is refused (`protected: required status
+  check "test" is expected`, or `is failing`). Someone the rule lets past (its bypass list, a listed
+  team, or an admin where admins aren't enforced) goes through, and the push says what it skipped,
+  as GitHub's does ("Bypassed rule violations for refs/heads/main:"), with
+  `required_status_checks` among the ref log's and audit log's `skipped`.
 - **Approvals and merges**: a writer whose patterns permit the pull request's base, or an
   admin (or admin user), other than the pull request's author.
 
