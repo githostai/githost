@@ -2405,6 +2405,13 @@ void describe("server rendering", () => {
     assert.match(await expired.text(), /Stream large files/);
     const out = await fetch(`${base}/-/read/events?after=c1.W1sxLCI5Il1d`);
     assert.equal(out.status, 401);
+    // A machine's calls too: a save sent to sign in would come back 200 and read as saved.
+    const save = await fetch(`${base}/-/machine/file?agent=a/b&path=x`, {
+      method: "PUT",
+      body: "x",
+      redirect: "manual",
+    });
+    assert.equal(save.status, 401);
   });
 
   void test("Involving you searches titles across repositories, and says which qualifiers it ignored", async () => {

@@ -19,7 +19,6 @@ import {
   limitLookMs,
   heldInOf,
   machineUrl,
-  wentToSignIn,
   type MachineChange,
   type MachineListing,
   type HeldIn,
@@ -74,8 +73,6 @@ export default function Machine(props: Props): ReactNode {
       credentials: "same-origin",
     }).catch(() => null);
     if (res === null) return { kind: "unreachable", status: 0 };
-    // A session that ended is sent to sign in, and fetch follows it to that page.
-    if (wentToSignIn(res)) return { kind: "signed-out" };
     if (!res.ok) {
       const { type, message, held } = await refusalBody(res);
       return refusalOf(res.status, type, message, held);
@@ -112,8 +109,6 @@ export default function Machine(props: Props): ReactNode {
         kind: "refused",
         refusal: { kind: "unreachable", status: 0 },
       });
-    else if (wentToSignIn(res))
-      setState({ kind: "refused", refusal: { kind: "signed-out" } });
     else if (!res.ok) {
       const { type, message, held } = await refusalBody(res);
       setState({
