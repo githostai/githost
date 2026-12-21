@@ -525,7 +525,7 @@ export function parse(
     }
     if (type === "githost") {
       // githost's plugin, where it kept part of a conversation on the person's computer
-      // (plugins/githost/hooks/register.ts KEPT_BEFORE, NOTE_TOO_LONG). Said in githost's own words,
+      // (plugins/githost/hooks/register.ts KEPT_BEFORE, LATE_FROM, NOTE_TOO_LONG). Said in githost's own words,
       // never the line's.
       if (o.kept === "before-yes")
         rows.push({
@@ -534,8 +534,23 @@ export function parse(
           at,
           text:
             here === 1
-              ? "This conversation began before it was shared. What was said until then stayed on the computer."
-              : "What was said here while it wasn't shared stayed on the computer.",
+              ? "This conversation began before it was shared. What was said until then was kept on the computer."
+              : "What was said here, while it wasn't shared, was kept on the computer.",
+        });
+      // What was kept, sent after all once earlier conversations were chosen too (LATE_FROM, LATE_TO).
+      else if (o.late === "from")
+        rows.push({
+          kind: "note",
+          n: here,
+          at,
+          text: "Sent later: what follows was said earlier, while this conversation wasn't shared.",
+        });
+      else if (o.late === "to")
+        rows.push({
+          kind: "note",
+          n: here,
+          at,
+          text: "That's the end of what was sent later.",
         });
       else if (typeof o.note === "string")
         rows.push({
