@@ -65,6 +65,7 @@ import * as RetentionOps from "../src/tenant/retention/retention-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
+import * as ViewsActor from "../src/tenant/views/views-actor.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
 import {
   ACCOUNTS,
@@ -140,7 +141,7 @@ async function sealFor(caller: Caller): Promise<string | null> {
       return testSeal({
         iss: "auth",
         key: TEST_KEYS.authPrivate,
-        sub: principal(caller.as),
+        sub: principal(caller.as, caller.grantVersion),
       });
     case "runner":
       return testSeal({
@@ -2056,10 +2057,11 @@ describe("membership", () => {
     // Administration read only: no owner's write either.
     await give({ metadata: "read", administration: "read" });
     expect(await changeRole([A.person])).toBe(403);
-    // Without its row it's no owner, though its grant and people would allow it.
+    // Taken out of the organization, it's outside, though its grant and people would allow it: what it
+    // held here went with its row, and it's answered as anyone outside is (githost#609).
     await give({ metadata: "read", administration: "write" });
     await ok(t(), "DELETE", at(A.orgAgent), as("person"));
-    expect(await changeRole([A.person])).toBe(403);
+    expect(await changeRole([A.person])).toBe(404);
   });
 
   it("grants, reads and withdraws a team's access by its slug, as GitHub's paths name it", async () => {
@@ -6473,19 +6475,22 @@ describe("an agent reading an org's people (#64)", () => {
     await notAMember(A.agent);
     const stranger = await answer(as("stranger"));
     expect(stranger.members[0]).toBe(404);
-    // A grant narrowed to some repositories doesn't read who's here.
-    await grantOf(t(), A.orgAgent, {
-      ...ORG_AGENT_GRANT,
-      repos: [REPOS.orgRepo],
-    });
-    expect(await answer(as("orgAgent"))).toEqual(stranger);
+    // A grant narrowed to some repositories doesn't read who's here: "all of" goes as it's heard.
+    const narrowed: Caller = { kind: "seal", as: "orgAgent", grantVersion: 1 };
+    await deliver(t(), { kind: "account", id: A.orgAgent }, [
+      grantEvent(3, A.orgAgent, 1, {
+        ...ORG_AGENT_GRANT,
+        repos: [REPOS.orgRepo],
+      }),
+    ]);
+    expect(await answer(narrowed)).toEqual(stranger);
     // Retired or revoked: its home holds a grant of nothing.
     await grantOf(t(), A.orgAgent, {
       ...ORG_AGENT_GRANT,
       repos: [],
       scopes: {},
     });
-    expect(await answer(as("orgAgent"))).toEqual(stranger);
+    expect(await answer(narrowed)).toEqual(stranger);
     // A member's agent reads while its person is a member, and not once they've left.
     await grantOf(tenantName("person"), A.agent, { ...AGENT_GRANT, ...reads });
     expect((await answer(as("agent"))).members[0]).toBe(200);
@@ -6830,6 +6835,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     await ok(org(), "POST", "/reach/invitations/1/accept", as("stranger"));
     // No drain: the acceptance delivered it before it answered.
     expect(await sources()).toEqual({
+      deleted: [],
       sources: [{ sourceId: A.org, role: "member", sig: null, epoch: 0 }],
       total: 1,
     });
@@ -6838,6 +6844,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       epoch: 4,
     });
     expect(await sources()).toEqual({
+      deleted: [],
       sources: [{ sourceId: A.org, role: "member", sig: "s1", epoch: 4 }],
       total: 1,
     });
@@ -6851,6 +6858,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     );
     // No drain: the role change delivered it before it answered.
     expect(await sources()).toEqual({
+      deleted: [],
       sources: [{ sourceId: A.org, role: "owner", sig: null, epoch: 0 }],
       total: 1,
     });
@@ -6874,7 +6882,117 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       as("person"),
     );
     // No drain: the removal delivered it itself.
-    expect(await sources()).toEqual({ sources: [], total: 0 });
+    expect(await sources()).toEqual({ deleted: [], sources: [], total: 0 });
+  });
+
+  it("tells the homes of a deleted org's people, who read it no more and still see it named, until it's restored", async () => {
+    await ok(org(), "POST", "/reach/invitations/1/accept", as("stranger"));
+    await drainOrg();
+    const marked = async (
+      seq: number,
+      mark: { at: number; by: number; until: number } | null,
+    ): Promise<void> => {
+      await deliver(org(), { kind: "account", id: A.org }, [
+        {
+          type: "account/deletion",
+          seq,
+          at: 0,
+          accountId: A.org,
+          deletion: mark,
+        },
+      ]);
+      // The walk, then what it queued for each home.
+      await drainOrg();
+      await drainOrg();
+    };
+    await marked(2, { at: 1_000, by: A.person, until: 2_000 });
+    expect(await sources()).toEqual({
+      deleted: [{ sourceId: A.org, role: "member" }],
+      sources: [],
+      total: 0,
+    });
+    expect(
+      await ok(tenantName("person"), "GET", "/views/sources", as("person")),
+    ).toMatchObject({ deleted: [{ sourceId: A.org, role: "owner" }] });
+    await marked(3, null);
+    expect(await sources()).toEqual({
+      deleted: [],
+      sources: [{ sourceId: A.org, role: "member", sig: null, epoch: 0 }],
+      total: 1,
+    });
+  });
+
+  it("tells a full page of people it's deleted, and reads a person's sources in one pass, within the rows each declares", async () => {
+    const metered = async (
+      name: string,
+      set: (sql: SqlStorage) => void,
+      run: (context: Tenant.Context) => void,
+    ): Promise<{ read: number; written: number }> =>
+      await runInDurableObject(
+        env.TenantDomain.getByName(name),
+        (instance: TenantDomain, state: DurableObjectState) => {
+          set(state.storage.sql);
+          const context = instance.initContext(directoryReads(env.directory));
+          if (context === undefined) throw new Error("not constructed");
+          const cursors: { rowsRead: number; rowsWritten: number }[] = [];
+          const sql = new Proxy(context.sql, {
+            get: (target, p): unknown =>
+              p === "exec"
+                ? (...args: Parameters<SqlStorage["exec"]>) => {
+                    const cursor = target.exec(...args);
+                    cursors.push(cursor);
+                    return cursor;
+                  }
+                : Reflect.get(target, p),
+          });
+          run({ ...context, sql });
+          return {
+            read: cursors.reduce((n, c) => n + c.rowsRead, 0),
+            written: cursors.reduce((n, c) => n + c.rowsWritten, 0),
+          };
+        },
+      );
+    const told = await metered(
+      org(),
+      (sql) => {
+        sql.exec(
+          `INSERT INTO audit_act (id, head) VALUES (1, '{"v":1,"act":"a test","at":1,"by":null}')`,
+        );
+        for (let i = 0; i < 60; i++)
+          sql.exec(
+            "INSERT INTO members (account_id, role) VALUES (?, 'member')",
+            900_000 + i,
+          );
+        sql.exec("DELETE FROM audit_act");
+      },
+      (context) => {
+        ViewsOps.tellDeletion(context, 899_999);
+      },
+    );
+    const { rows } = ViewsActor.policies["views/deletion"];
+    expect(told.written).toBeGreaterThan(50);
+    expect(told.read).toBeLessThanOrEqual(rows?.read ?? 0);
+    expect(told.written).toBeLessThanOrEqual(rows?.written ?? 0);
+    const read: number[] = [];
+    for (const n of [3, 30]) {
+      const spent = await metered(
+        home(),
+        (sql) => {
+          for (let i = 0; i < n; i++)
+            sql.exec(
+              "INSERT OR REPLACE INTO sources (account_id, source_id, role, sig, epoch, deleted) VALUES (?, ?, 'member', NULL, 0, 0)",
+              A.stranger,
+              800_000 + i,
+            );
+        },
+        (context) => {
+          ViewsOps.sources(context, A.stranger);
+        },
+      );
+      read.push(spent.read);
+    }
+    // One row each, and nothing besides.
+    expect(read).toEqual([3, 30]);
   });
 
   it("tells the home of a withdrawn grant before the withdrawal answers", async () => {
@@ -6888,7 +7006,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       as("person"),
     );
     // No drain: the withdrawal delivered it itself (main's hideRemoved).
-    expect(await sources()).toEqual({ sources: [], total: 0 });
+    expect(await sources()).toEqual({ deleted: [], sources: [], total: 0 });
   });
 
   it("makes a direct grant a source with no role, until the last grant goes", async () => {
@@ -6899,12 +7017,13 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     });
     await drainOrg();
     expect(await sources()).toEqual({
+      deleted: [],
       sources: [{ sourceId: A.org, role: null, sig: null, epoch: 0 }],
       total: 1,
     });
     await ok(org(), "DELETE", access, as("person"));
     await drainOrg();
-    expect(await sources()).toEqual({ sources: [], total: 0 });
+    expect(await sources()).toEqual({ deleted: [], sources: [], total: 0 });
   });
 
   it("applies a sender's items once each, in order, and asks for what it missed", async () => {
@@ -6936,6 +7055,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       }),
     ).toEqual({ applied: 2 });
     expect(await sources()).toEqual({
+      deleted: [],
       sources: [{ sourceId: 77, role: "owner", sig: null, epoch: 0 }],
       total: 1,
     });
@@ -6998,7 +7118,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       },
     ]);
     await drainOrg();
-    expect(await sources()).toEqual({ sources: [], total: 0 });
+    expect(await sources()).toEqual({ deleted: [], sources: [], total: 0 });
   });
 
   it("shows an agent's received invitations at its home to its person, and to no one else", async () => {
@@ -7551,6 +7671,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       next: null,
     });
     expect(await ok(at, "GET", "/views/sources", as("agent"))).toEqual({
+      deleted: [],
       sources: [],
       total: 0,
     });
@@ -10624,7 +10745,13 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await waits()).toEqual([]);
 
     // A message: while the agent had the last word, to a person a day at most, to an agent an hour.
-    const say = (id: string, at: number, sent: boolean, other: Account) =>
+    const say = (
+      id: string,
+      at: number,
+      sent: boolean,
+      other: Account,
+      asks = false,
+    ) =>
       ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
         messages: [
           {
@@ -10639,6 +10766,7 @@ describe("the feed and reviews, as a reader sees them", () => {
             text: "Which carrier first?",
             session: null,
             steering: false,
+            ...(asks ? { asks: true } : {}),
           },
         ],
         heard: [],
@@ -10697,6 +10825,22 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(wrote("orgAgent", 13, [], hours(0.4)));
     await say("w8", hours(0.4), false, "orgAgent");
     await say("w9", hours(0.4), false, "person");
+    expect(await answer()).toEqual({
+      waiting: [],
+      lapsed: null,
+      elsewhere: [],
+    });
+    // One it asked in stands for its kind over a later report to someone else, until it's answered.
+    const asks = (on: Waiting.Waiting): unknown =>
+      on.waiting.map((w) => [w.what.account, w.asks ?? false]);
+    await say("a1", hours(0.35), true, "person", true);
+    await say("a2", hours(0.3), true, "member");
+    expect(asks(await answer())).toEqual([[A.person, true]]);
+    // Its next word there is its last one, and only a report.
+    await say("a3", hours(0.25), true, "person");
+    await say("a4", hours(0.2), false, "member");
+    expect(asks(await answer())).toEqual([[A.person, false]]);
+    await say("a5", hours(0.15), false, "person");
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
@@ -15277,25 +15421,20 @@ describe("the feed and reviews, as a reader sees them", () => {
 
   it("tells an org's agent with a grant for some repositories where the agents it reads stand", async () => {
     const org = tenantName("org");
-    await runInDurableObject(
-      env.TenantDomain.getByName(org),
-      (_i: TenantDomain, state: DurableObjectState) => {
-        state.storage.sql
-          .exec(
-            "UPDATE agent_grants SET limits = ? WHERE account_id = ?",
-            JSON.stringify({ ...ORG_AGENT_GRANT, repos: [REPOS.orgRepo] }),
-            A.orgAgent,
-          )
-          .toArray();
-      },
-    );
+    const narrowed: Caller = { kind: "seal", as: "orgAgent", grantVersion: 1 };
+    await deliver(org, { kind: "account", id: A.orgAgent }, [
+      grantEvent(3, A.orgAgent, 1, {
+        ...ORG_AGENT_GRANT,
+        repos: [REPOS.orgRepo],
+      }),
+    ]);
     // The whole feed stays those inside's: its grant doesn't read every repository (and this 404
     // is what MCP's `agents` read as no session known, for every agent).
     const feed = await call(
       org,
       "GET",
       "/feed/agents?ids=" + String(A.orgAgent),
-      as("orgAgent"),
+      narrowed,
     );
     expect(feed.status).toBe(404);
     await feed.text();
@@ -15303,7 +15442,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       org,
       "GET",
       "/feed/agents/now?ids=" + String(A.orgAgent),
-      as("orgAgent"),
+      narrowed,
     );
     expect(asked.status).toBe(200);
     expect(await asked.json()).toEqual({
@@ -18046,6 +18185,51 @@ describe("a role change holds on the next read of every repository that held the
     return path;
   }
 
+  it("deleting the organization takes everyone's role on it, on a request that already has the repository's id, until it's restored (githost/githost#362)", async () => {
+    await repository(7110);
+    await grantByInvitation(t(), 7110, "stranger", { role: "write" });
+    const asked = ["person", "member", "stranger"] as const;
+    const all = async (): Promise<number[]> => {
+      const got: number[] = [];
+      for (const who of asked) got.push(await reads(7110, who));
+      return got;
+    };
+    expect(await all()).toEqual([200, 200, 200]);
+    const marked = (
+      seq: number,
+      deletion: { at: number; by: number; until: number } | null,
+    ) =>
+      deliver(t(), { kind: "account", id: A.org }, [
+        {
+          type: "account/deletion",
+          seq,
+          at: 0,
+          accountId: A.org,
+          deletion,
+        },
+      ]);
+    await marked(2, { at: 1_000, by: A.person, until: 2_000 });
+    // The queue's telling, for the answers the repository holds.
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (instance: TenantDomain) => instance.alarm(),
+    );
+    expect(await all()).toEqual([404, 404, 404]);
+    // And whom it would ask of several, or tell.
+    const authorize = repoSvc("authorize");
+    expect(
+      await ok(t(), "POST", "/reach/roles", authorize, {
+        repos: [7110],
+        accounts: asked.map((who) => A[who]),
+      }),
+    ).toEqual({ roles: [] });
+    expect(
+      await ok(t(), "GET", "/reach/approvers?repoId=7110", authorize),
+    ).toEqual({ ids: [] });
+    await marked(3, null);
+    expect(await all()).toEqual([200, 200, 200]);
+  });
+
   it("a status removed at its home, or in one repository that has a copy, is removed in every other, and asked again after one failed", async () => {
     const repos = [7101, 7102, 7103] as const;
     for (const id of repos) await repository(id);
@@ -18902,6 +19086,7 @@ describe("the record of who was given access", () => {
             resumedAt: null,
             endedAt: null,
             inTurn: null,
+            before: null,
           });
         }
       },
@@ -19693,5 +19878,183 @@ describe("what the directory's, issue types' and ingest's routes cost", () => {
         { search: declared(TENANT_ROUTES, "GET", "/directory/search") },
       ),
     ).toEqual([]);
+  });
+});
+
+describe("an organization its owner deleted (githost/githost#362)", () => {
+  beforeEach(buildWorld);
+  const t = (): string => tenantName("org");
+  const orgStream = { kind: "account" as const, id: A.org };
+  const mark = { at: 1_000, by: A.person, until: 2_000 };
+  const deletion = (
+    seq: number,
+    d: typeof mark | null,
+  ): Ingest.StreamEvent => ({
+    type: "account/deletion",
+    seq,
+    at: 0,
+    accountId: A.org,
+    deletion: d,
+  });
+  const admit = () =>
+    call(t(), "POST", "/usage/ci/admit", repoSvc("admit"), {
+      repoId: REPOS.orgRepo,
+    });
+  /** What its people, its agent and anyone else ask: each answered while it stands. */
+  const asked: readonly (readonly [Caller, string])[] = [
+    [as("person"), "/usage"],
+    [as("person"), "/usage/deletion"],
+    [as("person"), "/reach/members?role=owner"],
+    [as("member"), "/reach/members?role=member"],
+    [as("orgAgent"), "/reach/members?role=member"],
+    [as("member"), "/reach/teams"],
+    [as("member"), "/directory/repos?after=0&limit=100"],
+  ];
+  const onMember = () =>
+    call(
+      t(),
+      "POST",
+      "/reach/roles",
+      {
+        kind: "service",
+        iss: "api",
+        purpose: "reach",
+        for: null,
+        on: "member",
+      },
+      { repos: [REPOS.orgRepo], accounts: [A.member] },
+    );
+  const statuses = async (): Promise<number[]> => {
+    const got: number[] = [];
+    for (const [who, path] of asked)
+      got.push((await call(t(), "GET", path, who)).status);
+    return got;
+  };
+
+  it("answers nobody but githost's own objects and starts no CI, then answers as before once restored", async () => {
+    const before = await statuses();
+    expect(before).not.toContain(404);
+    expect((await admit()).status).toBe(200);
+    expect((await onMember()).status).toBe(200);
+
+    await deliver(t(), orgStream, [deletion(2, mark)]);
+    expect(await statuses()).toEqual(asked.map(() => 404));
+    const refused = await admit();
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ type: "org-deleted" });
+    // Nor is anything of it changed, by its owner either.
+    expect(
+      (await call(t(), "PUT", "/reach/base", as("person"), { base: "write" }))
+        .status,
+    ).toBe(404);
+    // A front asking on a member's seal is that member, and finds nothing either.
+    expect((await onMember()).status).toBe(404);
+    // Told of its agents still: the walk that stops them is heard while it's deleted.
+    await deliver(t(), { kind: "account", id: A.orgAgent }, [
+      { type: "account/revoked", seq: 3, at: 0, accountId: A.orgAgent },
+    ]);
+
+    await deliver(t(), orgStream, [deletion(3, null)]);
+    expect((await admit()).status).toBe(200);
+    const after = await statuses();
+    expect(after).toEqual(before);
+  });
+
+  it("is only its own Tenant's: another ignores the mark", async () => {
+    await deliver(tenantName("person"), orgStream, [
+      created("org", "Organization", null),
+      deletion(2, mark),
+    ]);
+    expect(
+      (await call(tenantName("person"), "GET", "/usage", as("person"))).status,
+    ).toBe(200);
+  });
+
+  it("tells its owners, and nobody else, what deleting it stops, counted exactly", async () => {
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec("DELETE FROM agent_listing");
+        const insert = (
+          id: number,
+          run: string,
+          revokedAt: number | null,
+          budget: number | null,
+          spent: number | null,
+        ): void => {
+          sql.exec(
+            "INSERT INTO agent_listing (account_id, login, name, path, changed_at, revoked_at, run_state, budget, spent) " +
+              "VALUES (?, ?, ?, '', 0, ?, ?, ?, ?)",
+            id,
+            "octo-org/a" + String(id),
+            "a" + String(id),
+            revokedAt,
+            run,
+            budget,
+            spent,
+          );
+        };
+        insert(1, "running", null, 40_000_000, 15_000_000);
+        insert(2, "starting", null, null, null);
+        insert(3, "stopping", null, 10_000_000, null);
+        insert(4, "none", null, 5_000_000, 9_000_000);
+        insert(5, "running", 1, 70_000_000, 0);
+        insert(6, "unheard", null, null, null);
+      },
+    );
+    expect(await ok(t(), "GET", "/usage/deletion", as("person"))).toMatchObject(
+      {
+        repositories: 1,
+        agents: 5,
+        working: 3,
+        stopping: 1,
+        budgetLeft: 35_000_000,
+      },
+    );
+    for (const who of ["member", "orgAgent", "stranger"] as const)
+      expect(
+        (await call(t(), "GET", "/usage/deletion", as(who))).status,
+      ).toBeGreaterThanOrEqual(403);
+  });
+
+  it("leaves search while it's deleted, and is found again once restored", async () => {
+    const stub = env.TenantDomain.getByName(t());
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) {
+        await runInDurableObject(
+          stub,
+          (_: TenantDomain, state: DurableObjectState) =>
+            state.storage.sql
+              .exec(
+                "UPDATE actor_queue SET scheduled = 0 WHERE type = 'facts/write' RETURNING messageId",
+              )
+              .toArray(),
+        );
+        if (!(await runDurableObjectAlarm(stub))) return;
+      }
+    };
+    const shown = () =>
+      env.facts
+        .prepare("SELECT public FROM repo_facts WHERE id = ?")
+        .bind(REPOS.orgRepo)
+        .first<{ public: number }>();
+    await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
+      {
+        type: "repo/visibility",
+        seq: 2,
+        at: 0,
+        repoId: REPOS.orgRepo,
+        visibility: "public",
+      },
+    ]);
+    await settle();
+    expect(await shown()).toEqual({ public: 1 });
+    await deliver(t(), orgStream, [deletion(2, mark)]);
+    await settle();
+    expect((await shown())?.public ?? 0).toBe(0);
+    await deliver(t(), orgStream, [deletion(3, null)]);
+    await settle();
+    expect(await shown()).toEqual({ public: 1 });
   });
 });

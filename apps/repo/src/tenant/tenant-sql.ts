@@ -2,11 +2,13 @@
 // cursor is read, so no RETURNING is left open across a transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/tenant/0001-tenant.sql";
+import migration0002 from "../../migrations/tenant/0002-deletion.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Tenant from "./tenant.ts";
 
 const tenantMigrations: readonly Migration[] = [
   { aspect: "tenant", version: 1, name: "tenant", sql: migration0001 },
+  { aspect: "tenant", version: 2, name: "deletion", sql: migration0002 },
 ];
 
 type TenantRow = {
@@ -14,19 +16,61 @@ type TenantRow = {
   readonly kind: Tenant.Kind;
   readonly epoch: number;
   readonly createdAt: number;
+  readonly deletedAt: number | null;
+  readonly deletedBy: number | null;
+  readonly restorableUntil: number | null;
 };
 
-const COLUMNS = "tenant_id AS tenantId, kind, epoch, created_at AS createdAt";
+const COLUMNS =
+  "tenant_id AS tenantId, kind, epoch, created_at AS createdAt, deleted_at AS deletedAt, " +
+  "deleted_by AS deletedBy, restorable_until AS restorableUntil";
 
 /** The Tenant's row as stored, with its epoch; undefined before construction. */
 interface TenantEntity extends Tenant.Val {
   readonly epoch: number;
+  /** Undefined while the organization stands. */
+  readonly deletion: Tenant.Deletion | undefined;
+}
+
+function entityOf(row: TenantRow): TenantEntity {
+  return {
+    tenantId: row.tenantId,
+    kind: row.kind,
+    epoch: row.epoch,
+    createdAt: row.createdAt,
+    deletion:
+      row.deletedAt === null ||
+      row.deletedBy === null ||
+      row.restorableUntil === null
+        ? undefined
+        : { at: row.deletedAt, by: row.deletedBy, until: row.restorableUntil },
+  };
 }
 
 function selectTenant(sql: SqlStorage): TenantEntity | undefined {
-  return sql
+  const row = sql
     .exec<TenantRow>("SELECT " + COLUMNS + " FROM tenant LIMIT 1")
     .toArray()[0];
+  return row === undefined ? undefined : entityOf(row);
+}
+
+/** Set the deletion mark, or clear it (null). Whether it changed. */
+function setDeletion(
+  sql: SqlStorage,
+  deletion: Tenant.Deletion | null,
+): boolean {
+  return (
+    sql.exec(
+      "UPDATE tenant SET deleted_at = ?, deleted_by = ?, restorable_until = ? " +
+        "WHERE deleted_at IS NOT ? OR deleted_by IS NOT ? OR restorable_until IS NOT ?",
+      deletion?.at ?? null,
+      deletion?.by ?? null,
+      deletion?.until ?? null,
+      deletion?.at ?? null,
+      deletion?.by ?? null,
+      deletion?.until ?? null,
+    ).rowsWritten > 0
+  );
 }
 
 function insertTenant(
@@ -34,16 +78,18 @@ function insertTenant(
   def: Tenant.Def,
   now: number,
 ): TenantEntity {
-  return sql
-    .exec<TenantRow>(
-      "INSERT INTO tenant (tenant_id, kind, epoch, created_at) VALUES (?, ?, 0, ?) " +
-        "RETURNING " +
-        COLUMNS,
-      def.tenantId,
-      def.kind,
-      now,
-    )
-    .one();
+  return entityOf(
+    sql
+      .exec<TenantRow>(
+        "INSERT INTO tenant (tenant_id, kind, epoch, created_at) VALUES (?, ?, 0, ?) " +
+          "RETURNING " +
+          COLUMNS,
+        def.tenantId,
+        def.kind,
+        now,
+      )
+      .one(),
+  );
 }
 
 /** Bump the epoch: a rule input changed, so every older signature misses. */
@@ -66,5 +112,6 @@ export {
   selectTenant as select,
   insertTenant as insert,
   bumpEpoch,
+  setDeletion,
   tenantVal as val,
 };

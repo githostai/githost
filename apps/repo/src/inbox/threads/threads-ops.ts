@@ -311,7 +311,11 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
     });
   if (!isIntOrNull(body.repoId))
     return contract("repoId must be an id or null");
-  return { text: body.text, repoId: body.repoId };
+  return {
+    text: body.text,
+    repoId: body.repoId,
+    ...(body.asks === true ? { asks: true } : {}),
+  };
 }
 
 /**
@@ -416,6 +420,7 @@ function message(
       text: m.text,
       session: sender.session,
       steering: steers(context, sender),
+      asks: m.asks,
     });
     if (answersTo(context, sender))
       QueueSql.enqueue(

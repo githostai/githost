@@ -42,6 +42,8 @@ describe("the event log's window", () => {
         (start + 1) * ReplicationOps.SLOTS + ReplicationOps.SLOTS - 1,
       );
       const held = await EventsWindow.moveExpired(access.context, now);
+      // What it holds back is looked at again in a day, not at once.
+      expect(held).toBe(now + DAY);
       expect(
         sql
           .exec<{ seq: number }>(
@@ -52,8 +54,8 @@ describe("the event log's window", () => {
       // Then everything past 90 days does: the three old ones, not the one within the window.
       ReplicationOps.forgetPending(access.context);
       const next = await EventsWindow.moveExpired(access.context, now);
-      expect(held).toBeDefined();
-      expect(next).toBe(T0 + 50 * DAY + EventsWindow.EVENT_WINDOW_MS);
+      // Only the newest is left, which never leaves, so nothing is due.
+      expect(next).toBeUndefined();
       const left = sql
         .exec<{ seq: number }>("SELECT seq FROM repo_events ORDER BY seq")
         .toArray()
@@ -78,10 +80,17 @@ describe("the event log's window", () => {
       ).toEqual([{ id: 11 }]);
       // The newest row stays, however old: the log always knows its last seq.
       ReplicationOps.forgetPending(access.context);
-      await EventsWindow.moveExpired(access.context, now + 365 * DAY);
+      expect(
+        await EventsWindow.moveExpired(access.context, now + 365 * DAY),
+      ).toBeUndefined();
       expect(count(access, "repo_events")).toBe(1);
       RecordEvent.event(access.context, labelled(5), now, byOf(sql));
       expect(EventsSql.lastSeq(sql)).toBe(start + 5);
+      // With another after it, the old newest may leave, and is due when it leaves its window.
+      ReplicationOps.forgetPending(access.context);
+      expect(await EventsWindow.moveExpired(access.context, now)).toBe(
+        T0 + 50 * DAY + EventsWindow.EVENT_WINDOW_MS,
+      );
     });
   });
 

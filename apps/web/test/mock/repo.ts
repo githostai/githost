@@ -2445,6 +2445,34 @@ export class RepoDomain {
               },
               403,
             );
+    if (
+      this.atlas &&
+      request.method === "GET" &&
+      new URL(request.url).pathname === "/keys/2"
+    )
+      return json({
+        id: "r7.2",
+        number: 2,
+        name: "TILE_CDN_TOKEN",
+        about: "Clears the tile cache after a release.",
+        where: {
+          hosts: ["tiles.example.com"],
+          headers: [{ header: "authorization", how: "bearer" }],
+          calls: [{ method: "POST", path: "/v1/purge" }],
+        },
+        version: 1,
+        savedBy: 101,
+        savedByKind: "User",
+        savedAt: Date.now() - 86_400_000,
+        changedBy: 101,
+        changedAt: Date.now() - 86_400_000,
+        lastUsedAt: null,
+        users: [],
+        workflows: null,
+        mirror: null,
+        taken: null,
+        restored: false,
+      });
     // What anyone saved and gave in atlas, on two pages.
     if (
       this.atlas &&
@@ -4505,6 +4533,16 @@ const TENANTS: Record<
           },
           422,
         );
+      // scout works only where its grant says: asked for maintain, this repository isn't there.
+      if (method === "PUT" && Reflect.get(Object(body), "role") === "maintain")
+        return json(
+          {
+            type: "outside-grant",
+            message:
+              "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
+          },
+          422,
+        );
       // A PUT answers the grant as it now stands, with the limits it didn't name as they were.
       if (method === "PUT")
         return json({
@@ -4780,6 +4818,7 @@ const TENANTS: Record<
       });
     if (method === "GET" && url.pathname === "/views/sources")
       return json({
+        deleted: [],
         sources: [{ sourceId: 1, sig: null, epoch: 0, role: "owner" }],
       });
     // ada is invited to acceptance, as an owner, by grace.
@@ -5724,7 +5763,11 @@ function secretsAnswer(method: string, path: string): Response {
       ? json({ totalCount: 2, repoIds: [7, 9] })
       : json({ totalCount: 1, repoIds: [7] });
   if (rest === "agents")
-    return json({ totalCount: 1, agentIds: [2 ** 40 + 1] });
+    return json({
+      totalCount: 1,
+      agentIds: [2 ** 40 + 1],
+      passedOn: false,
+    });
   return json(secret);
 }
 
