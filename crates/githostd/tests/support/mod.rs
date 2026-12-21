@@ -465,10 +465,19 @@ fn handle(
         rq.as_reader().read_to_end(&mut body).unwrap();
     }
 
+    // A call without the runner's token is kept too, as githost's gateway would answer it as the machine:
+    // the walls test looks for one from an agent.
+    if (path == "/api/runner" || path.starts_with("/api/runner/"))
+        && bearer(&rq).as_deref() != Some(runner_token)
+    {
+        let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.calls
+            .push(("UNAUTHORIZED".into(), path.clone(), serde_json::Value::Null));
+        st.1.notify_all();
+        drop(g);
+        return json(rq, 401, serde_json::json!({"error": "runner token"}));
+    }
     if path == "/api/runner" {
-        if bearer(&rq).as_deref() != Some(runner_token) {
-            return json(rq, 401, serde_json::json!({"error": "runner token"}));
-        }
         let g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
         let sessions: Vec<serde_json::Value> = g.sessions.values().cloned().collect();
         let mcp_url = g.mcp_url.clone().unwrap_or_default();

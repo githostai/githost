@@ -1794,6 +1794,10 @@ fn home_as_tilde(said: &str, home: &Path) -> String {
 const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't start on this \
                            computer.";
 
+/// Why no agent starts in a codespace whose sandbox can't: there it would run as its person.
+const NO_SANDBOX_HERE: &str = "No agent can start in this codespace: Claude Code's sandbox, which keeps \
+                               agents from your sign-ins here, can't start";
+
 /// On a person's computer, Claude Code's tools that write files: off, so that every write goes
 /// through the shell, which the sandbox holds to the agent's folder.
 const WALLED_DENY: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
@@ -1838,7 +1842,7 @@ impl Runner {
         // changed the mode. (`default` and `dontAsk` are no use with nobody there to answer, and
         // the others let a session do what the walls are there to stop.)
         let (permission_mode, mode_changed_from) =
-            match (cfg.container.is_none(), cfg.permission_mode.as_deref()) {
+            match (cfg.walled(), cfg.permission_mode.as_deref()) {
                 (true, None | Some("acceptEdits")) => (Some("acceptEdits".to_string()), None),
                 (true, Some(_)) => (Some("acceptEdits".to_string()), cfg.permission_mode.clone()),
                 (false, _) => (cfg.permission_mode.clone(), None),
@@ -2614,7 +2618,7 @@ impl Runner {
         let addr = self.helper_addr();
         let sock = quote(&addr);
         let host = self.cfg.host();
-        let git_addr = self.git_helper_addr(self.cfg.container.is_none());
+        let git_addr = self.git_helper_addr(self.cfg.walled());
         // A running session keeps this command through an upgrade of githostd, so a newer one has to
         // go on answering it (as with the guard's, walls.rs `hooks`). It takes the session's nonce
         // from GITHOST_SESSION, below: any account on the computer can read a command line.
@@ -2746,18 +2750,20 @@ impl Runner {
         {
             sandbox.as_object_mut().unwrap().remove("network");
         }
-        // Outside a container the session is one of several, all running as the person: what keeps
-        // it to its own files (walls.rs). Its commands never step outside the sandbox, where
-        // nothing would.
+        // On a person's computer, and in their codespace, the session is one of several, all running as
+        // the person: what keeps it to its own files and from the person's sign-ins (walls.rs). Its
+        // commands never step outside the sandbox, where nothing would.
         let mut walls = None;
-        if self.cfg.container.is_none() {
+        if self.cfg.walled() {
             let others: Vec<PathBuf> = crate::config::beside(&self.home)
                 .iter()
                 .filter_map(|h| crate::config::Config::load(h).ok()?.root)
                 .collect();
+            let sign_ins = crate::walls::sign_ins(&self.person, self.cfg.codespace());
             let w = crate::walls::Walls::new(&crate::walls::Places {
                 home: &self.home,
                 others: &others,
+                sign_ins: &sign_ins,
                 root: &self.root(),
                 claude: &claude_dir(),
                 workdir: &s.workdir,
@@ -2861,16 +2867,24 @@ impl Runner {
             // helper, and keeping the owner's login from that session's shell isn't worth it to
             // the owner (c9r, 17 Dec). Its permission denies below still keep the file from its
             // Read and Edit tools.
-            settings["sandbox"] = json!({ "enabled": false });
-            // Everything that works on this machine or reads the web, and githost's own tools. Not
-            // Claude Code's bypass mode: that asks a person to accept a disclaimer, which isn't
-            // githost's to accept for them.
-            settings["permissions"] = json!({ "allow": [
-                "Bash", "Read", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch",
-                "mcp__githost"
-            ] });
-            if self.cfg.codespace() {
-                // On the person's own sign-in, straight to Anthropic, as on their computer.
+            if !c.codespace {
+                settings["sandbox"] = json!({ "enabled": false });
+                // Everything that works on this machine or reads the web, and githost's own tools. Not
+                // Claude Code's bypass mode: that asks a person to accept a disclaimer, which isn't
+                // githost's to accept for them.
+                settings["permissions"] = json!({ "allow": [
+                    "Bash", "Read", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch",
+                    "mcp__githost"
+                ] });
+            }
+            if c.codespace {
+                // On the person's own sign-in, straight to Anthropic, as on their computer, and walled
+                // as there (above). The sandbox's network doesn't reach the gateway, which answers as
+                // the codespace for whatever calls it; WebFetch runs outside the sandbox, so it's kept
+                // from it too.
+                if let Some(deny) = settings["permissions"]["deny"].as_array_mut() {
+                    deny.push(json!(format!("WebFetch(domain:{})", host_of(&c.gateway))));
+                }
             } else if s.agent.remote_control {
                 // Claude Code signs in with the owner's login (claude_login.rs) and talks to
                 // Anthropic itself: Remote Control refuses a token and any other base URL, and
@@ -2915,7 +2929,7 @@ impl Runner {
             settings["env"]["ANTHROPIC_SMALL_FAST_MODEL"] = json!(m);
         }
         let container = self.cfg.container.is_some();
-        let settings = crate::kit::settings(settings, &s.kit, container);
+        let settings = crate::kit::settings(settings, &s.kit, !self.cfg.walled());
         let mcp = crate::kit::mcp(
             json!({
                 "type": "http",
@@ -3024,7 +3038,7 @@ impl Runner {
             }
         }
         let mut prompt = prompt;
-        if self.cfg.container.is_none() {
+        if self.cfg.walled() {
             let moved = self.set_aside(&s.workdir)?;
             if !moved.is_empty() {
                 prompt += &format!(
@@ -3841,7 +3855,7 @@ impl Runner {
         };
         // On a person's computer the file tools don't write (WALLED_DENY), and an agent that
         // isn't told tries them and is refused again and again.
-        if self.cfg.container.is_none() {
+        if self.cfg.walled() {
             p += "\nOn this computer Claude Code's Write, Edit and NotebookEdit tools are turned off: \
                   write and edit files with your shell (a heredoc, \
                   sed, a script), inside your own folder. Reading and searching work as usual.";
@@ -3993,12 +4007,21 @@ impl Runner {
     /// without it where it can't, which the computer's page says. Asked before every start, so a sandbox that
     /// runs again is used again.
     fn check_sandbox(&self) -> Res<()> {
-        if self.cfg.container.is_some() {
+        if !self.cfg.walled() {
             return Ok(());
         }
         let env = self.base_env();
         crate::walls::claude_ready(&self.cfg.claude, &env)?;
-        let without = crate::walls::sandbox_runs(&env).is_err();
+        let no = crate::walls::sandbox_runs(&env).err();
+        if self.cfg.codespace() {
+            // No agent works here unwalled: the person's own terminal and sign-ins share this machine,
+            // and nobody is here to choose otherwise.
+            return match no {
+                None => Ok(()),
+                Some(no) => Err(format!("{NO_SANDBOX_HERE}: {}", no.why())),
+            };
+        }
+        let without = no.is_some();
         if self.unsandboxed.swap(without, Ordering::Relaxed) != without {
             let mut conditions = self.conditions.lock().unwrap();
             conditions.retain(|c| c != UNSANDBOXED);
@@ -8666,6 +8689,75 @@ mod tests {
         assert!(r.door_env(Some("s2")).is_err() && r.door_folder(Some("s2")).is_err());
         std::fs::remove_file(&sp).unwrap();
         assert!(r.door_env(Some("s1")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_in_a_persons_codespace_is_walled_as_on_their_computer() {
+        let d =
+            std::env::temp_dir().join(format!("githostd-codespace-walls-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for f in ["githostd", "work", "person/.claude"] {
+            std::fs::create_dir_all(d.join(f)).unwrap();
+        }
+        std::fs::write(d.join("person/.git-credentials"), "x").unwrap();
+        let mut r = Runner::new(d.join("githostd"), Config::default(), "t", None);
+        {
+            let m = Arc::get_mut(&mut r).unwrap();
+            m.person = d.join("person");
+            m.cfg.container = Some(crate::config::Container {
+                codespace: true,
+                gateway: "http://gateway.internal".into(),
+                save_secs: 60,
+                claude_token: false,
+                login_door: String::new(),
+            });
+        }
+        assert!(r.cfg.walled());
+        *r.mcp.lock().unwrap() = Some("http://127.0.0.1:9/mcp".into());
+        let s: Session = serde_json::from_value(json!({
+            "session": "s1", "agent": { "login": "o/a" },
+            "native": { "id": "", "session_id": "n1" }, "nonce": "n",
+            "workdir": d.join("work"), "state": "running", "started": 0, "plugin": true
+        }))
+        .unwrap();
+        let (sp, _) = r.files(&s).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
+        let sandbox = &v["sandbox"];
+        assert_eq!(sandbox["enabled"], true, "{sandbox}");
+        assert_eq!(sandbox["allowUnsandboxedCommands"], false, "{sandbox}");
+        assert_eq!(sandbox["failIfUnavailable"], true, "{sandbox}");
+        // Its network reaches githost's own address and the helper, never the gateway, which answers
+        // as the codespace for anyone who calls it; nor does WebFetch, outside the sandbox.
+        let net = sandbox["network"].to_string();
+        assert!(!net.contains("gateway"), "{net}");
+        let deny = v["permissions"]["deny"].as_array().unwrap();
+        assert!(
+            deny.contains(&json!("WebFetch(domain:gateway.internal)")),
+            "{deny:?}"
+        );
+        assert!(deny.contains(&json!("Read(//proc/**)")) || !cfg!(target_os = "linux"));
+        // githostd's own folder, and the person's sign-ins: gh's folder made first, so a sign-in made
+        // later is behind the wall too.
+        let hidden: Vec<String> = sandbox["filesystem"]["denyRead"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_str().unwrap().to_string())
+            .collect();
+        let real = |p: &str| d.join(p).real().unwrap().display().to_string();
+        assert!(d.join("person/.config/gh").is_dir());
+        for p in ["person/.config/gh", "person/.git-credentials"] {
+            assert!(hidden.contains(&real(p)), "{p} in {hidden:?}");
+        }
+        let home = real("githostd");
+        assert!(
+            hidden.iter().any(|h| home.starts_with(h.as_str())),
+            "{home} in {hidden:?}"
+        );
+        // Its program's settings, hooks included, aren't taken in here, as on a person's computer.
+        assert_eq!(v["permissions"]["defaultMode"], "acceptEdits");
         let _ = std::fs::remove_dir_all(&d);
     }
 

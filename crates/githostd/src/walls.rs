@@ -52,6 +52,9 @@ pub struct Places<'a> {
     pub home: &'a Path,
     /// The agents' folders of the other computers here, where they're set to be outside it.
     pub others: &'a [PathBuf],
+    /// The person's own sign-ins besides Claude Code's (`sign_ins`): an agent that read one could act
+    /// as them.
+    pub sign_ins: &'a [PathBuf],
     /// The agents' folders, which may be elsewhere.
     pub root: &'a Path,
     /// Claude Code's folder, where every session's conversation is.
@@ -62,6 +65,37 @@ pub struct Places<'a> {
     pub files: &'a Path,
     /// githostd's program, which its git runs.
     pub exe: &'a Path,
+}
+
+/// Where the person's own sign-ins are kept, from their home, besides Claude Code's: `gh`'s, git's and
+/// githost's command's, and their SSH keys. An agent that read one could push, comment or merge as them.
+pub const SIGN_INS: [&str; 5] = [
+    ".config/gh",
+    ".git-credentials",
+    ".netrc",
+    ".config/githost",
+    ".ssh",
+];
+
+/// The person's sign-ins under `person` that are there now. A rule for a path that isn't there yet
+/// holds nothing once it's made, so where githost makes the machine, `make` makes `gh`'s folder,
+/// the one a person signs in to later, first, empty and theirs alone.
+pub fn sign_ins(person: &Path, make: bool) -> Vec<PathBuf> {
+    if make {
+        let gh = person.join(".config/gh");
+        if std::fs::create_dir_all(&gh).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700));
+            }
+        }
+    }
+    SIGN_INS
+        .iter()
+        .map(|n| person.join(n))
+        .filter(|p| p.symlink_metadata().is_ok())
+        .collect()
 }
 
 impl Walls {
@@ -97,6 +131,7 @@ impl Walls {
         let mut hidden = vec![everyones, real(p.root), real(&projects)];
         hidden.extend(others.iter().map(|n| real(&p.claude.join(n))));
         hidden.extend(p.others.iter().map(|r| real(r)));
+        hidden.extend(p.sign_ins.iter().map(|r| real(r)));
         let exe = real(p.exe);
         if hidden.iter().any(|h| under(&exe, h)) {
             read.push(exe);
@@ -903,6 +938,7 @@ mod tests {
         let walls = Walls::new(&Places {
             home: &g,
             others: &[],
+            sign_ins: &[],
             root: &g.join("agents"),
             claude: &d.join("claude"),
             workdir: &g.join("agents/o/me"),
@@ -1147,6 +1183,7 @@ mod tests {
         let walls = Walls::new(&Places {
             home: &home,
             others: std::slice::from_ref(&elsewhere),
+            sign_ins: &[],
             root: &home.join("agents"),
             claude: &c.d.join("claude"),
             workdir: &mine[0],
