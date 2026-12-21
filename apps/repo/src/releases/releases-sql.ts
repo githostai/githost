@@ -596,6 +596,27 @@ function bumpRelease(sql: SqlStorage, releaseId: number): void {
     .toArray();
 }
 
+/**
+ * The published release before `tag`'s: the newest whose tag is still there, and before `tag`'s own
+ * release when that is published. Its tag and commit; undefined when there's none.
+ */
+function selectBefore(
+  sql: SqlStorage,
+  tag: string,
+): { tag: string; oid: Repo.Oid } | undefined {
+  const own = selectReleaseRowByTag(sql, tag);
+  return sql
+    .exec<{ tag: string; oid: string }>(
+      "SELECT r.tag, COALESCE(f.peeled, f.oid) AS oid FROM releases r CROSS JOIN refs f ON f.name = 'refs/tags/' || r.tag " +
+        "WHERE r.release_id < ? AND r.draft = 0 AND r.tag != ? ORDER BY r.release_id DESC LIMIT 1",
+      own !== undefined && own.draft === 0
+        ? own.releaseId
+        : Number.MAX_SAFE_INTEGER,
+      tag,
+    )
+    .toArray()[0];
+}
+
 /** A branch whose tip is `oid`, if any (refs/heads/ only, by the name index's range). */
 function branchAt(sql: SqlStorage, oid: Repo.Oid): string | undefined {
   return sql
@@ -648,5 +669,6 @@ export {
   updateUploadId,
   bumpRelease as bump,
   branchAt,
+  selectBefore,
   listAssetsOf,
 };

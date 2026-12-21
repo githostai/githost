@@ -48,6 +48,8 @@ interface TimelineRecorded {
    * (the stream's notes). False for one sent.
    */
   readonly steering: boolean;
+  /** For one sent: the agent said it can't go on without an answer. Absent: it didn't say. */
+  readonly asks?: true | undefined;
 }
 
 /** That the agent heard a message it received: its session acknowledged the delivery carrying it. */
