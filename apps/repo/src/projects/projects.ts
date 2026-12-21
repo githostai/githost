@@ -1981,6 +1981,12 @@ type FramedItems = Framed & {
  * one call draws a view and its tabs. View 0 asks for the first view.
  */
 type FramedViewItems = FramedItems & {
+  /**
+   * Whether `page.total` counts what the view shows. False for a filtered view in the Project's
+   * order: its page holds what matched among the items it looked at, and `total` is the Project's
+   * open items, since what matches past the page isn't read (githost#715).
+   */
+  readonly counted: boolean;
   readonly view: ViewVal;
   readonly views: readonly ViewVal[];
 };

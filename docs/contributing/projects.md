@@ -54,7 +54,11 @@ A read takes one of three ways, and which one decides whether it still works in 
 - **A board in the Project's own order,** with its columns from one single-select or iteration field, reads a page of
   each column down a stored index, `open_values`, at any size (`boardInOrder`). It has a row for each unarchived item and
   each such field, and a count for each column. Database triggers keep it, so every way of writing an item does. A new field's is filled a page at a time, and until then its board reads the copy.
-- **Everything else** (a filter, a sort by a field, groups, sums, charts, auto-archive, and GraphQL's `items(query:)` and
+- **A view's items through the API with a filter and no sort** (`GET /views/:n/items`: MCP's `project_view`, REST's
+  view items) reads one page down the same index and keeps the items that match. So a page may hold fewer than asked,
+  even none, with a cursor to go on from, and it doesn't count what matches past itself (`counted: false`). It reads no
+  more than an unfiltered page, at any size.
+- **Everything else** (a filter on the web's grid, a sort by a field, groups, sums, charts, auto-archive, and GraphQL's `items(query:)` and
   REST's `q`, through `GET /items?query=`) works from a copy of the open items and their values, kept in the object's memory. It's read whole the first time it's needed after the object wakes, and
   each write keeps it current (`selectLiveItems`).
 - **A filter is compiled against the fields in hand** (projects-filter.ts), and makes no call. An iteration field keeps

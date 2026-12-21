@@ -13,6 +13,7 @@ import {
 import { HttpError } from "@githost/lib/http-error";
 import { mintRepoSeal } from "../repo/mint.ts";
 import { noGrant } from "../tenant/reach/reach-grant.ts";
+import * as RunnerQueueClient from "../runner-queue/runner-queue-client.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import type * as Tenant from "../tenant/tenant.ts";
 import * as InboxClient from "./inbox-client.ts";
@@ -151,6 +152,19 @@ function inboxPortsFromEnv(env: Env): Ctx.Ports {
         );
         if (!res.ok) throw await fromHttpErrorResponse(res);
         await res.body?.cancel();
+      },
+    },
+    runner: {
+      async sessionState(runner, session) {
+        const token = await mintRepoSeal(env.SERVICE_KEYS, {
+          sub: { kind: "service", purpose: "session-state", anonymous: true },
+          rid: crypto.randomUUID(),
+        });
+        return RunnerQueueClient.sessionState(
+          { RunnerQueueDomain: env.RunnerQueueDomain, token },
+          { runnerId: runner },
+          session,
+        );
       },
     },
   };
