@@ -48,6 +48,8 @@ export function treeKeys(e: KeyboardEvent<HTMLElement>): void {
   to?.focus();
 }
 
+const HIDDEN: ReadonlySet<string> = new Set([".git", ".xdg"]);
+
 interface TreeProps {
   whose: Whose;
   dir: string;
@@ -76,9 +78,9 @@ export function Tree(p: TreeProps): ReactNode {
   const listing = p.listings.get(p.dir);
   const entries = useMemo(
     () =>
-      // Git's own folder isn't anybody's work, and the terminal has it for whoever wants it.
+      // Git's own folder and githost's own settings aren't anybody's work; the terminal has them for whoever wants them.
       (listing?.entries ?? [])
-        .filter((e) => e.name !== ".git")
+        .filter((e) => !HIDDEN.has(e.name))
         .sort((x, y) =>
           (x.type === "dir") === (y.type === "dir")
             ? x.name.localeCompare(y.name)

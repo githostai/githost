@@ -175,12 +175,15 @@ async function picture(p: Tab, name: string): Promise<void> {
 }
 
 let failed = false;
+/** What a failed step leaves: the page as it was. */
+let onFail: ((what: string) => Promise<void>) | undefined;
 const step = async (what: string, f: () => Promise<string>): Promise<void> => {
   try {
     console.log(`ok      ${what}: ${await f()}`);
   } catch (error) {
     failed = true;
     console.log(`FAILED  ${what}: ${String(error).slice(0, 600)}`);
+    if (onFail !== undefined) await onFail(what).catch(() => undefined);
   }
 };
 const must = (yes: boolean, why: string): void => {
@@ -309,6 +312,13 @@ try {
     const errors: string[] = [];
     p.on("pageerror", (e) => errors.push(e.message));
     const shot = (what: string): Promise<void> => picture(p, `${name}-${what}`);
+    onFail = (what) =>
+      shot(
+        `failed-${what
+          .replace(/^[^:]*: /, "")
+          .slice(0, 24)
+          .replaceAll(/\W+/g, "-")}`,
+      );
     const side = (label: RegExp) =>
       p
         .locator(phone ? ".ws-one" : ".ws-side-h")
@@ -349,9 +359,10 @@ try {
         await p.locator(".ws-find li").first().waitFor();
         await p.keyboard.press("Enter");
         await editor.waitFor();
-        await p.locator(".ws-file:not([hidden]) .cm-line").nth(2).click();
+        // A line of its own: the command changes line 3.
+        await p.locator(".ws-file:not([hidden]) .cm-line").nth(0).click();
         await p.keyboard.press("End");
-        await p.keyboard.type(" // and mine");
+        await p.keyboard.type(" And mine.");
         const from = Date.now();
         shell.type(`sed -i 's/  w + h;/  w * h;/' ${clone}/${file}\r`);
         const until = Date.now() + 20_000;
@@ -361,7 +372,7 @@ try {
         }
         const heard = Date.now() - from;
         const text = await editor.innerText();
-        must(text.includes("and mine"), "my words stayed");
+        must(text.includes("And mine."), "my words stayed");
         await shot("shared");
         return `the change came in ${String(heard)} ms after it was typed, and mine stayed`;
       },
@@ -377,7 +388,7 @@ try {
             path: `${clone}/${file}`,
             auto: "1",
           });
-          if ((await read.text()).includes("and mine")) break;
+          if ((await read.text()).includes("And mine.")) break;
           must(Date.now() < until, "never saved");
           await sleep(200);
         }
@@ -396,6 +407,34 @@ try {
         }
         await shot("committed");
         return await said.innerText();
+      },
+    );
+
+    await step(
+      `${name}: the same line changed by both asks which to keep, and keeping both saves both`,
+      async () => {
+        if (phone) await side(/^Files/).click();
+        await p.locator(".ws-tabs").getByRole("button", { name: file }).click();
+        await editor.waitFor();
+        await p.locator(".ws-file:not([hidden]) .cm-line").nth(2).click();
+        await p.keyboard.press("End");
+        await p.keyboard.type(" // mine");
+        shell.type(`sed -i 's/  w \\* h;/  w * h * 1;/' ${clone}/${file}\r`);
+        const ask = p.locator(".ws-file:not([hidden]) .cm-clash");
+        await ask.waitFor({ timeout: 20_000 });
+        await shot("choose");
+        await ask.getByRole("button", { name: "Keep both" }).click();
+        await p.keyboard.press("Control+s");
+        const until = Date.now() + 20_000;
+        for (;;) {
+          const t = await (
+            await call("file", { path: `${clone}/${file}`, auto: "1" })
+          ).text();
+          if (t.includes("// mine") && t.includes("w * h * 1")) break;
+          must(Date.now() < until, "both never reached the file: " + t);
+          await sleep(200);
+        }
+        return "asked, and both are in the file";
       },
     );
 
