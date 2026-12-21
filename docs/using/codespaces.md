@@ -11,7 +11,8 @@ You make it, and only you can open it: not an organization's owners, not the sit
 an agent through githost.
 
 In its terminals, `git` and `gh` are you on githost, for its repository, and your Codespaces secrets are set.
-Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
+A terminal closes when you sign out of the browser it's open in. What runs in it goes on, and is there when you
+open it again. Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
 `gh`, as on its own machine.
 
 ## Making one
@@ -90,15 +91,16 @@ network rather than the codespace's, so it isn't at that address.
 
 ## Deleting
 
-Deleting can't be undone. Nobody can open a deleted codespace, you included, and githost erases its saved
-disk. Before it's done, the question names each codespace and what goes with it:
+Deleting can't be undone. Nobody can open a deleted codespace, you included. githost erases its saved disk soon
+after, and always within 30 days. Before it's done, the question names each codespace and what goes with it:
 
-- **Work that was never pushed:** commits on each branch, and changes that aren't committed, as of when githost
-  last looked. When githost hasn't been able to look, it says there may be work there that's nowhere else.
+- **Work that was never pushed,** in each repository cloned there: commits on any branch, changed files and
+  stashes. githost looks as the codespace goes to sleep, and afresh when you ask to delete one that's awake. When it
+  hasn't been able to look, or not everywhere, it says there may be work there that's nowhere else.
   For one codespace, it offers to open it first so you can push.
 - **What's only on that disk,** once your access to its repository ended: work githost couldn't save there, and
   clones it can't push for you. Deleting loses it for good, and the codespace's own page says so beside Delete.
-- **Everything else on its disk:** files outside the repository, and the tools installed there.
+- **Any other files in it:** those outside its repositories, ignored ones such as `.env`, and the tools installed there.
 - **Agents there:** they stop. Their conversations are kept.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
 

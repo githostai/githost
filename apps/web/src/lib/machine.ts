@@ -84,6 +84,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   draft: ["GET", "PUT"],
   names: ["GET"],
   search: ["GET"],
+  unpushed: ["GET"],
   commit: ["PUT"],
 };
 
@@ -145,14 +146,18 @@ export async function startCodespace(s: Services, name: string): Promise<void> {
   throw new HttpError({ status: 404, message: "Not found" });
 }
 
-/** Carry one call to the agent `login`'s Account, its answer as it comes. */
+/**
+ * Carry one call to the agent `login`'s Account, its answer as it comes. `session`: this browser's own, which a
+ * WebSocket it opens ends with.
+ */
 export async function machineCall(
   s: Services,
   login: string,
   op: string,
   request: Request,
+  session: string | null,
 ): Promise<Response> {
-  return await carry(s, await agentNamed(s, login), op, request);
+  return await carry(s, await agentNamed(s, login), op, request, session);
 }
 
 /** The door's `ports`, each with its address where there is one, and the machine's name for `gh`. */
@@ -165,7 +170,7 @@ export async function portsCall(
   const env = await s.env();
   const apps = appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN);
   return await withAddresses(
-    await carry(s, agent, "ports", request),
+    await carry(s, agent, "ports", request, null),
     codespaceName(agent),
     (port) =>
       apps === "" ? null : appOrigin({ agentId: agent.id, port }, apps),
@@ -181,7 +186,7 @@ export async function codespacePortsCall(
   const env = await s.env();
   const apps = appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN);
   return await withAddresses(
-    await codespaceCall(s, name, "ports", request),
+    await codespaceCall(s, name, "ports", request, null),
     name,
     (port) => (apps === "" ? null : appOrigin({ codespace: name, port }, apps)),
   );
@@ -214,6 +219,7 @@ async function carry(
   agent: DirectoryAgent,
   op: string,
   request: Request,
+  session: string | null,
 ): Promise<Response> {
   return await s.withSeal(async (on) => {
     if (on === null)
@@ -228,19 +234,22 @@ async function carry(
       { accountId: agent.id },
       op,
       withoutAuthor(request),
+      session,
     );
   });
 }
 
 /**
  * Carry one call to the viewer's own codespace `name`, its answer as it comes. auth answers 404 to anyone but its
- * person, whoever else asks, admins and the organization's owners included (codespace-open-ops.ts).
+ * person, whoever else asks, admins and the organization's owners included (codespace-open-ops.ts). `session` as
+ * machineCall's.
  */
 export async function codespaceCall(
   s: Services,
   name: string,
   op: string,
   request: Request,
+  session: string | null,
 ): Promise<Response> {
   const person = s.viewerId;
   return await s.withSeal(async (on) => {
@@ -257,6 +266,7 @@ export async function codespaceCall(
       name,
       op,
       withoutAuthor(request),
+      session,
     );
   });
 }

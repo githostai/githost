@@ -27,11 +27,14 @@ import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   construct,
   makeWorld,
+  TOKEN,
   principalSeal,
+  rawToken,
   runnerSeal,
   sentTo,
   serviceSeal,
   stubOf,
+  tokenSeal,
 } from "./replay.ts";
 
 const REPO = 31;
@@ -735,10 +738,16 @@ describe("gh's tunnel into it", () => {
       readonly accountId: number;
       readonly codespace: string | undefined;
       readonly by: number;
+      readonly openedWith?: string;
     },
   ): Promise<string> =>
-    (await mintTunnelToken(env.SERVICE_KEYS, { purpose, ...t }, Date.now()))
-      .token;
+    (
+      await mintTunnelToken(
+        env.SERVICE_KEYS,
+        { purpose, openedWith: TOKEN, ...t },
+        Date.now(),
+      )
+    ).token;
   const tunnel = async (
     name: string,
     token: string,
@@ -789,9 +798,7 @@ describe("gh's tunnel into it", () => {
     const read = await stubOf("person").fetch(
       "https://auth/codespaces/" + c.name + "?internal=1",
       {
-        headers: {
-          Authorization: "Bearer " + (await principalSeal("person", "session")),
-        },
+        headers: { Authorization: "Bearer " + (await tokenSeal("person")) },
       },
     );
     expect(read.status).toBe(200);
@@ -821,6 +828,7 @@ describe("gh's tunnel into it", () => {
     const [one, two] = await make({ ...PLAIN, count: 2 });
     if (one === undefined || two === undefined) throw new Error("two made");
     await settle();
+    await rawToken("person", "personal", "person");
     const own = { accountId: ACCOUNTS.person, by: ACCOUNTS.person };
     const wrong: Readonly<Record<string, string>> = {
       "another of theirs": await tokenFor("ports", {
@@ -840,6 +848,11 @@ describe("gh's tunnel into it", () => {
         accountId: AGENT,
         codespace: one.id,
         by: ACCOUNTS.person,
+      }),
+      "on a token that isn't there": await tokenFor("ports", {
+        ...own,
+        codespace: one.id,
+        openedWith: "t-gone",
       }),
       "not a token": "ght1.x.y",
     };
@@ -878,6 +891,11 @@ describe("gh's tunnel into it", () => {
         accountId: ACCOUNTS.stranger,
         codespace: one.id,
         by: ACCOUNTS.stranger,
+      }),
+      "on a token that isn't there": await tokenFor("connect", {
+        ...own,
+        codespace: one.id,
+        openedWith: "t-gone",
       }),
       "its ports token": right,
       none: "",
@@ -1067,6 +1085,14 @@ describe("what its machine says of it", () => {
     expect((await read(c.id))?.sandboxRefused).toBeNull();
     await machineSays(c.id, { state: "Shutdown", at: 5 });
     expect((await read(c.id))?.state).toBe("Available");
+    // What's unpushed there, from its rest until it's up again. Not said, it stands.
+    const unpushed = { at: 7, clones: [], more: 0, unread: 1, cut: false };
+    expect((await read(c.id))?.unpushed).toBeNull();
+    await machineSays(c.id, { unpushed, at: at + 2 });
+    await machineSays(c.id, { state: "Shutdown", at: at + 3 });
+    expect((await read(c.id))?.unpushed).toEqual(unpushed);
+    await machineSays(c.id, { unpushed: null, at: at + 4 });
+    expect((await read(c.id))?.unpushed).toBeNull();
     // One deleted since is nobody's to keep, and isn't an error.
     await machineSays("r-none", { state: "Shutdown" });
   });
