@@ -40,14 +40,24 @@ void describe("a codespace's name", () => {
     strictEqual(names.size, 200);
   });
 
-  void it("numbers those made together, and keeps each within GitHub's length", () => {
-    deepStrictEqual(Codespace.displayNames("harbor", 1), ["harbor"]);
-    deepStrictEqual(Codespace.displayNames("harbor", 3), [
+  void it("numbers each from 1, past the person's own, and keeps each within GitHub's length", () => {
+    const none = new Set<string>();
+    deepStrictEqual(Codespace.displayNames("harbor", 1, none), ["harbor-1"]);
+    deepStrictEqual(Codespace.displayNames("harbor", 3, none), [
       "harbor-1",
       "harbor-2",
       "harbor-3",
     ]);
-    for (const name of Codespace.displayNames("x".repeat(48), 20))
+    // A second on the same repository, and a gap left by one deleted, are filled in order.
+    deepStrictEqual(
+      Codespace.displayNames(
+        "harbor",
+        2,
+        new Set(["harbor-1", "harbor-3", "notes-1"]),
+      ),
+      ["harbor-2", "harbor-4"],
+    );
+    for (const name of Codespace.displayNames("x".repeat(48), 20, none))
       ok(name.length <= Codespace.MAX_DISPLAY_NAME);
   });
 

@@ -34,13 +34,17 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
   {c.standing === "standing_by" && c.state === "Shutdown" ? <span>Wakes when an agent starts</span> : c.neverRan ? <span>Made <Time at={c.createdAt} /></span> : <span>Last used <Time at={c.lastUsedAt} /></span>}
 </p>
 {ended !== null && (
-  <p class="cs-note">
-    It won't open, because your access to {where} ended.
-    {c.savedAs !== null && <>{" "}What you hadn't pushed is saved there as <code>{c.savedAs}</code>, for its owners.</>}
-    {c.savedAs === null && c.saveFailed && <>{" "}githost couldn't save what you hadn't pushed there, and keeps trying.</>}
-    {c.unkept.length > 0 && <>{" "}What's in {listed(c.unkept)} isn't saved, because githost can't push there for you.</>}
-    {" "}Given access again before <Time at={ended} format="date" />, you'll find it as you left it.
-  </p>
+  <div class="cs-ended">
+    <p class="cs-note">It won't open, because your access to {where} ended. Given access again before <Time at={ended} format="date" />, you'll find it as you left it.</p>
+    {c.savedAs !== null && (
+      <>
+        <p class="cs-note">What you hadn't pushed is saved there, for its owners, on the branch</p>
+        <p class="cs-note"><code class="cs-branch">{c.savedAs}</code></p>
+      </>
+    )}
+    {c.savedAs === null && c.saveFailed && <p class="cs-note">githost couldn't save what you hadn't pushed there, and keeps trying.</p>}
+    {c.unkept.length > 0 && <p class="cs-note">What's in {listed(c.unkept)} isn't saved, because githost can't push there for you.</p>}
+  </div>
 )}
 {c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}
@@ -49,4 +53,6 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
   .cs-facts > span { min-width: 0; overflow-wrap: anywhere; }
   .cs-facts a { color: var(--fg-default); }
   .cs-note { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
+  .cs-ended { display: flex; flex-direction: column; gap: var(--space-line); }
+  .cs-branch { overflow-wrap: anywhere; user-select: all; }
 </style>

@@ -22,7 +22,7 @@ import PageHeader from "../../components/PageHeader.astro";
 import Time from "../../components/Time.astro";
 import Layout from "../../layouts/Layout.astro";
 import { machineTimeOf } from "../../lib/account/billing";
-import { codespacesAvailable, makeOwn, mayUseOn, type MayUse } from "../../lib/account/codespaces";
+import { makeOwn, mayUseOn, type MayUse } from "../../lib/account/codespaces";
 import { myRepos } from "../../lib/account/repos";
 import { viewerRef } from "../../lib/account/read";
 import { formText } from "../../lib/form";
@@ -35,7 +35,6 @@ const { services, me } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`, 303);
 if (me.kind !== "user") return Astro.rewrite("/404");
 /** Whether this githost makes codespaces of people's own: closed, the page is one line and does nothing. */
-const open = await codespacesAvailable(services);
 const q = Astro.url.searchParams;
 type Found = Extract<RepoRead, { moved: false }>;
 /** The repository a form names, as the viewer reads it; what to say of the name otherwise. */
@@ -68,7 +67,7 @@ let setup = form === null || form.has("setup");
 let setupFor = field("setupFor");
 let refused: string | null = null;
 
-if (form !== null && open) {
+if (form !== null) {
   const on = repo === "" ? null : await named(repo);
   if (typeof on === "string") refused = on;
   else if (on !== null && setup && setupFor !== on.detail.name && strange(on)) {
@@ -102,9 +101,7 @@ if (form !== null && open) {
   Astro.response.status = 422;
 }
 
-const [time, mine, use] = open
-  ? await Promise.all([machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null), form === null ? useOf() : null])
-  : [null, { items: [], next: null, omitted: 0 }, null];
+const [time, mine, use] = await Promise.all([machineTimeOf(services, viewerRef(services).accountId), myRepos(services, null), form === null ? useOf() : null]);
 /** Of the repository a link filled in: whether they may, and whose setup it is. */
 async function useOf(): Promise<MayUse | null> {
   if (repo === "") return null;
@@ -122,9 +119,8 @@ const left = time === null || time.limitMicros === null ? null : Math.max(0, tim
 const over = left === 0;
 ---
 <Layout title="New codespace">
-  {!open ? <PageHeader title="New codespace" description="Codespaces aren't available on this githost." /> : <>
   <PageHeader title="New codespace">
-    <Fragment slot="description">A computer of yours on githost, for you and your agents. Only you can open it.</Fragment>
+    <Fragment slot="description">A cloud machine running Claude Code, signed in as you, where your agents work. Only you can open it.</Fragment>
   </PageHeader>
   {refused !== null && <Flash variant="danger" title="Not made." focus>{refused}</Flash>}
   {use?.may === false && <Flash variant="attention" live={false}>{use.said}{use.mine !== null && <>{" "}<a href={`${orgSettingsPath(use.mine)}/codespaces`}>Change it</a></>}{use.ask !== null && <>{" "}One of its <a href={orgPeoplePath(use.ask)}>owners</a> can change that.</>}</Flash>}
@@ -167,7 +163,7 @@ const over = left === 0;
         <div class="field">
           <label for="cn-name">Name <span class="hint">(optional)</span></label>
           <input id="cn-name" name="name" type="text" maxlength={MAX_DISPLAY_NAME} value={name} autocomplete="off" placeholder="The repository's name" aria-describedby="cn-name-hint" />
-          <span class="hint" id="cn-name-hint" data-cn-names>{count > 1 ? `Each gets a number after it: ${base}-1 to ${base}-${String(count)}.` : ""}</span>
+          <span class="hint" id="cn-name-hint" data-cn-names>{`${count > 1 ? "Each gets" : "It gets"} the next number after it that none of yours has, as ${base}-1.`}</span>
         </div>
         <div class="field">
           <label for="cn-count">How many</label>
@@ -194,12 +190,11 @@ const over = left === 0;
       <ol>
         <li class="cn-own"><span><strong>It opens on a terminal, in your repository.</strong> Install what you like. <code>git push</code> and <code>gh</code> work there as you.</span></li>
         <li class="cn-agents"><span><strong>You sign in to Claude.</strong> It opens at Claude's own sign-in. Use the plan you already have. The sign-in stays on this codespace's disk.</span></li>
-        <li class="cn-agents"><span><strong>Your agents work there under their own names.</strong> They use your Claude plan, and can't reach your sign-ins or anything else of yours there. They carry on when your laptop is closed.</span></li>
+        <li class="cn-agents"><span><strong>Your agents work there under their own names.</strong> They use your Claude plan, and carry on when your laptop is closed.</span></li>
         <li><span><strong>It sleeps after 30 quiet minutes.</strong> Everything on its disk is there when you open it again. One that sleeps for 30 days is deleted, and githost tells you before.</span></li>
       </ol>
     </aside>
   </div>
-</>}
 </Layout>
 <script>
   // What the press makes and takes, as the size and the number change: the words are there without it.
@@ -217,7 +212,7 @@ const over = left === 0;
     const typed = form.querySelector<HTMLInputElement>("[name=name]")?.value.trim() ?? "";
     const repo = form.querySelector<HTMLInputElement>("[name=repo]")?.value.split("/")[1]?.trim() ?? "";
     const base = typed !== "" ? typed : repo !== "" ? repo : "codespace";
-    if (names) names.textContent = count === 1 ? "" : `Each gets a number after it: ${base}-1 to ${base}-${String(count)}.`;
+    if (names) names.textContent = `${count > 1 ? "Each gets" : "It gets"} the next number after it that none of yours has, as ${base}-1.`;
     if (!cost || !hour || !(micros > 0)) return;
     const left = Number(form.querySelector<HTMLElement>("[data-cn-cost]")?.dataset["left"] ?? "");
     const hours = left > 0 ? Math.floor(left / (micros * count)) : null;

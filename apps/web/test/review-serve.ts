@@ -28,8 +28,7 @@ const SIGN_IN: Service.SignInInfo = {
   ],
   claimOpen: true,
   machines: true,
-  // CODESPACES=closed serves it as a githost that makes none of people's own.
-  codespaces: process.env["CODESPACES"] !== "closed",
+  codespaces: true,
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {
