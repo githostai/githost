@@ -334,7 +334,8 @@ const DIRECTORY = {
   agents: [
     { id: 2 ** 40 + 1, owner_id: 101, name: "scout" },
     { id: 2 ** 40 + 2, owner_id: 101, name: "lookout" },
-  ],
+    { id: 2 ** 40 + 3, owner_id: 101, name: "ranger", retired_at: 5 },
+  ] as { id: number; owner_id: number; name: string; retired_at?: number }[],
   repos: [
     { id: 501, owner_id: 101, name: "kiosk" },
     { id: 502, owner_id: 102, name: "kiosk" },
@@ -439,7 +440,7 @@ function agentRow(
     owner: owner?.login ?? "",
     owner_type: owner?.type ?? "User",
     name: g.name,
-    retired_at: null,
+    retired_at: g.retired_at ?? null,
     revoked: 0,
     created_at: 1,
     placeholder: 0,
@@ -510,7 +511,9 @@ function directoryRows(
       const name: unknown = pair[1];
       return DIRECTORY.agents.flatMap((g) => {
         const row = agentRow(g);
-        return row.owner === owner && g.name === name
+        return row.owner === owner &&
+          g.name === name &&
+          (row.retired_at === null || !sql.includes("g.retired_at IS NULL"))
           ? [
               {
                 ...row,
