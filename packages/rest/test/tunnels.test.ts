@@ -90,15 +90,32 @@ void describe("the Dev Tunnels management API", () => {
     );
   });
 
-  void it("keeps no ports: a read finds none, a create echoes, a delete is done", async () => {
+  void it("lists what listens in the machine, each private, as gh reads it", async () => {
+    const { deps, counts } = world(stranger);
+    const call = (path: string[]) =>
+      tunnelCall(deps, "GET", [NAME, ...path], AUTH, undefined);
+    const vite = {
+      tunnelId: NAME,
+      clusterId: "githost",
+      portNumber: 5173,
+      protocol: "auto",
+      labels: ["UserForwardedPort"],
+      description: "node",
+      // gh panics on a port without it.
+      accessControl: { entries: [] },
+    };
+    assert.deepEqual((await call(["ports"])).body, {
+      value: [{ ...vite, portNumber: 3000, description: "" }, vite],
+    });
+    assert.equal(total(counts), 1);
+    assert.deepEqual((await call(["ports", "5173"])).body, vite);
+    await assert.rejects(call(["ports", "8080"]), (e) => status(e) === 404);
+  });
+
+  void it("keeps no ports: a create echoes, a delete is done", async () => {
     const { deps } = world(stranger);
     const call = (method: string, path: string[], body?: unknown) =>
       tunnelCall(deps, method, [NAME, ...path], AUTH, body);
-    assert.deepEqual((await call("GET", ["ports"])).body, { value: [] });
-    await assert.rejects(
-      call("GET", ["ports", "8080"]),
-      (e) => status(e) === 404,
-    );
     assert.deepEqual(
       (await call("PUT", ["ports", "8080"], { protocol: "auto" })).body,
       {
@@ -115,5 +132,21 @@ void describe("the Dev Tunnels management API", () => {
     });
     assert.equal((await call("DELETE", ["ports", "8080"])).status, 200);
     await assert.rejects(call("PUT", ["ports", "0"]), (e) => status(e) === 404);
+  });
+
+  void it("refuses a port for anyone else, and takes gh's `private`", async () => {
+    const { deps } = world(stranger);
+    const put = (entry: Record<string, unknown>) =>
+      tunnelCall(deps, "PUT", [NAME, "ports", "5173"], AUTH, {
+        accessControl: { entries: [entry] },
+      });
+    // As gh's visibilityToAccessControlEntries writes public, org and private.
+    const org = { type: "Organizations", subjects: ["1"] };
+    for (const entry of [
+      { type: "Anonymous", subjects: [], scopes: ["connect"] },
+      { ...org, provider: "github", scopes: ["connect"] },
+    ])
+      await assert.rejects(put(entry), (e) => status(e) === 403);
+    assert.equal((await put({ ...org, scopes: [], isDeny: true })).status, 200);
   });
 });

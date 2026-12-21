@@ -1135,6 +1135,17 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "usage",
     method: "POST",
+    path: "/usage/images",
+    accepts: [service(["repo"], "usage")],
+    subrequests: 0,
+    summary:
+      "The bytes of images this payer or its agents have in the comments of someone else's public repository, {repoId, bytes, reservationId?}: a total, so a repeat counts nothing twice, and 0 once they're gone.",
+    // The reservation with its index, the repository's row, the totals and the limits; and a notice queued when it crosses 80% or 100%.
+    rows: { read: 12, written: 8 },
+  },
+  {
+    aspect: "usage",
+    method: "POST",
     path: "/usage/ci/admit",
     accepts: [service(["repo"], "admit")],
     subrequests: 0,
@@ -1543,11 +1554,12 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Ordered items from another Tenant's outbox, applied once each. Answers {applied} or {resendFrom}.",
-    // Measured at 2 and 9 for one item, 7 and 30 for five.
+    // Measured at 2 and 9 for one item, 7 and 30 for five; an agent's act also dates its owner's row
+    // (acted_elsewhere and its index), 1 read and up to 3 written.
     rows: {
       read: 4,
       written: 4,
-      each: { read: 2, written: 6, most: MAX_RECEIVE_ITEMS },
+      each: { read: 3, written: 9, most: MAX_RECEIVE_ITEMS },
     },
   },
   {
@@ -1811,8 +1823,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
-    rows: { read: 40, written: 0 },
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
+    // At its home, 32 at most. At another owner's, each repository named is checked once, about 5 rows and a
+    // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
+    rows: { read: 140, written: 0 },
   },
   {
     aspect: "status",

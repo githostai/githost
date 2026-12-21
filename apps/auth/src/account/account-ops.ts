@@ -9,7 +9,7 @@ import {
 } from "@githost/lib/claims";
 import { setSiteAdmin } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
-import type * as Audit from "@githost/lib/audit";
+import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit/audit-acts.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -940,7 +940,8 @@ async function putSiteAdmin(
   now: number,
 ): Promise<Account.Val> {
   const { context } = access;
-  if (!isClaim(access)) {
+  const claimed = isClaim(access);
+  if (!claimed) {
     const principal = principalOf(access);
     if (
       principal === undefined ||
@@ -953,10 +954,21 @@ async function putSiteAdmin(
   if (context.entity.type !== "User")
     throw invalid("Only a person can be a site administrator");
   // After the await: the row is read again by its update.
-  context.entity = AccountSql.update(context.sql, {
-    accountId: context.entity.accountId,
-    siteAdmin: body.siteAdmin,
-  });
+  context.entity = AuditActs.act(
+    context,
+    claimed
+      ? {
+          actor: Audit.NOBODY,
+          now,
+          from: { act: null, why: "instance-claimed" },
+        }
+      : { actor: AuditActs.actorOf(access), now, admin: true },
+    () =>
+      AccountSql.update(context.sql, {
+        accountId: context.entity.accountId,
+        siteAdmin: body.siteAdmin,
+      }),
+  );
   const { accountId } = context.entity;
   await SignInD1.write(SignInD1.writer(context.signin), [
     body.siteAdmin
