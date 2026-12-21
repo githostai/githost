@@ -2800,6 +2800,44 @@ describe("usage notices", () => {
     ]);
   });
 
+  it("counts its images in others' repositories, once however often told, and names them when it refuses", async () => {
+    const tell = (repoId: number, bytes: number) =>
+      ok(t(), "POST", "/usage/images", repoSvc("usage"), { repoId, bytes });
+    const stored = async (): Promise<number> =>
+      (
+        (await ok(t(), "GET", "/usage", repoSvc("usage"))) as {
+          readonly usage: { readonly storageBytes: number };
+        }
+      ).usage.storageBytes;
+    const before = await stored();
+    await tell(777_001, 300_000_000);
+    await tell(777_001, 300_000_000);
+    await tell(777_002, 900_000_000);
+    expect((await stored()) - before).toBe(1_200_000_000);
+    expect(await noticesQueued()).toMatchObject([
+      { metric: "storage", level: 100 },
+    ]);
+    const refused = await call(
+      t(),
+      "POST",
+      "/usage/reserve",
+      repoSvc("admit"),
+      {
+        repoId: 777_001,
+        bytes: 1,
+        use: "image",
+        counted: true,
+      },
+    );
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain(
+      "images you or your agents put in comments in others' public repositories (1.2 GB)",
+    );
+    await tell(777_002, 0);
+    await tell(777_001, 0);
+    expect(await stored()).toBe(before);
+  });
+
   it("tells auth when stored bytes cross 80% of the plan", async () => {
     await ok(t(), "POST", "/usage/settle", repoSvc("usage"), {
       repoId: REPOS.personRepo,
@@ -8732,6 +8770,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       state: "open",
       title: "PR " + String(number),
       authorId: A.person,
+      authorRelation: "none",
       involved: [],
       assignees: [],
       requested: [],
@@ -8981,6 +9020,30 @@ describe("the feed and reviews, as a reader sees them", () => {
       events: [],
       cursor: null,
     });
+  });
+
+  it("lists how an entry's author stood to its repository, as its Repo last said, and nothing where it hasn't", async () => {
+    const t = await fill();
+    await deliver(t, orgStream, [
+      review(8, 2, { authorRelation: "member" }),
+      review(9, 3, { authorRelation: null }),
+    ]);
+    const listed = async (): Promise<unknown[]> =>
+      reviewsOf(await ok(t, "GET", "/reviews?state=all", as("person")))
+        .reviews.filter((r) => r.number === 2 || r.number === 3)
+        .map((r) => [r.number, r.authorRelation]);
+    expect(await listed()).toEqual([
+      [3, null],
+      [2, "member"],
+    ]);
+    // Said later, with an update time no newer: a repository that tells its entries again.
+    await deliver(t, orgStream, [
+      review(10, 3, { authorRelation: "owner", updatedAt: T0 + 9 }),
+    ]);
+    expect(await listed()).toEqual([
+      [3, "owner"],
+      [2, "member"],
+    ]);
   });
 
   it("adds the people a restored repository says an entry has had, and none to one it doesn't hold", async () => {
@@ -15036,6 +15099,7 @@ describe("retention", () => {
           state: "closed",
           title: "old and closed",
           authorId: A.person,
+          authorRelation: "none",
           involved: [A.person],
           assignees: [A.person],
           requested: [],
@@ -15065,6 +15129,7 @@ describe("retention", () => {
           state: "open",
           title: "old and open",
           authorId: A.person,
+          authorRelation: "none",
           involved: [],
           assignees: [],
           requested: [],
