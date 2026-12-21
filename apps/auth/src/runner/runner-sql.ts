@@ -5,13 +5,18 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/runner/0004-tables.sql";
+import migration0005 from "../../migrations/runner/0005-revoked-by.sql";
+import migration0006 from "../../migrations/runner/0006-ends.sql";
 import back0001 from "../../migrations/runner-back/0001-by-agents.sql";
+import said0001 from "../../migrations/runner-said/0001-columns.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as Runner from "./runner.ts";
 
 /** The runner aspect's migrations, spread into the Domain's list. Append only. */
 const runnerMigrations: readonly Migration[] = [
   { aspect: "runner", version: 4, name: "tables", sql: migration0004 },
+  { aspect: "runner", version: 5, name: "revoked-by", sql: migration0005 },
+  { aspect: "runner", version: 6, name: "ends", sql: migration0006 },
   // Where a computer's credential was found leaked: a table, and an aspect, of its own.
   {
     aspect: "runner-key-found",
@@ -27,13 +32,15 @@ const runnerMigrations: readonly Migration[] = [
     name: "by-agents",
     sql: back0001,
   },
+  // What a computer says of itself: columns of Runner, an aspect of its own for the same reason.
+  { aspect: "runner-said", version: 1, name: "columns", sql: said0001 },
 ];
 
 /** The same finding of a runner's credential is recorded again after this long. */
 const KEY_FOUND_AGAIN_MS = 24 * 3600_000;
 
 const RUNNER_COLUMNS =
-  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt";
+  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt, madeWith, endsAt, claudeSignedIn, conditions";
 const PLACEMENT_COLUMNS = "accountId, agentId, runnerId, since";
 
 function selectRunner(
@@ -135,7 +142,7 @@ function insertRunner(
     .exec<Runner.Row>(
       "INSERT INTO Runner (" +
         RUNNER_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL) RETURNING " +
         RUNNER_COLUMNS,
       params.accountId,
       params.id,
@@ -149,6 +156,8 @@ function insertRunner(
       params.lastUsedAt ?? null,
       params.revokedAt ?? null,
       params.revokedBy ?? null,
+      params.madeWith ?? null,
+      params.endsAt ?? null,
     )
     .one();
   return Runner.fromRow(row);
@@ -216,6 +225,37 @@ function revokeRunner(
   return row === undefined ? undefined : Runner.fromRow(row);
 }
 
+/** A live computer's end, moved to `endsAt` (the caller keeps the earlier). */
+function setRunnerEnd(sql: SqlStorage, ref: Runner.Ref, endsAt: number): void {
+  sql.exec(
+    "UPDATE Runner SET endsAt = ? WHERE accountId = ? AND id = ? AND revokedAt IS NULL",
+    endsAt,
+    ref.accountId,
+    ref.id,
+  );
+}
+
+/** A page of the live computers `createdBy` added here by `by`, by RunnerAddedBy. */
+function listAddedBy(
+  sql: SqlStorage,
+  accountId: number,
+  createdBy: number,
+  by: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ id: string }>(
+      "SELECT id FROM Runner INDEXED BY RunnerAddedBy WHERE accountId = ? AND createdBy = ? AND " +
+        "kind = 'local' AND revokedAt IS NULL AND createdAt <= ? LIMIT ?",
+      accountId,
+      createdBy,
+      by,
+      limit,
+    )
+    .toArray()
+    .map((row) => row.id);
+}
+
 /** Its socket opened or closed at `link.at`: kept unless what's kept is as new. Whether it was. */
 function linkRunner(
   sql: SqlStorage,
@@ -234,6 +274,26 @@ function linkRunner(
     link.online ? 1 : 0,
   );
   return cursor.rowsWritten > 0;
+}
+
+/** What it says of itself, told at `said.at`: kept unless what's kept is as new. */
+function saidRunner(
+  sql: SqlStorage,
+  ref: Runner.Ref,
+  said: Pick<Runner.Val, "claudeSignedIn" | "conditions"> & {
+    readonly at: number;
+  },
+): void {
+  sql.exec(
+    "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, saidAt = ? WHERE accountId = ? AND id = ? " +
+      "AND (saidAt IS NULL OR saidAt < ?)",
+    said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
+    JSON.stringify(said.conditions),
+    said.at,
+    ref.accountId,
+    ref.id,
+    said.at,
+  );
 }
 
 /**
@@ -496,8 +556,11 @@ export {
   countLiveRunners as countLive,
   insertRunner as insert,
   setRunnerCapacity as setCapacity,
+  setRunnerEnd as setEnd,
+  listAddedBy,
   revokeRunner as revoke,
   linkRunner as link,
+  saidRunner as said,
   setKeyFound,
   selectKeyFound,
   dropKeyFound,

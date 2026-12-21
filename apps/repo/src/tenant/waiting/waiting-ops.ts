@@ -69,10 +69,19 @@ function wrote(context: Tenant.Context, e: Ingest.FeedEvent): void {
   if (!WRITES.has(e.kind) || e.actorId === null || number === undefined) return;
   const { actorId, repoId } = e;
   const asked = e.involved.filter((id) => id !== actorId);
+  // Said by the agent as it wrote: a comment's `asks` (IssuesOps.commentOn).
+  const asks = e.payload["asks"] === true;
   aside(context, undefined, () => {
     WaitingSql.answered(context.sql, repoId, number, actorId);
     if (isAgentId(actorId) && asked.length > 0)
-      WaitingSql.ask(context.sql, actorId, { repoId, number }, asked, e.at);
+      WaitingSql.ask(
+        context.sql,
+        actorId,
+        { repoId, number },
+        asked,
+        e.at,
+        asks,
+      );
   });
 }
 
@@ -146,6 +155,7 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
         repoId: a.repoId,
         thing: "issue/" + String(a.number),
         at: a.at,
+        ...(a.asks === 1 ? { asks: true } : {}),
       })),
   ];
   const facts: Waiting.Fact[] = WaitingSql.selectOpenPulls(sql, id, MAX_PULLS)

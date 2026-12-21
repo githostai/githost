@@ -56,6 +56,7 @@ interface Fakes {
   readonly batches: number[];
   readonly disks: Inbound.RunnerDiskMessage[];
   readonly links: Inbound.RunnerLinkMessage[];
+  readonly said: Inbound.RunnerSaidMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
   readonly backs: Inbound.RunnerBackMessage[];
   readonly machines: Inbound.RunnerMachineMessage[];
@@ -91,6 +92,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     batches: [],
     disks: [],
     links: [],
+    said: [],
     removed: [],
     backs: [],
     machines: [],
@@ -189,6 +191,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async sendLink(message) {
         if (f.failSends) throw new Error("queue unavailable");
         f.links.push(message);
+      },
+      async sendSaid(message) {
+        if (f.failSends) throw new Error("queue unavailable");
+        f.said.push(message);
       },
       async sendRemoved(message) {
         if (f.failSends) throw new Error("queue unavailable");
@@ -2031,6 +2037,52 @@ describe("sessions", () => {
         claudeCodeVersion: null,
       },
     });
+  });
+
+  it("tells its owner's Account whether Claude Code is signed in on a computer and what stands on it, once each time either changes", async () => {
+    const f = await buildWorld();
+    const report = async (
+      said: Pick<RunnerQueue.Report, "conditions" | "claude_signed_in">,
+    ): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        ...said,
+      });
+      await drain();
+    };
+    const OUT = "Couldn't find a Claude Code sign-in on this computer";
+    await report({ claude_signed_in: false, conditions: [OUT] });
+    await report({ claude_signed_in: false, conditions: [OUT] });
+    expect(f.said).toMatchObject([
+      {
+        kind: "runner/said",
+        ownerId: 101,
+        runner: "rn1",
+        claudeSignedIn: false,
+        conditions: [OUT],
+      },
+    ]);
+    // Its queue couldn't be reached: told once it can, as things stand then.
+    f.failSends = true;
+    await report({ claude_signed_in: false, conditions: [] });
+    f.failSends = false;
+    await report({ claude_signed_in: true, conditions: [] });
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName(RN1),
+      (_instance: RunnerQueueDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+      },
+    );
+    await drain();
+    expect(f.said.slice(1)).toMatchObject([
+      { claudeSignedIn: true, conditions: [] },
+    ]);
+    // An older githostd that doesn't say: not known.
+    await report({ conditions: [] });
+    expect(f.said.at(-1)).toMatchObject({ claudeSignedIn: null });
+    expect(f.said).toHaveLength(3);
   });
 
   it("drops a version that isn't one from a report, and keeps the rest of it", async () => {

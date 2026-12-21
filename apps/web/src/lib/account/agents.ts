@@ -1,21 +1,36 @@
 // Agents as the agents settings pages read and write them, a person's or an organization's, on
 // auth's agents client with the viewer's seal: the owner's list (its Account's GET /agents, by
-// name), and creating, revoking and restoring one. Creating and restoring mint the agent's token
-// (auth's first or restored token) by design, so the page shows it once, in the POST's response,
-// never in a URL, where histories and logs would keep it. The rows are lib/agents.ts's OwnedAgent.
+// name), and creating, revoking and restoring one. Creating names the repositories it works in, and leads
+// to saying what it should do. Restoring mints the agent's token by design, so the page shows it once, in
+// the POST's response, never in a URL, where histories and logs would keep it. The rows are
+// lib/agents.ts's OwnedAgent.
 //
 // Bounds, in subrequests: listOwned 1 (the owner's Account), and with `stats` 1 more (the owner's
-// Tenant's GET /feed/agents for the page's ids); agentsAction 1 to create (2 with a model or effort chosen), 2 to
-// revoke or restore (the owner's Account resolves the name, then the agent's own Account acts).
+// Tenant's GET /feed/agents for the page's ids); agentsAction 1 to create (1 more to find the repositories named, 1 with a model or effort chosen), 2 to
+// revoke or restore (the owner's Account resolves the name, then the agent's own Account acts); newAgentSecrets 2.
 
 import * as AgentsClient from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
 import type * as Credential from "@githost/auth/credential";
+import { reposByNames } from "@githost/directory/read";
+import { ORDINARY_WORK } from "@githost/lib/grant";
 import { HttpError } from "@githost/lib/http-error";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { OwnedAgent } from "../agents";
 import { formText } from "../form";
+import { sessionsPath } from "../format";
+import {
+  MOST_NAMED,
+  MOST_OWNERS,
+  ownersOf,
+  NO_REPOSITORY,
+  repoParts,
+  typedRepos,
+  whyNotGiven,
+  type NamedRepo,
+} from "../new-agent";
+import { secretChoices, type SecretChoices } from "../secrets/secrets";
 import { postedRunsOn } from "../runs-on";
 import type { Services } from "../services/request";
 
@@ -35,15 +50,11 @@ export interface AgentsPage {
 /** How many agents a page lists. */
 export const AGENTS_PAGE = 50;
 
-/** A token just made for an agent, to show once: whose, its secret, and what it is. */
+/** A restored agent's new token, to show once: whose, its secret, and what it is. */
 export interface ShownToken {
   readonly agent: string;
-  /** "created" or "restored": what the page says happened. */
-  readonly why: "created" | "restored";
   readonly secret: string;
   readonly view: Credential.View;
-  /** It was created, but the model and effort chosen with it weren't kept. */
-  readonly modelUnset?: boolean;
 }
 
 const accountAccess = async (s: Services, on: string | null) => ({
@@ -154,42 +165,138 @@ function nameOf(login: string, owner: AgentsOwner): string | null {
     : null;
 }
 
+/** What a refused form was sent with, shown again. */
+export interface SentAgent {
+  readonly login: string;
+  readonly name: string;
+  readonly repos: readonly NamedRepo[];
+  readonly runsOn: {
+    readonly model: string;
+    readonly effort: string;
+    readonly modelName: string;
+  };
+  readonly secrets: readonly string[];
+}
+
+/** Why a new agent wasn't made: `why` for the form, unless it's beside the repositories it's about. */
+export interface RefusedAgent {
+  readonly formError: string;
+  /** What `formError` is under: the agent named, where only its repositories are in the way. */
+  readonly title: string;
+  readonly sent: SentAgent;
+}
+
+const NOT_SAVED = "Couldn't save.";
+
+/** The ids of the repositories typed, in order: NO_REPOSITORY where no repository has the name. */
+async function idsOf(s: Services, typed: readonly string[]): Promise<number[]> {
+  const asked = typed.flatMap((name) => repoParts(name) ?? []);
+  if (asked.length === 0) return typed.map(() => NO_REPOSITORY);
+  s.budget.spend("directory repos by name");
+  const found = (await reposByNames(await s.directory(), asked)).values();
+  return typed.map((name) =>
+    repoParts(name) === null
+      ? NO_REPOSITORY
+      : (found.next().value?.id ?? NO_REPOSITORY),
+  );
+}
+
+/**
+ * The secrets the new agent form offers a person (githost#159). null where they couldn't be read: an agent
+ * can be made without choosing any, so the form still shows.
+ */
+export function newAgentSecrets(
+  s: Services,
+  owner: AgentsOwner,
+): Promise<SecretChoices | null> {
+  return secretChoices(s, {
+    kind: "user",
+    id: owner.id,
+    login: owner.login,
+  }).catch((e: unknown) => {
+    if (e instanceof HttpError) return null;
+    throw e;
+  });
+}
+
 /**
  * The agents pages' POST (create, revoke, restore), for /settings/agents and /orgs/:org/agents:
- * where to redirect (303), the create form's error to show, or a token to show once. auth decides
+ * where to redirect (303), why the create form was refused, or a restored agent's token to show once. auth decides
  * who may: a refusal other than a bad name comes back as a `failed=` flash; a 5xx throws.
  */
 export async function agentsAction(
   s: Services,
   form: FormData,
-  at: { owner: AgentsOwner; here: string },
+  at: { owner: AgentsOwner; org: boolean; here: string },
 ): Promise<
-  { redirect: string } | { formError: string } | { shown: ShownToken } | null
+  | { redirect: string }
+  | { refused: RefusedAgent }
+  | { shown: ShownToken }
+  | null
 > {
   const action = formText(form, "action");
   const login = formText(form, "login").trim();
+  const texts = (field: string) =>
+    form.getAll(field).filter((v) => typeof v === "string");
+  const typed = typedRepos(texts("repo"));
+  const sent: SentAgent = {
+    login,
+    name: formText(form, "name").trim(),
+    repos: typed.map((name) => ({ typed: name, why: null })),
+    runsOn: {
+      model: formText(form, "model"),
+      effort: formText(form, "effort"),
+      modelName: formText(form, "model-name").trim(),
+    },
+    secrets: texts("secret"),
+  };
+  const refuse = (formError: string, title = NOT_SAVED) => ({
+    refused: { formError, title, sent },
+  });
+  let ids: readonly number[] = [];
   const flash = (q: Record<string, string>) =>
     `${at.here}?${new URLSearchParams(q)}`;
   try {
     if (action === "create") {
-      const display = formText(form, "name").trim();
       if (login === "")
-        return {
-          formError: "Give the agent a login: letters, digits and hyphens.",
-        };
+        return refuse("Give the agent a login: letters, digits and hyphens.");
       const runsOn = postedRunsOn(form);
-      if (runsOn.wrong !== null) return { formError: `${runsOn.wrong}.` };
+      if (runsOn.wrong !== null) return refuse(`${runsOn.wrong}.`);
+      const owners = ownersOf(typed);
+      if (owners.length > MOST_OWNERS)
+        return refuse(
+          `Name repositories of at most ${String(MOST_OWNERS)} owners as you make it. These are of ${String(owners.length)}: ${owners.join(", ")}.`,
+          `${login} isn't made yet.`,
+        );
+      if (typed.length > MOST_NAMED)
+        return refuse(
+          `Name at most ${String(MOST_NAMED)} repositories here. You can add more once it's made.`,
+        );
+      ids = await idsOf(s, typed);
       const made = await s.withSeal(async (on) => {
         s.budget.spend("auth create agent");
-        return AgentsClient.createAgent(
+        return AgentsClient.createAgentWithoutToken(
           await accountAccess(s, on),
           { accountId: at.owner.id },
           {
             name: login,
-            displayName: display !== "" ? display : null,
+            displayName: sent.name !== "" ? sent.name : null,
             budget: null,
-            grant: null,
+            // Named one by one, and the ordinary work there (githost#648). With none named it has no
+            // ceiling yet: it's set by where it's added.
+            grant:
+              ids.length === 0
+                ? null
+                : {
+                    scopes: ORDINARY_WORK,
+                    repos: ids,
+                    refs: null,
+                    paths: null,
+                    expiresAt: null,
+                    makesRepos: false,
+                  },
             mayStart: true,
+            secrets: sent.secrets,
           },
         );
       });
@@ -206,18 +313,23 @@ export async function agentsAction(
             );
           });
         } catch (e) {
-          // The agent is made and its token is shown only now: say what's missing beside it.
+          // The agent is made: say what's missing where it's started.
           if (!(e instanceof HttpError)) throw e;
           unset = true;
         }
+      // What it wasn't given after all, and what it only takes part in, go with it, for the start form to say before
+      // it's given any work.
+      const named = (which: readonly number[], key: string) =>
+        typed.flatMap((name, k) =>
+          which.includes(ids[k] ?? NO_REPOSITORY)
+            ? [`&${key}=${encodeURIComponent(name)}`]
+            : [],
+        );
       return {
-        shown: {
-          agent: made.agent.login,
-          why: "created",
-          modelUnset: unset,
-          secret: made.token.token,
-          view: made.token.view,
-        },
+        redirect: `${sessionsPath(made.agent.login, {
+          start: "1",
+          made: unset ? "no-model" : "1",
+        })}${[...named(made.notGiven, "without"), ...named(made.takesPart, "part")].join("")}`,
       };
     }
     if (action === "revoke" || action === "restore") {
@@ -246,7 +358,6 @@ export async function agentsAction(
       return {
         shown: {
           agent: back.agent.login,
-          why: "restored",
           secret: back.token.token,
           view: back.token.view,
         },
@@ -255,13 +366,24 @@ export async function agentsAction(
     return null;
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    if (action === "create")
+    if (action === "create" && e.type === "repositories-not-given")
       return {
-        formError:
-          e.status === 422
-            ? `That login won't do: ${e.message}.`
-            : `The agent wasn't created: ${e.message}.`,
+        refused: {
+          formError: `${typed.length === 1 ? "The repository you named" : "One of these repositories"} needs a change.`,
+          title: `${login} isn't made yet.`,
+          sent: {
+            ...sent,
+            repos: whyNotGiven(
+              typed,
+              ids,
+              e.errors ?? [],
+              at.org ? at.owner.login : null,
+            ),
+          },
+        },
       };
+    if (action === "create")
+      return refuse(`The agent wasn't created: ${e.message}.`);
     return { redirect: flash({ failed: `That didn't work: ${e.message}.` }) };
   }
 }

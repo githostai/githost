@@ -45,6 +45,7 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialSql from "./credential-sql.ts";
 import * as EndingOps from "./ending-ops.ts";
+import * as TokenRunnersOps from "./token-runners-ops.ts";
 
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
@@ -355,6 +356,7 @@ async function verify(
       token.kind === "s"
         ? { siteAdmin: entity.siteAdmin, signedIn: token.openedBy === null }
         : null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -364,6 +366,19 @@ async function verify(
     token.expiresAt,
   );
   return { seal, ...answer };
+}
+
+/** What an agent's grant lets it do, to be told beside its seal (Credential.Verified). Its own row: no call. */
+function grantSaid(
+  context: Account.Context,
+): Pick<Credential.Verified, "grantScopes"> {
+  const { entity, sql } = context;
+  if (entity.type !== "Bot") return {};
+  const covers = AgentsOps.coverOf(
+    context,
+    AgentsSql.selectGrant(sql, entity.accountId)?.grant ?? null,
+  );
+  return covers === null ? {} : { grantScopes: covers.scopes };
 }
 
 /**
@@ -474,6 +489,7 @@ async function verifySessionToken(
     expiresAt: token.expiresAt,
     rate,
     viewer: null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -1056,6 +1072,7 @@ async function verifyBrowser(
     expiresAt: row.expiresAt,
     rate,
     viewer: null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -1118,6 +1135,7 @@ async function verifyAgentBrowser(
     expiresAt: row.expiresAt,
     rate,
     viewer: null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const principal = principalOf(context, entity, token, grantVersion, chain);
@@ -2167,7 +2185,10 @@ const noSuchToken = (): HttpError =>
     message: "No such live token",
   });
 
-/** Revoke a personal token; the sessions its sign-in opened end with it. */
+/**
+ * Revoke a personal token; the sessions its sign-in opened end with it, and the computers it added
+ * (TokenRunnersOps).
+ */
 function revokeToken(
   context: Account.Context,
   tokenId: string,
@@ -2186,6 +2207,7 @@ function revokeToken(
     CredentialSql.revoke(context.sql, ref, now),
   );
   CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
+  TokenRunnersOps.queueRunnersEnd(context, tokenId, now);
   scheduleAfterChange(context);
   return AgentsOps.bumpGrantVersion(context, now);
 }
@@ -2453,9 +2475,13 @@ function changeToken(
     old.expiresAt !== next.expiresAt;
   if (!limitsMoved && old.name === next.name)
     return { view: viewOf(old), bumped: false };
-  const changed = AuditActs.act(context, { actor, now }, () =>
-    CredentialSql.change(context.sql, ref, next),
-  );
+  const changed = AuditActs.act(context, { actor, now }, () => {
+    const val = CredentialSql.change(context.sql, ref, next);
+    // The computers it added end no later than it does (githost#549).
+    if (next.expiresAt !== null && next.expiresAt !== old.expiresAt)
+      TokenRunnersOps.queueRunnersEnd(context, tokenId, next.expiresAt);
+    return val;
+  });
   if (changed === undefined) throw noSuchToken();
   if (!limitsMoved) return { view: viewOf(changed), bumped: false };
   // What it may do moved: the sessions its sign-ins opened end, as on revoking, and an agent's
@@ -2606,6 +2632,7 @@ function endCredentials(
       now,
     );
     ConnectorSql.revokeAll(context.sql, now);
+    TokenRunnersOps.queueRunnersEnd(context, null, now);
     return ended.length;
   });
 }

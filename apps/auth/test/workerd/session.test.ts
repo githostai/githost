@@ -119,7 +119,7 @@ async function program(
   );
 }
 
-/** The principal a seal from auth names. */
+/** The principal a seal from auth names, a stopped one's too. */
 async function principalIn(bearer: string): Promise<Principal> {
   const opened = await getAuthClaims(
     new Request("https://auth/", {
@@ -131,6 +131,7 @@ async function principalIn(bearer: string): Promise<Principal> {
         env.SERVICE_PUBLIC_KEYS,
       ),
       self: "auth",
+      whileStopped: () => true,
     },
   );
   if (opened?.claims.kind !== "agent") throw new Error("not an agent's seal");
@@ -5289,6 +5290,11 @@ describe("what a move writes (#373)", () => {
       "2 INSERT INTO actor_queue",
     ]);
     expect(first.written).toBe(4);
+    // What it reads (#373): the agent, its session, its open session once for the compact state, the
+    // run and what stops it, the stream's cursor and the queue. Before the open session was read once
+    // and the run's delivery queued without reading the cursor again: 28, 28 and 27. Before the
+    // session was read once for the move and whether its home was told a moment with it: 19 each.
+    expect([asleep.read, running.read, first.read]).toEqual([17, 17, 17]);
   });
 });
 
@@ -6666,7 +6672,7 @@ describe("a session's token", () => {
     expect((await verify()).status).toBe(401);
   });
 
-  it("from the suspension, only reads, reports its usage and saves its work; one verified just before is stale", async () => {
+  it("from the suspension, only reports its usage and saves its work; one verified just before is stale", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
@@ -6700,12 +6706,9 @@ describe("a session's token", () => {
       at: anyNumber,
       by: "mona",
     });
-    // Reading is as before.
-    expect((await call(AGENT, after, "GET", "/session", null)).status).toBe(
-      200,
-    );
-    // Making, starting and retiring agents, and its own tokens, aren't.
+    // Reading, making, starting and retiring agents, and its own tokens, aren't.
     for (const [method, path] of [
+      ["GET", "/session"],
       ["POST", "/agents"],
       ["POST", "/session"],
       ["POST", "/session/wake"],
@@ -6716,9 +6719,15 @@ describe("a session's token", () => {
       ["PATCH", "/"],
     ] as const)
       expect(
-        await call(AGENT, after, method, path, {}),
+        await call(AGENT, after, method, path, method === "GET" ? null : {}),
         method + " " + path,
       ).toMatchObject({ status: 403, body: { type: "agent-stopped" } });
+    // It may still say who stopped it.
+    const tree = await call(AGENT, after, "GET", "/tree", null);
+    expect(tree).toMatchObject({
+      status: 200,
+      body: { stopped: { by: "mona" } },
+    });
     // What it spent before it heard the stop still counts.
     expect(
       (await call(AGENT, after, "POST", "/session/usage", {})).status,

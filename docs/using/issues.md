@@ -127,7 +127,7 @@ issue shows on the issue's page.
 - **The list:** a repository's Issues tab opens on its open issues, newest first. The Label, Assignee,
   Milestone and Sort menus narrow it, and the box above it shows those filters as a query you can add
   to: type words to find in titles and bodies, or any qualifier [Search](search.md) takes, such as
-  `no:assignee` or `-label:wontfix`. The menus and tabs then change their own part of what you typed.
+  `no:assignee`, `is:blocked`, `blocked-by:#12` or `-label:wontfix`. The menus and tabs then change their own part of what you typed.
 - **Search:** `is:issue is:open label:bug repo:<owner>/<repo>` and `involves:@me` find them; see
   [Search](search.md).
 - **Events:** every change is an `issues` or `issue_comment` event, with who should hear of it; see

@@ -318,11 +318,11 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     impl crate::machine_door::Machine for Nowhere {
-        fn folder(&self) -> Result<std::path::PathBuf, String> {
+        fn folder(&self, _: Option<&str>) -> Result<std::path::PathBuf, String> {
             Err("none".into())
         }
-        fn env(&self) -> Vec<(String, String)> {
-            Vec::new()
+        fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
+            Ok(Vec::new())
         }
     }
 
