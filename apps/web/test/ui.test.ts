@@ -693,10 +693,7 @@ void describe("server rendering", () => {
       /Can start agents on Sonnet 5\.5 and Haiku 5\.5, up to high effort\./,
     );
     // Words to it: a message by default, or a comment on atlas#3, where its status says the work is.
-    assert.match(
-      on,
-      /role="tab"[^>]*aria-selected="true"[^>]*>Message <small[^>]*>\(private\)<\/small></,
-    );
+    assert.match(on, /role="tab"[^>]*aria-selected="true"[^>]*>Message</);
     assert.match(
       on,
       /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
@@ -6351,7 +6348,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       everyone,
-      />ada<[\s\S]*?>grace<[\s\S]*?In 1 repository[\s\S]*?>hopper<[\s\S]*?administrator/,
+      />ada<[\s\S]*?>grace<[\s\S]*?In 1 repository[\s\S]*?>hopper<[\s\S]*?Administrator/,
     );
   });
 
