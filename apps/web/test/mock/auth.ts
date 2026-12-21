@@ -548,7 +548,11 @@ async function runnerRoutes(
   if (method === "GET" && path === "/runners")
     return json(
       JSON.stringify({
-        runners: [mine],
+        // ada's studio is off: its person stopped githost-runner there.
+        runners:
+          at.name === "a101"
+            ? [mine, { ...mine, id: "r3", name: "studio", online: false }]
+            : [mine],
         removed:
           at.name === "a101"
             ? [

@@ -97,6 +97,7 @@ function account(): Account.Val {
 function runner(): Runner.View {
   return {
     ...RUNNER_FIXTURES.get.answer,
+    online: true,
     createdBy: 101,
     createdAt: Date.UTC(2026, 10, 2),
     lastUsedAt: Date.UTC(2026, 11, 9, 11, 0),
@@ -348,6 +349,19 @@ function sessions(): Record<
     wakeRefused: null,
     waitsUntil: null,
   });
+  // Asleep on a computer its person stopped: before the stop, and at work as it came.
+  const s10 = waiting("s10", {
+    state: "asleep",
+    runner: "r3",
+    wakeRefused: null,
+    waitsUntil: null,
+  });
+  const s11 = waiting("s11", {
+    state: "asleep",
+    runner: "r3",
+    wakeRefused: "studio was stopped by its person",
+    waitsUntil: null,
+  });
   const s4 = waiting("s4", { unheardAt: at - 900_000 });
   // In a role from a repository ada can't read.
   const s5 = waiting("s5", {
@@ -360,7 +374,7 @@ function sessions(): Record<
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
-      byId: { s1, s2, s3, s4, s6, s7, s8 },
+      byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
     // scout's one session waits for budget: its $5 spent.
