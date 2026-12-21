@@ -66,6 +66,7 @@ import {
 import { archivedRefs, removeArchived } from "./archived-tools.ts";
 import { commitFiles } from "./commit-tools.ts";
 import { saveWikiPage, wikiPages } from "./wiki-tools.ts";
+import { askForKey } from "./key-tools.ts";
 import { promote } from "./promote-tools.ts";
 import { overlaps } from "./overlap-tool.ts";
 import { showOpen } from "./view-tools.ts";
@@ -107,6 +108,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   wikiPages,
   archivedRefs,
   removeArchived,
+  askForKey,
   promote,
   projects,
   projectView,

@@ -93,7 +93,7 @@ function appendPart(
         COLUMNS +
         ", tail, tailAt) VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?) " +
         "ON CONFLICT (accountId, session) DO UPDATE SET " +
-        "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = excluded.finalAt, " +
+        "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = coalesce(finalAt, excluded.finalAt), " +
         "tail = CASE WHEN excluded.tailAt IS NULL THEN tail ELSE excluded.tail END, " +
         "tailAt = coalesce(excluded.tailAt, tailAt) " +
         "RETURNING " +

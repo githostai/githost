@@ -48,6 +48,7 @@ import {
 import { exactly, type Paged } from "../paging";
 import { peopleStanding } from "../repo/collab";
 import { namedOf, readReviews, repoNames } from "../reviews/read";
+import { runShown } from "./condition";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
 import { readStatusLinks } from "../status-links";
@@ -1544,8 +1545,7 @@ async function profileOf(
     started: made.map((m): StartedAgent => ({
       login: `${agent.owner}/${m.login}`,
       name: m.login,
-      // Between turns, it's at rest as an asleep one is (githost#470).
-      state: m.run.resting === null ? m.run.state : "asleep",
+      state: runShown(m),
       spent: m.spend === null ? null : m.spend.spent / 1_000_000,
       budget:
         m.spend === null || m.spend.budget === null
