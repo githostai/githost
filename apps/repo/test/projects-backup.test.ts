@@ -30,6 +30,7 @@ import { testSeal } from "./seal.ts";
 const OWNER = 5801;
 const FRIEND = 5802;
 const OTHER = 5803;
+const ORG = 5804;
 
 const sealOf = (id: number): Promise<string> => {
   const sub: Principal = {
@@ -338,6 +339,44 @@ beforeAll(async () => {
       { tenantId: id, kind: "User", firstOwner: null },
     );
   }
+  // An organization, for a Project that gives its teams a role.
+  const fromAuth = async (path: string, purpose: string, body: unknown) =>
+    ok(
+      tenantOf(ORG),
+      await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { kind: "service", purpose, anonymous: true },
+      }),
+      "POST",
+      path,
+      body,
+    );
+  await addAccount(env.directory, { id: ORG, login: "b5804" });
+  await env.directory
+    .prepare("UPDATE accounts SET type = 'Organization' WHERE id = ?")
+    .bind(ORG)
+    .run();
+  await fromAuth("/", "construct", {
+    tenantId: ORG,
+    kind: "Organization",
+    firstOwner: OWNER,
+  });
+  await fromAuth("/replication/deliver", "replication", {
+    stream: { kind: "account", id: ORG },
+    events: [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: ORG,
+        login: "b5804",
+        kind: "Organization",
+        ownerId: null,
+        name: "",
+      },
+    ],
+  });
 });
 
 describe("a Project's backup", () => {
@@ -604,6 +643,65 @@ describe("a Project's backup", () => {
     );
   });
 
+  it("gives its teams' roles to the teams of the same slug where it comes back, and none to a team that isn't there", async () => {
+    const owner = await sealOf(OWNER);
+    const team = async (slug: string): Promise<number> =>
+      Number(
+        Reflect.get(
+          Object(
+            await ok(tenantOf(ORG), owner, "POST", "/reach/teams", {
+              slug,
+              name: slug,
+            }),
+          ),
+          "teamId",
+        ),
+      );
+    const deck = await team("deck");
+    const galley = await team("galley");
+    const project = await ok<Projects.ProjectVal>(
+      tenantOf(ORG),
+      owner,
+      "POST",
+      "/projects",
+      { title: "Shared with teams", ownerLogin: "b5804" },
+    );
+    await ok(projectOf(project.id), owner, "PUT", "/collaborators/teams", {
+      teams: [
+        { teamId: deck, role: "write" },
+        { teamId: galley, role: "read" },
+      ],
+    });
+    const copy = await copyOf(project.id);
+    // Each team by its slug, beside the rows that name it by id.
+    expect(copy.tables["teams"]?.rows).toEqual([
+      [deck, "deck"],
+      [galley, "galley"],
+    ]);
+    expect(
+      column(copy, "team_collaborators", "role").sort((a, b) =>
+        String(a).localeCompare(String(b)),
+      ),
+    ).toEqual(["read", "write"]);
+    await ok(projectOf(project.id), owner, "DELETE", "/");
+    // Where it comes back, deck is a team of a new id, and galley isn't there.
+    for (const id of [deck, galley])
+      await ok(tenantOf(ORG), owner, "DELETE", "/reach/teams/" + String(id));
+    const deckHere = await team("deck");
+    const moved = await bringBack(copy, []);
+    const back = await copyOf(moved.id);
+    expect(column(back, "team_collaborators", "team_id")).toEqual([deckHere]);
+    expect(column(back, "team_collaborators", "role")).toEqual(["write"]);
+    // The team's page lists it again.
+    const listed = await env.directory
+      .prepare(
+        "SELECT team_id, role FROM project_teams WHERE owner_id = ? AND project_id = ?",
+      )
+      .bind(ORG, moved.id)
+      .all();
+    expect(listed.results).toEqual([{ team_id: deckHere, role: "write" }]);
+  });
+
   it("holds the Project as it was when the export started", async () => {
     const { project } = await makeFull("One moment");
     const owner = await sealOf(OWNER);
@@ -847,7 +945,14 @@ describe("a Project's backup", () => {
     const states = copy.tables["item_states"];
     if (states === undefined) throw new Error("no item states in the copy");
     const unlogged = states.columns.filter((c) => c !== "logged");
-    const { state_log: _log, removed_tree: _tree, ...before } = copy.tables;
+    // Nor a team's role (projects/28), nor the list of teams it names.
+    const {
+      state_log: _log,
+      removed_tree: _tree,
+      team_collaborators: _teamRoles,
+      teams: _teams,
+      ...before
+    } = copy.tables;
     const old: Copy = {
       manifest: {
         ...copy.manifest,
@@ -856,7 +961,15 @@ describe("a Project's backup", () => {
           (m) => !/^projects\/(\d+)$/.test(m) || Number(m.split("/")[1]) < 24,
         ),
         tables: copy.manifest.tables
-          .filter((t) => t.name !== "state_log" && t.name !== "removed_tree")
+          .filter(
+            (t) =>
+              ![
+                "state_log",
+                "removed_tree",
+                "team_collaborators",
+                "teams",
+              ].includes(t.name),
+          )
           .map((t) =>
             t.name === "charts"
               ? { ...t, columns: kept, rows: 1 }

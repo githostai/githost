@@ -48,7 +48,8 @@ import { mintRepoSeal } from "../repo/mint.ts";
 import { directoryPort } from "../repo/ports.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
 import { wakeBy } from "./projects-export.ts";
-import { REPOSITORIES } from "./projects-export-sql.ts";
+import { REPOSITORIES, TEAMS } from "./projects-export-sql.ts";
+import { MAX_TEAMS_NAMED, teamsNamed } from "./projects-export.ts";
 import * as ProjectsRestoreSql from "./projects-restore-sql.ts";
 import type * as Projects from "./projects.ts";
 import * as ProjectsSql from "./projects-sql.ts";
@@ -140,7 +141,7 @@ function shapeOf(
     {
       migrations: manifest.migrations,
       tables: tables
-        .filter((t) => t !== REPOSITORIES)
+        .filter((t) => t !== REPOSITORIES && t !== TEAMS)
         .map((name) => ({ name, ids: {} })),
     },
     list,
@@ -208,6 +209,7 @@ interface Maps {
       }
     | undefined;
   readonly repo: (id: number) => number | undefined;
+  readonly team: (id: number) => number | undefined;
 }
 
 function mapsOf(sql: SqlStorage): Maps {
@@ -217,7 +219,14 @@ function mapsOf(sql: SqlStorage): Maps {
   const repos = new Map(
     ProjectsRestoreSql.selectRepos(sql).map((r) => [r.source, r.target]),
   );
-  return { person: (id) => people.get(id), repo: (id) => repos.get(id) };
+  const teams = new Map(
+    ProjectsRestoreSql.selectTeams(sql).map((t) => [t.source, t.target]),
+  );
+  return {
+    person: (id) => people.get(id),
+    repo: (id) => repos.get(id),
+    team: (id) => teams.get(id),
+  };
 }
 
 /** A person as JSON keeps one, as this instance knows them: the ghost when it doesn't. */
@@ -279,6 +288,13 @@ function rowHere(
       return undefined;
     set["account_id"] = who.target;
     set["login"] = who.login;
+  } else if (table === "team_collaborators") {
+    // Its organization's team of the same slug here; none, or a Project a person owns, gives no role.
+    const team =
+      typeof is["team_id"] === "number" ? maps.team(is["team_id"]) : undefined;
+    if (team === undefined || to.owner.type !== "Organization")
+      return undefined;
+    set["team_id"] = team;
   } else if (table === "auto_adds") {
     // An auto-add takes a repository's new issues: one whose repository didn't come back has
     // nothing to take from. Who set it up is the ghost when nobody here is them.
@@ -295,8 +311,8 @@ function rowHere(
 }
 
 /**
- * Stage a page of `people` (the directory, 3), of `repositories` (the directory, 1) or of one of the
- * Project's tables. A `repositories` row is one the client restored, by the name it has here.
+ * Stage a page of `people` (the directory, 3), of `repositories` (the directory, 1), of `teams` (the
+ * owner's Tenant, 1: each team by its slug there) or of one of the Project's tables. A `repositories` row is one the client restored, by the name it has here.
  * That it did is the client's word: nothing here can tell a repository this restore put back from
  * another of the same name, whose issues the Project's items would then show. So a caller sends only
  * the ones it restored (scripts/backup-projects.ts), and only a site administrator can call this.
@@ -321,7 +337,12 @@ async function rows(
   // Once its commit begins, a page could be for a table whose turn is past, and never go in.
   if (ProjectsRestoreSql.phaseOf(sql) !== "staged")
     return invalid(409, "this restore's commit has begun");
-  const most = table === REPOSITORIES ? MAX_LOOKUP : PAGE_ROWS * 2;
+  const most =
+    table === REPOSITORIES
+      ? MAX_LOOKUP
+      : table === TEAMS
+        ? MAX_TEAMS_NAMED
+        : PAGE_ROWS * 2;
   if (page.length > most)
     return invalid(400, `a page of ${table} is at most ${String(most)} rows`);
   const cell = (row: readonly unknown[], c: string): unknown =>
@@ -397,6 +418,39 @@ async function rows(
       return { staged, unfound };
     });
   }
+  if (table === TEAMS) {
+    const asked = page.flatMap((r) => {
+      const source = cell(r, "id");
+      const slug = cell(r, "slug");
+      return typeof source === "number" && typeof slug === "string"
+        ? [{ source, slug }]
+        : [];
+    });
+    // A person's Project has no teams: none of them is anyone's here.
+    if (to.owner.type !== "Organization" || asked.length === 0)
+      return { staged: 0, unfound: asked.length };
+    const found = new Map(
+      (
+        await teamsNamed(env, to.owner.id, {
+          slugs: asked.map((a) => a.slug),
+        })
+      ).map((t) => [t.slug, t.teamId]),
+    );
+    return storage.transactionSync(() => {
+      let staged = 0;
+      let unfound = 0;
+      for (const a of asked) {
+        const target = found.get(a.slug);
+        if (target === undefined) {
+          unfound++;
+          continue;
+        }
+        ProjectsRestoreSql.putTeam(sql, a.source, target);
+        staged++;
+      }
+      return { staged, unfound };
+    });
+  }
   return storage.transactionSync(() => {
     const maps = mapsOf(sql);
     const kept = page.flatMap((r) => {
@@ -429,7 +483,7 @@ const CALL: RestoreSql.Budget = { rows: 2_000, bytes: 4 << 20 };
  * iteration the export doesn't have is left out, as it was going when the export was taken, and a
  * multi-select's keeps the options the export has. The last
  * counts the items, drops the staging, brings the object up to this githost's migrations and writes
- * the directory's row (3). Until then the object's schema is held (lib's Schema `held`), so nothing else
+ * the directory's row (4). Until then the object's schema is held (lib's Schema `held`), so nothing else
  * reads or migrates it. Answers the repositories still to be told (repository()), by id here, once done. Safe
  * to repeat: the rows go in once.
  */
@@ -471,7 +525,7 @@ async function commit(
     }
     const tables = RestoreSql.restoredTables({
       tables: to.tables
-        .filter((t) => t !== REPOSITORIES)
+        .filter((t) => t !== REPOSITORIES && t !== TEAMS)
         .map((name) => ({ name, ids: {} })),
     });
     const ordered = RestoreSql.insertOrder(sql, tables);
@@ -574,7 +628,7 @@ function valueHere(
 const committing = (sql: SqlStorage): boolean =>
   ProjectsRestoreSql.phaseOf(sql) === "rows";
 
-/** The directory's row as the Project now is: what lists show of it, its counts and its status (3). */
+/** The directory's row as the Project now is: what lists show of it, its counts, its status and its teams (4). */
 async function tellDirectory(directory: Reads, sql: SqlStorage): Promise<void> {
   const p = ProjectsSql.selectProject(sql) ?? noSuchRestore();
   const w = directoryWriter(directory);
@@ -601,6 +655,14 @@ async function tellDirectory(directory: Reads, sql: SqlStorage): Promise<void> {
     ProjectsSql.newestStatus(sql),
     p.updatedAt,
   );
+  // A team's page lists the Projects that give it a role.
+  if (hasTable(sql, "team_collaborators"))
+    await DirectoryProjects.setTeams(
+      w,
+      p.id,
+      p.ownerId,
+      ProjectsSql.selectTeamCollaborators(sql),
+    );
 }
 
 /**
