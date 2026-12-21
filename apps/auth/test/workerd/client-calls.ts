@@ -811,12 +811,12 @@ const CALLS = {
       arg(f, 1),
       new Request("https://web" + f.path),
     ),
-  "PUT /codespaces/:name/machine/file": (f: AnyFixture, sent: Sent[]) =>
+  "PUT /codespaces/:name/machine/:op": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.machine(
       machineAccount(f, sent),
       refOf(f),
       arg(f, 0),
-      "file",
+      arg(f, 1),
       new Request("https://web" + f.path, { method: "PUT", body: "x" }),
     ),
   "GET /machine/:op": (f: AnyFixture, sent: Sent[]) =>

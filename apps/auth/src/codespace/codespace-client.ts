@@ -28,9 +28,9 @@ async function listCodespaces(
 }
 
 /**
- * `GET /codespaces/:name/machine/:op` or `PUT /codespaces/:name/machine/file`: its person in their
+ * `GET` or `PUT /codespaces/:name/machine/:op`: its person in their
  * codespace's machine, the query carried and the answer returned as it is, a refusal included; a shell's
- * WebSocket (101) and a file's body pass through untouched. One subrequest.
+ * WebSocket (101) and a PUT's body (a file, a draft, a commit) pass through untouched. One subrequest.
  */
 async function machine(
   access: {
@@ -55,6 +55,8 @@ async function machine(
     "content-length",
     "content-digest",
     "if-none-match",
+    "if-match",
+    "x-githost-find",
   ]) {
     const value = request.headers.get(header);
     if (value !== null) headers.set(header, value);

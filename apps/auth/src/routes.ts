@@ -1118,12 +1118,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "PUT",
-    path: "/codespaces/:name/machine/file",
+    path: "/codespaces/:name/machine/:op",
     accepts: [principal, service(FRONTS, "machine")],
     subrequests: 1,
     rows: { read: 10, written: 0 },
     summary:
-      "A file written in one of their own codespaces, by its person: as GET /codespaces/:name/machine/:op, its body passed through. 404 to anyone but the person.",
+      "What its person writes in one of their own codespaces (a file, a draft, a commit): as GET /codespaces/:name/machine/:op, its body passed through and the answer streamed back. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",

@@ -594,11 +594,11 @@ class AccountDomain extends DurableObject<Env> {
           params["op"] ?? "",
           request,
         );
-      case "PUT /codespaces/:name/machine/file":
+      case "PUT /codespaces/:name/machine/:op":
         return await CodespaceDomain.machine(
           access,
           params["name"] ?? "",
-          "file",
+          params["op"] ?? "",
           request,
         );
       case "POST /codespaces/machine":

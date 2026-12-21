@@ -252,7 +252,7 @@ async function postLook(
   return new Response(null, { status: 204 });
 }
 
-/** GET /codespaces/:name/machine/:op and PUT /codespaces/:name/machine/file: its person in its machine. */
+/** GET and PUT /codespaces/:name/machine/:op: its person in its machine. */
 async function machineOp(
   access: Account.ContextAccess,
   name: string,

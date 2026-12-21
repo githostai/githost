@@ -48,7 +48,7 @@ function stillOpens(context: Account.Context, id: string): boolean {
 }
 
 /**
- * GET /codespaces/:name/machine/:op, PUT /codespaces/:name/machine/file: carried through its queue (1),
+ * GET and PUT /codespaces/:name/machine/:op: carried through its queue (1),
  * the answer returned as it is. Every WebSocket (a shell, and what follows or watches it) is relayed
  * here, and ends once it isn't theirs to be in (stillOpens).
  */

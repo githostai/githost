@@ -260,6 +260,8 @@ async function machineCall(
   if (by !== null) headers.set("x-githost-by", String(by));
   for (const name of [
     "upgrade",
+    "sec-websocket-protocol",
+    "if-match",
     "content-type",
     "content-length",
     "content-digest",

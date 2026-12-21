@@ -77,7 +77,7 @@ A team's member count (`teams.members`, kept by triggers on `team_members`) stil
 
 An organization says who may use codespaces on its private repositories: everyone who can read them, chosen people, or nobody. The answer is its Tenant's (`GET /codespaces/use`), worked out from its own rows each time. A private fork asks its original's owner too.
 
-**The person's Account asks, and keeps the answer.** Each codespace is a row in its person's Account. When access ends, the row says since when (`accessEndedAt`). The codespace stays theirs and still opens. If the question can't be asked, nothing kept changes.
+**The person's Account asks, and keeps the answer.** Each codespace is a row in its person's Account. When access ends, the row says since when (`accessEndedAt`), and from then the codespace doesn't open for them, by any way in (`requireOpener`, `stillOpens` in codespace-open-ops.ts), whoever pays for it: the code is the organization's, and it took it back. If the question can't be asked, nothing kept changes.
 
 **A change is a reason to ask again, never the answer.** Triggers on the rows the rule reads mark whose answer may have changed (`org_codespaces_due`), and the Tenant's queue sends those Accounts "look again", 100 a run. The message can arrive twice or late, and an old "no" that came last would stand.
 

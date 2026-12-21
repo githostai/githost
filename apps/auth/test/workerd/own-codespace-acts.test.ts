@@ -516,6 +516,29 @@ describe("opening its machine", () => {
     expect(await by(c.id)).toHaveLength(2);
   });
 
+  it("takes what its person writes there, with what a page sends beside it", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const response = await stubOf("person").fetch(
+      "https://auth/codespaces/" + c.name + "/machine/draft?path=a.md",
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + (await principalSeal("person", "session")),
+          "if-match": '"v1"',
+          "x-githost-find": "names",
+        },
+        body: JSON.stringify({ text: "words" }),
+      },
+    );
+    await response.body?.cancel();
+    expect(response.status).toBe(204);
+    expect(await by(c.id)).toEqual([
+      ["PUT /machine/draft?path=a.md", String(ACCOUNTS.person)],
+    ]);
+  });
+
   it("is let in on web's claim for its person", async () => {
     await world();
     const c = await makeOne();
