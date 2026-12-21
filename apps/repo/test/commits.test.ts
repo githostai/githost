@@ -381,7 +381,7 @@ describe("POST /commits", () => {
     });
     expect(out.first).toMatchObject({ status: 422, type: "credential-found" });
     expect(out.first.message).toContain(
-      "a Stripe API Key in config/env.txt line 2",
+      "Stripe API Key in config/env.txt line 2",
     );
     expect(out.first.message).toContain("https://dashboard.stripe.com/apikeys");
     expect(out.first.message).not.toContain(key.slice(8));
@@ -787,7 +787,7 @@ describe("POST /commits", () => {
     });
     expect(out.error?.status).toBe(422);
     expect(out.error?.message).toContain(
-      "Push protection refused this upload, and none of it was kept: it holds another service's key: a npm Access Token in the uploaded file line 3",
+      "Push protection refused this upload, and none of it was kept: it holds another service's key: npm Access Token in the uploaded file line 3",
     );
     expect(out.placeholder).toBeDefined();
     expect(out.refusedKept).toBe(0);

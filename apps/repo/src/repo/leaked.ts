@@ -345,8 +345,10 @@ async function outsideRefusal(
     const where =
       k.path === null ? "in its message" : `in ${k.path} line ${k.line}`;
     return (
-      `a ${kind?.name ?? k.type} ${where}` +
-      (k.placeholder === null ? "" : ` (to allow it: ${page(k.placeholder)})`)
+      `${kind?.name ?? k.type} ${where}` +
+      (k.placeholder === null
+        ? ""
+        : `, which you can allow at ${page(k.placeholder)}`)
     );
   });
   const ends = [...new Set(placed.map((k) => kindOf(k.type)?.end))].flatMap(
