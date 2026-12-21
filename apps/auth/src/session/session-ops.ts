@@ -756,6 +756,9 @@ function aboutOf(
   }
 }
 
+/** How far apart a machine's queue's clock and the Account's may be, for whether a hold is about this start. */
+const CLOCKS_APART_MS = 5_000;
+
 /**
  * Tell the agent's home Tenant its run (account/run): its compact state and what its live session
  * is on, where either changes. The listing row's run until step 5's run transitions replace it.
@@ -777,7 +780,19 @@ function recordRun(
   const now = Date.now();
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
-  const asks = asksOf(rest);
+  // A start held on its person stands for its ask while its live session is starting: it can't run to ask.
+  // One kept from an earlier start, held before this one began, isn't about it.
+  const kept =
+    live?.state === "starting"
+      ? SessionSql.selectMachineAsk(context.sql, agent.accountId)
+      : null;
+  const held =
+    kept !== null &&
+    live !== undefined &&
+    kept.at >= live.since - CLOCKS_APART_MS
+      ? kept
+      : null;
+  const asks = held === null ? asksOf(rest) : null;
   StreamOps.record(
     context,
     {
@@ -789,12 +804,27 @@ function recordRun(
       resting: compact.state === "running" ? resting : null,
       cause: compact.cause,
       last: compact.last,
-      asks: asks?.account ?? null,
-      asksAt: asks === null || rest === null ? null : rest.at,
-      // What it asked on: a message, or a mention in a repository's issue or pull request.
-      asksOn: asks?.on ?? null,
-      asksRepo: asks?.repoId ?? null,
-      asksThing: asks?.thing ?? null,
+      ...(held !== null
+        ? {
+            asks: held.account,
+            asksAt: held.at,
+            // On their codespace or computer, why, and which.
+            asksOn: held.on,
+            asksRepo: null,
+            asksThing: held.reason,
+            asksMachine: held.runner.name,
+            asksMachineName: held.runner.displayName,
+          }
+        : {
+            asks: asks?.account ?? null,
+            asksAt: asks === null || rest === null ? null : rest.at,
+            // What it asked on: a message, or a mention in a repository's issue or pull request.
+            asksOn: asks?.on ?? null,
+            asksRepo: asks?.repoId ?? null,
+            asksThing: asks?.thing ?? null,
+            asksMachine: null,
+            asksMachineName: null,
+          }),
       goal:
         live === undefined || live.goal === null
           ? null
@@ -845,6 +875,38 @@ function setRest(
   GoalSql.setRest(context.sql, live, rest);
   if (!sameAsk(asksOf(rest), before)) recordNow(context);
 }
+
+/**
+ * A start of its held on its person, or no longer (null), as its codespace's or computer's queue says
+ * (PUT /session/machine-ask, githost/program#474): kept, and its home hears where that changed, as
+ * setRest's ask does. Said again with the same ask, nothing is written.
+ */
+function setMachineAsk(
+  access: Account.ContextAccess,
+  ask: Session.MachineAsk | null,
+): void {
+  const { context } = access;
+  const { accountId } = context.entity;
+  context.storage.transactionSync(() => {
+    const before = SessionSql.selectMachineAsk(context.sql, accountId);
+    if (sameMachineAsk(before, ask)) return;
+    SessionSql.setMachineAsk(context.sql, accountId, ask);
+    recordNow(context);
+  });
+}
+
+/** Whether two machine asks say the same; `at` moves nothing a reader sees while the rest stands. */
+const sameMachineAsk = (
+  a: Session.MachineAsk | null,
+  b: Session.MachineAsk | null,
+): boolean =>
+  a === null || b === null
+    ? a === b
+    : a.account === b.account &&
+      a.on === b.on &&
+      a.reason === b.reason &&
+      a.runner.name === b.runner.name &&
+      a.runner.displayName === b.runner.displayName;
 
 /**
  * Its money moved: what stopped it may have changed, though its run didn't. Its home hears when it
@@ -7941,6 +8003,7 @@ export {
   sessionToken,
   followGoal,
   keepRest,
+  setMachineAsk,
   setRest,
   tellRested,
   tellUnheard,

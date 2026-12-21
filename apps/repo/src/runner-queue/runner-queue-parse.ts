@@ -120,6 +120,12 @@ function parseCodespace(body: Json): CodespaceBody {
   if (!isInt(body.ownerId)) return contract("ownerId must be an id");
   if (!isText(body.name) || body.name === "" || body.name.length > 100)
     return contract("name must be 1 to 100 characters");
+  if (
+    !isText(body.displayName) ||
+    body.displayName === "" ||
+    body.displayName.length > 100
+  )
+    return contract("displayName must be 1 to 100 characters");
   if (!isAgentSize(body.size)) return contract("size must be an agent size");
   if (!isIdleMinutes(body.idleMinutes) || body.idleMinutes === 0)
     return contract("idleMinutes must be whole minutes, 1 or more");
@@ -128,6 +134,7 @@ function parseCodespace(body: Json): CodespaceBody {
     runnerId: body.runnerId,
     ownerId: body.ownerId,
     name: body.name,
+    displayName: body.displayName,
     capacity: capacityOf(body.capacity),
     size: body.size,
     idleMinutes: body.idleMinutes,

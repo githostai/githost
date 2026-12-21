@@ -231,6 +231,8 @@ describe("the owner's listing row", () => {
         asksOn: null,
         asksRepo: null,
         asksThing: null,
+        asksMachine: null,
+        asksMachineName: null,
         goal: "mona/kiosk#3",
         stopped: null,
       },
@@ -491,7 +493,15 @@ describe("the owner's listing row", () => {
           last: null,
         },
         null,
-        { account: null, at: null, on: null, repoId: null, thing: null },
+        {
+          account: null,
+          at: null,
+          on: null,
+          repoId: null,
+          thing: null,
+          machine: null,
+          machineName: null,
+        },
         null,
         6,
       );
@@ -539,6 +549,8 @@ describe("the owner's listing row", () => {
       asksOn: null,
       asksRepo: null,
       asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
       goal: null,
       stopped,
     });
@@ -1037,7 +1049,15 @@ describe("the owner's listing row", () => {
               last: null,
             },
             null,
-            { account: null, at: null, on: null, repoId: null, thing: null },
+            {
+              account: null,
+              at: null,
+              on: null,
+              repoId: null,
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
             s,
             5,
           );
@@ -1621,7 +1641,15 @@ describe("the owner's listing row", () => {
           last: null,
         },
         null,
-        { account: null, at: null, on: null, repoId: null, thing: null },
+        {
+          account: null,
+          at: null,
+          on: null,
+          repoId: null,
+          thing: null,
+          machine: null,
+          machineName: null,
+        },
         null,
         90,
       );
@@ -2142,6 +2170,8 @@ describe("the owner's listing row", () => {
       asksOn: null,
       asksRepo: null,
       asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
       goal: null,
       stopped: null,
     });
@@ -2194,6 +2224,8 @@ describe("the owner's listing row", () => {
       asksOn: null,
       asksRepo: null,
       asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
       goal: null,
       stopped: null,
     });
@@ -2261,6 +2293,8 @@ describe("the owner's listing row", () => {
       asksOn: asks === null ? null : "message",
       asksRepo: null,
       asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
       goal: null,
       stopped: null,
     });
@@ -2288,6 +2322,8 @@ describe("the owner's listing row", () => {
       on: "message",
       repoId: null,
       thing: null,
+      machine: null,
+      machineName: null,
     });
     // Asking is saying something: a list by who spoke last has it at when it asked (githost#681).
     expect((await row())?.saidAt).toBe(22);
@@ -2298,6 +2334,8 @@ describe("the owner's listing row", () => {
       on: "message",
       repoId: null,
       thing: null,
+      machine: null,
+      machineName: null,
     });
     // Its rest said again without it: answered.
     await deliver(AGENT, [run(5, "asleep", null, null)]);
@@ -2327,6 +2365,83 @@ describe("the owner's listing row", () => {
         ],
       },
     );
+    expect((await row())?.asks).toBeNull();
+  });
+
+  it("says a start held on its person while it's starting, and only to them (githost/program#474)", async () => {
+    const held = (
+      seq: number,
+      state: "starting" | "running",
+      reason: string | null,
+      account: number = A.person,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+      asks: reason === null ? null : account,
+      asksAt: reason === null ? null : 24,
+      asksOn: reason === null ? null : "codespace",
+      asksRepo: null,
+      asksThing: reason,
+      asksMachine: reason === null ? null : "fuzzy-garden-7x9",
+      asksMachineName: reason === null ? null : "garden",
+      goal: null,
+      stopped: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      held(2, "starting", "sign-in"),
+    ]);
+    const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    expect((await row())?.asks).toEqual({
+      account: A.person,
+      at: 24,
+      on: "codespace",
+      repoId: null,
+      thing: "sign-in",
+      machine: "fuzzy-garden-7x9",
+      machineName: "garden",
+    });
+    // Waiting on them puts it where a list by who spoke last looks first (githost#681).
+    expect((await row())?.saidAt).toBe(24);
+    // Their list says it to them.
+    const seal = await personSeal();
+    const listed = async (): Promise<unknown> => {
+      const page = await ok("GET", "/agents/listing?sort=changed", seal);
+      const agents: unknown = Reflect.get(Object(page), "agents");
+      return Array.isArray(agents)
+        ? (agents.find(
+            (a) => Reflect.get(Object(a), "accountId") === AGENT,
+          ) as unknown)
+        : undefined;
+    };
+    expect(await listed()).toMatchObject({
+      asks: { account: A.person, thing: "sign-in", machineName: "garden" },
+    });
+    // Held on someone else, the owner who reads its words is told nothing of their machine or why.
+    await deliver(AGENT, [held(3, "starting", "runner", A.person + 1)]);
+    expect((await row())?.asks).toMatchObject({ account: A.person + 1 });
+    expect(await listed()).toMatchObject({ asks: null });
+    // Running, nothing holds it: a held ask is said while it's starting alone.
+    await deliver(AGENT, [held(4, "running", "sign-in")]);
+    expect((await row())?.asks).toBeNull();
+    await deliver(AGENT, [held(5, "starting", null)]);
     expect((await row())?.asks).toBeNull();
   });
 
@@ -2519,6 +2634,8 @@ describe("the owner's listing row", () => {
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_on");
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_repo");
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_thing");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_machine");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_machine_name");
       sql.exec("DELETE FROM _migrations WHERE aspect = 'listing-asks'");
       ListingSql.insert(sql, A.person, {
         accountId: AGENT,
@@ -2554,6 +2671,8 @@ describe("the owner's listing row", () => {
           on: "mention",
           repoId: 7,
           thing: "issue/12",
+          machine: null,
+          machineName: null,
         },
         null,
         30,
@@ -2567,6 +2686,8 @@ describe("the owner's listing row", () => {
       on: "mention",
       repoId: 7,
       thing: "issue/12",
+      machine: null,
+      machineName: null,
     });
   });
 

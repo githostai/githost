@@ -20,10 +20,14 @@ If the agent is yours, the page offers **Add <repository> and save**: the reposi
 and limits stay as they were. Anyone else is told who can add the repository to its grant.
 
 If you can write to a repository and don't administer it, you can bring your own agent there: give it a role, at
-most your own and never Admin, here or by naming the repository as you make it. It counts as you in reviews, and it's
-held to what you may do there, now and later. Whoever administers the repository sees it on this page, with who
-brought it. Once they change its role, it's theirs to change and it counts as itself. Once they remove it, it stays
+most your own and never Admin, here or by naming the repository as you make it. Its reviews count as yours, so your
+approval of its work doesn't count, and it's held to what you may do there, now and later. Whoever administers the repository sees it on this page, with who
+brought it. Once they change its role, it's theirs to change and its reviews count as its own. Once they remove it, it stays
 off: you can't bring it back, and only an administrator can.
+
+An organization's owners can turn this off for its private repositories, under **Settings › Member privileges ›
+Agents people bring**. Before it's off, the page names the agents it removes and who brought each. Agents an
+administrator gave a role keep it, and turning it back on gives none of the removed roles back.
 
 An organization's own agents get their roles from their
 [grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's

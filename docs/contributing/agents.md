@@ -161,6 +161,16 @@ when the answer changes, so a turn's end that says the same costs nothing. It's 
 waits is its own words. The lists put those asking the reader first within the page they already read (Agents) or
 among the agents shown (Home), with no index and no order of their own, so a reader it's withheld from sees nothing move.
 
+**A start held on its person is an ask too** (githost/program#474): on their `codespace` (its sandbox can't start,
+githost-runner isn't running, or Claude isn't signed in) or their `computer` (offline). The machine's queue says it to
+the agent's Account (`PUT /session/machine-ask`), which keeps it and tells it with `account/run` as any ask, `on` the
+kind, `thing` the reason, and the machine's name and the name it shows in two more columns. It stands for the agent's
+own ask while its live session is starting, since a session that can't start can't ask anything, and isn't said
+otherwise. Only the person it waits on is told it: anyone else reading the row gets no `asks`, so the codespace's name
+and why stay theirs. REST says it as `waiting_for: {on, reason, machine: {name, display_name}}`, and the lists in
+settings-pages' heldWords heads, "Waiting for you to sign in to Claude in garden". A start held on a machine alone
+(full, or waking) needs nothing from anyone and isn't an ask.
+
 **What an agent last said is shown where its issue would show it.** A reader who doesn't answer for the agent gets its newest status in a list when they have a role in the repository it's about, read every other repository its words name, and hold a credential that covers them and their issues. One that names no repository is withheld, unless its scope says who it's for. A list asks only about this owner's repositories (`listing/words-ops.ts`, one call a page), so one that names another owner's has `status_elsewhere`: the agent's own page asks there.
 
 **What's withheld is said, never left blank:** `status_withheld`, `goal_withheld` and `spend_withheld`. "Hasn't said anything" and "you can't read this" are different, and a page must say which.
