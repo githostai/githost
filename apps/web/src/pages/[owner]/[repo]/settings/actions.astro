@@ -266,7 +266,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
                       <p class="set-row-d">{OS[c.os] ?? c.os} on {ARCH[c.arch] ?? c.arch} · offered <Time at={c.offeredAt} /></p>
                     </div>
                     {q.get("confirm") !== `computer-${c.runnerId}` && (
-                      <div class="set-row-side"><Button size="sm" href={`${withQ({ confirm: `computer-${c.runnerId}` })}#take-off`} aria-label={`Take ${c.name} off`}>Remove…</Button></div>
+                      <div class="set-row-side"><Button size="sm" href={`${withQ({ confirm: `computer-${c.runnerId}` })}#take-off`} aria-label={`Remove ${c.name}`}>Remove…</Button></div>
                     )}
                   </div>
                   {q.get("confirm") === `computer-${c.runnerId}` && (

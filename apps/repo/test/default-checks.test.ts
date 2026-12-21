@@ -368,6 +368,42 @@ describe("who's on a failing default branch", () => {
     expect(out.anew).toMatchObject({ state: "failing", commit: D, on: null });
   });
 
+  it("counts a comment only where it links the failed commit: one citing its id about other work isn't on it (githost#157)", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      status(access, A, "failure", T0 + 1);
+      const other = open(access, "Agent pages", "", T0 + 2);
+      IssuesOps.commentOn(
+        access,
+        owner,
+        {
+          number: other,
+          body: "Landed at " + A.slice(0, 11) + ".",
+          mentions: [],
+        },
+        T0 + 3,
+      );
+      const cited = last(access).on;
+      const fix = open(access, "Something else", "", T0 + 4);
+      IssuesOps.commentOn(
+        access,
+        owner,
+        {
+          number: fix,
+          body:
+            "Looking at https://githost.ai/o/r/commit/" +
+            A.slice(0, 11) +
+            " now.",
+          mentions: [],
+        },
+        T0 + 5,
+      );
+      return { cited, fix, linked: last(access).on };
+    });
+    expect(out.cited).toBeNull();
+    expect(out.linked).toMatchObject({ number: out.fix });
+  });
+
   it("counts a link to a run of this repository's on a failed commit, and no other run", async () => {
     const out = await withCollab((access) => {
       push(access, ZERO_OID, A, T0);
