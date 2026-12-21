@@ -4271,6 +4271,29 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/runner/devcontainer",
+    name: "a devcontainer.json as it is on the machine: verify, and nothing more",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/devcontainer", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+        body: { path: ".devcontainer.json", text: "{}" },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
     method: "DELETE",
     route: "/api/runner",
     name: "a computer removes itself, on its credential",
@@ -6048,6 +6071,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/jobs/:id/ack": 2,
       "POST /api/runner/sessions/:id/state": 2,
       "POST /api/runner/report": 2,
+      "POST /api/runner/devcontainer": 1,
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,
       "POST /api/runner/limited": 3,
