@@ -1,0 +1,90 @@
+---
+/**
+ * The fields that add or change a repository's webhook (githost#722), as GitHub's form has them: where, how,
+ * a secret, which events, SSL and whether it's on. Which events is GitHub's three choices, the list showing only
+ * while "Let me pick" is chosen, with no script. The secret is never shown back: on a change, leaving it empty
+ * keeps the hook's.
+ *
+ * @example <HookForm action={here} typed={typed} problems={problems} hasSecret={false} submit="Add webhook" cancel={list} />
+ */
+import Button from "../Button.astro";
+import { HOOK_EVENTS, type HookProblems, type HookTyped } from "../../lib/hooks-form";
+
+interface Props {
+  action: string;
+  typed: HookTyped;
+  problems: HookProblems;
+  /** A change to a hook that has a secret: say it's kept, and offer to take it away. */
+  hasSecret: boolean;
+  /** Changing a hook, not adding one. */
+  changing: boolean;
+  submit: string;
+  cancel: string;
+}
+const { action, typed, problems, hasSecret, changing, submit, cancel } = Astro.props;
+const first = (["url", "secret", "events", "form"] as const).find((k) => problems[k] !== undefined);
+const focusOn = (k: keyof HookProblems) => (first === k ? { "data-focus-on-load": "" } : {});
+---
+<form method="post" action={action} class="set-sheet hook-form">
+  <input type="hidden" name="action" value={changing ? "change" : "add"} />
+  <div class="set-body">
+    <div class="field">
+      <label for="hook-url">Payload URL</label>
+      <input id="hook-url" name="url" type="url" class="mono" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://example.com/postreceive" value={typed.url} aria-describedby={problems.url === undefined ? "hook-url-hint" : "hook-url-why hook-url-hint"} aria-invalid={problems.url === undefined ? undefined : "true"} {...focusOn("url")} />
+      {problems.url !== undefined && <span class="hook-why" id="hook-url-why">{problems.url}</span>}
+      <span class="hint" id="hook-url-hint">A public address. githost sends each event there as GitHub does, so a tool built for GitHub's webhooks works as it is.</span>
+    </div>
+    <div class="field">
+      <label for="hook-type">Content type</label>
+      <select id="hook-type" name="content_type">
+        <option value="json" selected={typed.contentType === "json"}>application/json</option>
+        <option value="form" selected={typed.contentType === "form"}>application/x-www-form-urlencoded</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="hook-secret">Secret</label>
+      <input id="hook-secret" name="secret" type="password" class="mono" maxlength="1000" autocomplete="new-password" spellcheck="false" aria-describedby={problems.secret === undefined ? "hook-secret-hint" : "hook-secret-why hook-secret-hint"} aria-invalid={problems.secret === undefined ? undefined : "true"} {...focusOn("secret")} />
+      {problems.secret !== undefined && <span class="hook-why" id="hook-secret-why">{problems.secret}</span>}
+      <span class="hint" id="hook-secret-hint">{changing && hasSecret ? "It has one, which nobody can read back. Leave this empty to keep it, or type a new one." : "githost signs each delivery with it (X-Hub-Signature-256), so the receiver can tell it came from here."}</span>
+      {changing && hasSecret && <label class="hook-opt"><input type="checkbox" name="drop_secret" value="1" checked={typed.dropSecret} /> Take the secret away: deliveries won't be signed</label>}
+    </div>
+    <fieldset class="hook-choice" aria-describedby={problems.events === undefined ? undefined : "hook-events-why"}>
+      <legend>Which events?</legend>
+      <label class="hook-opt"><input type="radio" name="which" value="push" checked={typed.which === "push"} /> Just pushes</label>
+      <label class="hook-opt"><input type="radio" name="which" value="everything" checked={typed.which === "everything"} /> Everything, including events githost adds later</label>
+      <label class="hook-opt"><input type="radio" name="which" value="pick" checked={typed.which === "pick"} {...focusOn("events")} /> Let me pick</label>
+      {problems.events !== undefined && <span class="hook-why" id="hook-events-why">{problems.events}</span>}
+      <div class="hook-events" role="group" aria-label="Events">
+        {HOOK_EVENTS.map((e) => (
+          <label class="hook-opt"><input type="checkbox" name="events" value={e} checked={typed.picked.includes(e)} /> <code>{e}</code></label>
+        ))}
+      </div>
+    </fieldset>
+    <fieldset class="hook-choice">
+      <legend>SSL verification</legend>
+      <label class="hook-opt"><input type="radio" name="ssl" value="on" checked={!typed.insecureSsl} /> On</label>
+      <label class="hook-opt"><input type="radio" name="ssl" value="off" checked={typed.insecureSsl} /> Off: anyone between here and there could read or change a delivery</label>
+    </fieldset>
+    <label class="hook-opt"><input type="checkbox" name="active" value="1" checked={typed.active} /> On: send events to this address</label>
+    {problems.form !== undefined && <p class="hook-why" {...focusOn("form")} tabindex="-1">{problems.form}</p>}
+  </div>
+  <div class="set-foot">
+    <Button href={cancel}>Cancel</Button>
+    <Button type="submit" variant="primary">{submit}</Button>
+  </div>
+</form>
+<style>
+  .hook-form .field > input, .hook-form select { font-size: var(--text-body); min-height: var(--control-lg); }
+  .hook-form .hint { font-size: var(--text-sm); line-height: 1.5; text-wrap: pretty; }
+  .hook-form input[aria-invalid="true"] { border-color: var(--border-danger); }
+  /* Plain words beside the field, the danger color only repeating them. */
+  .hook-why { font-size: var(--text-sm); line-height: 1.5; color: var(--fg-danger); text-wrap: pretty; margin: 0; }
+  .hook-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-parts); min-width: 0; }
+  .hook-choice legend { padding: 0; margin-bottom: var(--space-parts); font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .hook-opt { display: flex; align-items: baseline; gap: var(--space-parts); font-weight: var(--fw-normal); cursor: pointer; overflow-wrap: anywhere; }
+  .hook-opt input { flex: none; }
+  .hook-events { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--space-pair) var(--space-parts); margin-inline-start: calc(13px + var(--space-parts)); } /* spacing: in line with the words after the mark above */
+  .hook-events code { font-size: var(--text-sm); }
+  /* The list is for "Let me pick" alone. */
+  .hook-choice:not(:has([value="pick"]:checked)) .hook-events { display: none; }
+</style>

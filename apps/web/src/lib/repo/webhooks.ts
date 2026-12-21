@@ -3,7 +3,7 @@
 // anyone else as if there were no hook, so a page checks lib/can.ts first and says why it's shut.
 //
 // Bounds, in subrequests: hooksList 1 (the hooks); hookPage 2 (the hook, a page of its deliveries), and 1
-// more with a delivery opened; redeliverOne 1.
+// more with a delivery opened; hookOne, addHook, changeHook, removeHook, pingOne and redeliverOne 1 each.
 import { HttpError } from "@githost/lib/http-error";
 import type * as Webhooks from "@githost/repo/webhooks";
 import * as WebhooksClient from "@githost/repo/webhooks-client";
@@ -85,4 +85,60 @@ export async function redeliverOne(
   await onRepo(s, "webhook redelivery", (a) =>
     WebhooksClient.redeliver(a, found.repoId, webhookId, deliveryId),
   );
+}
+
+/** A new hook, which the Repo pings when it's on: 1 subrequest. */
+export async function addHook(
+  s: Services,
+  found: FoundRepo,
+  write: Webhooks.Write,
+): Promise<Webhooks.Val> {
+  return onRepo(s, "webhook add", (a) =>
+    WebhooksClient.createHook(a, found.repoId, write),
+  );
+}
+
+/** A change to a hook, absent fields kept: 1 subrequest. */
+export async function changeHook(
+  s: Services,
+  found: FoundRepo,
+  webhookId: number,
+  write: Webhooks.Write,
+): Promise<Webhooks.Val> {
+  return onRepo(s, "webhook change", (a) =>
+    WebhooksClient.updateHook(a, found.repoId, webhookId, write),
+  );
+}
+
+/** A hook and its deliveries, gone: 1 subrequest. */
+export async function removeHook(
+  s: Services,
+  found: FoundRepo,
+  webhookId: number,
+): Promise<void> {
+  await onRepo(s, "webhook delete", (a) =>
+    WebhooksClient.deleteHook(a, found.repoId, webhookId),
+  );
+}
+
+/** Ping a hook, as GitHub's Ping does: 1 subrequest, and one of the hour's few asks. */
+export async function pingOne(
+  s: Services,
+  found: FoundRepo,
+  webhookId: number,
+): Promise<void> {
+  await onRepo(s, "webhook ping", (a) =>
+    WebhooksClient.pingHook(a, found.repoId, webhookId),
+  );
+}
+
+/** One hook alone, for its change form; undefined when there's none: 1 subrequest. */
+export async function hookOne(
+  s: Services,
+  found: FoundRepo,
+  webhookId: number,
+): Promise<Webhooks.Val | undefined> {
+  return onRepo(s, "webhook", (a) =>
+    WebhooksClient.getHook(a, found.repoId, webhookId),
+  ).catch(gone);
 }

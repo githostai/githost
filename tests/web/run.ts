@@ -5185,6 +5185,75 @@ jobs:
         const v = await audit(at, html);
         expect(v.length === 0, v.join("\n    "));
       }
+      // Added, changed and deleted through the forms, as a person would.
+      const form = await b.get(`${list}/new`);
+      expect(form.status === 200, `${list}/new: ${String(form.status)}`);
+      const unsaid = await b.post(`${list}/new`, { url: "", which: "pick" });
+      expect(
+        unsaid.status === 422 &&
+          text(unsaid.html).includes("Say where to send them") &&
+          text(unsaid.html).includes("Pick at least one event"),
+        `an empty form: ${String(unsaid.status)}`,
+      );
+      const added = await b.post(`${list}/new`, {
+        action: "add",
+        url: "http://127.0.0.1:9/two",
+        content_type: "json",
+        which: "pick",
+        events: "issues",
+        ssl: "on",
+        active: "1",
+      });
+      const second = added.location ?? "";
+      expect(
+        added.status === 303 && second.includes("did=added"),
+        `adding through the form: ${String(added.status)} ${text(added.html).slice(0, 300)}`,
+      );
+      const at = second.split("?")[0] ?? "";
+      const edit = await b.get(`${at}/edit`);
+      expect(
+        edit.status === 200 && edit.html.includes('value="issues" checked'),
+        `${at}/edit: ${String(edit.status)}`,
+      );
+      const changed = await b.post(`${at}/edit`, {
+        action: "change",
+        url: "http://127.0.0.1:9/two",
+        content_type: "form",
+        which: "everything",
+        ssl: "on",
+        active: "1",
+      });
+      expect(
+        changed.status === 303 &&
+          (changed.location ?? "").includes("did=changed"),
+        `changing through the form: ${String(changed.status)}`,
+      );
+      const after = await b.get(at);
+      expect(
+        text(after.html).includes("every event") &&
+          text(after.html).includes("application/x-www-form-urlencoded"),
+        "the change isn't shown",
+      );
+      const confirming = await b.get(`${at}?confirm=delete`);
+      expect(
+        text(confirming.html).includes("Delete the webhook to"),
+        "Delete doesn't ask first",
+      );
+      const deleted = await b.post(at, { action: "delete" });
+      expect(
+        deleted.status === 303 &&
+          (deleted.location ?? "").includes("did=deleted") &&
+          !(await b.get(list)).html.includes("127.0.0.1:9/two"),
+        `deleting: ${String(deleted.status)}`,
+      );
+      for (const [where, html] of [
+        [`${list}/new (refused)`, unsaid.html],
+        [`${at}/edit`, edit.html],
+        [`${at}?confirm=delete`, confirming.html],
+      ] as const) {
+        const v = await audit(where, html);
+        expect(v.length === 0, v.join("\n    "));
+      }
       // A reader who isn't an admin, and a stranger: told it isn't theirs, and never where it sends.
       const c = browser();
       await c.post("/signin", {

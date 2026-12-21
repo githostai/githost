@@ -3,6 +3,7 @@
 // address last answered, as GitHub's Settings › Webhooks. Its administrators see it (lib/can.ts
 // "hooks:admin"); its mods, which hear the same events, are on the Mods page, and this says so.
 import { HttpError } from "@githost/lib/http-error";
+import Button from "../../../../../components/Button.astro";
 import Flash from "../../../../../components/Flash.astro";
 import Icon from "../../../../../components/Icon.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
@@ -28,7 +29,9 @@ if (shut) Astro.response.status = 403;
 const did = Astro.url.searchParams.get("did");
 ---
 <HooksFrame title="Webhooks" found={found} shut={shut}>
-  <PageHeader title="Webhooks" description={`Where githost sends ${name}'s events, as GitHub does, for tools built for GitHub.`} />
+  <PageHeader title="Webhooks" description={`Where githost sends ${name}'s events, as GitHub does, for tools built for GitHub.`}>
+    <Button slot="actions" variant="primary" href={`${here}/new`}>Add webhook</Button>
+  </PageHeader>
   <div class="stack-lg">
     {did === "deleted" && <Flash variant="success" title="Deleted." focus>That webhook and its deliveries are gone.</Flash>}
     {did === "gone" && <Flash title="That webhook isn't here any more." focus />}

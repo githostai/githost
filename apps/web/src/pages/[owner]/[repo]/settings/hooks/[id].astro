@@ -3,6 +3,7 @@
 // Recent Deliveries. `?delivery=` opens one in place with the request githost sent and what came back,
 // so the list keeps its place; `?cursor=` pages back. The Repo keeps 30 days of deliveries.
 import { HttpError } from "@githost/lib/http-error";
+import Confirm from "../../../../../components/Confirm.astro";
 import BackLink from "../../../../../components/BackLink.astro";
 import Button from "../../../../../components/Button.astro";
 import Flash from "../../../../../components/Flash.astro";
@@ -23,7 +24,7 @@ import {
   hookTarget,
   outcomeOf,
 } from "../../../../../lib/repo/webhooks-words";
-import { hookPage, redeliverOne } from "../../../../../lib/repo/webhooks";
+import { hookPage, pingOne, redeliverOne, removeHook } from "../../../../../lib/repo/webhooks";
 
 const { services } = Astro.locals;
 const found = await repoPage(Astro, repoParam(Astro.params));
@@ -33,25 +34,35 @@ const list = repoSettingsPath(name, "hooks");
 const webhookId = deliveryParam(Astro.params.id ?? null);
 if (webhookId === undefined) return Astro.redirect(`${list}?did=gone`, 303);
 const here = `${list}/${String(webhookId)}`;
-// Redeliver: the delivery as first sent, again. The Repo refuses one whose body it no longer has, and more
-// than a few an hour; either is said on the page, never as an error page.
+// Ping, Redeliver and Delete post here. The Repo refuses a redelivery whose body it no longer has, and more than a
+// few pings and redeliveries an hour; each is said on the page, never as an error page.
 if (Astro.request.method === "POST" && viewerCan(found.detail, "hooks:admin")) {
   const form = await Astro.request.formData();
-  const again = deliveryParam(typeof form.get("delivery") === "string" ? String(form.get("delivery")) : null);
+  const act = form.get("action");
   const back = (did: string) => Astro.redirect(`${here}?${new URLSearchParams({ did })}`, 303);
-  if (form.get("action") !== "redeliver" || again === undefined) return back("unknown");
   try {
+    if (act === "delete") {
+      await removeHook(services, found, webhookId);
+      return Astro.redirect(`${list}?did=deleted`, 303);
+    }
+    if (act === "ping") {
+      await pingOne(services, found, webhookId);
+      return back("pinged");
+    }
+    const again = deliveryParam(typeof form.get("delivery") === "string" ? String(form.get("delivery")) : null);
+    if (act !== "redeliver" || again === undefined) return back("unknown");
     await redeliverOne(services, found, webhookId, again);
     return back("redelivered");
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
-    if (e.status === 404) return back("delivery-gone");
+    if (e.status === 404) return act === "redeliver" ? back("delivery-gone") : Astro.redirect(`${list}?did=gone`, 303);
     if (e.status === 422) return back("not-redeliverable");
     if (e.status === 429) return back("too-many");
     throw e;
   }
 }
 const did = Astro.url.searchParams.get("did");
+const confirming = Astro.url.searchParams.get("confirm") === "delete";
 const cursorParam = Astro.url.searchParams.get("cursor");
 const cursor = cursorParam === null || cursorParam === "" ? undefined : cursorParam;
 const open = deliveryParam(Astro.url.searchParams.get("delivery"));
@@ -79,8 +90,19 @@ const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${St
   {read !== null && hook !== undefined && (
     <>
       <BackLink href={list} to="Webhooks" />
-      <PageHeader title={target} description={hook.active ? "githost sends this address the events below." : "Off: githost sends this address nothing until it's turned on again."} />
+      <PageHeader title={target} description={hook.active ? "githost sends this address the events below." : "Off: githost sends this address nothing until it's turned on again."}>
+        <Button slot="actions" href={`${here}/edit`}>Change</Button>
+        <Button slot="actions" href={`${here}?confirm=delete`} variant="outline-danger">Delete</Button>
+      </PageHeader>
       <div class="stack-lg">
+        {confirming && (
+          <Confirm title={`Delete the webhook to ${target}?`} action={here} value="delete" confirm="Delete webhook" cancel={here}>
+            githost stops sending {name}'s events there at once, and its deliveries are gone with it. The address itself isn't told.
+          </Confirm>
+        )}
+        {did === "added" && <Flash variant="success" title="Added." focus>{hook.active ? "githost has sent it a ping: it's at the top of the list once the address answers." : "It's off: githost sends it nothing until it's turned on."}</Flash>}
+        {did === "changed" && <Flash variant="success" title="Saved." focus>From the next event on, githost sends as it says below.</Flash>}
+        {did === "pinged" && <Flash variant="success" title="Pinged." focus>It's at the top of the list once the address answers.</Flash>}
         {did === "redelivered" && <Flash variant="success" title="Sent again." focus>It's at the top of the list once the address answers, marked as a redelivery.</Flash>}
         {did === "delivery-gone" && <Flash title="That delivery isn't kept any more." focus>Deliveries are kept for 30 days.</Flash>}
         {did === "not-redeliverable" && <Flash title="That one can't be sent again." focus>githost kept only the start of its body, and the event it came from is gone.</Flash>}
@@ -97,8 +119,17 @@ const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${St
           </dl>
         </section>
         <section class="set-sec" aria-labelledby="deliveries-h">
-          <h2 id="deliveries-h">Recent deliveries</h2>
-          <p class="set-sub">Each is kept for 30 days. Open one to see what was sent and what came back.</p>
+          <div class="hook-d-top">
+            <div>
+              <h2 id="deliveries-h">Recent deliveries</h2>
+              <p class="set-sub">Each is kept for 30 days. Open one to see what was sent and what came back.</p>
+            </div>
+            {hook.active && (
+              <form method="post" action={here}>
+                <Button type="submit" size="sm" name="action" value="ping">Ping</Button>
+              </form>
+            )}
+          </div>
           <Pagination label="Delivery pages" newest={cursor !== undefined ? withParam(listUrl, "cursor", null) : undefined} older={read.older === undefined ? undefined : withParam(listUrl, "cursor", read.older)}>
             <div class="set-sheet">
               {read.deliveries.length === 0 ? <p class="set-empty">{cursor === undefined ? "Nothing sent in the last 30 days." : "No older deliveries."}</p> : (
@@ -165,6 +196,8 @@ const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${St
   .hook-d-event { font-family: var(--font-mono); font-weight: var(--fw-medium); color: var(--fg-default); overflow-wrap: anywhere; }
   .hook-d-tag { font-size: var(--text-sm); color: var(--fg-muted); border: 1px solid var(--border-default); border-radius: var(--radius-full); padding: 0 var(--space-parts); }
   .hook-guid { overflow-wrap: anywhere; }
+  .hook-d-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-parts); }
+  .hook-d-top form { margin: 0; }
   .hook-d-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); }
   .hook-d-acts form { margin: 0; }
   .hook-d-open { margin-block-start: var(--space-parts); padding-block-start: var(--space-parts); border-block-start: 1px solid var(--border-muted); min-width: 0; }
