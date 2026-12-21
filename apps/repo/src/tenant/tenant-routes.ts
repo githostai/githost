@@ -1875,11 +1875,12 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "status",
     method: "GET",
     path: "/statuses/shown",
-    // Nobody's in particular: it's the same list for a member, a stranger and a copy kept for both.
-    accepts: [service(["api"], "shown")],
+    // Nobody's in particular: it's the same list for a member, a stranger and a copy kept for both, as
+    // REST's agents/now and an organization's Agents tab ask it (api and web, each keeping one copy).
+    accepts: [service(["api", "web"], "shown")],
     subrequests: 0,
     summary:
-      "What an organization's agents are doing, for anyone: {statuses: [{id, at, agentId, text, issue}]}, the newest each said in the last day, newest first, at most 100 agents. Only those whose words name this organization's repositories alone, each public when it was said and public and showing its statuses now, by an agent with a role in its issue's. Nothing says what's left out. It looks at the newest 300 that could be shown.",
+      "What an organization's agents are doing, for anyone (REST's agents/now, and web's Agents tab for those not in the organization): {statuses: [{id, at, agentId, text, issue}]}, the newest each said in the last day, newest first, at most 100 agents. Only those whose words name this organization's repositories alone, each public when it was said and public and showing its statuses now, by an agent with a role in its issue's. Nothing says what's left out. It looks at the newest 300 that could be shown.",
     // 1,215 read at its most, 300 statuses and 100 agents' roles after a day of 1,100 (tenant-domain.test.ts),
     // and a fifth. api keeps one copy for everyone, so it's asked at most every 5 seconds in each place.
     rows: { read: 1500, written: 0 },
