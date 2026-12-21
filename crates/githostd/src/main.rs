@@ -420,17 +420,19 @@ fn say_whats_left(left: &[String]) {
     }
 }
 
-const NOT_SIGNED_IN: &str = "nobody is signed in to Claude Code on this computer: run `claude auth login`. A \
-                             key set only in your shell doesn't count, since agents don't get it";
+/// Begins as the computer's page does. It isn't sure: `claude auth status` can be wrong, such as on a Mac
+/// reached over SSH.
+const NO_SIGN_IN_FOUND: &str = "Couldn't find a Claude Code sign-in on this computer. If agents don't work \
+                                here, run `claude auth login`. A key set only in your shell doesn't count, \
+                                since agents don't get it.";
 
 fn signed_out(cfg: &config::Config) -> bool {
     githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env))
 }
 
 /// Nobody is signed in to Claude Code: its own sign-in, opened here at the person's terminal, and then
-/// githost-runner goes on. Skipped (Ctrl-C), not finished, or with no terminal to open it at, what's left
-/// to do is said, and it goes on all the same: whether somebody's signed in can be read wrong
-/// (`walls::signed_out`), and they may sign in while it runs.
+/// githost-runner goes on. Skipped (Ctrl-C), not finished, or with no terminal to open it at, it says it
+/// found none and goes on all the same: they may sign in while it runs.
 fn sign_in(cfg: &config::Config) {
     use std::io::IsTerminal;
     if !signed_out(cfg) {
@@ -443,8 +445,7 @@ fn sign_in(cfg: &config::Config) {
             Ok(()) => {}
         }
     }
-    say_whats_left(&[NOT_SIGNED_IN.to_string()]);
-    println!();
+    println!("{NO_SIGN_IN_FOUND}\n");
 }
 
 /// `githostd run`, and `githostd container` in the container githost started for one agent.
@@ -645,13 +646,13 @@ fn join(
             "Claude Code has to trust the agents' folder, which didn't work ({e}): run `githost-runner trust` once that's put right"
         ));
     }
-    match ready {
-        Err(why) => left.push(why),
-        // Going on running, below, opens Claude's sign-in itself.
-        Ok(()) if !trust && signed_out(&cfg) => left.push(NOT_SIGNED_IN.into()),
-        Ok(()) => {}
-    }
+    let checked = ready.is_ok();
+    left.extend(ready.err());
     say_whats_left(&left);
+    // Going on running, below, opens Claude's sign-in itself.
+    if checked && !trust && signed_out(&cfg) {
+        println!("\n{NO_SIGN_IN_FOUND}");
+    }
     if trust {
         println!();
         run(home.to_path_buf(), false);

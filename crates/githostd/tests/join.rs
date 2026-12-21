@@ -435,7 +435,7 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
     assert!(ok && c.home().join("runner-token").exists(), "{said}");
     let plain = unwrapped(&said);
     let at = |what: &str| plain.find(what).unwrap_or_else(|| panic!("{what}: {said}"));
-    let left = at("nobody is signed in to Claude Code on this computer");
+    let left = at("Couldn't find a Claude Code sign-in on this computer");
     assert!(at("Sign in to Claude first") < at("THE SIGN-IN"), "{said}");
     assert!(
         at("THE SIGN-IN") < left && left < at("Standing by"),
@@ -447,7 +447,7 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
     claude(&c, "touch signed-in");
     let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
     assert!(ok && said.contains("THE SIGN-IN"), "{said}");
-    assert!(!unwrapped(&said).contains("One thing left"), "{said}");
+    assert!(!unwrapped(&said).contains("Couldn't find"), "{said}");
 }
 
 #[cfg(unix)]

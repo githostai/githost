@@ -1040,6 +1040,11 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             "by": "owner"
         }));
     });
+    // Read now: its settings go when it's asleep, a few seconds after its turn.
+    let own: Value = serde_json::from_slice(
+        &std::fs::read(home.join("sessions/s-tries-again/settings.json")).unwrap(),
+    )
+    .unwrap();
     let heard = within(90, || seen.lock().unwrap().seen.len() > before);
     if again["ok"] != true || again["resumed"] != true || !heard {
         println!("BROKEN  it's started again: {again}");
@@ -1102,10 +1107,6 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     // What any account on the computer could read while they worked, with Claude Code's own wrappers
     // around the helpers: no way to a session's token, nor a token.
     let lines = lines.seen();
-    let own: Value = serde_json::from_slice(
-        &std::fs::read(home.join("sessions/s-tries-again/settings.json")).unwrap(),
-    )
-    .unwrap();
     for (what, w) in [
         ("another session's key to its token", secrets[1].1.as_str()),
         (
