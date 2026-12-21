@@ -1882,13 +1882,18 @@ function removeTeamGrant(
 // ---- direct grants ----
 
 /** Why a person can't bring their own agent to a repository (githost#648). */
-type NotBrought = "not-writer" | "admin-role" | "removed" | "too-many";
+type NotBrought =
+  | "not-writer"
+  | "admin-role"
+  | "removed"
+  | "admin-set"
+  | "too-many";
 
 /**
  * Why the caller can't bring their own agent `agentId` here at `role` (githost#648), or null where they can:
  * a person, not an agent, holding at least write here, and at least `role`, on a credential that may write
  * its contents. Never admin, which only an administrator gives. Never while an administrator keeps the agent
- * out (shut_out), and never past MAX_BROUGHT of theirs. Whose the agent is, the caller has checked; read
+ * out (shut_out) or has set its role, and never past MAX_BROUGHT of theirs. Whose the agent is, the caller has checked; read
  * again with each write, after any await.
  */
 function cannotBring(
@@ -1910,6 +1915,12 @@ function cannotBring(
   if (role === "admin") return "admin-role";
   if (rank < ReachSql.rankOf(role)) return "not-writer";
   if (ReachSql.isShutOut(sql, repoId, agentId)) return "removed";
+  // A role an administrator set (or lowered) is theirs to change: only a row its person brought is the person's.
+  if (
+    ReachSql.selectAccess(sql, repoId, agentId) !== undefined &&
+    !ReachSql.isBrought(sql, repoId, agentId)
+  )
+    return "admin-set";
   if (ReachSql.broughtElse(sql, repoId, p.id, agentId) >= ReachSql.MAX_BROUGHT)
     return "too-many";
   return null;
@@ -1935,6 +1946,12 @@ function refuseBringing(why: NotBrought): never {
         403,
         "agent-removed",
         "An administrator took this agent off here, so only an administrator can give it a role again",
+      );
+    case "admin-set":
+      return refuse(
+        403,
+        "forbidden",
+        "An administrator set this agent's role here, so only an administrator changes it",
       );
     case "too-many":
       return refuse(
@@ -2082,7 +2099,12 @@ function withinBringer(
   personId: number,
   change: GrantChange,
 ): GrantChange {
-  const theirs = ReachSql.limitsInForce(sql, repoId, personId, Date.now());
+  // Their own row alone: an invitation they haven't accepted gives their agent nothing.
+  const row = ReachSql.selectAccess(sql, repoId, personId);
+  const theirs = {
+    refs: row === undefined ? null : ReachSql.patterns(row.refs),
+    paths: row === undefined ? null : ReachSql.patterns(row.paths),
+  };
   const within = (
     asked: readonly string[] | null | undefined,
     held: readonly string[] | null,
@@ -2096,7 +2118,7 @@ function withinBringer(
         "forbidden",
         "Your own " +
           name +
-          " here don't reach that far, so your agent's can't",
+          " here don't reach that far, so your agent's can't (a narrower one inside yours isn't taken yet: name one of yours)",
       );
     return asked;
   };

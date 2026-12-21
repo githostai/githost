@@ -7272,6 +7272,19 @@ describe("a writer bringing their own agent (githost#648)", () => {
       { role: "write", refs: null, broughtBy: null },
     ]);
     expect(await countedAs(BROUGHT, [A.member])).toBe(null);
+    // Lowered by an administrator, it stays lowered: its person can't put it back at write.
+    await ok(org(), "PUT", at(BROUGHT), as("person"), {
+      role: "read",
+      refs: null,
+      paths: null,
+    });
+    expect(await said(await put("member", BROUGHT, "write"))).toEqual([
+      403,
+      "forbidden",
+    ]);
+    expect(await row(BROUGHT)).toEqual([
+      { role: "read", refs: null, broughtBy: null },
+    ]);
     await ok(org(), "DELETE", at(BROUGHT), as("person"));
     expect(await said(await put("member", BROUGHT, "write"))).toEqual([
       403,
