@@ -284,6 +284,16 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
       // keyboard users can scroll it (axe scrollable-region-focusable). Engine HTML carries no tabindex.
       for (const el of document.querySelectorAll<HTMLElement | MathMLElement>(".markdown pre, .markdown table, .markdown math[display=block], .markdown .math-inline")) {
         if (el.scrollWidth > el.clientWidth) el.tabIndex = 0;
+        // Which side hides more, for content.css's fade; kept as it scrolls and as the page resizes.
+        const more = () => {
+          const start = el.scrollLeft > 1;
+          const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+          if (start || end) el.setAttribute("data-more", start && end ? "both" : start ? "start" : "end");
+          else el.removeAttribute("data-more");
+        };
+        more();
+        el.addEventListener("scroll", more, { passive: true });
+        new ResizeObserver(more).observe(el);
       }
 
       // Read-only values to copy select whole on focus.

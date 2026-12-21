@@ -516,9 +516,70 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       return Response.json(
         (await this.ctx.storage.get("placement")) ?? { online: true, room: 4 },
       );
-    // A codespace's stop, as a container's queue answers it: asked down, so it's going.
+    // A codespace's stop, as a container's queue answers it: asked down, so it's going, or the answer a
+    // test set (`stopping`), or no such queue (`noQueue`).
     if (request.method === "POST" && url.pathname === "/machine/down")
-      return Response.json({ stopping: true });
+      return (await this.ctx.storage.get<boolean>("noQueue")) === true
+        ? Response.json(
+            { type: "not-found", message: "Not Found" },
+            { status: 404 },
+          )
+        : Response.json({
+            stopping: (await this.ctx.storage.get<boolean>("stopping")) ?? true,
+          });
+    // A person's codespace put on its queue: its choice as that queue counts it, unless a test has it down
+    // (`queueDown`), its codespace deleted (`revoked`) or its month's limit reached (`overLimit`).
+    if (request.method === "PUT" && url.pathname === "/codespace") {
+      const down = await this.ctx.storage.get<number>("queueDown");
+      if (down !== undefined && down > 0) {
+        await this.ctx.storage.put("queueDown", down - 1);
+        return Response.json(
+          { type: "unavailable", message: "The queue is down" },
+          { status: 503 },
+        );
+      }
+      if ((await this.ctx.storage.get<boolean>("revoked")) === true)
+        return Response.json(
+          { type: "revoked", message: "This codespace was deleted" },
+          { status: 409 },
+        );
+      const { press, start, standing } = sent.body as {
+        readonly press?: boolean;
+        readonly start: boolean;
+        readonly standing: { readonly on: boolean; readonly choice: number };
+      };
+      let now = (await this.ctx.storage.get<typeof standing>("stands")) ?? {
+        ...standing,
+      };
+      if (press !== undefined) now = { on: press, choice: now.choice + 1 };
+      await this.ctx.storage.put("stands", now);
+      return start && (await this.ctx.storage.get("overLimit")) === true
+        ? Response.json(
+            { type: "over-limit", message: "The month's limit is reached" },
+            { status: 403 },
+          )
+        : Response.json(now);
+    }
+    // One branch: its commit, as a test set the repository's (`branches`); 404 for any other.
+    if (request.method === "GET" && url.pathname === "/refs/branches") {
+      const name = url.searchParams.get("name") ?? "";
+      const oid = (
+        await this.ctx.storage.get<Readonly<Record<string, string>>>("branches")
+      )?.[name];
+      return oid === undefined
+        ? Response.json(
+            { type: "not-found", message: "Branch not found" },
+            { status: 404 },
+          )
+        : Response.json({ name, oid, protected: false });
+    }
+    // What the payer's cloud machines cost this month: a limit of $10, and what a test set used (`used`; $1).
+    if (request.method === "GET" && url.pathname === "/usage/machines")
+      return Response.json({
+        limitMicros: 10_000_000,
+        usedMicros: (await this.ctx.storage.get<number>("used")) ?? 1_000_000,
+        endsAt: Date.UTC(2027, 0, 1),
+      });
     // What listens in its machine, as the door says it, or the refusal a test set (`portsRefuse`, any status).
     if (request.method === "GET" && url.pathname === "/machine/ports") {
       const status = await this.ctx.storage.get<number>("portsRefuse");
