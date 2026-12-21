@@ -569,7 +569,8 @@ account. A site administrator changes either with
 
 **What cloud machines may cost** is separate too, and there's no limit until you set one. A site
 administrator sets the most an account's agents and codespaces may cost a month with
-`PUT /api/admin/accounts/<login>/machines {"limit_usd": 50}`. At the limit nothing new starts on a
+`PUT /api/admin/accounts/<login>/machines {"limit_usd": 50}`. An account can set a limit of its own, and
+the lower one applies. At the limit nothing new starts on a
 cloud machine. Their time is counted at an hourly rate for each size: Cloudflare's prices above with
 the CPU busy all the time, so the count runs a little ahead of your bill. To count at other rates, set
 `MACHINE_RATES` on the `repo` Worker, in dollars an hour:
