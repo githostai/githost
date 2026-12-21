@@ -25,7 +25,7 @@ import { placesOf } from "../../../../lib/account/profile";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import WokenFrom from "../../../../components/agents/WokenFrom.astro";
 import { ranWords } from "../../../../lib/runs-on";
-import { heldWords, overflowWords } from "../../../../lib/where";
+import { didntStartWords, heldWords, neverTaken, overflowWords } from "../../../../lib/where";
 import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
@@ -222,7 +222,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           {latest !== undefined && <span>{asleep ? "Last" : "Latest"}, it {latest.verb} <a href={latest.href}>{latest.what}</a> <Time at={latest.at} />{latest.said !== undefined && <>: <q>{latest.said}</q></>}</span>}
         </p>
       )}
-      {neverStarted && detail !== null && <Flash variant="danger" title={`${runner ?? `Its ${s.place ?? "machine"}`} said:`} live={false}>{detail}</Flash>}
+      {neverStarted && neverTaken(detail) ? (
+        <Flash variant="danger" title="It didn't start." live={false}>{didntStartWords(runner ?? "Its computer", on !== undefined && on.owner === me?.name).line}</Flash>
+      ) : neverStarted && detail !== null && <Flash variant="danger" title={`${runner ?? `Its ${s.place ?? "machine"}`} said:`} live={false}>{detail}</Flash>}
     </header>
     {inHeader && state === "exhausted" && budget !== null && <SpentPanel budget={budget} fund={head.canFund && budget.budget !== null ? `${sessionsPath(name, { fund: "1" })}#fund` : null} />}
     {state === "unheard" && (

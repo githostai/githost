@@ -90,6 +90,22 @@ export interface HeldWords {
   readonly line: string;
 }
 
+/**
+ * A held start that gave up, for the page that said it was waiting: a start on a computer that never took it ends
+ * after 15 minutes out of touch (repo's runner queue, `never-taken`). It didn't run, so it says so and what to do,
+ * never what the computer "said": the computer said nothing.
+ */
+export function didntStartWords(name: string, mine: boolean): HeldWords {
+  return {
+    head: "Didn't start",
+    line: `${name} wasn't on within 15 minutes, so it didn't start. Start it again once ${mine ? `you've turned ${name} on` : `${name} is back`}.`,
+  };
+}
+
+/** Whether a never-started session's detail is repo's "no runner took it", the end of a held start. */
+export const neverTaken = (detail: string | null): boolean =>
+  detail !== null && /^never started: no runner took it/i.test(detail);
+
 export function heldWords(h: Held): HeldWords {
   const n = h.name;
   if (h.on === "computer" && h.waits === "offline" && h.mine === true)

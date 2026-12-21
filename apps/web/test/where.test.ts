@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Place from "@githost/auth/place";
 import {
+  didntStartWords,
   heldWords,
+  neverTaken,
   choiceOf,
   heldIn,
   markedIn,
@@ -268,5 +270,24 @@ void describe("heldWords", () => {
       heldWords({ ...cs, signedIn: false }).head,
       "Waiting for you to sign in to Claude in wren",
     );
+  });
+});
+
+void describe("didntStartWords", () => {
+  void it("says a held start that gave up didn't start, and what to do, for its owner and anyone else", () => {
+    assert.equal(
+      didntStartWords("studio", true).line,
+      "studio wasn't on within 15 minutes, so it didn't start. Start it again once you've turned studio on.",
+    );
+    assert.match(
+      didntStartWords("studio", false).line,
+      /once studio is back\.$/,
+    );
+    assert.equal(
+      neverTaken("never started: no runner took it, and studio was offline"),
+      true,
+    );
+    assert.equal(neverTaken("disk full"), false);
+    assert.equal(neverTaken(null), false);
   });
 });
