@@ -422,7 +422,8 @@ function turnOf(v: unknown): Session.Turn | string {
   const waits = v.waits;
   if (waits !== undefined && waits !== "started")
     return 'waits is "started", or absent';
-  const wake = typeof v.wake_at === "string" ? Date.parse(v.wake_at) : undefined;
+  const wake =
+    typeof v.wake_at === "string" ? Date.parse(v.wake_at) : undefined;
   if (v.wake_at !== undefined && (wake === undefined || Number.isNaN(wake)))
     return "wake_at is when it looks again, ISO 8601";
   return {

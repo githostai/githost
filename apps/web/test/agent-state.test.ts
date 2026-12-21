@@ -297,8 +297,10 @@ void test("its turn over with something it started still going, it's waiting, no
   assert.equal(woken.until, 900);
   // An ended session reads ended, never waiting: auth clears it, and an ended one isn't resting.
   assert.equal(
-    stateOf(up("idle", 160, "ended", { waits: "started", wakeAt: null }), "running")
-      .label,
+    stateOf(
+      up("idle", 160, "ended", { waits: "started", wakeAt: null }),
+      "running",
+    ).label,
     "Working",
   );
 });

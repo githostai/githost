@@ -1941,9 +1941,7 @@ void describe("metering", () => {
       await m.completed(still);
     }
     assert.deepEqual(
-      sent
-        .filter((t) => t.state === "idle")
-        .map((t) => [t.waits, t.wake_at]),
+      sent.filter((t) => t.state === "idle").map((t) => [t.waits, t.wake_at]),
       [
         [undefined, undefined],
         [undefined, undefined],

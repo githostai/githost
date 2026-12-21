@@ -1209,8 +1209,10 @@ describe("usage", () => {
       inAgent(
         ACCOUNTS.agent,
         (context) =>
-          SessionSql.select(context.sql, { accountId: ACCOUNTS.agent, id: "s1" })
-            ?.doing,
+          SessionSql.select(context.sql, {
+            accountId: ACCOUNTS.agent,
+            id: "s1",
+          })?.doing,
       );
     await report([{ ...turn("t1", 10, 1), state: "idle" }]);
     expect(await doing()).toMatchObject({ waits: null, wakeAt: null });
