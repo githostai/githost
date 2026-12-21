@@ -50,6 +50,16 @@ function getCodespaces(access: Account.ContextAccess, url: URL): Response {
   return AccountOps.json(CodespaceOps.list(access, parseQuery(url)));
 }
 
+/** GET /codespaces/use?repo=. */
+async function getUse(
+  access: Account.ContextAccess,
+  url: URL,
+): Promise<Response> {
+  const repoId = Number(url.searchParams.get("repo") ?? "");
+  if (!AccountOps.isId(repoId)) throw invalid("repo: a repository's id");
+  return AccountOps.json(await CodespaceMakeOps.mayUse(access, repoId));
+}
+
 /** GET /codespaces/:name. */
 function getCodespace(access: Account.ContextAccess, name: string): Response {
   return AccountOps.json(CodespaceOps.requireOwn(access, name));
@@ -282,6 +292,7 @@ export {
   getCodespace as get,
   getCodespaces as list,
   getHeld as held,
+  getUse as use,
   patchCodespace as patch,
   postAct as act,
   postCodespaces as make,

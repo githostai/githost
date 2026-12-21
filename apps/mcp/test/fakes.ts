@@ -6,6 +6,7 @@
 import { env } from "cloudflare:workers";
 import type { Verified } from "@githost/auth/credential";
 import type { State as RateState } from "@githost/lib/ratelimit";
+import { limitsOf, type Limiter } from "@githost/lib/limits";
 import type {
   D1Like,
   Query,
@@ -38,7 +39,7 @@ import {
   listedAnswer,
   type ListedRow,
 } from "../../../packages/directory/test/fixtures/listed-fake.ts";
-import type { Bindings, Limiter } from "../src/cloudflare.ts";
+import type { Bindings } from "../src/cloudflare.ts";
 
 /** One call a fake received. */
 interface Sent {
@@ -739,10 +740,8 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
       },
       RepoService: fakeStub("reads", "", sent, reads),
       directory: fakeDirectory(sent, options.repos),
-      AnonLimiter: anon,
-      CredentialLimiter: credentials,
-      // The fakes' one address limiter answers for both, as AnonLimiter alone did before.
-      VerifyLimiter: anon,
+      // The fakes' one address limiter answers for every address limit.
+      LimitDomain: limitsOf({ CredentialLimiter: credentials }, anon),
       SERVICE_KEYS: env.SERVICE_KEYS,
       PRINCIPAL_PUBLIC_KEYS: env.PRINCIPAL_PUBLIC_KEYS,
       SERVICE_PUBLIC_KEYS: env.SERVICE_PUBLIC_KEYS,

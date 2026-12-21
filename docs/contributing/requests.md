@@ -42,7 +42,7 @@ The engine judges an object by its header before reading it. A diff spends one b
 
 The api Worker holds no state. It turns a request into calls to the parts that do, and their answers into GitHub's JSON:
 
-1. **Shed.** One charge to a Cloudflare rate limiter, before any object is called.
+1. **Shed.** One charge to the key's own limit object (`LimitDomain`, `packages/lib/src/limits.ts`), before any other object is called.
 2. **Who's asking.** One call to auth turns the credential into a signed statement, a _seal_ (`apps/api/src/caller/caller-ops.ts`).
 3. **Names to ids.** One read of the directory.
 4. **The part that holds the data decides** what the caller may do. api decides nothing about access.
@@ -61,7 +61,7 @@ Some rules are applied once, on the way in or out, so a new route can't forget t
 
 ## Where limits are counted
 
-[Rate limits](../api/rate-limits.md) has the numbers. Each account counts its own requests in memory, in the object that checks its credential, so counting costs no extra call and no rows (`apps/auth/src/ratelimit/`). The count is exact, the same from every location, and can say how much is left. Cloudflare's limiter only says yes or no, and counts each location apart. The price is that an account's window starts again when its object restarts, so a limit can come out looser than it says.
+[Rate limits](../api/rate-limits.md) has the numbers. Each account counts its own requests in memory, in the object that checks its credential, so counting costs no extra call and no rows (`apps/auth/src/ratelimit/`). The count is exact, the same from every location, and can say how much is left. The shed's limit objects only say yes or no. The price is that an account's window starts again when its object restarts, so a limit can come out looser than it says.
 
 - **An owner's agents share one bucket,** or making agents would multiply an allowance. An agent takes up to 200 requests at a time from it, so it doesn't ask for each one.
 - **The shed in front protects the objects, not the allowance** (`packages/lib/src/shed.ts`). Its ceiling is far above what the real limits allow. A credential gets a key of its own only once it has verified. Until then its address is charged, so made-up credentials are shed before they cost auth anything.

@@ -635,9 +635,12 @@ function standsOf(
   const ending = open?.state === "stopping" ? open : undefined;
   return {
     login: entity.login,
+    // Started again by this top, it's still stopped while a stop of its own, or another's, holds.
     state:
       under === undefined
-        ? "started"
+        ? StopOps.markOf(context) === undefined
+          ? "started"
+          : "stopped"
         : ending === undefined
           ? "stopped"
           : "stopping",
@@ -669,6 +672,20 @@ interface Told {
  */
 async function tell(context: Account.Context, message: Told): Promise<void> {
   const { root, child, refused, attempt = 0 } = message;
+  const { sql, entity } = context;
+  // The top itself: its own row, here (a session of its own ending after the press).
+  if (root === entity.accountId) {
+    if (child === undefined)
+      context.storage.transactionSync(() => {
+        WalkSql.told(
+          sql,
+          root,
+          root,
+          standsOf(context, root, false, refused ?? null),
+        );
+      });
+    return;
+  }
   try {
     await StopWalkClient.told(
       {
