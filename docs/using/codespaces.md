@@ -77,6 +77,13 @@ A codespace sleeps after 30 quiet minutes. Everything on its disk is there when 
 sleeps for 30 days is deleted, and githost tells you before. Its settings change both, as well as its name
 and size.
 
+## Your agents beside you
+
+A codespace's page is yours: your files, your changes and your terminals. The agents at work there are along the
+top. Each works in a folder of its own, apart from your files. Choose one to open its place:
+its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
+next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
+
 ## Apps you run there
 
 An app you start in a codespace, such as a dev server on port 3000, opens in your browser at an address of its own:

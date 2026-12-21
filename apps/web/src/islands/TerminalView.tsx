@@ -23,6 +23,8 @@ export interface TerminalHere {
   readonly id: string;
   readonly title: string;
   readonly agent?: boolean | undefined;
+  /** The agent's session it works as, as the machine says it: null, the machine's own. */
+  readonly as?: string | null | undefined;
 }
 
 /** What the machine says of a terminal. */
