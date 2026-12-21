@@ -948,6 +948,8 @@ export async function startWorld(): Promise<World> {
       {
         // It looks at what waits as a turn's end with a goal does (githost/githost#653), and keeps nothing new.
         name: "a turn's end, the agent with no goal and nothing waiting",
+        idle: true,
+        rows: { read: 45, written: 0 },
         act: () => tool(worker, "turn_end", {}),
       },
       {
