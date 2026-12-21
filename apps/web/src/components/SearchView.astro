@@ -54,7 +54,7 @@ interface Props {
    */
   cursor?: { newest: string | undefined; older: string | undefined; counted?: { count: number; capped: boolean } | undefined } | undefined;
   /**
-   * Pages in relevance order, by offset (global repository search): Previous and Next rather than
+   * Pages in relevance order, by offset (global repository and wiki search): Previous and Next rather than
    * Newest and Older, and a later page says where it is ("21–25 of 25"). `of` is the first page's
    * count, carried in the links; it can lag the index, so a page past it says only "21–25 repositories".
    */
@@ -63,7 +63,7 @@ interface Props {
   repos?: SearchPage<SearchRepo> | null;
   commits?: SearchPage<SearchCommit> | null;
   issues?: SearchPage<SearchIssue> | null;
-  /** Pages of `within`'s wiki. */
+  /** Pages of `within`'s wiki, or without it, of every wiki the reader reads. */
   pages?: WikiResults | null;
   error?: string | null;
   /** The API's hint for a query without a scope, and the scopes as links that rerun it. */
@@ -155,7 +155,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
         {!result && <h2 id="results-h" class="sr-only">Results</h2>}
       </div>
 
-      {(error || waiting.length > 0 || (result?.incomplete_results && waiting.length === 0)) && (
+      {(error || waiting.length > 0 || pages?.missed === true || (result?.incomplete_results && waiting.length === 0)) && (
         <div class="sr-notes">
           {error && <Flash variant="danger" title="Can't search that." live>{errorWords(error)}</Flash>}
           {waiting.length > 0 && pages !== null && <Flash variant="attention" title="Not ready yet.">This wiki is being read so it can be searched. Reload in a moment.</Flash>}
@@ -164,6 +164,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
               The code in {waiting.length > 3 ? `${waiting.slice(0, 3).join(", ")} and ${waiting.length - 3} more` : waiting.length === 1 ? waiting[0] : `${waiting.slice(0, -1).join(", ")} and ${waiting.at(-1)}`} is being indexed, so it isn't in these results yet. It will be once that's done.
             </Flash>
           )}
+          {pages?.missed === true && <Flash variant="attention" title="Some wikis weren't searched.">Try again in a moment, or keep to one owner's wikis with user: or org:.</Flash>}
           {result?.incomplete_results && waiting.length === 0 && (
             <Flash variant="attention" title="Possibly incomplete.">{pages !== null ? "The newest edits may not be found yet. Reload in a moment." : issues !== null && cursor?.older !== undefined ? "This page stopped after reading part of the history. Older matches may be on the next pages." : "A repository's index is still being built, or the search stopped at its time limit. Reload in a moment."}</Flash>
           )}
@@ -270,14 +271,15 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
         </ol>
       )}
 
-      {result && result.items.length > 0 && pages && within && (
+      {result && result.items.length > 0 && pages && (
         <ol class="sr-rows" aria-labelledby="results-h">
           {pages.items.map((p) => (
             <li class="sr-hit">
               <span class="sr-icon"><Icon name="pages" /></span>
               <div class="sr-body">
-                <h3 class="sr-title"><a href={wikiPath(within, p.name)}>{p.title}</a>{p.folder !== undefined && <span class="sr-folder">{p.folder}</span>}</h3>
+                <h3 class="sr-title"><a href={p.href ?? wikiPath(within ?? "", p.name)}>{p.title}</a>{p.folder !== undefined && <span class="sr-folder">{p.folder}</span>}</h3>
                 {p.passages.map((line) => <p class="sr-desc">{line.map(([t, hit]) => (hit ? <mark>{t}</mark> : t))}</p>)}
+                {p.repo !== undefined && <p class="sr-meta"><a href={`${repoPath(p.repo)}/wiki`}>{p.repo}</a></p>}
               </div>
             </li>
           ))}

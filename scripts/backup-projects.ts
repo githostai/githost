@@ -263,7 +263,8 @@ export async function restoreProject(
               return typeof full === "string" && back.has(full);
             })
           : lines;
-      const most = t.name === "repositories" ? 100 : undefined;
+      const most =
+        t.name === "repositories" || t.name === "teams" ? 100 : undefined;
       let unfound = 0;
       for (const rows of tablePages(mine, undefined, most)) {
         const r = await c.json<{ unfound?: number }>(
