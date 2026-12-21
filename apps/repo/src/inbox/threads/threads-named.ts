@@ -24,7 +24,7 @@ function reposOf(t: Inbox.Thread): number[] {
   const ids =
     t.repo === null ||
     t.subject.type === "RepositoryInvitation" ||
-    t.reason === "role"
+    (t.reason === "role" && t.subject.type === "AccountNotice")
       ? []
       : [t.repo.repoId];
   for (const c of t.change?.items ?? [])

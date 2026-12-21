@@ -2820,6 +2820,22 @@ describe("threads: settling, counts and reads", () => {
       expect(JSON.stringify(threads)).not.toContain("scout");
     });
 
+    it("holds anything else that carries the reason role, like any other line (githost#686)", async () => {
+      const name = await fresh("person");
+      lose(7336);
+      await deliver(
+        name,
+        delivery(1, {
+          event: "r1",
+          ...inRepo(7336),
+          reason: "role",
+        }),
+      );
+      await settle(name);
+      const { threads } = await threadsOf(name, "person", "?all=true");
+      expect(JSON.stringify(threads)).not.toContain("7336");
+    });
+
     it("asks at most ten Tenants a page, and the next page starts where it stopped", async () => {
       const name = await fresh("person");
       const ids = Array.from({ length: 12 }, (_, i) => 7340 + i);

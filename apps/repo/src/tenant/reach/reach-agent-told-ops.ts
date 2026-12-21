@@ -344,6 +344,12 @@ function deliveriesOf(
     // Its own role wasn't touched, so the line says the path: whose role went, and who took it.
     const via =
       DirectorySql.selectAccount(sql, m.came)?.login ?? "an agent above you";
+    const makerId = above[0];
+    const maker =
+      makerId === undefined || makerId === m.came
+        ? via
+        : (DirectorySql.selectAccount(sql, makerId)?.login ??
+          "the one who made you");
     const path =
       ": your access there came through " +
       via +
@@ -352,9 +358,10 @@ function deliveriesOf(
       (m.to === null
         ? " removed " + via + "'s role there."
         : " lowered " + via + "'s role there to " + named(m.to) + ".") +
-      // It answers to the agent above, so that's who can ask again (design-chief).
+      // Whoever made it is who it answers to, and who can ask again (design-chief): the agent above
+      // whose role went, or for one further down, its own maker.
       " If you still need it, tell " +
-      via +
+      maker +
       ".";
     const line = common(
       m.to === null
