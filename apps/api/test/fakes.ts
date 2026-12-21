@@ -2604,6 +2604,8 @@ async function fakeTenant(
             saidAt: 0,
             readyForYou: false,
             statusWithheld: true,
+            statusElsewhere: false,
+            spendWithheld: true,
             budgetSpentAt: null,
             goalWithheld: false,
             mayCall: false,

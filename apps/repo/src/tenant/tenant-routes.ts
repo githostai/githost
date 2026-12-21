@@ -1427,9 +1427,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/agents/listing",
     accepts: [principal],
-    subrequests: 1,
+    subrequests: 2, // The directory once, for the repositories a page's words name (listing/words-ops.ts).
     summary:
-      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
+      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses, or of the issue it's about (statusWithheld otherwise, and statusElsewhere where another owner's repository decides it); its spend, budget and held goal only for the first (spendWithheld otherwise).",
     // One index range of the page (≤ 100): at most 110 rows read for a page of 100, the same at 1,000
     // agents and at 3,000 (listing.test.ts, "reads a page in one index range"), and below's or
     // creator's own row. 50 read and 15 written in repo's suite, where a first read fills the rows.
@@ -1453,7 +1453,7 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/agents/said",
     accepts: [principal],
-    subrequests: 1,
+    subrequests: 2, // As /agents/listing.
     // GET /statuses/latest's, then the agents the caller leads, at most MAX_LED: each its place, its
     // row and whether the caller reads it (listing.test, "answers who the caller leads").
     rows: { read: 60, written: 0, each: { read: 3, written: 0, most: 100 } },
@@ -1501,7 +1501,7 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/listing/rows",
     // auth's agent lists: their order and tree are auth's, each one's state is here.
     accepts: [principal, service(["auth"], "listing")],
-    subrequests: 1,
+    subrequests: 2, // As /agents/listing.
     summary:
       "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
     rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },

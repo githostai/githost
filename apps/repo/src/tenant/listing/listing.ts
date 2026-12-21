@@ -304,11 +304,18 @@ interface ListingQuery {
 interface ListingListed extends Omit<ListingRow, "machine"> {
   /** Its machine, its repository null for one who doesn't read the agent's statuses. */
   readonly machine: ListingMachineListed | null;
-  /**
-   * The reader doesn't read its statuses or its goal, so `status`, `held` and `spend` null say nothing:
-   * what it spends and its budget go with its words.
-   */
+  /** The reader may not read its newest status, so `status` null doesn't mean it said nothing. */
   readonly statusWithheld: boolean;
+  /**
+   * Withheld only because its words name another owner's repository, which a list doesn't ask: the
+   * agent's own page does, and may show them.
+   */
+  readonly statusElsewhere: boolean;
+  /**
+   * The reader doesn't answer for it, so `held` and `spend` null say nothing: what it spends, its budget
+   * and the goal it was set are for the agent, those above it and the owner's owners.
+   */
+  readonly spendWithheld: boolean;
   /** When the budget it spends from ran out, to every reader: why it stopped, without the figures. */
   readonly budgetSpentAt: number | null;
   /** It's on something the reader may not know of, so `goal` null doesn't mean it's on nothing. */

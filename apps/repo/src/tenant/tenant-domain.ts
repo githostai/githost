@@ -1005,7 +1005,9 @@ class TenantDomain extends DurableObject<Env> {
             ),
           );
         return key === "GET /agents/listing/rows"
-          ? json(ListingOps.rows(access, ListingOps.idsOf(url.searchParams)))
+          ? json(
+              await ListingOps.rows(access, ListingOps.idsOf(url.searchParams)),
+            )
           : key === "GET /agents/home"
             ? json(
                 SpendOps.home(
@@ -1016,7 +1018,7 @@ class TenantDomain extends DurableObject<Env> {
               )
             : key === "GET /agents/said"
               ? json(
-                  ListingOps.said(
+                  await ListingOps.said(
                     access,
                     {
                       creatorId: url.searchParams.has("creatorId")
@@ -1041,7 +1043,7 @@ class TenantDomain extends DurableObject<Env> {
                       ),
                     )
                   : json(
-                      ListingOps.list(
+                      await ListingOps.list(
                         access,
                         ListingOps.queryOf(url.searchParams),
                       ),

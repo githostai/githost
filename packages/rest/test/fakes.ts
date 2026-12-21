@@ -436,6 +436,8 @@ export const LISTED_ROW: Listing.Listed = {
   saidAt: 0,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   budgetSpentAt: null,
   goalWithheld: false,
   mayCall: false,

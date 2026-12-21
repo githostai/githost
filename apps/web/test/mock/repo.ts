@@ -1446,6 +1446,8 @@ const started = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   budgetSpentAt: null,
   goalWithheld: false,
   mayCall: false,
@@ -1645,6 +1647,8 @@ function builderMade(): Listing.Listed[] {
     started(BUILDER + 3, "helper", at - 3_600_000, {
       stop: { at, by: "ada", why: "" },
       statusWithheld: true,
+      statusElsewhere: false,
+      spendWithheld: true,
     }),
   ];
 }
@@ -3887,6 +3891,8 @@ const teamRow = (
   saidAt: now - 90 * H,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   creatorLeft: false,
   ...rest,
 });
@@ -3920,6 +3926,8 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 6, "fold-diacritics-in-lookups", 2, {
     creatorId: 2 ** 40 + 4,
     statusWithheld: true,
+    statusElsewhere: false,
+    spendWithheld: true,
   }),
   teamRow(LEDGER, "ledger-bot", 1, {
     creatorId: BUILDER,

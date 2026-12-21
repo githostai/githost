@@ -126,7 +126,9 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So Home says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
 
-**What's withheld is said, never left blank:** `status_withheld` and `goal_withheld`, as with spend. "Hasn't said anything" and "you can't read this" are different, and a page must say which.
+**What an agent last said is shown where its issue would show it.** A reader who doesn't answer for the agent gets its newest status in a list when they have a role in the repository it's about, read every other repository its words name, and hold a credential that covers them and their issues. One that names no repository is withheld, unless its scope says who it's for. A list asks only about this owner's repositories (`listing/words-ops.ts`, one call a page), so one that names another owner's has `status_elsewhere`: the agent's own page asks there.
+
+**What's withheld is said, never left blank:** `status_withheld`, `goal_withheld` and `spend_withheld`. "Hasn't said anything" and "you can't read this" are different, and a page must say which.
 
 ## How a message reaches a session
 
