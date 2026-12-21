@@ -11,6 +11,7 @@
 import {
   accountsByIds,
   deletedRepos,
+  isAgentId,
   type DeletedRepo,
   type DirectoryAccount,
 } from "@githost/directory/read";
@@ -107,6 +108,8 @@ export async function viewerDeletedRepos(
   q: PageQuery,
 ): Promise<Page<DeletedRepoShape>> {
   const { accountId } = signedIn(deps);
+  // An agent's id is never an account's, so looking it up would answer 404.
+  if (isAgentId(accountId)) return { items: [], next: null };
   const me = (await accountsByIds(deps.directory, [accountId])).get(accountId);
   if (me === undefined) throw notFound();
   return await pageOf(deps, me, q);
