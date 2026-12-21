@@ -19088,6 +19088,41 @@ describe("an agent an agent made", () => {
       ).toEqual({ grants: [], next: CHILD });
     });
   });
+
+  it("lets anyone an agent answers to take its role away, administrator or not (githost#686)", async () => {
+    // hubot administers nothing at the org; its own agent there was given a role by someone who does.
+    const KIT = 2 ** 40 + 950;
+    const repo = REPOS.orgRepo;
+    await runInDurableObject(
+      env.TenantDomain.getByName(org),
+      (_: TenantDomain, state: DurableObjectState) => {
+        AuditSql.act(
+          state.storage,
+          { actor: Audit.NOBODY, admin: false, now: 1 },
+          () =>
+            state.storage.sql.exec(
+              "INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES (?, ?, 'write', ?, 1)",
+              repo,
+              KIT,
+              creatorPath(A.stranger, [A.stranger], KIT, () => false),
+            ),
+        );
+      },
+    );
+    const at = "/reach/access/" + String(repo) + "/" + String(KIT);
+    // Someone it doesn't answer to, who doesn't administer the repository, is refused.
+    const byOther = await call(org, "DELETE", at, as("member"));
+    expect(byOther.status).toBe(403);
+    await byOther.text();
+    // Its own person is not.
+    await ok(org, "DELETE", at, as("stranger"));
+    expect(
+      await rowsAt(
+        org,
+        "SELECT 1 FROM access WHERE account_id = " + String(KIT),
+      ),
+    ).toEqual([]);
+  });
 });
 
 // repo/can.ts holds this Tenant's answer for a minute. Real Repos here, so what's tested is both

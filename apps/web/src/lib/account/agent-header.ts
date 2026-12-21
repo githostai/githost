@@ -353,7 +353,7 @@ export interface HeldShown {
   readonly yours: boolean;
   /** It gave up: no computer took it within 15 minutes. */
   readonly didnt: boolean;
-  /** The codespace its line names, linked where the next step is taken: its own page. */
+  /** The codespace its line names, linked where the next step is taken: its own page, on its terminal. */
   readonly place?: { readonly name: string; readonly href: string } | undefined;
 }
 
@@ -465,7 +465,12 @@ export function askedOf(
     yours: true,
     didnt: false,
     ...(held.on === "codespace"
-      ? { place: { name, href: ownCodespacePath(machine.name) } }
+      ? {
+          place: {
+            name,
+            href: `${ownCodespacePath(machine.name)}?view=terminal`,
+          },
+        }
       : {}),
   };
 }

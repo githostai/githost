@@ -9,8 +9,7 @@
  */
 import { leadWords, type LedAgent } from "../../lib/home/led";
 import { heldAsk } from "../../lib/account/spoke-words";
-import { askedHref, askWords, type Quoted } from "../../lib/account/asked-in";
-import { gist } from "../../lib/feedrows";
+import { askedHref, askShown, askWords, type Quoted } from "../../lib/account/asked-in";
 import StateLabel from "../StateLabel.astro";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
@@ -66,7 +65,7 @@ const rows = agents.flatMap((a) => {
         )}
         {r.asked !== null && (
           <div class="hl-asked">
-            <p class="ink-links">{r.asked.held !== null ? <>{r.asked.held.line}</> : r.asked.at !== null ? <>Asked you on <a href={r.asked.at}>{r.asked.on}</a> <Time at={r.asked.since} format="words" />{r.asked.words !== null ? <>: <q>{gist(r.asked.words)}</q></> : "."}</> : r.asked.message ? <><a href={accountPath(r.login, "agent")}>Wrote to you</a> <Time at={r.asked.since} format="words" />.</> : <>Asked you in a comment <Time at={r.asked.since} format="words" />.</>}</p>
+            <p class="ink-links">{r.asked.held !== null ? <>{r.asked.held.line}</> : r.asked.at !== null ? <>Asked you on <a href={r.asked.at}>{r.asked.on}</a> <Time at={r.asked.since} format="words" />{r.asked.words !== null ? <>: <q>{askShown(r.asked.words)}</q></> : "."}</> : r.asked.message ? <><a href={accountPath(r.login, "agent")}>Wrote to you</a> <Time at={r.asked.since} format="words" />.</> : <>Asked you in a comment <Time at={r.asked.since} format="words" />.</>}</p>
             {r.asked.held !== null ? <a class="btn btn-sm" href={r.asked.held.href}>Open {r.asked.held.place}<span class="sr-only"> for {r.shown}</span></a>
               : r.asked.at !== null ? <a class="btn btn-sm" href={r.asked.at}>Answer there<span class="sr-only"> {r.shown}, on {r.asked.on}</span></a>
               : <a class="btn btn-sm" href={`${accountPath(r.login, "agent")}#write-text`}>{r.asked.message ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
