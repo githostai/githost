@@ -128,7 +128,8 @@ export default async function walk(w: Walk): Promise<void> {
   const a = await merged(byAgent.number);
   check("the wire says push", a.merge_method === "push", a.merge_method ?? "");
 
-  // Pushed by mara, a fast-forward: the head is the commit main is at.
+  // Pushed by mara, a fast-forward: the head is the commit main is at. githost may not have counted
+  // its commits before main moved, and then the header says "its commits".
   const byMe = await propose("red-storm", "Red holds steady in a storm", [
     "storm.txt",
   ]);
@@ -170,13 +171,13 @@ export default async function walk(w: Walk): Promise<void> {
   const s7 = (x: string) => x.slice(0, 7);
   await four("pushed-by-agent", `/${REPO}/pull/${String(byAgent.number)}`, [
     /ferry .{0,12}pushed its 2 commits to main/,
-    /Its commits reached main by a push from .{0,20}ferry .{0,12}, at \w+ ?\. Nobody merged it here\./,
+    /Its commits reached main by a push from .{0,20}ferry .{0,12} at \w+ ?\. Nobody merged it here\./,
     new RegExp(`Checks on its head, ${s7(byAgent.head.sha)}`),
     new RegExp(`Checks on main, ${s7(made.sha)}`),
   ]);
   await four("pushed-by-you", `/${REPO}/pull/${String(byMe.number)}`, [
-    /You pushed its 1 commit to main/,
-    /by a push from you ?, at \w+ ?\. Nobody merged it here\./,
+    /You pushed its (1 commit|commits) to main/,
+    /by a push from you at \w+ ?\. Nobody merged it here\./,
     new RegExp(`Checks on ${s7(byMe.head.sha)}`),
   ]);
   await four("merged-here", `/${REPO}/pull/${String(here.number)}`, [
