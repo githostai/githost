@@ -177,6 +177,24 @@ const notPorted = (route: Route): HttpError =>
     message: route.method + " " + route.path + " isn't ported yet",
   });
 
+/**
+ * Whether the request's route may write the account's rows, and so change a codespace its owners are
+ * still to hear of (CodespaceActor.queueTell). One that writes none can't, and reads no row for it,
+ * so a route that declares no rows reads none.
+ */
+function mayWrite(request: Request): boolean {
+  try {
+    const { route } = matchRoute(
+      ACCOUNT_ROUTES,
+      request.method,
+      new URL(request.url).pathname,
+    );
+    return route.rows === undefined || route.rows.written > 0;
+  } catch {
+    return false;
+  }
+}
+
 class AccountDomain extends DurableObject<Env> {
   /** What outlives a unit of work: storage and the row. Each unit's context is a view of it. */
   context: Account.Kept | undefined;
@@ -201,7 +219,8 @@ class AccountDomain extends DurableObject<Env> {
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
       if (this.context !== undefined) {
-        CodespaceActor.queueTell(this.context.sql, Date.now());
+        if (mayWrite(request))
+          CodespaceActor.queueTell(this.context.sql, Date.now());
         await QueueOps.scheduleNextAlarm(this.context, Date.now());
       }
     }

@@ -316,14 +316,18 @@ function setStandingBy(
   );
 }
 
-/** What git said of its clone when its machine last looked. */
+/**
+ * What git said of its clone when its machine last looked. A look that found the same work as the last
+ * is no change to tell the owner of its repository of.
+ */
 function setGit(sql: SqlStorage, id: string, git: Codespace.Git): void {
   sql.exec(
-    "UPDATE Codespace SET seq = seq + 1, gitRef = ?, gitAhead = ?, gitBehind = ?, gitUncommitted = ?, gitAt = ? WHERE id = ?",
-    git.ref,
+    "UPDATE Codespace SET seq = seq + (gitAhead IS NOT ?1 OR gitUncommitted IS NOT ?2), gitAhead = ?1, " +
+      "gitUncommitted = ?2, gitRef = ?3, gitBehind = ?4, gitAt = ?5 WHERE id = ?6",
     git.ahead,
-    git.behind,
     git.uncommitted ? 1 : 0,
+    git.ref,
+    git.behind,
     git.at,
     id,
   );
@@ -373,10 +377,16 @@ type Untold = {
   readonly due: number;
 };
 
-function selectUntold(sql: SqlStorage, limit: number): readonly Untold[] {
+/** In order of id, past `after`. */
+function selectUntold(
+  sql: SqlStorage,
+  limit: number,
+  after = "",
+): readonly Untold[] {
   return sql
     .exec<Untold>(
-      "SELECT id, toldId, due FROM CodespaceTold WHERE due > 0 ORDER BY id LIMIT ?",
+      "SELECT id, toldId, due FROM CodespaceTold WHERE due > 0 AND id > ? ORDER BY id LIMIT ?",
+      after,
       limit,
     )
     .toArray();

@@ -142,6 +142,15 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       await this.ctx.storage.put(key, last);
       return Response.json({ acked: last, refused: [] });
     }
+    // A codespace told, or gone, while a test has it down (`toldDown`).
+    if (
+      url.pathname.startsWith("/codespaces/list/") &&
+      (await this.ctx.storage.get<boolean>("toldDown")) === true
+    )
+      return Response.json(
+        { type: "unavailable", message: "The Tenant is down" },
+        { status: 503 },
+      );
     // What the person whose home this is holds at other Tenants (GET /views/held): what a test stored
     // (`held`), else nothing; 503 while `heldFails`.
     if (request.method === "GET" && url.pathname === "/views/held") {

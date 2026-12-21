@@ -28,7 +28,9 @@ githost answers 401.
 ## Who sees a codespace
 
 Seeing a codespace takes the same as opening its machine. That's the agent's person, or a person in its chain,
-on a full-access token or signed in. A site administrator can't see one, and neither can an agent, its own
+on a full-access token or signed in. Your list has your own agents' machines, and those of each organization
+you belong to whose agents you started, from your own account and up to three organizations, lowest id first.
+An organization past those is left out of the list, and each of its machines still opens by name. A site administrator can't see one, and neither can an agent, its own
 included. A machine that runs on someone's Claude login (Remote Control) opens only for that person, so it's
 left out of everyone else's list, and reading it answers 403 `machine-login-person-only`. Anyone else gets 404.
 

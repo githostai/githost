@@ -1910,6 +1910,7 @@ async function makeOwned(
       id,
       names,
       by === "agent" ? creatorId : null,
+      { actor: AuditActs.actorOf(access), home: null },
     );
   };
   if (held === undefined) {
@@ -2799,6 +2800,7 @@ async function listedOf(
       unavailable,
       goal: row?.goal ?? null,
       stop: reads ? (row?.stop ?? null) : null,
+      asks: reads ? (row?.asks ?? null) : null,
       changedAt: row?.changedAt ?? 0,
       readyForYou: reads && (row?.readyForYou ?? false),
       path: agent.path,

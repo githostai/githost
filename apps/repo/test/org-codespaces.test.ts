@@ -1,6 +1,6 @@
 // Who may use codespaces on a repository (tenant/org-codespaces): the rule for each kind of repository,
 // person and setting, a private fork's original answering too, the setting's own routes, who stops being
-// chosen, the audit log, and what each costs in rows with few and many chosen.
+// chosen, the audit log, the codespaces its owners see, and what each costs in rows with few and many.
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
@@ -594,6 +594,7 @@ describe("the codespaces its owners see", () => {
       size: "standard-1",
       state: "Available",
       madeAt: 10,
+      stateAt: 15,
       usedAt: 30,
       git: null,
       secrets: ["KEY"],
@@ -645,7 +646,7 @@ describe("the codespaces its owners see", () => {
           ],
         },
       );
-      expect(await heard.json()).toMatchObject({ acked: 1, refused: [] });
+      expect(await heard.json()).toMatchObject({ acked: seq, refused: [] });
       return await looked();
     };
     const look = [
@@ -789,7 +790,6 @@ describe("the codespaces its owners see", () => {
         (r) => r.method === method && r.path === path,
       )?.rows;
       const each = d?.each ?? { read: 0, written: 0 };
-      console.log("rows", method, path, items, rows);
       expect(rows.read, method + path).toBeLessThanOrEqual(
         (d?.read ?? 0) + items * each.read,
       );
