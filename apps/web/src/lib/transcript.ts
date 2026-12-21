@@ -2,6 +2,7 @@
 // read into rows a person can follow: what the session was told, what it said, and each tool it
 // used, with the tool's answer folded under it. Pure: the session page renders it on the server and
 // the Transcript island goes on from where that stopped.
+import { asWritten } from "./as-written.ts";
 
 type Json = Record<string, unknown>;
 
@@ -405,7 +406,7 @@ const PLUGIN =
 
 /** A row for words the session was given at line `n`, or null for machinery. */
 function toldRow(text: string, n: number, at: number | null): Row | null {
-  const given = unreminded(text);
+  const given = asWritten(unreminded(text));
   const plugin = PLUGIN.exec(given)?.[1]?.trim();
   const words = plugin ?? given;
   if (words === "" || MACHINE.test(words)) return null;

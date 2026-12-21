@@ -4,6 +4,7 @@
 // A file that changes while an agent runs something wasn't always changed by it: its person may have saved it, or
 // another agent there. So every changed file is marked, and the agent's face goes only to one the machine says is
 // its own (`by`).
+import { asWritten } from "../as-written.ts";
 import type { Sight } from "./pace.ts";
 
 /** What the agent, or somebody writing to it, said. */
@@ -33,6 +34,7 @@ export interface Command {
 export interface Now {
   readonly turn: number | undefined;
   readonly thinking: number | undefined;
+  /** Waiting on its model: a request has gone, and none of the answer has come yet. */
   readonly waiting: number | undefined;
   /** Writing a call: its tool, and the file once that's known. */
   readonly writing:
@@ -202,12 +204,4 @@ export function inFolder(command: string, folder: string | undefined): string {
   for (let n = Math.min(whole.length - 1, said.length); n > 1; n--)
     if (said.endsWith(whole.slice(0, n))) return said.slice(0, -n);
   return said;
-}
-
-/** What somebody wrote, as they wrote it: Claude Code wraps what's pasted in tags of its own, which go. */
-export function asWritten(said: string): string {
-  return said
-    .replaceAll(/<pasted_content id="[^"]*">\n?/g, "")
-    .replaceAll(/\n?<\/pasted_content id="[^"]*">/g, "")
-    .trim();
 }

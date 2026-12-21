@@ -171,10 +171,11 @@ export function useFollowing({
     const onNow = (now: Now): void => {
       tool = now.writing?.tool;
       setDoing((had) => {
-        if (now.waiting !== undefined)
-          return { kind: "waiting", since: now.waiting };
-        if (now.thinking !== undefined)
-          return { kind: "thinking", since: now.thinking };
+        // Waiting on its model, after a call's result, is the pause in which it reads what came back: to
+        // somebody watching, it's thinking. Only a turn that has ended is over.
+        const pause = now.thinking ?? now.waiting;
+        if (now.turn !== undefined && pause !== undefined)
+          return { kind: "thinking", since: pause };
         // Its turn over, that stays said until the next begins.
         if (now.turn === undefined)
           return had.kind === "idle" || had.kind === "waiting"

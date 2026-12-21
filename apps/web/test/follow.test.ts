@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asWritten, Follower, inFolder } from "../src/lib/workspace/follow.ts";
+import { Follower, inFolder } from "../src/lib/workspace/follow.ts";
 
 const command = (id: string, text: string, over?: { failed: boolean }) => ({
   step: id,
@@ -130,14 +130,4 @@ void test("a command says its folder as the tree does, and is otherwise as writt
   );
   assert.equal(inFolder("cat /etc/hosts", undefined), "cat /etc/hosts");
   assert.equal(inFolder("cd /home/ag", "/home/agent/a1"), "cd ");
-});
-
-void test("what somebody pasted shows as they wrote it, without Claude Code's wrapper", () => {
-  assert.equal(
-    asWritten(
-      '\n\n<pasted_content id="4e4c">\nRun it slowly.\n</pasted_content id="4e4c">\n',
-    ),
-    "Run it slowly.",
-  );
-  assert.equal(asWritten("Is <b> a tag?"), "Is <b> a tag?");
 });
