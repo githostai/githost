@@ -13,6 +13,7 @@ import type * as Agents from "../../src/agents/agents.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as ModStartQueue from "../../src/session/mod-start-queue.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import * as Money from "./money.ts";
@@ -193,6 +194,45 @@ describe("an assignment's start", () => {
     expect(await newest()).toMatchObject({
       goal: { repo: "mona/site", number: 7 },
     });
+    expect(await told(ACCOUNTS.person)).toEqual([]);
+  });
+
+  it("leaves a session asleep in a window on its machine: nothing starts beside it, and the window hears it (githost#725)", async () => {
+    await world();
+    await budget(false);
+    // The agent's own call from a window, as its plugin makes it.
+    const machine = async (path: string, body: unknown): Promise<Response> =>
+      await env.AccountDomain.getByName(
+        Account.objectName({ accountId: AGENT }),
+      ).fetch("https://auth" + path, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + (await principalSeal("agent", "session")),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    const begun = await machine("/session/machine", {
+      nativeId: "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
+      machine: { id: "0b5e2a4c-6f1d", name: "Studio" },
+    });
+    expect(begun.status).toBe(200);
+    const { session } = await begun.json<{ session: string }>();
+    // Between turns, or its plugin's connection dropped: asleep there, its window may still be at work.
+    expect(
+      (await machine("/session/machine/end", { session, how: "away" })).status,
+    ).toBe(204);
+    await ModStartQueue.assignStartOne(env, message());
+    const inWindow: unknown = expect.stringMatching(
+      / is in a window on its machine, and hears the assignment there$/,
+    );
+    expect(
+      await Money.inAccount(AGENT, ({ sql }) =>
+        SessionSql.selectModStart(sql, AGENT, message().key),
+      ),
+    ).toMatchObject({ session: null, why: inWindow });
+    expect(await jobs()).toEqual([]);
+    expect(await newest()).toMatchObject({ id: session, state: "asleep" });
     expect(await told(ACCOUNTS.person)).toEqual([]);
   });
 

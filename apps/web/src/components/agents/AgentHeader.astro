@@ -135,6 +135,13 @@ const waitsOnGoal = goalWaits !== null && steer && !halted && state.live;
 // A start held on a computer that's off or full, or one that gave up waiting: said in place of Working, with
 // settings-pages' line under it. Amber only where it waits on the viewer, their own computer off.
 const heldHere = !waitsOnGoal && held !== null ? held : null;
+// The codespace its line names, linked where it's named: one press to where the next step is taken.
+const heldPlace = (() => {
+  const place = heldHere?.place;
+  if (heldHere === null || place === undefined) return null;
+  const at = heldHere.words.line.indexOf(place.name);
+  return at < 0 ? null : { before: heldHere.words.line.slice(0, at), name: place.name, href: place.href, after: heldHere.words.line.slice(at + place.name.length) };
+})();
 // A pull request that asks for their review waits on them too. Beside a goal that says it's done, the one line names
 // both, so the two read as what they are: two answers, the review and the goal's. Alone, while it's live, it takes the
 // badge from Working the way the goal does; once it isn't, its state stays and the line says it.
@@ -216,7 +223,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {/* Its session ended and nothing else holds it: a message from whoever may write to it starts it again, going on
           from the session that ended (githost#279, seen on githost.ai). Start it again does the same, beside it. */}
       {endedOnly && <p class="ah-need">{short} isn't running. Write to it and it starts again, going on with its conversation.</p>}
-      {heldHere !== null && <p class="ah-need">{heldHere.words.line}</p>}
+      {heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || state.state === "done") && (
