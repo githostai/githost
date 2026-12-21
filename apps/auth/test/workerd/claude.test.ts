@@ -42,9 +42,7 @@ async function world(): Promise<void> {
 const seal = (as: Named): Promise<string> => principalSeal(as, "session");
 
 /** A start on a text goal cloning `repos`, where mona/site has a devcontainer.json: the job it queued. */
-async function startCloning(
-  repos: string[],
-): Promise<{
+async function startCloning(repos: string[]): Promise<{
   sent: unknown;
   made: Awaited<ReturnType<typeof devcontainerStart>>;
 }> {
