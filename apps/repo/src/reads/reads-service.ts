@@ -665,7 +665,7 @@ async function sourcesOf(
    * user: or org: an owner whose own Tenant is among the reader's: its repositories are there and
    * nowhere else, so only it is read. (An agent's are in its maker's Tenant, which isn't its own.)
    */
-  owner?: number | undefined,
+  owner?: number,
 ): Promise<{
   readonly ids: readonly number[];
   /** Sources past MAX_SOURCES, not read. */

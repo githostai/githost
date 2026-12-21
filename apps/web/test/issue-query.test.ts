@@ -415,7 +415,7 @@ void test("gh's parentheses around what was typed aren't words; one typed in a w
   assert.equal(repoQuery("( tool ) org:geo").words, "tool");
 });
 
-test("the site's search reads what involves you, but under repo:, user: or org: all there is (#669)", () => {
+void test("the site's search reads what involves you, but under repo:, user: or org: all there is (#669)", () => {
   const all = { filter: "all", kind: null, state: "all" } as const;
   assert.equal(involvingYou(issueQuery("crash", all)).involves, "@me");
   assert.equal(
