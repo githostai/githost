@@ -20,6 +20,7 @@ import AgentStatus from "../../components/agents/AgentStatus.astro";
 import AgentHeader from "../../components/agents/AgentHeader.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
+import { codespacesAvailable } from "../../lib/account/codespaces";
 import { headerOf, waitsFor } from "../../lib/account/agent-header";
 import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { asksOf, workOf } from "../../lib/account/work";
@@ -436,6 +437,7 @@ const now = Date.now();
 const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn }, { fundedAt, now }, a.runners);
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
+const codespaces = a?.codespaces ?? [];
 const owner = a?.agent.owner ?? null;
 const runnerName = (id: string) => runners.find((r) => r.id === id)?.name ?? null;
 // Its budget; with none, nothing shows. Its ledger only on the Sessions tab.
@@ -494,6 +496,12 @@ const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (start
 // The start form (StartForm): whether its owner keeps a Claude credential for it, read only when it's open (1), and for
 // an organization's agent it has none for, whether the viewer is an owner who may set one.
 const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.owner, org: a.agent.ownerType === "Organization", mine: a.agent.ownerType !== "Organization" && a.agent.owner === me.name };
+// A person's own agent, on a githost that makes codespaces, with none of theirs yet: the start form offers to make one,
+// and comes back to this page after (program#474).
+const newCodespace =
+  startOwner?.mine === true && startOwner.org !== true && codespaces.length === 0 && (await codespacesAvailable(s))
+    ? `/codespaces/new?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`
+    : null;
 const startClaude = (sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
 const signedIn = me.kind === "user" && me.signedIn === true;
 const maySet = startOwner !== null && signedIn && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
@@ -502,7 +510,7 @@ const place = tab === "sessions" && canAct && startOwner !== null && a?.revoked 
 // Choosing where it runs, said on the Sessions tab above Budget: Budget then needs only a short line.
 const placeElsewhere = place !== null && sessionForm === null && confirm === null && !ownPress && me.kind === "user" && (startOwner?.mine === true || startOwner?.org === true);
 const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
-const whereShown = whereChoices({ runners, claude: startClaude, maySet, whose, starting: false });
+const whereShown = whereChoices({ runners, codespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
 const whereNext = markedIn(whereShown, place);
 const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget.headroom ?? 0) : null;
@@ -1070,10 +1078,10 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} cancel={first?.made === true ? here : sessionsPath(name)} />
+        <StartForm short={short} owner={startOwner} runners={runners} codespaces={codespaces} newCodespace={newCodespace} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} cancel={first?.made === true ? here : sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
-        <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, whose)}.` : <>Runs {placeWords(place.holds, runners, whose)}.</>}{" "}
+        <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, codespaces, whose)}.` : <>Runs {placeWords(place.holds, runners, codespaces, whose)}.</>}{" "}
           {place.chosen === null && place.holds !== null && "Chosen for an agent above it. "}
           {signedIn && (startOwner?.mine === true || startOwner?.org === true) && <a href={sessionsPath(name, { where: "1" })}>{place.holds === null ? "Choose" : "Change"}</a>}</p>
       )}
@@ -1085,7 +1093,7 @@ const haltRunner = live === undefined ? null : (() => {
             {whereShown.length > 0 ? (
               <>
                 {place.next === "no-computer" && <p class="where-now">{noComputerWords(place)} It starts nowhere until you choose.</p>}
-                {place.holds === null && whereNext !== null && <p class="where-now">Nobody has chosen. As things are, its next start is {placeWords(choiceOf(whereNext)!, runners, whose)}.</p>}
+                {place.holds === null && whereNext !== null && <p class="where-now">Nobody has chosen. As things are, its next start is {placeWords(choiceOf(whereNext)!, runners, codespaces, whose)}.</p>}
                 <WhereFields choices={whereShown} chosen={whereNext} headed />
                 <p class="hint">It holds from its next start{live ? ": the session it has now stays where it is" : ""}. The agents it starts run there too.</p>
               </>
