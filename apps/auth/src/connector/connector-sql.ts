@@ -257,7 +257,7 @@ function insertToken(sql: SqlStorage, token: TokenRow): void {
     .exec(
       "INSERT INTO ConnectorToken (" +
         TOKEN_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING hash",
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING hash",
       token.hash,
       token.grantId,
       token.kind,

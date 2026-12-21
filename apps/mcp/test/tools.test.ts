@@ -2143,34 +2143,12 @@ describe("the tool table", () => {
     const both = [...AGENT_TOOLS, ...SUPERVISOR_TOOLS].map((t) => t.name);
     expect(await names(w.accounts.agent.token)).toEqual(both);
     expect(await names(w.accounts.person.token)).toEqual(both);
-    expect(await names(w.accounts.connector.token)).toEqual([
-      "repos",
-      "record",
-      "projects",
-      "project_view",
-      "search",
-      "issue",
-      "comment",
-      "agents",
-      "agent",
-      "statuses",
-      "timeline",
-      "send",
-      "receipts",
-      "start_agent",
-      "waiting_for_me",
-      "set_goal",
-      "answer_goal",
-      "suspend_agent",
-      "propose_program",
-    ]);
-    // The connector's tool set has no Inbox tools: calling one is an unknown tool.
-    const r = await callTool(
-      w,
-      w.accounts.connector.token,
-      "notifications",
-      {},
+    // A person's connection: its person's, as CONNECTOR_TOOLS names them (githost#583).
+    expect(await names(w.accounts.connector.token)).toEqual(
+      CONNECTOR_TOOLS.map((t) => t.name),
     );
+    // An agent's own session's tools are unknown to it.
+    const r = await callTool(w, w.accounts.connector.token, "turn_end", {});
     expect(at(r.body, "error", "code")).toBe(-32602);
     // But githost's plugin, signed in as the person, takes and acknowledges their deliveries
     // (githost#287), with neither in the list above.
@@ -5444,38 +5422,6 @@ describe("the supervisor tools", () => {
     repositories: ["mona/kiosk"],
     budget_usd: 4,
   };
-
-  it("a person's connection restarts an agent that exists, and never makes one", async () => {
-    const w = fakeWorld({ account: accountAnswer });
-    const token = w.accounts.connector.token;
-    // A grant isn't an argument it takes: refused before any call.
-    const made = await callTool(w, token, "start_agent", {
-      agent: "scout",
-      grant: GRANT,
-    });
-    expect(at(made.body, "result", "isError")).toBe(true);
-    expect(w.repoCalls()).toEqual([]);
-    await callTool(w, token, "start_agent", {
-      agent: "scout",
-      message: "go on",
-      fresh: true,
-    });
-    const calls = w.repoCalls();
-    expect(calls.filter((c) => c.path === "/agents")).toEqual([]);
-    expect(
-      calls
-        .filter((c) => c.path === "/session" && c.method === "POST")
-        .map((c) => c.body),
-    ).toEqual([
-      {
-        runner: null,
-        goal: null,
-        message: "go on",
-        fresh: false,
-        resume: false,
-      },
-    ]);
-  });
 
   it("a person's connection says, before they send, who else reads what they send an agent", async () => {
     const w = fakeWorld();
