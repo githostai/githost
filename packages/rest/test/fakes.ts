@@ -436,6 +436,8 @@ export const LISTED_ROW: Listing.Listed = {
   saidAt: 0,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   unavailable: false,
   goalWithheld: false,
   mayCall: false,
@@ -923,6 +925,7 @@ export const REVIEWS = [
  * repositories she reads, by id.
  */
 function readsHandler(
+  basePrivate: boolean,
   _object: string,
   method: string,
   url: URL,
@@ -966,6 +969,9 @@ function readsHandler(
         ...f,
         repo: {
           ...f.repo,
+          ...(basePrivate && f.repo.repoId === KIOSK
+            ? { visibility: "private" as const }
+            : {}),
           archived: f.repo.repoId === ARCHIVED,
           hasWiki: true,
         },
@@ -2154,6 +2160,8 @@ export interface WorldOptions {
   readonly listing?: ((owner: number, url: URL) => Listing.Page) | undefined;
   /** The repository every pull's head is in; its own when left out. */
   readonly headRepoId?: number | undefined;
+  /** `readable` answers mona/kiosk, every pull's base, as private: its reader holds a role on it. */
+  readonly basePrivate?: boolean | undefined;
 }
 
 /** A fresh world for one test, as `viewer` (undefined: anonymous). */
@@ -2208,9 +2216,20 @@ export function world(viewer?: Viewer, options?: WorldOptions): World {
       token: "seal-repo",
     },
     reads: {
-      RepoService: stub("reads", readsHandler, () => {
-        counts.reads++;
-      }),
+      RepoService: stub(
+        "reads",
+        (object, method, url, body) =>
+          readsHandler(
+            options?.basePrivate === true,
+            object,
+            method,
+            url,
+            body,
+          ),
+        () => {
+          counts.reads++;
+        },
+      ),
       token: "claims-reads",
     },
     repo: {

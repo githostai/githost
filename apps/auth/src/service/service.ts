@@ -216,6 +216,43 @@ interface ServiceInstanceName {
   readonly name: string;
 }
 
+/** A release this githost doesn't have. */
+interface ServiceNewerRelease {
+  readonly version: string;
+  /** The day it was published, "2027-01-31". */
+  readonly date: string;
+  /** What it changes for whoever runs a githost, in a sentence. Plain text. */
+  readonly changes: string;
+  /** What to do before updating to it, in a sentence, as plain text; null when nothing. */
+  readonly before: string | null;
+  /** The first release with the security fault it fixes ("" where that isn't known); null when it fixes none. */
+  readonly securitySince: string | null;
+  /** That fault is in the version this githost runs. */
+  readonly urgent: boolean;
+}
+
+/** GET /version: which version this githost runs, and what it has heard of newer ones. */
+interface ServiceInstanceVersion {
+  /** The commit it was deployed from; null where the upload doesn't say. */
+  readonly commit: string | null;
+  readonly deployedAt: number | null;
+  /** The newest release this build includes; null before the first. */
+  readonly release: string | null;
+  /** Whether it is that release, and not a later commit. */
+  readonly exact: boolean;
+  /** Whether it reads the list of releases from GitHub about once a day. */
+  readonly reading: boolean;
+  /** When it last read it; null: never. */
+  readonly heardAt: number | null;
+  /** Newest first. */
+  readonly newer: readonly ServiceNewerRelease[];
+}
+
+/** PUT /version. */
+interface ServiceInstanceVersionChange {
+  readonly reading: boolean;
+}
+
 /** A person's linked external identity. */
 interface ServiceIdentity {
   readonly provider: ServiceProvider;
@@ -350,6 +387,9 @@ export type {
   ServiceIdentityRestored as IdentityRestored,
   ServiceSignInLink as SignInLink,
   ServiceInstanceName as InstanceName,
+  ServiceInstanceVersion as InstanceVersion,
+  ServiceInstanceVersionChange as InstanceVersionChange,
+  ServiceNewerRelease as NewerRelease,
   ServiceIdentity as Identity,
   ServiceIdentityList as IdentityList,
   ServiceAccountCreateBody as AccountCreateBody,

@@ -1,5 +1,5 @@
 // The stored aspect: aspects add bytes inside their own transactions, and the payer's Tenant hears
-// them coalesced, as one idempotent settle per drain, resent unchanged after a failure.
+// the total, whole, once for an hour's changes.
 import { runInDurableObject } from "cloudflare:test";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import type * as Usage from "../src/tenant/usage/usage.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as StoredSql from "../src/stored/stored-sql.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -174,6 +175,9 @@ const queued = (state: DurableObjectState): number =>
     )
     .one().n;
 
+const told = (settles: readonly Usage.SettleBody[]) =>
+  settles.map((s) => s.stored?.bytes);
+
 describe("stored bytes", () => {
   it("coalesces writes into one settle, and queues one message for them", async () => {
     const { stub, settles } = await repo();
@@ -187,30 +191,20 @@ describe("stored bytes", () => {
       });
       expect(queued(state)).toBe(1);
     });
-    expect(settles.map((s) => [s.id, s.bytes])).toEqual([["stored-1", 250]]);
-    await runInDurableObject(
-      stub,
-      (_i: RepoDomain, state: DurableObjectState) => {
-        expect(StoredSql.select(state.storage.sql)).toEqual({
-          bytes: 250,
-          unsettled: 0,
-        });
-        expect(queued(state)).toBe(0);
-      },
-    );
-    // The next change is a new settle.
+    expect(told(settles)).toEqual([250]);
+    // The next change tells the total again, whole.
     await thenDrain(stub, (state) => {
+      expect(queued(state)).toBe(0);
       state.storage.transactionSync(() => {
         StoredSql.addStoredBytes(state.storage.sql, 7);
       });
     });
-    expect(settles.map((s) => [s.id, s.bytes])).toEqual([
-      ["stored-1", 250],
-      ["stored-2", 7],
-    ]);
+    expect(told(settles)).toEqual([250, 257]);
+    const [first, second] = settles.map((s) => s.stored?.at ?? 0);
+    expect(second).toBeGreaterThan(first ?? 0);
   });
 
-  it("resends the same id and amount after a failure, with later writes in the next settle", async () => {
+  it("tells the total as it is by then after a failure", async () => {
     const { stub, settles } = await repo(1);
     await thenDrain(stub, (state) => {
       state.storage.transactionSync(() => {
@@ -223,15 +217,7 @@ describe("stored bytes", () => {
         StoredSql.addStoredBytes(state.storage.sql, 2);
       });
     });
-    expect(settles.map((s) => [s.id, s.bytes])).toEqual([["stored-1", 40]]);
-    await thenDrain(stub, (state) => {
-      // The later write waits its own hour.
-      expect(queued(state)).toBe(1);
-    });
-    expect(settles.map((s) => [s.id, s.bytes])).toEqual([
-      ["stored-1", 40],
-      ["stored-2", 2],
-    ]);
+    expect(told(settles)).toEqual([42]);
   });
 
   it("waits an hour for more to tell with it, and tells a large change now", async () => {
@@ -255,8 +241,7 @@ describe("stored bytes", () => {
         return {
           first: add(300),
           more: add(300),
-          // Together they pass it, though neither does.
-          large: add(StoredSql.SETTLE_NOW_BYTES - 600),
+          large: add(StoredSql.SETTLE_NOW_BYTES),
         };
       },
     );
@@ -301,10 +286,7 @@ describe("stored bytes", () => {
             throw new Error("the write failed");
           }),
         ).toThrow("the write failed");
-        expect(StoredSql.select(state.storage.sql)).toEqual({
-          bytes: 0,
-          unsettled: 0,
-        });
+        expect(RepoSql.selectStored(state.storage.sql).bytes).toBe(0);
         expect(queued(state)).toBe(0);
       },
     );

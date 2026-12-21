@@ -109,6 +109,7 @@ export async function readAtWork(
         issue: x.issue === null ? null : { repo, ...x.issue },
       },
       withheld: false,
+      elsewhere: false,
       madeAt: x.at,
       creator: null,
       working: false,

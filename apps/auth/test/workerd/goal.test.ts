@@ -542,6 +542,8 @@ describe("an agent's goal", () => {
         reason: "goal",
         subject: { title: "Goal: " + WORDS.sentence },
         state: { v: lookAt },
+        // githost's own nudge: whoever set the goal didn't wake it.
+        actor: null,
       });
       expect((await wakes()) - before[1], state).toBe(
         state === "asleep" ? 1 : 0,

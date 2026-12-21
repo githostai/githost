@@ -23,6 +23,7 @@ const listed = (
   ],
   teams: [{ id: 8_000_001, name: "core" }],
   projects: [],
+  signIn: null,
   repository: null,
   ...l,
   entry: {

@@ -63,6 +63,8 @@ import {
 } from "./client-replay.ts";
 import type { Fixture } from "../fixtures/fixture.ts";
 import * as CodespacesClient from "../../src/codespaces/codespaces-client.ts";
+import * as AuditClient from "../../src/audit/audit-client.ts";
+import type * as AuditSignIns from "../../src/audit/audit-sign-ins.ts";
 import type * as CodespacesOps from "../../src/codespaces/codespaces.ts";
 
 const CALLS = {
@@ -248,6 +250,10 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.tellEnding(access, ref, f.body);
   },
+  "POST /tokens/made-with": (
+    f: Fixture<Credential.MadeWithBody, unknown>,
+    sent: Sent[],
+  ) => CredentialClient.madeWith(account(f, sent), refOf(f), f.body),
   "GET /tokens/:tokenId/agents": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -454,6 +460,11 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.setGrant(access, ref, f.body);
   },
+  "POST /grant/repositories": (
+    f: Fixture<{ repoId: number }, unknown>,
+    sent: Sent[],
+  ) =>
+    AgentsClient.addGrantRepository(account(f, sent), refOf(f), f.body.repoId),
   "POST /agents": (f: Fixture<Agents.CreateBody, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -621,14 +632,6 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return RunnerClient.getRunner(access, ref, arg(f, 0));
-  },
-  "PUT /runners/:id/capacity": (
-    f: Fixture<Runner.Capacity, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return RunnerClient.setRunnerCapacity(access, ref, arg(f, 0), f.body);
   },
   "GET /runners/:id/allowed": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.listAllowed(account(f, sent), refOf(f), arg(f, 0)),
@@ -815,7 +818,7 @@ const CALLS = {
       arg(f, 0),
       new Request("https://web" + f.path),
     ),
-  "PUT /machine/file": (f: AnyFixture, sent: Sent[]) =>
+  "PUT /machine/:op": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.machine(
       machineAccount(f, sent),
       refOf(f),
@@ -1211,6 +1214,14 @@ const CALLS = {
     const ref = refOf(f);
     return PlanClient.getBilling(access, ref);
   },
+  "POST /audit/sign-ins": (
+    f: Fixture<AuditSignIns.SignInChangesBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AuditClient.postSignInChanges(access, ref, f.body);
+  },
   "POST /billing/checkout": (
     f: Fixture<Plan.BillingCheckoutBody, unknown>,
     sent: Sent[],
@@ -1320,6 +1331,17 @@ const CALLS = {
   ) => {
     const access = service(f, sent);
     return ServiceClient.setInstanceName(access, f.body);
+  },
+  "GET /service/version": (f: AnyFixture, sent: Sent[]) => {
+    const access = service(f, sent);
+    return ServiceClient.getVersion(access);
+  },
+  "PUT /service/version": (
+    f: Fixture<Service.InstanceVersionChange, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = service(f, sent);
+    return ServiceClient.setVersionReading(access, f.body);
   },
   "POST /service/signin/invites": (
     f: Fixture<Service.InviteBody, unknown>,

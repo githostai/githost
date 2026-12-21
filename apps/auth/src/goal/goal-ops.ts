@@ -817,7 +817,6 @@ function lookAgain(
       kind: "look",
       session: live.id,
       goal: goal.sentence,
-      by: goal.setBy,
       at: message.at,
     });
     // Asleep, it's woken as for a wake-up of its own (session/rested), which has the checks and tries.

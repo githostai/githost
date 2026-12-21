@@ -15,6 +15,7 @@ const spoke = (
   login: "harbor/agent-" + String(id),
   said: { text: "On it.", at: 10, issue },
   withheld: false,
+  elsewhere: false,
   madeAt: 0,
   creator: null,
   working: false,

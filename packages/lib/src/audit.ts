@@ -104,6 +104,12 @@ type AuditWhy =
   | "app-gave-back"
   /** An app's one-use code or refresh token came a second time, so someone else may have it. */
   | "credential-reused"
+  /** What somebody did with an administrator's sign-in link; `act` is the link's. */
+  | "sign-in-link"
+  /** A person's first way to sign in, as they joined. */
+  | "joined"
+  /** Made while githost was being upgraded, by the version before, which didn't say who. */
+  | "during-upgrade"
   /** A credential was found somewhere public. */
   | "credential-leaked"
   /** A Project's creator, its admin as the Project was made (GitHub's rule, githost#133). */
@@ -258,8 +264,8 @@ type AuditWhat =
   | "export"
   /**
    * Someone in an agent's machine (program#394), `on` the agent, by them: `{op}` is `open` (arriving at its
-   * files), `shell` (a shell opened), `closed` (a shell ended), `take` (a file or folder taken out) or `put`
-   * (a file put in). Never a
+   * files), `shell` (a shell opened), `closed` (a shell ended), `take` (a file or folder taken out), `put`
+   * (a file put in) or `change` (one saved, moved or deleted, or a folder made). Never a
    * path, which could hold a secret: what was done, and when, so the agent's next reader knows someone was
    * in there and can tell their acts, done with the agent's own token, from the agent's.
    */
@@ -289,6 +295,12 @@ type AuditWhat =
    * token by its id, never the link or its code.
    */
   | "sign-in"
+  /**
+   * A way a person signs in, `on` their account: its provider and issuer, and the identity there by a
+   * digest (`identity`), since what a provider sends for it can be an email address. The email is that id's
+   * name, in audit_names. An administrator's sign-in link is a `sign-in`: made, then revoked or used.
+   */
+  | "sign-in-method"
   /** Whether a person administers the instance, `on` their account: `{siteAdmin: true}`, or null. */
   | "site-admin"
   /**
@@ -339,8 +351,14 @@ interface AuditDef {
 /** An entry as stored. */
 type AuditEntry = AuditAct & AuditDef;
 
-/** What a name in audit_names names. */
-type AuditNamed = "account" | "repository" | "team" | "token" | "key";
+/** What a name in audit_names names. `sign-in`: an identity's email, by the identity's digest. */
+type AuditNamed =
+  | "account"
+  | "repository"
+  | "team"
+  | "token"
+  | "key"
+  | "sign-in";
 
 /** A copy on its way to a Tenant: the entry's text as it was written, and its seq here. */
 interface AuditCopy {
@@ -349,12 +367,20 @@ interface AuditCopy {
   readonly entry: string;
   /** What the accounts in it were called then, as far as this object knows. */
   readonly names: readonly AuditNamedAccount[];
+  /** An Account's: the email of the identity in it, by its digest. Absent when it names none. */
+  readonly signIn?: AuditNamedSignIn | undefined;
 }
 
 /** What an object sends a Tenant (`POST /audit/copies`): `origin`, its own name, as `r7`. */
 interface AuditCopiesBody {
   readonly origin: string;
   readonly copies: readonly Omit<AuditCopy, "home">[];
+}
+
+/** An identity's email, by the identity's digest. */
+interface AuditNamedSignIn {
+  readonly id: string;
+  readonly name: string;
 }
 
 interface AuditNamedAccount {
@@ -377,6 +403,8 @@ interface AuditListed {
   /** The Project it's `on`, by its title as now: the Tenant reads it from the directory (none when it's gone). */
   readonly projects: readonly AuditNamedAccount[];
   readonly repository: string | null;
+  /** The email of the way to sign in it's about; null when it's about none, or that's not known. */
+  readonly signIn: string | null;
 }
 
 /** A page of entries, newest first: `next` is the seq to read on before, null at the start. */
@@ -454,6 +482,7 @@ export type {
   AuditCopy as Copy,
   AuditCopiesBody as CopiesBody,
   AuditNamedAccount as NamedAccount,
+  AuditNamedSignIn as NamedSignIn,
   AuditListed as Listed,
   AuditPage as Page,
 };
