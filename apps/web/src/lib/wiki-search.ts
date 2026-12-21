@@ -233,3 +233,40 @@ export function wikiNamed(
       .trim(),
   };
 }
+
+/** What each kind of qualifier narrows, said as why a search across wikis leaves it out. */
+const WHY: readonly (readonly [RegExp, string])[] = [
+  [/^-?label$/, "wiki pages have no labels"],
+  [
+    /^(is|state|draft|merged|review|status|base|milestone|assignee|author|involves|mentions|commenter|review-requested|parent-issue|has|no|type|comments|closed)$/,
+    "wiki pages aren't issues or pull requests",
+  ],
+  [/^(created|updated|pushed)$/, "wiki pages aren't searched by date"],
+  [
+    /^(language|size|topic|archived|stars|forks|fork|template|visibility)$/,
+    "wiki pages aren't repositories",
+  ],
+  [/^sort$/, "the best matches come first"],
+  [/^repo$/, "a search names one wiki, as repo:owner/name"],
+  [/^(in|user|org)$/, "a search narrows by each of those once"],
+];
+
+/** Why a search across wikis leaves out `token`, a qualifier it was given. */
+export function whyLeftOut(token: string): string {
+  const key = (/^(-?[a-z-]+):/i.exec(token)?.[1] ?? "").toLowerCase();
+  return (
+    WHY.find(([of]) => of.test(key))?.[1] ?? "wiki search has no such qualifier"
+  );
+}
+
+/** `ignored`'s qualifiers gathered by reason, in order: each reason once, with the tokens it leaves out. */
+export function leftOutWhy(
+  ignored: readonly string[],
+): readonly { readonly tokens: readonly string[]; readonly why: string }[] {
+  const by = new Map<string, string[]>();
+  for (const t of ignored) {
+    const why = whyLeftOut(t);
+    by.set(why, [...(by.get(why) ?? []), t]);
+  }
+  return [...by].map(([why, tokens]) => ({ tokens, why }));
+}
