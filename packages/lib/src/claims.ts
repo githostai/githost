@@ -526,8 +526,16 @@ type ClaimsCredential =
    * names the session), for pages only. Never git's, the API's or MCP's.
    */
   | { readonly kind: "browser" }
-  /** A connected app's access token. */
-  | { readonly kind: "connector"; readonly app: string }
+  /**
+   * A connected app's access token. `acts` is what its person approved it to do by name, beyond what
+   * every connection may (auth's ConnectorOpen): the object that owns an act judges it, and a name it
+   * doesn't know allows nothing. Absent where they approved none.
+   */
+  | {
+      readonly kind: "connector";
+      readonly app: string;
+      readonly acts?: readonly string[];
+    }
   /**
    * A site administrator's restore of the instance from a backup (`restore` names it: the engine's
    * RestoreDomain's id for the run), which api asks auth for on each of the restore Container's calls
@@ -1050,6 +1058,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   ...PAYLOAD_KEYS,
   // A credential's and a chain link's (parseCredential, parseChain).
   "app",
+  "acts",
   "via",
   "viaApp",
   "expiresAt",
@@ -1124,6 +1133,20 @@ function isOwnAgentToken(p: ClaimsPrincipal): boolean {
   );
 }
 
+/**
+ * The most acts a connection's seal names, and each one's form. A connection has no token, so its
+ * seal stays far below one at a token's caps (MAX_PRINCIPAL_JSON).
+ */
+const MAX_CLAIMS_ACTS = 16;
+const ACT_NAME = /^[a-z][a-z-]{0,31}$/;
+
+/** Names of acts: some, and few. */
+const isActs = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.length <= MAX_CLAIMS_ACTS &&
+  value.every((v) => typeof v === "string" && ACT_NAME.test(v));
+
 /** A principal's credential, or undefined: an absent or unknown one never reads as signed in. */
 function parseCredential(value: unknown): ClaimsCredential | undefined {
   if (!isRecord(value)) return undefined;
@@ -1133,8 +1156,14 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
     case "browser":
       return hasOnly(value, ["kind"]) ? { kind: value.kind } : undefined;
     case "connector":
-      return hasOnly(value, ["kind", "app"]) && isName(value.app)
-        ? { kind: "connector", app: value.app }
+      return hasOnly(value, ["kind", "app", "acts"]) &&
+        isName(value.app) &&
+        (value.acts === undefined || isActs(value.acts))
+        ? {
+            kind: "connector",
+            app: value.app,
+            ...(value.acts === undefined ? {} : { acts: value.acts }),
+          }
         : undefined;
     case "instance-restore":
       return hasOnly(value, ["kind", "restore"]) && isName(value.restore)
@@ -2183,6 +2212,7 @@ export {
   TOKEN_PERMISSIONS,
   permissionsOfToken,
   viaOf,
+  isActs,
   viaAppOf,
   newTokenAppId,
   TOKEN_SCOPES,

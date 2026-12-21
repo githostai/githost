@@ -22,6 +22,7 @@ import {
   lifetimeOf,
   MAX_CLAIMS_CHAIN,
   MAX_CLAIMS_NAME,
+  isActs,
   MAX_CLAIMS_QUEUES,
   MAX_LOGIN,
   MAX_PACKS_KEY_BYTES,
@@ -185,6 +186,12 @@ function principalRefusal(principal: Principal): string | undefined {
     return (
       "a seal's token name is over " + String(MAX_CLAIMS_NAME) + " characters"
     );
+  if (
+    principal.credential.kind === "connector" &&
+    principal.credential.acts !== undefined &&
+    !isActs(principal.credential.acts)
+  )
+    return "a connection's acts are 1 to 16 short names, or left out";
   // The verifier refuses any other pairing, so a sender that forgot the version learns it here.
   if (principal.kind === "agent") {
     if (
