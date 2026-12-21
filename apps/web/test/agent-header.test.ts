@@ -185,7 +185,8 @@ void test("Fund… is offered to whoever may fund it, however their browser was 
       { fundedAt: null, now: 3_000 },
       [],
     ).canFund;
-  assert.deepEqual([funds(1, true), funds(AGENT_IDS + 1, true), funds(1, false)],
+  assert.deepEqual(
+    [funds(1, true), funds(AGENT_IDS + 1, true), funds(1, false)],
     [true, true, false],
   );
 });

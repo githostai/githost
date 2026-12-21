@@ -42,6 +42,38 @@ async function inRepo<T>(
 
 const oid = (n: number): string => n.toString(16).padStart(40, "0");
 
+/**
+ * Every root the list has wrong, a page at a time as a rewrite's packs/swap messages ask them, and
+ * the rows the most expensive page read.
+ */
+function wrongRoots(
+  sql: SqlStorage,
+  repoId: number,
+): { readonly wrong: readonly string[]; readonly pageMost: number } {
+  let pageMost = 0;
+  for (let after: string | undefined = ""; after !== undefined;) {
+    const cursors: { rowsRead: number }[] = [];
+    const counted = new Proxy(sql, {
+      get: (target, key, receiver) =>
+        key === "exec"
+          ? (query: string, ...bindings: unknown[]) => {
+              const cursor = target.exec(query, ...bindings);
+              cursors.push(cursor);
+              return cursor;
+            }
+          : (Reflect.get(target, key, receiver) as unknown),
+    });
+    const page = ReclaimOps.wrongPage(counted, repoId, after);
+    pageMost = Math.max(
+      pageMost,
+      cursors.reduce((n, r) => n + r.rowsRead, 0),
+    );
+    if (page.wrong.length > 0) return { wrong: page.wrong, pageMost };
+    after = page.next;
+  }
+  return { wrong: [], pageMost };
+}
+
 async function repository(repoId: number): Promise<void> {
   await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
     instance.ports = {
@@ -375,7 +407,7 @@ describe("reclaim's roots log", () => {
           moveRef(c.sql, `refs/heads/b${String(i)}`, oid(i));
       });
       await synced(c);
-      expect(await ReclaimOps.wrongRoots(c)).toEqual([]);
+      expect(wrongRoots(c.sql, 9816).wrong).toEqual([]);
       // Moved, made and gone since: the log says so.
       c.storage.transactionSync(() => {
         moveRef(c.sql, "refs/heads/b3", oid(ROOTS + 1));
@@ -383,27 +415,27 @@ describe("reclaim's roots log", () => {
         moveRef(c.sql, "refs/heads/b5", undefined);
         moveRef(c.sql, "refs/reviews/b5", oid(5));
       });
-      expect(await ReclaimOps.wrongRoots(c)).toEqual([]);
+      expect(wrongRoots(c.sql, 9816).wrong).toEqual([]);
       await synced(c);
       // A root missing, on the last page; one that's no root; and one on the wrong side.
       const set = (query: string, o: string): void => {
         c.sql.exec(query, o);
       };
       set("DELETE FROM pack_roots WHERE oid = ?", oid(ROOTS - 1));
-      expect(await ReclaimOps.wrongRoots(c)).toEqual([oid(ROOTS - 1)]);
+      expect(wrongRoots(c.sql, 9816).wrong).toEqual([oid(ROOTS - 1)]);
       set(
         "INSERT INTO pack_roots (oid, visible, live, base) VALUES (?, 1, 1, 1)",
         oid(ROOTS - 1),
       );
-      expect(await ReclaimOps.wrongRoots(c)).toEqual([]);
+      expect(wrongRoots(c.sql, 9816).wrong).toEqual([]);
       set(
         "INSERT INTO pack_roots (oid, visible, live, base) VALUES (?, 1, 1, 1)",
         oid(ROOTS + 9),
       );
-      expect(await ReclaimOps.wrongRoots(c)).toEqual([oid(ROOTS + 9)]);
+      expect(wrongRoots(c.sql, 9816).wrong).toEqual([oid(ROOTS + 9)]);
       set("DELETE FROM pack_roots WHERE oid = ?", oid(ROOTS + 9));
       set("UPDATE pack_roots SET visible = 0 WHERE oid = ?", oid(8));
-      expect(await ReclaimOps.wrongRoots(c)).toEqual([oid(8)]);
+      expect(wrongRoots(c.sql, 9816).wrong).toEqual([oid(8)]);
     });
   });
 
@@ -445,7 +477,10 @@ describe("reclaim's roots log", () => {
                 }
               : (Reflect.get(target, key, receiver) as unknown),
         });
-        expect(await ReclaimOps.wrongRoots({ ...c, sql })).toEqual([]);
+        const { wrong, pageMost } = wrongRoots(sql, repoId);
+        expect(wrong).toEqual([]);
+        // Each page is one packs/swap message, declared at COMPARE_ROWS (packs-actor.ts).
+        expect(pageMost).toBeLessThanOrEqual(ReclaimOps.COMPARE_ROWS);
         reads.push(cursors.reduce((n, r) => n + r.rowsRead, 0) / roots);
       });
     }

@@ -76,7 +76,7 @@ const badRequest = (message: string): never => {
 
 /**
  * Who is calling, a person on their own full credential: 401 for no credential or a refused one,
- * 429 when shed, 403 for an agent, a connector or a fine-grained token.
+ * 429 when shed, 403 for an agent or a fine-grained token.
  */
 async function adminCaller(call: AdminCall): Promise<AdminWho> {
   const { env, request } = call;

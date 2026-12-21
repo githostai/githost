@@ -171,8 +171,7 @@ function accepted(a: Accepts, caller: Caller): boolean {
       return (
         caller.kind === "claims" &&
         (caller.opened.claims.kind === "user" ||
-          caller.opened.claims.kind === "agent" ||
-          caller.opened.claims.kind === "connector")
+          caller.opened.claims.kind === "agent")
       );
     case "runner":
       return caller.kind === "claims" && caller.opened.claims.kind === "runner";
@@ -271,7 +270,7 @@ function requirePersonFor(caller: Caller, what: string): number {
       : undefined;
   if (
     acting?.kind !== "on" ||
-    (acting.claims.kind !== "user" && acting.claims.kind !== "connector") ||
+    acting.claims.kind !== "user" ||
     !actsAsPerson(acting.claims)
   )
     throw signInRequired(what);

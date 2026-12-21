@@ -538,7 +538,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/swap": {
     kind: "must-not-be-lost",
-    why: "A job's end, on its report or at its deadline: only it lists the output or makes it garbage, and frees the repository for its next job. One transaction, no call; every failure is recorded as a refusal.",
+    why: "A job's end, on its report or at its deadline: only it lists the output or makes it garbage, and frees the repository for its next job. One transaction, no call; a rewrite's checks its roots first, a page a message. Every failure is recorded as a refusal.",
     cost: 0,
     // Its items are the packs the job may retire (its inputs): each kept a week, then deleted
     // through its pack_garbage row. A merge takes at most MAX_MERGE. Each input reads about 6: 4 to
@@ -547,8 +547,17 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     // the list, read again after each write to it: for its log line, and to plan the next merge and
     // the next reclaim step, up to five times (723 read beside 85 listed). Each input wrote 4.4 in a merge of 64 (commit-removed's system test).
     // A scan's swap writes each listed pack's row of what it found (pack_live), whatever its inputs.
+    // Planning the next merge judges which side of the reachable set each key of its plan is on,
+    // about 4 rows a key, at most MAX_MERGE keys, twice where a hidden merge is planned first, and a
+    // rewrite's swap plans twice (noteInsert, then noteRepack). And a rewrite's swap checks one page
+    // of its roots first (ReclaimOps.wrongPage), sending itself again until the last: at most
+    // COMPARE_ROWS a message, however many roots (githost/githost#651).
     rows: {
-      read: 170 + 5 * LISTED_MOST,
+      read:
+        170 +
+        5 * LISTED_MOST +
+        4 * 4 * JobsOps.MAX_MERGE +
+        ReclaimOps.COMPARE_ROWS,
       written: 21 + LISTED_MOST,
       each: { read: 6, written: 5, most: JobsOps.MAX_MERGE },
     },

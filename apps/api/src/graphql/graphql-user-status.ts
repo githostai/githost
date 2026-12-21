@@ -232,12 +232,7 @@ async function changeUserStatus(
 ): Promise<UserStatusNode | null> {
   const { deps, viewer } = ctx;
   const home = viewer?.kind === "agent" ? viewer.owner : viewer?.id;
-  if (
-    viewer === null ||
-    viewer.kind === "connector" ||
-    home === null ||
-    home === undefined
-  )
+  if (viewer === null || home === null || home === undefined)
     throw new GqlFail(
       "FORBIDDEN",
       "A user status is a person's or an agent's own: sign in as one",
