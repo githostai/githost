@@ -2015,15 +2015,17 @@ async function putAccess(
     if (why !== null) refuseBringing(why);
   };
   /**
-   * An agent is given a role directly only where it answers to the caller or the repository's owner, or where
-   * its own person already brought it here (githost#648), so an administrator's role makes it count as itself.
+   * An agent is given a role directly only where it answers to the caller or the repository's owner. Another
+   * owner's agent that already holds a row here, brought by its person (githost#648) or let in by its owner
+   * accepting an invitation, has its role changed directly: its owner agreed to it working here, and its grant
+   * still caps it. Newly giving one a role is an invitation.
    */
   const requireTheirs = (homeId: number | null): void => {
     if (
       homeId === null ||
       (homeId !== TenantAuth.principalOf(access).id &&
         homeId !== ReachSql.repoOwner(sql, repoId)?.ownerId &&
-        !ReachSql.isBrought(sql, repoId, accountId))
+        ReachSql.selectAccess(sql, repoId, accountId) === undefined)
     )
       refuse(
         422,
