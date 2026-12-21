@@ -146,7 +146,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "resolve")],
     subrequests: 1,
     summary: "≤100 names to repositories, ranked for the principal.",
-    rows: { read: 20, written: 0 },
+    // Each name is the rule's own reads, about 13: 70 for five.
+    rows: { read: 10, written: 0, each: { read: 14, written: 0, most: 100 } },
   },
   {
     aspect: "directory",
@@ -313,6 +314,27 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "An agent homed here: its grant and the grant's version, so a Domain acting for it refuses an older seal (401 grant-stale) and applies the grant. 404 for any other account, and for an agent whose grant hasn't arrived (the caller refuses it: fail closed). The agent's own account reads the version held here as it starts its stream over.",
     rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/grants/:accountId/backup",
+    accepts: [service(["api"], "admin")],
+    subrequests: 0,
+    summary:
+      "The instance's backup of an agent homed here: {endedAt}, when its access last ended as its home heard it (null: never), which its restore keeps as it is so that what it was given before stays over. 404 for any other account, and for an agent whose grant hasn't arrived.",
+    rows: { read: 5, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "PUT",
+    path: "/reach/grants/:accountId/backup",
+    accepts: [service(["api"], "instance-restore")],
+    subrequests: 0,
+    summary:
+      "{endedAt?: ms | null, keyRepos: [repoId] (≤100)}, by the instance's restore alone, once the agent's grants and repositories are back: when its access last ended where it was backed up, in place of any end this home took from the restore's own steps (absent: as it is), and the repositories whose restored keys were given to it, which a session asks for them. Answers {endedAt} as it now is. 404 for any other account, and for an agent whose grant hasn't arrived; 422 malformed.",
+    // Each repository an agent_keys row, and agent_keys_above's trigger a row for each agent above it (≤8).
+    rows: { read: 1_000, written: 1_000 },
   },
   {
     aspect: "reach",
