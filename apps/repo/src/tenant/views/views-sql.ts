@@ -716,17 +716,37 @@ function selectActedIn(
   );
 }
 
-/** The repositories `accountId` acted in, the one it acted in last first. Its rows in the index, once. */
+/**
+ * `worked (id)`: at most ?2 of the repositories account ?1 acted in, newest made first, stepping from one
+ * to the next in the index: a seek each, however much it did in each. It ends in a null.
+ */
+const WORKED =
+  "WITH RECURSIVE worked (id) AS (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 UNION ALL " +
+  "SELECT (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 AND repo_id < worked.id) " +
+  "FROM worked WHERE worked.id IS NOT NULL LIMIT ?2) ";
+
+/** When account ?1 last acted in `w.id`: one seek. */
+const WORKED_AT =
+  "(SELECT MAX(at) FROM actor_feed WHERE account_id = ?1 AND repo_id = w.id)";
+
+/**
+ * The repositories `accountId` acted in, the one it acted in last first: two seeks each (WORKED), and
+ * past `most` it leaves out the oldest repositories.
+ */
 function selectWorkedIn(
   sql: SqlStorage,
   accountId: number,
+  most: number,
   limit: number,
 ): number[] {
   return sql
     .exec<{ readonly repoId: number }>(
-      "SELECT repo_id AS repoId FROM actor_feed WHERE account_id = ? " +
-        "GROUP BY repo_id ORDER BY MAX(at) DESC LIMIT ?",
+      WORKED +
+        "SELECT w.id AS repoId FROM worked w WHERE w.id IS NOT NULL ORDER BY " +
+        WORKED_AT +
+        " DESC LIMIT ?3",
       accountId,
+      most,
       limit,
     )
     .toArray()
@@ -748,16 +768,16 @@ function selectPublicWorkedIn(
 ): number[] {
   return sql
     .exec<{ readonly repoId: number }>(
-      "WITH RECURSIVE worked (id) AS (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 UNION ALL " +
-        "SELECT (SELECT MAX(repo_id) FROM actor_feed WHERE account_id = ?1 AND repo_id < worked.id) " +
-        "FROM worked WHERE worked.id IS NOT NULL LIMIT ?3) " +
+      WORKED +
         "SELECT w.id AS repoId FROM worked w WHERE w.id IS NOT NULL AND (" +
         "EXISTS (SELECT 1 FROM repos r WHERE r.repo_id = w.id AND r.visibility = 'public') OR " +
-        "EXISTS (SELECT 1 FROM received_grants g WHERE g.account_id IN (?1, ?2) AND g.repo_id = w.id AND g.public = 1)) " +
-        "ORDER BY (SELECT MAX(at) FROM actor_feed WHERE account_id = ?1 AND repo_id = w.id) DESC LIMIT ?4",
+        "EXISTS (SELECT 1 FROM received_grants g WHERE g.account_id IN (?1, ?3) AND g.repo_id = w.id AND g.public = 1)) " +
+        "ORDER BY " +
+        WORKED_AT +
+        " DESC LIMIT ?4",
       accountId,
-      grantee,
       most,
+      grantee,
       limit,
     )
     .toArray()

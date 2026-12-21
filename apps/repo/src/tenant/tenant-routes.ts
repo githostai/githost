@@ -1578,8 +1578,9 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/stops/:accountId",
     accepts: [principal],
     subrequests: 20,
-    // Measured in repo's own tests (rows-from-units.ts): at most 1 read and 0 written past the floor.
-    rows: { read: 20, written: 0 },
+    // 4 read for each repository it worked in, at most MAX_LOOKED (100) of them, however much it did in
+    // each: 400 (tenant-domain.test.ts, "finds the repositories an agent worked in").
+    rows: { read: 420, written: 0 },
     summary:
       "What an agent had going, at its home, while it's stopped, revoked or retired: {done, merging, pulls, running, runs}: how many pull requests it had set to merge by themselves, none of which will, and how many CI runs it had started haven't ended yet (at most 20 of each named), from the 20 repositories it last worked in, each asked (GET /agent-work/:agentId). `done` is false when it worked in more, or one didn't answer. For the agent, anyone in the chain the home keeps, or the Tenant's owners; the reader re-checks that it reads the repositories named. 404 for an agent that isn't stopped.",
   },
