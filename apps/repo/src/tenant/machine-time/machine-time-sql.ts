@@ -6,6 +6,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/machine-time/0001-machine-time.sql";
 import migration0002 from "../../../migrations/machine-time/0002-reached.sql";
 import migration0003 from "../../../migrations/machine-time/0003-own.sql";
+import migration0004 from "../../../migrations/machine-time/0004-running.sql";
 import type * as MachineTime from "./machine-time.ts";
 
 const migrations: readonly Migration[] = [
@@ -17,6 +18,7 @@ const migrations: readonly Migration[] = [
   },
   { aspect: "machine-time", version: 2, name: "reached", sql: migration0002 },
   { aspect: "machine-time", version: 3, name: "own", sql: migration0003 },
+  { aspect: "machine-time", version: 4, name: "running", sql: migration0004 },
 ];
 
 type RunningMachine = MachineTime.Machine & {
@@ -166,32 +168,6 @@ function selectMost(
   ];
 }
 
-/** What each of these was charged in `period`, where it was. */
-function selectUsed(
-  sql: SqlStorage,
-  period: string,
-  machines: readonly MachineTime.Machine[],
-): MachineTime.Used[] {
-  const agents = machines.flatMap((m) => ("agentId" in m ? [m.agentId] : []));
-  const names = machines.flatMap((m) =>
-    "codespace" in m ? [m.codespace] : [],
-  );
-  return [
-    ...sql.exec<{ agentId: number; micros: number }>(
-      "SELECT agent_id AS agentId, micros FROM machine_spend " +
-        "WHERE period = ? AND agent_id IN (SELECT value FROM json_each(?))",
-      period,
-      JSON.stringify(agents),
-    ),
-    ...sql.exec<{ codespace: string; micros: number }>(
-      "SELECT name AS codespace, micros FROM machine_codespaces " +
-        "WHERE period = ? AND name IN (SELECT value FROM json_each(?))",
-      period,
-      JSON.stringify(names),
-    ),
-  ];
-}
-
 /** A runner whose agent waits on the limit, and how many times it was refused. */
 type Wait = { readonly runnerId: string; readonly refused: number };
 
@@ -246,22 +222,6 @@ function machineOf({
   return [{ runnerId, ...user, size, chargedTo }];
 }
 
-/** The machines of `runners`, those that hold a place now. */
-function selectMachines(
-  sql: SqlStorage,
-  runners: readonly string[],
-): RunningMachine[] {
-  return sql
-    .exec<MachineRow>(
-      "SELECT " +
-        COLUMNS +
-        " FROM machines WHERE runner_id IN (SELECT value FROM json_each(?))",
-      JSON.stringify(runners),
-    )
-    .toArray()
-    .flatMap(machineOf);
-}
-
 function selectMachine(
   sql: SqlStorage,
   runnerId: string,
@@ -275,24 +235,87 @@ function selectMachine(
     .flatMap(machineOf)[0];
 }
 
-function putMachine(sql: SqlStorage, m: RunningMachine): void {
+/** The machines running now, by size: how many, and the sum of the times each is charged up to. */
+type Running = {
+  readonly size: string;
+  readonly machines: number;
+  readonly chargedSum: number;
+};
+
+/**
+ * What runs now, a row a size, each time taken no earlier than `start` (the month's): a row last
+ * written before the month began has every machine charged up to before it, so each counts from
+ * `start`.
+ */
+function selectRunning(sql: SqlStorage, start: number): Running[] {
+  return sql
+    .exec<Running>(
+      "SELECT size, machines, " +
+        "CASE WHEN since < ? THEN machines * ? ELSE charged_sum END AS chargedSum " +
+        "FROM machine_running",
+      start,
+      start,
+    )
+    .toArray();
+}
+
+/** The totals as of the month that begins at `start`, before one changes (`selectRunning`). */
+function rollRunning(sql: SqlStorage, start: number): void {
   sql.exec(
-    "INSERT INTO machines (runner_id, agent_id, codespace, size, charged_to) VALUES (?, ?, ?, ?, ?) " +
-      "ON CONFLICT (runner_id) DO UPDATE SET agent_id = excluded.agent_id, " +
-      "codespace = excluded.codespace, size = excluded.size, charged_to = excluded.charged_to",
+    "UPDATE machine_running SET charged_sum = machines * ?, since = ? WHERE since < ?",
+    start,
+    start,
+    start,
+  );
+}
+
+/** Take `runnerId`'s machine out of `machines` and the totals, as of the month that begins at `start`. */
+function takeMachine(sql: SqlStorage, runnerId: string, start: number): void {
+  const gone = sql
+    .exec<{ size: string; chargedTo: number }>(
+      "DELETE FROM machines WHERE runner_id = ? RETURNING size, charged_to AS chargedTo",
+      runnerId,
+    )
+    .toArray()[0];
+  if (gone === undefined) return;
+  rollRunning(sql, start);
+  sql.exec(
+    "UPDATE machine_running SET machines = machines - 1, charged_sum = charged_sum - ? WHERE size = ?",
+    Math.max(gone.chargedTo, start),
+    gone.size,
+  );
+}
+
+/**
+ * The machine, and the totals with it, in one place: these two are the only writes to `machines`, so
+ * `machine_running` always adds up to it. `start` is the month's.
+ */
+function putMachine(sql: SqlStorage, m: RunningMachine, start: number): void {
+  takeMachine(sql, m.runnerId, start);
+  rollRunning(sql, start);
+  sql.exec(
+    "INSERT INTO machines (runner_id, agent_id, codespace, size, charged_to) VALUES (?, ?, ?, ?, ?)",
     m.runnerId,
     "agentId" in m ? m.agentId : 0,
     "codespace" in m ? m.codespace : null,
     m.size,
     m.chargedTo,
   );
+  sql.exec(
+    "INSERT INTO machine_running (size, machines, charged_sum, since) VALUES (?, 1, ?, ?) " +
+      "ON CONFLICT (size) DO UPDATE SET machines = machines + 1, " +
+      "charged_sum = charged_sum + excluded.charged_sum",
+    m.size,
+    Math.max(m.chargedTo, start),
+    start,
+  );
 }
 
-function deleteMachine(sql: SqlStorage, runnerId: string): void {
-  sql.exec("DELETE FROM machines WHERE runner_id = ?", runnerId);
+function deleteMachine(sql: SqlStorage, runnerId: string, start: number): void {
+  takeMachine(sql, runnerId, start);
 }
 
-export type { RunningMachine as Running, Whose };
+export type { Running, RunningMachine, Whose };
 export {
   addSpent,
   clearNoticed,
@@ -305,11 +328,10 @@ export {
   raiseNoticed,
   selectLimit,
   selectMachine,
-  selectMachines,
   selectMost,
   selectReachedAt,
+  selectRunning,
   selectSpent,
-  selectUsed,
   selectWaits,
   setReachedAt,
 };
