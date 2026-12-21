@@ -1,0 +1,50 @@
+---
+/**
+ * An audit log's entries, newest first: an organization's (Settings › Audit log) and a person's own
+ * (Settings › Security log). Each is a sentence, its kind (a filter), when, where it can be changed, and
+ * below it what moved.
+ *
+ * @example <AuditList rows={page.items} />
+ */
+import Time from "./Time.astro";
+import Value from "./AuditValue.astro";
+import type { AuditRow } from "../lib/account/audit";
+
+interface Props {
+  rows: readonly AuditRow[];
+}
+const { rows } = Astro.props;
+---
+<ol class="set-rows">
+  {rows.map((r) => (
+    <li id={`entry-${r.seq}`} class="al-entry">
+      <p class="al-line">
+        <span class="al-sentence">{r.sentence}{r.through !== null && ` ${r.through}`}{r.admin && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
+        <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what">{r.whatWords}</a> · <Time at={r.at} />{r.restored && " · from a backup"}{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
+      </p>
+      {r.changes.length > 0 && (
+        <table class="al-changes">
+          <caption class="sr-only">What changed</caption>
+          <tbody>
+            {r.changes.map((c) => (
+              <tr><th scope="row">{c.name}</th><td>{c.before === "—" ? <Value v={c.after} /> : <><span class="al-was"><Value v={c.before} /></span> → <Value v={c.after} /></>}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </li>
+  ))}
+</ol>
+<style>
+  /* An entry: its sentence in ink, then its kind (a filter) and when, then what moved, quiet below it. */
+  .al-entry { padding: var(--pad-row); }
+  .al-entry + .al-entry { border-top: 1px solid var(--border-muted); }
+  .al-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--gap-rows); }
+  .al-sentence { flex: 1 1 24rem; min-width: 0; overflow-wrap: anywhere; }
+  .al-when { font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; }
+  .al-what { color: inherit; }
+  .al-changes { margin-block-start: var(--space-inline); border-collapse: collapse; font-size: var(--text-sm); }
+  .al-changes th { font-weight: var(--fw-normal); color: var(--fg-muted); text-align: start; padding: 0 var(--gap-rows) 0 0; vertical-align: baseline; white-space: nowrap; }
+  .al-changes td { padding: 0; overflow-wrap: anywhere; }
+  .al-was { color: var(--fg-muted); text-decoration: line-through; }
+</style>

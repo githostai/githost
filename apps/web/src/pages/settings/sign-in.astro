@@ -166,6 +166,7 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
           </div>
         )}
       </div>
+      <p class="si-note"><a href={`${settingsPath("security-log")}?what=sign-in-method`}>See when these changed</a></p>
       {mayLink && identities.length === 1 && <p class="si-note">It can't be unlinked while it's the only one: link another first.</p>}
     </section>
 

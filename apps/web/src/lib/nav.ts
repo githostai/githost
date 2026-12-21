@@ -491,6 +491,13 @@ export function userSettingsNav(
       enabled: viewer.human !== false,
     },
     {
+      key: "security-log",
+      label: "Security log",
+      icon: "law",
+      href: settingsPath("security-log"),
+      enabled: viewer.human !== false,
+    },
+    {
       key: "agents",
       label: "Agents",
       icon: "cpu",

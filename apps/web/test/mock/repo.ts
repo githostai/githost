@@ -5192,6 +5192,13 @@ export class TenantDomain {
       (this.name === "t1" || this.name === "t101")
     )
       return agentsHome(url, this.name === "t1");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/audit" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t101"
+    )
+      return json(ownAuditPage(Date.now()));
     // A stranger lists an owner's public repositories and the acceptance org's public members (ada's), and nothing else.
     if (request.headers.get("authorization") === null) {
       if (this.name === "t1" && url.pathname === "/reach/public-members")
@@ -5806,6 +5813,154 @@ export class RunnerQueueDomain {
       jobsPrunedBefore: null,
     });
   }
+}
+
+/** A page of ada's own log as her Tenant answers it, newest first: one of each kind that's hers alone. */
+function ownAuditPage(now: number): Audit.Page {
+  const me = { kind: "account", id: 101 } as const;
+  const google = { identity: "d1", provider: "google", issuer: "" };
+  const signedIn = { kind: "signed-in", id: null, session: null } as const;
+  const entry = (
+    seq: number,
+    def: Pick<Audit.Entry, "what" | "who" | "on" | "before" | "after"> &
+      Partial<Audit.Entry>,
+    more: Partial<Audit.Listed> = {},
+  ): Audit.Listed => ({
+    seq,
+    origin: null,
+    names: [
+      { id: 101, name: "ada" },
+      { id: 103, name: "hopper" },
+      { id: SCOUT, name: "ada/scout" },
+    ],
+    teams: [],
+    projects: [],
+    repository: null,
+    signIn: null,
+    ...more,
+    entry: {
+      v: 1,
+      act: "own" + String(seq),
+      at: now - (12 - seq) * H,
+      by: { kind: "user", id: 101, owner: null, chain: [] },
+      admin: false,
+      through: signedIn,
+      from: null,
+      ...def,
+    },
+  });
+  const secret = {
+    name: "NPM_TOKEN",
+    for: "codespaces",
+    version: 1,
+    visibility: "selected",
+    agents: "all",
+    where: null,
+  };
+  const byHopper = { kind: "user", id: 103, owner: null, chain: [] } as const;
+  return {
+    entries: [
+      entry(
+        11,
+        {
+          what: "mods",
+          who: null,
+          on: { kind: "repository", id: 7 },
+          before: null,
+          after: {
+            file: "f",
+            permissions: { contents: "read", issues: "write" },
+            declared: true,
+            starts: ["ada/scout"],
+            commit: "c0ffee".padEnd(40, "0"),
+            pull: 12,
+          },
+        },
+        { repository: "notes" },
+      ),
+      entry(
+        10,
+        {
+          what: "secret-use",
+          who: { kind: "repository", id: 7 },
+          on: me,
+          before: null,
+          after: { name: "NPM_TOKEN", for: "codespaces" },
+        },
+        { repository: "notes" },
+      ),
+      entry(9, {
+        what: "secret",
+        who: null,
+        on: me,
+        before: null,
+        after: secret,
+      }),
+      entry(8, {
+        what: "token",
+        who: me,
+        on: me,
+        before: null,
+        after: { token: "t1", full: true, permissions: null },
+        through: { kind: "token", id: "t0", session: null },
+      }),
+      entry(7, {
+        what: "app",
+        who: me,
+        on: me,
+        before: null,
+        after: {
+          app: "c1",
+          client: "https://claude.ai/oauth/client",
+          scope: "write",
+        },
+      }),
+      entry(6, {
+        what: "site-admin",
+        who: me,
+        on: me,
+        before: null,
+        after: { siteAdmin: true },
+        by: byHopper,
+        admin: true,
+      }),
+      entry(5, {
+        what: "sign-in",
+        who: me,
+        on: me,
+        before: null,
+        after: { link: "made", expiresAt: now },
+        by: byHopper,
+        admin: true,
+      }),
+      entry(
+        4,
+        {
+          what: "sign-in-method",
+          who: me,
+          on: me,
+          before: google,
+          after: null,
+        },
+        { signIn: "ada@example.com" },
+      ),
+      entry(
+        3,
+        {
+          what: "sign-in-method",
+          who: me,
+          on: me,
+          before: null,
+          after: { ...google, identity: "d2", provider: "github" },
+          by: null,
+          through: null,
+          from: { act: null, why: "already-there" },
+        },
+        { signIn: "ada@example.com" },
+      ),
+    ],
+    next: null,
+  };
 }
 
 /** A page of the org's audit log as its Tenant answers it, newest first. */

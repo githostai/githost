@@ -1008,6 +1008,11 @@ export function shots(s: Seed): Shot[] {
       path: "/settings/connections",
     },
     {
+      id: "settings-security-log",
+      title: "Settings, security log",
+      path: "/settings/security-log",
+    },
+    {
       id: "settings-notifications",
       title: "Settings, notifications",
       path: "/settings/notifications",
