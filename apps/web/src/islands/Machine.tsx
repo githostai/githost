@@ -219,16 +219,18 @@ export default function Machine(props: Props): ReactNode {
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">Waking {placeOf(whose, short)}</h1>
+        <h1 id="mc-wake-h">
+          {own ? `Starting ${short}` : `Waking ${placeOf(whose, short)}`}
+        </h1>
         <p>
           {own
-            ? "This takes about a minute."
+            ? "This takes about a minute, and its files are as you left them."
             : `This takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
         </p>
         <div
           className="mc-wbar"
           role="progressbar"
-          aria-label={own ? `Waking ${short}` : "Waking its machine"}
+          aria-label={own ? `Starting ${short}` : "Waking its machine"}
           aria-valuemin={0}
           aria-valuemax={60}
           aria-valuenow={Math.min(secs, 60)}
@@ -256,12 +258,12 @@ export default function Machine(props: Props): ReactNode {
         <>
           <h1 id="mc-refused-h">
             {own
-              ? `${short} is asleep`
+              ? `${short} isn't running`
               : `${short} is asleep, and its machine with it`}
           </h1>
           <p>
             {own
-              ? "Waking it takes about a minute, and its files are as you left them."
+              ? "Starting it takes about a minute, and its files are as you left them."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
@@ -270,7 +272,7 @@ export default function Machine(props: Props): ReactNode {
               className="btn btn-primary"
               onClick={() => void wake()}
             >
-              {own ? `Wake ${short}` : "Wake its machine"}
+              {own ? `Start ${short}` : "Wake its machine"}
             </button>
             <a className="btn" href={back}>
               Back to {backTo}
