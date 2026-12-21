@@ -50,14 +50,16 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     rows: { read: 15000, written: 3500 },
   },
   {
-    aspect: "runner-queue",
+    aspect: "codespace",
     method: "PUT",
-    path: "/capacity",
-    accepts: [principal],
+    path: "/codespace",
+    accepts: [service(["auth"], "codespace")],
     subrequests: 1,
-    summary: "Set capacity (1 to MAX_CAPACITY).",
-    // Its row, and what a raised capacity lets it hand a socket at once (PUSH_BURST, as an ack).
-    rows: { read: 950, written: 80 },
+    summary:
+      "A person's own codespace as their Account has it (githost/program#474), auth acting for them: made here the first time, its size and idle time taken at its next start. With `start` they want it up: may their account start a machine now (the Tenant's usage/minutes/admit, 1; 403 over-limit), then its container is asked for though no job waits. 409 `revoked` once deleted. Their record's choice of whether it stands by is taken when it's the newer, and a `press` always, as the next (codespace/standing-by.ts); answers it as it then stands.",
+    // Measured with a start (runner-queue-domain.test.ts, "costs what its route says"): 17 R, 6 W, for its row,
+    // its settings and choice, and the boot's mark and message, and a fifth more. The tables come with the object.
+    rows: { read: 21, written: 8 },
   },
   {
     aspect: "jobs",
@@ -102,11 +104,11 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "machine",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [service(["auth"], "machine")],
     subrequests: 1,
     summary:
-      "A file put into a container runner's agent's machine: its body streamed to its ContainerDomain (1).",
+      "A file put into a container runner's agent's machine, or unsaved words kept there: its body streamed to its ContainerDomain (1).",
     // No SQL of its own: the runner is the object's entity, held in memory.
     rows: { read: 10, written: 0 },
   },

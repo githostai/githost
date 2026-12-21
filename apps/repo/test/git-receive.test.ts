@@ -127,7 +127,7 @@ function user(id: number, login: string): Principal {
 
 /** The Tenant as the Repo sees it: roles by account, a reservation, and every settle. */
 interface Tenant {
-  readonly settles: { id: string; reservationId?: string; bytes: number }[];
+  readonly settles: { reservationId?: string; bytes: number }[];
   /** Each reservation's bytes, in order. */
   readonly reserved: number[];
   /** Whether a push whose bytes are counted is held no room, as under 80% of the plan. */
@@ -239,7 +239,11 @@ async function repository(
                 reservationId:
                   tenant.roomy && r.counted === true
                     ? ""
-                    : "res-" + String(repoId),
+                    : "res-" +
+                      String(repoId) +
+                      (tenant.reserved.length > 1
+                        ? "-" + String(tenant.reserved.length)
+                        : ""),
               };
         },
         countImages: () => Promise.resolve(),
@@ -248,11 +252,10 @@ async function repository(
         admitCi: () => Promise.resolve({ ok: true as const }),
         settle: async (_t, s) => {
           tenant.settles.push({
-            id: s.id,
             ...(s.reservationId === undefined
               ? {}
               : { reservationId: s.reservationId }),
-            bytes: s.bytes,
+            bytes: s.stored?.bytes ?? 0,
           });
         },
         deliver: async (_t, b) => ({
@@ -1484,8 +1487,7 @@ describe("RepoService POST /git/receive", () => {
     expect(r.tenant.reserved).toEqual([UNDECLARED_PUSH_BYTES, 1000]);
     // The whole pack is charged; the second hold is released.
     await drain(r.repoId);
-    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([big, 0]);
-    expect(r.tenant.settles[1]?.id).toMatch(/^receive-more:/);
+    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([big, big]);
 
     const { engine: refusing } = fakeEngine((h) => {
       r.tenant.overLimit = true;
@@ -2129,7 +2131,6 @@ describe("RepoService POST /git/receive", () => {
     expect(r.tenant.settles.map((x) => [x.reservationId, x.bytes])).toEqual([
       ["res-" + String(r.repoId), 512],
     ]);
-    expect(r.tenant.settles[0]?.id.startsWith("receive:")).toBe(true);
   });
 
   it("counts what a push stores in its facts when no room was held, and settles it when some was", async () => {
@@ -2152,13 +2153,15 @@ describe("RepoService POST /git/receive", () => {
         .filter((p) => p.dest.startsWith("tenant:"))
         .map((p): unknown => JSON.parse(p.event))
         .filter((e) => Reflect.get(Object(e), "type") === "repo/facts")
-        .map((e): unknown => Reflect.get(Object(e), "pushedBytes"));
+        .map((e): unknown =>
+          Reflect.get(Object(Reflect.get(Object(e), "stored")), "bytes"),
+        );
     r.tenant.roomy = true;
     await push(claim, r.name, main, engine);
     expect((await heard()).at(-1)).toBe(512);
     // The same push again moves nothing, so what it stored is garbage and isn't counted.
     await push(claim, r.name, main, engine);
-    expect(await sql(r.repoId, (s) => RepoSql.selectPushedBytes(s))).toBe(512);
+    expect(await sql(r.repoId, (s) => RepoSql.selectStored(s).bytes)).toBe(512);
     // One that only opens a pull request moves no ref of its own, and is counted all the same.
     await push(
       claim,
@@ -2169,14 +2172,16 @@ describe("RepoService POST /git/receive", () => {
     expect((await heard()).at(-1)).toBe(1024);
     await drain(r.repoId);
     expect(r.tenant.settles).toEqual([]);
-    // Near the limit room is held: that push settles, and the count stays.
+    // Near the limit room is held: that push's settle releases it, and tells the total too.
     r.tenant.roomy = false;
     const topic = [{ ref: "refs/heads/topic", old: ZERO_OID, new: A }];
     await push(claim, r.name, topic, engine);
     await push(claim, r.name, topic, engine);
-    expect(await sql(r.repoId, (s) => RepoSql.selectPushedBytes(s))).toBe(1024);
+    expect(await sql(r.repoId, (s) => RepoSql.selectStored(s).bytes)).toBe(
+      1536,
+    );
     await drain(r.repoId);
-    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([512, 0]);
+    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([1536, 1536]);
   });
 
   it("settles what a push to a wiki stores, which no facts bring its payer", async () => {
@@ -5938,8 +5943,7 @@ describe("RepoService /imports", () => {
     ).toEqual([]);
     expect(r.tenant.settles).toEqual([
       {
-        id: "import:" + id,
-        reservationId: "res-" + String(r.repoId),
+        reservationId: "res-" + String(r.repoId) + "-2",
         bytes: 0,
       },
     ]);
@@ -5974,7 +5978,7 @@ describe("RepoService /imports", () => {
     // One reservation, the start's: the receive settled it, and nothing released it twice.
     expect(r.tenant.reserved).toEqual([4]);
     await drain(r.repoId);
-    expect(r.tenant.settles.map((x) => x.id)).not.toContain("import:" + id);
+    expect(r.tenant.settles).toHaveLength(1);
   });
 
   it("holds at most MAX_OPEN_IMPORTS open, and refuses more than 5,000 updates before the engine", async () => {

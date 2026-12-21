@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { routeOf, wikiComparePath, wikiVersionPath } from "../src/lib/wiki.ts";
-import { fileEdited, touched, versionsOf } from "../src/lib/wiki-history.ts";
+import {
+  fileEdited,
+  touched,
+  undoMessage,
+  versionsOf,
+} from "../src/lib/wiki-history.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -35,7 +40,7 @@ void test("an edit says which part of the page it touched, and the words where t
     "# Plan\n\nWhy.\n\n## Now\n\nA.\n\n## Next\n\nB.\n\n## Later\n\nC.\n";
   assert.equal(
     touched(page, page.replace("B.", "B2.")),
-    "Next: “B.” is now “B2.”",
+    "Next: “B” is now “B2”",
   );
   assert.equal(
     touched(page, page.replace("A.", "A2.").replace("B.", "B2.")),
@@ -47,7 +52,7 @@ void test("an edit says which part of the page it touched, and the words where t
   );
   assert.equal(
     touched(page, page.replace("Why.", "Because.")),
-    "the opening: “Why.” is now “Because.”",
+    "the opening: “Why” is now “Because”",
   );
   assert.equal(touched(page, `${page}\n## Never\n\nD.\n`), "Never");
   assert.equal(touched(page, page.replaceAll("\n", "\r\n")), "");
@@ -59,7 +64,7 @@ void test("an edit says which part of the page it touched, and the words where t
   );
   assert.equal(
     touched(plain, plain.replace(" at noon", "")),
-    "“sleeps at noon.” is now “sleeps.”",
+    "“sleeps at noon” is now “sleeps”",
   );
   assert.equal(touched(plain, `${plain}\nTwice.\n`), "added “Twice.”");
   assert.equal(
@@ -95,4 +100,42 @@ void test("an edit is its page's when it's to one page, and a commit when it's t
   assert.equal(fileEdited([f("ops/Plan.md"), f("plan.png")]), undefined);
   assert.equal(fileEdited([f("plan.png")]), undefined);
   assert.equal(fileEdited([]), undefined);
+});
+
+void test("an undo says what it does, from the edit back to before it", () => {
+  const [eight, nine] = ["It opens at eight.", "It opens at nine."];
+  const mine = "Update Undo trial: “eight” is now “nine”";
+  assert.equal(
+    undoMessage("Undo trial", mine, eight, nine),
+    "Undo: “nine” is now “eight”",
+  );
+  assert.equal(
+    undoMessage("Undo trial", "Update Undo trial", "One.", "One.\n\nTwo."),
+    "Undo: removed “Two.”",
+  );
+  // Nothing a reader would see: it names the page.
+  assert.equal(
+    undoMessage("Undo trial", "Update Undo trial", eight, eight + "\n"),
+    "Undo an edit to Undo trial",
+  );
+  // A message someone wrote, or another page's, is quoted whole.
+  assert.equal(
+    undoMessage("Undo trial", "Fix the hours", eight, nine),
+    'Revert "Fix the hours"',
+  );
+  assert.equal(
+    undoMessage("Undo", "Update Undo trial: more", eight, nine),
+    'Revert "Update Undo trial: more"',
+  );
+});
+
+void test("a full stop at both ends of what changed is left out, and kept where it changed", () => {
+  assert.equal(
+    touched("It opens at eight.", "It opens at nine."),
+    "“eight” is now “nine”",
+  );
+  assert.equal(
+    touched("It opens at eight.", "It opens at eight!"),
+    "“eight.” is now “eight!”",
+  );
 });

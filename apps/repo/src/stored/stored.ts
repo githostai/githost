@@ -1,17 +1,12 @@
-// The stored aspect: what a repository keeps that counts toward its payer's storage (versions, packs,
-// attachments), as one total. Aspects add to it in their own transactions; the payer's Tenant hears
-// the change coalesced, from Repo's queue, never once per write.
+// The stored aspect: what a repository keeps that counts toward its payer's storage, as one total in
+// the repository's own row (repo.stored_bytes). Whatever adds or removes bytes changes the total in
+// the same transaction, and the payer's Tenant is told the total, never a change: with the
+// repository's facts, with whatever settles a reservation, or by stored/settle.
 
-/** The repository's stored bytes, and what the payer's Tenant hasn't been told yet. */
+/** The repository's stored bytes, and when they last changed: a payer ignores one older than it has. */
 interface StoredVal {
   readonly bytes: number;
-  readonly unsettled: number;
+  readonly at: number;
 }
 
-/** A settle in flight: resent unchanged until the Tenant answers, so a retry is the same call. */
-interface StoredPending {
-  readonly seq: number;
-  readonly bytes: number;
-}
-
-export type { StoredVal as Val, StoredPending as Pending };
+export type { StoredVal as Val };
