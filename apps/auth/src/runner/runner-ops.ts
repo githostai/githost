@@ -554,6 +554,7 @@ function revokeRow(
     const runner = RunnerSql.revoke(context.sql, ref, now, by);
     if (runner !== undefined) {
       RunnerSql.dropKeyFound(context.sql, ref);
+      PlaceSql.endRunner(context.sql, runner.id);
       queueRemoved(context, { runnerId: runner.id });
       // In its owner's audit log, as its adding is (join-ops.ts collect): the caller's act says who. With
       // none in force this throws, so no path removes a computer unrecorded.
@@ -1257,7 +1258,7 @@ async function pickRunner(
   const { every, loads } = startLoads(context);
   const loadOf = (id: string | null): Runner.Load | undefined =>
     every.find((load) => load.runner.id === id);
-  // The computer a person chose, while they have it: taken off since, it's any of theirs.
+  // The computer a person chose; removing it ends the choice of it (revokeRow, PlaceSql.endRunner).
   const chosen = loadOf(holds?.runner ?? null);
   // Named by its id, or by its name.
   const matches = runner === null ? [] : namedIn(every, runner);
@@ -1300,7 +1301,13 @@ async function pickRunner(
     contained ||
     (runner === null && to !== Place.NO_COMPUTER && to.place === "githost")
   ) {
-    if (container) return pickContainer(context, body, now);
+    if (container) {
+      const picked = pickContainer(context, body, now);
+      // Its computer removed, with none left, and nobody chose: back on githost, and it says why.
+      return picked.picked && !contained && holds === null && ran === "computer"
+        ? { ...picked, moved: "removed" }
+        : picked;
+    }
     // Its first start, with neither a computer nor a credential: nowhere yet, whichever they set up.
     return !contained &&
       holds === null &&
@@ -1454,7 +1461,14 @@ function nextPlace(
 } {
   const holds = Place.holds(PlaceSql.selectUp(context.sql, agentId));
   const ran = ranOn(context, agentId, last);
-  const computers = startLoads(context).loads.length > 0;
+  const { every, loads } = startLoads(context);
+  // A chosen codespace of theirs is a computer while they have it, standing by or not: a start goes
+  // there and waits, or brings it up when its person asks (program#474).
+  const computers =
+    loads.length > 0 ||
+    (holds !== null &&
+      holds.runner !== null &&
+      every.some((load) => load.runner.id === holds.runner));
   return { holds, ran, next: Place.nextOf({ holds, ran, computers }) };
 }
 
