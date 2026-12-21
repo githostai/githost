@@ -2575,8 +2575,8 @@ jobs:
             await its.tick();
           expect(
             porter.transcript.length === 1 &&
-              // ada sends with a token, so the message names it (githost#112), and when it was sent.
-              /Message from ada \(your person, with the token "first administrator"\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
+              // ada sends with a token, and is still the agent's person (#631); the line says when it was sent.
+              /Message from ada \(your person\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
                 porter.transcript[0]!,
               ),
             `the organization's agent heard ${JSON.stringify(porter.transcript)}`,
