@@ -7,7 +7,7 @@
 // 1. Every migration `from` has is here with the same SQL (shipped.ts).
 // 2. `from` is checked out beside this one, installed, and served on an empty state folder. Its own
 //    seed (tests/backup/seed.ts, as `from` has it) fills it through its API and git, so the rows are
-//    what that version writes. Its own reader (snapshot.ts) reads everything back, and it's stopped.
+//    what that version writes, and seed-more.ts adds what that leaves out. Its own reader (snapshot.ts) reads everything back, and it's stopped.
 // 3. This checkout is served on the same folder, at the same address. The same reader reads
 //    everything again: each thing `from` answered is answered the same, and this version may add to it.
 // 4. The instance goes on being used, since some faults show only on the next write (carry-on.ts), and is
@@ -23,14 +23,17 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { keysIn } from "../../config/keys.ts";
-import { told } from "../../scripts/backup.ts";
+import { client, told } from "../../scripts/backup.ts";
 import { exportRestoreCheck } from "../backup/round-trip.ts";
+import type * as Project from "../backup/project.ts";
 import type * as Seed from "../backup/seed.ts";
 import { instances, since } from "../backup/serve.ts";
 import type * as Serve from "../backup/serve.ts";
 import type * as Settled from "../backup/settled.ts";
 import type * as Snapshot from "../backup/snapshot.ts";
+import type * as Join from "../runner/join.ts";
 import { carryOn } from "./carry-on.ts";
+import { seedMore } from "./seed-more.ts";
 import { changedSince } from "./shipped.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -101,6 +104,8 @@ async function main(): Promise<void> {
   // `from`'s own code: what these files said then, as far as this uses them.
   const theirs = async <T>(file: string): Promise<T> =>
     (await import(join(old, "tests/backup", file))) as T;
+  const project = await theirs<typeof Project>("project.ts");
+  const joining = await theirs<typeof Join>("../runner/join.ts");
   const { instances: serving } = await theirs<typeof Serve>("serve.ts");
   const { seed } = await theirs<typeof Seed>("seed.ts");
   const { unsettledCi } = await theirs<typeof Settled>("settled.ts");
@@ -122,6 +127,15 @@ async function main(): Promise<void> {
     throw new Error(
       `the seed didn't finish its workflow run (${manifest.incomplete}); run again when the machine is less loaded`,
     );
+  const more = await seedMore({
+    base: before.base,
+    admin: before.admin,
+    adminSession: before.adminSession,
+    manifest,
+    client,
+    project,
+    join: joining,
+  });
   const tw = Date.now();
   let left = unsettledCi(state);
   while (left.length > 0 && Date.now() - tw < SETTLE_MS) {
@@ -140,6 +154,7 @@ async function main(): Promise<void> {
       work: join(work, name),
     });
   const was = await read("snap-from");
+  const wasMore = await more.facts();
   await before.stop();
   log(`seeded, read and stopped after ${since(t0)}`);
 
@@ -150,9 +165,17 @@ async function main(): Promise<void> {
       compare(was, await read("snap-to")),
     );
     check(
-      "used on, it takes new work",
-      await carryOn({ base: after.base, manifest, work: join(work, "on") }),
+      "and of what the backup's seed leaves out (seed-more.ts)",
+      compare(wasMore, await more.facts()),
     );
+    check("used on, it takes new work", [
+      ...(await carryOn({
+        base: after.base,
+        manifest,
+        work: join(work, "on"),
+      })),
+      ...(await more.append()),
+    ]);
     const empty = join(work, "empty-state");
     mkdirSync(empty, { recursive: true });
     const problems: string[] = [];

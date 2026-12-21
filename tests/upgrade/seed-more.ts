@@ -1,0 +1,297 @@
+// What the backup's seed leaves out and a migration may rewrite, made through the older version's own API
+// (run.ts): a Project with a chart and a changed workflow, a key given to two agents, a watch on paths and
+// one that answers once, and a session in each state, one with a transcript. `facts` reads them all back,
+// on either version, by routes the older one has.
+import type { Client } from "../../scripts/backup.ts";
+import type * as Project from "../backup/project.ts";
+import type { Manifest } from "../backup/seed.ts";
+import type * as Join from "../runner/join.ts";
+
+const PROJECT_OWNER = "uporg";
+const UPA = "/api/v3/repos/acceptance/upa";
+const KEY = "/api/repos/acceptance/upa/keys/BACKUP_DRILL_KEY";
+const STATES = [
+  "running",
+  "asleep",
+  "stopping",
+  "ended",
+  // Last: its job stays on the computer's list, ahead of any other.
+  "starting",
+] as const;
+type State = (typeof STATES)[number];
+
+const field = (o: unknown, ...keys: readonly string[]): unknown =>
+  keys.reduce<unknown>((v, k) => Reflect.get(Object(v), k), o);
+
+/** A transcript's lines, as Claude Code writes them. */
+const said = (words: string): Uint8Array<ArrayBuffer> =>
+  new TextEncoder().encode(
+    JSON.stringify({
+      type: "user",
+      timestamp: "2026-01-01T12:00:00.000Z",
+      message: { role: "user", content: words },
+    }) + "\n",
+  );
+
+export interface More {
+  /** Everything it made, as the instance answers it now. */
+  readonly facts: () => Promise<Record<string, unknown>>;
+  /** The running session's transcript goes on: what's wrong with it after, if anything. */
+  readonly append: () => Promise<string[]>;
+}
+
+export async function seedMore({
+  base,
+  admin,
+  adminSession,
+  manifest,
+  client,
+  project: { makeProject, projectFacts },
+  join: { joinComputer },
+}: {
+  readonly base: string;
+  readonly admin: string;
+  readonly adminSession: string;
+  readonly manifest: Manifest;
+  readonly client: (base: string, token: string) => Client;
+  /** The older version's tests/backup/project.ts and tests/runner/join.ts. */
+  readonly project: Pick<typeof Project, "makeProject" | "projectFacts">;
+  readonly join: Pick<typeof Join, "joinComputer">;
+}): Promise<More> {
+  const hal = manifest.principals["hal"]?.token ?? "";
+  const ada = manifest.principals["ada"]?.token ?? "";
+  const [asHal, asAda, asRoot] = [hal, ada, admin].map((t) =>
+    client(base, t),
+  ) as [Client, Client, Client];
+  const { crash, docs } = manifest.issues?.["upa"] ?? {};
+  const { port } = manifest.issues?.["svc"] ?? {};
+  if (crash === undefined || docs === undefined || port === undefined)
+    throw new Error("seed-more: the seed's issues aren't in its manifest");
+
+  // ---- A Project: its fields, views and values, a chart, and a workflow turned off ----
+  const project = await makeProject(asHal, [
+    { owner: "acceptance", repo: "upa", number: docs },
+    { owner: "uporg", repo: "svc", number: port },
+  ]);
+  const pages = `/orgs/${PROJECT_OWNER}/projects/${project.split("/")[1] ?? ""}`;
+  // A page's form takes a signed-in session, and the seed keeps only root's: so root, a site administrator,
+  // adds itself as an owner here.
+  await asRoot.json("PUT", `/api/v3/orgs/${PROJECT_OWNER}/memberships/root`, {
+    body: { role: "admin" },
+  });
+  const page = async (
+    path: string,
+    form?: Record<string, string>,
+  ): Promise<string> => {
+    const r = await fetch(base + path, {
+      method: form === undefined ? "GET" : "POST",
+      redirect: "manual",
+      headers: {
+        cookie: `githost_session=${adminSession}`,
+        origin: base,
+        ...(form === undefined
+          ? {}
+          : { "content-type": "application/x-www-form-urlencoded" }),
+      },
+      ...(form === undefined ? {} : { body: new URLSearchParams(form) }),
+    });
+    const to = r.headers.get("location");
+    if (form !== undefined && r.status === 303 && to !== null) {
+      if (to.includes("failed="))
+        throw new Error(`seed-more: ${path} went to ${to}`);
+      return to;
+    }
+    const text = await r.text();
+    if (form !== undefined || r.status !== 200)
+      throw new Error(`seed-more: ${path} -> ${String(r.status)}`);
+    return text;
+  };
+  const insights = await page(`${pages}/insights?chart=status`);
+  const repository = /<option value="(\d+)"[^>]*>Repository</.exec(
+    insights,
+  )?.[1];
+  if (repository === undefined)
+    throw new Error("seed-more: no Repository field on the chart's page");
+  const chart = new URL(
+    await page(`${pages}/insights`, {
+      action: "new",
+      name: "By repository",
+      layout: "bar",
+      xField: repository,
+    }),
+    base,
+  );
+  const WORKFLOWS =
+    "query($o: String!, $n: Int!) { organization(login: $o) { projectV2(number: $n) { workflows(first: 50) { nodes { number name enabled } } } } }";
+  const workflows = async (): Promise<unknown> =>
+    field(
+      await asHal.json("POST", "/api/graphql", {
+        body: {
+          query: WORKFLOWS,
+          variables: {
+            o: PROJECT_OWNER,
+            n: Number(project.split("/")[1]),
+          },
+        },
+      }),
+      ...["data", "organization", "projectV2", "workflows", "nodes"],
+    );
+  const closed = (
+    (await workflows()) as { number: number; name: string }[]
+  ).find((w) => w.name === "Item closed");
+  if (closed === undefined) throw new Error("seed-more: no Item closed");
+  await page(`${pages}/workflows`, { workflow: String(closed.number) });
+
+  // ---- The seed's key, given to a second agent ----
+  await asAda.json("PUT", `${KEY}/agents/${encodeURIComponent("hal/bot-b")}`, {
+    body: {},
+  });
+
+  // ---- Two watches: paths, and one that answers once ----
+  const tool = async (name: string, args: unknown): Promise<unknown> => {
+    const r = await asHal.json("POST", "/mcp", {
+      body: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      },
+      headers: { accept: "application/json, text/event-stream" },
+    });
+    if (
+      field(r, "error") !== undefined ||
+      field(r, "result", "isError") === true
+    )
+      throw new Error(`seed-more: ${name}: ${JSON.stringify(r).slice(0, 300)}`);
+    return field(r, "result", "structuredContent");
+  };
+  const repo = "acceptance/upa";
+  await tool("watch", { repo, id: "docs", paths: ["docs/**", "*.md"] });
+  await tool("watch", { repo, id: "once", issue: docs, why: "To write it" });
+
+  // ---- A computer, and an agent with a session in each state ----
+  const computer = await joinComputer(base, {
+    session: adminSession,
+    name: "upgrade box",
+    capacity: 8,
+  });
+  const asComputer = client(base, computer.token);
+  const answer = async (body: object): Promise<void> => {
+    const id = field(
+      await asComputer.json("POST", "/api/runner/jobs/take", {
+        body: { wait: 0 },
+      }),
+      ...["job", "id"],
+    );
+    if (typeof id !== "string" && typeof id !== "number")
+      throw new Error("seed-more: no job to take");
+    await asComputer.json("POST", `/api/runner/jobs/${String(id)}/ack`, {
+      body: { ok: true, ...body },
+    });
+  };
+  const sessions = new Map<State, { path: string; id: string }>();
+  for (const [n, state] of STATES.entries()) {
+    const name = `in-${state}`;
+    await asRoot.json("POST", "/api/v3/user/agents", { body: { name } });
+    const path = `/api/v3/users/${encodeURIComponent(`root/${name}`)}/sessions`;
+    const id = String(
+      field(
+        await asRoot.json("POST", path, {
+          body: { runner: computer.id, message: `Be ${state}.` },
+          ok: [200, 202],
+        }),
+        "id",
+      ),
+    );
+    sessions.set(state, { path, id });
+    if (state === "starting") continue;
+    await answer({
+      native_id: `00000000-0000-4000-8000-00000000000${String(n)}`,
+      workdir: `/srv/githostd/agents/${name}`,
+    });
+    if (state === "asleep")
+      await asComputer.json("POST", `/api/runner/sessions/${id}/state`, {
+        body: { state },
+      });
+    if (state === "stopping" || state === "ended")
+      await asRoot.json("POST", `${path}/${id}/cancel`, {
+        body: {},
+        ok: [200, 202],
+      });
+    if (state === "ended") await answer({ kept: [] });
+  }
+  const running = sessions.get("running");
+  if (running === undefined) throw new Error("seed-more: no running session");
+  const words: string[] = [];
+  let offset = 0;
+  const tell = async (text: string): Promise<void> => {
+    const bytes = said(text);
+    const r = await fetch(
+      `${base}/api/runner/sessions/${running.id}/transcript?offset=${String(offset)}`,
+      {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${computer.token}`,
+          "content-type": "application/octet-stream",
+        },
+        body: bytes,
+      },
+    );
+    const now: unknown = r.ok ? await r.json() : await r.text();
+    if (!r.ok)
+      throw new Error(`transcript -> ${String(r.status)} ${String(now)}`);
+    offset = Number(field(now, "bytes"));
+    words.push(text);
+  };
+  await tell("The first thing said.");
+  await tell("And the next.");
+  const transcript = async (): Promise<string> => {
+    const r = await fetch(
+      `${base}${running.path}/${running.id}/transcript.jsonl`,
+      { headers: { authorization: `Bearer ${admin}` } },
+    );
+    const text = await r.text();
+    if (!r.ok) throw new Error(`transcript.jsonl -> ${String(r.status)}`);
+    return text;
+  };
+
+  return {
+    facts: async () => ({
+      project: await projectFacts(asHal, project),
+      workflows: await workflows(),
+      chart: (await page(chart.pathname + chart.search)).includes(
+        "By repository",
+      ),
+      key: await asAda.json("GET", KEY),
+      watches: await tool("watches", { repo }),
+      hook: {
+        deliveries: await asAda.json(
+          "GET",
+          `${UPA}/hooks/${String(manifest.hooks?.["upa"]?.[0])}`,
+        ),
+      },
+      sessions: Object.fromEntries(
+        await Promise.all(
+          [...sessions].map(
+            async ([state, { path, id }]) =>
+              [state, await asRoot.json("GET", `${path}/${id}`)] as const,
+          ),
+        ),
+      ),
+      transcript: await transcript(),
+    }),
+    append: async () => {
+      try {
+        await tell("Said after the upgrade.");
+        const text = await transcript();
+        return words
+          .filter((w) => !text.includes(w))
+          .map((w) => `the transcript lost: ${w}`);
+      } catch (e) {
+        return [
+          `the transcript took no more: ${e instanceof Error ? e.message : String(e)}`,
+        ];
+      }
+    },
+  };
+}
