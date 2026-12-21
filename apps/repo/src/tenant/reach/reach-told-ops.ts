@@ -24,9 +24,13 @@ interface ToldMessage {
   readonly change: Members.Change;
 }
 
-/** Who is asking, as an event's actor; null for githost's own call. */
+/**
+ * Who is asking, as an event's actor; null for githost's own call. A front acting on someone's own seal
+ * is them (githost#729): named as githost, their own change would be told back to them.
+ */
 function actorOf(access: Tenant.ContextAccess): Repo.Actor | null {
-  if (access.opened?.claims.kind === "service") return null;
+  const claims = access.opened?.claims;
+  if (claims?.kind === "service" && claims.acting.kind !== "on") return null;
   const p = TenantAuth.principalOf(access);
   return { accountId: p.id, ownerId: p.owner };
 }
