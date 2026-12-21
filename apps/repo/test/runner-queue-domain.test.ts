@@ -654,7 +654,7 @@ describe("jobs", () => {
     );
   });
 
-  it("carries an agent's Remote Control and small model on its job, only when they're what they should be", async () => {
+  it("carries an agent's Remote Control and other models on its job, only when they're what they should be", async () => {
     await fresh(RN1);
     await register(RN1, 2);
     const ann = start("a-1", 901, "ann");
@@ -666,6 +666,7 @@ describe("jobs", () => {
           ...ann.spec.agent,
           remote_control: true,
           small_model: "claude-sonnet-5-5",
+          fallback_model: "claude-opus-5-5",
         },
       },
     });
@@ -678,6 +679,7 @@ describe("jobs", () => {
           ...bob.spec.agent,
           remote_control: "yes",
           small_model: "--dangerously-skip-permissions",
+          fallback_model: "--dangerously-skip-permissions",
         },
       },
     });
@@ -695,6 +697,7 @@ describe("jobs", () => {
       login: "ann",
       remote_control: true,
       small_model: "claude-sonnet-5-5",
+      fallback_model: "claude-opus-5-5",
     });
     expect(await agentOf()).toEqual({
       login: "bob",
