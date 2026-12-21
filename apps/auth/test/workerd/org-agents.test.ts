@@ -225,7 +225,7 @@ beforeEach(async () => {
 });
 
 describe("a person's token", () => {
-  it("is made by the person themselves, on a full-access token or a browser it opened too, never a fine-grained token or a connector", async () => {
+  it("is made by the person themselves, on a full-access token, a browser it opened or an app they connected too, never a fine-grained token", async () => {
     const person = ACCOUNTS.person;
     const session = await signedIn("person");
     const { token: full } = await fullToken();
@@ -233,10 +233,7 @@ describe("a person's token", () => {
     expect(opened.status).toBe(201);
     const fine = await makeToken("person");
 
-    for (const [kind, seal] of [
-      ["a fine-grained token", fine.seal],
-      ["a connector", await principalSeal("person", "session", true)],
-    ] as const) {
+    for (const [kind, seal] of [["a fine-grained token", fine.seal]] as const) {
       for (const body of [FULL, FINE])
         expect(
           (await call(person, seal, "POST", "/tokens", body)).status,
@@ -260,6 +257,8 @@ describe("a person's token", () => {
         "a session a token opened",
         await sealFor(person, text(opened.body, "session")),
       ],
+      // Which is them (githost#583).
+      ["an app they connected", await principalSeal("person", "session", true)],
     ] as const) {
       // A full one is made only on the text of their own session or token (POST /tokens/full).
       expect(
@@ -1109,10 +1108,9 @@ describe("replacing an agent's token", () => {
       });
       expect(await live(id, token)).toBe(true);
     }
-    // The agent itself never does, nor a connector, nor another person.
+    // The agent itself never does, nor another person.
     for (const other of [
       await sealFor(within.id, within.token),
-      await principalSeal("person", "session", true),
       await signedIn("stranger"),
     ])
       expect(
@@ -1122,6 +1120,17 @@ describe("replacing an agent's token", () => {
     // An owner signed in replaces any of them, with no token to record it under.
     expect(
       (await call(unlimited.id, session, "POST", "/tokens/replace")).status,
+    ).toBe(201);
+    // And so does an app they connected, which is them (githost#583).
+    expect(
+      (
+        await call(
+          wider.id,
+          await principalSeal("person", "session", true),
+          "POST",
+          "/tokens/replace",
+        )
+      ).status,
     ).toBe(201);
   });
 
@@ -1597,19 +1606,29 @@ describe("setting an organization's agent's grant", () => {
     expect(await recorded(full.tokenId)).toEqual([id]);
   });
 
-  it("is refused to the agent, its sessions, connectors, other tokens and anyone who isn't an owner", async () => {
+  it("is refused to the agent, its sessions, other tokens and anyone who isn't an owner", async () => {
     const owner = await signedIn("person");
     const { id, token } = await makeAgent(owner, "deployer");
     const plain = await makeToken("person", { agentsOrg: null });
     for (const [who, seal, reads] of [
       ["the agent", await sealFor(id, token), 200],
-      ["a connector", await principalSeal("person", "session", true), 200],
       ["another fine-grained token", plain.seal, 403],
       ["a stranger", await signedIn("stranger"), 403],
     ] as const) {
       expect((await set(id, seal, READS)).status, who).toBe(403);
       expect((await call(id, seal, "GET", "/grant")).status, who).toBe(reads);
     }
+    // An app the owner connected is them (githost#583).
+    const other = await makeAgent(owner, "painter");
+    expect(
+      (
+        await set(
+          other.id,
+          await principalSeal("person", "session", true),
+          READS,
+        )
+      ).status,
+    ).toBe(200);
     // It made the agent, and is a member still, but no owner.
     await setMembers("org", ["stranger"], ["person", "stranger"]);
     expect((await set(id, owner, READS)).status).toBe(403);

@@ -525,7 +525,7 @@ const runsOnOf = (
 /**
  * Whether this caller may turn the agent's Remote Control on or off. On, its sessions run on the
  * Claude login of the person it answers to (EndingOps.personOf), so only that person turns it on, by
- * their own hand, never an agent, a connector or another owner. Off spends nothing, so any person who
+ * their own hand, never an agent or another owner. Off spends nothing, so any person who
  * may start the agent turns it off.
  */
 function requireMaySetRemoteControl(
@@ -1206,7 +1206,11 @@ function undo(
     if (why === null) {
       SessionSql.deleteUnstarted(context.sql, ref);
       TranscriptOps.scheduleAfterChange(context);
-    } else SessionSql.move(context.sql, ref, "ended", now, { why });
+    } else
+      SessionSql.move(context.sql, ref, "ended", now, {
+        why,
+        cause: Ending.causeOfText(why) ?? "start-failed",
+      });
     if (renewed !== null) {
       SessionSql.revert(context.sql, renewed.ref, renewed.state, renewed.since);
       const agent = refreshAgent(context);

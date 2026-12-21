@@ -156,7 +156,6 @@ void describe("the claims contract fixtures", () => {
     for (const kind of [
       "user",
       "agent",
-      "connector",
       "job",
       "mod",
       "runner",
