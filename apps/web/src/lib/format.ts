@@ -170,16 +170,6 @@ export function momentOn(day: string, time: string): number | undefined {
   return wall - ahead(wall - ahead(wall));
 }
 
-/** The day someone chose, written out ("December 20, 2026"), from the end of that day the API
- * keeps (lib/keys-form.ts readUntil: 23:59:59.999 UTC of the day chosen). A day, so in no zone. */
-export function longDay(ms: number): string {
-  return dayFormat(undefined, {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(ms);
-}
-
 /** A calendar date (YYYY-MM-DD), short: "Dec 20", with the year when it isn't this one ("Dec 20,
  * 2027"). A day, not a moment: it reads as written, in no zone; anything unreadable comes back as written. */
 export function shortDate(day: string, now = Date.now()): string {
