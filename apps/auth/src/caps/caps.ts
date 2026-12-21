@@ -10,6 +10,7 @@ type CapName =
   | "agents"
   | "tokens"
   | "runners"
+  | "codespaces"
   | "repositories"
   | "requests";
 
@@ -18,6 +19,7 @@ const CAP_NAMES: readonly CapName[] = [
   "agents",
   "tokens",
   "runners",
+  "codespaces",
   "repositories",
   "requests",
 ];
@@ -28,6 +30,8 @@ const DEFAULTS: Readonly<Record<CapName, number>> = {
   agents: 500,
   tokens: 500,
   runners: 100,
+  /** A person's own codespaces, asleep or not: each keeps a disk (codespace-make-ops.ts). */
+  codespaces: 30,
   repositories: 1_000,
   /**
    * API requests an hour that all of an owner's agents share, core and graphql each, beside each
@@ -45,6 +49,7 @@ const CEILINGS: Readonly<Record<CapName, number>> = {
   agents: 10_000,
   tokens: 5_000,
   runners: 1_000,
+  codespaces: 1_000,
   repositories: 100_000,
   requests: 10_000_000,
 };

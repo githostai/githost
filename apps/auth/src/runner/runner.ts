@@ -8,7 +8,7 @@ import * as Caps from "../caps/caps.ts";
 import type * as Place from "../place/place.ts";
 
 /** What a runner is: a computer someone registered, or the container githost runs an agent in. */
-const RUNNER_KINDS = ["local", "container"] as const;
+const RUNNER_KINDS = ["local", "container", "codespace"] as const;
 type RunnerKind = (typeof RUNNER_KINDS)[number];
 
 /** A runner's name, at most, in characters. */

@@ -10,6 +10,8 @@ import * as Life from "../src/container-life.ts";
 
 const keys = makeKeys();
 const OF = { runnerId: "runner-a", ownerId: 101, agentId: 7 };
+/** A person's own codespace. */
+const OWN = { runnerId: "runner-a", ownerId: 101, codespace: "harbor-x7" };
 const ring = keys.service.engine ?? "";
 const box = await sealBox(
   keys.shared["KEYS_PUBLIC_KEYS"] ?? "",
@@ -27,6 +29,10 @@ const settle = async (): Promise<void> => {
 class World {
   running = false;
   starts = 0;
+  /** What each was started as. */
+  started: Life.Start[] = [];
+  /** A codespace's idle time, in checks. */
+  idleChecks: number | undefined;
   signals: number[] = [];
   destroyed = 0;
   now = 1_000_000;
@@ -84,10 +90,11 @@ class World {
         "running",
         { get: () => this.running },
       ),
-      start: () => {
+      start: (what) => {
         if (this.refusal !== null)
           return Promise.reject(new Error(this.refusal));
         this.starts++;
+        this.started.push(what);
         this.running = true;
         this.#exit = Promise.withResolvers<void>();
         return Promise.resolve();
@@ -103,6 +110,7 @@ class World {
       },
       now: () => this.now,
       maxMs: MAX_MS,
+      idleChecks: () => this.idleChecks,
       githost: {
         origin: "https://githost.example",
         serviceKeys: ring,
@@ -729,5 +737,53 @@ void describe("an agent's container", () => {
       assert.deepEqual(w.reports, [{}], name);
       assert.equal(w.record?.up, false);
     }
+  });
+
+  void it("starts a person's codespace asking nothing about Claude, and holds it to the month's time", async () => {
+    const w = new World();
+    // What an agent would be refused for says nothing about a codespace.
+    w.spend = { may: false, why: "no-key", message: "Give githost a key" };
+    w.keyRefused = true;
+    assert.deepEqual(await w.life.boot(OWN), { kind: "up", failed: null });
+    assert.deepEqual(w.started, [{ of: OWN }]);
+    assert.deepEqual(w.calls, ["GET /api/runner"]);
+    const out = new World();
+    out.ends = { limited_at: out.now };
+    assert.equal((await out.life.boot(OWN)).kind, "refused");
+    const away = new World();
+    away.away.add("/api/runner");
+    assert.equal((await away.life.boot(OWN)).kind, "retry");
+    assert.equal(out.starts + away.starts, 0);
+  });
+
+  void it("puts a codespace to sleep after its person's idle time, and not while an agent works", async () => {
+    const w = new World();
+    w.idleChecks = Life.IDLE_CHECKS + 3;
+    w.work = { open_jobs: 0, sessions: [{ state: "running" }] };
+    await w.life.boot(OWN);
+    for (let i = 0; i < w.idleChecks + 1; i++) await w.tick();
+    assert.deepEqual(w.signals, []);
+    w.work = { open_jobs: 0, sessions: [{ state: "asleep" }] };
+    for (let i = 1; i < w.idleChecks; i++) await w.tick();
+    assert.deepEqual(w.signals, []);
+    await w.tick();
+    assert.deepEqual(w.signals, [15]);
+  });
+
+  void it("stops a codespace when its person says so, whatever runs in it", async () => {
+    const w = new World();
+    w.work = { open_jobs: 1, sessions: [{ state: "running" }] };
+    await w.life.boot(OWN);
+    const asked = w.calls.length;
+    assert.equal(await w.life.askStop("stopped"), "stopping");
+    assert.equal(await w.life.askStop("stopped"), "stopping");
+    assert.deepEqual(w.signals, [15]);
+    assert.equal(w.calls.length, asked);
+    w.exit();
+    await settle();
+    // Asked for, so its agents sleep where they were: nothing is said to be cut, and so nothing is woken.
+    assert.equal(w.calls.at(-1), ENDED);
+    assert.deepEqual(w.reports.at(-1), {});
+    assert.equal(await w.life.askStop("stopped"), "down");
   });
 });

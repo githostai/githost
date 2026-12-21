@@ -1,4 +1,4 @@
-// The list's tables (migrations/org-codespaces/0002-list.sql), and the only code that reads or writes them.
+// The list's tables (migrations/org-codespaces/0002-list.sql, 0003-access-ended.sql), and the only code that reads or writes them.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
@@ -19,11 +19,13 @@ type StoredRow = {
   readonly lookedAt: number | null;
   readonly secrets: string;
   readonly seq: number;
+  readonly accessEndedAt: number | null;
 };
 
 const COLUMNS =
   "id, account_id AS accountId, codespace_id AS codespaceId, repo_id AS repoId, size, state, " +
-  "state_at AS stateAt, made_at AS madeAt, used_at AS usedAt, ahead, uncommitted, looked_at AS lookedAt, secrets, seq";
+  "state_at AS stateAt, made_at AS madeAt, used_at AS usedAt, ahead, uncommitted, looked_at AS lookedAt, secrets, seq, " +
+  "access_ended_at AS accessEndedAt";
 
 function fromRow(row: StoredRow): List.Row {
   const { ahead, uncommitted, lookedAt, size, state, secrets, ...rest } = row;
@@ -102,11 +104,11 @@ function put(
 ): void {
   sql.exec(
     "INSERT INTO org_codespaces (account_id, codespace_id, repo_id, size, state, state_at, made_at, used_at, " +
-      "ahead, uncommitted, looked_at, secrets, seq, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ahead, uncommitted, looked_at, secrets, seq, seen, access_ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT (account_id, codespace_id) DO UPDATE SET repo_id = excluded.repo_id, " +
       "size = excluded.size, state = excluded.state, state_at = excluded.state_at, used_at = excluded.used_at, " +
       "ahead = excluded.ahead, uncommitted = excluded.uncommitted, looked_at = excluded.looked_at, " +
-      "secrets = excluded.secrets, seq = excluded.seq, seen = excluded.seen " +
+      "secrets = excluded.secrets, seq = excluded.seq, seen = excluded.seen, access_ended_at = excluded.access_ended_at " +
       "WHERE excluded.seq >= seq",
     accountId,
     codespaceId,
@@ -122,6 +124,7 @@ function put(
     JSON.stringify(t.secrets),
     t.seq,
     seen ? 1 : 0,
+    t.accessEndedAt,
   );
 }
 

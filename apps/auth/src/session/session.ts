@@ -237,7 +237,7 @@ interface SessionView {
   readonly remoteControlLink: RemoteControlLink | null;
   /**
    * The model it runs on and its effort, as it was started, and where each came from. Null until its
-   * start is prepared, and for one from before githost recorded them.
+   * start is prepared, and for an ended session githost didn't record them for, which can't be known now.
    */
   readonly model: string | null;
   readonly effort: string | null;

@@ -6,6 +6,7 @@ import { resources as engine } from "../apps/engine/resources.ts";
 import { resources as git } from "../apps/git/resources.ts";
 import { resources as hooks } from "../apps/hooks/resources.ts";
 import { resources as mcp } from "../apps/mcp/resources.ts";
+import { resources as ports } from "../apps/ports/resources.ts";
 import { resources as repo } from "../apps/repo/resources.ts";
 import { resources as web } from "../apps/web/resources.ts";
 import type { ResourcesOf } from "./resources.ts";
@@ -20,4 +21,5 @@ export const RESOURCES: Readonly<Record<Role, ResourcesOf>> = {
   repo,
   hooks,
   engine,
+  ports,
 };

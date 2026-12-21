@@ -160,6 +160,65 @@ async function settle(account: FixtureAccount, max = 8): Promise<void> {
 }
 
 describe("a computer added with a person's token", () => {
+  it("waits for the computer's own yes: the right words before it are a 409 that ends nothing, and add once it's said", async () => {
+    await world();
+    const page = await principalSeal("person", "full");
+    const made = await atObject("person", page, "POST", "/joins");
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const join = String(field(made.body, "id"));
+    const secret = "6f".repeat(32);
+    const forIt = { for: ACCOUNTS.person };
+    const answered = await atObject(
+      "person",
+      await serviceSeal("auth", "join", forIt),
+      "POST",
+      "/joins/answer",
+      {
+        code: field(made.body, "code"),
+        secret,
+        name: "office",
+        system: "test",
+        capacity: null,
+        ip: "192.0.2.1",
+        place: "",
+      },
+    );
+    expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+    const words = (field(answered.body, "words") as string[]).join(" ");
+    const early = await atObject(
+      "person",
+      page,
+      "POST",
+      "/joins/" + join + "/add",
+      {
+        words,
+      },
+    );
+    expect(early.status).toBe(409);
+    expect(early.body).toMatchObject({ type: "computer-not-yet" });
+    const looked = await atObject("person", page, "GET", "/joins/" + join);
+    expect(looked.body).toMatchObject({ state: "asking" });
+    const said = await atObject(
+      "person",
+      await serviceSeal("api", "join", forIt),
+      "POST",
+      "/joins/" + join + "/said",
+      { secret, yes: true },
+    );
+    expect(said.status).toBe(204);
+    const added = await atObject(
+      "person",
+      page,
+      "POST",
+      "/joins/" + join + "/add",
+      {
+        words,
+      },
+    );
+    expect(added.status).toBe(200);
+    expect(added.body).toMatchObject({ state: "adding" });
+  });
+
   it("on their own account carries the token and its end, and is refused at once when it's revoked", async () => {
     const endsAt = await world();
     const { id, token } = await joinComputer(
