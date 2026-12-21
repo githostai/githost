@@ -2,6 +2,8 @@
 // `node scripts/look.ts --walk scripts/walk-665-add-repo.ts /agents`, signed in as mara, who owns harbor on the
 // seeded team: an agent of harbor's made to work in harbor/host; under What it may do, Add a repository…; a name
 // harbor has no repository by, refused beside its box; then harbor/books, added, and its Repositories tab lists it.
+// Then taken away: the confirmation in place; refused once what it may do changed meanwhile; then taken away, and
+// gone from its Repositories tab.
 // Only made-up people and repositories.
 import type { Walk } from "./look.ts";
 
@@ -78,4 +80,53 @@ export default async function walk(w: Walk): Promise<void> {
   await four("added");
   await page.goto(`${base}/agents/harbor/wren?tab=repositories`);
   await says("its Repositories tab lists harbor/books", /harbor\/books/);
+
+  // 4. Taken away again, after a confirmation that says what it loses.
+  await page.goto(`${base}/agents/harbor/wren`);
+  await says(
+    "only the most it can do is left to the API",
+    /The most it can do is changed through the API/,
+  );
+  const away = page.getByRole("link", {
+    name: "Take harbor/books away from wren",
+  });
+  check("it offers to take harbor/books away", (await away.count()) === 1);
+  await away.click();
+  await page.waitForLoadState("load");
+  await says(
+    "the confirmation says what it loses",
+    /Take harbor\/books away from wren\? wren can't work there from then on\./,
+  );
+  await four("take-away");
+  // Changed meanwhile, from another tab: the confirmation is refused, and the page says what it is now.
+  await page.evaluate(
+    `fetch(location.pathname, { method: "POST", body: new URLSearchParams({ action: "add-repos", repo: "harbor/program" }) })`,
+  );
+  await page.getByRole("button", { name: "Take harbor/books away" }).click();
+  await page.waitForLoadState("load");
+  await says(
+    "a changed grant is refused",
+    /Nothing was taken away: what wren may do changed since you opened this page/,
+  );
+  await page
+    .getByRole("link", { name: "Take harbor/books away from wren" })
+    .click();
+  await page.waitForLoadState("load");
+  await page.getByRole("button", { name: "Take harbor/books away" }).click();
+  await page.waitForLoadState("load");
+  await says("it's taken away", /Taken away\. wren can't work there now\./);
+  check(
+    "harbor/books isn't offered any more",
+    (await page
+      .getByRole("link", { name: "Take harbor/books away from wren" })
+      .count()) === 0,
+  );
+  await four("taken-away");
+  await page.goto(`${base}/agents/harbor/wren?tab=repositories`);
+  const listed = await main();
+  check(
+    "its Repositories tab no longer lists harbor/books",
+    !/harbor\/books/.test(listed),
+    listed.slice(0, 400),
+  );
 }

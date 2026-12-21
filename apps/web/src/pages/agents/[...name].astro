@@ -25,7 +25,7 @@ import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
-import { addRepositories, addedWords } from "../../lib/account/agents";
+import { addRepositories, addedWords, takeRepositoryAway } from "../../lib/account/agents";
 import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
 import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
 import { chooseForAgent } from "../../lib/account/machines";
@@ -205,6 +205,22 @@ if (Astro.request.method === "POST") {
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ add: "1", failed: `That didn't work: ${e.message}.` });
+    }
+  }
+  // One repository out of where it works (components/agents/MayDo.astro, githost#665), on the grant's version as read:
+  // the agents below it lose it too, as the confirmation said.
+  if (action === "take-away") {
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
+    const repoId = Number(field("repo"));
+    const version = Number(field("version"));
+    if (!Number.isSafeInteger(repoId) || !Number.isSafeInteger(version)) return backTo({ failed: "That didn't say which repository to take away." });
+    const short = name.slice(name.indexOf("/") + 1);
+    try {
+      const r = await takeRepositoryAway(s, name, repoId, version);
+      return backTo(r === "done" ? { done: `Taken away. ${short} can't work there now.` } : r === "changed" ? { failed: `Nothing was taken away: what ${short} may do changed since you opened this page. Here's what it is now.` } : { done: `It wasn't one ${short} was kept to, so nothing changed.` });
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return backTo({ failed: `That didn't work: ${e.message}.` });
     }
   }
   // Whether it makes and starts agents (components/agents/MayDo.astro): its own switch (githost#530).

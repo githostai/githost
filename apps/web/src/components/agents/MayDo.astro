@@ -7,12 +7,15 @@
  * Whether it starts agents is changed in place, by whoever chooses what it may do (`change`): a link to the same page
  * with the form open, then a post with the version of its grant that was read. A repository is added the same way
  * (githost#665): its post adds to the list and leaves the rest of the grant, and the agents below it, as they are.
+ * Each repository in the list is taken away after a confirmation in place (`?confirm=take-away&repo=<id>`), on the
+ * grant's version as read: like any narrower grant, the agents below it lose it too, and the confirmation says so.
  *
  * @example <MayDo short="builder-7" labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories="/agents/ines/builder-7?tab=repositories" hasBelow change={{ page: "/agents/ines/builder-7", open: false, running: true }} />
  */
 import type { MayDo, MaySentence } from "../../lib/account/may-do";
 import { MOST_NAMED, type NamedRepo } from "../../lib/new-agent";
 import Icon from "../Icon.astro";
+import Confirm from "../Confirm.astro";
 import type { Narrowed } from "../../lib/account/profile";
 import { repoPath } from "../../lib/format";
 import Button from "../Button.astro";
@@ -43,6 +46,8 @@ interface Props {
   org: string | null;
 }
 const { short, may, narrowed, labelledby, repositories, hasBelow, change, adding, org } = Astro.props;
+const asked = Astro.url.searchParams;
+const away = asked.get("confirm") === "take-away" ? Number(asked.get("repo")) : null;
 const starts = may?.starts ?? null;
 const form = change !== null && change.open && starts !== null;
 const adds = change !== null && may !== null && may.adds;
@@ -57,6 +62,25 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
       <div class="set-row-main">
         <p class="may-says"><Sentence of={may.works.says} {repositories} /></p>
         {shown(may.works.limits).map((m) => <p class="set-row-d"><Sentence of={m} {repositories} />.</p>)}
+        {adds && may.kept.length > 0 && (
+          <ul class="may-kept" aria-label={`Repositories ${short} is kept to`}>
+            {may.kept.map((r) => (
+              <li>
+                {r.id === away ? (
+                  <Confirm id="take-away" neutral={!hasBelow} title={`Take ${r.name} away from ${short}?`} action={change.page} value="take-away" confirm={`Take ${r.name} away`} cancel={`${change.page}#may-h`}>
+                    <Fragment slot="fields"><input type="hidden" name="repo" value={String(r.id)} /><input type="hidden" name="version" value={String(may.version)} /></Fragment>
+                    {hasBelow ? `${short}, and every agent below it, can't work there from then on.` : `${short} can't work there from then on.`} If it's public, {hasBelow ? "they" : "it"} can still read it, as anyone can.{hasBelow ? ` Adding it again gives it back to ${short} alone.` : ` You can add it again here.`}
+                  </Confirm>
+                ) : (
+                  <>
+                    <a class="mono" href={repoPath(r.name)}>{r.name}</a>
+                    <Button size="sm" variant="invisible" href={`${change.page}?${new URLSearchParams({ confirm: "take-away", repo: String(r.id) })}#take-away`} aria-label={`Take ${r.name} away from ${short}`}>Take away…</Button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
       {adds && !addForm && <div class="set-row-side"><Button size="sm" href={`${change.page}?add=1`} aria-label={`Add a repository to where ${short} works`}>Add a repository…</Button></div>}
     </li>
@@ -136,6 +160,10 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
   .may-add input { width: 100%; }
   .may-add > p, .may-added { margin: 0; }
   .may-added { margin-bottom: var(--space-parts); }
+  .may-kept { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: grid; gap: var(--space-pair); font-size: var(--text-sm); }
+  .may-kept > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-inline); min-width: 0; }
+  .may-kept > li > a { overflow-wrap: anywhere; min-width: 0; }
+  .may-kept > li:has(.confirm) { display: block; }
   .may-why { display: flex; gap: var(--space-inline); align-items: flex-start; margin: var(--space-pair) 0 0; color: var(--fg-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
   .may-why > :global(svg) { flex: none; }
   .may-choice:has(input:checked) .may-lost { display: block; }

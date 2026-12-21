@@ -20,7 +20,7 @@ import * as Tenant from "@githost/repo/tenant";
 import type { OwnedAgent } from "../agents";
 import { formText } from "../form";
 import { sessionsPath } from "../format";
-import { agentNamed } from "./sessions";
+import { agentNamed, onAccount } from "./sessions";
 import {
   MOST_NAMED,
   MOST_OWNERS,
@@ -543,4 +543,43 @@ export function addedWords(r: AddedRepos): string {
       : ` ${listed(r.notGiven)} changed meanwhile, so it has no role there yet. Whoever administers ${r.notGiven.length === 1 ? "it" : "them"} can add it under Collaborators.`;
   const added = r.added.filter((x) => !r.takesPart.includes(x));
   return `${added.length > 0 ? `Added ${listed(added)}.` : ""}${part}${lost}`.trim();
+}
+
+/** How taking a repository away went: done; its grant changed since the page was read; or it wasn't in the list. */
+export type TakenAway = "done" | "changed" | "not-listed";
+
+/**
+ * Repository `repoId` out of the list agent `login`'s grant keeps it to, on the grant's `version` as the page read
+ * it (PUT /grant: 409 once it has changed, said as "changed"). Like any narrower grant a person sets, the agents it
+ * made lose it too (auth's tree/narrow). The rest of its grant stays as it was read. Bounds, in subrequests: the
+ * agent's login (1), its grant (1), the write (1).
+ */
+export async function takeRepositoryAway(
+  s: Services,
+  login: string,
+  repoId: number,
+  version: number,
+): Promise<TakenAway> {
+  const agent = await agentNamed(s, login);
+  const ref = { accountId: agent.id };
+  const read = await onAccount(s, "auth grant", (a) =>
+    AgentsClient.getGrant(a, ref),
+  );
+  if (read.version !== version) return "changed";
+  const g = read.grant;
+  if (g === null || g.repos === "all" || !g.repos.includes(repoId))
+    return "not-listed";
+  const left = g.repos.filter((id) => id !== repoId);
+  try {
+    await onAccount(s, "auth set grant", (a) =>
+      AgentsClient.setGrant(a, ref, {
+        grant: { ...g, repos: left },
+        version,
+      }),
+    );
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 409) return "changed";
+    throw e;
+  }
+  return "done";
 }
