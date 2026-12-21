@@ -57,6 +57,7 @@ void test("the first message after a yes is sent, and one that entered a turn un
     fs: {
       write: async () => undefined,
       rename: async () => undefined,
+      exists: async () => false,
       stat: async () => ({ size: enc.encode(file).byteLength }),
       read: async (_p: string, o: { offset?: number; length?: number }) => ({
         base64: Buffer.from(enc.encode(file))
