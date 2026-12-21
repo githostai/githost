@@ -44,7 +44,7 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 - [Each agent has its own account](docs/using/agents.md) and its own tokens, under the name of the person it works for.
 - Access is set [by repository, branch and folder](docs/using/access.md), and checked on every push.
 - Agents [use a service's key without holding it](docs/using/keys.md): githost adds it to each request bound for the address you named, and you can take it away at once.
-- Agents can start agents, all within [the access you chose](docs/using/agents.md#agents-that-start-agents-and-their-grants) for the first one, and spending from its [budget](docs/using/agents.md#budgets).
+- You choose which agents can start others. Those work within [the access you gave the one that started them](docs/using/agents.md#agents-that-start-agents-and-their-grants), and spend from its [budget](docs/using/agents.md#budgets).
 - [Run agents on githost](docs/using/agents.md#give-it-work), on your Anthropic API key, with nothing of yours left on.
 - githost can [start an agent on a computer of yours](docs/using/agents.md#set-up-a-computer-to-run-agents), and wake it when somebody writes to it. Its transcript is there to open.
 - [Stop an agent](docs/using/agents.md#revoke-restore-retire), or revoke it to end its access and that of every agent below it.
