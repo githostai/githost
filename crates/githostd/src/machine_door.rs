@@ -28,6 +28,11 @@
 //!   check.
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
+//! - `GET /names?ignored=`: every file's path, with an `ETag` (find.rs).
+//! - `GET /search?case=&word=&regex=&include=&ignored=&page=`: the lines that match, a file at a time as
+//!   they're found (find.rs). A flag is on when it's `1`.
+//!   What either looks for is in the header `x-githost-find`, percent-encoded: a request's address is kept
+//!   in logs on its way, and people search for a key they pasted by mistake.
 //!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
@@ -76,6 +81,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::find;
 
 /// The door's port in a container.
 pub const PORT: u16 = 7703;
@@ -201,6 +208,8 @@ pub struct Door {
     open: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
+    searches: find::Searches,
+    names: find::Names,
 }
 
 impl Door {
@@ -226,6 +235,8 @@ impl Door {
             terminals: Arc::new(crate::terminals::Terminals::new(move |how| {
                 noted.lock().unwrap_or_else(|e| e.into_inner()).note(how);
             })),
+            searches: find::Searches::default(),
+            names: find::Names::default(),
         }))
     }
 
@@ -382,6 +393,16 @@ impl Head {
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     }
+    /// What to find: `x-githost-find`, decoded.
+    fn sought(&self) -> String {
+        self.header("x-githost-find")
+            .and_then(crate::web_door::decode)
+            .unwrap_or_default()
+    }
+    /// Whether the flag `name` is on.
+    fn on(&self, name: &str) -> bool {
+        self.param(name) == Some("1")
+    }
 }
 
 fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Head>> {
@@ -486,9 +507,11 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     }
     match (h.method.as_str(), h.path.as_str()) {
         // What a page left open or githost asks by itself is nobody in it: whether it's up, what changed lately
-        // (to hear of the month's limit), the agent's changes, a new port, whether anyone is here, and a terminal
-        // joined again.
-        (_, "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used") => {}
+        // (to hear of the month's limit), the agent's changes, a new port, whether anyone is here, a terminal
+        // joined again, and the files' names, to hear of a new file.
+        (_, "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/names") => {}
+        // Nothing searches by itself.
+        ("GET", "/search") => door.note(Use::Act),
         ("PUT", "/file") => door.note(Use::Act),
         // A read somebody asked for and one the page made by itself look the same here, so the page says.
         _ if h.param("asked") == Some("1") => door.note(Use::Act),
@@ -566,6 +589,25 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 })),
                 None => plain(404, "no such file in a clone here"),
             })
+        }
+        ("GET", "/names") => match find::root(&folder) {
+            Ok(root) => door.names.answer(&root, &h.sought(), h.on("ignored"), h.header("if-none-match"), &mut w),
+            Err((status, why)) => w.write_all(&plain(status, &why)),
+        },
+        ("GET", "/search") => {
+            let asked = find::Asked {
+                q: &h.sought(),
+                case: h.on("case"),
+                word: h.on("word"),
+                regex: h.on("regex"),
+                include: h.param("include").unwrap_or(""),
+                ignored: h.on("ignored"),
+                page: h.param("page").unwrap_or(""),
+            };
+            match find::root(&folder).and_then(|root| find::search(&door.searches, &root, &asked, &mut w)) {
+                Ok(done) => done,
+                Err((status, why)) => w.write_all(&plain(status, &why)),
+            }
         }
         _ => w.write_all(&plain(404, "no such route on the machine door")),
     }
@@ -849,7 +891,8 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
     }
     let parent = target.parent().unwrap_or(folder);
     let tmp = parent.join(format!(
-        ".githost-door-{}-{}",
+        "{}{}-{}",
+        find::SAVING,
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1917,6 +1960,36 @@ mod tests {
             names.push(e.unwrap().path().unwrap().display().to_string());
         }
         assert!(names.iter().any(|n| n == "a/b/new.txt"), "{names:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn it_names_the_files_and_searches_them_for_what_the_header_says() {
+        let d = tmp("find");
+        std::fs::write(d.join("a b.txt"), "one\nsay a+b & c\n").unwrap();
+        std::fs::write(d.join("other"), "two\n").unwrap();
+        let (door, port) = door_on(&d);
+        let since = door.last_activity();
+        let asked = |target: &str, sought: &str| {
+            let head = format!("GET {target} HTTP/1.1\r\nHost: x\r\nx-githost-door: k3y\r\nx-githost-find: {sought}\r\n\r\n");
+            let (status, _, body) = ask(port, &head, b"");
+            (status, String::from_utf8(body).unwrap())
+        };
+        assert_eq!(
+            asked("/names", ""),
+            (200, r#"{"files":["a b.txt","other"],"truncated":false}"#.into())
+        );
+        assert_eq!(asked("/names", "AB").1, r#"{"files":["a b.txt"],"truncated":false}"#);
+        // A page asks for the names by itself; a search is somebody's.
+        assert_eq!(door.last_activity(), since);
+        let (status, body) = asked("/search?case=1", "a%2Bb%20%26");
+        assert_eq!(status, 200);
+        assert_eq!(
+            body.lines().next().unwrap(),
+            r#"{"path":"a b.txt","lines":[{"line":2,"text":"say a+b & c","at":0,"hits":[[4,9]]}],"more":false}"#
+        );
+        assert!(door.last_activity() > since);
+        assert_eq!(asked("/search", "").0, 400);
         let _ = std::fs::remove_dir_all(&d);
     }
 
