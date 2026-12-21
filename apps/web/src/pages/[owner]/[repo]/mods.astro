@@ -1,0 +1,71 @@
+---
+/**
+ * A repository's mods (`/<owner>/<repo>/mods`, githost#574): the code in .githost/register.ts that githost runs
+ * here, for anyone who can read the repository. Who answers for it, then each mod by what sets it off: on a
+ * schedule, soonest first, with when it next runs in the reader's own zone; when something happens; and before a
+ * push lands, which can refuse it. No tab of its own: the Overview's "Mods" beside About is its short form and
+ * opens it.
+ *
+ * What each does is in its author's words (the comment above it in the file); the rest is what githost
+ * registered and saw run.
+ *
+ * Calls: the repository (2), then lib/repo/mods-here.ts (5).
+ */
+import Blankslate from "../../../components/Blankslate.astro";
+import PageHeader from "../../../components/PageHeader.astro";
+import Who from "../../../components/Who.astro";
+import ModRow from "../../../components/repo/ModRow.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { viewerCan } from "../../../lib/can";
+import { blobPath, pullPath, repoParam } from "../../../lib/format";
+import { loadFound } from "../../../lib/page";
+import { modsHere, REGISTER_PATH } from "../../../lib/repo/mods-here";
+import { canOf, scheduledOf } from "../../../lib/repo/mods-words";
+import { repoPage } from "../../../lib/repo/page";
+
+const name = repoParam(Astro.params);
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+const ref = found.detail.defaultBranch ?? "";
+const read = await loadFound(Astro, "This repository's mods", () => modsHere(Astro.locals.services, found.repoId, name, ref, viewerCan(found.detail, "contents:write")));
+if (read instanceof Response) return read;
+const { mods, allRuns, listing } = read;
+const file = blobPath(name, ref, REGISTER_PATH);
+const landed = listing?.landed ?? null;
+const by = landed?.by ?? null;
+const can = canOf(listing?.permissions ?? {});
+const groups = [
+  { id: "schedule", title: "On a schedule", mods: scheduledOf(mods) },
+  { id: "event", title: "When something happens", mods: mods.filter((m) => m.kind === "event") },
+  { id: "push", title: "Before a push lands", mods: mods.filter((m) => m.kind === "push") },
+].filter((g) => g.mods.length > 0);
+---
+<Layout title={`Mods · ${name}`} repo={{ name, tab: null, detail: found.detail, openPulls: found.openPulls }}>
+  {mods.length === 0 ? (
+    <>
+      <PageHeader title="Mods" />
+      <Blankslate level={2} icon="code" title="No mods here">
+        A mod is code in the repository that githost runs when something happens, or on a schedule. <a href="/docs/using/mods">How to write one</a>
+      </Blankslate>
+    </>
+  ) : (
+    <>
+      <PageHeader title="Mods">
+        <Fragment slot="description">
+          Code in <a href={file}>register.ts</a> that githost runs here by itself. {by === null ? "githost has no record of who put it in place." : <><Who name={by} kind={by.includes("/") ? "agent" : "user"} /> put it in place{landed !== null && landed.pull !== null && <> in <a href={pullPath(name, landed.pull)}>#{landed.pull}</a></>}, and answers for what it does.</>}{` ${can}`}
+        </Fragment>
+      </PageHeader>
+      <div class="stack-lg">
+        {groups.map((g) => (
+          <section class="mods-sec" aria-labelledby={`mods-${g.id}`}>
+            <div class="sec-head"><h2 id={`mods-${g.id}`}>{g.title} <span class="count-quiet">{g.mods.length}</span></h2></div>
+            <ul class="sheet">{g.mods.map((m) => <ModRow mod={m} allRuns={allRuns} file={file} />)}</ul>
+          </section>
+        ))}
+      </div>
+    </>
+  )}
+</Layout>
+<style>
+  .mods-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
+</style>

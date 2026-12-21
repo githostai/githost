@@ -66,10 +66,13 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as JoinDomain from "../join/join-domain.ts";
 import * as JoinSql from "../join/join-sql.ts";
+import * as CodespaceActor from "../codespace/codespace-actor.ts";
 import * as CodespaceDomain from "../codespace/codespace-domain.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
+import * as PortDomain from "../port/port-domain.ts";
+import * as PortSql from "../port/port-sql.ts";
 import * as ProposalOps from "../proposal/proposal-ops.ts";
 import * as ProposalSql from "../proposal/proposal-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -128,6 +131,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...PlaceSql.migrations,
   ...CodespaceSql.migrations,
   ...JoinSql.migrations,
+  ...PortSql.migrations,
   ...ProposalSql.migrations,
   ...RemovalSql.migrations,
 ];
@@ -176,6 +180,24 @@ const notPorted = (route: Route): HttpError =>
     message: route.method + " " + route.path + " isn't ported yet",
   });
 
+/**
+ * Whether the request's route may write the account's rows, and so change a codespace its owners are
+ * still to hear of (CodespaceActor.queueTell). One that writes none can't, and reads no row for it,
+ * so a route that declares no rows reads none.
+ */
+function mayWrite(request: Request): boolean {
+  try {
+    const { route } = matchRoute(
+      ACCOUNT_ROUTES,
+      request.method,
+      new URL(request.url).pathname,
+    );
+    return route.rows === undefined || route.rows.written > 0;
+  } catch {
+    return false;
+  }
+}
+
 class AccountDomain extends DurableObject<Env> {
   /** What outlives a unit of work: storage and the row. Each unit's context is a view of it. */
   context: Account.Kept | undefined;
@@ -199,8 +221,11 @@ class AccountDomain extends DurableObject<Env> {
       return errorResponse(error);
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
-      if (this.context !== undefined)
+      if (this.context !== undefined) {
+        if (mayWrite(request))
+          CodespaceActor.queueTell(this.context.sql, Date.now());
         await QueueOps.scheduleNextAlarm(this.context, Date.now());
+      }
     }
   }
 
@@ -237,6 +262,7 @@ class AccountDomain extends DurableObject<Env> {
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });
     } finally {
+      CodespaceActor.queueTell(context.sql, Date.now());
       await QueueOps.scheduleNextAlarm(context, Date.now());
     }
   }
@@ -600,11 +626,21 @@ class AccountDomain extends DurableObject<Env> {
         return CodespaceDomain.list(access, new URL(request.url));
       case "GET /codespaces/:name":
         return CodespaceDomain.get(access, params["name"] ?? "");
+      case "POST /codespaces/:id/look":
+        return await CodespaceDomain.look(access, params["id"] ?? "");
       case "GET /places/:agentId":
         return await PlaceDomain.get(access, params["agentId"] ?? "");
       case "PUT /places/:agentId":
         AccountOps.requireSignedInPerson(access, OWN_PRESS.place);
         return await PlaceDomain.put(access, params["agentId"] ?? "", request);
+      case "POST /ports/code":
+        return await PortDomain.postCode(access, request);
+      case "POST /ports/pass":
+        return await PortDomain.postPass(access, request);
+      case "POST /ports/check":
+        return await PortDomain.postCheck(access, request);
+      case "POST /ports/grant":
+        return await PortDomain.postGrant(access, request);
       case "POST /runners/ended":
         return await RunnerDomain.postEnded(access, request);
       case "POST /runners/adder-gone":

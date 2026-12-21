@@ -12,8 +12,15 @@ const claim = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: { for: "codespaces", write: false },
   status: 200,
-  answer: { token: "", by: ACCOUNTS.person },
-  match: ["by"],
+  answer: {
+    token: "",
+    actor: {
+      by: { kind: "user", id: ACCOUNTS.person, owner: null, chain: [] },
+      through: { kind: "signed-in", id: null, session: null },
+      login: "person",
+    },
+  },
+  match: ["actor"],
 } satisfies Fixture<CodespacesOps.ClaimBody, CodespacesOps.ClaimAnswer>;
 
 const claimElsewhere = {

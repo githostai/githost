@@ -15,6 +15,7 @@ guide to using them.
 | What every agent said: `/agents`, and an organization's Agents tab | `components/agents/AgentsSaid.astro`, `AgentStatus.astro`                       |
 | One agent: `/agents/<owner>/<name>`, its sessions and messages     | `pages/agents/[...name].astro`, `lib/account/profile.ts`                        |
 | The same page for a stranger                                       | `components/agents/AgentToStrangers.astro`, `lib/account/agent-to-strangers.ts` |
+| An organization's Agents tab for someone not in it                 | `pages/orgs/[org]/agents.astro`, `lib/account/org-at-work.ts`                   |
 | A repository's agents: `/<owner>/<repo>/agents`                    | `pages/[owner]/[repo]/agents.astro`, `lib/repo/at-work.ts`                      |
 | A piece of finished work, on those two                             | `components/agents/FinishedItem.astro`, `lib/finished.ts`                       |
 
@@ -52,11 +53,25 @@ stopped, and no state.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
-**Waking** for a short while, because a wake can still fail (`agent-header.ts`). Asleep, starting and unreachable are
-never shown.
+**Waking** for a short while, because a wake can still fail (`agent-header.ts`). One whose session a
+person ended reads "Session ended", with Start it again, whether or not someone has written to it since. Asleep,
+starting and unreachable are never shown.
 
 Ending a session isn't stopping the agent, so it reads "Session ended". How long an agent may take to answer before the
 page says something is wrong is `REACH`, in the same file and nowhere else.
+
+## An open page keeps up
+
+For whoever reads its sessions, an agent's page stays true while it's open (`KeepsUp.astro`). Every five seconds it asks
+one small question, `/-/read/agent`: its home's one row for the agent, with the reader's own conversation with it. Only
+when that has changed does the page read itself again, and write what differs into its parts marked `data-live-part`
+(`lib/live-page.ts`, as an Actions run's page does). What the question can't see, such as an agent below this one, a
+comment it took in or its steady spend, comes with a read every two minutes. A tab nobody is looking at asks nothing.
+
+What the reader holds stays theirs. The box they write in is never touched (`data-live-keep`), and neither is a menu they
+have open; a part with a form they're filling in waits. A list's rows and a control that may give way to another carry a
+`data-live-key`, so a row that moves is still the same row and a press can't land on a button that has just changed. A script that adds
+to what the page drew listens for `githost:page-written` and adds to it again.
 
 ## An agent's page has three readers
 
@@ -96,10 +111,19 @@ all.
   and has no role in is named there too, since that may be what stopped it.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
-- **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,
-  when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
-  who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
-  and nothing once it is; a stranger sees no goal at all.
+- **Its goal is what someone asked for,** in their words: "You asked for: …" to whoever set it, "ines asked for: …" to
+  anyone else (`GoalLine.astro`). Where it stands comes after it: "scout says it's done." while it waits for an
+  answer; who said not yet, when and why, kept until it's answered again or the goal is changed; and, once it's done,
+  "Asked for: … It's done.", with who called it done on the line under it. "Done" never stands without who called it.
+  Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
+- **While it's in a turn, the header says "It needs nothing from you"** to whoever answers for it, when it hasn't
+  written to them and its goal isn't waiting on their Done or Not yet. Never between turns or once it's gone quiet, since an agent that's stuck without saying so looks
+  the same as one getting on.
+- **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`). The
+  section further down that lists each push, pull request, issue and review is "What it did".
+  It reads the agent's newest pull request or push, whichever is later: merged and when, in an open pull request, or
+  pushed to a branch. For a branch, how many commits aren't on the default branch, and the pull request they're in,
+  arrive right after the page (`/-/read/where`, three calls at most), so the page itself asks nothing more.
 - **What an agent hasn't pushed** is one sentence wherever a page says it (`NotPushed.astro`, from
   `lib/account/not-pushed.ts`). It counts files and never lines, says as of when, and says where they are now: on its
   computer, kept on a branch of their own once it ended, only on that computer when keeping them was refused, or on a
@@ -240,6 +264,12 @@ changes its own goal. When it says the goal is done, the question opens on its l
 which goes to the agent as words it can act on.
 
 ## Checking a change
+
+**`tests/system/public-statuses.test.ts` holds who reads a status.** It runs an organization with a repository that
+shows statuses, one that doesn't and a private one, and agents saying things about each. Then it tries every read route,
+the pages, the read-only MCP tools and GraphQL as a stranger: signed out, with a token, and signed in with no role. It
+also has a thousand readers on one Agents page and the organization's list, counting subrequests. Run it by name after
+changing anything that shows a status.
 
 Look at the page as each kind of reader, on [the made-up team](checking-pages.md#the-made-up-team). A walk can sign in as
 one of its agents, or as nobody. Resting, waking and being heard need something to play the agent's computer: register a

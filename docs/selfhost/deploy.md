@@ -9,7 +9,7 @@ order: 2
 `pnpm selfhost` deploys githost to a Cloudflare account of yours, as one instance under one
 hostname. It creates what the instance needs (D1 databases, R2 buckets, KV namespaces, queues, an
 API token for R2), builds and pushes the container images the account doesn't have yet, makes the
-instance's keys, and deploys the eight Workers.
+instance's keys, and deploys the nine Workers.
 
 This page is the steps, then reference: the command's flags, what to check before and
 after, what an instance runs, its limits and cost, and plans and billing.
@@ -326,7 +326,7 @@ upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them buildin
 Eight Workers, `<prefix>-web`, `-api`, `-mcp`, `-git`, `-auth`, `-repo`, `-hooks` and `-engine`.
 `web` answers at `<host>` and `www.<host>`, `api` at `api.<host>`, and `mcp` at `<host>/mcp`.
 `mcp.<host>/mcp` answers too, for clients set up with that address.
-[ARCHITECTURE.md](../../ARCHITECTURE.md#the-eight-workers) says what each does and who may call whom.
+[ARCHITECTURE.md](../../ARCHITECTURE.md#the-nine-workers) says what each does and who may call whom.
 Beside them:
 
 | What                                                             | Where it's kept                                                               |

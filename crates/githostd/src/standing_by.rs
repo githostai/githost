@@ -13,7 +13,7 @@
 //! signed in to Claude, and nothing has changed then.
 
 use crate::runner::Runner;
-use crate::sign_in::STANDS_BY;
+use crate::sign_in::{GOES_ON, STANDS_BY, STOPPED_ELSEWHERE};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -27,13 +27,9 @@ fn socket(home: &Path) -> PathBuf {
     home.join("standing-by.sock")
 }
 
-/// What a codespace adds to it, where closing the page is what people wonder about.
-pub const GOES_ON: &str = "It goes on when you close this page or your laptop.";
-
 const NEEDS_SIGN_IN: &str = "sign-in";
 const STOPPED: &str = "stopped";
 const STOPPED_UNTOLD: &str = "stopped, untold";
-pub const STOPPED_ELSEWHERE: &str = "stopped, from its page";
 
 /// Answer `githost-runner` typed in this codespace, until the process ends.
 pub fn serve(r: &Arc<Runner>, home: &Path) -> std::io::Result<()> {
@@ -76,6 +72,13 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
                     front = Some(Front::new(r, terminal));
                 }
                 writeln!(w, "{STANDS_BY}")?;
+                // As on a person's computer (main.rs), so there's one place to change it.
+                writeln!(
+                    w,
+                    "Up to {} at once: change `capacity` in {} for more or fewer.",
+                    r.capacity(),
+                    crate::trust::shown(&r.home().join("config.json"))
+                )?;
                 writeln!(w, "{GOES_ON}")?;
                 if told.is_err() {
                     writeln!(
@@ -122,6 +125,24 @@ impl Drop for Front {
     }
 }
 
+/// The terminal's title says `githost-runner` until this goes, however it goes.
+struct Titled;
+
+impl Titled {
+    fn new() -> Self {
+        print!("\x1b]0;githost-runner\x07");
+        let _ = std::io::stdout().flush();
+        Self
+    }
+}
+
+impl Drop for Titled {
+    fn drop(&mut self) {
+        print!("\x1b]0;\x07");
+        let _ = std::io::stdout().flush();
+    }
+}
+
 static STOP: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn stop(_: libc::c_int) {
@@ -148,6 +169,8 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
     );
     let mut next = || lines.next().transpose().map_err(gone);
     writeln!(s, "{up}").map_err(gone)?;
+    // Its terminal's title while it runs, so its tab and the page's list say which terminal it's in front in.
+    let _titled = Titled::new();
     let mut first = next()?;
     if first.as_deref() == Some(NEEDS_SIGN_IN) {
         // Whether anybody is signed in after it is the codespace's runner's to say, below.

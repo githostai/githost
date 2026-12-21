@@ -14,6 +14,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as SecretNames from "@githost/lib/secret-names";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import { signService } from "../sign.ts";
 import type { ClaimAnswer, ClaimBody } from "./codespaces.ts";
@@ -102,7 +103,7 @@ async function claim(
 ): Promise<ClaimAnswer> {
   const { context } = access;
   requireManager(access, body.for);
-  const by = await RunnerOps.requireRole(access, "owner");
+  await RunnerOps.requireRole(access, "owner");
   if (body.write && body.name !== undefined) {
     // lib's one rule, at this account's own level: the login only at a person's, the subscription's two
     // names only from a site administrator.
@@ -127,7 +128,7 @@ async function claim(
         message: SecretNames.siteAdminOnly(body.name),
       });
   }
-  return { token: await keysToken(access), by };
+  return { token: await keysToken(access), actor: AuditActs.actorOf(access) };
 }
 
 /** auth's claim for this account's keys object, for whoever was found to have the standing. */

@@ -208,10 +208,27 @@ export function toolWhat(name: string, input: Json, cwd = ""): string {
   return "";
 }
 
-/** The tool's name as a person reads it: an MCP tool's own name, its server after it. */
+/**
+ * The tool's name as a person reads it: Claude Code's own as it is, and an MCP tool as its server and
+ * its name, "githost · send", so it reads as a tool of that server's. A plugin's server is named for
+ * itself ("plugin_githost_githost" is githost), and claude.ai's connectors without the prefix.
+ */
 export function toolName(name: string): string {
-  const m = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(name);
-  return m !== null ? `${m[2]}` : name;
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  if (m === null) return name;
+  const server = m[1] ?? "";
+  const shown = server.startsWith("plugin_")
+    ? (server.split("_").at(-1) ?? server)
+    : server.startsWith("claude_ai_")
+      ? server.slice("claude_ai_".length)
+      : server;
+  return `${shown} · ${m[2] ?? ""}`;
+}
+
+/** A tool's own name, without its server: "send" for "githost · send". */
+export function toolBase(shown: string): string {
+  const at = shown.lastIndexOf(" · ");
+  return at === -1 ? shown : shown.slice(at + 3);
 }
 
 function resultText(c: unknown): string {
