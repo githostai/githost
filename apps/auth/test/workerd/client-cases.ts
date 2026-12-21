@@ -341,6 +341,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  anotherOwnersTokensAreAskedAfter: {
+    f: CredentialF.anotherOwnersTokensAreAskedAfter,
+    call: (sent) =>
+      CALLS["POST /tokens/made-with"](
+        CredentialF.anotherOwnersTokensAreAskedAfter,
+        sent,
+      ),
+  },
   theAgentsATokenMade: {
     f: CredentialF.theAgentsATokenMade,
     call: (sent) =>
@@ -654,6 +662,11 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
   narrowGrant: {
     f: AgentsF.narrowGrant,
     call: (sent) => CALLS["PUT /grant"](AgentsF.narrowGrant, sent),
+  },
+  addGrantRepository: {
+    f: AgentsF.addGrantRepository,
+    call: (sent) =>
+      CALLS["POST /grant/repositories"](AgentsF.addGrantRepository, sent),
   },
   staleGrant: {
     f: AgentsF.staleGrant,

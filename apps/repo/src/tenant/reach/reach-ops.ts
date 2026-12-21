@@ -54,6 +54,8 @@ import * as AccessSetSql from "./access-set-sql.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
 import {
   MAX_BULK_GRANTS,
+  type NamedAnswer,
+  type NamedBody,
   MAX_CHAIN,
   MAX_ROLES_ACCOUNTS,
   MAX_ROLES_REPOS,
@@ -1953,6 +1955,62 @@ async function putAccess(
   requireGiver();
   if (isAgentId(accountId)) requireTheirs(agentOwner(context, accountId, home));
   return writeAccess(access, repoId, accountId, change, home, path);
+}
+
+/**
+ * `POST /reach/named`: the repositories a person names as they make an agent, given to it at once, each as
+ * putAccess gives one, by what the person's own credential may do there now (githost#648). One it may not is
+ * left out and said, never the rest. Only for an agent of the person's own: it answers to nobody else here.
+ * auth says the role, the most the new agent's grant takes.
+ */
+async function giveNamed(
+  access: Tenant.ContextAccess,
+  body: NamedBody,
+): Promise<NamedAnswer> {
+  const { context } = access;
+  const { agentId, role } = body;
+  if (body.repos.length > MAX_BULK_GRANTS)
+    refuse(
+      422,
+      "too-many-grants",
+      "At most " + String(MAX_BULK_GRANTS) + " repositories",
+    );
+  // Held per repository it names (the route's `each`).
+  countItems(body.repos.length);
+  const p = TenantAuth.principalOf(access);
+  if (p.kind === "agent")
+    refuse(403, "forbidden", "An agent hands down only what it has itself");
+  const judged = (): NamedAnswer => {
+    const refused = body.repos.flatMap((repoId) => {
+      const why = TenantAuth.notAdministered(access, repoId);
+      return why === null ? [] : [{ repoId, why }];
+    });
+    const unseen = new Set(
+      refused.flatMap((r) => (r.why === "not-found" ? [r.repoId] : [])),
+    );
+    const open = body.repos.filter(
+      (repoId) =>
+        !unseen.has(repoId) &&
+        DirectorySql.selectRepo(context.sql, repoId)?.visibility === "public",
+    );
+    return { refused, open };
+  };
+  if (agentId === null) return judged();
+  const home = await agentHomeToLearn(context, agentId);
+  if (!isAgentId(agentId) || agentOwner(context, agentId, home) !== p.id)
+    refuse(
+      422,
+      "invite-them",
+      "This agent answers to somebody else: invite it",
+    );
+  const path = await AccessSetOps.pathOf(context, agentId);
+  // Judged after the awaits, with the writes: nothing comes between.
+  const answer = judged();
+  const kept = new Set(answer.refused.map((r) => r.repoId));
+  for (const repoId of body.repos)
+    if (!kept.has(repoId))
+      writeAccess(access, repoId, agentId, { role }, home, path);
+  return answer;
 }
 
 /** An agent's grant at its home; null too where its home holds none yet, which refuses its requests itself. */
@@ -3892,6 +3950,7 @@ export {
   approvers,
   assignable,
   bulkAccess,
+  giveNamed,
   requireOwnRole,
   roles,
   rolesSeen,

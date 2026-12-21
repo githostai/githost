@@ -591,7 +591,13 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             })
         }
         ("GET", "/names") => match find::root(&folder) {
-            Ok(root) => door.names.answer(&root, &h.sought(), h.on("ignored"), h.header("if-none-match"), &mut w),
+            Ok(root) => door.names.answer(
+                &root,
+                &h.sought(),
+                h.on("ignored"),
+                h.header("if-none-match"),
+                &mut w,
+            ),
             Err((status, why)) => w.write_all(&plain(status, &why)),
         },
         ("GET", "/search") => {
@@ -604,7 +610,9 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 ignored: h.on("ignored"),
                 page: h.param("page").unwrap_or(""),
             };
-            match find::root(&folder).and_then(|root| find::search(&door.searches, &root, &asked, &mut w)) {
+            match find::root(&folder)
+                .and_then(|root| find::search(&door.searches, &root, &asked, &mut w))
+            {
                 Ok(done) => done,
                 Err((status, why)) => w.write_all(&plain(status, &why)),
             }
@@ -1971,15 +1979,23 @@ mod tests {
         let (door, port) = door_on(&d);
         let since = door.last_activity();
         let asked = |target: &str, sought: &str| {
-            let head = format!("GET {target} HTTP/1.1\r\nHost: x\r\nx-githost-door: k3y\r\nx-githost-find: {sought}\r\n\r\n");
+            let head = format!(
+                "GET {target} HTTP/1.1\r\nHost: x\r\nx-githost-door: k3y\r\nx-githost-find: {sought}\r\n\r\n"
+            );
             let (status, _, body) = ask(port, &head, b"");
             (status, String::from_utf8(body).unwrap())
         };
         assert_eq!(
             asked("/names", ""),
-            (200, r#"{"files":["a b.txt","other"],"truncated":false}"#.into())
+            (
+                200,
+                r#"{"files":["a b.txt","other"],"truncated":false}"#.into()
+            )
         );
-        assert_eq!(asked("/names", "AB").1, r#"{"files":["a b.txt"],"truncated":false}"#);
+        assert_eq!(
+            asked("/names", "AB").1,
+            r#"{"files":["a b.txt"],"truncated":false}"#
+        );
         // A page asks for the names by itself; a search is somebody's.
         assert_eq!(door.last_activity(), since);
         let (status, body) = asked("/search?case=1", "a%2Bb%20%26");

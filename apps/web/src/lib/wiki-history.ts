@@ -79,7 +79,38 @@ export function byDay(
   return days;
 }
 
-/** What an edit to a page touched, by the headings its text is under; "" where that says nothing. */
+const clip = (s: string, most: number): string =>
+  s.length > most ? `${s.slice(0, most - 1).trimEnd()}…` : s;
+
+/**
+ * The words an edit changed, from the first that differ to the last, each side cut short: so two
+ * edits to one part of a page are told apart in a list. "" where no word changed.
+ */
+function reworded(before: string, after: string): string {
+  const words = (src: string): string[] =>
+    src
+      .replace(/[*_`[\]]/g, "")
+      .split(/\s+/)
+      .filter((w) => w !== "" && !/^#+$/.test(w));
+  const [was, is] = [words(before), words(after)];
+  const shorter = Math.min(was.length, is.length);
+  let start = 0;
+  while (start < shorter && was[start] === is[start]) start += 1;
+  let end = 0;
+  while (end < shorter - start && was.at(-1 - end) === is.at(-1 - end))
+    end += 1;
+  const cut = (all: readonly string[]): string =>
+    clip(all.slice(start, all.length - end).join(" "), 28);
+  const [old, now] = [cut(was), cut(is)];
+  if (old === "" && now === "") return "";
+  if (old === "") return `added “${now}”`;
+  return now === "" ? `removed “${old}”` : `“${old}” is now “${now}”`;
+}
+
+/**
+ * What an edit to a page touched: the headings its text is under, and the words that changed where
+ * it's in one part of the page. "" where nothing a reader would see did.
+ */
 export function touched(before: string, after: string): string {
   const parts = (src: string): Map<string, string> => {
     const out = new Map<string, string>();
@@ -109,12 +140,25 @@ export function touched(before: string, after: string): string {
   );
   const [first, second] = changed;
   if (first === undefined) return "";
-  if (first === "" && second === undefined)
-    return is.size > 1 || was.size > 1 ? "the opening" : "";
+  if (second === undefined) {
+    const [old, now] = [was.get(first), is.get(first)];
+    // A part added or taken out whole is said by its name.
+    const said =
+      first !== "" && (old === undefined || now === undefined)
+        ? ""
+        : reworded(old ?? "", now ?? "");
+    const where =
+      first !== ""
+        ? clip(first, 40)
+        : is.size > 1 || was.size > 1
+          ? "the opening"
+          : "";
+    return [where, said].filter((s) => s !== "").join(": ");
+  }
   const named = changed.filter((h) => h !== "");
   const says =
     named.length <= 2
       ? named.join(" and ")
       : `${named[0] ?? ""} and ${String(named.length - 1)} more sections`;
-  return says.length > 60 ? `${says.slice(0, 59).trimEnd()}…` : says;
+  return clip(says, 60);
 }
