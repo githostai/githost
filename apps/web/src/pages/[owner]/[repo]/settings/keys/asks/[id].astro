@@ -17,7 +17,7 @@ import KeyPaste from "../../../../../../components/keys/KeyPaste.astro";
 import KeysFrame from "../../../../../../components/keys/KeysFrame.astro";
 import KeyWhy from "../../../../../../components/keys/KeyWhy.astro";
 import { viewerCan } from "../../../../../../lib/can";
-import { iso, repoParam, repoSettingsPath } from "../../../../../../lib/format";
+import { dateValue, repoParam, repoSettingsPath } from "../../../../../../lib/format";
 import { formText } from "../../../../../../lib/form";
 import { PASTE_AGAIN, firstProblem, readKey, readTyped, readUntil, readWhere, refusal, typedOf, type KeyProblems, type KeyTyped } from "../../../../../../lib/keys-form";
 import { answerAsk, declineAsk, keysList } from "../../../../../../lib/repo/keys";
@@ -127,7 +127,7 @@ const hostList = (hosts: readonly string[]) => hosts.join(", ");
         )}
         <div class="field">
           <label for="key-until">Until</label>
-          <input id="key-until" name="until" type="date" class="input" min={iso(now).slice(0, 10)} value={until} aria-describedby={problems.until === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={problems.until === undefined ? undefined : "true"} />
+          <input id="key-until" name="until" type="date" class="input" min={dateValue(now)} value={until} aria-describedby={problems.until === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={problems.until === undefined ? undefined : "true"} />
           <KeyWhy id="key-until-why" why={problems.until} />
           <span class="hint" id="key-until-hint">Leave it empty to let it use the key until you take it away.</span>
         </div>

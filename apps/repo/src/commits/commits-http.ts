@@ -116,6 +116,7 @@ function parseCommit(body: unknown, head: () => string): Commits.Request {
   const [only] = edits;
   return {
     ...(session !== undefined ? { session } : {}),
+    ...(b["starts"] === true ? { starts: true } : {}),
     branch,
     expect: oidOrNull(b["expect"], "expect"),
     ...(from !== undefined ? { from } : {}),

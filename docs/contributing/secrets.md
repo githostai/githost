@@ -77,7 +77,6 @@ githost can push a public repository on to GitHub, with a saved key given to "th
 
 - **Naming the remote and giving the key are one act by one person.** A key goes to a host and not to one repository there, so an administrator who could change the remote could write with someone else's key.
 - **It only fast-forwards,** the default branch and `v*` tags, so it can't destroy history on the other side.
-- **A restored repository has no mirror until a person sets it up again,** so nothing starts publishing by itself.
 
 ## A githost token that leaks
 

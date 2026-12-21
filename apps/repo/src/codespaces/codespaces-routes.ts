@@ -69,9 +69,9 @@ const CODESPACES_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/codespaces/secrets/" + NAME,
     accepts: MANAGE,
-    subrequests: 0,
+    subrequests: 1 /* Anthropic, asked whether it takes a Claude API key */,
     summary:
-      "Codespaces.PutBody: its value sealed to the engine and kept, with visibility, selection and place. Codespaces.PutAnswer.",
+      "Codespaces.PutBody: its value sealed to the engine and kept, with visibility, selection and place; 422 `key-refused` for a Claude API key Anthropic refuses. Codespaces.PutAnswer.",
     // Rows: 21 R / 11 W for 4 selected, 7,007 R / 5,001 W for MAX_SELECTED repositories and MAX_SELECTED_AGENTS agents in place of as many (the old selections go, at most those caps, and each new one is written with its index) (codespaces-rows.test.ts), and a quarter more.
     rows: {
       read: 2_600,
