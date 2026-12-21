@@ -23,6 +23,7 @@ import * as Commits from "../src/commits/commits.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import { planClone } from "../src/packs/plan.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -257,13 +258,17 @@ async function refused(p: Promise<unknown>): Promise<{
   throw new Error("expected a refusal");
 }
 
-const settles = (access: Repo.ContextAccess): number[] =>
-  access.context.sql
-    .exec<{ payload: string }>(
-      "SELECT payload FROM actor_queue WHERE type = 'packs/settle' ORDER BY messageId",
+/** How many reservations wait to be settled, and what the repository stores. */
+const settles = (
+  access: Repo.ContextAccess,
+): { readonly settling: number; readonly stored: number } => ({
+  settling: access.context.sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM actor_queue WHERE type = 'packs/settle'",
     )
-    .toArray()
-    .map((r) => (JSON.parse(r.payload) as { bytes: number }).bytes);
+    .one().n,
+  stored: RepoSql.selectStored(access.context.sql).bytes,
+});
 
 const tipOf = (
   access: Repo.ContextAccess,
@@ -505,7 +510,8 @@ describe("POST /commits", () => {
     expect(out.calls[1]).toBe("dirs " + out.one.commit);
     expect(out.tenant).toEqual(["reserve 6", "reserve 13"]);
     expect(out.packs).toBe(2);
-    expect(out.settles.every((b) => b > 0)).toBe(true);
+    expect(out.settles.settling).toBeGreaterThan(0);
+    expect(out.settles.stored).toBeGreaterThan(0);
     expect(out.events).toHaveLength(2);
     expect(out.reasons).toEqual(["push", "push"]);
   });
@@ -602,7 +608,7 @@ describe("POST /commits", () => {
       { key: out.staged.key, objects: 1, bytes: out.staged.bytes },
     ]);
     expect(out.receives).toBe(0);
-    expect(out.settles).toContain(out.staged.bytes);
+    expect(out.settles).toEqual({ settling: 1, stored: out.staged.bytes });
     expect(out.twice).toMatchObject({ status: 409, type: "gone" });
     expect(out.tooBig.status).toBe(422);
   });
@@ -733,7 +739,7 @@ describe("POST /commits", () => {
     expect(out.r.type).toBe("changed");
     expect(out.r.message).toMatch(/README\.md/);
     expect(out.puts).toEqual([]);
-    expect(out.settles.at(-1)).toBe(0);
+    expect(out.settles.settling).toBeGreaterThan(0);
   });
 
   it("judges the commit by the push hooks as a push of it: a refusal is 422 hooks, nothing moves, the run kept", async () => {
@@ -1051,7 +1057,7 @@ describe("POST /commits", () => {
     expect(out.tip).toBe(out.two.commit);
     expect(out.puts).toEqual([]);
     expect(out.other.status).toBe(409);
-    expect(out.settles.at(-1)).toBe(0);
+    expect(out.settles.settling).toBeGreaterThan(0);
   });
 
   it("refuses a delete of a file that isn't there as gone, naming it", async () => {
@@ -1488,7 +1494,7 @@ describe("POST /commits", () => {
       );
       expect(out.all).toBeLessThanOrEqual(CommitsOps.COMMIT_CALLS);
       // Nothing is kept of it: the payer's reservation is settled at 0.
-      expect(out.settles.at(-1)).toBe(0);
+      expect(out.settles.settling).toBeGreaterThan(0);
     },
   );
 

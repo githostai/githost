@@ -25,6 +25,7 @@ import { BEACON_MAX_AGE_S } from "./beacon-port.ts";
 import * as PitrOps from "./pitr-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as RepoOps from "./repo-ops.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as RepoSql from "./repo-sql.ts";
 import * as WikiTell from "../wiki/wiki-tell.ts";
 
@@ -229,7 +230,6 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
       await context.ports.tenant.settle(repo.tenantId, {
         repoId: job.repoId,
         id: `delete:${String(job.repoId)}:${String(job.startedAt)}`,
-        bytes: 0,
         repos: -1,
       });
       RepoSql.markDeletionPart(context.sql, "uncounted");
@@ -252,8 +252,6 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
       // Its storage stops counting here, with the purge and not the 15 minutes later its packs go.
       await context.ports.tenant.settle(repo.tenantId, {
         repoId: job.repoId,
-        id: `purge:${String(job.repoId)}:${String(job.startedAt)}`,
-        bytes: 0,
         gone: true,
       });
       if (!(await KeysTold.tellPurged(context, job.cause))) {
@@ -358,9 +356,8 @@ async function receiveRepoRestore(context: Repo.Context): Promise<void> {
     if (!job.settled) {
       await context.ports.tenant.settle(repo.tenantId, {
         repoId: repo.repoId,
-        id: `restore:${job.reservationId}`,
         reservationId: job.reservationId,
-        bytes: 0,
+        stored: RepoSql.selectStored(context.sql),
         repos: 1,
       });
       RepoSql.markRestorePart(context.sql, "settled");
@@ -422,7 +419,6 @@ async function receiveRepoTransfer(
       await context.ports.tenant.settle(job.fromTenant, {
         repoId,
         id: `transfer-out:${String(repoId)}:${String(message.generation)}`,
-        bytes: -job.bytes,
         repos: -1,
         gone: true,
       });
@@ -450,9 +446,8 @@ async function receiveRepoTransfer(
     if (!job.settled) {
       await context.ports.tenant.settle(job.toTenant, {
         repoId,
-        id: `transfer-in:${String(repoId)}:${String(message.generation)}`,
         reservationId: job.reservationId,
-        bytes: job.bytes,
+        stored: StoredSql.selectTold(context.sql),
         repos: 1,
       });
       mark("settled");

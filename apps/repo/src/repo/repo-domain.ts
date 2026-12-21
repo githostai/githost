@@ -156,7 +156,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...SaidSql.migrations,
   ...StartsSql.migrations,
   ...CiSql.migrations,
-  ...StoredSql.migrations,
   ...ReplicationSql.migrations,
   ...PacksSql.migrations,
   ...ReleasesSql.migrations,
@@ -177,6 +176,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...RetentionSql.migrations,
   ...MirrorSql.migrations,
   ...SecretScanningSql.migrations,
+  // Last: its version 2 sums what the others' tables hold, each at its latest.
+  ...StoredSql.migrations,
 ];
 
 /** A contributing aspect's routes: the rest of the path after its segment. */

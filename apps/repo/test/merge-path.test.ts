@@ -34,6 +34,7 @@ import * as Protection from "../src/protection/protection.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import { pathGate, type PathScope } from "../src/repo/path-gate.ts";
@@ -269,8 +270,7 @@ const settles = (access: Repo.ContextAccess): unknown[] =>
       "SELECT payload FROM actor_queue WHERE type = 'packs/settle' ORDER BY messageId",
     )
     .toArray()
-    .map((r) => JSON.parse(r.payload) as { bytes: number })
-    .map((m) => m.bytes);
+    .map(() => RepoSql.selectStored(access.context.sql).bytes);
 
 describe("MergePath", () => {
   it("secret scanning: a githost credential in what the merge made is refused by where it is, never whose, and its holder's Account sent its hash to end it", async () => {

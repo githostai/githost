@@ -52,6 +52,7 @@ import * as CoverOps from "./cover-ops.ts";
 import * as OrphansOps from "./orphans-ops.ts";
 import { visibleQueries } from "./readable-ops.ts";
 import type * as Packs from "./packs.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as PacksSql from "./packs-sql.ts";
 import * as ReceivesOps from "./receives-ops.ts";
 import * as RemovalOps from "./removal-ops.ts";
@@ -1297,6 +1298,8 @@ function swapRewrite(
       },
       now,
     );
+  // The packs' bytes changed (PacksSql counts them): the payer hears within the hour.
+  StoredSql.queueSettle(sql, 0);
   // A scan soon, to clear the hidden output's mark. Until it does, planClone streams no whole clone
   // (a marked hidden pack), so a clone is served by the cover, or the engine when none is ready.
   if (kept !== null || value.extras.some((x) => x.hidden === true))

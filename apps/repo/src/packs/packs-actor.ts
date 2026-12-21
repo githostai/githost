@@ -17,6 +17,7 @@ import * as ForksSql from "../forks/forks-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import type * as Jobs from "./jobs.ts";
@@ -29,6 +30,7 @@ import * as OrphansOps from "./orphans-ops.ts";
 import * as ReclaimOps from "./reclaim-ops.ts";
 import * as RemovalOps from "./removal-ops.ts";
 import * as CommitsOps from "../search/commits-ops.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as SearchOps from "../search/search-ops.ts";
 import type * as Mirror from "../mirror/mirror.ts";
 import * as MirrorOps from "../mirror/mirror-ops.ts";
@@ -38,14 +40,11 @@ interface PacksReceiveExpireMessage {
   readonly id: string;
 }
 
+/** A reservation settled: released, with the repository's stored total told in the same call. */
 interface PacksSettleMessage {
   readonly type: "packs/settle";
-  /** The settle's id at the Tenant, which makes a repeat a no-op: `receive:<id>`, `create:<repoId>`. */
-  readonly id: string;
-  /** Absent for a change nothing was held for: then `id` alone makes a repeat a no-op. */
+  /** Absent only from one queued before every settle had one: it tells the total. */
   readonly reservationId?: string | undefined;
-  /** What the push added to the repository; 0 releases the reservation. */
-  readonly bytes: number;
   /**
    * 1: a create's slot, counted however late this runs (the Tenant drops an expired reservation,
    * and with it the slot it held). Absent: the reservation's own.
@@ -75,42 +74,51 @@ type PacksMessage =
 const SETTLE_FIRST_MS = 2_000;
 const SETTLE_MAX_MS = 3_600_000;
 
-/** Settle a reservation, or a change that held none, by `id`: in the caller's transaction, beside the write that decided it. */
+/**
+ * Settle a reservation, in the caller's transaction, beside the write that stored what it was held for
+ * or decided against it: the payer lets it go and is told the repository's stored total, which has
+ * what was stored. Nothing for "", a hold the Tenant didn't need (Usage.ReserveBody.counted).
+ */
 function enqueueSettleOf(
   sql: SqlStorage,
-  id: string,
-  reservationId: string | undefined,
-  bytes: number,
+  reservationId: string,
   repos?: 1,
 ): void {
+  if (reservationId === "") return;
   QueueSql.enqueue<PacksSettleMessage>(
     sql,
-    { type: "packs/settle", id, reservationId, bytes, repos, failures: 0 },
+    { type: "packs/settle", reservationId, repos, failures: 0 },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
 }
 
 /**
- * Whether what this receive stores goes in the repository's count of pushed bytes, which its facts
- * take to the Tenant, and isn't settled: the Tenant held no room for it (Usage.ReserveBody.counted).
+ * Count `delta` bytes in the repository's stored total, in the caller's transaction, settling the
+ * reservation that held room for them, if one did, which tells the payer; else it's told as any change is.
+ */
+function enqueueStored(
+  sql: SqlStorage,
+  delta: number,
+  reservationId: string,
+): void {
+  if (reservationId === "") {
+    StoredSql.addStoredBytes(sql, delta);
+    return;
+  }
+  RepoSql.addStored(sql, delta);
+  enqueueSettleOf(sql, reservationId);
+}
+
+/**
+ * Whether nothing was held for this receive (Usage.ReserveBody.counted): what it stores reaches the
+ * Tenant in the stored total its facts take there.
  */
 const countsPushed = (receive: PacksSql.Receive): boolean =>
   receive.reservation === "";
 
-/** Settle a receive: the bytes it added, or 0 to release what it reserved. */
-function enqueueSettle(
-  context: Repo.Context,
-  receive: PacksSql.Receive,
-  bytes: number,
-): void {
-  // Nothing held: a push whose bytes go in the repository's count (countsPushed).
-  if (countsPushed(receive)) return;
-  enqueueSettleOf(
-    context.sql,
-    "receive:" + receive.id,
-    receive.reservation,
-    bytes,
-  );
+/** Settle a receive, whether or not it stored anything. */
+function enqueueSettle(context: Repo.Context, receive: PacksSql.Receive): void {
+  enqueueSettleOf(context.sql, receive.reservation);
 }
 
 /** End a receive no commit applied: its reservation released, its pack (if stored) garbage. In the caller's transaction. */
@@ -121,7 +129,7 @@ function expireReceive(
   now: number,
 ): void {
   PacksSql.insertGarbage(context.sql, receive.packKey, reason, now);
-  enqueueSettle(context, receive, 0);
+  enqueueSettle(context, receive);
 }
 
 async function receiveExpire(
@@ -158,15 +166,14 @@ async function receiveSettle(
   try {
     await context.ports.tenant.settle(repo.tenantId, {
       repoId: repo.repoId,
-      id: message.id,
       reservationId: message.reservationId,
-      bytes: message.bytes,
+      stored: StoredSql.selectTold(context.sql),
       repos: message.repos,
     });
   } catch (error) {
     const failures = message.failures + 1;
     console.warn(
-      `packs/settle r${String(repo.repoId)} ${message.id}: ${error instanceof Error ? error.message : String(error)} (failure ${String(failures)})`,
+      `packs/settle r${String(repo.repoId)} ${message.reservationId ?? ""}: ${error instanceof Error ? error.message : String(error)} (failure ${String(failures)})`,
     );
     QueueSql.enqueue<PacksSettleMessage>(
       context.sql,
@@ -521,6 +528,7 @@ export {
   countsPushed,
   enqueueSettle,
   enqueueSettleOf,
+  enqueueStored,
   expireReceive,
   isPacksMessage,
   packsPolicies as policies,

@@ -19,8 +19,8 @@ import * as ObjectsSql from "../src/objects/objects-sql.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import { visibleAmong, visibleQueries } from "../src/packs/readable-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
-import type * as PacksActor from "../src/packs/packs-actor.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -233,10 +233,11 @@ const rows = (w: World) =>
     )
     .toArray();
 
+/** Each reservation waiting to be settled, as the total it will tell. */
 const settled = (w: World): number[] =>
   waitingIn(w.access.context.sql)
-    .filter((m): m is PacksActor.SettleMessage => m.type === "packs/settle")
-    .map((m) => m.bytes);
+    .filter((m) => m.type === "packs/settle")
+    .map(() => RepoSql.selectStored(w.access.context.sql).bytes);
 
 afterEach(() => vi.restoreAllMocks());
 

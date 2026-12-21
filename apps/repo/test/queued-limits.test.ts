@@ -352,7 +352,6 @@ it("imports/expire and the releases' work: a failed call's retry included", asyn
     ReleasesActor.policies["releases/expire-upload"],
   );
   for (const message of [
-    { type: "releases/settle", id: "s", bytes: 5, failures: 0 },
     { type: "releases/delete-objects", keys: ["k"], failures: 0 },
   ] as const) {
     const cost = await withCollab((access) =>

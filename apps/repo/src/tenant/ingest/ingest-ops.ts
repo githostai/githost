@@ -88,6 +88,8 @@ const isIntOrNull = (v: unknown): v is number | null => v === null || isInt(v);
 /** A row's last push: null, or the ref and who pushed it. */
 const isLastPush = (v: unknown): v is Directory.LastPush | null =>
   v === null || (isObject(v) && isStr(v.ref) && isIntOrNull(v.accountId));
+const isStored = (v: unknown): v is Usage.Stored =>
+  isObject(v) && isInt(v.bytes) && isInt(v.at);
 const isIds = (v: unknown): v is readonly number[] =>
   Array.isArray(v) && v.every(isInt);
 const isVisibility = (v: unknown): v is Directory.Visibility =>
@@ -611,7 +613,7 @@ function parseEvent(v: unknown): StreamEvent | null {
         isIntOrNull(v.parentId) &&
         isInt(v.updatedAt) &&
         isIntOrNull(v.pushedAt) &&
-        (v.pushedBytes === undefined || isInt(v.pushedBytes)) &&
+        (v.stored === undefined || isStored(v.stored)) &&
         isLastPush(v.lastPush) &&
         isInt(v.refs) &&
         isInt(v.openPulls) &&
@@ -631,9 +633,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             lastPush: v.lastPush,
             refs: v.refs,
             openPulls: v.openPulls,
-            ...(v.pushedBytes === undefined
-              ? {}
-              : { pushedBytes: v.pushedBytes }),
+            ...(v.stored === undefined ? {} : { stored: v.stored }),
             ...(v.archived === undefined ? {} : { archived: v.archived }),
             ...(v.topics === undefined ? {} : { topics: v.topics }),
             ...(v.publicStatuses === undefined
@@ -1131,11 +1131,11 @@ function applyEvent(
           publicStatuses: e.publicStatuses ?? null,
           hasWiki: e.hasWiki ?? null,
         }) !== undefined &&
-        e.pushedBytes !== undefined
+        e.stored !== undefined
       )
         UsageActor.enqueueCrossing(
           sql,
-          UsageOps.heard(sql, e.repoId, e.pushedBytes),
+          UsageOps.told(sql, e.repoId, e.stored),
           Date.now(),
         );
       return true;
@@ -1165,6 +1165,8 @@ function applyEvent(
           ),
         e.cause,
       );
+      // Its last facts may have come after the settle that took it off this payer.
+      UsageOps.forget(sql, e.repoId);
       FeedSql.removeRepoEvents(sql, e.repoId);
       ReviewsSql.removeRepoReviews(sql, e.repoId);
       WikiTextSql.removeRepoPages(sql, e.repoId);

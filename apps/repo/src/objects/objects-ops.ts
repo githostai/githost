@@ -334,7 +334,7 @@ async function make(
             JobsOps.noteInsert(sql, at);
           }
           PacksSql.nameStray(sql, names, oid);
-          PacksActor.enqueueSettle(context, taken, pack?.bytes ?? 0);
+          PacksActor.enqueueSettle(context, taken);
           ObjectsSql.keep(
             sql,
             {

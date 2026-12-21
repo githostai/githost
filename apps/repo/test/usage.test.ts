@@ -65,20 +65,22 @@ function thrown(fn: () => unknown): HttpError {
 const totalChanges = (sql: SqlStorage): number =>
   sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n;
 
-/** Store `bytes` for `repoId` through a reservation and its settle. */
-function store(
-  sql: SqlStorage,
-  repoId: number,
-  bytes: number,
-  id: string,
-): void {
+/** When a total was told: each later than the one before. */
+let at = 1;
+
+/** Store `bytes` for `repoId` through a reservation and its settle, which tells its total. */
+function store(sql: SqlStorage, repoId: number, bytes: number): void {
   const { reservationId } = UsageOps.reserve(
     sql,
     { repoId, bytes, use: "push" },
     () => [],
     NOW,
   );
-  UsageOps.settle(sql, { repoId, id, reservationId, bytes }, NOW);
+  UsageOps.settle(
+    sql,
+    { repoId, reservationId, stored: { bytes, at: at++ } },
+    NOW,
+  );
 }
 
 /** Rows `run` reads through `sql`. */
@@ -164,8 +166,8 @@ describe("usage", () => {
   it("refuses past limit × grace, 403 over-limit naming the largest repositories", async () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, FREE);
-      store(sql, 1, 600_000_000, "s1");
-      store(sql, 2, 300_000_000, "s2");
+      store(sql, 1, 600_000_000);
+      store(sql, 2, 300_000_000);
       // 900 MB stored; refusing starts at 1.1 GB, so 150 MB fits (with a 100% warning) and 300 MB doesn't.
       expect(
         UsageOps.reserve(
@@ -216,7 +218,11 @@ describe("usage", () => {
   it("refuses any push once storage is at where refusing starts", async () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, FREE);
-      UsageOps.settle(sql, { repoId: 1, id: "big", bytes: 1_100_000_000 }, NOW);
+      UsageOps.settle(
+        sql,
+        { repoId: 1, stored: { bytes: 1_100_000_000, at: 1 } },
+        NOW,
+      );
       const e = thrown(() =>
         UsageOps.reserve(
           sql,
@@ -259,10 +265,10 @@ describe("usage", () => {
       const push = (bytes: number) =>
         UsageOps.reserve(sql, { repoId: 1, bytes, use: "push" }, () => [], NOW)
           .notice;
-      store(sql, 1, 700_000_000, "s1");
+      store(sql, 1, 700_000_000);
       expect(push(200_000_000)).toBeUndefined();
       expect(push(0)).toBeUndefined();
-      store(sql, 1, 120_000_000, "s2");
+      store(sql, 1, 820_000_000);
       expect(push(0)).toBe(
         "storage 820 MB of 1 GB (82%) on the Free plan. Over 1.1 GB, pushes and uploads are " +
           "refused. Free space or upgrade: https://githost.test/settings/billing",
@@ -272,17 +278,32 @@ describe("usage", () => {
 
   it("answers a crossing of 80% and of 100% once each, and again only after going back under", async () => {
     await withUsage((sql) => {
-      const settle = (id: string, bytes: number) =>
-        UsageOps.settle(sql, { repoId: 1, id, bytes }, NOW)?.level ?? null;
-      expect(settle("before any plan", 100_000_000)).toBeNull();
+      let total = 0;
+      const add = (bytes: number) => {
+        total += bytes;
+        return again();
+      };
+      const again = () =>
+        UsageOps.settle(
+          sql,
+          { repoId: 1, stored: { bytes: total, at: total } },
+          NOW,
+        )?.level ?? null;
+      expect(add(100_000_000)).toBeNull();
       UsageOps.setLimits(sql, FREE);
-      expect(settle("a", 600_000_000)).toBeNull();
-      expect(settle("b", 100_000_000)).toBe(80);
-      expect(settle("b", 100_000_000)).toBeNull();
-      expect(settle("c", 50_000_000)).toBeNull();
-      expect(settle("d", 150_000_000)).toBe(100);
-      expect(settle("e", -300_000_000)).toBeNull();
-      expect(settle("f", 500_000_000)).toBe(100);
+      expect(add(600_000_000)).toBeNull();
+      expect(add(100_000_000)).toBe(80);
+      expect(again()).toBeNull();
+      expect(add(50_000_000)).toBeNull();
+      expect(add(150_000_000)).toBe(100);
+      const freed = { bytes: 700_000_000, at: 2 * GB };
+      expect(
+        UsageOps.settle(sql, { repoId: 1, stored: freed }, NOW),
+      ).toBeNull();
+      const back = { bytes: 1.2 * GB, at: 3 * GB };
+      expect(
+        UsageOps.settle(sql, { repoId: 1, stored: back }, NOW)?.level,
+      ).toBe(100);
     });
   });
 
@@ -297,7 +318,7 @@ describe("usage", () => {
         ).warnings,
       ).toEqual([]);
       UsageOps.setLimits(sql, { unlimited: true, plan: "self-host" });
-      store(sql, 1, 100 * GB, "s1");
+      store(sql, 1, 100 * GB);
       UsageOps.ciCharge(
         sql,
         { chargeKey: "k", period: "2026-12", seconds: 10_000_000 },
@@ -321,7 +342,7 @@ describe("usage", () => {
     });
   });
 
-  it("settles once by id, releasing the reservation", async () => {
+  it("sets what a repository tells, releasing the reservation, however often it's told", async () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, FREE);
       const { reservationId } = UsageOps.reserve(
@@ -330,7 +351,11 @@ describe("usage", () => {
         () => [],
         NOW,
       );
-      const body = { repoId: 1, id: "push-1", reservationId, bytes: 900_000 };
+      const body = {
+        repoId: 1,
+        reservationId,
+        stored: { bytes: 900_000, at: 5 },
+      };
       UsageOps.settle(sql, body, NOW);
       UsageOps.settle(sql, body, NOW);
       const u = UsageOps.usage(sql, NOW).usage;
@@ -344,21 +369,19 @@ describe("usage", () => {
         const { storageBytes, repoCount } = UsageOps.usage(sql, NOW).usage;
         return [storageBytes, repoCount, UsageOps.largestRepos(sql).length];
       };
-      expect(settled({ id: "another", bytes: 0, repos: 1 })).toEqual([
-        900_000, 1, 1,
-      ]);
+      expect(settled({ id: "another", repos: 1 })).toEqual([900_000, 1, 1]);
       // A delete releases the slot and nothing else: the bytes are kept for a restore.
-      expect(settled({ id: "delete-1", bytes: 0, repos: -1 })).toEqual([
-        900_000, 0, 1,
-      ]);
+      expect(settled({ id: "delete-1", repos: -1 })).toEqual([900_000, 0, 1]);
       // What expires meanwhile comes off; gone for good, all that's left does, once.
-      expect(settled({ id: "expired", bytes: -100_000 })).toEqual([
+      expect(settled({ stored: { bytes: 800_000, at: 6 } })).toEqual([
+        800_000, 0, 1,
+      ]);
+      // A total told late, from before that, changes nothing.
+      expect(settled({ stored: { bytes: 900_000, at: 5 } })).toEqual([
         800_000, 0, 1,
       ]);
       for (let i = 0; i < 2; i++)
-        expect(settled({ id: "purge-1", bytes: 0, gone: true })).toEqual([
-          0, 0, 0,
-        ]);
+        expect(settled({ gone: true })).toEqual([0, 0, 0]);
     });
   });
 
@@ -406,7 +429,7 @@ describe("usage", () => {
       for (let i = 0; i < 2; i++) {
         UsageOps.settle(
           sql,
-          { repoId: 1, id: "late", reservationId, bytes: 900 },
+          { repoId: 1, reservationId, stored: { bytes: 900, at: 1 } },
           later,
         );
         expect(UsageOps.usage(sql, later).usage.storageBytes).toBe(900);
@@ -436,7 +459,7 @@ describe("usage", () => {
       );
       UsageOps.settle(
         sql,
-        { repoId: 4, id: "create:4", reservationId, bytes: 0 },
+        { repoId: 4, reservationId, stored: { bytes: 0, at: 0 } },
         NOW,
       );
       expect(
@@ -447,7 +470,9 @@ describe("usage", () => {
 
   it("writes one row to reserve a push and three to settle it, and one when it stored nothing", async () => {
     await withUsage((sql) => {
+      let total = 0;
       const push = (bytes: number): [number, number] => {
+        total += bytes;
         const a = totalChanges(sql);
         const { reservationId } = UsageOps.reserve(
           sql,
@@ -458,7 +483,7 @@ describe("usage", () => {
         const b = totalChanges(sql);
         UsageOps.settle(
           sql,
-          { repoId: 1, id: "push-" + reservationId, reservationId, bytes },
+          { repoId: 1, reservationId, stored: { bytes: total, at: 1 + total } },
           NOW,
         );
         return [b - a, totalChanges(sql) - b];
@@ -489,44 +514,39 @@ describe("usage", () => {
     });
   });
 
-  it("adds only what's new in a repository's count of pushed bytes, beside what's settled", async () => {
+  it("sets a repository's total as its facts tell it, whichever way it comes last", async () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, FREE);
       const bytes = (): number => UsageOps.usage(sql, NOW).usage.storageBytes;
+      UsageOps.told(sql, 1, { bytes: 500, at: 1 });
       const before = totalChanges(sql);
-      expect(UsageOps.heard(sql, 1, 0)).toBeNull();
+      expect(UsageOps.told(sql, 1, { bytes: 500, at: 1 })).toBeNull();
       expect(totalChanges(sql)).toBe(before);
-      UsageOps.heard(sql, 1, 500);
-      UsageOps.heard(sql, 1, 500);
       expect(bytes()).toBe(500);
-      // One that was held is settled, once however often it's sent, and isn't in the count.
+      // One told with a reservation has it all too, and the facts that come after add nothing.
       const { reservationId } = UsageOps.reserve(
         sql,
         { repoId: 1, bytes: 300, use: "push" },
         () => [],
         NOW,
       );
+      const stored = { bytes: 800, at: 2 };
       for (let i = 0; i < 2; i++)
-        UsageOps.settle(
-          sql,
-          { repoId: 1, id: "held", reservationId, bytes: 300 },
-          NOW,
-        );
-      UsageOps.heard(sql, 1, 600);
-      expect(bytes()).toBe(900);
-      expect(UsageOps.largestRepos(sql)).toMatchObject([
-        { repoId: 1, bytes: 900 },
-      ]);
-      // A Repo taken back to an earlier copy counts on from there.
-      UsageOps.heard(sql, 1, 200);
-      expect(bytes()).toBe(900);
-      UsageOps.heard(sql, 1, 250);
-      expect(bytes()).toBe(950);
+        UsageOps.settle(sql, { repoId: 1, reservationId, stored }, NOW);
+      UsageOps.told(sql, 1, stored);
+      UsageOps.told(sql, 1, { bytes: 500, at: 1 });
+      expect(bytes()).toBe(800);
+      // Gone from this payer, it counts nothing; told again, all of it.
+      UsageOps.forget(sql, 1);
+      expect(bytes()).toBe(0);
+      expect(UsageOps.largestRepos(sql)).toEqual([]);
+      UsageOps.told(sql, 1, stored);
+      expect(bytes()).toBe(800);
       // The crossing of 80% is told once.
-      expect(UsageOps.heard(sql, 1, 250 + 0.8 * GB)).toMatchObject({
+      expect(UsageOps.told(sql, 1, { bytes: 0.8 * GB, at: 3 })).toMatchObject({
         level: 80,
       });
-      expect(UsageOps.heard(sql, 1, 260 + 0.8 * GB)).toBeNull();
+      expect(UsageOps.told(sql, 1, { bytes: 0.8 * GB + 9, at: 4 })).toBeNull();
     });
   });
 
@@ -543,7 +563,7 @@ describe("usage", () => {
         // Settled without `repos`: the reservation's slot counts.
         UsageOps.settle(
           sql,
-          { repoId, id: "create-" + String(repoId), reservationId, bytes: 0 },
+          { repoId, reservationId, stored: { bytes: 0, at: 0 } },
           NOW,
         );
       }
@@ -671,12 +691,8 @@ describe("usage", () => {
   it("answers limits, counters and warnings", async () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, FREE);
-      store(sql, 1, 900_000, "push-1");
-      UsageOps.settle(
-        sql,
-        { repoId: 1, id: "create-1", bytes: 0, repos: 1 },
-        NOW,
-      );
+      store(sql, 1, 900_000);
+      UsageOps.settle(sql, { repoId: 1, id: "create-1", repos: 1 }, NOW);
       UsageOps.reserve(
         sql,
         { repoId: 1, bytes: 1_000, use: "push" },

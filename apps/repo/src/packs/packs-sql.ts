@@ -7,6 +7,7 @@ import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ExportSql from "../export/export-sql.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import migration0020 from "../../migrations/packs/0020-tables.sql";
 import migration0021 from "../../migrations/packs/0021-roots-log.sql";
@@ -367,6 +368,7 @@ function writePack(
     pack.hidden === true ? 1 : 0,
     pack.judged === true ? 1 : 0,
   );
+  RepoSql.addStoredPack(sql, pack.key, pack.bytes);
 }
 
 /**
@@ -1225,8 +1227,18 @@ function selectMergeJudged(
   return { judged: sides.judged.length > 0, fresh: sides.fresh.length > 0 };
 }
 
+/** A listed pack is about to go: its bytes come off the repository's stored total. */
+function uncountPack(sql: SqlStorage, key: string): void {
+  for (const { bytes } of sql.exec<{ bytes: number }>(
+    "SELECT bytes FROM packs WHERE key = ?",
+    key,
+  ))
+    RepoSql.addStoredPack(sql, key, -bytes);
+}
+
 /** Drop a live pack (a job's input, at its swap), and its scan row. */
 function deletePack(sql: SqlStorage, key: string): void {
+  uncountPack(sql, key);
   writePacks(sql, "DELETE FROM packs WHERE key = ?", key);
   sql.exec("DELETE FROM pack_live WHERE key = ?", key);
 }
@@ -2165,6 +2177,9 @@ function replaceInPlace(
     "UPDATE packs SET duplicates = 1 WHERE duplicates = 0 AND hidden = 0 AND seq > (SELECT seq FROM packs WHERE key = ? AND hidden = 1)",
     old,
   );
+  // Counted at its new size: its own, where the one it replaces was borrowed.
+  uncountPack(sql, old);
+  RepoSql.addStoredPack(sql, out.key, out.bytes);
   writePacks(
     sql,
     `UPDATE packs SET key = ?, objects = ?, bytes = ?, duplicates = 0, stray = NULL, hidden = 0, merged = CASE WHEN merged IS NULL THEN ? ELSE merged || ',' || ? END${out.deduplicated > 0 || split ? ", bottom = NULL, heads = NULL" : ""} WHERE key = ?`,
