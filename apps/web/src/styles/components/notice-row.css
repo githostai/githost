@@ -66,8 +66,8 @@
 .nt-row .n-title,
 .nt-row .n-said-by .who a,
 .nt-row .n-said summary {
-  padding-block: 2px; /* spacing: a target or a chip around one line, without a taller line */
-  margin-block: -2px; /* spacing: gives back the room its target's padding takes */
+  padding-block: var(--tap); /* the 24px target of components/target.css */
+  margin-block: calc(-1 * var(--tap));
 }
 .nt-row .n-title:is(:hover, :focus-visible) {
   color: var(--fg-accent);
