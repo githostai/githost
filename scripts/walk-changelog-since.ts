@@ -37,15 +37,16 @@ export default async function walk(w: Walk): Promise<void> {
     );
     await p.reload({ waitUntil: "load" });
     await p.locator(".cl-since:not([hidden])").waitFor();
+    const said = await p.locator(".cl-since").textContent();
+    check(
+      "it says three are new",
+      said?.startsWith("3 new since you last looked") === true,
+      said ?? "",
+    );
   };
   await cut("changelog-since", "/changelog", {
-    el: ".cl-head h1, .cl-lede, .cl-feed, .cl-since",
+    el: ".cl-lede, .cl-feed, .cl-since",
+    // The heading is as wide as the column; the words under it are held to 36em.
     ready: earlier,
   });
-  const said = await page.locator(".cl-since").textContent();
-  check(
-    "it says three are new",
-    said?.startsWith("3 new since you last looked") === true,
-    said ?? "",
-  );
 }
