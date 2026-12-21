@@ -1438,6 +1438,7 @@ jobs:
         s.job_ids.insert(id, key.into());
         s.job_run.insert(id, 5);
     }
+    let said = root.join("stderr");
     let mut child = Command::new(env!("CARGO_BIN_EXE_githost-job-runner"))
         .args(["--listen", "127.0.0.1:0", "--data"])
         .arg(root.join("data"))
@@ -1445,11 +1446,13 @@ jobs:
         .env("GITHOST_RUNNER_SECRET", RUNNER_SECRET)
         .env("GITHOST_RUNNER_ALLOW_UNISOLATED", "1")
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(std::fs::File::create(&said).unwrap())
         .spawn()
         .unwrap();
     let mut line = String::new();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
+    // It prints where it listens, or stops and says why: started as root, say, which it refuses.
+    assert!(!line.is_empty(), "the runner stopped before it listened: {}", std::fs::read_to_string(&said).unwrap());
     let base = format!("http://{}", line.trim().rsplit(' ').next().unwrap());
     let post = |path: &str, v: &Value| ureq::post(format!("{base}{path}")).header("x-githost-secret", RUNNER_SECRET).config().http_status_as_error(false).build().send_json(v).unwrap();
     // All but its health takes the runner's own secret, which no job's token is.

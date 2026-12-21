@@ -8518,6 +8518,24 @@ describe("a Project's admins (githost#133)", () => {
         "/collaborators",
         { collaborators },
       );
+    // Neither is on the Manage access page, nor in what a base role's or a team's change answers.
+    const shown = async (method: string, path: string, body?: unknown) =>
+      (
+        await ok(
+          call<Projects.FramedCollaborators>(
+            projectOf(made.id),
+            await sealOf(OWNER),
+            method,
+            path,
+            body,
+          ),
+        )
+      ).collaborators.map((c) => c.person.id);
+    expect(await shown("GET", "/access")).toEqual([]);
+    expect(await shown("PUT", "/base-role", { role: "read" })).toEqual([]);
+    expect(await shown("PUT", "/collaborators/teams", { teams: [] })).toEqual(
+      [],
+    );
     // Giving one a role is refused, and nothing changes.
     expect(
       (
@@ -8542,6 +8560,10 @@ describe("a Project's admins (githost#133)", () => {
       .prepare("UPDATE agents SET revoked = 0 WHERE id = ?")
       .bind(OTHER)
       .run();
+    expect((await shown("GET", "/access")).sort((a, b) => a - b)).toEqual([
+      STRANGER,
+      OTHER,
+    ]);
     const restored = await ok(
       put([{ id: STRANGER, login: "p4803", type: "User", role: "write" }]),
     );
