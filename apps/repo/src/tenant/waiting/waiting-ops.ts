@@ -1,11 +1,14 @@
-// What an agent is waiting on, from what this Tenant, its home, holds: its open pull requests, whom it
-// mentioned, and whom it wrote to. Facts only, each read by an index and bounded, since the plugin asks
-// at every turn's end (at most 30 rows). What happens in another owner's repositories isn't here.
+// What an agent is waiting on, from what this Tenant holds: its open pull requests and whom it mentioned
+// here, and at its home, whom it wrote to. Facts only, each read by an index and bounded, since the
+// plugin asks at every turn's end. What it waits on in another owner's repositories is at that owner's
+// Tenant, so its home says which it last acted in, and the goal check asks them.
 import { isAgentId } from "@githost/directory/read";
+import { HttpError } from "@githost/lib/http-error";
 import type * as Ingest from "../ingest/ingest.ts";
-import * as StatusAroundOps from "../status/status-around-ops.ts";
+import * as TenantAuth from "../tenant-auth.ts";
+import * as ViewsSql from "../views/views-sql.ts";
 import type * as Tenant from "../tenant.ts";
-import type * as Waiting from "./waiting.ts";
+import * as Waiting from "./waiting.ts";
 import * as WaitingSql from "./waiting-sql.ts";
 
 /** How long an unanswered word to a person counts as waiting: past a day, waiting is unlikely to bring it. */
@@ -104,26 +107,50 @@ interface Word {
   readonly asks?: true | undefined;
 }
 
-/** `GET /waiting`: what the agent acting waits on. */
+/**
+ * `GET /waiting`: what the agent acting waits on here, at its home or at another owner's. There, only
+ * in repositories it reads now: it may have been taken off one since, and then that one's reviews and
+ * checks aren't its to hear of.
+ */
 function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
-  const { sql } = access.context;
-  const { id } = StatusAroundOps.requireSelf(access);
+  const { sql, entity } = access.context;
+  const p = TenantAuth.principalOf(access);
+  // An expired grant is 401 here, as everywhere the agent acts.
+  TenantAuth.reposWithin(access, p);
+  if (p.kind !== "agent")
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "No such agent here",
+    });
+  const { id } = p;
+  const atHome = p.owner === entity.tenantId;
+  const read = new Map<number, boolean>();
+  const reads = (repoId: number): boolean => {
+    if (atHome) return true;
+    const it =
+      read.get(repoId) ??
+      TenantAuth.rankWithin(access, p, repoId, { public: true, direct: true }) >
+        0;
+    read.set(repoId, it);
+    return it;
+  };
   const since = now - PERSON_ANSWERS_MS - LAPSED_MS;
   const words = [
     ...spoken(WaitingSql.selectSpoken(sql, id, since, MAX_MESSAGES)),
-    ...WaitingSql.selectAsked(sql, id, since, MAX_ASKED).map((a): Word => ({
-      on: "mention",
-      account: a.accountId,
-      repoId: a.repoId,
-      thing: "issue/" + String(a.number),
-      at: a.at,
-    })),
+    ...WaitingSql.selectAsked(sql, id, since, MAX_ASKED)
+      .filter((a) => reads(a.repoId))
+      .map((a): Word => ({
+        on: "mention",
+        account: a.accountId,
+        repoId: a.repoId,
+        thing: "issue/" + String(a.number),
+        at: a.at,
+      })),
   ];
-  const facts: Waiting.Fact[] = WaitingSql.selectOpenPulls(
-    sql,
-    id,
-    MAX_PULLS,
-  ).flatMap(pending);
+  const facts: Waiting.Fact[] = WaitingSql.selectOpenPulls(sql, id, MAX_PULLS)
+    .filter((pull) => reads(pull.repoId))
+    .flatMap(pending);
   let lapsed: Word | undefined;
   for (const w of words) {
     const until = untilOf(w.account, w.at);
@@ -142,26 +169,15 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
     )
       lapsed = w;
   }
-  // One of each kind: one it asked in first, then the one that counts longest, and people's alone only if
-  // every one of them is.
-  const byKind = new Map<Waiting.On, Waiting.Fact>();
-  for (const f of facts) {
-    const was = byKind.get(f.on);
-    const last =
-      was === undefined ||
-      (f.asks === was.asks
-        ? was.until !== null && f.until !== null && f.until > was.until
-        : f.asks === true)
-        ? f
-        : was;
-    byKind.set(f.on, { ...last, person: f.person && (was?.person ?? true) });
-  }
   return {
-    waiting: [...byKind.values()],
+    waiting: Waiting.oneOfEach(facts),
     lapsed:
       lapsed === undefined
         ? null
         : { on: lapsed.on, account: lapsed.account, at: lapsed.at },
+    elsewhere: atHome
+      ? ViewsSql.selectElsewhere(sql, id, Waiting.MAX_ELSEWHERE)
+      : [],
   };
 }
 
