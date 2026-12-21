@@ -17,7 +17,7 @@ import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { addRepo } from "./directory.ts";
 import { ACCOUNTS as A } from "./fixtures/fixture.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { declared, ownRowsOf, rowsOf } from "./rows-of.ts";
+import { declared, ownRowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const AGENT = 2 ** 40 + 700;
@@ -329,17 +329,27 @@ it("costs a page of a hundred statuses what it declares", async () => {
     );
   }
   const seal = await person(A.member);
+  const ids = Array.from({ length: 100 }, (_, i) => AGENT + i).join(",");
   const used = await ownRowsOf(org, () => read(seal));
+  const rows = await ownRowsOf(org, () =>
+    send("GET", "/agents/listing/rows?ids=" + ids, seal),
+  );
   const owner = await person(A.person);
   console.log(
     "LISTING WORDS",
     JSON.stringify({
       used,
+      rows,
       answers: await ownRowsOf(org, () => read(owner)),
-      isolate: await rowsOf(org, () => read(seal)),
     }),
   );
   expect(used.read).toBeLessThanOrEqual(
     declared(TENANT_ROUTES, "GET", "/agents/listing").read,
+  );
+  const each = TENANT_ROUTES.find(
+    (r) => r.method === "GET" && r.path === "/agents/listing/rows",
+  )?.rows;
+  expect(rows.read).toBeLessThanOrEqual(
+    (each?.read ?? 0) + 100 * (each?.each?.read ?? 0),
   );
 }, 120_000);

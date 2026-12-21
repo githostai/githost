@@ -1503,7 +1503,11 @@ const TENANT_ROUTES: readonly Route[] = [
     // One index range of the page (≤ 100): at most 110 rows read for a page of 100, the same at 1,000
     // agents and at 3,000 (listing.test.ts, "reads a page in one index range"), and below's or
     // creator's own row. 50 read and 15 written in repo's suite, where a first read fills the rows.
-    rows: { read: 160, written: 15 },
+    // Then each row as its reader gets it: whether they answer for the agent (its account, chain and
+    // the owners, about 5 rows), and for a reader who doesn't, its status's scope and their standing
+    // on the repositories the page's words name (listing/words-ops.ts). 939 read for a member and 508
+    // for an owner, on a page of 100 statuses each naming three repositories (listing-words.test.ts).
+    rows: { read: 1_100, written: 15 },
   },
   {
     aspect: "listing",
@@ -1526,7 +1530,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2, // As /agents/listing.
     // GET /statuses/latest's, then the agents the caller leads, at most MAX_LED: each its place, its
     // row and whether the caller reads it (listing.test, "answers who the caller leads").
-    rows: { read: 60, written: 0, each: { read: 3, written: 0, most: 100 } },
+    // Each led row costs what one on /agents/listing does (listing-words.test.ts).
+    rows: { read: 60, written: 0, each: { read: 11, written: 0, most: 100 } },
     summary:
       "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, whoever spoke last first, each as GET /agents/listing has it, and whether there are more.",
   },
@@ -1574,7 +1579,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2, // As /agents/listing.
     summary:
       "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
-    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
+    // A row each, then what /agents/listing costs for it (listing-words.test.ts).
+    rows: { read: 10, written: 0, each: { read: 11, written: 0, most: 100 } },
   },
   {
     aspect: "feed",

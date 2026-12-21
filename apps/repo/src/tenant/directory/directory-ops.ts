@@ -436,7 +436,7 @@ function standing(
 ): ReadonlyMap<number, { readonly reads: boolean; readonly role: boolean }> {
   if (ids.length === 0) return new Map();
   const granted = grantedIds(reader, now);
-  const reads = rankSql(reader);
+  const reads = rankSql(reader, true);
   const role = ReachSql.lowestRank(reader.accounts, {
     public: false,
     direct: true,
