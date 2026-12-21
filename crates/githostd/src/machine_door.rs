@@ -29,6 +29,9 @@
 //!   With `If-Match: "<base64 sha-256>"`, saved only while the file still holds exactly those bytes: else
 //!   412, nothing written, with the file as it is now and its `ETag` (past `MAX_READ`, the `ETag` and why),
 //!   or 410 when it's gone. `replace` says what that covers. A write that's kept answers its own `ETag`.
+//! - `PUT /file?path=&act=`: no body. `folder` makes one, and those above it. `move` renames `from=` to it. Either is
+//!   412 when something's there. `remove` deletes it, a folder with all that's in it; with `If-Match`, a file only
+//!   while it's as the page last saw it, else 412 `changed`. A link is moved or deleted as itself.
 //! - `GET /tar?path=`: the folder as a .tar.gz, streamed, with no digest: gzip's CRC-32 is its only
 //!   check.
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
@@ -485,6 +488,19 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             }
             Err((status, why)) => w.write_all(&plain(status, &why)),
         },
+        ("PUT", "/file") if h.param("act").is_some() => {
+            let done = match h.param("act") {
+                Some("folder") => make_folder(&folder, rel),
+                Some("move") => move_to(&folder, h.param("from").unwrap_or(""), rel),
+                Some("remove") => remove(&folder, rel, &h),
+                _ => Err((400, "`act` is folder, move or remove".into())),
+            };
+            w.write_all(&match done {
+                Ok(()) => plain(200, "done"),
+                Err((412, why)) if h.param("act") == Some("remove") => typed(412, "changed", &why),
+                Err((status, why)) => plain(status, &why),
+            })
+        }
         ("PUT", "/file") => {
             let r = write_file(&folder, rel, &h, &mut r);
             w.write_all(&match r {
@@ -676,6 +692,12 @@ fn ls(folder: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
             truncated = true;
             break;
         }
+        if e.file_name()
+            .to_string_lossy()
+            .starts_with(crate::watch::PASSING)
+        {
+            continue;
+        }
         let Ok(m) = e.path().symlink_metadata() else {
             continue;
         };
@@ -823,6 +845,100 @@ fn changed(folder: &Path, rel: &str, now: Option<&str>, why: &str) -> Vec<u8> {
     }
 }
 
+/// Where `rel` is, itself and not what it links to, with its folder real and inside. 404 when nothing's there.
+fn itself(folder: &Path, rel: &str) -> Result<PathBuf, Refused> {
+    let p = Path::new(rel);
+    let Some(name) = joined(folder, rel)?
+        .file_name()
+        .filter(|_| p.file_name().is_some())
+        .map(std::ffi::OsStr::to_owned)
+    else {
+        return Err((400, "name something in the agent's folder".into()));
+    };
+    let parent = p.parent().and_then(Path::to_str).unwrap_or("");
+    let at = inside(folder, parent)?.join(name);
+    at.symlink_metadata()
+        .map_err(|_| (404, "nothing is there".to_string()))?;
+    Ok(at)
+}
+
+fn make_folder(folder: &Path, rel: &str) -> Result<(), Refused> {
+    let at = place_for(folder, rel)?;
+    std::fs::create_dir(&at).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => (412, "something is there already".into()),
+        _ => (500, e.to_string()),
+    })
+}
+
+/// Rename or move `from`, a link as itself, never over anything.
+fn move_to(folder: &Path, from: &str, rel: &str) -> Result<(), Refused> {
+    let from = itself(folder, from)?;
+    let to = place_for(folder, rel)?;
+    if to.starts_with(&from) && to != from {
+        return Err((400, "a folder can't go inside itself".into()));
+    }
+    rename(&from, &to, There::Refuse).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => (412, "something is there already".into()),
+        std::io::ErrorKind::NotFound => (404, "nothing is there".into()),
+        _ => (500, e.to_string()),
+    })
+}
+
+/// Delete `rel`: a folder with all that's in it, a link as itself. A file named with `If-Match` goes only while it
+/// holds what the page last saw: it's taken out of its place first and then read, so that a write meanwhile is
+/// either seen, and put back, or makes a new file that stays.
+fn remove(folder: &Path, rel: &str, h: &Head) -> Result<(), Refused> {
+    let failed = |e: std::io::Error| (500, e.to_string());
+    let at = itself(folder, rel)?;
+    let m = at.symlink_metadata().map_err(failed)?;
+    if m.is_dir() {
+        return std::fs::remove_dir_all(&at).map_err(failed);
+    }
+    let opened = opened_tag(h)?;
+    let (Some(opened), true) = (opened, m.is_file()) else {
+        return std::fs::remove_file(&at).map_err(failed);
+    };
+    let out = passing(at.parent().unwrap_or(folder));
+    std::fs::rename(&at, &out).map_err(failed)?;
+    if sha256_of_file(&out).map_err(failed)?.as_deref() == Some(opened) {
+        return std::fs::remove_file(&out).map_err(failed);
+    }
+    let changed = "not deleted: the file has changed since you opened it";
+    match rename(&out, &at, There::Refuse) {
+        Ok(()) => Err((412, changed.into())),
+        // Written anew meanwhile, so both are kept.
+        Err(_) => {
+            let kept = beside(&at);
+            std::fs::rename(&out, at.with_file_name(&kept)).map_err(failed)?;
+            Err((
+                412,
+                format!("{changed}; an older version is kept as {kept}"),
+            ))
+        }
+    }
+}
+
+/// A name in `parent` for a file on its way in or out, which no page is told of.
+fn passing(parent: &Path) -> PathBuf {
+    parent.join(format!(
+        "{}{}-{}",
+        crate::watch::PASSING,
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ))
+}
+
+/// The name for a version of `target` that's kept beside it.
+fn beside(target: &Path) -> String {
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    format!("{name}.kept-{at}")
+}
+
 /// `answer` with `digest` as its `ETag`.
 fn tagged(answer: Vec<u8>, digest: Option<&str>) -> Vec<u8> {
     let Some(digest) = digest else { return answer };
@@ -847,13 +963,31 @@ pub(crate) fn sha256_of_file(p: &Path) -> std::io::Result<Option<String>> {
     Ok(Some(hashed.digest()))
 }
 
-/// Exchange two files' names in one step, so that no moment has either missing.
-fn swap(a: &Path, b: &Path) -> std::io::Result<()> {
+/// What a rename does about something already at its new name.
+enum There {
+    /// The two exchange names, so that no moment has either missing.
+    Swap,
+    /// It's refused, with `AlreadyExists`.
+    Refuse,
+}
+
+/// Rename `a` to `b` in one step, which no other program's write can come between.
+fn rename(a: &Path, b: &Path, there: There) -> std::io::Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::unix::ffi::OsStrExt;
         let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
         let (a, b) = (c(a)?, c(b)?);
+        #[cfg(target_os = "linux")]
+        let how = match there {
+            There::Swap => libc::RENAME_EXCHANGE,
+            There::Refuse => libc::RENAME_NOREPLACE,
+        };
+        #[cfg(target_os = "macos")]
+        let how = match there {
+            There::Swap => libc::RENAME_SWAP,
+            There::Refuse => libc::RENAME_EXCL,
+        };
         // SAFETY: both are NUL-terminated paths that outlive the call, which keeps neither.
         #[cfg(target_os = "linux")]
         let done = unsafe {
@@ -863,12 +997,12 @@ fn swap(a: &Path, b: &Path) -> std::io::Result<()> {
                 a.as_ptr(),
                 libc::AT_FDCWD,
                 b.as_ptr(),
-                libc::RENAME_EXCHANGE,
+                how,
             )
         };
         // SAFETY: as above.
         #[cfg(target_os = "macos")]
-        let done = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) };
+        let done = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), how) };
         if done == 0 {
             Ok(())
         } else {
@@ -877,7 +1011,7 @@ fn swap(a: &Path, b: &Path) -> std::io::Result<()> {
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = (a, b);
+        let _ = (a, b, there);
         Err(std::io::ErrorKind::Unsupported.into())
     }
 }
@@ -905,7 +1039,7 @@ fn replace(
         return Ok(changed(now));
     }
     between();
-    if let Err(e) = swap(tmp, target) {
+    if let Err(e) = rename(tmp, target, There::Swap) {
         if e.kind() == std::io::ErrorKind::NotFound {
             std::fs::remove_file(tmp)?;
             return Ok(changed(None));
@@ -919,7 +1053,7 @@ fn replace(
     }
     between();
     // Theirs goes back. If the file was deleted since, it goes back to an empty place.
-    if let Err(e) = swap(tmp, target) {
+    if let Err(e) = rename(tmp, target, There::Swap) {
         if e.kind() != std::io::ErrorKind::NotFound {
             return Err(e);
         }
@@ -930,15 +1064,31 @@ fn replace(
         std::fs::remove_file(tmp)?;
         return Ok(changed(was));
     }
-    let name = target.file_name().unwrap_or_default().to_string_lossy();
-    let at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
-    let beside = format!("{name}.kept-{at}");
+    let beside = beside(target);
     std::fs::rename(tmp, target.with_file_name(&beside))?;
     Ok(Saved::Changed {
         now: was,
         beside: Some(beside),
+    })
+}
+
+/// The digest `If-Match` names: what the file held when the page opened it.
+fn opened_tag(h: &Head) -> Result<Option<&str>, Refused> {
+    Ok(match h.header("if-match") {
+        None => None,
+        Some(v) => Some(
+            // A proxy that touches an answer marks its tag weak; the digest in it is still the file's.
+            v.trim()
+                .trim_start_matches("W/")
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .filter(|v| sha256_of_digest(&format!("sha-256=:{v}:")).is_some())
+                .ok_or((
+                    400,
+                    "If-Match is the ETag the file was opened with: its sha-256 as base64, in quotes"
+                        .to_string(),
+                ))?,
+        ),
     })
 }
 
@@ -973,22 +1123,7 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
             "Content-Digest names no sha-256 (RFC 9530: sha-256=:<base64>:)".to_string(),
         ))?),
     };
-    let opened = match h.header("if-match") {
-        None => None,
-        Some(v) => Some(
-            // A proxy that touches an answer marks its tag weak; the digest in it is still the file's.
-            v.trim()
-                .trim_start_matches("W/")
-                .strip_prefix('"')
-                .and_then(|v| v.strip_suffix('"'))
-                .filter(|v| sha256_of_digest(&format!("sha-256=:{v}:")).is_some())
-                .ok_or((
-                    400,
-                    "If-Match is the ETag the file was opened with: its sha-256 as base64, in quotes"
-                        .to_string(),
-                ))?,
-        ),
-    };
+    let opened = opened_tag(h)?;
     let mut target = place_for(folder, rel)?;
     // Through a link that stays in the folder, so that the link is still one afterwards.
     if let Ok(real) = target.canonicalize() {
@@ -1002,14 +1137,7 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
         return Err((400, "a folder is there".into()));
     }
     let parent = target.parent().unwrap_or(folder);
-    let tmp = parent.join(format!(
-        "{}{}-{}",
-        crate::watch::PASSING,
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    ));
+    let tmp = passing(parent);
     let mut hashed = Hashed::new(std::fs::File::create(&tmp).map_err(|e| (500, e.to_string()))?);
     let written = (|| -> std::io::Result<u64> {
         let n = match len {
@@ -2238,6 +2366,79 @@ mod tests {
         assert_eq!(now, sha(b"theirs 1"));
         assert_eq!(std::fs::read(&f).unwrap(), b"theirs 1");
         assert_eq!(std::fs::read(d.join(beside)).unwrap(), b"theirs 2");
+    }
+
+    #[test]
+    fn a_folder_is_made_and_things_are_moved_and_deleted() {
+        let d = tmp("acts");
+        let (_door, port) = door_on(&d);
+        let act = |query: &str, extra: &str| {
+            let (s, _, body) = ask(
+                port,
+                &format!(
+                    "PUT /file?{query} HTTP/1.1\r\nx-githost-door: k3y\r\n{extra}Content-Length: 0\r\n\r\n"
+                ),
+                b"",
+            );
+            let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            (s, v["type"].as_str().unwrap_or("").to_string())
+        };
+        assert_eq!(act("path=a/b&act=folder", "").0, 200);
+        assert!(d.join("a/b").is_dir());
+        assert_eq!(act("path=a/b&act=folder", ""), (412, "exists".into()));
+        std::fs::write(d.join("a/one"), "one").unwrap();
+        std::fs::write(d.join("a/two"), "two").unwrap();
+        // Never over anything, and into a folder that isn't there yet.
+        assert_eq!(
+            act("path=a/two&from=a/one&act=move", ""),
+            (412, "exists".into())
+        );
+        assert_eq!(act("path=c/one&from=a/one&act=move", "").0, 200);
+        assert_eq!(std::fs::read(d.join("c/one")).unwrap(), b"one");
+        assert_eq!(std::fs::read(d.join("a/two")).unwrap(), b"two");
+        assert_eq!(act("path=a/b/a&from=a&act=move", "").0, 400);
+        assert_eq!(act("path=x&from=none&act=move", "").0, 404);
+
+        // Deleted only as it was last seen, where the page says how that was.
+        let seen = format!("If-Match: {}\r\n", tag(b"one"));
+        std::fs::write(d.join("c/one"), "theirs").unwrap();
+        assert_eq!(act("path=c/one&act=remove", &seen), (412, "changed".into()));
+        assert_eq!(std::fs::read(d.join("c/one")).unwrap(), b"theirs");
+        std::fs::write(d.join("c/one"), "one").unwrap();
+        assert_eq!(act("path=c/one&act=remove", &seen).0, 200);
+        assert!(!d.join("c/one").exists());
+        assert_eq!(act("path=a&act=remove", "").0, 200);
+        assert!(!d.join("a").exists());
+
+        for q in ["path=&act=remove", "path=c&act=nonsense"] {
+            assert_eq!(act(q, "").0, 400, "{q}");
+        }
+        assert!(act("path=../x&act=remove", "").0 >= 400);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "only c is left");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_moved_and_deleted_as_itself() {
+        let (d, away) = (tmp("links"), tmp("links-away"));
+        std::fs::write(away.join("keep"), "keep").unwrap();
+        std::os::unix::fs::symlink(&away, d.join("out")).unwrap();
+        let (_door, port) = door_on(&d);
+        let act = |query: &str| {
+            ask(
+                port,
+                &format!(
+                    "PUT /file?{query} HTTP/1.1\r\nx-githost-door: k3y\r\nContent-Length: 0\r\n\r\n"
+                ),
+                b"",
+            )
+            .0
+        };
+        assert_eq!(act("path=out/keep&act=remove"), 403);
+        assert_eq!(act("path=moved&from=out&act=move"), 200);
+        assert_eq!(act("path=moved&act=remove"), 200);
+        assert!(away.join("keep").exists(), "what it led to stays");
+        assert!(d.join("moved").symlink_metadata().is_err());
     }
 
     #[test]

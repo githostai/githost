@@ -231,6 +231,7 @@ function foldVisits(
         shell: was.shell + opened,
         took: was.took + (op === "take" ? 1 : 0),
         put: was.put + (op === "put" ? 1 : 0),
+        changed: was.changed || op === "change",
       };
       gathering.closed = Math.max(0, gathering.closed + closed - opened);
       continue;
@@ -249,6 +250,7 @@ function foldVisits(
       shell: opened,
       took: op === "take" ? 1 : 0,
       put: op === "put" ? 1 : 0,
+      changed: op === "change",
     });
   }
   return out;

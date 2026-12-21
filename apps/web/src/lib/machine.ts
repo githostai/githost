@@ -22,6 +22,8 @@
 // - PUT `file?path`: the body written there; `If-None-Match: *` answers 412 when it exists. Recorded as put in.
 //   `If-Match: <ETag>` saves it only while the file is still as it was opened: 200 with its new `ETag`, else 412
 //   with the file's bytes now and their `ETag` (past 1 MiB, JSON and the `ETag`), or 410 when it's gone.
+// - PUT `file?path&act`, no body: `folder` makes it, `move` renames `from` to it (412 `exists` when something's
+//   there), and `remove` deletes it, folders whole, by the same `If-Match` where it's given (412 `changed`).
 // - `auto=1` on `file` or `ls`: the page asks by itself, on news, so nobody counts as being there.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
 // reached, or will be this month as it's going: the machine stops ten minutes after.

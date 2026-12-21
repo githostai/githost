@@ -4162,14 +4162,18 @@ function runnerMachine(
   });
 }
 
-/** What a machine call records on the agent's stream: arriving, a shell, a file taken out or put in. */
+/** What a machine call records on the agent's stream: arriving, a shell, a file taken out, put in or changed. */
 function machineActOf(
   op: string,
   request: Request,
-): "open" | "shell" | "take" | "put" | null {
+): "open" | "shell" | "take" | "put" | "change" | null {
   const url = new URL(request.url);
   if (op === "shell" || op === "tunnel") return "shell";
-  if (op === "file" && request.method === "PUT") return "put";
+  // A save of what was opened, and a folder made or something moved or deleted, is work on what's there.
+  if (op === "file" && request.method === "PUT")
+    return request.headers.has("if-match") || url.searchParams.has("act")
+      ? "change"
+      : "put";
   if (op === "tar" || (op === "file" && url.searchParams.get("take") === "1"))
     return "take";
   // Listed again by the page itself, on news that something in it changed, it's no arrival.
