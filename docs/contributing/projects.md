@@ -135,7 +135,9 @@ carries the Project's team ids, and the Tenant answers which of them the caller 
 with `teams`, so a deleted team counts for nothing), for a person inside the organization only, never an agent. So a
 team role costs no subrequest, and stays exact however many teams someone is in. The Project copies its teams to the
 directory (`project_teams`, keyed by owner, since team ids are an organization's own) for the team's page, which reads
-a page of them in one call.
+a page of them in one call. A backup names each team by slug (the export's `teams` list, from the owner's Tenant), and
+a restore gives its role to the team of that slug in the organization, whose teams it makes first, and to no team
+when none has it.
 
 Add item's presets (the `v` it posts) are its column's, lane's and slice's values and then what the view's
 filter names (lib/projects/filter-fills.ts): the filter is read by the Project's own parser

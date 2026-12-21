@@ -114,7 +114,11 @@ async function receiveToldMessage(
     });
     return;
   }
-  RunnerSql.setLinkTold(context.sql, online);
+  context.storage.transactionSync(() => {
+    RunnerSql.setLinkTold(context.sql, online);
+    // Back after its owner was told it went: the agents its going stopped hear too (link-actor.ts).
+    if (online && told === false) LinkActor.queueBack(context, at);
+  });
   // It may have connected or gone while that was sent, when this still said what was told before.
   if (LinkOps.online(context) !== online) queueTold(context, Date.now());
 }

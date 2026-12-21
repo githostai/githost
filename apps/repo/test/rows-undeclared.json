@@ -1,12 +1,3 @@
 [
-  "RepoDomain message packs/check",
-  "TenantDomain DELETE /directory/repos/:repoId",
-  "TenantDomain DELETE /issue-types/:typeId",
-  "TenantDomain GET /directory/repos/shown",
-  "TenantDomain GET /directory/search",
-  "TenantDomain GET /ingest/refused",
-  "TenantDomain POST /directory/accounts/which",
-  "TenantDomain POST /ingest/replay",
-  "TenantDomain POST /issue-types",
-  "TenantDomain PUT /issue-types/:typeId"
+  "RepoDomain message packs/check"
 ]

@@ -39,6 +39,12 @@ interface CommitRequest {
   readonly edits: readonly CommitEdit[];
   /** A caller with many calls of its own: fewer tries before a busy branch is a 409 (FEW_CALLS). */
   readonly few?: true | undefined;
+  /**
+   * The agent's run it's made in, where the caller knows it and its credential doesn't say (an agent
+   * on its person's own computer, by the MCP connection its run began over: githost#315). The commit's
+   * session is that run's page, under the agent's own login.
+   */
+  readonly session?: string | undefined;
 }
 
 /** A commit made: its id and tree, the tip it replaced, and each written file's blob. */

@@ -5,18 +5,22 @@
 // requests that involve you, on repo's merged reviews (words in titles, bodies and comments, and the pull request list's qualifiers). Code,
 // commits and issue text are searched per repository (/:owner/:repo/search): a query that looks like
 // code, or GitHub's ?type=code, says so and links to your repositories with the query carried
-// over. `?repo=` (the header's scope chip) goes straight to that repository's search.
+// over. `?repo=` (the header's scope chip) goes straight to that repository's search. Wikis: the pages
+// of every wiki the reader may read, by exact words (searchWikis), ten a page to the best 100, with no
+// count; a `repo:` there goes to that wiki's own search, which also finds a word's other forms.
 import SearchView, { type SearchKind } from "../../components/SearchView.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Layout from "../../layouts/Layout.astro";
 import type { SearchIssue, SearchPage, SearchRepo } from "../../lib/api";
 import { profilePath, repoHandle, repoSearchPath, searchPath } from "../../lib/format";
-import { loadFound } from "../../lib/page";
-import { SEARCH_LISTED, issueQuery, leftOut, ownerNamed, recentRepos, repoQuery, searchIssues, searchRepos, type Counted } from "../../lib/search/read";
+import { load, loadFound } from "../../lib/page";
+import { wikiNamed, type WikiResults } from "../../lib/wiki-search";
+import { SEARCH_LISTED, issueQuery, leftOut, ownerNamed, recentRepos, repoQuery, searchIssues, searchRepos, searchWikis, wikiQuery, WIKI_PAGES, WIKIS_LISTED, type Counted } from "../../lib/search/read";
 
 const KINDS: SearchKind[] = [
   { key: "repositories", label: "Repositories", icon: "repo", noun: ["repository", "repositories"], hint: "Exact names come first. Narrow with `in:name`, `org:`, `user:`, `topic:` and `pushed:`, or put the latest pushes first with `sort:updated`.", placeholder: "" },
   { key: "issues", label: "Involving you", icon: "issue-opened", noun: ["issue or pull request", "issues and pull requests"], hint: "The ones you opened, are assigned, were asked to review, commented on or are mentioned in. Words match titles, bodies and comments. Narrow with `is:open`, `is:pr`, `author:`, `label:`, `review-requested:`, `created:` and more.", placeholder: "Like is:open is:pr" },
+  { key: "wikis", label: "Wikis", icon: "pages", noun: ["wiki page", "wiki pages"], hint: "Matches exact words, and shows the best 100 pages. End a word with `*` for words that start with it, and narrow with `user:`, `org:`, `in:title` or `in:body`.", placeholder: "" },
 ];
 const PER_PAGE = SEARCH_LISTED;
 const sp = Astro.url.searchParams;
@@ -25,6 +29,9 @@ const q = (sp.get("q") ?? "").trim();
 const scoped = sp.get("repo");
 if (scoped !== null && scoped !== "") return Astro.redirect(repoSearchPath(repoHandle(scoped), q || undefined), 303);
 const asked = sp.get("type") ?? "repositories";
+// One wiki named: its own search, where a word finds its other forms too.
+const oneWiki = asked === "wikis" ? wikiNamed(q) : null;
+if (oneWiki !== null) return Astro.redirect(repoSearchPath(oneWiki.repo, oneWiki.q || undefined, "wiki"), 303);
 /** GitHub's types for what each repository's own search holds here: code and commits. */
 const moved = asked === "code" || asked === "commits" ? asked : null;
 const type = KINDS.some((k) => k.key === asked) ? asked : "repositories";
@@ -38,6 +45,10 @@ const asCursor = sp.get("cursor");
 // Words, or a topic (which the stores index for every public repository), are ranked: repo's reads (rankedSearch).
 const byRank = asRepos.words !== "" || asRepos.topic !== null;
 const cursor = asCursor !== null && (byRank && type === "repositories" ? /^r\d{1,4}$/ : /^c1\.[A-Za-z0-9_-]+$/).test(asCursor) ? asCursor : null;
+/** Across wikis, the page asked for; anything that isn't one reads as the first. */
+const asPage = Number(/^\d{1,2}$/.exec(sp.get("page") ?? "")?.[0] ?? 1);
+const wikisPage = asPage >= 1 && asPage <= WIKI_PAGES ? asPage : 1;
+const wikisHref = (n: number) => (n === 1 ? searchPath(q, type) : `${searchPath(q, type)}&page=${String(n)}`);
 /** The longest query repo searches. */
 const MAX_QUERY = 256;
 /** Ranked by words: pages by offset, Previous and Next, each saying where it is. */
@@ -64,6 +75,10 @@ let repos: SearchPage<SearchRepo> | null = null;
 let next: string | null = null;
 let counted: Counted | undefined;
 let error: string | null = null;
+let pages: WikiResults | null = null;
+/** Across wikis: whether another page follows. */
+let more = false;
+const asWikis = wikiQuery(q);
 /** The person or organization the query's one word names: their repositories are a link away. */
 let owner: string | null = null;
 let issues: SearchPage<SearchIssue> | null = null;
@@ -88,15 +103,20 @@ if (moved === null && q.length > MAX_QUERY) {
   next = r.next;
   counted = r.total ?? undefined;
   owner = named;
+} else if (type === "wikis" && q !== "") {
+  const r = await load(Astro, () => searchWikis(s, asWikis, wikisPage));
+  if (r instanceof Response) return r;
+  if (r === null) error = "Type a word to look for, beside what narrows the search or what NOT leaves out.";
+  else ({ pages, more } = r);
 }
 // How many in all: the first page's count, or on a later page the one its link carried.
 const of = counted ?? (ofParam === null ? undefined : { count: Number(ofParam[1]), capped: ofParam[2] === "+" });
 const there = (kind: string) => recent.slice(0, 3).map((r) => ({ label: `in ${repoHandle(r.name)}`, href: repoSearchPath(r.name, q || undefined, kind) }));
 const scopeLinks = [...(type === "issues" ? [] : [{ label: "involving you", href: searchPath(q, "issues") }]), ...there("code")];
-const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : moved === null && !codeLike ? asRepos.ignored : [];
+const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : type === "wikis" ? asWikis.ignored : moved === null && !codeLike ? asRepos.ignored : [];
 ---
 <Layout title={q ? `${q} · Search` : "Search"} barTitle="Search">
-  <PageHeader title="Search" description="Repositories you can read, and the issues and pull requests that involve you. Code and commits are searched on each repository's page." />
+  <PageHeader title="Search" description="Repositories you can read, their wikis' pages, and the issues and pull requests that involve you. Code and commits are searched on each repository's page." />
   <SearchView
     kinds={KINDS}
     type={type}
@@ -106,14 +126,15 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
     pageHref={() => pageHref(null)}
     pageNo={1}
     perPage={PER_PAGE}
-    cursor={{ newest: cursor === null ? undefined : ranked && offset > SEARCH_LISTED ? pageHref(`r${offset - SEARCH_LISTED}`, of) : pageHref(null), older: next !== null ? pageHref(next, ranked ? of : undefined) : undefined, counted }}
-    ranked={ranked ? { from: offset + 1, of } : undefined}
+    cursor={type === "wikis" ? { newest: wikisPage > 1 ? wikisHref(wikisPage - 1) : undefined, older: more ? wikisHref(wikisPage + 1) : undefined } : { newest: cursor === null ? undefined : ranked && offset > SEARCH_LISTED ? pageHref(`r${offset - SEARCH_LISTED}`, of) : pageHref(null), older: next !== null ? pageHref(next, ranked ? of : undefined) : undefined, counted }}
+    ranked={ranked ? { from: offset + 1, of } : type === "wikis" ? { from: (wikisPage - 1) * WIKIS_LISTED + 1, of: undefined } : undefined}
+    pages={pages}
     repos={repos}
     issues={issues}
     error={error}
     scopeLinks={scopeLinks}
-    label={type === "issues" ? "Search issues and pull requests that involve you" : "Search repositories"}
-    start={{ title: "Find a repository", text: "Type part of its name, its owner's name or a word from its description." }}
+    label={type === "issues" ? "Search issues and pull requests that involve you" : type === "wikis" ? "Search wikis" : "Search repositories"}
+    start={type === "wikis" ? { title: "Find a wiki page", text: "Type words from the page. Narrow with user:, org:, in:title or in:body, or name one wiki with repo:." } : { title: "Find a repository", text: "Type part of its name, its owner's name or a word from its description." }}
   >
     {owner !== null && (
       <p slot="lines" class="sr-line"><a href={`${profilePath(owner)}?tab=repositories`}>See {owner}'s repositories</a></p>

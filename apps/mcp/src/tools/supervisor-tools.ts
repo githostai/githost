@@ -517,6 +517,8 @@ interface Making {
   readonly name: string;
   readonly displayName: string | null;
   readonly grant: GrantBody;
+  /** Whether it may make and start agents itself (githost#530): on unless said. */
+  readonly mayStart: boolean;
 }
 
 /** start_agent's `grant` and `name`: null for none given, or the message why they aren't right. */
@@ -529,15 +531,19 @@ function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
     if (error instanceof HttpError) return error.message;
     throw error;
   }
+  const mayStart = a.may_start ?? true;
+  if (typeof mayStart !== "boolean") return "may_start is true or false";
   if (grant === null)
-    return a.name === undefined ? null : "name goes with a grant";
+    return a.name === undefined && a.may_start === undefined
+      ? null
+      : "name and may_start go with a grant";
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given)) return "agent is a login";
   const slash = given.indexOf("/");
   const owner = ownerLogin(ctx);
   if (slash >= 0 && given.slice(0, slash).toLowerCase() !== owner.toLowerCase())
     return "an agent you make is " + owner + "'s: name it " + owner + "/<name>";
-  return { name: given.slice(slash + 1), displayName, grant };
+  return { name: given.slice(slash + 1), displayName, grant, mayStart };
 }
 
 /**
@@ -573,7 +579,12 @@ async function makeAgent(ctx: ToolContext, making: Making): Promise<Report> {
             AgentsClient.createAgent(
               at(ctx, token),
               { accountId: owner },
-              { name: making.name, displayName: making.displayName, ...given },
+              {
+                name: making.name,
+                displayName: making.displayName,
+                ...given,
+                mayStart: making.mayStart,
+              },
             ),
           "agents",
         ),
@@ -980,6 +991,11 @@ const startAgent: Tool = {
         type: "string",
         description: "With `grant`: its display name.",
       },
+      may_start: {
+        type: "boolean",
+        description:
+          "With `grant`: whether it may make and start agents itself. On unless you say false. It applies to it alone.",
+      },
       goal: GOAL,
       message: MESSAGE,
       runner: {
@@ -1163,7 +1179,7 @@ const suspendAgent: Tool = {
   name: "suspend_agent",
   title: "Suspend an agent",
   description:
-    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only read, and save its work to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead. With `agents: write` on an organization you may suspend any of its agents not above you.",
+    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only read, and save its work to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -1438,69 +1454,6 @@ const reassign: Tool = {
   },
 };
 
-const adopt: Tool = {
-  name: "adopt",
-  title: "Take an agent as your report",
-  description:
-    "Take one of your owner's agents as your own report: from then on it answers to you, its chain is yours, you may fund, steer, stop and set it, and you read its messages from then on, and the transcripts of conversations it starts afresh from then on, not the ones before (`renew_agent` starts one). Whoever it answered to is told. You need `agents: write`; never one above you. Its grant stays as it is, except that a grant a person chose for you, if any, holds it too. Its budget stays with whoever allotted it. The tokens it has go on working, and the answer lists them, with who made each: its owner can replace them, so ask them if one may be in the wrong hands. Taking one you already have changes nothing.",
-  inputSchema: object(
-    {
-      agent: {
-        type: "string",
-        description:
-          "The agent to take: its login (an owned agent's in full, `owner/name`).",
-      },
-    },
-    ["agent"],
-  ),
-  annotations: { title: "Take an agent as your report", ...WRITE_ONCE },
-  purpose: "agents",
-  // The directory read, its Account's PUT /creator, who made its tokens by name.
-  bound: 3,
-  write: true,
-  async handler(a, ctx) {
-    const report = await reportOf(ctx, a);
-    if (!isReport(report)) return report;
-    // Its Account decides: the caller an agent of its owner with agents: write, not under it.
-    const adopted = await ctx.call("auth", (token) =>
-      AgentsClient.setCreator(
-        at(ctx, token),
-        { accountId: report.id },
-        { creatorId: ctx.principal.id },
-      ),
-    );
-    const makers = await namedByIds(
-      ctx.directory,
-      adopted.tokens.flatMap((t) => (t.madeBy === null ? [] : [t.madeBy])),
-    );
-    const tokens = adopted.tokens.map((t) => ({
-      name: t.name,
-      made_by:
-        t.madeBy === null
-          ? null
-          : (makers.agents.get(t.madeBy)?.login ??
-            makers.accounts.get(t.madeBy)?.login ??
-            null),
-      expires_at:
-        t.expiresAt === null ? null : new Date(t.expiresAt).toISOString(),
-    }));
-    return toolResult(
-      false,
-      {
-        agent: report.login,
-        creator: ctx.principal.login,
-        chain_length: adopted.chain.length,
-        tokens,
-      },
-      report.login +
-        " answers to you now. You read its messages from now on, and the transcripts of conversations it starts afresh from now on, not the ones before: `renew_agent` starts one. Whoever it answered to is told." +
-        (tokens.length === 0
-          ? ""
-          : " The tokens it had still work, and whoever made one may hold it: `tokens` says who made each and when it expires. Its owner can replace them."),
-    );
-  },
-};
-
 /**
  * What follows from an organization's agent going from every repository to some: what it made loses
  * its access, on the ones named too, and nothing gives it back by itself. Empty when nothing does.
@@ -1519,7 +1472,7 @@ const setGrant: Tool = {
   name: "set_grant",
   title: "Set an agent's grant",
   description:
-    "Set what an agent may do, wider or narrower: the whole grant it has from now on (`grant`), or a change to the one it has (`change`: add or remove permissions and repositories, or `make_repositories`), applied to it as you read it now, so nothing else in it needs saying again. You may set one below you, or with `agents: write` any of its owner's agents not above you, narrower or wider than your own: grants don't nest. Only a person's choice holds: what you add must lie within the grant a person chose for it, and the one a person chose for you, if any. A grant a person sets is their choice, and what the agent made keeps within it; one an agent sets leaves what it made as it is. Give `version` from `agent` to be sure nobody changed it since you looked; left out, it's the one it has now.",
+    "Set what an agent may do, wider or narrower: the whole grant it has from now on (`grant`), or a change to the one it has (`change`: add or remove permissions and repositories, or `make_repositories`), applied to it as you read it now, so nothing else in it needs saying again. You may set one below you, narrower or wider than your own: grants don't nest. Only a person's choice holds: what you add must lie within the grant a person chose for it, and the one a person chose for you, if any. A grant a person sets is their choice, and what the agent made keeps within it; one an agent sets leaves what it made as it is. Give `version` from `agent` to be sure nobody changed it since you looked; left out, it's the one it has now.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -2035,7 +1988,7 @@ const fund: Tool = {
   name: "fund",
   title: "Fund an agent",
   description:
-    "Give a report more budget, in US dollars at list prices: out of the budget you spend from (an agent funds the agents it made and, with agents: write on an organization, any of its agents not above it; what's left of your part comes back when it's lowered or retires). One with no budget of its own gets one: from then on it spends from that. One that had spent its budget goes on where it stopped, with its memory: its session is told.",
+    "Give a report more budget, in US dollars at list prices: out of the budget you spend from (an agent funds the agents it made; what's left of your part comes back when it's lowered or retires). One with no budget of its own gets one: from then on it spends from that. One that had spent its budget goes on where it stopped, with its memory: its session is told.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -2109,7 +2062,7 @@ const setBudget: Tool = {
   name: "set_budget",
   title: "Set an agent's budget",
   description:
-    "Set a report's budget to a number of US dollars at list prices, up or down, while it works. Give `was_usd`, its budget_usd as you last read it (null when it had none): if it changed since, nothing is set and you get it as it stands. Never below what it has spent and handed on: asked for less, it's set to that, and it stops, as running out does. Lowered, it takes what people gave first, then other agents' parts, newest first, then its maker's, and each goes back to whoever gave it. It hears who set it and what it has left. An agent lowers the agents it made, never below what people gave them, and raises them out of its own budget; with agents: write on an organization, it lowers one it funded by its own part alone. `budget_usd` null takes its budget away: what's left goes back the same way, and it spends from its maker's budget, or with no limit when a person made it. An agent takes away only a budget that came from money it could lower, never one a person gave.",
+    "Set a report's budget to a number of US dollars at list prices, up or down, while it works. Give `was_usd`, its budget_usd as you last read it (null when it had none): if it changed since, nothing is set and you get it as it stands. Never below what it has spent and handed on: asked for less, it's set to that, and it stops, as running out does. Lowered, it takes what people gave first, then other agents' parts, newest first, then its maker's, and each goes back to whoever gave it. It hears who set it and what it has left. An agent lowers the agents it made, never below what people gave them, and raises them out of its own budget. `budget_usd` null takes its budget away: what's left goes back the same way, and it spends from its maker's budget, or with no limit when a person made it. An agent takes away only a budget that came from money it could lower, never one a person gave.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -2245,7 +2198,6 @@ export {
   setBudget,
   renewAgent,
   reassign,
-  adopt,
   retireAgent,
   AGENT,
   GOAL,

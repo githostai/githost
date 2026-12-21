@@ -23,6 +23,7 @@ import Time from "../../../components/Time.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
 import { box, unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
+import { whoDid } from "../../../lib/format";
 
 const { services, me } = Astro.locals;
 if (!me?.admin) return Astro.rewrite("/404");
@@ -41,6 +42,8 @@ const LINK_HOURS = [
   { hours: 168, label: "7 days" },
 ] as const;
 let link: (Service.SignInLink & { lasts: string }) | null = null;
+/** A sign-in link refused: why, beside the form, with the login as it was typed. */
+let linkRefused: { login: string; why: string } | null = null;
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -91,7 +94,9 @@ if (Astro.request.method === "POST") {
     }
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    return back("failed", `Not saved: ${e.message}.`);
+    if (action === "link" || action === "unlink")
+      linkRefused = { login: String(form.get("login") ?? "").trim(), why: e.message };
+    else return back("failed", `Not saved: ${e.message}.`);
   }
 }
 
@@ -190,7 +195,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
                   <span class="set-icon"><Icon name="mail" /></span>
                   <div class="set-row-main">
                     <p class="set-row-h"><span class="set-name">{i.email}</span> <Label size="sm">Pending</Label></p>
-                    <dl class="set-facts"><div><dt>Invited</dt><dd><Time at={i.createdAt} format="words" /> by {i.invitedBy}</dd></div></dl>
+                    <dl class="set-facts"><div><dt>Invited</dt><dd><Time at={i.createdAt} format="words" /> by {whoDid(i.invitedBy, me.name)}</dd></div></dl>
                   </div>
                 </div>
                 <form method="post" action={here} class="set-row-side">
@@ -238,9 +243,12 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
           <p class="join-hint">For someone who has an account here and can't get in: they've lost their provider, or never linked one. They open the link and continue with a provider, which is linked to their account. A new link replaces any they had.</p>
         </div>
         <form method="post" action={`${here}#links`} class="set-add">
+          {linkRefused !== null && (
+            <Flash variant="danger" title="Not done." focus>{linkRefused.why}.</Flash>
+          )}
           <div class="field">
             <label for="link-login">Username</label>
-            <input id="link-login" name="login" type="text" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value={link?.login} />
+            <input id="link-login" name="login" type="text" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value={link?.login ?? linkRefused?.login} />
           </div>
           <div class="field">
             <label for="link-hours">Works for</label>
@@ -249,7 +257,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
             </select>
           </div>
           <Button type="submit" name="action" value="link">Create link</Button>
-          <Button type="submit" variant="outline-danger" name="action" value="unlink">Revoke their link</Button>
+          <Button type="submit" name="action" value="unlink">Revoke the link</Button>
         </form>
       </div>
     </section>

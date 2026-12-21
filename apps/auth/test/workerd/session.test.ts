@@ -2971,6 +2971,7 @@ describe("goal and role", () => {
           type: "Bot",
           name: "maker",
           ownerId: ACCOUNTS.person,
+          mayStart: true,
           grant: {
             scopes: { contents: "read" },
             repos: "all",
@@ -4085,6 +4086,57 @@ describe("removing a folder from an agent's home", () => {
           .map((m) => JSON.stringify(m.body))
           .filter((b) => b.includes("Removed program/.git")),
       ).toEqual([expect.stringContaining(words)]);
+  });
+});
+
+describe("a computer that went offline with the agent on it, back", () => {
+  it("turns its maker's line to back online, linking to the computer's page, whoever owns the computer (githost#229)", async () => {
+    await world();
+    const back = async (ownerId: number, agentId = AGENT) =>
+      await call(
+        AGENT,
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        "POST",
+        "/session/back",
+        {
+          kind: "runner/back",
+          agentId,
+          runner: "r1",
+          ownerId,
+          name: "studio",
+          leftAt: 10,
+          at: 20,
+        },
+      );
+    const told = async () =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((m) => m.path === "/deliver")
+        .map((m) => m.body)
+        .filter((b) => JSON.stringify(b).includes("is back online"));
+    // An organization's computer: its maker hears though they aren't asked as its owner.
+    expect((await back(ACCOUNTS.org)).status).toBe(204);
+    expect(await told()).toMatchObject([
+      {
+        event: "runner-back:r1:20",
+        settled: true,
+        reason: "account",
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:r1:10",
+          title: "studio is back online",
+          url: expect.stringMatching(
+            /^\/orgs\/[^/]+\/settings\/runners\/r1$/,
+          ) as unknown,
+        },
+      },
+    ]);
+    // Their own computer: its page is theirs.
+    expect((await back(ACCOUNTS.person)).status).toBe(204);
+    expect((await told()).at(-1)).toMatchObject({
+      subject: { url: "/settings/runners/r1" },
+    });
+    // Another agent's word isn't this one's.
+    expect((await back(ACCOUNTS.person, ACCOUNTS.person)).status).toBe(422);
   });
 });
 
@@ -7743,7 +7795,7 @@ describe("each route's calls, within its row", () => {
       expect(calls, key).toEqual(expected);
       // Not made here: the directory's (D1), an agent with no budget of its own asking its chain
       // again for the budget above (at most 7, counted in spend.test.ts), and an agent recasting
-      // reading its own grant (1, #236): a deputy agent's worst is its check (2), that, and the guide's.
+      // reading its own grant (1, #236): its check, that, and the guide's.
       // Nor one that runs on githost when its computer is off or full, asking that computer's queue and
       // its owner for the container (2, place.test.ts).
       const d1 =

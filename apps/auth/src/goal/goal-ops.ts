@@ -473,7 +473,7 @@ async function set(
   body: Goal.SetBody,
   now: number,
 ): Promise<Goal.View> {
-  const by = await SessionOps.requireMayRun(access, "set the goal of", now);
+  const by = await SessionOps.requireMayRun(access);
   const { context } = access;
   const { sql } = context;
   const { accountId } = SessionOps.refreshAgent(context);
@@ -590,7 +590,7 @@ async function call(
   body: Goal.CallBody,
   now: number,
 ): Promise<Goal.View> {
-  const by = await SessionOps.requireMayRun(access, "call the goal of", now);
+  const by = await SessionOps.requireMayRun(access);
   const { context } = access;
   const { sql } = context;
   const agent = SessionOps.refreshAgent(context);

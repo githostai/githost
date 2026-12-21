@@ -1752,22 +1752,7 @@ function hand(
         since: t,
         said: { id: saidId(facets), facets },
       });
-      // A message may have settled before the agent ever called, when nobody had said who its person
-      // is. Its own credential has by now, and a message's sender needs no repository to place.
-      threads.push(
-        thread.reason === "message"
-          ? {
-              ...thread,
-              relation: whoOf(
-                chain,
-                context.entity.accountId,
-                thread.actor ?? undefined,
-                undefined,
-                new Map(),
-              ).relation,
-            }
-          : thread,
-      );
+      threads.push(placed(context, chain, thread));
     }
     if (threads.length === 0) return null;
     return { deliveryId: deliveryIdOf(told), threads, more, leaseUntil };
@@ -1775,6 +1760,30 @@ function hand(
   if (lines.length > 0 && Handed.add(context, lines))
     context.storage.transactionSync(() => WakeOps.handed(context, t));
   return taken;
+}
+
+/**
+ * A thread as handed over now: a message may have settled before the agent ever called, when nobody
+ * had said who its person is. Its own credential has by now, and a message's sender needs no
+ * repository to place, so its relation is read again from the chain (githost#631).
+ */
+function placed(
+  context: Ctx.Context,
+  chain: Inbox.Chain | undefined,
+  thread: Inbox.Thread,
+): Inbox.Thread {
+  return thread.reason === "message"
+    ? {
+        ...thread,
+        relation: whoOf(
+          chain,
+          context.entity.accountId,
+          thread.actor ?? undefined,
+          undefined,
+          new Map(),
+        ).relation,
+      }
+    : thread;
 }
 
 /** A message's slot key, before its id: subjectKey's for a Message subject with no repository. */
@@ -1812,13 +1821,14 @@ function waiting(
     true,
     (r) => askedOf(context, r, t).length === 0,
   );
+  const chain = ChainSql.select(sql);
   const threads: Inbox.Thread[] = [];
   const told: SlotsSql.ReadyRow[] = [];
   for (const r of rows) {
     const held = ThreadsSql.getByKey(sql, r.key);
     if (held === undefined) continue;
     told.push(r);
-    threads.push(held);
+    threads.push(placed(context, chain, held));
   }
   if (threads.length === 0) return null;
   const count = countReady(context, t, scope);
