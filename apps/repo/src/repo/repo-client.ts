@@ -50,7 +50,7 @@ async function restoreRepo(
 /**
  * `POST /purge`: a deleted repository gone for good before its window ends. Its owner or an owner of
  * its organization only, themselves (signed in or on a full-access token): 403 `sign-in-required` for
- * an agent, a connected app or a fine-grained token. 409 for one that
+ * an agent or a fine-grained token. 409 for one that
  * isn't deleted, and for one not named `name` when that's given (what its caller confirmed). 202; its
  * name and its storage are freed when the purge's parts finish.
  */

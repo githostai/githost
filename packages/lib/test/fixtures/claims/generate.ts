@@ -112,8 +112,9 @@ const fullToken: Sub = {
   session: "sess-1",
   grantVersion: 3,
 };
+// A connected app is its person, kind "user", through a connector credential (githost#583).
 const fineGrained: Sub = {
-  kind: "connector",
+  kind: "user",
   id: 5,
   login: "ana",
   owner: null,
@@ -253,7 +254,7 @@ const fixtures: Record<string, FixtureCase> = {
   },
   "principal-fine-grained": {
     description:
-      "A connector with a fine-grained token: every narrowing stated",
+      "A person through a connected app, on a fine-grained token: every narrowing stated",
     self: "repo",
     headers: bearer(await sign(principal, payload(principal, fineGrained))),
     expect: opened("auth", fineGrained),

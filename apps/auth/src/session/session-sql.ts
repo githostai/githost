@@ -385,11 +385,16 @@ function compactOf(
       last: last?.id ?? null,
     };
   }
-  // Asleep, it's held by what refused its wake; anything else it does is past that.
+  // Asleep, it's held by its owner's usage limit until that resets, or by what refused its wake;
+  // anything else it does is past that.
   const cause =
-    open.state === "asleep" && open.wakeRefused !== null
-      ? open.stopCause
-      : null;
+    open.state !== "asleep"
+      ? null
+      : open.waitsUntil !== null
+        ? "limit"
+        : open.wakeRefused !== null
+          ? open.stopCause
+          : null;
   return open.state === "running" && open.unheardAt !== null
     ? {
         state: "unheard",

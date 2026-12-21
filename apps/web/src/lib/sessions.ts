@@ -178,7 +178,9 @@ export function keptListOf(v: unknown): Kept[] | null {
 export function keptWords(k: Kept): string {
   if (k.result === "nothing") return "nothing to keep: all of it was pushed";
   if (k.result === "skipped") return "not kept";
-  if (k.result === "failed") return "couldn't be kept";
+  // With a branch, the push to it is what failed; the work may be kept elsewhere, which its notes say.
+  if (k.result === "failed")
+    return k.ref !== null ? "couldn't be pushed to" : "couldn't be kept";
   return "kept on";
 }
 

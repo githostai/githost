@@ -91,6 +91,25 @@ const IMAGE_TYPES = new Set([
 ]);
 /** The limits, said beside the button before anyone meets them. */
 export const IMAGE_LIMIT_SAID = "10 MB · PNG, JPEG, GIF or WebP";
+/** The types alone, for a file refused for its type: its size isn't what's wrong. */
+const IMAGE_TYPES_SAID = "PNG, JPEG, GIF or WebP";
+
+/** Where the caret is in `text`, brought into view: in the box, and the box on the page (a phone's box is short). */
+function showCaret(text: HTMLTextAreaElement): void {
+  // Lines wrap, so the caret's height is measured: a copy of the box, holding only what's before it.
+  const copy = text.cloneNode() as HTMLTextAreaElement;
+  copy.removeAttribute("id");
+  copy.removeAttribute("name");
+  copy.setAttribute("aria-hidden", "true");
+  copy.tabIndex = -1;
+  copy.value = text.value.slice(0, text.selectionEnd);
+  copy.style.cssText = `position:absolute;visibility:hidden;height:0;min-height:0;width:${String(text.offsetWidth)}px`;
+  text.after(copy);
+  const caret = copy.scrollHeight;
+  copy.remove();
+  text.scrollTop = Math.max(0, caret - text.clientHeight / 2);
+  text.scrollIntoView({ block: "nearest" });
+}
 
 /** An upload's answer: the Markdown that shows it, or the server's words for why not. */
 interface ImageAnswer {
@@ -163,7 +182,7 @@ function imageBox(box: HTMLElement): void {
   // A file chosen, pasted or dropped: what can't go up is said at once; what can asks for its sentence.
   const choose = (f: File): void => {
     if (f.type !== "" && !IMAGE_TYPES.has(f.type)) {
-      say(`${f.name} isn't an image githost keeps: ${IMAGE_LIMIT_SAID}.`, true);
+      say(`${f.name} isn't an image githost keeps: ${IMAGE_TYPES_SAID}.`, true);
       return;
     }
     if (f.size > IMAGE_BYTES) {
@@ -176,6 +195,8 @@ function imageBox(box: HTMLElement): void {
     waiting = f;
     named.textContent = f.name === "" ? "this image" : f.name;
     say("");
+    // Back to Write first, so the writer sees where it will go while saying what it shows.
+    if (text.hidden !== false) q("[data-md-view=write]")?.click();
     ask.hidden = false;
     alt.focus();
   };
@@ -205,9 +226,10 @@ function imageBox(box: HTMLElement): void {
       text.selectionEnd,
       "end",
     );
-    // The box that asked is gone, so writing goes on just after the picture (from Preview, in Write).
+    // The box that asked is gone, so writing goes on just after the picture, in view.
     if (text.hidden !== false) q("[data-md-view=write]")?.click();
     else text.focus();
+    showCaret(text);
     text.dispatchEvent(new Event("input", { bubbles: true }));
     say(`Uploading ${f.name === "" ? "the image" : f.name}…`);
     let answer: ImageAnswer = {};
@@ -259,7 +281,7 @@ function imageBox(box: HTMLElement): void {
     const [f] = imageFiles(file.files);
     if (f !== undefined) choose(f);
     else if ((file.files?.length ?? 0) > 0)
-      say(`That isn't an image githost keeps: ${IMAGE_LIMIT_SAID}.`, true);
+      say(`That isn't an image githost keeps: ${IMAGE_TYPES_SAID}.`, true);
     file.value = "";
   });
   put.addEventListener("click", () => void upload());

@@ -26,7 +26,6 @@ import IssueSpent from "../../../../components/spend/IssueSpent.astro";
 import SideProjects from "../../../../components/collab/SideProjects.astro";
 import { savedProjects } from "../../../../lib/projects/repo-projects";
 import SideLock from "../../../../components/collab/SideLock.astro";
-import SideDelete from "../../../../components/collab/SideDelete.astro";
 import Locked from "../../../../components/collab/Locked.astro";
 import SideLinked from "../../../../components/collab/SideLinked.astro";
 import SideSubscribe from "../../../../components/collab/SideSubscribe.astro";
@@ -84,15 +83,14 @@ if (Astro.request.method === "POST") {
     const saved = await savedProjects(s, form, { repoId: found.repoId, full: repo.full_name ?? repo.name, number: num });
     return Astro.redirect(after(here, saved) + "#side-projects", 303);
   }
-  // Deleting an issue (githost#551): an admin's delete, restore, and a person's purge. The Repo
+  // Deleting an issue (githost#551): an admin's restore, and a person's purge. The Repo
   // judges who may, and says why not.
-  const deleting = { "delete-issue": "Deleted.", "restore-issue": "Restored.", "purge-issue": "Deleted for good." } as const;
+  const deleting = { "restore-issue": "Restored.", "purge-issue": "Deleted for good." } as const;
   const act = String(form.get("action") ?? "");
-  if (act === "delete-issue" || act === "restore-issue" || act === "purge-issue") {
+  if (act === "restore-issue" || act === "purge-issue") {
     try {
       await onRepo(s, "repo " + act, async (a): Promise<void> => {
-        if (act === "delete-issue") await IssuesClient.deleteIssue(a, found.repoId, num);
-        else if (act === "restore-issue") await IssuesClient.restoreIssue(a, found.repoId, num);
+        if (act === "restore-issue") await IssuesClient.restoreIssue(a, found.repoId, num);
         else await IssuesClient.purgeIssue(a, found.repoId, num);
       });
       return Astro.redirect(after(here, { done: deleting[act] }), 303);
@@ -297,7 +295,6 @@ const open = issue.state === "open";
         {s.viewerId !== null && <IssueSpent slot="end" server:defer repoId={found.repoId} issue={{ number: issue.number }} />}
         <SideSubscribe slot="end" subscription={data.page.viewer.subscription} noun="issue" action={here} />
         {can.can_label.ok && <SideLock slot="end" locked={issue.locked} noun="issue" action={here} />}
-        {viewerCan(repo, "administration:write") && <SideDelete slot="end" number={issue.number} action={here} />}
         <SideParticipants slot="end" people={[issue.user, ...comments.map((c) => c.user), ...events.flatMap((e) => (e.actor === null ? [] : [e.actor]))]} author={issue.user.login} owners={owners} />
       </Sidebar>
     </div>

@@ -197,7 +197,7 @@ function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
       token: newToken("u", 101),
       principal: {
         ...PERSON,
-        kind: "connector",
+        kind: "user",
         credential: { kind: "connector", app: "Claude (claude.ai)" },
       },
       kind: "u",
@@ -780,11 +780,7 @@ async function claimAt(
   const { acting } = opened.claims;
   if (
     acting.kind !== "on" ||
-    !(
-      acting.claims.kind === "user" ||
-      acting.claims.kind === "agent" ||
-      acting.claims.kind === "connector"
-    )
+    !(acting.claims.kind === "user" || acting.claims.kind === "agent")
   )
     throw new Error("not on a principal's seal");
   return { iss: opened.iss, purpose: opened.claims.purpose, on: acting.claims };
