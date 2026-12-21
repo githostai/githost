@@ -6,6 +6,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Principal } from "@githost/lib/claims";
 import type * as Usage from "../usage/usage.ts";
+import { idsOf } from "@githost/lib/creator-path";
 import { excessOfToken } from "@githost/lib/grant";
 import { HttpError } from "@githost/lib/http-error";
 import { pastCounting } from "@githost/lib/page-skip";
@@ -2684,6 +2685,28 @@ async function agentHomeToLearn(
 }
 
 /**
+ * Who may take a role away here: the repository's administrators, and for an agent, anyone it answers to:
+ * its person or an agent between them, on their own credential (githost#686). Taking away only narrows,
+ * and the agent's own makers decide what it works on; they needn't administer the repository. An agent
+ * whose makers aren't known here is left to the administrators.
+ */
+function requireMayRemove(
+  access: Tenant.ContextAccess,
+  repoId: number,
+  accountId: number,
+  path: string | null,
+): void {
+  const p = TenantAuth.principalOf(access);
+  const above =
+    path === null ? [] : idsOf(path).filter((id) => id !== accountId);
+  if (!isAgentId(accountId) || !above.includes(p.id)) {
+    TenantAuth.requireRepoAdmin(access, repoId);
+    return;
+  }
+  if (p.kind !== "agent") TenantAuth.requireFullCredential(p);
+}
+
+/**
  * `DELETE /reach/access/:repoId/:accountId`: a direct grant withdrawn, and an invitation they have
  * waiting here, as on GitHub, so they can't accept their way back in. From an agent, the repository
  * is withdrawn from every agent it made too, in the same act (docs/contributing/access.md): one mark at its
@@ -2697,13 +2720,12 @@ async function removeAccess(
   accountId: number,
 ): Promise<number | null> {
   const context = access.context;
-  TenantAuth.requireRepoAdmin(access, repoId);
   const path = isAgentId(accountId)
     ? (AccessSetSql.selectAccessPath(context.sql, repoId, accountId)
         ?.creatorPath ?? (await AccessSetOps.pathOf(context, accountId)))
     : null;
-  // After the await: the caller's standing is read again, with the write.
-  TenantAuth.requireRepoAdmin(access, repoId);
+  // After the await: the caller's standing is read with the write.
+  requireMayRemove(access, repoId, accountId, path);
   return AuditActs.byCaller(access, Date.now(), (): number | null => {
     const now = Date.now();
     const invite = ReachSql.removeRepoInvitationOf(
