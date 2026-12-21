@@ -13,4 +13,4 @@ shot:
 ---
 
 Before you or your agent start on a file, ask githost whose open branches and pull requests already
-change it. Each pull request shows its own overlaps, and they never hold it up.
+change it. Each pull request shows its own overlaps, and they never stop it from merging.
