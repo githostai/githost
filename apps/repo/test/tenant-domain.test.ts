@@ -1659,7 +1659,12 @@ describe("what someone set, in a backup and back", () => {
     isEnabled: true,
     ...at,
   });
-  const none = { jobs: null, sessions: null, machineMicros: null };
+  const none = {
+    jobs: null,
+    sessions: null,
+    machineMicros: null,
+    ownMachineMicros: null,
+  };
   /** An organization with nothing in it yet, as a restore has just made one. */
   const emptied = (home: string) =>
     runInDurableObject(
@@ -1677,7 +1682,12 @@ describe("what someone set, in a backup and back", () => {
       last: 5,
       types: [type(1, "Bug"), type(2, "Task"), type(4, "Epic")],
     };
-    const limits = { jobs: 30, sessions: 0, machineMicros: 25_000_000 };
+    const limits = {
+      jobs: 30,
+      sessions: 0,
+      machineMicros: 25_000_000,
+      ownMachineMicros: 5_000_000,
+    };
     const saved = { issueTypes, limits };
     // The base role is read with them, and restored on its own (PUT /reach/restore/base).
     for (const _time of ["first", "again"])
@@ -2769,12 +2779,128 @@ describe("usage notices", () => {
     expect(await asked("org", as("person"))).toBe(200);
     expect(await asked("org", as("member"))).toBe(403);
     expect(await asked("org", as("stranger"))).toBe(404);
-    // Nobody sets the limit but whoever runs the githost: no one's own seal does.
+    // Nobody sets the site's limit but whoever runs the githost: no one's own seal does.
     const set = await call(t(), "PUT", "/usage/machines", as("person"), {
       limitMicros: null,
     });
     await set.text();
     expect(set.status).toBe(401);
+  });
+
+  it("lets a person, or an organization's owners, hold themselves to a limit of their own, and never an agent", async () => {
+    const asked = async (
+      tenant: Account,
+      who: Caller,
+      limitMicros: unknown,
+    ) => {
+      const res = await call(
+        tenantName(tenant),
+        "PUT",
+        "/usage/machines/own",
+        who,
+        { limitMicros },
+      );
+      const body = await res.json();
+      return { status: res.status, body };
+    };
+    const site = (limitMicros: number | null) =>
+      ok(
+        t(),
+        "PUT",
+        "/usage/machines",
+        { kind: "service", iss: "api", purpose: "places", for: null },
+        { limitMicros },
+      );
+    await site(5_000_000);
+    expect(await asked("person", as("person"), 2_000_000)).toMatchObject({
+      status: 200,
+      body: {
+        limitMicros: 2_000_000,
+        siteLimitMicros: 5_000_000,
+        ownLimitMicros: 2_000_000,
+      },
+    });
+    // It never lifts the site's.
+    expect(await asked("person", as("person"), 9_000_000)).toMatchObject({
+      status: 200,
+      body: { limitMicros: 5_000_000 },
+    });
+    expect((await asked("person", as("person"), -1)).status).toBe(400);
+    expect((await asked("person", as("stranger"), 1)).status).toBe(404);
+    expect((await asked("org", as("person"), 1_000_000)).status).toBe(200);
+    expect((await asked("org", as("member"), 1)).status).toBe(403);
+    for (const [tenant, who, status] of [
+      ["person", "agent", 404],
+      ["org", "agent", 404],
+      ["org", "orgAgent", 403],
+    ] as const)
+      expect([who, (await asked(tenant, as(who), null)).status]).toEqual([
+        who,
+        status,
+      ]);
+    expect(
+      await ok(tenantName("org"), "GET", "/usage/machines", as("person")),
+    ).toMatchObject({ ownLimitMicros: 1_000_000 });
+  });
+
+  it("lists who used the most this month to the person, within its rows however many used some", async () => {
+    const tenant = env.TenantDomain.getByName(t());
+    const route = declared(TENANT_ROUTES, "GET", "/usage/machines/most");
+    const period = new Date().toISOString().slice(0, 7);
+    const fill = (n: number) =>
+      runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) => {
+        const { sql } = s.storage;
+        for (let i = 0; i < n; i++) {
+          sql.exec(
+            "INSERT OR REPLACE INTO machine_spend (period, agent_id, micros) VALUES (?, ?, ?)",
+            period,
+            i + 1,
+            i + 1,
+          );
+          sql.exec(
+            "INSERT OR REPLACE INTO machine_codespaces (period, name, micros) VALUES (?, ?, ?)",
+            period,
+            "space-" + String(i),
+            i + 1,
+          );
+        }
+        for (let i = 0; i < 20; i++) {
+          sql.exec(
+            "INSERT OR REPLACE INTO places (kind, holder, name, until) VALUES ('session', ?, ?, ?)",
+            "runner-" + String(i),
+            "p" + String(i),
+            Date.now() + 3_600_000,
+          );
+          sql.exec(
+            "INSERT OR REPLACE INTO machines (runner_id, agent_id, size, charged_to) VALUES (?, ?, 'standard-1', ?)",
+            "runner-" + String(i),
+            i + 1,
+            Date.now(),
+          );
+        }
+      });
+    for (const n of [120, 480]) {
+      await fill(n);
+      const used = await rowsOf(tenant, async () => {
+        const res = await call(
+          t(),
+          "GET",
+          "/usage/machines/most",
+          as("person"),
+        );
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ more: true, running: 20 });
+      });
+      expect(used.read, String(n)).toBeLessThanOrEqual(route.read + 10);
+    }
+    const other = await call(
+      t(),
+      "GET",
+      "/usage/machines/most",
+      as("stranger"),
+    );
+    await other.text();
+    expect(other.status).toBe(404);
   });
 
   it("tells auth when the bytes a repository's pushes counted cross 80% of the plan", async () => {

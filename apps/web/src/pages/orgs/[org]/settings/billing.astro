@@ -15,8 +15,8 @@ import { HttpError } from "@githost/lib/http-error";
 import { orgSettingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { readOrg } from "../../../../lib/account/orgs";
-import { billingOf, billingRedirect, machineTimeOf, planOf, switches } from "../../../../lib/account/billing";
-import { checkoutNote, isBillingAction } from "../../../../lib/billing";
+import { billingOf, billingRedirect, machineTimeOf, planOf, setMachineLimit, switches } from "../../../../lib/account/billing";
+import { MACHINE_LIMIT_ACTION, checkoutNote, isBillingAction } from "../../../../lib/billing";
 
 const { services } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
@@ -28,6 +28,8 @@ const here = `${orgSettingsPath(o.login)}/billing`;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const action = String(form.get("action") ?? "");
+  if (on.machines && action === MACHINE_LIMIT_ACTION)
+    return Astro.redirect(`${here}?${new URLSearchParams(await setMachineLimit(services, o.id, form))}`, 303);
   try {
     if (isBillingAction(action) && on.billing) return Astro.redirect(await billingRedirect(services, o.id, action, form, here), 303);
   } catch (e) {
@@ -53,6 +55,6 @@ const title = on.plans ? "Billing and plans" : "Usage";
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
     {plan && <PlanUsage plan={plan} level={2} id="plan" />}
     {billing && <BillingBox billing={billing} action={here} level={2} org />}
-    {machines && <MachineTime time={machines} org />}
+    {machines && <MachineTime time={machines} action={here} org />}
   </div>
 </SettingsLayout>

@@ -1629,7 +1629,28 @@ async function getTenantMachines(
   ).json<MachineTime.State>();
 }
 
-/** `PUT /usage/machines` (api `places`): the most they may cost a month. */
+/** `GET /usage/machines/most` (a principal): the same, with who used the most. */
+async function getTenantMachinesMost(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<MachineTime.Most> {
+  return (
+    await callTenant(access, ref, "GET", "/usage/machines/most")
+  ).json<MachineTime.Most>();
+}
+
+/** `PUT /usage/machines/own` (a principal): the most the account lets them cost a month itself. */
+async function setTenantOwnMachineLimit(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: MachineTime.LimitSet,
+): Promise<MachineTime.Most> {
+  return (
+    await callTenant(access, ref, "PUT", "/usage/machines/own", body)
+  ).json<MachineTime.Most>();
+}
+
+/** `PUT /usage/machines` (api `places`): the most the site lets them cost a month. */
 async function setTenantMachineLimit(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -2344,8 +2365,10 @@ export {
   admitTenantMinutes as admitMinutes,
   askTenantPlaces as askPlaces,
   getTenantMachines as machines,
+  getTenantMachinesMost as machinesMost,
   getTenantPlaces as places,
   setTenantMachineLimit as setMachineLimit,
+  setTenantOwnMachineLimit as setOwnMachineLimit,
   setTenantPlaces as setPlaces,
   chargeTenantCi as chargeCi,
   createTenant as create,
