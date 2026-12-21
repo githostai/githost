@@ -1,6 +1,10 @@
 //! Ended work: an agent's unpushed commits, branches and worktree reach githost on one
 //! `ended/<agent>/<time>` branch, and nothing the agent planted in its clone runs.
 
+// These drive githostd with stand-ins for Claude Code and its tools written as shell scripts, and
+// signal it as Unix does: on Windows, tests/walls.rs runs it with the real Claude Code instead.
+#![cfg(unix)]
+
 mod support;
 use githostd::ended::{self, Ctx, Limits};
 use std::path::{Path, PathBuf};

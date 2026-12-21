@@ -113,6 +113,17 @@ interface RunnerQueueHeard {
   readonly storedFolders: ReadonlyMap<string, number>;
 }
 
+/**
+ * The last reconcile that moved nothing (sessions-ops.ts reconcile): the sessions the report said, the
+ * answer, and the database's count of changed rows then (SQLite's total_changes, which reading costs
+ * nothing). While neither has changed, the same report gets the same answer and reads nothing.
+ */
+interface RunnerQueueReconciled {
+  readonly said: string;
+  readonly changes: number;
+  readonly answer: RunnerQueue.ReportAnswer;
+}
+
 interface RunnerQueueContext {
   readonly env: Env;
   readonly state: DurableObjectState;
@@ -122,6 +133,8 @@ interface RunnerQueueContext {
   entity: RunnerQueue.Val;
   /** Its reports since this object started; undefined before the first. */
   heard: RunnerQueueHeard | undefined;
+  /** The last reconcile that moved nothing, since this object started. */
+  reconciled: RunnerQueueReconciled | undefined;
   /** When this object started, ms: a runner not heard since may yet be in touch. */
   readonly startedAt: number;
   /** The actor queue's running message's abort (lib/queue.ts). */
@@ -140,5 +153,6 @@ export type {
   RunnerQueueContext as Context,
   RunnerQueueContextAccess as ContextAccess,
   RunnerQueueHeard as Heard,
+  RunnerQueueReconciled as Reconciled,
   RunnerQueuePorts as Ports,
 };

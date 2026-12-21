@@ -236,6 +236,7 @@ pub fn remove(home: &Path) {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     #[test]
     fn a_refreshed_pair_is_told_from_the_one_written() {
         let home = std::env::temp_dir().join(format!("githostd-login-{}", std::process::id()));

@@ -11,6 +11,7 @@
 //! wrong. `leave` takes back what the agents' folders brought into the file (the trust, and what
 //! Claude Code kept there about each agent's sessions), then deletes the copy.
 
+use crate::util::Real;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -18,7 +19,7 @@ use std::path::{Path, PathBuf};
 pub fn state_file() -> PathBuf {
     match std::env::var_os("CLAUDE_CONFIG_DIR") {
         Some(d) if !d.is_empty() => PathBuf::from(d).join(".claude.json"),
-        _ => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude.json"),
+        _ => crate::util::person_home().join(".claude.json"),
     }
 }
 
@@ -36,7 +37,7 @@ pub fn trusted(file: &Path, root: &Path) -> bool {
     std::fs::read(file)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .map(|v| v["projects"][root.display().to_string()]["hasTrustDialogAccepted"] == json!(true))
+        .map(|v| v["projects"][key(root)]["hasTrustDialogAccepted"] == json!(true))
         .unwrap_or(false)
 }
 
@@ -57,8 +58,19 @@ pub fn trust(file: &Path, root: &Path) -> Result<Outcome, String> {
     trust_with(file, root, || {})
 }
 
+/// A folder as Claude Code names it in `projects`: on Windows with `/` between its names
+/// (`C:/Data/agents`), which it writes and looks for whichever way the path came.
+fn key(root: &Path) -> String {
+    let k = root.display().to_string();
+    if cfg!(windows) {
+        k.replace('\\', "/")
+    } else {
+        k
+    }
+}
+
 fn trust_with(file: &Path, root: &Path, before_rename: impl FnMut()) -> Result<Outcome, String> {
-    let key = root.display().to_string();
+    let key = key(root);
     merge_with(
         file,
         |v| {
@@ -100,7 +112,7 @@ pub fn forget(file: &Path, root: &Path, ours: bool) -> Result<Outcome, String> {
     if !file.exists() {
         return Ok(Outcome::Already);
     }
-    let resolved = root.canonicalize().ok();
+    let resolved = root.real().ok();
     let within = |key: &str| {
         let key = Path::new(key);
         key.starts_with(root) || resolved.as_deref().is_some_and(|r| key.starts_with(r))
@@ -173,16 +185,15 @@ fn merge_with(
         }
         let mut out = serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?;
         out.push(b'\n');
-        let mode = {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::metadata(file)
-                .map(|m| m.permissions().mode() & 0o777)
-                .unwrap_or(0o600)
-        };
         let tmp = file.with_extension(format!("githostd{}", std::process::id()));
         std::fs::write(&tmp, &out).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        // The file's own mode, kept. (On Windows the new file has its folder's permissions, as it did.)
+        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(file)
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0o600);
             let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode));
         }
         before_rename();
@@ -233,7 +244,7 @@ pub fn drop_backup(file: &Path) -> Result<bool, String> {
 /// `trust` for the runner's agents' root, told to the person on stdout.
 pub fn trust_root(root: &Path) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
-    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let root = root.real().map_err(|e| e.to_string())?;
     let file = state_file();
     match trust(&file, &root)? {
         Outcome::Already => println!(
@@ -303,6 +314,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)]
     #[test]
     fn forget_takes_the_agents_folders_out_and_nothing_else() {
         let d = std::env::temp_dir().join(format!("githostd-forget-{}", std::process::id()));
@@ -313,7 +325,7 @@ mod tests {
         // record either form.
         std::os::unix::fs::symlink(d.join("real"), d.join("home")).unwrap();
         let root = d.join("home/agents");
-        let resolved = root.canonicalize().unwrap();
+        let resolved = root.real().unwrap();
         assert!(
             matches!(forget(&f, &root, true).unwrap(), Outcome::Already),
             "no file: nothing to take back, nothing written"
@@ -375,8 +387,8 @@ mod tests {
         let agent = root.join("quarry/scribe");
         let mut v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
         let theirs = json!({"hasTrustDialogAccepted": true, "allowedTools": ["Bash"], "mcpServers": {"x": {}}});
-        v["projects"][project.display().to_string()] = theirs.clone();
-        v["projects"][agent.display().to_string()] =
+        v["projects"][super::key(&project)] = theirs.clone();
+        v["projects"][super::key(&agent)] =
             json!({"hasTrustDialogAccepted": true, "lastSessionId": "e00a819e"});
         std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
         assert!(matches!(
@@ -389,15 +401,15 @@ mod tests {
             .unwrap()
             .remove("hasTrustDialogAccepted");
         assert_eq!(
-            v["projects"][project.display().to_string()],
+            v["projects"][super::key(&project)],
             kept,
             "their project keeps all but the trust"
         );
         assert_eq!(
-            v["projects"][agent.display().to_string()],
+            v["projects"][super::key(&agent)],
             json!({"lastSessionId": "e00a819e"})
         );
-        assert_eq!(v["projects"][root.display().to_string()], json!({}));
+        assert_eq!(v["projects"][super::key(&root)], json!({}));
         assert!(!trusted(&f, &root));
         assert!(matches!(
             forget(&f, &root, false).unwrap(),
