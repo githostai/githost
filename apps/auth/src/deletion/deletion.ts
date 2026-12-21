@@ -13,9 +13,13 @@ interface DeletionMark {
   readonly until: number;
 }
 
-/** What GET /deletion answers: the mark, or null for an organization that stands. */
+/**
+ * What GET /deletion answers: the mark, or null for an organization that stands, and whether the asker
+ * may restore it (an owner signed in themselves; false while it stands).
+ */
 interface DeletionView {
   readonly deletion: DeletionMark | null;
+  readonly mayRestore: boolean;
 }
 
 export type { DeletionMark as Mark, DeletionView as View };

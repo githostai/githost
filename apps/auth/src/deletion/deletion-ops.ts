@@ -93,17 +93,18 @@ async function requireOwner(
 /** GET /deletion: the mark, for whoever may know the organization (its page says why it's gone). */
 async function view(access: Account.ContextAccess): Promise<Deletion.View> {
   const mark = markOf(access.context);
-  if (mark !== undefined) await requireOwnerOrMember(access);
-  return { deletion: mark ?? null };
+  if (mark === undefined) return { deletion: null, mayRestore: false };
+  return { deletion: mark, mayRestore: await requireMember(access) };
 }
 
-/** A member of the organization (its Tenant says, 1); 404 for anyone else, the organization unseen. */
-async function requireOwnerOrMember(
-  access: Account.ContextAccess,
-): Promise<void> {
+/**
+ * A member of the organization (its Tenant says, 1); 404 for anyone else, the organization unseen.
+ * Whether they may restore it: an owner, signed in themselves.
+ */
+async function requireMember(access: Account.ContextAccess): Promise<boolean> {
   const { entity } = access.context;
   const principal = AccountOps.principalOf(access);
-  if (principal === undefined) return;
+  if (principal === undefined) return false;
   if (principal.kind !== "user") throw gone();
   const standing = await AccountOps.orgStandingOf(
     access,
@@ -111,6 +112,7 @@ async function requireOwnerOrMember(
     principal.id,
   );
   if (!standing.member) throw gone();
+  return standing.owner && principal.credential.kind === "signed-in";
 }
 
 /**
@@ -153,7 +155,7 @@ async function remove(access: Account.ContextAccess): Promise<Deletion.View> {
     return true;
   });
   if (set) await tell(access);
-  return { deletion: markOf(context) ?? null };
+  return { deletion: markOf(context) ?? null, mayRestore: true };
 }
 
 /**
@@ -186,7 +188,7 @@ async function restore(access: Account.ContextAccess): Promise<Deletion.View> {
     return true;
   });
   if (cleared) await tell(access);
-  return { deletion: null };
+  return { deletion: null, mayRestore: false };
 }
 
 function queueTold(context: Account.Context, now: number): void {

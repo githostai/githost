@@ -184,8 +184,16 @@ describe("deleting an organization", () => {
         deletion: { at, by: ACCOUNTS.person, until: at + RESTORE_WINDOW_MS },
       },
     ]);
-    // A member reads why it's gone; everything else is 404, for its owner too.
-    expect((await call(org, member, "GET", "/deletion")).status).toBe(200);
+    // A member reads why it's gone, and its owner may restore it; everything else is 404, for its
+    // owner too.
+    expect(await call(org, member, "GET", "/deletion")).toMatchObject({
+      status: 200,
+      body: { mayRestore: false },
+    });
+    expect(await call(org, owner, "GET", "/deletion")).toMatchObject({
+      status: 200,
+      body: { mayRestore: true },
+    });
     expect(
       (await call(org, await signedIn("admin"), "GET", "/deletion")).status,
     ).toBe(404);
@@ -211,7 +219,10 @@ describe("restoring an organization", () => {
         .status,
     ).toBe(403);
     const restored = await call(org, owner, "DELETE", "/deletion");
-    expect(restored).toMatchObject({ status: 200, body: { deletion: null } });
+    expect(restored).toMatchObject({
+      status: 200,
+      body: { deletion: null, mayRestore: false },
+    });
     expect(
       await deletedOrgByLogin(reads(env.directory), "octo-org"),
     ).toBeUndefined();

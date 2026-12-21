@@ -56,9 +56,4 @@ function deleteMark(sql: SqlStorage, accountId: number): boolean {
   );
 }
 
-export {
-  deletionMigrations as migrations,
-  selectMark,
-  insertMark,
-  deleteMark,
-};
+export { deletionMigrations as migrations, selectMark, insertMark, deleteMark };

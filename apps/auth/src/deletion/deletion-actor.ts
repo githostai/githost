@@ -23,17 +23,11 @@ const deletionPolicies: Queue.Policies<DeletionMessage> = {
 
 async function receiveDeletionMessage(
   access: Queue.ReceiveAccess<Account.Context>,
-  message: DeletionMessage,
+  _message: DeletionMessage,
 ): Promise<void> {
-  switch (message.type) {
-    case "deletion/told":
-      await DeletionOps.told(access.context);
-      return;
-  }
+  // deletion/told, the aspect's one message.
+  await DeletionOps.told(access.context);
 }
 
 export type { DeletionMessage as Message };
-export {
-  deletionPolicies as policies,
-  receiveDeletionMessage as receive,
-};
+export { deletionPolicies as policies, receiveDeletionMessage as receive };

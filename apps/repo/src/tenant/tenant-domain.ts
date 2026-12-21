@@ -2607,6 +2607,17 @@ class TenantDomain extends DurableObject<Env> {
       case "GET /usage":
         if (!isService(access.opened)) TenantAuth.requireOwner(access, "read");
         return json(UsageOps.usage(sql, now));
+      case "GET /usage/deletion": {
+        TenantAuth.requireOwner(access, "read");
+        const { limits, usage } = UsageOps.usage(sql, now);
+        const facts: Usage.DeletionFacts = {
+          repositories: usage.repoCount,
+          ...ListingSql.deletionCounts(sql),
+          paidPlan:
+            limits.unlimited || limits.plan === "free" ? null : limits.label,
+        };
+        return json(facts);
+      }
       default:
         return notFound();
     }

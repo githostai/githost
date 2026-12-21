@@ -548,7 +548,10 @@ void describe("a deleted organization (githost/githost#362)", () => {
       (await query(r, repoByNameQuery("harbor", "dock", true)))[0]?.id,
       dock,
     );
-    assert.equal((await accountsByIds(r, [harbor])).get(harbor)?.login, "harbor");
+    assert.equal(
+      (await accountsByIds(r, [harbor])).get(harbor)?.login,
+      "harbor",
+    );
     assert.deepEqual(await deletedOrgByLogin(r, "HARBOR"), {
       id: harbor,
       login: "harbor",

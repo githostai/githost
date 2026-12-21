@@ -519,7 +519,12 @@ function parseEvent(v: unknown): StreamEvent | null {
       const d = v.deletion;
       if (!isInt(v.accountId)) return null;
       if (d === null)
-        return { ...base, type: v.type, accountId: v.accountId, deletion: null };
+        return {
+          ...base,
+          type: v.type,
+          accountId: v.accountId,
+          deletion: null,
+        };
       return isObject(d) && isInt(d.at) && isInt(d.by) && isInt(d.until)
         ? {
             ...base,
