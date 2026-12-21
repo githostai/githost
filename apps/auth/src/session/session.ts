@@ -290,7 +290,7 @@ interface SessionView {
   readonly place: Place | null;
 }
 
-/** Why a session can't go on by itself, as its supervisors read it (the home's session moments). */
+/** Why a session can't go on by itself, in the word its page and REST say. */
 type SessionFailedWhy = "turn" | "wake-refused" | "start";
 
 interface SessionFailed {
@@ -1141,7 +1141,6 @@ type SessionRow = {
   readonly overflowed: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
-  readonly momentToldAt: number | null;
   readonly stopCause: string | null;
   readonly wakeRefused: string | null;
   readonly cause: string | null;
@@ -1178,8 +1177,6 @@ interface SessionVal extends SessionView {
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;
   readonly lastMoveSeq: number;
-  /** Its home has been told a moment of it (SessionSql.markMomentTold). */
-  readonly momentTold: boolean;
   /** Stopping: when it ends if its runner has not stopped it; null, an hour after it began. */
   readonly stopsBy: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
@@ -1408,7 +1405,6 @@ function fromSessionRow(row: SessionRow): SessionVal {
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
-    momentTold: row.momentToldAt !== null,
     stopsBy: row.stopsBy,
     doing:
       (row.activity === "working" || row.activity === "idle") &&
@@ -1686,6 +1682,13 @@ function mayBrowse(
 const UNHEARD_TOLD_MS = 10 * 60_000;
 
 /**
+ * How long a session has from coming up until nothing taking its messages counts against it: its plugin
+ * is still starting, and a mark in that time offers a restart to someone who only has to wait. As long as
+ * a page gives an agent to answer (apps/web agent-state.ts REACH.worstMs).
+ */
+const COMING_UP_MS = 60_000;
+
+/**
  * How long a running session is between turns before its home is told (session/resting), so lists say
  * it's done for now: the short gaps of a conversation tell nobody, and the turn after one told is told
  * at once. Its own page says it as the turn ends, from the session itself.
@@ -1841,6 +1844,7 @@ export {
   isSessionState as isState,
   toldOf,
   listedRetryMs,
+  COMING_UP_MS,
   UNHEARD_TOLD_MS,
   RESTING_TOLD_MS,
   readGoal,

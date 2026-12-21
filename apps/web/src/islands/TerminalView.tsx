@@ -362,9 +362,10 @@ export default function TerminalView({
       if (ws?.readyState === WebSocket.OPEN) ws.send(encode.encode(d));
     });
     // Its size is what fits here, asked for only when that changes: asking at every change would have two
-    // windows on one terminal answer each other for ever.
+    // windows on one terminal answer each other for ever. Turned to again (`back`), it takes its size back from
+    // another window of theirs that's narrower or wider, such as a phone.
     let fitted = "";
-    const refit = (): void => {
+    const refit = (back = false): void => {
       const d = f.proposeDimensions();
       if (
         d === undefined ||
@@ -373,7 +374,8 @@ export default function TerminalView({
       )
         return;
       const now = `${String(d.cols)}x${String(d.rows)}`;
-      if (now === fitted) return;
+      if (now === (back ? `${String(t.cols)}x${String(t.rows)}` : fitted))
+        return;
       fitted = now;
       t.resize(d.cols, d.rows);
       send({ resize: [d.cols, d.rows] });
@@ -383,9 +385,15 @@ export default function TerminalView({
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(refit);
+      frame = requestAnimationFrame(() => refit());
     });
     observer.observe(el);
+    const turnedTo = (): void => {
+      if (document.visibilityState === "visible") refit(true);
+    };
+    keys?.addEventListener("focus", turnedTo);
+    window.addEventListener("focus", turnedTo);
+    document.addEventListener("visibilitychange", turnedTo);
     // The page's scheme can change under it: the terminal follows.
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     const recolor = () => {
@@ -396,6 +404,9 @@ export default function TerminalView({
     return () => {
       scheme.removeEventListener("change", recolor);
       observer.disconnect();
+      keys?.removeEventListener("focus", turnedTo);
+      window.removeEventListener("focus", turnedTo);
+      document.removeEventListener("visibilitychange", turnedTo);
       cancelAnimationFrame(frame);
       typed.dispose();
       window.clearTimeout(again);

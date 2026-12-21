@@ -84,8 +84,8 @@ you can open it, and githost signs you in on the way. Each app is a site of its 
 there can't act as you. Without a domain for apps, `gh codespace ports forward 3000:3000` brings it to `localhost:3000`
 on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 
-An app one of your agents starts inside Claude Code's sandbox listens on the sandbox's own network rather than the
-codespace's, so it isn't at that address.
+If you've turned on Claude Code's sandbox, an app one of your agents starts inside it listens on the sandbox's own
+network rather than the codespace's, so it isn't at that address.
 
 ## Deleting
 

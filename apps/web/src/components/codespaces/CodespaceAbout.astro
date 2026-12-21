@@ -21,13 +21,18 @@ interface Props {
 const { c, said = false } = Astro.props;
 ---
 {/* One on its way down is among those asleep, and their heading doesn't say that. */}
+<div class:list={["ca-in", { "ca-group": said }]}>
 <div class="ca" data-live-part={`about:${c.name}`} data-standing={c.standing} data-said={said && c.state !== "ShuttingDown" ? "" : undefined}>
   <p class="ca-title"><a href={ownCodespacePath(c.name)} class="ca-name">{c.displayName}</a> <span class="ca-said"><StateLabel kind="codespace" state={c.standing} size="sm" /></span></p>
   <CodespaceFactsLine c={c} why={false} />
   {c.why !== null && c.state === "Failed" && <p class="ca-why ca-said">{c.why}</p>}
 </div>
+</div>
 <style>
-  .ca { flex: 1 1 12rem; display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
+  .ca-in { flex: 1 1 12rem; min-width: 0; }
+  /* Whether it's in a group is the page's, and stays; whether the heading has said it moves on with the rest. */
+  .ca-group .ca[data-said] .ca-said { display: none; }
+  .ca { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
   .ca-title { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); min-width: 0; }
   .ca-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
   .ca-why { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
