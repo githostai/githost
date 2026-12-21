@@ -206,7 +206,7 @@ function imageBox(box: HTMLElement): void {
       "end",
     );
     // The box that asked is gone, so writing goes on just after the picture (from Preview, in Write).
-    if (text.hidden) q("[data-md-view=write]")?.click();
+    if (text.hidden !== false) q("[data-md-view=write]")?.click();
     else text.focus();
     text.dispatchEvent(new Event("input", { bubbles: true }));
     say(`Uploading ${f.name === "" ? "the image" : f.name}…`);
