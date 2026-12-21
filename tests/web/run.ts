@@ -5294,6 +5294,97 @@ jobs:
   );
 
   await check(
+    "webhooks: an organization's owner adds one that hears a repository made after it, and each delivery names its repository; nobody else finds the page; axe-clean",
+    async () => {
+      const asAda = `Bearer ${ada.token}`;
+      const text = (html: string) =>
+        html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      await api("POST", "/api/v3/admin/organizations", {
+        body: { login: "hookworks", admin: "ada" },
+      });
+      const list = "/orgs/hookworks/settings/hooks";
+      const empty = await b.get(list);
+      expect(
+        empty.status === 200 &&
+          empty.html.includes("No webhooks yet") &&
+          empty.html.includes(`href="${list}/new"`),
+        `${list} with none: ${String(empty.status)}`,
+      );
+      const form = await b.get(`${list}/new`);
+      const added = await b.post(`${list}/new`, {
+        action: "add",
+        url: "https://org.hooked.invalid/in",
+        content_type: "json",
+        which: "pick",
+        events: "issues",
+        ssl: "on",
+        active: "1",
+      });
+      expect(
+        added.status === 303 && (added.location ?? "").includes("did=added"),
+        `adding: ${String(added.status)} ${text(added.html).slice(0, 300)}`,
+      );
+      const page = (added.location ?? "").split("?")[0] ?? "";
+      await api("POST", "/api/v3/orgs/hookworks/repos", {
+        auth: asAda,
+        body: { name: "later", private: true, auto_init: true },
+      });
+      await api("POST", "/api/v3/repos/hookworks/later/issues", {
+        auth: asAda,
+        body: { title: "Heard by the organization" },
+      });
+      let seen = "";
+      for (let i = 0; i < 60 && !text(seen).includes("hookworks/later"); i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        seen = (await b.get(page)).html;
+      }
+      expect(
+        text(seen).includes("issues.opened") &&
+          text(seen).includes("hookworks/later"),
+        `${page}: the later repository's issue isn't listed`,
+      );
+      const delivery =
+        /id="delivery-(\d+)"(?:(?!id="delivery-)[\s\S])*?issues\.opened/.exec(
+          seen,
+        )?.[1] ?? "";
+      const opened = await b.get(`${page}?delivery=${delivery}`);
+      expect(
+        opened.status === 200 &&
+          opened.html.includes("Heard by the organization"),
+        `${page}?delivery=${delivery}: ${String(opened.status)}`,
+      );
+      const edit = await b.get(`${page}/edit`);
+      for (const [where, html] of [
+        [list, (await b.get(list)).html],
+        [`${list}/new`, form.html],
+        [`${page}/edit`, edit.html],
+        [`${page}?delivery=${delivery}`, opened.html],
+      ] as const) {
+        const v = await audit(where, html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      const c = browser();
+      await c.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      for (const at of [list, `${list}/new`, page, `${page}/edit`]) {
+        const r = await c.get(at);
+        expect(
+          r.status === 404 && !r.html.includes("hooked.invalid"),
+          `someone else at ${at}: ${String(r.status)}`,
+        );
+      }
+      const deleted = await b.post(page, { action: "delete" });
+      expect(
+        deleted.status === 303 &&
+          (deleted.location ?? "").includes("did=deleted"),
+        `deleting: ${String(deleted.status)}`,
+      );
+    },
+  );
+
+  await check(
     "people: a reader sees everyone with a role on the repository, grouped Admin / Write / Read, each with its source; the code page links it; axe-clean",
     async () => {
       const c = browser();

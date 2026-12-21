@@ -16,6 +16,7 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as WatchesOnceArm from "../watches/watches-once-arm.ts";
+import * as WebhooksEvents from "../webhooks/webhooks-events.ts";
 import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
 import * as EventsSql from "./events-sql.ts";
 import type * as Events from "./events.ts";
@@ -124,7 +125,7 @@ function recordEvent(
   WatchesOnceArm.eventRecorded(
     context.sql,
     event,
-    WebhooksOps.githubEvents(event),
+    WebhooksEvents.githubEvents(event),
   );
   return seq;
 }

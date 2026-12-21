@@ -419,7 +419,10 @@ function deliveryPorts(
   return {
     sends,
     ports: {
-      domain: (repoId) => ({
+      tenant: () => {
+        throw new Error("a repository's own hook asked an organization");
+      },
+      repo: (repoId) => ({
         fetch: (input, init) => {
           sends.domainCalls += 1;
           return env.RepoDomain.getByName("r" + String(repoId)).fetch(
@@ -808,8 +811,9 @@ describe("delivery", () => {
     expect(calls.log.length).toBeLessThanOrEqual(
       bound("POST", "/webhooks/:webhook_id(\\d+)/prepare"),
     );
+    // One fewer than an organization's hook's, whose body its repository gives first.
     expect(sends.domainCalls + sends.requests.length).toBe(
-      DELIVERY_SUBREQUESTS,
+      DELIVERY_SUBREQUESTS - 1,
     );
     const [req] = sends.requests;
     if (req === undefined) throw new Error("no request");
@@ -959,7 +963,7 @@ describe("delivery", () => {
     await processBatch(env, batch, ports);
     expect(outcome).toEqual(["ack", "ack", "ack", "ack", "retry 0", "retry 0"]);
     expect(sends.domainCalls + sends.requests.length).toBe(
-      4 * DELIVERY_SUBREQUESTS,
+      4 * (DELIVERY_SUBREQUESTS - 1),
     );
   });
 

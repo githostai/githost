@@ -42,6 +42,7 @@ import * as CiSql from "./ci-sql.ts";
 import { writesHere } from "./ci-stop-ops.ts";
 import { overLimitWords } from "../repo/over-limit.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
+import * as WebhooksEvents from "../webhooks/webhooks-events.ts";
 import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
 
 /**
@@ -84,7 +85,7 @@ const OID = /^[0-9a-f]{40}$/;
 function pullActionOf(event: Events.Def): string | undefined {
   if (event.subject.kind !== "pull") return undefined;
   return (
-    WebhooksOps.githubEvents(event).find((w) => w.event === "pull_request")
+    WebhooksEvents.githubEvents(event).find((w) => w.event === "pull_request")
       ?.action ?? undefined
   );
 }
@@ -199,7 +200,7 @@ function releaseDispatchesFor(
   const at = RefsSql.select(sql, ref);
   const sha = at?.peeled ?? at?.oid;
   if (sha === undefined || !OID.test(sha)) return [];
-  return WebhooksOps.githubEvents(event).flatMap((w) =>
+  return WebhooksEvents.githubEvents(event).flatMap((w) =>
     w.event === "release" &&
     w.action !== null &&
     !(draft && DRAFT_QUIET.has(w.action))
@@ -663,7 +664,10 @@ async function eventBodyOf(
   const access = { context, claims: undefined, iss: undefined };
   const ev = WebhooksOps.eventAt(access, Number(seq));
   if (ev === null) return undefined;
-  return eventBody(access, ev, WebhooksOps.eventFacts(ev), { event, action });
+  return eventBody(access, ev, WebhooksEvents.eventFacts(ev), {
+    event,
+    action,
+  });
 }
 
 /**

@@ -47,6 +47,7 @@ import type * as Notify from "../notify/notify.ts";
 import { GHOST_ID } from "../export/export-named.ts";
 import { isEnded } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as WebhooksEvents from "../webhooks/webhooks-events.ts";
 import type * as Wiki from "../wiki/wiki.ts";
 import { MAX_PEOPLE } from "../tenant/ingest/ingest.ts";
 import type * as Ingest from "../tenant/ingest/ingest.ts";
@@ -227,6 +228,20 @@ function sendsOf(
     sends.push({ to: "tenant", item: removed("repository-purged") });
   for (const item of translate(sql, repo, event))
     sends.push({ to: "tenant", item });
+  // An organization's webhooks hear every repository it owns (tenant/org-hooks): what they'd be told
+  // of, never the content, which the repository gives when a delivery is built. A repository doesn't know
+  // what kind of owner it has, or whether it keeps any hooks: the Tenant does, and drops what none takes.
+  const told = WebhooksEvents.githubEvents(event);
+  if (told.length > 0)
+    sends.push({
+      to: "tenant",
+      item: {
+        type: "repo/hooks",
+        repoId: repo.repoId,
+        eventSeq: event.seq,
+        events: told,
+      },
+    });
   if (savedWork(event)) return sends;
   NotifyRecord.record({ sql, entity: repo }, event, {
     put(dest, item) {

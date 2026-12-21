@@ -4,6 +4,7 @@ import * as FactsActor from "./facts/facts-actor.ts";
 import * as IngestActor from "./ingest/ingest-actor.ts";
 import * as ListingActor from "./listing/listing-actor.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
+import * as OrgHooksActor from "./org-hooks/org-hooks-actor.ts";
 import * as OrgCodespacesActor from "./org-codespaces/org-codespaces-actor.ts";
 import * as PlacesActor from "./places/places-actor.ts";
 import * as ReachActor from "./reach/reach-actor.ts";
@@ -18,6 +19,7 @@ type TenantMessage =
   | ListingActor.Message
   | MachineTimeActor.Message
   | OrgCodespacesActor.Message
+  | OrgHooksActor.Message
   | PlacesActor.Message
   | ReachActor.Message
   | RetentionActor.Message
@@ -43,6 +45,8 @@ async function receiveTenantMessage(
       return MachineTimeActor.receive(access, message);
     case "codespaces/look":
       return OrgCodespacesActor.receive(access, message);
+    case "org-hooks/fanout":
+      return OrgHooksActor.receive(access, message);
     case "places/free":
     case "places/lapsed":
       return PlacesActor.receive(access, message);
@@ -86,6 +90,7 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...ListingActor.policies,
   ...MachineTimeActor.policies,
   ...OrgCodespacesActor.policies,
+  ...OrgHooksActor.policies,
   ...PlacesActor.policies,
   ...ReachActor.policies,
   ...RetentionActor.policies,

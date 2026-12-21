@@ -3590,7 +3590,6 @@ function fakeWebhooks(s: Sent): Answer | undefined {
   const asked: unknown = s.body;
   const url = field(asked, "url");
   const hook: Webhooks.Val = {
-    repoId: 501,
     webhookId: 1,
     name: "web",
     active: field(asked, "active") !== false,

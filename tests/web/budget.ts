@@ -406,6 +406,10 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/audit-log.astro": 9,
   // The shell's 2, readOrg's 4 and the Tenant's list of types; a form, readOrg and one write.
   "orgs/[org]/settings/issue-types.astro": 8,
+  "orgs/[org]/settings/hooks/index.astro": 8, // the org (3), its webhooks (1), plus the shell's
+  "orgs/[org]/settings/hooks/[id].astro": 11, // the org (3), the hook, a page of its deliveries, the one opened and their repositories' names, plus the shell's; a ping, redelivery or delete is 1
+  "orgs/[org]/settings/hooks/new.astro": 8, // the org (3), the add, plus the shell's
+  "orgs/[org]/settings/hooks/[id]/edit.astro": 9, // the org (3), the hook, and the change, plus the shell's
   "orgs/[org]/settings/blocked_users.astro": 8, // the org (who you are in it), whom it blocks and their names (2), plus the shell's
   "orgs/[org]/settings/repositories.astro": 9,
   "settings/repositories.astro": 6,

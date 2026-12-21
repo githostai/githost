@@ -577,6 +577,18 @@ const MAX_PEOPLE = 50;
  * How a repository's issues stand among their dependencies, where another issue's change moved them:
  * those a closed or reopened issue blocks or is blocked by. At most Reviews.MAX_BLOCKS an event.
  */
+interface RepoHooksEvent extends StreamEventBase {
+  readonly type: "repo/hooks";
+  readonly repoId: number;
+  /** The event's place in the repository's own log, which builds a delivery's body from it. */
+  readonly eventSeq: number;
+  /** GitHub's events it is: `issues` `labeled`. */
+  readonly events: readonly {
+    readonly event: string;
+    readonly action: string | null;
+  }[];
+}
+
 interface ReviewBlocksEvent extends StreamEventBase {
   readonly type: "review/blocks";
   readonly repoId: number;
@@ -606,6 +618,7 @@ type RepoEvent =
   | ReviewUpsertEvent
   | ReviewPeopleEvent
   | ReviewBlocksEvent
+  | RepoHooksEvent
   | ReviewRemovedEvent
   | WikiPageEvent
   | WikiPageRemovedEvent;
@@ -655,6 +668,7 @@ type DeliverAnswer =
   | { readonly resendFrom: number };
 
 export type {
+  RepoHooksEvent,
   StreamKind,
   StreamRef,
   StreamEvent,
