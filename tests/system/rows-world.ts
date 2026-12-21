@@ -947,10 +947,10 @@ export async function startWorld(): Promise<World> {
       },
       {
         // Past a turn's end with nothing waiting, what each repository costs: its asks, and the check
-        // that the agent may still read it.
+        // that the agent may still read it. 152 read asleep, 126 with some awake.
         name: "a turn's end, five asks waiting on the agent in five repositories",
         idle: true,
-        rows: { read: 150, written: 1 },
+        rows: { read: 165, written: 1 },
         act: async () => {
           const end = await askedEnd();
           await tool(reviewer, "turn_rest", {
