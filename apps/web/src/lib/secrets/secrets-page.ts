@@ -36,6 +36,7 @@ import {
   type Choice,
   type Chosen,
   type Place,
+  type ListedSecret,
   type Secret,
   type SecretPut,
   type Visibility,
@@ -101,7 +102,7 @@ export interface FormView {
 
 export interface ListView {
   readonly mode: "list";
-  readonly secrets: readonly Secret[];
+  readonly secrets: readonly ListedSecret[];
   /** A delete that didn't happen, in words. */
   readonly failed: string | undefined;
 }

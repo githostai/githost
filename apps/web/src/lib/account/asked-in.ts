@@ -11,7 +11,7 @@ import type { Services } from "../services/request";
 import { asksYou, type Spoke } from "./spoke-words";
 import { askWords } from "./ask-words.ts";
 
-export { askWords, type Quoted } from "./ask-words.ts";
+export { askShown, askWords, type Quoted } from "./ask-words.ts";
 
 /** Where the rows asked the viewer: repositories by id, named as they read them, and each agent's question by login. */
 export interface AskedIn {

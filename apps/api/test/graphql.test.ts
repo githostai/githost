@@ -1579,6 +1579,80 @@ describe("POST /api/graphql", () => {
       expect(s.authorization).toMatch(/^Bearer \S+$/);
   });
 
+  it("lists a body's edits newest first, each with the text it left, the created text last (githost#416)", async () => {
+    // Two edits kept: version 1 replaced "first", version 2 replaced "second"; the body now is ISSUE's.
+    const kept = (thing: string) => ({
+      status: 200,
+      body: {
+        items:
+          thing === "issue/1/body"
+            ? [
+                {
+                  version: 2,
+                  actor: 101,
+                  reason: "edit",
+                  at: 3000,
+                  bytes: 8,
+                  prior: '"second"',
+                },
+                {
+                  version: 1,
+                  actor: 101,
+                  reason: "edit",
+                  at: 2000,
+                  bytes: 7,
+                  prior: '"first"',
+                },
+              ]
+            : [],
+      },
+    });
+    const query =
+      "query($o:String!,$n:String!){ repository(owner:$o,name:$n){ issue(number:1){ userContentEdits(first:10){ totalCount nodes{ editor{ login } diff } } } } }";
+    const w = fakeWorld({
+      repo: (s) =>
+        s.method === "GET" && s.path.split("?")[0] === "/issues/versions"
+          ? kept(new URL("http://x" + s.path).searchParams.get("thing") ?? "")
+          : graphqlRepo(s),
+      project: graphqlProject,
+      tenant: graphqlTenant,
+    });
+    const r = await gql(w, query, { o: "acceptance", n: "pin" });
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          issue: {
+            userContentEdits: {
+              totalCount: 3,
+              nodes: [
+                { editor: { login: "mona" }, diff: ISSUE.body },
+                { editor: { login: "mona" }, diff: "second" },
+                { editor: { login: "mona" }, diff: "first" },
+              ],
+            },
+          },
+        },
+      },
+      errors: [],
+    });
+    bounded(r);
+    // Who may not see the history (the Repo's 404) reads none.
+    const hidden = fakeWorld({
+      repo: (s) =>
+        s.method === "GET" && s.path.split("?")[0] === "/issues/versions"
+          ? { status: 404, body: { type: "not-found", message: "Not Found" } }
+          : graphqlRepo(s),
+      project: graphqlProject,
+      tenant: graphqlTenant,
+    });
+    expect(
+      answerOf(await gql(hidden, query, { o: "acceptance", n: "pin" })),
+    ).toEqual({
+      data: { repository: { issue: { userContentEdits: null } } },
+      errors: [],
+    });
+  });
+
   it("answers an assignee's databaseId as GraphQL's Int, null for an agent's id past it (gh issue view)", async () => {
     // mona/scout, an agent made before ids were kept under 2^31: its id fails Int, so it answers null
     // and the rest of the answer stands, instead of the whole query failing as gh saw it.
@@ -3047,6 +3121,13 @@ describe("POST /api/graphql refuses before any call", () => {
     );
     expect(JSON.stringify(r.body)).toContain("RESOURCE_LIMITS_EXCEEDED");
     expect(r.planned).toBeGreaterThan(GRAPHQL_SUBREQUESTS);
+  });
+
+  it("a body's edits under a list, one history read each (githost#416)", async () => {
+    const r = await refusedBeforeCalls(
+      '{ repository(owner:"o",name:"r"){ issues(first:5){ nodes{ userContentEdits(first:5){ totalCount } } } } }',
+    );
+    expect(JSON.stringify(r.body)).toContain("RESOURCE_LIMITS_EXCEEDED");
   });
 
   it("a source under a list, which would grow with the list", async () => {
