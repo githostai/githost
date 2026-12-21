@@ -891,6 +891,23 @@ function selectMergedAs(
     .toArray();
 }
 
+/** The pulls that merged as one of `oids`, the newest `limit`, as a release's notes name them. */
+function selectNoted(
+  sql: SqlStorage,
+  oids: readonly Repo.Oid[],
+  limit: number,
+): { number: number; title: string; authorId: number }[] {
+  return sql
+    .exec<{ number: number; title: string; authorId: number }>(
+      "SELECT p.number, i.title, i.author_id AS authorId " +
+        "FROM pulls p JOIN issues i ON i.number = p.number " +
+        "WHERE p.merged_oid IN (SELECT value FROM json_each(?)) ORDER BY p.merged_at DESC, p.number DESC LIMIT ?",
+      JSON.stringify(oids),
+      limit,
+    )
+    .toArray();
+}
+
 /** A merged pull request's opener. */
 interface Brought {
   readonly number: number;
@@ -2894,6 +2911,7 @@ export {
   selectProposedAt,
   selectCommitPulls,
   selectMergedAs,
+  selectNoted,
   selectMergedInto,
   selectMergedWithHead,
   insertRevision,

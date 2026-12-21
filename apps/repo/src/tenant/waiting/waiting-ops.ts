@@ -104,6 +104,7 @@ interface Word {
   readonly repoId: number | null;
   readonly thing: string | null;
   readonly at: number;
+  readonly asks?: true | undefined;
 }
 
 /**
@@ -153,13 +154,14 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   let lapsed: Word | undefined;
   for (const w of words) {
     const until = untilOf(w.account, w.at);
-    const { on, account, repoId, thing } = w;
+    const { on, account, repoId, thing, asks } = w;
     if (until > now)
       facts.push({
         on,
         person: !isAgentId(account),
         until,
         what: { account, repoId, thing },
+        ...(asks === true ? { asks } : {}),
       });
     else if (
       until > now - LAPSED_MS &&
@@ -217,9 +219,18 @@ function reviewersOf(stored: string): number[] {
 function spoken(rows: ReturnType<typeof WaitingSql.selectSpoken>): Word[] {
   const last = new Map<number, (typeof rows)[number]>();
   for (const r of rows) if (!last.has(r.otherId)) last.set(r.otherId, r);
-  return [...last].flatMap(([account, { direction, at }]) =>
+  return [...last].flatMap(([account, { direction, at, asks }]) =>
     direction === "sent"
-      ? [{ on: "message" as const, account, repoId: null, thing: null, at }]
+      ? [
+          {
+            on: "message" as const,
+            account,
+            repoId: null,
+            thing: null,
+            at,
+            ...(asks === 1 ? { asks: true as const } : {}),
+          },
+        ]
       : [],
   );
 }

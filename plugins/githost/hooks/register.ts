@@ -1821,7 +1821,7 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
 /** Whose or what a pending thing is, as `turn_rest` takes it; undefined where githost didn't say. */
 function whatOf(w: Obj): Obj | undefined {
   const of = Object.fromEntries(
-    ["account", "repo_id", "thing"].flatMap((k) =>
+    ["account", "repo_id", "thing", "asks"].flatMap((k) =>
       w[k] === undefined ? [] : [[k, w[k]]],
     ),
   );

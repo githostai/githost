@@ -1,7 +1,7 @@
 ---
 title: "Say where a Project stands"
 date: "2026-12-20"
-order: 1
+order: 4
 docs:
   label: "Say where it stands"
   href: "/docs/using/projects#say-where-it-stands"
