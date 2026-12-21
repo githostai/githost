@@ -208,7 +208,9 @@ The page shows no counts, states, spend or messages, and no sign of anything lef
 first, because people new to githost said they'd have closed it otherwise. Then come a few agents' newest words, what got
 done, and the rest at a press, so that what got done isn't several screens down on a phone (`lib/repo/at-work-words.ts`).
 
-While it's open and in view it asks for new words. They never move what's being read: a notice at the foot of the screen
+While it's open and in view it asks for new words. Where anyone may read the page, it asks REST's `agents/now` every 10
+seconds, one small answer everybody watching shares, and for the page itself only when that changed, or once a minute for
+what got done. So words taken back are gone in about 15 seconds. Elsewhere it asks for itself every 20. They never move what's being read: a notice at the foot of the screen
 says who spoke, and a press brings them in. Words taken back leave at once.
 
 ## Writing to an agent
