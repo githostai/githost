@@ -30,6 +30,10 @@
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
 //!   `{ports: [{port, program, since}]}`, `since` when the program started.
+//! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
+//!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back byte for byte, a
+//!   WebSocket's too. The page's own `Origin` comes as `x-githost-app-origin`, since a request with an
+//!   `Origin` is refused here.
 //! - `GET /shell?cols=&rows=`: a WebSocket to a login shell on a pty, in the agent's folder, with
 //!   its session's environment. Binary frames are the pty's bytes both ways; a text frame
 //!   `{"resize":[cols,rows]}` resizes it. Closing the socket hangs the shell up.
@@ -69,6 +73,16 @@ pub fn key() -> &'static str {
 
 /// Connections the door answers at once (shells included).
 const MAX_OPEN: usize = 32;
+/// Connections taken at once, whatever they turn out to ask.
+#[cfg(unix)]
+const MAX_CONNECTIONS: usize = MAX_OPEN + MAX_APP;
+#[cfg(not(unix))]
+const MAX_CONNECTIONS: usize = MAX_OPEN;
+/// A request's head, at most: an app's cookies and a long address are in it.
+const MAX_HEAD: usize = 64 << 10;
+/// Requests to apps' ports carried at once, beside those: a page can ask for a hundred files together.
+#[cfg(unix)]
+const MAX_APP: usize = 256;
 /// Entries `/ls` lists.
 const MAX_ENTRIES: usize = 2000;
 /// Bytes `/file` reads at once.
@@ -94,6 +108,9 @@ pub struct Door {
     last: Mutex<Instant>,
     shells: AtomicUsize,
     open: AtomicUsize,
+    /// Requests to apps' ports being carried.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "no app's port on Windows"))]
+    apps: AtomicUsize,
 }
 
 impl Door {
@@ -113,6 +130,7 @@ impl Door {
             last: Mutex::new(Instant::now()),
             shells: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
+            apps: AtomicUsize::new(0),
         }))
     }
 
@@ -165,7 +183,7 @@ pub fn serve(door: Arc<Door>, port: u16) -> std::io::Result<u16> {
     let bound = l.local_addr()?.port();
     std::thread::spawn(move || {
         for mut s in l.incoming().flatten() {
-            if door.open.fetch_add(1, Ordering::SeqCst) >= MAX_OPEN {
+            if door.open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
                 door.open.fetch_sub(1, Ordering::SeqCst);
                 let _ = s.write_all(&plain(503, "too many connections at once; try again"));
                 continue;
@@ -205,15 +223,15 @@ fn linger(mut s: TcpStream) {
 }
 
 /// One request's head.
-struct Head {
-    method: String,
-    path: String,
-    query: Vec<(String, String)>,
-    headers: Vec<(String, String)>,
+pub(crate) struct Head {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) query: Vec<(String, String)>,
+    pub(crate) headers: Vec<(String, String)>,
 }
 
 impl Head {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
@@ -237,7 +255,7 @@ fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Head>> {
             return Ok(None);
         }
         total += n;
-        if total > 16 << 10 {
+        if total > MAX_HEAD {
             return Ok(None);
         }
         let l = l.trim_end_matches(['\r', '\n']).to_string();
@@ -308,11 +326,28 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         return w.write_all(&answer);
     }
     // A page left open asks these by itself, to hear of the month's limit or a new port: that's nobody in it.
-    if h.path != "/lately" && h.path != "/ports" {
+    // What an app's page asks for is nobody in it either, unless githost says a person opened it.
+    let looks = h.path == "/port" && h.header("x-githost-visit").is_none();
+    if h.path != "/lately" && h.path != "/ports" && !looks {
         door.touch();
     }
     if h.path == "/health" {
         return w.write_all(&plain(200, "ok"));
+    }
+    #[cfg(unix)]
+    if h.path == "/port" {
+        if door.apps.fetch_add(1, Ordering::SeqCst) >= MAX_APP {
+            door.apps.fetch_sub(1, Ordering::SeqCst);
+            return w.write_all(&plain(503, "too many requests at once; try again"));
+        }
+        let carried = crate::app_port::carry(&h, r, w);
+        door.apps.fetch_sub(1, Ordering::SeqCst);
+        return carried;
+    }
+    // Beside those, so a page's many requests never keep a person out of their files and terminals.
+    let apps = door.apps.load(Ordering::SeqCst);
+    if door.open.load(Ordering::SeqCst).saturating_sub(apps) > MAX_OPEN {
+        return w.write_all(&plain(503, "too many connections at once; try again"));
     }
     // githost's containers are Linux: neither a tunnel nor a shell is served anywhere else.
     #[cfg(unix)]
@@ -385,6 +420,7 @@ fn reason(status: u16) -> &'static str {
         413 => "Content Too Large",
         426 => "Upgrade Required",
         500 => "Internal Server Error",
+        502 => "Bad Gateway",
         503 => "Service Unavailable",
         _ => "Error",
     }
@@ -409,6 +445,11 @@ fn refusal_type(status: u16) -> &'static str {
 
 /// An answer: a success's word as plain text, a refusal as githost's own `{message, type}`.
 fn plain(status: u16, text: &str) -> Vec<u8> {
+    plain_with(status, text, &[])
+}
+
+/// `plain`, with these headers beside its own.
+pub(crate) fn plain_with(status: u16, text: &str, more: &[(&str, &str)]) -> Vec<u8> {
     let (kind, body) = if status >= 400 {
         (
             "application/json",
@@ -417,8 +458,9 @@ fn plain(status: u16, text: &str) -> Vec<u8> {
     } else {
         ("text/plain; charset=utf-8", format!("{text}\n"))
     };
+    let more: String = more.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {}\r\nContent-Type: {kind}\r\n{more}Cache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         reason(status),
         body.len()
     )

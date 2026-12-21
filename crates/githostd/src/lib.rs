@@ -2,6 +2,9 @@
 //! docs/contributing/runners.md for why.
 
 pub mod api;
+// The machine door's `/port`: only githost's containers serve it.
+#[cfg(unix)]
+mod app_port;
 pub mod cause;
 pub mod claude_login;
 pub mod cli;
