@@ -320,6 +320,30 @@ export default async function walk(w: Walk): Promise<void> {
     });
   });
 
+  await part("issue templates", async () => {
+    const put = (file: string, text: string) =>
+      api("PUT", `${HOST}/contents/.github/ISSUE_TEMPLATE/${file}`, {
+        message: `Add ${file}`,
+        content: Buffer.from(text).toString("base64"),
+      });
+    await put(
+      "bug.md",
+      '---\nname: Something broke\nabout: A page, a push or a run that doesn\'t do what it should\ntitle: "[bug] "\nlabels: bug\n---\n## What happened\n\n## What you expected\n',
+    );
+    await put(
+      "release.md",
+      "---\nname: Plan a release\nabout: What goes out, when, and who's on call for it\n---\n## What's in it\n\n## When\n",
+    );
+    await put(
+      "config.yml",
+      'blank_issues_enabled: true\ncontact_links:\n  - name: Ask the team\n    url: https://example.com/harbor-chat\n    about: "For a question that isn\'t work to track yet"\n',
+    );
+    await cut("issue-templates", "/harbor/host/issues/new", {
+      el: ".choose",
+      window: 780,
+    });
+  });
+
   await part("a Project", async () => {
     await page.goto(`${base}/orgs/harbor/projects`);
     await page.locator("summary", { hasText: "New project" }).first().click();
@@ -393,6 +417,33 @@ export default async function walk(w: Walk): Promise<void> {
       // The first column is No Status, which is empty here.
       el: ".pj-slot:nth-child(2), .pj-slot:nth-child(3)",
       phone: ".pj-slot:nth-child(2)",
+    });
+
+    // A draft given to two people, open beside the board.
+    const who = await api<{ node_id: string }[]>(
+      "GET",
+      "/api/v3/repos/harbor/host/assignees",
+    );
+    const { data } = await api<{
+      data: { organization: { projectV2: { id: string } } };
+    }>("POST", "/api/graphql", {
+      query: `query { organization(login: "harbor") { projectV2(number: ${String(path.split("/").pop())}) { id } } }`,
+    });
+    await api("POST", "/api/graphql", {
+      query:
+        'mutation($p: ID!, $a: [ID!]) { addProjectV2DraftIssue(input: {projectId: $p, title: "Plan the winter haul-out", body: "Which boats come out first, and who books the crane.", assigneeIds: $a}) { projectItem { id } } }',
+      variables: {
+        p: data.organization.projectV2.id,
+        a: who.slice(0, 2).map((u) => u.node_id),
+      },
+    });
+    await cut("draft-assignees", `${path}/views/1`, {
+      el: ".pj-pane",
+      window: 780,
+      ready: async (p) => {
+        await p.getByText("Plan the winter haul-out").first().click();
+        await p.locator(".pj-pane").waitFor();
+      },
     });
 
     // A comment with a picture in it: the board, as someone would show it.
