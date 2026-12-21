@@ -54,6 +54,10 @@ const LOOK: std::time::Duration = std::time::Duration::from_secs(1);
 /// its waiters, whichever port that one waits for, and drops it if none is ready at that instant
 /// (go/tunnels' remoteForwardedPorts), so `ports forward 3000:3000 5173:5173` can miss a single one.
 const TELL: u8 = 4;
+/// How many times running a port is said in one look, each after gh has replied to the last. gh's waits
+/// stand in line, and one handed another's port goes to the back: ports said once each, in the same order
+/// every look, can go to each other's waits every time, and neither forward ever starts.
+const SAY: usize = 4;
 /// A WebSocket message, at most.
 const MAX_MESSAGE: usize = 1 << 20;
 
@@ -143,10 +147,15 @@ async fn tell_of_new(state: Arc<State>) {
             continue;
         }
         let Some(ssh) = state.ssh.get() else { continue };
-        for port in state.to_tell(&listening().await) {
+        for port in said(&state.to_tell(&listening().await)) {
             let _ = ssh.forward_tcpip("127.0.0.1".into(), u32::from(port)).await;
         }
     }
+}
+
+/// What gh is told in one look, in order: each port `SAY` times running.
+fn said(ports: &[u16]) -> impl Iterator<Item = u16> + '_ {
+    ports.iter().flat_map(|p| std::iter::repeat_n(*p, SAY))
 }
 
 impl Host for State {
@@ -497,6 +506,32 @@ fn tokio_stream_of<T: Send + 'static>(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// gh's waits (go/tunnels' WaitForForwardedPort), in line: each word goes to the first, which is done if
+    /// it's the port it waits for and goes to the back if not. Answers those still waiting.
+    fn still_waiting(line: &[u16], told: impl Iterator<Item = u16>) -> Vec<u16> {
+        let mut line = std::collections::VecDeque::from(line.to_vec());
+        for port in told {
+            if let Some(first) = line.pop_front()
+                && first != port
+            {
+                line.push_back(first);
+            }
+        }
+        line.into()
+    }
+
+    #[test]
+    fn every_port_gh_waits_for_is_heard_however_its_waits_stand() {
+        // Said once each, look after look, two waits standing the other way round hear only each other's.
+        let once = [5173, 5174].repeat(usize::from(TELL));
+        assert_eq!(still_waiting(&[5174, 5173], once.into_iter()).len(), 2);
+        for line in [[5173, 5174, 3000], [5174, 5173, 3000], [3000, 5174, 5173]] {
+            assert!(still_waiting(&line, said(&[3000, 5173, 5174])).is_empty());
+        }
+        // One whose app isn't up yet keeps waiting, and doesn't keep the other from hearing.
+        assert_eq!(still_waiting(&[5174, 5173], said(&[5173])), [5174]);
+    }
 
     #[test]
     fn an_app_closing_ends_the_channel_and_gh_closing_leaves_it_to_answer() {
