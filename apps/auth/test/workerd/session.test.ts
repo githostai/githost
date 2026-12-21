@@ -8150,14 +8150,14 @@ describe("an agent's machine (program#394)", () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
-    const body = JSON.stringify({ files: ["a"], message: "First" });
+    const body = { files: ["a"], message: "First" };
     const res = await SessionClient.machine(
       { AccountDomain: env.AccountDomain, token: await seal("person") },
       { accountId: AGENT },
       "commit",
       new Request(
         "https://web/-/machine/commit?path=shop&author_name=hubot&author_name=x&author_email=hubot%40example.com",
-        { method: "PUT", body },
+        { method: "PUT", body: JSON.stringify(body) },
       ),
     );
     expect(res.status).toBe(204);

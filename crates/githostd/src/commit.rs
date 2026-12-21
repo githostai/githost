@@ -29,8 +29,9 @@ pub struct Ask {
 }
 
 /// How it ended. `why` is a word the page tells apart: `nothing` to commit, `merging`, `branch` (that name can't be
-/// made), `hook`, `git` (it said why, in what it printed), and of the push `detached`, `no-remote`, `behind` (somebody
-/// else pushed first), `refused` or `push`.
+/// made), `hook`, `git` (it said why, in what it printed), and of the push `detached`, `no-remote`, `upstream` (the
+/// branch follows one of another name, so git won't guess which was meant), `behind` (somebody else pushed first),
+/// `refused` or `push`.
 #[derive(Debug, Default, PartialEq, serde::Serialize)]
 pub struct Done {
     /// The commit made, whole.
@@ -213,13 +214,15 @@ impl Git<'_> {
         {
             return Ok(Err("merging"));
         }
-        let before = self.ask(&["symbolic-ref", "-q", "--short", "HEAD"]);
+        let before = self.ask(&["symbolic-ref", "-q", "HEAD"]);
         if let Some(branch) = &ask.branch {
             // `check-ref-format --branch` refuses what would read as an option.
             if self
                 .ask(&["check-ref-format", "--branch", branch])
                 .is_none()
-                || !self.run(&["switch", "-c", branch], b"", told)?.0
+                || !self
+                    .run(&["switch", "--no-track", "-c", branch], b"", told)?
+                    .0
             {
                 return Ok(Err("branch"));
             }
@@ -255,9 +258,12 @@ impl Git<'_> {
         }
         if let Some(branch) = &ask.branch {
             // Back to where it was, with nothing on the branch it made.
-            if let Some(b) = before
-                && self.ask(&["switch", "--quiet", &b]).is_some()
-            {
+            // The commit is the same one, so only what HEAD names changes.
+            let back = match &before {
+                Some(b) => self.ask(&["symbolic-ref", "HEAD", b]),
+                None => self.ask(&["switch", "--quiet", "--detach"]),
+            };
+            if back.is_some() {
                 let _ = self.ask(&["branch", "--quiet", "-D", branch]);
             }
         }
@@ -275,36 +281,18 @@ impl Git<'_> {
             .any(|h| runs(&dir.join(h)))
     }
 
-    /// Push the branch the clone is on. None when it's there.
+    /// Push the branch the clone is on, as `git push` would, making its upstream when it has none. None when it's
+    /// there. Where it goes is git's to say: a branch made from `origin/main` follows it, and sending it there by
+    /// that alone would put on `main` what nobody meant to.
     fn push(&self, told: &mut dyn FnMut(&str)) -> std::io::Result<Option<&'static str>> {
-        let Some(branch) = self.ask(&["symbolic-ref", "-q", "--short", "HEAD"]) else {
+        if self.ask(&["symbolic-ref", "-q", "HEAD"]).is_none() {
             return Ok(Some("detached"));
-        };
-        let remote = self.ask(&["config", &format!("branch.{branch}.remote")]);
-        let merge = self.ask(&["config", &format!("branch.{branch}.merge")]);
-        let (ok, said) = match (remote, merge) {
-            (Some(remote), Some(merge)) => self.run(
-                &["push", "--porcelain", &remote, &format!("HEAD:{merge}")],
-                b"",
-                told,
-            )?,
-            _ => {
-                let remotes = self.ask(&["remote"]).unwrap_or_default();
-                let Some(remote) = remotes
-                    .lines()
-                    .find(|r| *r == "origin")
-                    .or(remotes.lines().next())
-                else {
-                    return Ok(Some("no-remote"));
-                };
-                let to = format!("HEAD:refs/heads/{branch}");
-                self.run(
-                    &["push", "--porcelain", "--set-upstream", remote, &to],
-                    b"",
-                    told,
-                )?
-            }
-        };
+        }
+        if self.ask(&["remote"]).is_none_or(|r| r.is_empty()) {
+            return Ok(Some("no-remote"));
+        }
+        let push = ["-c", "push.autoSetupRemote=true", "push", "--porcelain"];
+        let (ok, said) = self.run(&push, b"", told)?;
         Ok((!ok).then(|| refusal(&said)))
     }
 }
@@ -314,6 +302,8 @@ fn refusal(said: &str) -> &'static str {
     let has = |words: &[&str]| words.iter().any(|w| said.contains(w));
     if has(&["(fetch first)", "(non-fast-forward)"]) {
         "behind"
+    } else if has(&["does not match\nthe name of your current branch"]) {
+        "upstream"
     } else if has(&[
         "[remote rejected]",
         "error: 403",
@@ -524,6 +514,42 @@ mod tests {
             t.go(serde_json::json!({ "push": true })).0.why,
             Some("no-remote")
         );
+    }
+
+    #[test]
+    fn a_branch_that_follows_another_is_never_pushed_onto_it() {
+        let t = tried("upstream");
+        t.sh("git switch -qc fix origin/main; echo mine >> a");
+        let main = t.sh("git --git-dir=../up.git rev-parse main");
+        let (done, said) =
+            t.go(serde_json::json!({ "files": ["a"], "message": "x", "push": true }));
+        assert_eq!((done.pushed, done.why), (false, Some("upstream")), "{said}");
+        assert!(done.commit.is_some());
+        assert_eq!(t.sh("git --git-dir=../up.git rev-parse main"), main);
+        // One the page makes follows nothing, whatever the clone's settings say of new branches.
+        t.sh("git config branch.autoSetupMerge always; echo more >> a");
+        let (done, said) = t.go(serde_json::json!({
+            "files": ["a"], "message": "y", "branch": "own", "push": true,
+        }));
+        assert_eq!((done.pushed, done.why), (true, None), "{said}");
+        assert_eq!(done.commit, Some(t.sh("git rev-parse origin/own")));
+        assert_eq!(t.sh("git --git-dir=../up.git rev-parse main"), main);
+    }
+
+    #[test]
+    fn a_failed_commit_goes_back_to_no_branch_too() {
+        let t = tried("detached");
+        t.sh(
+            "printf '#!/bin/sh\\nexit 1\\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+              git switch -q --detach; echo mine >> a",
+        );
+        let state = "git status --porcelain; git rev-parse HEAD; git branch";
+        let before = t.sh(state);
+        let (done, said) = t.go(serde_json::json!({
+            "files": ["a"], "message": "x", "branch": "other",
+        }));
+        assert_eq!(done.why, Some("hook"), "{said}");
+        assert_eq!(t.sh(state), before);
     }
 
     #[test]

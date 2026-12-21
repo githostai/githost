@@ -68,7 +68,7 @@ function recordedOf(v: unknown): Timeline.Recorded {
     typeof v.steering !== "boolean"
   )
     return contract(
-      "each message is {id, at, accountId, direction, fromId, fromKind, toId, toKind, text, session, via?, steering}",
+      "each message is {id, at, accountId, direction, fromId, fromKind, toId, toKind, text, session, via?, steering, asks?}",
     );
   if ((v.direction === "sent" ? v.fromId : v.toId) !== v.accountId)
     return contract("a message is the agent's own: sent by it or to it");
@@ -85,6 +85,7 @@ function recordedOf(v: unknown): Timeline.Recorded {
     session: v.session,
     via: v.via ?? null,
     steering: v.steering,
+    ...(v.asks === true ? { asks: true } : {}),
   };
 }
 

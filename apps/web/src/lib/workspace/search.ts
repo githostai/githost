@@ -42,6 +42,7 @@ export async function searchFiles(
   const res = await fetch(
     machineUrl(agent, "search", {
       page,
+      asked: "1",
       ...on("case"),
       ...on("word"),
       ...on("regex"),

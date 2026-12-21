@@ -140,6 +140,10 @@ export function outcome(
       return no(
         `${made}: somebody pushed to ${branch} first. Bring theirs in with git pull in the terminal, then push.`,
       );
+    case "upstream":
+      return no(
+        `${made}: ${branch} follows a branch of another name, so it isn't pushed from here. Push it from the terminal, or commit on a new branch.`,
+      );
     case "refused":
       return no(`${made}: ${branch} wouldn't take it.`, true);
     default:

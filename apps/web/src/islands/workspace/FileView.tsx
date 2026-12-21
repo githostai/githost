@@ -71,6 +71,8 @@ interface Props {
   shown: boolean;
   at: At | undefined;
   elsewhere: DraftAt | undefined;
+  /** Opened by the page on arriving, as it was left: nobody asked for it just now. */
+  arriving: boolean;
   /** What's changed in it since the default branch, if anything is. */
   change: { readonly clone: string; readonly file: ChangedFile } | undefined;
   /** Counts up each time it's to open on what changed in it. */
@@ -117,6 +119,7 @@ function TextFile({
   change,
   toChanges,
   elsewhere,
+  arriving,
   onState,
   ref,
 }: Props): ReactNode {
@@ -132,14 +135,26 @@ function TextFile({
   const [state, setState] = useState<FileState | undefined>();
   const [text, setText] = useState("");
   const editor = useRef<OpenFile>(null);
+  /** The newest the machine has said of it while there was no editor to tell. */
+  const heard = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    let gone = false;
-    void readFile(agent, path).then((r) => {
-      if (!gone) setRead(r);
-    });
+    const run = { gone: false };
+    void (async () => {
+      let r = await readFile(agent, path, arriving ? "arriving" : "asked");
+      // It changed while it was being read: what was read is already old.
+      if (
+        r.kind === "text" &&
+        heard.current !== undefined &&
+        heard.current !== r.etag
+      )
+        r = await readFile(agent, path, "again");
+      heard.current = undefined;
+      if (!run.gone) setRead(r);
+    })();
     return () => {
-      gone = true;
+      run.gone = true;
     };
+    // Read once, however it came to be open.
   }, [agent, path]);
   // Sent to a line: that's in the text, not in what's read.
   useEffect(() => {
@@ -161,7 +176,10 @@ function TextFile({
     ref,
     () => ({
       save: async () => editor.current?.save(),
-      changed: (etag) => editor.current?.changed(etag),
+      changed: (etag) => {
+        if (editor.current === null) heard.current = etag;
+        else editor.current.changed(etag);
+      },
       goTo: (line, end) => editor.current?.goTo(line, end),
       focus: () => editor.current?.focus(),
     }),
@@ -237,7 +255,7 @@ function TextFile({
             className="btn-link"
             onClick={() => {
               setRead(undefined);
-              void readFile(agent, path).then(setRead);
+              void readFile(agent, path, "asked").then(setRead);
             }}
           >
             Try again

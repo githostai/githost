@@ -177,10 +177,15 @@ export default function CodeEditor({
     setFirstCame(first_ === undefined ? 0 : v.state.doc.lineAt(first_).number);
   }, []);
 
+  const early = useRef<{ theirs: string; tag: string } | undefined>(undefined);
   const bringIn = useCallback(
     (theirs: string, tag: string): void => {
       const v = view.current;
-      if (v === undefined) return;
+      // Heard before the editor is made, which is usual when following opens a file just as it changes.
+      if (v === undefined) {
+        early.current = { theirs, tag };
+        return;
+      }
       const a = arrived(file.current, v.state.doc.toString(), theirs, tag);
       file.current = a.file;
       setEtag(tag);
@@ -283,6 +288,10 @@ export default function CodeEditor({
       // What they left here, brought up to what the file is now.
       if (left !== undefined && left.file.inFile !== first.text)
         bringIn(first.text, first.etag);
+      const heard = early.current;
+      early.current = undefined;
+      if (heard !== undefined && heard.tag !== file.current.etag)
+        bringIn(heard.theirs, heard.tag);
       if (left !== undefined) {
         // The copy there from before the reload is under the name this window had then.
         if (left.tab !== undefined) sender().takeOver(left.tab);
@@ -337,7 +346,7 @@ export default function CodeEditor({
         }
         if (tag === file.current.etag || saving.current !== undefined) return;
         void (async () => {
-          const r = await readFile(agent, path, true);
+          const r = await readFile(agent, path, "again");
           if (r.kind === "text" && r.etag !== file.current.etag) {
             ends.current = r.ends;
             setTrouble((had) => (had?.kind === "gone" ? undefined : had));

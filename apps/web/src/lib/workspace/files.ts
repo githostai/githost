@@ -53,10 +53,18 @@ async function why(
 export async function readFile(
   agent: string,
   path: string,
-  again = false,
+  /** `asked`, somebody pressed for it; `again`, the page reads it by itself, on news; `arriving`, it was open before. */
+  how: "asked" | "again" | "arriving",
 ): Promise<Read> {
   const res = await fetch(
-    machineUrl(agent, "file", { path, ...(again ? { auto: "1" } : {}) }),
+    machineUrl(agent, "file", {
+      path,
+      ...(how === "asked"
+        ? { asked: "1" }
+        : how === "again"
+          ? { auto: "1" }
+          : {}),
+    }),
     { credentials: "same-origin" },
   ).catch(() => null);
   if (res === null || !res.ok) {

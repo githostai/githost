@@ -16,7 +16,7 @@ export async function list(
   /** Asked by the page on news, so that nobody counts as being there. */
   byItself = false,
 ): Promise<MachineListing> {
-  const query = byItself ? { path, auto: "1" } : { path };
+  const query = byItself ? { path, auto: "1" } : { path, asked: "1" };
   const res = await fetch(machineUrl(agent, "ls", query), {
     credentials: "same-origin",
   });

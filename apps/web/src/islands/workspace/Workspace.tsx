@@ -62,6 +62,8 @@ export interface Opening {
   readonly follow?: boolean | undefined;
   /** Open it on what changed in it. */
   readonly changes?: boolean | undefined;
+  /** Opened by the page on arriving, as it was left, and not by anybody just now. */
+  readonly arriving?: boolean | undefined;
   /** Put the keyboard in it. Otherwise it stays where it was, in the tree or a terminal. */
   readonly focus?: boolean | undefined;
 }
@@ -112,6 +114,7 @@ interface Tab {
   readonly focus: number;
   /** Counts up each time it's to open on what changed in it. */
   readonly toChanges: number;
+  readonly arriving: boolean;
 }
 
 /** Something being named at the head of the tree. */
@@ -261,6 +264,7 @@ export default function Workspace({
         passing: true,
         follow,
         at,
+        arriving: what.arriving === true,
         focus: focus ?? 0,
         toChanges: toChanges ?? 0,
       };
@@ -339,7 +343,7 @@ export default function Workspace({
       arrived.current = true;
       if (left.size > 0) {
         for (const path of left) {
-          openFile({ path });
+          openFile({ path, arriving: true });
           keepTab(path);
         }
         if (were !== undefined) setOn(were.on);
@@ -349,18 +353,18 @@ export default function Workspace({
       if (narrow()) return;
       const top = readmeIn("", folder);
       if (top !== undefined) {
-        openFile({ path: top });
+        openFile({ path: top, arriving: true });
         return;
       }
       const clones = folder.entries.filter((e) => e.branch !== undefined);
       const [only] = clones;
       if (only === undefined || clones.length > 1) return;
-      const l = await list(agent, only.name).catch(() => undefined);
+      const l = await list(agent, only.name, true).catch(() => undefined);
       if (l === undefined) return;
       setListings((m) => new Map(m).set(only.name, l));
       setOpen((had) => new Set(had).add(only.name));
       const readme = readmeIn(only.name, l);
-      if (readme !== undefined) openFile({ path: readme });
+      if (readme !== undefined) openFile({ path: readme, arriving: true });
     })();
     // Once, on arriving.
   }, []);
@@ -383,7 +387,7 @@ export default function Workspace({
       if (drafts.size === 0) return;
       setElsewhere(drafts);
       for (const path of drafts.keys()) {
-        openFile({ path });
+        openFile({ path, arriving: true });
         keepTab(path);
       }
     })();
@@ -1129,6 +1133,7 @@ export default function Workspace({
               at={t.at}
               focus={t.focus}
               elsewhere={elsewhere.get(t.path)}
+              arriving={t.arriving}
               change={changed.get(t.path)}
               toChanges={t.toChanges}
               onState={(path, s) => {
