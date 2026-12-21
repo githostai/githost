@@ -944,6 +944,11 @@ fn a_wake_that_loses_the_mcp_is_reported_and_a_copy_is_followed() {
             .is_empty(),
         "a transcript went up for a session whose program said off"
     );
+    assert!(
+        fake.calls("/api/runner/sessions/s-bob-1/changes")
+            .is_empty(),
+        "nor what it hadn't pushed"
+    );
 }
 
 /// Stopped and started again at once, with Claude Code still taking the session for running: it makes
@@ -2011,6 +2016,53 @@ fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
     assert_eq!(fake.state.0.lock().unwrap().change_pieces, 0);
     fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": { "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" }, "session": "s-finn-1" }));
     assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+}
+
+/// What an agent hasn't pushed reaches githost as its turn ends, by name and not by what it says; the same again isn't
+/// sent, and what changed since is said as it's ended.
+#[test]
+fn what_an_agent_hasnt_pushed_reaches_githost_when_it_changes() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    let app = r.home.join("agents/finn/app");
+    std::fs::create_dir_all(&app).unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "-q", "-b", "fix"])
+        .current_dir(&app)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    std::fs::write(app.join("draft.txt"), "one line\nand its words\n").unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    let a = ack_of(&fake, "f1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let said = |f: &Fake| -> Vec<serde_json::Value> {
+        f.calls("/api/runner/sessions/s-finn-1/changes")
+            .into_iter()
+            .map(|c| c.2)
+            .collect()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    while said(&fake).is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let file = |name: &str, added: u32| json!({ "path": name, "was": null, "added": added, "deleted": 0, "gone": false, "new": true });
+    let clone = |files: Vec<serde_json::Value>| json!({ "clones": [{ "path": "app", "branch": "fix", "commits": 0, "total": files.len(), "unsure": false, "files": files }] });
+    // Several ticks on, it has still been said once.
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    assert_eq!(said(&fake), [clone(vec![file("draft.txt", 2)])]);
+    std::fs::remove_file(app.join("draft.txt")).unwrap();
+    std::fs::write(app.join("later.txt"), "x\n").unwrap();
+    fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+    assert_eq!(said(&fake).last(), Some(&clone(vec![file("later.txt", 1)])));
 }
 
 /// A turn that writes as it goes, in a session that stays up after it: what the turn wrote last

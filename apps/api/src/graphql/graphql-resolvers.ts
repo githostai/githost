@@ -276,12 +276,23 @@ function pageConnection<V, T>(
         : { from: at.from, skip: at.skip + i + 1 };
     return { node: make(v), cursor: encodeCursor(after) };
   });
-  return connection(
+  const c = connection(
     out,
     total,
     rest || page.next !== null,
     at.from !== "" || at.skip > 0,
   );
+  // An empty page with more to look through still says where from: a client that goes on without a
+  // cursor (gh does) would ask for the first page for ever.
+  return out.length > 0 || rest || page.next === null
+    ? c
+    : {
+        ...c,
+        pageInfo: {
+          ...c.pageInfo,
+          endCursor: encodeCursor({ from: page.next, skip: 0 }),
+        },
+      };
 }
 
 /** A connection whose total is read only when asked for (a list whose page has no count). */
@@ -1907,20 +1918,8 @@ class PullRequestNode extends Conversation {
         ? null
         : new RepositoryNode(this.ctx, undefined, factsOf({ dir: fork, view }));
     }
-    return new RepositoryNode(this.ctx, undefined, {
-      id: fork.id,
-      owner: { id: fork.ownerId, login: fork.owner, type: fork.ownerType },
-      name: fork.name,
-      visibility: null,
-      description: null,
-      defaultBranch: null,
-      createdAt: iso(fork.createdAt),
-      updatedAt: null,
-      pushedAt: null,
-      permission: null,
-      settings: null,
-      parentId: null,
-    });
+    // Its names too are for its readers: the page's forks in one read.
+    return await this.ctx.itemRepository(fork.id);
   }
   async headRepositoryOwner(): Promise<ActorNode | null> {
     const p = await this.pull();

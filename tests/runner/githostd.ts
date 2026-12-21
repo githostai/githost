@@ -729,6 +729,23 @@ async function main(): Promise<void> {
   );
 
   await check(
+    "what it hasn't pushed: githost names the file, and not what it says",
+    async () => {
+      const said = await until("what it hasn't pushed", 30, async () => {
+        const r = await call<{ seen_at: string | null }>(
+          "GET",
+          `${sessionsPath}/${session}/changes`,
+          person.token,
+        );
+        return r.status === 200 && r.json.seen_at !== null ? r.text : undefined;
+      });
+      console.log(`  ${said}`);
+      must(said.includes('"scratch.txt"'), "scratch.txt isn't in it");
+      must(!said.includes("not committed"), "it says what the file holds");
+    },
+  );
+
+  await check(
     "idle: githost sees it asleep, and its transcript shows the MCP accepted the session token",
     async () => {
       await until("asleep", 60, async () =>

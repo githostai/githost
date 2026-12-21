@@ -18,6 +18,8 @@ const OPEN_READS: ReadonlySet<string> = new Set([
   "GET /tree",
   "GET /grant",
   "GET /session/list",
+  // One it proposed: what it says, and how far its start got (propose_program).
+  "GET /proposals/:id",
 ]);
 
 /** The changes open to a connection. */
@@ -26,6 +28,9 @@ const OPEN_CHANGES: ReadonlySet<string> = new Set([
   "POST /session",
   // What each of its requests costs, charged by mcp on its seal.
   "POST /rate/charge",
+  // A program for its person to look at and press themselves (propose_program). Pressing stays theirs.
+  "POST /proposals",
+  "PUT /proposals/:id",
 ]);
 
 /** Whether a connection may ask for `route` today. */

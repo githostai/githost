@@ -10,7 +10,8 @@
 // a page can't set a header on one.
 //
 // A shell is one WebSocket held from the browser to the door: a fixed number of calls, whatever is typed.
-// The object relays it, so it knows when the visit ends.
+// It joins a terminal that githostd keeps (terminals.rs), so its end isn't the terminal's, and a page left
+// open with nobody using it is nobody in the machine: only what's typed or printed counts.
 
 /** The door's port in the container (machine_door.rs). */
 const DOOR_PORT = 7703;
@@ -41,6 +42,8 @@ const OPS = new Set([
   "file",
   "tar",
   "lately",
+  "changes",
+  "diff",
   "ports",
   "health",
 ]);
@@ -51,6 +54,8 @@ type MachineOp =
   | "file"
   | "tar"
   | "lately"
+  | "changes"
+  | "diff"
   | "ports"
   | "health";
 
@@ -70,7 +75,8 @@ function newDoorKey(): string {
 
 /**
  * Relays a shell's socket from the door (machine-shell.ts, which only a Worker compiles): the answer to give
- * the caller, `touch` on each keystroke and `ended` once when either end closes.
+ * the caller, `touch` on whatever is typed or printed (the binary frames: a text frame is only the page's
+ * and the door's own talk, terminals.rs) and `ended` once when either end closes.
  */
 type ShellPipe = (
   door: unknown,
@@ -83,7 +89,18 @@ interface DoorPort {
 }
 
 /** The query a machine call may pass to the door: only these names, each once. */
-const PASSED = ["path", "offset", "length", "within", "cols", "rows"];
+const PASSED = [
+  "path",
+  "file",
+  "offset",
+  "length",
+  "within",
+  "terminal",
+  "as",
+  "cols",
+  "rows",
+  "asked",
+];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
   const out = new URLSearchParams();
@@ -95,9 +112,9 @@ function doorUrl(op: MachineOp, search: URLSearchParams): string {
   return "http://door/" + op + (q === "" ? "" : "?" + q);
 }
 
-/** The visits under way in this object: open shells, and when anything was last done. */
+/** The visits under way in this object: open SSH connections, and when anything was last done. */
 class Visits {
-  #shells = 0;
+  #tunnels = 0;
   #lastAt = 0;
 
   touch(now: number): void {
@@ -105,18 +122,18 @@ class Visits {
   }
 
   opened(now: number): void {
-    this.#shells += 1;
+    this.#tunnels += 1;
     this.#lastAt = now;
   }
 
   closed(now: number): void {
-    this.#shells = Math.max(0, this.#shells - 1);
+    this.#tunnels = Math.max(0, this.#tunnels - 1);
     this.#lastAt = now;
   }
 
-  /** Whether someone is in the machine: a shell open, or something done lately. */
+  /** Whether someone is in the machine: an SSH connection open, or something done lately. */
   under(now: number): boolean {
-    return this.#shells > 0 || now - this.#lastAt < VISIT_IDLE_MS;
+    return this.#tunnels > 0 || now - this.#lastAt < VISIT_IDLE_MS;
   }
 }
 
@@ -135,10 +152,15 @@ async function relay(
 ): Promise<Response> {
   const url = doorUrl(op, new URL(request.url).searchParams);
   const headers = new Headers({ [DOOR_HEADER]: key });
-  // A page left open asks what changed lately, and what's listening, by itself: that's nobody in it.
-  if (op !== "lately" && op !== "ports") visits.touch(now());
+  // What a page left open asks by itself is nobody in it: what changed lately (to hear of the month's limit), the
+  // agent's changes, what's listening, and its terminal joined again when a connection drops.
+  if (!["lately", "changes", "ports", "shell"].includes(op))
+    visits.touch(now());
   if (op === "shell" || op === "tunnel") {
     headers.set("Upgrade", "websocket");
+    // Whose terminals: githostd shows a person only their own.
+    const by = request.headers.get(BY_HEADER);
+    if (by !== null) headers.set(BY_HEADER, by);
     const res = await port.fetch(url, { headers });
     const door: unknown = Reflect.get(res, "webSocket");
     if (res.status !== 101 || door === null || door === undefined) {
@@ -147,10 +169,12 @@ async function relay(
         headers: { "content-type": "text/plain; charset=utf-8" },
       });
     }
-    visits.opened(now());
+    if (op === "tunnel") visits.opened(now());
     return pipe(door, {
       touch: () => visits.touch(now()),
-      ended: () => visits.closed(now()),
+      ended: () => {
+        if (op === "tunnel") visits.closed(now());
+      },
     });
   }
   // `content-digest` both ways: the door keeps nothing damaged on its way in, and the page checks

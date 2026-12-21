@@ -5,6 +5,8 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/runner/0004-tables.sql";
+import migration0005 from "../../migrations/runner/0005-revoked-by.sql";
+import migration0006 from "../../migrations/runner/0006-ends.sql";
 import back0001 from "../../migrations/runner-back/0001-by-agents.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as Runner from "./runner.ts";
@@ -12,6 +14,8 @@ import * as Runner from "./runner.ts";
 /** The runner aspect's migrations, spread into the Domain's list. Append only. */
 const runnerMigrations: readonly Migration[] = [
   { aspect: "runner", version: 4, name: "tables", sql: migration0004 },
+  { aspect: "runner", version: 5, name: "revoked-by", sql: migration0005 },
+  { aspect: "runner", version: 6, name: "ends", sql: migration0006 },
   // Where a computer's credential was found leaked: a table, and an aspect, of its own.
   {
     aspect: "runner-key-found",
@@ -33,7 +37,7 @@ const runnerMigrations: readonly Migration[] = [
 const KEY_FOUND_AGAIN_MS = 24 * 3600_000;
 
 const RUNNER_COLUMNS =
-  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt";
+  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt, madeWith, endsAt";
 const PLACEMENT_COLUMNS = "accountId, agentId, runnerId, since";
 
 function selectRunner(
@@ -135,7 +139,7 @@ function insertRunner(
     .exec<Runner.Row>(
       "INSERT INTO Runner (" +
         RUNNER_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?) RETURNING " +
         RUNNER_COLUMNS,
       params.accountId,
       params.id,
@@ -149,6 +153,8 @@ function insertRunner(
       params.lastUsedAt ?? null,
       params.revokedAt ?? null,
       params.revokedBy ?? null,
+      params.madeWith ?? null,
+      params.endsAt ?? null,
     )
     .one();
   return Runner.fromRow(row);
@@ -214,6 +220,37 @@ function revokeRunner(
     )
     .toArray()[0];
   return row === undefined ? undefined : Runner.fromRow(row);
+}
+
+/** A live computer's end, moved to `endsAt` (the caller keeps the earlier). */
+function setRunnerEnd(sql: SqlStorage, ref: Runner.Ref, endsAt: number): void {
+  sql.exec(
+    "UPDATE Runner SET endsAt = ? WHERE accountId = ? AND id = ? AND revokedAt IS NULL",
+    endsAt,
+    ref.accountId,
+    ref.id,
+  );
+}
+
+/** A page of the live computers `createdBy` added here by `by`, by RunnerAddedBy. */
+function listAddedBy(
+  sql: SqlStorage,
+  accountId: number,
+  createdBy: number,
+  by: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ id: string }>(
+      "SELECT id FROM Runner INDEXED BY RunnerAddedBy WHERE accountId = ? AND createdBy = ? AND " +
+        "kind = 'local' AND revokedAt IS NULL AND createdAt <= ? LIMIT ?",
+      accountId,
+      createdBy,
+      by,
+      limit,
+    )
+    .toArray()
+    .map((row) => row.id);
 }
 
 /** Its socket opened or closed at `link.at`: kept unless what's kept is as new. Whether it was. */
@@ -496,6 +533,8 @@ export {
   countLiveRunners as countLive,
   insertRunner as insert,
   setRunnerCapacity as setCapacity,
+  setRunnerEnd as setEnd,
+  listAddedBy,
   revokeRunner as revoke,
   linkRunner as link,
   setKeyFound,
