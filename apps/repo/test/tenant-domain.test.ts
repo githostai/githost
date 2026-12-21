@@ -19,7 +19,10 @@ import * as ReachToldOps from "../src/tenant/reach/reach-told-ops.ts";
 import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
 import {
-  evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads as directoryReads } from "@githost/directory/d1";
 import type {
@@ -2427,6 +2430,24 @@ describe("usage notices", () => {
     for (let i = 0; i < 4; i++)
       await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
     expect(await noticesQueued()).toEqual([]);
+  });
+
+  it("is held to the default plan as it wakes with no limits kept, as an account from before plans is", async () => {
+    const org = tenantName("org");
+    const stub = () => env.TenantDomain.getByName(org);
+    await runInDurableObject(stub(), (_i: unknown, state: DurableObjectState) =>
+      state.storage.sql.exec("DELETE FROM limits RETURNING id").toArray(),
+    );
+    await evictDurableObject(stub());
+    expect(await ok(org, "GET", "/usage", repoSvc("usage"))).toMatchObject({
+      limits: {
+        unlimited: false,
+        plan: "open",
+        label: "Open",
+        repoCount: 100_000,
+        page: expect.stringMatching(/^http:.*\/orgs\/.+\/settings\/billing$/),
+      },
+    });
   });
 
   it("refuses in the numbers and the name its account has now, whatever it kept", async () => {

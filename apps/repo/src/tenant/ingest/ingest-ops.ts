@@ -1032,7 +1032,8 @@ function applyEvent(
       DirectorySql.renameAccount(sql, e.accountId, e.login);
       ListingSql.setNames(sql, e.accountId, { login: e.login });
       // Its limits' refusals and warnings name the payer, and link its plan page.
-      if (e.accountId === owner) UsageOps.followPlan(sql, UsageOps.payerOf(context));
+      if (e.accountId === owner)
+        UsageOps.followPlan(sql, UsageOps.payerOf(context));
       return true;
     case "account/profile":
       DirectorySql.setAccountName(sql, e.accountId, e.name);

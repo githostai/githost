@@ -101,11 +101,11 @@ export default defineConfig({
           SERVICE_PUBLIC_KEYS: TEST_KEYS.servicePublic,
           KEYS_PUBLIC_KEYS: TEST_KEYS.boxPublic,
           PUBLIC_ORIGIN: "http://127.0.0.1:8787",
-          // The default limits nothing, so only a test that gives an account "free" is held to it.
+          // The default is past what any test uses: one that means to reach a limit gives the account "free".
           PLANS: JSON.stringify({
             default: "open",
             plans: {
-              open: { label: "Open" },
+              open: { label: "Open", limits: { repositories: 100_000 } },
               free: {
                 label: "Free",
                 limits: { ciMinutes: 2000, storage: 1e9, repositories: 100 },
