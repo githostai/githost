@@ -466,6 +466,12 @@ interface CredentialVerified {
   readonly rate: Rate.State | null;
   /** What a web session's row says of it; null for every other kind. */
   readonly viewer: CredentialViewer | null;
+  /**
+   * The permissions an agent's grant gives it, whichever credential it presents; absent for anyone else, and
+   * for an agent no grant limits. Beside the seal and never in it: it's for telling the agent what it may do
+   * (api's X-Githost-Token-Permissions). What decides is the grant itself, read at its home on each call.
+   */
+  readonly grantScopes?: Readonly<Record<string, "read" | "write">> | undefined;
 }
 
 /** POST /sessions and POST /sessions/oidc: a new web session. Its text is shown once. */

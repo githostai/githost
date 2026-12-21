@@ -221,7 +221,7 @@ async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
       },
       who.rate,
     );
-  recordCredential(request, who.caller.principal);
+  recordCredential(request, who.caller);
   const backup = await exportTokenReader(
     env,
     who.caller.principal,
