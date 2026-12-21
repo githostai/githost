@@ -1,67 +1,66 @@
 // The hooks Worker: a repository's hooks,
-// run in the Worker Loader's sandbox, in a leaf that holds no secret, no storage and no binding but
-// the Loader. repo calls it by service binding, which is the only way in:
-// it has no public route, and nothing it holds needs a claim to guard it.
+// run in the Worker Loader's sandbox, in a Worker that holds no secret and no storage. repo calls it by
+// service binding, which is the only way in: it has no public route, and nothing it holds needs a
+// claim to guard it.
 //
-// Three JSON routes, one Loader call each: POST /register, /pre-receive and /event. Each loads the
+// Four JSON routes, one Loader call each: POST /register, /pre-receive, /event and /call. /call runs one
+// hook that may call githost's API, through a door made for that run (door.ts), for as long as
+// CALLS_WALL_MS; what else is said here holds for it too. Each loads the
 // repository's register.ts beside the runtime (sandbox.ts) with no network and no bindings, under
 // HOOK_LIMITS, raced against HOOKS_WALL_MS, and answers what the runtime said, unchecked: repo
 // checks it. A call that didn't run answers why (hooks off, timed out, threw), never a 5xx.
-import type { ExportedHandler, WorkerLoader } from "@cloudflare/workers-types";
+import type {
+  ExportedHandler,
+  Fetcher,
+  WorkerLoader,
+  WorkerStub,
+} from "@cloudflare/workers-types";
+import { RpcTarget } from "cloudflare:workers";
 import {
+  CALLS_LIMITS,
+  CALLS_WALL_MS,
   HOOK_LIMITS,
   HOOKS_WALL_MS,
   ROUTES,
   type HooksAnswer,
   type HooksBundle,
 } from "./contract.ts";
+import { openDoor, type Door } from "./door.ts";
 import type { HooksEnv } from "./env.ts";
 import { mainModule, RUNTIME_VERSION } from "./sandbox.ts";
+import type { DoorAnswer } from "./types.ts";
 
 /** The date hook isolates run at (config/worker-config.ts COMPATIBILITY_DATE). */
 const COMPATIBILITY_DATE = "2026-12-01";
 
 class TimedOut extends Error {}
 
-/**
- * One call to `b`'s isolate, at `path` with `input` as its JSON body: no network, no bindings,
- * CPU-capped; raced against HOOKS_WALL_MS.
- */
-async function call(
-  loader: WorkerLoader,
-  b: HooksBundle,
-  path: string,
-  input: unknown,
-): Promise<HooksAnswer> {
-  const t = Date.now();
-  const worker = loader.get(`${b.key}:${b.bundle}:${RUNTIME_VERSION}`, () =>
+/** `b`'s isolate, warm or loaded: no network, no bindings. Each call into it sets its own limits. */
+const isolate = (loader: WorkerLoader, b: HooksBundle): WorkerStub =>
+  loader.get(`${b.key}:${b.bundle}:${RUNTIME_VERSION}`, () =>
     Promise.resolve({
       compatibilityDate: COMPATIBILITY_DATE,
       mainModule: "main.js",
       modules: { "main.js": mainModule(), "register.js": b.code },
       globalOutbound: null,
       env: {},
-      limits: HOOK_LIMITS,
+      // The most any call into it gets: getEntrypoint can only lower them.
+      limits: CALLS_LIMITS,
     }),
   );
+
+/** What `run` came to, raced against `wallMs`. */
+async function timed(
+  run: () => Promise<unknown>,
+  wallMs: number,
+): Promise<HooksAnswer> {
+  const t = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const run = async (): Promise<unknown> => {
-      const res = await worker.getEntrypoint().fetch(`https://hook${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input ?? null),
-      });
-      if (!res.ok) throw new Error(`the runtime answered ${res.status}`);
-      return res.json();
-    };
     const result = await Promise.race([
       run(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new TimedOut("timed out")),
-          HOOKS_WALL_MS,
-        );
+        timer = setTimeout(() => reject(new TimedOut("timed out")), wallMs);
       }),
     ]);
     return { ran: true, result, ms: Date.now() - t };
@@ -71,12 +70,76 @@ async function call(
       ran: false,
       why: timedOut ? "timeout" : "threw",
       message: timedOut
-        ? `timed out after ${HOOKS_WALL_MS / 1000} s`
+        ? `timed out after ${wallMs / 1000} s`
         : `couldn't run: ${e instanceof Error ? e.message : String(e)}`,
       ms: Date.now() - t,
     };
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/** One call to `b`'s isolate, at `path` with `input` as its JSON body, under HOOK_LIMITS and HOOKS_WALL_MS. */
+function call(
+  loader: WorkerLoader,
+  b: HooksBundle,
+  path: string,
+  input: unknown,
+): Promise<HooksAnswer> {
+  const entry = isolate(loader, b).getEntrypoint(undefined, {
+    limits: HOOK_LIMITS,
+  });
+  return timed(async () => {
+    const res = await entry.fetch(`https://hook${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input ?? null),
+    });
+    if (!res.ok) throw new Error(`the runtime answered ${res.status}`);
+    return res.json();
+  }, HOOKS_WALL_MS);
+}
+
+/** The door as the isolate is handed it: `fetch` and nothing else, the rest being private to this side. */
+class RunDoor extends RpcTarget {
+  readonly #door: Door;
+  constructor(door: Door) {
+    super();
+    this.#door = door;
+  }
+  fetch(ask: unknown): Promise<DoorAnswer> {
+    return this.#door.fetch(ask);
+  }
+}
+
+/** The runtime's `Calls` entrypoint (sandbox.ts). */
+interface Calls {
+  event(input: string, door: RunDoor): Promise<unknown>;
+}
+
+/** Run one hook that may call out, through a door shut as soon as it has answered or run out of time. */
+async function callOut(
+  env: HooksEnv,
+  api: Fetcher,
+  b: HooksBundle,
+  input: unknown,
+  seal: string,
+): Promise<HooksAnswer> {
+  const door = openDoor({ api, origin: env.PUBLIC_ORIGIN, seal });
+  // The Loader types an entrypoint by its class, which is source here: this is its one method.
+  const calls: unknown = isolate(env.HookLoader, b).getEntrypoint("Calls");
+  try {
+    return await timed(async () => {
+      const said = await (calls as Calls).event(
+        JSON.stringify(input ?? null),
+        new RunDoor(door),
+      );
+      if (typeof said !== "string")
+        throw new Error("the runtime answered no JSON");
+      return JSON.parse(said) as unknown;
+    }, CALLS_WALL_MS);
+  } finally {
+    door.shut();
   }
 }
 
@@ -104,7 +167,8 @@ export async function handle(req: Request, env: HooksEnv): Promise<Response> {
   if (
     path !== ROUTES.register &&
     path !== ROUTES.preReceive &&
-    path !== ROUTES.event
+    path !== ROUTES.event &&
+    path !== ROUTES.call
   )
     return json({ message: "not found" }, 404);
   if (req.method !== "POST")
@@ -117,10 +181,17 @@ export async function handle(req: Request, env: HooksEnv): Promise<Response> {
   }
   const b = bundleOf(body);
   if (typeof b === "string") return json({ message: b }, 400);
-  const loader = env.HookLoader;
   // The runtime checks its input's shape itself, and repo checks what comes back: passed as given.
   const input = isObject(body) ? body.input : undefined;
-  return json(await call(loader, b, path, input));
+  if (path !== ROUTES.call)
+    return json(await call(env.HookLoader, b, path, input));
+  const seal = isObject(body) ? body.seal : undefined;
+  if (typeof seal !== "string" || seal === "")
+    return json({ message: "seal: a string" }, 400);
+  // Not bound yet: tried again, as anything githost couldn't do is.
+  if (env.ApiService === undefined)
+    return json({ message: "api isn't bound yet" }, 503);
+  return json(await callOut(env, env.ApiService, b, input, seal));
 }
 
 export default {
