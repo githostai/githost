@@ -81,7 +81,6 @@ import { isAgentId } from "@githost/directory/read";
 import { creatorPath } from "@githost/lib/creator-path";
 import { expectFixtureAnswer } from "./domain-replay.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { testSeal } from "./seal.ts";
 
 const A = ACCOUNTS;
