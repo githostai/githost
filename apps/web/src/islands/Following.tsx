@@ -164,7 +164,10 @@ export function useFollowing({
         timer = window.setTimeout(step, next.wait);
     };
 
+    /** The tool of what it's writing, as `now` last said: only a command's text goes in front. */
+    let tool: string | undefined;
     const onNow = (now: Now): void => {
+      tool = now.writing?.tool;
       setDoing((had) => {
         if (now.waiting !== undefined)
           return { kind: "waiting", since: now.waiting };
@@ -235,7 +238,7 @@ export function useFollowing({
               : had,
           );
       }
-      if (heard.more !== undefined) {
+      if (heard.more !== undefined && tool === "Bash") {
         const { id, text, again } = heard.more;
         setDoing((had) => ({
           kind: "writing",
