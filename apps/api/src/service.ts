@@ -1216,6 +1216,15 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         OrgCodespacesList.getOrgCodespaces(call, b, username),
       );
     }
+    if (
+      s.length === 7 &&
+      c === "members" &&
+      s[4] === "codespaces" &&
+      s[6] === "stop"
+    )
+      return method === "POST"
+        ? await OrgCodespacesList.postStop(call, b, s[3] ?? "", s[5] ?? "")
+        : notAllowed();
     if (c === "codespaces" && s[3] === "access") {
       if (s.length === 4)
         return method === "PUT"
@@ -2638,8 +2647,9 @@ async function routeRunner(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "POST"
       ? await KeyOps.postKeyUse(routing)
       : notAllowed();
-  // The runner protocol: a registered runner's own calls, on its credential (runner-protocol.ts).
-  if (ci !== "ci")
+  // The runner protocol: a registered runner's own calls, on its credential (runner-protocol.ts). A
+  // computer's take of a workflow job is one of them (ci-take.ts).
+  if (ci !== "ci" || (s.length === 2 && whose === "take"))
     return await runnerProtocol(
       {
         env: routing.env,

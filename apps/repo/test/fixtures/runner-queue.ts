@@ -37,6 +37,9 @@ const runnerVal: RunnerQueue.Val = {
   runnerVersion: null,
   runnerInstalledVersion: null,
   claudeCodeVersion: null,
+  os: null,
+  arch: null,
+  workflowsRefused: null,
   claudeSignedIn: null,
   saidTold: null,
 };
@@ -55,7 +58,9 @@ const wakeSpec: RunnerQueue.JobSpec = {
 };
 
 const job: RunnerQueue.Job = {
-  ...wakeSpec,
+  kind: "wake",
+  agent,
+  session: "s-1",
   id: "j-1",
   lease_until: 120_000,
 };
@@ -113,6 +118,7 @@ const RUNNER_QUEUE_FIXTURES = {
       jobsPrunedBefore: null,
       askedAt: null,
       online: false,
+      workflowRepos: [],
     },
     match: ["sessions", "jobsPrunedBefore"],
   } satisfies Fixture<null, RunnerQueue.ViewAnswer>,
