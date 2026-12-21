@@ -2,7 +2,7 @@
 // can't go on, since those are losing time; then those waiting for their answer; then the ones that say a goal is done; then what asks for them
 // by name, by the one rule Home and GET /user/ready have. It answers any client, whether it draws views or
 // not. An agent that asked its person something and rests isn't told from one that's finished yet
-// (githost#653) unless it said it can't go on without an answer, so the answer never says nothing is waiting.
+// (githost#653) unless it said it can't go on without an answer, so with nothing listed the answer says what it can't see.
 import { causeOfMany, causeWords } from "@githost/auth/cause-words";
 import * as InboxClient from "@githost/repo/inbox";
 import { readable } from "@githost/repo/reads";
@@ -14,7 +14,7 @@ import {
   type ReadyItem,
   type ReadyShape,
 } from "@githost/rest/ready";
-import { INBOX_PURPOSE, iso } from "./collab-kit.ts";
+import { INBOX_PURPOSE, agentWords, agoWords, iso } from "./collab-kit.ts";
 import { ORG, treeOf } from "./supervisor-tools.ts";
 import {
   READ,
@@ -159,8 +159,11 @@ function stuckOf(ctx: ToolContext, owner: string, page: Listing.Page): Stuck[] {
 /** The most agents one line names. */
 const NAMED = 5;
 
-const stuckLine = (s: Stuck): string =>
-  s.agents.slice(0, NAMED).join(", ") +
+/** An agent's name as the person reads it (agentWords). */
+type Naming = (login: string) => string;
+
+const stuckLine = (s: Stuck, name: Naming): string =>
+  s.agents.slice(0, NAMED).map(name).join(", ") +
   (s.agents.length > NAMED
     ? " and " + String(s.agents.length - NAMED) + " more"
     : "") +
@@ -208,10 +211,10 @@ function asksYouOf(
     });
 }
 
-const asksYouLine = (w: AsksYou): string =>
-  w.agent +
+const asksYouLine = (w: AsksYou, name: Naming): string =>
+  name(w.agent) +
   " can't go on without your answer" +
-  (w.since === null ? "" : ", since " + w.since) +
+  (w.since === null ? "" : ". It asked " + agoWords(Date.parse(w.since))) +
   ".\n  " +
   (w.on === "mention"
     ? "It asked on an issue or pull request: read it there and answer with `comment`. "
@@ -262,8 +265,8 @@ const saysDone = (
     ];
   });
 
-const doneLine = (d: SaysDone): string =>
-  d.agent +
+const doneLine = (d: SaysDone, name: Naming): string =>
+  name(d.agent) +
   " says its goal is done: " +
   d.goal +
   (d.evidence.length === 0
@@ -325,6 +328,7 @@ const waitingForMe: Tool = {
       ),
     ]);
     const owner = org ?? ctx.principal.login;
+    const name = (login: string): string => agentWords(ctx, login);
     const done = saysDone(ctx, owner, listed);
     const stuck = stuckOf(ctx, owner, listed);
     const waiting = asksYouOf(
@@ -354,9 +358,9 @@ const waitingForMe: Tool = {
       })),
     );
     const lines = [
-      ...stuck.map(stuckLine),
-      ...waiting.map(asksYouLine),
-      ...done.map(doneLine),
+      ...stuck.map((x) => stuckLine(x, name)),
+      ...waiting.map((x) => asksYouLine(x, name)),
+      ...done.map((x) => doneLine(x, name)),
       ...groups.flatMap((g) =>
         g.asks.map((ask) =>
           askLine(SAID[g.kind], g.repository?.full_name ?? null, ask),
@@ -388,10 +392,10 @@ const waitingForMe: Tool = {
       },
       [
         lines.length === 0
-          ? "githost knows of nothing waiting for you."
+          ? // The one place the caveat helps: an agent that asked in its own words isn't counted (githost#653).
+            "Nothing is waiting for you. An agent that asked you something in its own words, without saying it's stuck, won't show here; ask what your agents last said to see."
           : lines.map((l) => "- " + l).join("\n"),
         ...notes,
-        "An agent that asked without saying it can't go on isn't counted here: what your agents last said would show it.",
       ].join("\n\n"),
     );
   },

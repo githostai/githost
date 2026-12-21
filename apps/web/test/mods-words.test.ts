@@ -189,7 +189,7 @@ void test("a schedule carries when it next runs, soonest first, and its last run
   );
   assert.deepEqual(scheduledOf(mods)[0]?.last, {
     at: 4000,
-    word: "didn't run",
+    word: "was skipped",
     trouble: true,
     why: "didn't run: ana is suspended",
   });

@@ -1723,6 +1723,12 @@ describe("its fields and items", () => {
     }));
     // More than the contract allows is the caller's mistake: the fronts cap at 10 first.
     expect((await patch({ assignees: eleven })).status).toBe(400);
+    // Whom a writer is offered: a person's Project's owner, first.
+    const offered = await ok(
+      call<Projects.AssignableAnswer>(P, owner, "GET", "/assignable"),
+    );
+    expect(offered).toMatchObject({ ownerId: OWNER, ownerType: "User" });
+    expect(offered.ids[0]).toBe(OWNER);
   });
 
   it("filters its items by a query, as a view's filter does, a page at a time (githost#616)", async () => {
