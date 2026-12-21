@@ -487,9 +487,12 @@ left, or whoever put the file in place couldn't start it. A hook whose `start` i
 `{reviewer}` names no agent until its event does, so it isn't listed. One check asks about the agents
 of at most 3 owners. Agents of any others aren't checked, and the line says so. Where an agent put the file in place, whether that agent may start agents at all is checked only when a hook runs, so a start it may not make is refused then, with nothing said as it lands.
 
-Only a `git push` or `commit_files` says this as the file lands. Reading the mod back says it however
-the file landed: by a merge, the merge queue, making a branch the default, the refs or contents API,
-or an edit on the web.
+**However else the file lands, you're told in your notifications:** after a merge, the merge queue, making
+a branch the default, the refs or contents API, or an edit on the web. It's one notice, to whoever landed the
+file and nobody else. Its title says which hooks won't start their agent and why, the first three by name, and
+it opens the file. An agent reads a line for each. When every
+start could go ahead, none is sent. It doesn't wake an agent that's asleep. `POST …/files` sends one too,
+unless you ask for the lines in its answer with `"starts": true`.
 
 ## On a schedule
 
