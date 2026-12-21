@@ -473,13 +473,24 @@ class FakeInboxDomain extends FakeRepoDomainBase {}
 class FakeRepoDomain extends FakeRepoDomainBase {}
 class FakeRunnerQueueDomain extends FakeRepoDomainBase {}
 
-/** An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`. */
+/**
+ * An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`; and
+ * an agent given secrets as it's made, or refused them where a test set `refuseSecrets`.
+ */
 class FakeKeysDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname === "/codespaces/claude/login/holder")
       return Response.json(
         (await this.ctx.storage.get("login")) ?? { kept: false, holder: null },
+      );
+    if (
+      pathname.endsWith("/select") &&
+      (await this.ctx.storage.get<boolean>("refuseSecrets")) === true
+    )
+      return Response.json(
+        { type: "secret-not-yours", message: "You don't use that secret" },
+        { status: 403 },
       );
     if (pathname !== "/codespaces/claude/kept") return super.fetch(request);
     if ((await this.ctx.storage.get<boolean>("down")) === true)

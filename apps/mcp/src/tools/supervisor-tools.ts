@@ -1016,7 +1016,7 @@ const startAgent: Tool = {
         type: "array",
         items: { type: "string" },
         description:
-          "With `grant`: which of its person's Codespaces secrets it's given, by name, out of those you use yourself. Left out, it uses only those for all of that person's agents. If one is taken back from you, it goes from this agent too. Not for an organization's agent, which uses its repositories' secrets.",
+          "With `grant`: which of its person's Codespaces secrets it's given, by name, out of those you use yourself. Left out, it uses only those for all of that person's agents. If one is taken back from you, it goes from this agent too, unless your person leaves it there. Not for an organization's agent, which uses its repositories' secrets.",
       },
       goal: GOAL,
       message: MESSAGE,

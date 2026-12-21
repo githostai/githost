@@ -2299,3 +2299,84 @@ describe("a subtree's move, a page at a time (agents/repath)", () => {
     ).toEqual({ n: 120 });
   });
 });
+
+describe("the secrets an agent is given as it's made", () => {
+  const keys = () => env.KeysDomain.getByName("a" + String(ACCOUNTS.person));
+  /** What the person's keys object was asked to give, and to whom. */
+  const given = async (): Promise<unknown[]> =>
+    (await sentTo(env.KeysDomain, "a" + String(ACCOUNTS.person)))
+      .filter((s) => s.path.endsWith("/select"))
+      .map((s) => ({ path: s.path, body: s.body }));
+  const refuse = (): Promise<void> =>
+    runInDurableObject(keys(), (_, state) =>
+      state.storage.put("refuseSecrets", true),
+    );
+  const selectOf = (id: number): string =>
+    "/codespaces/agents/" + String(id) + "/select";
+
+  it("are those a person names, by the person", async () => {
+    await world();
+    const seal = await principalSeal("person", "session");
+    const made = madeOf(
+      await send(ACCOUNTS.person, seal, "POST", "/agents", {
+        ...body("lead", GRANT),
+        secrets: ["DEPLOY"],
+      }),
+    );
+    expect(await given()).toEqual([
+      { path: selectOf(made.id), body: { names: ["DEPLOY"], makerId: null } },
+    ]);
+  });
+
+  it("are asked for in the making agent's name, and one refused leaves no agent", async () => {
+    await world();
+    const maker = await lead();
+    const asked = { ...body("worker", READ), secrets: ["DEPLOY"] };
+    const worker = madeOf(await makes(maker, asked));
+    expect(await given()).toEqual([
+      {
+        path: selectOf(worker.id),
+        body: { names: ["DEPLOY"], makerId: maker.id },
+      },
+    ]);
+    await refuse();
+    const second = { ...body("second", READ), secrets: ["PRIVATE"] };
+    const refused = await makes(maker, second);
+    expect([refused.status, field(refused.body, "type")]).toEqual([
+      403,
+      "secret-not-yours",
+    ]);
+    // Its name is free, and its maker has only the one below it.
+    expect(
+      await within(maker.id, (c) =>
+        c.sql.exec("SELECT COUNT(*) AS n FROM TreeChild").toArray(),
+      ),
+    ).toEqual([{ n: 1 }]);
+    madeOf(await makes(maker, body("second", READ)));
+  });
+
+  it("are none at an organization, and a list of names", async () => {
+    await world();
+    const seal = await principalSeal("person", "session");
+    for (const secrets of ["DEPLOY", [1], Array(101).fill("A")])
+      expect(
+        (
+          await send(ACCOUNTS.person, seal, "POST", "/agents", {
+            ...body("lead", GRANT),
+            secrets,
+          })
+        ).status,
+      ).toBe(422);
+    expect(await given()).toEqual([]);
+    expect((await construct("org")).status).toBe(201);
+    await setMembers("org", ["person"], []);
+    const refused = await send(ACCOUNTS.org, seal, "POST", "/agents", {
+      ...body("lead", GRANT),
+      secrets: ["DEPLOY"],
+    });
+    expect(refused.status).toBe(422);
+    expect(String(field(refused.body, "message"))).toContain(
+      "an organization's agent uses the secrets of the organization",
+    );
+  });
+});
