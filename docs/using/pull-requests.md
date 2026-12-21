@@ -109,6 +109,10 @@ A squash keeps the squashed commits' sessions as `Agent-Session:` trailers.
 `gh pr merge <n> --auto --squash` asks githost to merge as soon as nothing blocks it.
 Unlike GitHub, it accepts a pull request that could merge now, and merges it at once.
 
+When someone pushes a pull request's commits to its base with git, the pull request closes as merged,
+as on GitHub. Its page says who pushed them and that nobody merged it there. The checks that ran on
+its head are shown under that commit, and any that ran on the pushed commit under its own.
+
 ## The merge queue
 
 A branch can merge pull requests through a queue: each is tested on top of those ahead of it, on a

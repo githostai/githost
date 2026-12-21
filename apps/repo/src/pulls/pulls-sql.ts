@@ -168,7 +168,12 @@ type PendingCommentRow = {
 
 // ---- conversions ----
 
-const METHODS: readonly Pulls.MergeMethod[] = ["merge", "squash", "rebase"];
+const METHODS: readonly Pulls.MergedMethod[] = [
+  "merge",
+  "squash",
+  "rebase",
+  "push",
+];
 const MERGEABLE: readonly Pulls.Mergeable[] = [
   "clean",
   "conflicting",

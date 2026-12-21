@@ -61,7 +61,7 @@ export interface PullFacts {
     readonly at: number;
     readonly by: ActorFacts;
     readonly oid: string;
-    readonly method: MergeMethod;
+    readonly method: MergeMethod | "push";
   } | null;
   readonly mergeable: "clean" | "conflicting" | "unknown";
   readonly reviewState: "none" | "commented" | "approved" | "changes_requested";

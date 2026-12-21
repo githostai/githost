@@ -368,7 +368,8 @@ one Repo DO call), never this field. Pull requests opened before it was kept rea
 "additions", "deletions", "changed_files", "created_at", "updated_at", "closed_at", …}`
 plus ours: `"review_state"` (`open`, `approved`, `rejected`, `merged` or `closed`),
 `"source"` (`refs/pull/<n>/head`: the ref git fetches the head from), `"merge_method"` (how it
-merged), `"waiting_on"` (see "Pull requests from git"), `"provenance"`
+merged: `merge`, `squash` or `rebase`, or `push` when its commits reached the base by a push and nobody
+merged it here; `merged_by` is then who pushed), `"waiting_on"` (see "Pull requests from git"), `"provenance"`
 ([Provenance](provenance.md)), `"auto_merge"`, `"merge_queue_required"`, `"merge_queue_entry"`, and
 `"merge_blockers"` while it's open: what stops you merging it now, each `{"rule", "reason", "hint",
 "scope"}`, where the hint says what would change it.

@@ -5,7 +5,7 @@
  * merged one), every other blocker the base's protection rule raises (required checks failing or
  * pending, each linked to its run; behind the base), and, for whoever may merge, the method (merge commit, squash, rebase) and the
  * commit message. Without the right to merge, one line says why. A merged pull request shows who
- * merged it, as what.
+ * merged it, as what; one whose commits were pushed to the base says so, and that nobody merged it here.
  *
  * @example <MergeBox repo={name} pull={pull} reviews={latest} can={can.can_merge} />
  */
@@ -238,7 +238,11 @@ const reviewHead = q === null && !met && !pull.draft && !conflict && !failing &&
   <section class:list={["merge-box merged", { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
     <MergeNote note={note} />
     <h2 id="merge-h" class="mb-title"><Icon name="git-merge" /> Merged</h2>
+    {pull.merge_method === "push" ? (
+      <p class="mb-merged">Its commits reached <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> by a push from <Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind you="within" />{pull.merge_commit_sha && <>, at <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}. Nobody merged it here.</p>
+    ) : (
     <p class="mb-merged"><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind /> merged this into <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}{bypass && <Bypassed bypass={bypass} />}.</p>
+    )}
   </section>
 ) : pull.state === "closed" ? (
   <section class:list={["merge-box closed", { frameless: !framed }]} aria-labelledby="merge-h" id="merge">

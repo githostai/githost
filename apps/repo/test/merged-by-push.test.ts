@@ -67,12 +67,13 @@ function pushRef(
   to: string,
   now: number,
   by = PERSON,
+  reason: Refs.Write["reason"] = "push",
 ): void {
   access.context.storage.transactionSync(() => {
     const [r] = RefsOps.apply(
       access,
       [{ name: ref, old, new: to, forced: by !== PERSON }],
-      { ...landed, act: actOf(by) },
+      { ...landed, act: actOf(by), reason },
       now,
       true,
     );
@@ -108,6 +109,8 @@ describe("a pull merged by a push to its base", () => {
       expect(pull?.mergedAt).toBe(T0 + 5);
       expect(pull?.mergedById).toBe(PERSON);
       expect(pull?.mergedOid).toBe(H1);
+      // Nobody merged it here (#536).
+      expect(pull?.mergeMethod).toBe("push");
       // Again (a second compute): nothing more, it's merged once.
       MergeOps.recordCheck(access, n, { ...check(H1, H1), at: T0 + 20 }, none);
       expect(PullsSql.selectRow(sql, n)?.mergedAt).toBe(T0 + 5);
@@ -156,11 +159,31 @@ describe("a pull merged by a push to its base", () => {
         expect(MergeOps.recordCheck(access, n, check(H2, H2), none)).toBe(true);
         const pull = PullsSql.selectRow(sql, n);
         expect(
-          { by: pull?.mergedById, at: pull?.mergedAt },
+          { by: pull?.mergedById, at: pull?.mergedAt, how: pull?.mergeMethod },
           JSON.stringify({ headLast }),
         ).toEqual(
-          headLast ? { by: OWNER, at: T0 + 7 } : { by: PERSON, at: T0 + 5 },
+          headLast
+            ? { by: OWNER, at: T0 + 7, how: "merge" }
+            : { by: PERSON, at: T0 + 5, how: "push" },
         );
+      });
+  });
+
+  it("says it was pushed when a push brought it, skipping a rule or not, and not when another pull's merge did (#536)", async () => {
+    for (const [reason, how] of [
+      ["push", "push"],
+      ["bypass", "push"],
+      ["merge", "merge"],
+      ["queue", "merge"],
+    ] as const)
+      await withCollab(async (access) => {
+        const n = world(access);
+        pushRef(access, "refs/heads/main", A, H1, T0 + 5, PERSON, reason);
+        expect(MergeOps.recordCheck(access, n, check(H1, H1), none)).toBe(true);
+        expect(
+          PullsSql.selectRow(access.context.sql, n)?.mergeMethod,
+          reason,
+        ).toBe(how);
       });
   });
 

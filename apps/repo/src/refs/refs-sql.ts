@@ -1283,6 +1283,7 @@ interface LastMove {
   readonly seq: number;
   readonly by: Repo.Actor | undefined;
   readonly act: Acts.Id;
+  readonly reason: Repo.RefReason;
   /** Where it was before. */
   readonly old: Repo.Oid;
 }
@@ -1302,8 +1303,9 @@ function selectLastMove(
       agentId: number | null;
       agentOwnerId: number | null;
       act: number;
+      reason: Repo.RefReason;
     }>(
-      "SELECT seq, old, new, at, agent_id AS agentId, agent_owner_id AS agentOwnerId, act FROM ref_log " +
+      "SELECT seq, old, new, at, agent_id AS agentId, agent_owner_id AS agentOwnerId, act, reason FROM ref_log " +
         "WHERE ref = ? ORDER BY seq DESC LIMIT 1",
       ref,
     )
@@ -1313,6 +1315,7 @@ function selectLastMove(
     at: row.at,
     seq: row.seq,
     act: row.act,
+    reason: row.reason,
     old: row.old,
     by:
       row.agentId === null
