@@ -2,7 +2,7 @@
 // machine's (githostd's terminals.rs): they go on when the page closes and are here when it's opened again, so the
 // tabs are the machine's own list. One shows at a time, on one socket, and another is joined as its tab is
 // pressed: joining draws its whole screen. islands/TerminalView.tsx is the terminal itself.
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ICONS, type IconName } from "../components/icons";
 import { machineUrl } from "../lib/machine-view";
 import TerminalView, { type TerminalHere } from "./TerminalView.tsx";
@@ -49,12 +49,16 @@ export default function MachineShell({
   const [asked, setAsked] = useState<Asked>({ n: 0, join: "", take: false });
   const [here, setHere] = useState<string | null>(null);
   const [list, setList] = useState<readonly TerminalHere[]>([]);
+  /** Ending the one showing: asked about first, since what runs in it stops too. */
+  const [end, setEnd] = useState<"no" | "asking" | "yes">("no");
+  const ender = useRef<HTMLButtonElement>(null);
   const own = list.filter((t) => t.agent !== true);
   const session = list.find((t) => t.agent === true);
   const inSession =
     asked.join === "agent" || (here !== null && here === session?.id);
   const open = (join: string, take: boolean): void => {
     setHere(null);
+    setEnd("no");
     setAsked((a) => ({ n: a.n + 1, join, take }));
   };
   return (
@@ -97,6 +101,18 @@ export default function MachineShell({
         >
           <Ico name="plus" />
         </button>
+        {!inSession && here !== null && (
+          <button
+            ref={ender}
+            type="button"
+            className="mc-ico"
+            aria-label="End this terminal"
+            title="End this terminal"
+            onClick={() => setEnd("asking")}
+          >
+            <Ico name="trash" />
+          </button>
+        )}
         <button
           type="button"
           className="mc-ico"
@@ -112,6 +128,29 @@ export default function MachineShell({
           ? `This is ${short} at work. What you type is its next turn, and closing this leaves it running.`
           : `Commands here act as ${short}, with its keys and secrets. They go on when you close this page.`}
       </p>
+      {end === "asking" && (
+        <div className="mc-said" role="group" aria-label="End this terminal">
+          <p>End this terminal? What's running in it stops.</p>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger"
+            autoFocus
+            onClick={() => setEnd("yes")}
+          >
+            End it
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setEnd("no");
+              ender.current?.focus();
+            }}
+          >
+            Keep it
+          </button>
+        </div>
+      )}
       <TerminalView
         key={asked.n}
         url={machineUrl(agent, "shell")}
@@ -119,6 +158,7 @@ export default function MachineShell({
         place={`${short}'s machine`}
         shown={shown}
         take={asked.take}
+        end={end === "yes"}
         typeWords={
           inSession ? `Type in ${short}'s session` : "Type in the terminal"
         }
@@ -130,8 +170,12 @@ export default function MachineShell({
         onHere={setHere}
         onList={setList}
         onEnded={() => {
-          setList((l) => l.filter((t) => t.id !== here));
+          const rest = list.filter((t) => t.id !== here);
+          setList(rest);
           setHere(null);
+          // Ended from here, so the next of theirs shows. One that ended by itself stays, to be read.
+          const next = rest.find((t) => t.agent !== true);
+          if (end === "yes" && next !== undefined) open(next.id, false);
         }}
       />
     </section>

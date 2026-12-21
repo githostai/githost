@@ -183,7 +183,7 @@ may steer, while it's working or asleep, choose **Open its machine**.
   It says what isn't committed, and which commits aren't pushed.
 - **Terminal** runs commands as the agent, with its keys and secrets. Open as many as you like, beside the files or
   filling the page. They go on when you close the page, and are there when you come back, until the machine
-  sleeps. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
+  sleeps. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
   it, and closing it leaves it working.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new

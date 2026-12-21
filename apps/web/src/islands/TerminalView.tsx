@@ -45,6 +45,8 @@ interface Props {
   shown: boolean;
   /** Opened by a press that asked for one, so it takes the keyboard. */
   take: boolean;
+  /** Asked to end it, with whatever runs in it. */
+  end: boolean;
   /** The button that hands it the keyboard: "Type in the terminal". */
   typeWords: string;
   /** What typing there does, while it's happening. */
@@ -157,6 +159,7 @@ export default function TerminalView({
   place,
   shown,
   take,
+  end,
   typeWords,
   typingWords,
   onHere,
@@ -391,6 +394,11 @@ export default function TerminalView({
   useEffect(() => {
     if (shown) fit.current?.fit();
   }, [shown]);
+
+  // Said once it's joined, and again if the connection dropped before it was heard.
+  useEffect(() => {
+    if (end && state === "open") sock.current?.send('{"end":true}');
+  }, [end, state]);
 
   /** What a touch keyboard lacks: the clipboard, asked for by the press. */
   const paste = () => {
