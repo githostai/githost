@@ -6643,7 +6643,7 @@ impl Runner {
             if !found.whole {
                 clones.push(json!({
                     "path": folder.display().to_string(),
-                    "failed": "there are too many folders to look in all of them for clones",
+                    "failed": ended::TOO_MANY,
                 }));
             }
         }
@@ -6763,27 +6763,22 @@ impl Runner {
                     );
                 }
                 let found = ended::search(&s.workdir, &[], ended::Reach::FAR);
-                all_kept &= found.whole;
                 for repo in &found.repos {
                     let k = ended::keep(&s.workdir, repo, &ctx, &self.git_http);
                     all_kept &= k.result == "kept" || k.result == "nothing";
                     kept.push(k);
                 }
+                // What wasn't looked in may hold work: the folder stays, and its person hears.
+                if !found.whole {
+                    all_kept = false;
+                    kept.push(ended::Kept::folder_failed(ended::TOO_MANY.into()));
+                }
             }
             Err(e) => {
                 all_kept = false;
-                kept.push(ended::Kept {
-                    repo: ".".into(),
-                    url: None,
-                    result: "failed",
-                    ref_name: None,
-                    sha: None,
-                    notes: vec![format!("no token to push with: {e}")],
-                    bundle: None,
-                    bundle_bytes: None,
-                    elsewhere: false,
-                    remote: None,
-                });
+                kept.push(ended::Kept::folder_failed(format!(
+                    "no token to push with: {e}"
+                )));
             }
         }
         if s.agent.remote_control {

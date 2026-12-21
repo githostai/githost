@@ -118,6 +118,27 @@ pub struct Kept {
     pub remote: Option<String>,
 }
 
+/// Why a folder counts as not kept when a search of it stopped short ([`Found::whole`]).
+pub const TOO_MANY: &str = "there are too many folders to look in all of them for clones";
+
+impl Kept {
+    /// The folder itself, and not one clone in it: what may be there wasn't kept, and `why`.
+    pub fn folder_failed(why: String) -> Kept {
+        Kept {
+            repo: ".".into(),
+            url: None,
+            result: "failed",
+            ref_name: None,
+            sha: None,
+            notes: vec![why],
+            bundle: None,
+            bundle_bytes: None,
+            elsewhere: false,
+            remote: None,
+        }
+    }
+}
+
 /// Where in an agent's folder an end keeps, as git bundles, what githost wouldn't take.
 pub const KEPT_DIR: &str = ".githost-kept";
 
