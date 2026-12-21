@@ -260,6 +260,9 @@ function outsides(v: unknown): PathsOutside[] {
     ...(p.excused === undefined
       ? {}
       : { excused: excusal(p.excused, at + ".excused") }),
+    ...(p.crissCross === undefined
+      ? {}
+      : { crissCross: bool(p.crissCross, at + ".crissCross") }),
   }));
 }
 

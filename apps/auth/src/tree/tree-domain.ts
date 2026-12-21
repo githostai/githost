@@ -3,6 +3,7 @@
 import * as AccountOps from "../account/account-ops.ts";
 import type * as Account from "../account/account.ts";
 import { HttpError } from "@githost/lib/http-error";
+import type * as Agents from "../agents/agents.ts";
 import * as TreeOps from "./tree-ops.ts";
 
 /** POST /revoke: this account and the agents it made. */
@@ -28,8 +29,9 @@ async function postRetire(
       type: "invalid",
       message: "reason: why, or null",
     });
-  await TreeOps.retire(access, Date.now());
-  return new Response(null, { status: 202 });
+  // Whether it was retired already, as the Account knows it: the directory hears a moment later.
+  const answer: Agents.RetireAnswer = await TreeOps.retire(access, Date.now());
+  return Response.json(answer, { status: 202 });
 }
 
 /** POST /tree/rechain: a retired creator's child moves up. */
