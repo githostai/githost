@@ -796,6 +796,10 @@ pub struct Runner {
     transcript_at: Mutex<HashMap<String, (i64, u64)>>,
     /// The size of a session's conversation when what ran was last read from it (`note_ran`).
     ran_read: Mutex<HashMap<String, u64>>,
+    /// Per session: the last look at what its agent hasn't pushed (`say_unpushed`).
+    looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
+    /// Held through a look and its report, so an older look never replaces a newer one.
+    looking: Mutex<()>,
     /// The size of a session's conversation when its newest commands were last looked at (`walled_off`).
     walls_read: Mutex<HashMap<String, u64>>,
     /// The condition a session's failing commands found (githostd's own sandbox check failing since it
@@ -1873,6 +1877,8 @@ impl Runner {
             links_looked: Mutex::default(),
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
+            looked: Mutex::default(),
+            looking: Mutex::default(),
             walls_read: Mutex::default(),
             walls_condition: Mutex::default(),
             unsandboxed: AtomicBool::new(false),
@@ -4053,6 +4059,10 @@ impl Runner {
             &self.home,
             json!({ "session": s.session, "agent": s.agent.login, "state": "asleep", "swept": swept }),
         );
+        // Last: whatever ends githost-runner may give it only seconds.
+        if self.unpushed_due(s, false) {
+            self.say_unpushed(s);
+        }
     }
 
     /// Its person stopped githost-runner (Ctrl-C, a SIGTERM, or the terminal closing), so its agents
@@ -5764,6 +5774,9 @@ impl Runner {
         if s.agent.remote_control {
             self.let_go_of_login(session);
         }
+        // Before its conversation is closed. What was kept on a branch of its own is still listed: `kept` says where.
+        self.say_unpushed(&s);
+        self.looked.lock().unwrap().remove(session);
         self.upload_transcript(&s, true);
         self.with_state(|st| {
             st.sessions.remove(session);
@@ -5928,7 +5941,7 @@ impl Runner {
         }
     }
 
-    pub fn tick(&self) {
+    pub fn tick(self: &Arc<Self>) {
         self.look_at_sign_in();
         self.keep_login();
         self.read_versions();
@@ -6100,6 +6113,15 @@ impl Runner {
                 }
                 if s.state == "asleep" && !alive {
                     self.tell_asleep(&s.session);
+                    let owed = self
+                        .looked
+                        .lock()
+                        .unwrap()
+                        .get(&s.session)
+                        .is_some_and(|l| l.owed);
+                    if owed {
+                        self.look_at_unpushed(&s, false);
+                    }
                 }
                 if s.state == "asleep" && alive {
                     self.untold.lock().unwrap().remove(&s.session);
@@ -6115,6 +6137,7 @@ impl Runner {
             }
             if s.state == "running" {
                 self.upload_transcript_at_turn_end(&s, in_turn);
+                self.look_at_unpushed(&s, in_turn);
                 let _ = self.token_for(&s.session);
                 // Asked after it was counted as missed (below): it was only slow.
                 if s.missed > 0
@@ -6551,6 +6574,78 @@ impl Runner {
             .entry(s.session.clone())
             .or_insert((0, size))
             .1 = size;
+    }
+
+    /// Whether what the session's agent hasn't pushed is to be looked at now (`unpushed::due`). Never where its
+    /// conversation isn't kept: githost keeps the two together.
+    fn unpushed_due(&self, s: &Session, in_turn: bool) -> bool {
+        if !self.cfg.transcripts || !s.transcripts {
+            return false;
+        }
+        let size = self.conversation_size(s);
+        crate::unpushed::due(
+            self.looked.lock().unwrap().get(&s.session),
+            in_turn,
+            size,
+            now(),
+        )
+    }
+
+    fn conversation_size(&self, s: &Session) -> u64 {
+        self.transcript_path(s)
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map_or(0, |m| m.len())
+    }
+
+    /// `say_unpushed` when it's due, beside the tick: a large clone takes a while to look through.
+    fn look_at_unpushed(self: &Arc<Self>, s: &Session, in_turn: bool) {
+        if !self.unpushed_due(s, in_turn) {
+            return;
+        }
+        let Ok(looking) = self.looking.try_lock() else {
+            return; // Another is being looked at: this one's turn comes at a later tick.
+        };
+        drop(looking);
+        let (me, s) = (self.clone(), s.clone());
+        std::thread::spawn(move || {
+            // Ended or looked at since: nothing to say.
+            if me.session(&s.session).is_some() && me.unpushed_due(&s, in_turn) {
+                me.say_unpushed(&s);
+            }
+        });
+    }
+
+    /// Tell githost what the session's agent has changed and not pushed, when it isn't what githost has: file names
+    /// and line counts (`unpushed.rs`). One githost didn't get isn't kept to send again, since a new look says more.
+    fn say_unpushed(&self, s: &Session) {
+        if !self.cfg.transcripts || !s.transcripts {
+            return;
+        }
+        let _g = self.looking.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut l = self
+            .looked
+            .lock()
+            .unwrap()
+            .get(&s.session)
+            .cloned()
+            .unwrap_or_default();
+        l.size = self.conversation_size(s);
+        let report = crate::unpushed::report(&crate::changes::changes(&s.workdir));
+        l.owed = false;
+        if l.has.as_ref() != Some(&report) {
+            match self.api.changes(&s.session, &report) {
+                Ok(()) => l.has = Some(report),
+                Err((again, m)) => {
+                    l.owed = again;
+                    record(
+                        &self.home,
+                        json!({ "session": s.session, "warning": m, "again": again }),
+                    );
+                }
+            }
+        }
+        l.at = now();
+        self.looked.lock().unwrap().insert(s.session.clone(), l);
     }
 
     /// Whether a running session's newest commands all failed because Claude Code's sandbox can't run
