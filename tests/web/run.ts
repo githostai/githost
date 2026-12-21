@@ -1123,6 +1123,18 @@ jobs:
           (JSON.parse(m.html) as { icons?: unknown[] }).icons?.length !== 0,
         `manifest: ${m.status}`,
       );
+      // The changelog's feed, prerendered with the page, which names it for a feed reader to find.
+      const c = await b.get("/changelog");
+      const f = await b.get("/changelog/feed.atom");
+      expect(
+        /<link rel="alternate" type="application\/atom\+xml"[^>]*href="\/changelog\/feed\.atom"/.test(
+          c.html,
+        ) &&
+          f.status === 200 &&
+          (f.html.match(/<entry>/g) ?? []).length ===
+            (c.html.match(/class="cl-entry" id=/g) ?? []).length,
+        `the changelog's feed: ${f.status}`,
+      );
       const s = await b.get("/docs/search?q=merge+queue");
       expect(
         s.status === 200 &&
@@ -16530,6 +16542,8 @@ jobs:
       );
       await asked(`${atlas}/blob/main/README.md`, 302);
       await asked(`${atlas}/tree/main`, 302);
+      await asked(`${atlas}/commits/main`, 302);
+      await asked(`${atlas}/blame/main/README.md`, 302);
       await asked("/organizations/new", 200);
       await asked("/orgs/guild/teams", 200, [guild]);
       await asked("/settings/repositories", 200);

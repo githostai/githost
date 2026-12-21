@@ -38,6 +38,8 @@
     "./caps": "./src/caps/caps.ts",
     "./caps-client": "./src/caps/caps-client.ts",
     "./agents-client": "./src/agents/agents-client.ts",
+    "./codespace": "./src/codespace/codespace.ts",
+    "./codespace-client": "./src/codespace/codespace-client.ts",
     "./place": "./src/place/place.ts",
     "./place-client": "./src/place/place-client.ts",
     "./runner-client": "./src/runner/runner-client.ts",

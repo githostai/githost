@@ -1402,6 +1402,66 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// A merge of a pack listed since the last scan leaves out an object a kept pack holds only where a
+    /// read by id is given that copy: one the scan found unreachable, in a pack listed before it, stays
+    /// in what's merged, which alone vouches for it. Left out, as any other duplicate is, an object
+    /// readable before the merge was refused after it (#469).
+    #[test]
+    fn a_merge_keeps_what_only_the_merged_pack_may_vouch_for() {
+        let root = scratch("repack-vouch");
+        let (src, pack, tip) = repository(&root, 30, &[]);
+        let file = |p: &Path| std::fs::read(p).unwrap();
+        let tree = line(&src, &["rev-parse", &format!("{tip}^{{tree}}")], b"");
+        let commit = |m: &str| line(&src, &["commit-tree", &tree, "-p", &tip, "-m", m], b"");
+        let packed = |ids: &[&str]| git(&src, &["pack-objects", "-q", "--stdout"], format!("{}\n", ids.join("\n")).as_bytes());
+        // Let go of and pushed again: the scan found the kept pack's copy unreachable.
+        let (again, new) = (commit("again"), commit("new"));
+        // The set the scan found: all of the first push, and nothing of `again`.
+        let mut reach: Vec<String> = String::from_utf8(git(&src, &["rev-list", "--objects", "--no-object-names", &tip], b"")).unwrap().lines().map(str::to_owned).collect();
+        reach.sort();
+        let reach: Vec<u8> = reach.iter().flat_map(|id| gix::ObjectId::from_hex(id.as_bytes()).unwrap().as_bytes().to_vec()).collect();
+        let gone = root.join("gone.pack");
+        std::fs::write(&gone, packed(&[&again])).unwrap();
+        git(&src, &["index-pack", gone.to_str().unwrap()], b"");
+        let stored = HashMap::from([
+            ("r/old.pack".to_owned(), file(&pack)),
+            ("r/old.idx".to_owned(), file(&pack.with_extension("idx"))),
+            ("r/gone.pack".to_owned(), file(&gone)),
+            ("r/gone.idx".to_owned(), file(&gone.with_extension("idx"))),
+            ("r/a.pack".to_owned(), packed(&[&again, &tree])),
+            ("r/b.pack".to_owned(), packed(&[&new, &tree])),
+            ("r/set.reach".to_owned(), reach),
+        ]);
+        let (url, log, stored) = gateway(stored);
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let merge = |key: &str, readable: &str| {
+            let body = format!(r#"{{"packs": ["r/old.pack", "r/gone.pack", "r/a.pack", "r/b.pack"], "merge": ["r/a.pack", "r/b.pack"], "key": "{key}"{readable}}}"#);
+            let said = crate::repack(&cfg, "r", body.as_bytes()).unwrap();
+            let at = root.join("out.idx");
+            std::fs::write(&at, &lock(&stored)[&key.replace(".pack", ".idx")]).unwrap();
+            let held: Vec<String> = gix_pack::index::File::at(&at, gix::hash::Kind::Sha1).unwrap().iter().map(|e| e.oid.to_string()).collect();
+            (said, held)
+        };
+        let both = {
+            let mut both = vec![again.clone(), new.clone()];
+            both.sort();
+            both
+        };
+        // The tree is in the set, so its kept copy will do; the commit let go of isn't.
+        let (said, held) = merge("r/m.pack", r#", "readable": {"reach": "r/set.reach", "fresh": []}"#);
+        assert_eq!((said["duplicates"].as_u64(), held), (Some(1), both));
+        // Beside a kept pack that vouches for its copy, or with nothing said of what a read is given
+        // (a merge of what only the set vouches for), it's a duplicate as any other; and the set, which
+        // no object needs then, isn't asked for again.
+        let asked = lock(&log).iter().filter(|l| l.contains(".reach")).count();
+        for (key, readable) in [("r/n.pack", r#", "readable": {"reach": "r/other.reach", "fresh": ["r/gone.pack", "r/old.pack"]}"#), ("r/o.pack", "")] {
+            let (said, held) = merge(key, readable);
+            assert_eq!((said.get("duplicates"), held), (None, vec![new.clone()]), "{readable}");
+        }
+        assert_eq!(lock(&log).iter().filter(|l| l.contains(".reach")).count(), asked);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A pushed pack whose index can't be stored isn't stored either: the push fails, and the pack
     /// put is taken back, so no listed pack lacks its index.
     #[test]

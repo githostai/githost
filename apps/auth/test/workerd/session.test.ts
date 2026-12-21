@@ -7993,6 +7993,75 @@ describe("an agent's machine (program#394)", () => {
     expect((await open("person")).status).toBe(204);
   });
 
+  it("says what listens in it on a `ports` token, to someone the machine rule lets in now", async () => {
+    await world();
+    const id = await started();
+    const ask = async (
+      by: number,
+      ports?: boolean,
+    ): Promise<{ status: number; body: unknown }> => {
+      const { token } = await mintTunnelToken(
+        env.SERVICE_KEYS,
+        { purpose: "ports", agentId: AGENT, by },
+        Date.now(),
+      );
+      const res = await stubOf("agent").fetch("https://auth/codespace/tunnel", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("api", "tunnel", { anonymous: true })),
+        },
+        body: JSON.stringify({ token, ports }),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+    // Not up yet: nothing listens there, and nothing is asked of it.
+    expect(await ask(ACCOUNTS.person, true)).toEqual({
+      status: 200,
+      body: { agentId: AGENT, by: ACCOUNTS.person, ports: [] },
+    });
+    await move(moveOf(id, 1, "running"));
+    expect((await ask(ACCOUNTS.person)).body).toMatchObject({ ports: null });
+    expect((await ask(ACCOUNTS.person, true)).body).toMatchObject({
+      ports: [
+        { port: 5173, program: "node", since: 1_700_000_000_000 },
+        { port: 5432, program: null, since: null },
+      ],
+    });
+    // Someone who may not open it, whatever their token says, is told nothing.
+    expect((await ask(ACCOUNTS.stranger, true)).status).toBe(404);
+    expect((await ask(ACCOUNTS.admin, true)).status).toBe(404);
+    const asked = (await sentTo(env.RunnerQueueDomain, "rr1")).filter(
+      (s) => s.path === "/machine/ports",
+    );
+    expect(asked.map((s) => s.by)).toEqual([String(ACCOUNTS.person)]);
+    // Reading them is no visit to record.
+    expect(
+      await inAccount(AGENT, (c) =>
+        AuditSql.selectAfter(c.sql, 0, 50).filter(
+          (r) => r.entry.what === "machine",
+        ),
+      ),
+    ).toEqual([]);
+    // Unanswered isn't "none": it says so, and a refusal of its door's own is passed on.
+    const refuse = async (status: number): Promise<void> => {
+      await runInDurableObject(
+        env.RunnerQueueDomain.getByName("rr1"),
+        async (_i, state) => {
+          await state.storage.put("portsRefuse", status);
+        },
+      );
+    };
+    await refuse(503);
+    expect((await ask(ACCOUNTS.person, true)).status).toBe(502);
+    await refuse(403);
+    expect(await ask(ACCOUNTS.person, true)).toMatchObject({
+      status: 403,
+      body: { type: "status-403" },
+    });
+  });
+
   it("carries gh's tunnel on its connect token alone, for the person it names, as that person", async () => {
     await world();
     const id = await started();
