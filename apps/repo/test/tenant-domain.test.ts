@@ -1678,7 +1678,8 @@ describe("what someone set, in a backup and back", () => {
       types: [type(1, "Bug"), type(2, "Task"), type(4, "Epic")],
     };
     const limits = { jobs: 30, sessions: 0, machineMicros: 25_000_000 };
-    const saved = { issueTypes, limits };
+    const codespaces = { visibility: "all_members", chosen: [] };
+    const saved = { issueTypes, limits, codespaces };
     // The base role is read with them, and restored on its own (PUT /reach/restore/base).
     for (const _time of ["first", "again"])
       expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual({
@@ -1730,7 +1731,11 @@ describe("what someone set, in a backup and back", () => {
 
   it("says a person's has no issue types, takes back its limits, and is the restore's alone to write", async () => {
     const home = tenantName("person");
-    const saved = { issueTypes: null, limits: { ...none, sessions: 50 } };
+    const saved = {
+      issueTypes: null,
+      limits: { ...none, sessions: 50 },
+      codespaces: null,
+    };
     expect(await ok(home, "POST", PATH, RESTORE, saved)).toEqual({
       ...saved,
       base: null,

@@ -541,8 +541,7 @@ it("costs what its routes declare, with few chosen and with the most there can b
     for (const [method, path, items, act] of uses) {
       const rows = await ownRowsOf(tenant(ORG), act);
       const d = declared(method, path);
-      const each =
-        "each" in d && d.each !== undefined ? d.each : { read: 0, written: 0 };
+      const each = "each" in d ? d.each : { read: 0, written: 0 };
       expect(rows.read, method + path).toBeLessThanOrEqual(
         d.read + items * each.read,
       );
