@@ -64,6 +64,8 @@ interface Props {
   /** Read already, so that it isn't read twice. */
   first: Extract<Read, { kind: "text" }>;
   onState: (path: string, state: FileState) => void;
+  /** The text as it is now, for a page that shows it another way. */
+  onText?: ((text: string) => void) | undefined;
   ref: Ref<OpenFile>;
 }
 
@@ -85,6 +87,7 @@ export default function CodeEditor({
   at,
   first,
   onState,
+  onText,
   ref,
 }: Props): ReactNode {
   const box = useRef<HTMLDivElement>(null);
@@ -115,9 +118,12 @@ export default function CodeEditor({
       setTrouble({ kind: "not-kept" });
   }, [agent, path, login]);
 
+  const tell = useRef(onText);
+  tell.current = onText;
   const look = useCallback((): void => {
     const v = view.current;
     if (v === undefined) return;
+    tell.current?.(v.state.doc.toString());
     setUnsaved(v.state.doc.toString() !== file.current.inFile);
     setChoose(openClashes(v.state));
     setCame(unseen(v.state).length);
@@ -249,9 +255,11 @@ export default function CodeEditor({
     };
   }, [trouble]);
 
+  const say = useRef(onState);
+  say.current = onState;
   useEffect(() => {
-    onState(path, { unsaved, choose: choose > 0, etag });
-  }, [onState, path, unsaved, choose, etag]);
+    say.current(path, { unsaved, choose: choose > 0, etag });
+  }, [path, unsaved, choose, etag]);
 
   useImperativeHandle(
     ref,

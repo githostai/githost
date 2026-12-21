@@ -1,0 +1,825 @@
+// A place to work in on a machine (program#489): its files at the side, the ones open as tabs, an editor, and the
+// terminals below, where people expect each to be. A codespace opens on it, and an agent's page shows the same one as
+// its files. Everything that opens a file goes through one way in, `openFile`: the tree, finding by name, a search's
+// result, a line of a diff, and following an agent.
+//
+// Files stay as they were in their tabs while others show, so undo, the cursor and anything unsaved stay too. One
+// connection hears what changes among what's open (lib/workspace/files.ts, Watch).
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
+import {
+  contentDigest,
+  joinPath,
+  machineUrl,
+  splitPath,
+  type MachineChange,
+  type MachineListing,
+} from "../../lib/machine-view";
+import { fileNames, Watch } from "../../lib/workspace/files";
+import { unsavedIn } from "../../lib/workspace/unsaved";
+import type { FileState, OpenFile } from "./CodeEditor.tsx";
+import { FileView, type At } from "./FileView.tsx";
+import { FindFile } from "./FindFile.tsx";
+import { Ico } from "./Ico.tsx";
+import { Lately } from "./Lately.tsx";
+import { list, reason } from "./machine-calls.ts";
+import { Search } from "./Search.tsx";
+import { Tree, treeKeys } from "./Tree.tsx";
+
+const MachineShell = lazy(() => import("../MachineShell.tsx"));
+
+/** Something to open, and where in it. */
+export interface Opening {
+  readonly path: string;
+  /** Lines from 1, marked when it opens. */
+  readonly line?: number | undefined;
+  readonly end?: number | undefined;
+  /** Following somebody: it takes the one tab kept for that, and leaves the keyboard where it is. */
+  readonly follow?: boolean | undefined;
+}
+
+/** What the page around it can ask for. */
+export interface WorkspaceHandle {
+  openFile: (what: Opening) => void;
+  showTerminal: () => void;
+  /** Put whatever is typed and unsaved into its files, before something that should find it there. */
+  saveAll: () => Promise<void>;
+}
+
+interface Props {
+  /** The agent, `owner/name`, whose machine it is. */
+  agent: string;
+  short: string;
+  back: string;
+  login: string;
+  folder: MachineListing;
+  lately: readonly MachineChange[];
+  now: number;
+  shown: boolean;
+  /** The terminals fill the page, with the files behind them. */
+  onlyTerminal: boolean;
+  onOnlyTerminal: (only: boolean) => void;
+  /** The person opened or typed in something themselves. */
+  onTheirOwn?: (() => void) | undefined;
+  ref?: Ref<WorkspaceHandle>;
+}
+
+interface Tab {
+  readonly path: string;
+  /** Opened by one press and not touched since: the next one takes its place, as in other editors. */
+  readonly passing: boolean;
+  readonly at: At | undefined;
+}
+
+/** A note at the foot, after a file went in. */
+interface Note {
+  readonly text: ReactNode;
+  readonly tone: "done" | "failed";
+}
+
+/** What to show first: the README people wrote to be read first, in the folder itself or its one clone. */
+function readmeIn(dir: string, folder: MachineListing | undefined): string | undefined {
+  const found = folder?.entries.find(
+    (e) => e.type === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name),
+  );
+  return found === undefined ? undefined : joinPath(dir, found.name);
+}
+
+const DOCK_MIN = 120;
+
+export default function Workspace({
+  agent,
+  short,
+  back,
+  login,
+  folder,
+  lately,
+  now,
+  shown,
+  onlyTerminal,
+  onOnlyTerminal,
+  onTheirOwn,
+  ref,
+}: Props): ReactNode {
+  const [listings, setListings] = useState<ReadonlyMap<string, MachineListing>>(
+    () => new Map([["", folder]]),
+  );
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [tabs, setTabs] = useState<readonly Tab[]>([]);
+  /** The one showing; undefined is the first page, what changed lately. */
+  const [on, setOn] = useState<string | undefined>();
+  const [states, setStates] = useState<ReadonlyMap<string, FileState>>(
+    () => new Map(),
+  );
+  const [side, setSide] = useState<"files" | "search">("files");
+  const [searchFocus, setSearchFocus] = useState(0);
+  const [finding, setFinding] = useState(false);
+  const [names, setNames] = useState<
+    { readonly files: readonly string[]; readonly etag: string } | undefined
+  >();
+  const [recent, setRecent] = useState<readonly string[]>([]);
+  const [changes, setChanges] = useState(lately);
+  const [dock, setDock] = useState(false);
+  const [dockTall, setDockTall] = useState(260);
+  const [everShell, setEverShell] = useState(false);
+  const [note, setNote] = useState<Note | null>(null);
+  const [naming, setNaming] = useState<string | undefined>();
+  const [drag, setDrag] = useState<
+    { readonly over: string; readonly name: string } | undefined
+  >();
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+  const putInput = useRef<HTMLInputElement>(null);
+  const files = useRef(new Map<string, OpenFile>());
+  const watch = useRef<Watch | undefined>(undefined);
+  const count = useRef(0);
+  const root = useRef<HTMLDivElement>(null);
+
+  const refresh = useCallback(
+    async (dir: string): Promise<void> => {
+      try {
+        const l = await list(agent, dir);
+        setListings((m) => new Map(m).set(dir, l));
+      } catch {
+        // The tree keeps what it had.
+      }
+    },
+    [agent],
+  );
+
+  const openFile = useCallback((what: Opening): void => {
+    const at: At | undefined =
+      what.line === undefined
+        ? undefined
+        : { line: what.line, end: what.end, n: ++count.current };
+    setTabs((had) => {
+      const i = had.findIndex((t) => t.path === what.path);
+      if (i >= 0) return had.map((t, k) => (k === i ? { ...t, at: at ?? t.at } : t));
+      const tab: Tab = { path: what.path, passing: true, at };
+      const spare = had.findIndex((t) => t.passing);
+      return spare < 0
+        ? [...had, tab]
+        : had.map((t, k) => (k === spare ? tab : t));
+    });
+    setOn(what.path);
+    setRecent((had) => [what.path, ...had.filter((p) => p !== what.path)].slice(0, 20));
+    // Its folders open in the tree, so that it's seen where it lives.
+    const dirs = splitPath(what.path).dir.split("/").filter(Boolean);
+    if (dirs.length > 0)
+      setOpen((had) => {
+        const next = new Set(had);
+        dirs.forEach((_, k) => next.add(dirs.slice(0, k + 1).join("/")));
+        return next;
+      });
+  }, []);
+
+  const opensTheirs = useCallback(
+    (what: Opening): void => {
+      onTheirOwn?.();
+      openFile(what);
+      if (onlyTerminal) onOnlyTerminal(false);
+    },
+    [openFile, onTheirOwn, onlyTerminal, onOnlyTerminal],
+  );
+
+  const keepTab = useCallback((path: string): void => {
+    setTabs((had) =>
+      had.some((t) => t.path === path && t.passing)
+        ? had.map((t) => (t.path === path ? { ...t, passing: false } : t))
+        : had,
+    );
+  }, []);
+
+  const closeTab = useCallback(
+    async (path: string): Promise<void> => {
+      // What's typed goes into the file as it closes; what can't be stays open, saying why.
+      await files.current.get(path)?.save();
+      if (unsavedIn(sessionStorage, agent, login).includes(path)) {
+        setOn(path);
+        return;
+      }
+      const i = tabs.findIndex((t) => t.path === path);
+      const next = tabs[i + 1] ?? tabs[i - 1];
+      setTabs((had) => had.filter((t) => t.path !== path));
+      setStates((had) => {
+        const m = new Map(had);
+        m.delete(path);
+        return m;
+      });
+      setOn((had) => (had === path ? next?.path : had));
+    },
+    [agent, login, tabs],
+  );
+
+  // A folder that's open and hasn't been read yet is read, however it came to be open.
+  useEffect(() => {
+    for (const dir of open)
+      if (!listings.has(dir) && (dir === "" || listings.has(splitPath(dir).dir)))
+        void refresh(dir);
+  }, [open, listings, refresh]);
+
+  // Arriving: whatever was left unsaved here comes back in its tab, and otherwise the README.
+  useEffect(() => {
+    void (async () => {
+      const left = unsavedIn(sessionStorage, agent, login);
+      if (left.length > 0) {
+        for (const path of left) {
+          openFile({ path });
+          keepTab(path);
+        }
+        return;
+      }
+      const top = readmeIn("", folder);
+      if (top !== undefined) {
+        openFile({ path: top });
+        return;
+      }
+      const clones = folder.entries.filter((e) => e.branch !== undefined);
+      const [only] = clones;
+      if (only === undefined || clones.length > 1) return;
+      const l = await list(agent, only.name).catch(() => undefined);
+      if (l === undefined) return;
+      setListings((m) => new Map(m).set(only.name, l));
+      setOpen((had) => new Set(had).add(only.name));
+      const readme = readmeIn(only.name, l);
+      if (readme !== undefined) openFile({ path: readme });
+    })();
+    // Once, on arriving.
+  }, []);
+
+  // Hearing what changes: the files open here and the folders open in the tree.
+  useEffect(() => {
+    const w = new Watch(
+      agent,
+      (news) => {
+        if ("file" in news) files.current.get(news.file)?.changed(news.etag);
+        else void refresh(news.folder);
+      },
+      () => undefined,
+    );
+    watch.current = w;
+    return () => w.close();
+  }, [agent, refresh]);
+  const watched = useMemo(
+    () => ({
+      files: tabs.flatMap((t) => {
+        const etag = states.get(t.path)?.etag;
+        return etag === undefined ? [] : [{ path: t.path, etag }];
+      }),
+      folders: ["", ...open].filter((d) => listings.has(d)),
+    }),
+    [tabs, states, open, listings],
+  );
+  useEffect(() => watch.current?.want(watched), [watched]);
+
+  const askNames = useCallback(async (): Promise<void> => {
+    const got = await fileNames(agent, names);
+    if (got !== undefined) setNames(got);
+  }, [agent, names]);
+
+  const showTerminal = useCallback((): void => {
+    setEverShell(true);
+    setDock(true);
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      openFile,
+      showTerminal,
+      saveAll: async () => {
+        await Promise.all([...files.current.values()].map((f) => f.save()));
+      },
+    }),
+    [openFile, showTerminal],
+  );
+
+  const find = useCallback((): void => {
+    setFinding(true);
+    void askNames();
+  }, [askNames]);
+  const search = useCallback((): void => {
+    setSide("search");
+    setSearchFocus((n) => n + 1);
+  }, []);
+
+  // The keys other editors have. ⌘S anywhere saves the file that shows, and never the browser's page.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const cmd = e.metaKey || e.ctrlKey;
+      const inTerminal =
+        e.target instanceof Element && e.target.closest(".xterm") !== null;
+      // Ctrl's letters are the terminal's own while it has the keyboard.
+      if (inTerminal && !e.metaKey && e.key !== "`") return;
+      if (e.ctrlKey && e.key === "`") {
+        if (dock) setDock(false);
+        else showTerminal();
+      } else if (cmd && !e.altKey && e.shiftKey && e.key.toLowerCase() === "f")
+        search();
+      else if (cmd && !e.altKey && !e.shiftKey && e.key === "p") find();
+      else if (cmd && !e.altKey && !e.shiftKey && e.key === "s") {
+        if (e.defaultPrevented) return;
+        if (on !== undefined) void files.current.get(on)?.save();
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dock, on, find, search, showTerminal]);
+
+  const toggle = (path: string): void =>
+    setOpen((had) => {
+      const next = new Set(had);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+
+  // The folder something new goes into: that of the file showing.
+  const here = on === undefined ? "" : splitPath(on).dir;
+
+  /** Put one file in `dir`: asked first when one of that name is there already. */
+  const put = async (file: File, dir: string): Promise<void> => {
+    const path = joinPath(dir, file.name);
+    const body = await file.arrayBuffer();
+    const digest = await contentDigest(body);
+    const send = (replace: boolean): Promise<Response> =>
+      fetch(machineUrl(agent, "file", { path }), {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: {
+          "content-digest": digest,
+          ...(replace ? {} : { "if-none-match": "*" }),
+        },
+        body,
+      });
+    let res = await send(false);
+    if (res.status === 412) {
+      if (!window.confirm(`${path} is already there. Replace it with yours?`))
+        return;
+      res = await send(true);
+    }
+    // The bytes are checked against their digest there, and sent again where they arrived damaged.
+    for (let tries = 0; res.status === 422 && tries < 2; tries++)
+      res = await send(true);
+    if (!res.ok) {
+      const why = await reason(res);
+      setNote({
+        tone: "failed",
+        text: (
+          <>
+            <code>{file.name}</code> wasn't put in. {why}
+          </>
+        ),
+      });
+      return;
+    }
+    setFresh((f) => new Set(f).add(path));
+    if (dir !== "") setOpen((o) => new Set(o).add(dir));
+    await refresh(dir);
+    setNote({
+      tone: "done",
+      text: (
+        <>
+          <b>Put in.</b> <code>{path}</code>. {short} hasn't been told.{" "}
+          <a
+            href={`${back}?${new URLSearchParams({ draft: `I put ${path} in your folder.` }).toString()}#write`}
+          >
+            Tell it…
+          </a>
+        </>
+      ),
+    });
+  };
+  const putAll = async (
+    all: FileList | readonly File[],
+    dir: string,
+  ): Promise<void> => {
+    for (const f of Array.from(all)) await put(f, dir);
+  };
+  const onDragOver = (e: DragEvent, dir: string): void => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+    const item = e.dataTransfer.items[0];
+    const name = item?.kind === "file" ? (item.getAsFile()?.name ?? "") : "";
+    if (drag?.over !== dir) setDrag({ over: dir, name });
+  };
+  const onDrop = (e: DragEvent, dir: string): void => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDrag(undefined);
+    void putAll(e.dataTransfer.files, dir);
+  };
+
+  const makeFile = async (typed: string): Promise<void> => {
+    const path = joinPath(here, typed.trim().replaceAll(/^\/+|\/+$/g, ""));
+    const res = await fetch(machineUrl(agent, "file", { path }), {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "if-none-match": "*" },
+      body: "",
+    });
+    if (!res.ok) {
+      const why =
+        res.status === 412 ? `${path} is there already.` : await reason(res);
+      setNote({ tone: "failed", text: <>Not made: {why}</> });
+      return;
+    }
+    setNaming(undefined);
+    await refresh(splitPath(path).dir);
+    opensTheirs({ path });
+    keepTab(path);
+  };
+
+  const refreshLately = useCallback(async () => {
+    const res = await fetch(machineUrl(agent, "lately", { within: "3600" }), {
+      credentials: "same-origin",
+    });
+    if (res.ok)
+      setChanges(((await res.json()) as { entries: MachineChange[] }).entries);
+  }, [agent]);
+
+  /** The line between the editor and the terminals, dragged or moved by the arrow keys. */
+  const size = (to: number): void =>
+    setDockTall(
+      Math.max(
+        DOCK_MIN,
+        Math.min(to, (root.current?.clientHeight ?? 600) - DOCK_MIN),
+      ),
+    );
+
+  const terminalShows = onlyTerminal || dock;
+  return (
+    <div
+      ref={root}
+      className={`ws${onlyTerminal ? " ws-terminal" : ""}${on === undefined ? "" : " ws-reading"}`}
+      data-workspace=""
+      hidden={!shown}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDrag(undefined);
+      }}
+    >
+      <aside className="ws-side" aria-label="Files">
+        <div className="ws-side-h">
+          <div className="mc-fseg" role="group" aria-label="What's at the side">
+            <button
+              type="button"
+              aria-pressed={side === "files"}
+              onClick={() => setSide("files")}
+            >
+              Files
+            </button>
+            <button
+              type="button"
+              aria-pressed={side === "search"}
+              title="Search the files (⌘⇧F)"
+              onClick={search}
+            >
+              Search
+            </button>
+          </div>
+          <span className="ws-side-acts">
+            <button
+              type="button"
+              className="mc-ico"
+              aria-label="Find a file by its name"
+              title="Find a file (⌘P)"
+              onClick={find}
+            >
+              <Ico name="search" />
+            </button>
+            <button
+              type="button"
+              className="mc-ico"
+              aria-label="New file"
+              title="New file"
+              onClick={() => {
+                setSide("files");
+                setNaming("");
+              }}
+            >
+              <Ico name="plus" />
+            </button>
+            <button
+              type="button"
+              className="mc-ico"
+              aria-label="Put files in from your computer"
+              title="Put files in from your computer"
+              onClick={() => putInput.current?.click()}
+            >
+              <Ico name="upload" />
+            </button>
+          </span>
+          <input
+            ref={putInput}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.currentTarget.files !== null)
+                void putAll(Array.from(e.currentTarget.files), here);
+              e.currentTarget.value = "";
+            }}
+          />
+        </div>
+        <Search
+          agent={agent}
+          focus={searchFocus}
+          shown={side === "search"}
+          onOpen={(path, line) => opensTheirs({ path, line })}
+        />
+        <nav
+          className="ws-tree"
+          aria-label="Files"
+          hidden={side !== "files"}
+          onKeyDown={treeKeys}
+          onDragOver={(e) => onDragOver(e, "")}
+          onDrop={(e) => onDrop(e, "")}
+        >
+          {naming !== undefined && (
+            <form
+              className="ws-new"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (naming.trim() !== "") void makeFile(naming);
+              }}
+            >
+              <label htmlFor="ws-new">
+                New file{here === "" ? "" : ` in ${here}/`}
+              </label>
+              <input
+                id="ws-new"
+                autoFocus
+                autoCapitalize="off"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="name.ts"
+                value={naming}
+                onChange={(e) => setNaming(e.currentTarget.value)}
+                onBlur={() => {
+                  if (naming.trim() === "") setNaming(undefined);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setNaming(undefined);
+                  e.stopPropagation();
+                }}
+              />
+            </form>
+          )}
+          <Tree
+            agent={agent}
+            dir=""
+            level={1}
+            listings={listings}
+            open={open}
+            fresh={fresh}
+            current={on ?? ""}
+            drop={drag?.over ?? null}
+            onToggle={toggle}
+            onOpen={(path) => opensTheirs({ path })}
+            onDragOver={onDragOver}
+            onDrop={onDrop}
+          />
+          {(listings.get("")?.truncated ?? false) && (
+            <p className="mc-cut">
+              There's more in this folder than shows here. The terminal lists
+              the rest.
+            </p>
+          )}
+        </nav>
+      </aside>
+
+      <div className="ws-main">
+        <div className="ws-tabs">
+          <button
+            type="button"
+            className="ws-back"
+            onClick={() => {
+              if (on !== undefined) void files.current.get(on)?.save();
+              setOn(undefined);
+            }}
+          >
+            <Ico name="chevron-left" />
+            Files
+          </button>
+          <ul aria-label="Open files">
+            {tabs.map((t) => {
+              const s = states.get(t.path);
+              const { name } = splitPath(t.path);
+              const same = tabs.some(
+                (o) => o.path !== t.path && splitPath(o.path).name === name,
+              );
+              return (
+                <li
+                  key={t.path}
+                  className={t.passing ? "passing" : undefined}
+                  data-on={on === t.path ? "" : undefined}
+                >
+                  <button
+                    type="button"
+                    aria-current={on === t.path ? "page" : undefined}
+                    title={t.path}
+                    onClick={() => {
+                      onTheirOwn?.();
+                      setOn(t.path);
+                    }}
+                    onDoubleClick={() => keepTab(t.path)}
+                    onAuxClick={(e) => {
+                      if (e.button === 1) void closeTab(t.path);
+                    }}
+                  >
+                    {name}
+                    {same && (
+                      <span className="ws-tab-d">
+                        {splitPath(splitPath(t.path).dir).name}
+                      </span>
+                    )}
+                    {s?.unsaved === true && (
+                      <span
+                        className={s.choose ? "ws-dot choose" : "ws-dot"}
+                        title={
+                          s.choose
+                            ? "Waiting for you to choose"
+                            : "Not in the file yet"
+                        }
+                      >
+                        <span className="sr-only">
+                          {s.choose
+                            ? ", waiting for you to choose"
+                            : ", not in the file yet"}
+                        </span>
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-tab-x"
+                    aria-label={`Close ${name}`}
+                    onClick={() => void closeTab(t.path)}
+                  >
+                    <Ico name="x" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <div
+          className="ws-view"
+          onDragOver={(e) => onDragOver(e, here)}
+          onDrop={(e) => onDrop(e, here)}
+        >
+          {drag !== undefined && (
+            <div className="ws-drop mc-drop" aria-hidden="true">
+              <p className="mc-drop-where">
+                Drop to put {drag.name === "" ? "it" : drag.name} in{" "}
+                <span className="mono">
+                  {drag.over === "" ? "the top folder" : `${drag.over}/`}
+                </span>
+              </p>
+            </div>
+          )}
+          {tabs.map((t) => (
+            <FileView
+              key={t.path}
+              ref={(f) => {
+                if (f === null) files.current.delete(t.path);
+                else files.current.set(t.path, f);
+              }}
+              agent={agent}
+              path={t.path}
+              login={login}
+              shown={on === t.path}
+              at={t.at}
+              onState={(path, s) => {
+                setStates((had) => new Map(had).set(path, s));
+                if (s.unsaved) {
+                  keepTab(path);
+                  onTheirOwn?.();
+                }
+              }}
+            />
+          ))}
+          {on === undefined && (
+            <div className="ws-first">
+              <Lately
+                agent={agent}
+                short={short}
+                changes={changes}
+                now={now}
+                onOpen={(path) => opensTheirs({ path })}
+                onRefresh={refreshLately}
+              />
+            </div>
+          )}
+        </div>
+        {terminalShows && !onlyTerminal && (
+          <div
+            className="ws-split"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="How tall the terminal is"
+            aria-valuenow={dockTall}
+            aria-valuemin={DOCK_MIN}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowUp") size(dockTall + 24);
+              else if (e.key === "ArrowDown") size(dockTall - 24);
+              else return;
+              e.preventDefault();
+            }}
+            onPointerDown={(e) => {
+              const from = e.clientY;
+              const was = dockTall;
+              const el = e.currentTarget;
+              el.setPointerCapture(e.pointerId);
+              const move = (m: PointerEvent): void =>
+                size(was + from - m.clientY);
+              el.addEventListener("pointermove", move);
+              el.addEventListener(
+                "lostpointercapture",
+                () => el.removeEventListener("pointermove", move),
+                { once: true },
+              );
+            }}
+          />
+        )}
+        {(everShell || onlyTerminal) && (
+          <div
+            className="ws-dock"
+            hidden={!terminalShows}
+            style={onlyTerminal ? undefined : { height: dockTall }}
+          >
+            <Suspense
+              fallback={<p className="ws-note">Opening a terminal…</p>}
+            >
+              <MachineShell
+                agent={agent}
+                short={short}
+                shown={shown && terminalShows}
+                full={onlyTerminal}
+                onFill={() => onOnlyTerminal(true)}
+                onBeside={() => {
+                  onOnlyTerminal(false);
+                  showTerminal();
+                }}
+              />
+            </Suspense>
+          </div>
+        )}
+        {!terminalShows && (
+          <button
+            type="button"
+            className="ws-dockbar"
+            aria-expanded="false"
+            onClick={showTerminal}
+          >
+            <Ico name="terminal" />
+            <b>Terminal</b>
+            <kbd>⌃`</kbd>
+          </button>
+        )}
+      </div>
+
+      {finding && (
+        <FindFile
+          names={names?.files}
+          recent={recent}
+          onOpen={(path) => opensTheirs({ path })}
+          onClose={() => setFinding(false)}
+        />
+      )}
+      {note !== null && (
+        <div className={`mc-toast ${note.tone}`} role="status">
+          {note.tone === "failed" && (
+            <span className="mc-toast-i">
+              <Ico name="alert" />
+            </span>
+          )}
+          <p>{note.text}</p>
+          <button
+            type="button"
+            className="mc-x"
+            aria-label="Dismiss"
+            onClick={() => setNote(null)}
+          >
+            <Ico name="x" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

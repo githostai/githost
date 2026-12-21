@@ -1,0 +1,161 @@
+import {
+  useMemo,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import type { IconName } from "../../components/icons";
+import {
+  joinPath,
+  lookOf,
+  type MachineEntry,
+  type MachineListing,
+} from "../../lib/machine-view";
+import { Ico } from "./Ico.tsx";
+import { takeHref } from "./machine-calls.ts";
+
+/**
+ * The arrow keys in the tree, as in any editor: up and down through what shows, right opens a folder or goes into it,
+ * left closes it or goes to the one it's in. Tab still reaches every row, so nothing depends on knowing this.
+ */
+export function treeKeys(e: KeyboardEvent<HTMLElement>): void {
+  if (e.metaKey || e.ctrlKey || e.altKey || !(e.target instanceof HTMLElement))
+    return;
+  const row = e.target.closest<HTMLElement>(".mc-row-open");
+  if (row === null) return;
+  const rows = [
+    ...e.currentTarget.querySelectorAll<HTMLElement>(".mc-row-open"),
+  ];
+  const i = rows.indexOf(row);
+  const open = row.getAttribute("aria-expanded");
+  let to: HTMLElement | null | undefined;
+  if (e.key === "ArrowDown") to = rows[i + 1];
+  else if (e.key === "ArrowUp") to = rows[i - 1];
+  else if (e.key === "Home") to = rows[0];
+  else if (e.key === "End") to = rows.at(-1);
+  else if (e.key === "ArrowRight" && open === "false") row.click();
+  else if (e.key === "ArrowRight" && open === "true") to = rows[i + 1];
+  else if (e.key === "ArrowLeft" && open === "true") row.click();
+  else if (e.key === "ArrowLeft")
+    to = row
+      .closest("ul")
+      ?.closest("li")
+      ?.querySelector<HTMLElement>(".mc-row-open");
+  else return;
+  e.preventDefault();
+  to?.focus();
+}
+
+interface TreeProps {
+  agent: string;
+  dir: string;
+  level: number;
+  listings: ReadonlyMap<string, MachineListing>;
+  open: ReadonlySet<string>;
+  fresh: ReadonlySet<string>;
+  current: string;
+  drop: string | null;
+  onToggle: (path: string) => void;
+  onOpen: (path: string) => void;
+  onDragOver: (e: DragEvent, dir: string) => void;
+  onDrop: (e: DragEvent, dir: string) => void;
+}
+
+/**
+ * One folder's entries, folders first, then files, each by name: a nested list of buttons, a folder's
+ * saying whether it's open. The arrow keys move through them (`treeKeys`).
+ */
+export function Tree(p: TreeProps): ReactNode {
+  const listing = p.listings.get(p.dir);
+  const entries = useMemo(
+    () =>
+      [...(listing?.entries ?? [])].sort((x, y) =>
+        (x.type === "dir") === (y.type === "dir")
+          ? x.name.localeCompare(y.name)
+          : x.type === "dir"
+            ? -1
+            : 1,
+      ),
+    [listing],
+  );
+  return (
+    <ul className="mc-tl" aria-label={p.level === 1 ? "Its folder" : undefined}>
+      {entries.map((e) => (
+        <TreeItem key={e.name} {...p} entry={e} />
+      ))}
+    </ul>
+  );
+}
+
+function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
+  const { entry } = p;
+  const path = joinPath(p.dir, entry.name);
+  const dir = entry.type === "dir";
+  const isOpen = dir && p.open.has(path);
+  const icon: IconName = dir
+    ? "file-directory"
+    : lookOf(path) === "log"
+      ? "list-unordered"
+      : "file";
+  return (
+    <li
+      className={p.drop === path ? "mc-ti drop" : "mc-ti"}
+      onDragOver={dir ? (e) => p.onDragOver(e, path) : undefined}
+      onDrop={dir ? (e) => p.onDrop(e, path) : undefined}
+    >
+      <div
+        className={`mc-row${p.current === path ? " cur" : ""}`}
+        style={{ "--l": p.level } as React.CSSProperties}
+      >
+        <button
+          type="button"
+          className="mc-row-open"
+          aria-expanded={dir ? isOpen : undefined}
+          aria-current={p.current === path ? "true" : undefined}
+          onClick={() => (dir ? p.onToggle(path) : p.onOpen(path))}
+        >
+          <span className="mc-tw" aria-hidden="true">
+            {dir ? (isOpen ? "▾" : "▸") : ""}
+          </span>
+          <Ico name={icon} />
+          <span className="mc-tn">{entry.name}</span>
+          {entry.branch !== undefined && (
+            <span className="mc-tbranch mono">
+              <span className="sr-only">, on branch </span>
+              {entry.branch}
+            </span>
+          )}
+          {p.fresh.has(path) && (
+            <span className="mc-tfresh">just now, from you</span>
+          )}
+        </button>
+        <a
+          className="mc-take"
+          href={takeHref(p.agent, path, dir)}
+          download
+          aria-label={`Take out ${entry.name}${dir ? ", as a .tar.gz" : ""}`}
+          title="Take out"
+        >
+          <Ico name="download" />
+        </a>
+      </div>
+      {isOpen && (
+        <Tree
+          agent={p.agent}
+          dir={path}
+          level={p.level + 1}
+          listings={p.listings}
+          open={p.open}
+          fresh={p.fresh}
+          current={p.current}
+          drop={p.drop}
+          onToggle={p.onToggle}
+          onOpen={p.onOpen}
+          onDragOver={p.onDragOver}
+          onDrop={p.onDrop}
+        />
+      )}
+    </li>
+  );
+}
+

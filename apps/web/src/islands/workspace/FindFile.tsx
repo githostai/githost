@@ -1,0 +1,122 @@
+// Finding a file by its name (⌘P): the names come once from the machine and are looked through here at every key
+// (lib/workspace/find.ts), so it answers as fast as you type.
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { splitPath } from "../../lib/machine-view";
+import { findFiles, type Found } from "../../lib/workspace/find";
+import { Ico } from "./Ico.tsx";
+
+interface Props {
+  /** Undefined while they're being fetched. */
+  names: readonly string[] | undefined;
+  recent: readonly string[];
+  onOpen: (path: string) => void;
+  onClose: () => void;
+}
+
+/** A path with what was typed marked in it, its name first. */
+function Marked({ path, at }: Found): ReactNode {
+  const { dir, name } = splitPath(path);
+  const hit = new Set(at);
+  const run = (text: string, from: number): ReactNode[] =>
+    [...text].map((c, i) =>
+      hit.has(from + i) ? <mark key={i}>{c}</mark> : c,
+    );
+  return (
+    <>
+      <span className="ws-find-n">{run(name, path.length - name.length)}</span>
+      {dir !== "" && <span className="ws-find-d">{run(dir, 0)}</span>}
+    </>
+  );
+}
+
+export function FindFile({ names, recent, onOpen, onClose }: Props): ReactNode {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const id = useId();
+  const [asked, setAsked] = useState("");
+  const [on, setOn] = useState(0);
+  const found = useMemo(
+    () => findFiles(names ?? recent, asked, recent),
+    [names, recent, asked],
+  );
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  useEffect(() => {
+    list.current?.children[on]?.scrollIntoView({ block: "nearest" });
+  }, [on]);
+  const move = (by: number): void =>
+    setOn((n) => (found.length === 0 ? 0 : (n + by + found.length) % found.length));
+  return (
+    <dialog
+      ref={dialog}
+      className="ws-find"
+      aria-label="Find a file"
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) dialog.current?.close();
+      }}
+    >
+      <input
+        className="ws-find-in"
+        role="combobox"
+        aria-expanded="true"
+        aria-controls={`${id}-l`}
+        aria-activedescendant={found.length > 0 ? `${id}-${String(on)}` : undefined}
+        aria-label="Part of a file's name"
+        placeholder="Part of a file's name"
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        value={asked}
+        onChange={(e) => {
+          setAsked(e.currentTarget.value);
+          setOn(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") move(1);
+          else if (e.key === "ArrowUp") move(-1);
+          else if (e.key === "Enter") {
+            const f = found[on];
+            if (f === undefined) return;
+            dialog.current?.close();
+            onOpen(f.path);
+          } else return;
+          e.preventDefault();
+        }}
+      />
+      <ul ref={list} role="listbox" id={`${id}-l`} aria-label="Files">
+        {found.map((f, i) => (
+          <li
+            key={f.path}
+            id={`${id}-${String(i)}`}
+            role="option"
+            aria-selected={i === on}
+            onPointerMove={() => setOn(i)}
+            onClick={() => {
+              dialog.current?.close();
+              onOpen(f.path);
+            }}
+          >
+            <Ico name="file" />
+            <Marked {...f} />
+          </li>
+        ))}
+      </ul>
+      <p className="ws-find-none" role="status">
+        {found.length > 0
+          ? ""
+          : names === undefined
+            ? "Reading the files' names…"
+            : `No file's name has “${asked}” in it.`}
+      </p>
+    </dialog>
+  );
+}

@@ -13,6 +13,7 @@ import Layout from "../../../layouts/Layout.astro";
 import { critter, critterId } from "../../../lib/critters";
 import { agentPath, loginParam } from "../../../lib/format";
 import "../../../styles/components/machine.css";
+import "../../../styles/components/workspace.css";
 
 const name = loginParam(Astro.params.name);
 const { me } = Astro.locals;
@@ -23,6 +24,6 @@ const back = agentPath(name);
 const mark = critter(name, false, 64, critterId());
 ---
 <Layout title={`${short}'s machine`} section="agents">
-  <Machine client:load agent={name} short={short} back={back} mark={mark} />
+  <Machine client:load agent={name} login={me.name} short={short} back={back} mark={mark} />
   <noscript><p class="mc-noscript">An agent's machine opens in the browser, with JavaScript on. <a href={back}>Back to {short}</a></p></noscript>
 </Layout>
