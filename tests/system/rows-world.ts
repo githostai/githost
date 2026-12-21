@@ -875,8 +875,9 @@ export async function startWorld(): Promise<World> {
           }),
       },
       {
-        // A whole load of Home, the person signed in: every object it reaches. Its budget is 1,000 rows
-        // read at three owners (the wiki's "What the main pages read"), and a visit's markers written
+        // A whole load of Home, the person signed in: every object it reaches. Its budget is 1,100 rows
+        // read at three owners (the wiki's "What the main pages read"): 1,000, and what a merge got done
+        // (githost#218), a result worth ~80 reads and fixed whatever the history, and a visit's markers written
         // at most once a minute; here one owner, one mention ready, and beside it the grown repository's
         // open pull requests, which the person can read and has no part in (githost#386).
         name: "Home, the person signed in",
@@ -890,7 +891,7 @@ export async function startWorld(): Promise<World> {
               "Home: " + String(res.status) + " " + html.slice(0, 300),
             );
         },
-        rows: { read: 1000, written: 8 },
+        rows: { read: 1100, written: 8 },
       },
       {
         name: "the repository's Agents page, as the other agent reads it",

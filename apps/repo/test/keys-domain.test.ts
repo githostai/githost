@@ -995,6 +995,20 @@ describe("the next use is refused once", () => {
     await put("MY_TOKEN");
     await transfer(repoId, OWNER, ORG);
     expect(await statusOf("MY_TOKEN")).toBe(404);
+    // Its going is in both owners' logs, by whoever moved the repository.
+    await sendKeys(repoId);
+    for (const owner of [OWNER, ORG])
+      expect(
+        (await copiesAt(owner, repoId)).filter(
+          (e) => e.what === "secret" && e.after === null,
+        ),
+      ).toMatchObject([
+        {
+          before: { name: "MY_TOKEN" },
+          by: { id: OWNER },
+          from: { why: "repository-transferred" },
+        },
+      ]);
     // What its new owner sets stays, when the same move is heard again.
     await put("THEIR_TOKEN");
     const token = await testSeal({
@@ -1977,8 +1991,12 @@ describe("what's written down", () => {
       sub: { kind: "service", purpose: "keys", anonymous: true },
     });
     expect(
-      (await call(keysOf(repoId), token, "DELETE", "/", { cause: null }))
-        .status,
+      (
+        await call(keysOf(repoId), token, "DELETE", "/", {
+          tenantId: OWNER,
+          cause: null,
+        })
+      ).status,
     ).toBe(204);
     expect(await copiesAt(OWNER, repoId)).toEqual(before);
   });
@@ -2000,9 +2018,7 @@ describe("what's written down", () => {
       stub,
       async (_: KeysDomain, state: DurableObjectState) =>
         [
-          state.storage.sql
-            .exec<{ failed: number }>("SELECT failed FROM keys_audit_send")
-            .one().failed,
+          state.storage.kv.get<number>("audit-failed"),
           await state.storage.getAlarm(),
         ] as const,
     );
@@ -2020,6 +2036,7 @@ describe("what's written down", () => {
     });
     const purge = () =>
       call<{ type: string }>(keysOf(repoId), token, "DELETE", "/", {
+        tenantId: OWNER,
         cause: null,
       });
     const refused = await purge();

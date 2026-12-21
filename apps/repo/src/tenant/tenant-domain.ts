@@ -103,6 +103,7 @@ import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
+import * as OutcomesSql from "./outcomes/outcomes-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
 import * as StartableOps from "./listing/startable-ops.ts";
 import * as StatusSql from "./status/status-sql.ts";
@@ -134,6 +135,8 @@ import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
+import * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
+import * as OrgCodespacesListOps from "./org-codespaces/org-codespaces-list-ops.ts";
 import * as OrgCodespacesOps from "./org-codespaces/org-codespaces-ops.ts";
 import * as OrgCodespacesSql from "./org-codespaces/org-codespaces-sql.ts";
 import * as WaitingBackupOps from "./reach/waiting-backup-ops.ts";
@@ -194,6 +197,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...TimelineSql.migrations,
   ...ListingSql.migrations,
   ...RefusedReplaySql.migrations,
+  ...OutcomesSql.migrations,
 ];
 
 /** One page of a principal's list: 100, as every Tenant page. */
@@ -204,6 +208,12 @@ const json = (body: unknown, status = 200): Response =>
     status,
     headers: { "Content-Type": "application/json" },
   });
+
+/** `?since=` as a time, or 0 (as far back as it's kept) where it's absent or not one. */
+function sinceOf(raw: string | null): number {
+  const n = Number(raw ?? "0");
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
 
 const noContent = (): Response => new Response(null, { status: 204 });
 
@@ -1010,7 +1020,7 @@ class TenantDomain extends DurableObject<Env> {
       case "issue-types":
         return this.issueTypes(access, key, params, request);
       case "org-codespaces":
-        return this.orgCodespaces(access, key, url, request);
+        return this.orgCodespaces(access, key, params, url, request);
       case "settings":
         return json(
           key === "GET /settings/backup"
@@ -1049,13 +1059,19 @@ class TenantDomain extends DurableObject<Env> {
           );
         return key === "GET /agents/listing/rows"
           ? json(
-              await ListingOps.rows(access, ListingOps.idsOf(url.searchParams)),
+              await ListingOps.rows(
+                access,
+                ListingOps.idsOf(url.searchParams),
+                ListingOps.withMeAsked(url.searchParams),
+              ),
             )
           : key === "GET /agents/home"
             ? json(
                 SpendOps.home(
                   access,
                   SpendOps.boundsOf(url.searchParams, Date.now()),
+                  // Since when what a merge got done counts: absent or not a time, as far back as it's kept.
+                  sinceOf(url.searchParams.get("since")),
                   Date.now(),
                 ),
               )
@@ -2471,6 +2487,7 @@ class TenantDomain extends DurableObject<Env> {
   private async orgCodespaces(
     access: Tenant.ContextAccess,
     key: string,
+    params: Readonly<Record<string, string>>,
     url: URL,
     request: Request,
   ): Promise<Response> {
@@ -2503,6 +2520,52 @@ class TenantDomain extends DurableObject<Env> {
           chosen: chosen === undefined ? undefined : namedOf(chosen),
         });
         return noContent();
+      }
+      case "GET /codespaces/list": {
+        const cursor = cursorParam(url);
+        const after =
+          cursor === null ? null : OrgCodespacesList.parseCursor(cursor);
+        if (after === undefined)
+          return contract("cursor must be the page before's `next`");
+        return json(
+          OrgCodespacesListOps.list(access, {
+            accountId: url.searchParams.has("accountId")
+              ? requiredIntParam(url, "accountId")
+              : null,
+            after,
+            limit: limitParam(url, PAGE),
+          }),
+        );
+      }
+      case "PUT /codespaces/list/:accountId/:codespaceId": {
+        const is = OrgCodespacesList.parseTold(await readObject(request));
+        if (is === undefined) return contract("not what a codespace is");
+        OrgCodespacesListOps.told(
+          access,
+          param(params, "accountId"),
+          params["codespaceId"] ?? "",
+          is,
+        );
+        return noContent();
+      }
+      case "DELETE /codespaces/list/:accountId/:codespaceId":
+        OrgCodespacesListOps.gone(
+          access,
+          param(params, "accountId"),
+          params["codespaceId"] ?? "",
+        );
+        return noContent();
+      case "POST /codespaces/list/:id/stop": {
+        const { accountId } = await readObject(request);
+        if (typeof accountId !== "number")
+          return contract("accountId must be a person's id");
+        return json(
+          await OrgCodespacesListOps.stop(
+            access,
+            param(params, "id"),
+            accountId,
+          ),
+        );
       }
       default: {
         const { ids } = await readObject(request);
