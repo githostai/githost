@@ -81,9 +81,10 @@ describe("POST /api/admin/signin/links", () => {
     ]);
   });
 
-  it("refuses an agent or a connector with 403 before asking auth's administrators' route", async () => {
+  // An administrator's connected chat is that administrator (githost#583): auth decides, as for them.
+  it("refuses an agent with 403 before asking auth's administrators' route", async () => {
     const w = fakeWorld();
-    for (const who of ["agent", "connector"] as const) {
+    for (const who of ["agent"] as const) {
       const r = await call(w, "POST", LINKS, {
         auth: "Bearer " + w.accounts[who].token,
         body: { login: "hubot" },
@@ -332,7 +333,7 @@ describe("an administrator's instance lists (GET /api/admin/repos, /export/accou
     const w = fakeWorld();
     for (const path of ["/api/admin/repos", "/api/admin/export/accounts"]) {
       expect((await call(w, "GET", path)).status).toBe(401);
-      for (const who of ["person", "agent", "connector"] as const) {
+      for (const who of ["person", "agent"] as const) {
         const r = await call(w, "GET", path, {
           auth: "Bearer " + w.accounts[who].token,
         });
@@ -406,7 +407,7 @@ describe("an administrator's expiry of kept tips (POST /api/admin/repos/:repo/ke
         .status,
     ).toBe(404);
     expect((await call(w, "POST", EXPIRE)).status).toBe(401);
-    for (const who of ["person", "agent", "connector"] as const) {
+    for (const who of ["person", "agent"] as const) {
       const r = await call(w, "POST", EXPIRE, {
         auth: "Bearer " + w.accounts[who].token,
       });
@@ -449,7 +450,7 @@ describe("an administrator's read of reclaim's state (GET /api/admin/repos/:repo
       (await call(w, "GET", "/api/admin/repos/nope/reclaim", { auth })).status,
     ).toBe(404);
     expect((await call(w, "GET", RECLAIM)).status).toBe(401);
-    for (const who of ["person", "agent", "connector"] as const) {
+    for (const who of ["person", "agent"] as const) {
       const r = await call(w, "GET", RECLAIM, {
         auth: "Bearer " + w.accounts[who].token,
       });
@@ -487,7 +488,7 @@ describe("an administrator's ask for reclaim's next scan (POST /api/admin/repos/
   it("refuses anyone but a site administrator, before asking repo", async () => {
     const w = fakeWorld();
     expect((await call(w, "POST", RECLAIM)).status).toBe(401);
-    for (const who of ["person", "agent", "connector"] as const) {
+    for (const who of ["person", "agent"] as const) {
       const r = await call(w, "POST", RECLAIM, {
         auth: "Bearer " + w.accounts[who].token,
       });
@@ -534,7 +535,7 @@ describe("an administrator's ask for a repository to tell search all of itself a
   it("refuses anyone but a site administrator, before asking repo", async () => {
     const w = fakeWorld();
     expect((await call(w, "POST", RETELL)).status).toBe(401);
-    for (const who of ["person", "agent", "connector"] as const) {
+    for (const who of ["person", "agent"] as const) {
       const r = await call(w, "POST", RETELL, {
         auth: "Bearer " + w.accounts[who].token,
       });
@@ -579,7 +580,7 @@ describe("an administrator's connectivity check (GET /api/admin/repos/:repo/chec
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
     expect((await call(w, "GET", CHECK)).status).toBe(401);
-    for (const who of ["person", "agent", "connector"] as const) {
+    for (const who of ["person", "agent"] as const) {
       const r = await call(w, "GET", CHECK, {
         auth: "Bearer " + w.accounts[who].token,
       });
@@ -721,7 +722,7 @@ describe("an administrator's grant (PUT /api/admin/repos/:r/grants/:login)", () 
     const w = fakeWorld();
     const path = PIN + "/grants/mona";
     expect((await call(w, "PUT", path, { body: grant })).status).toBe(401);
-    for (const who of ["person", "agent", "connector"] as const) {
+    for (const who of ["person", "agent"] as const) {
       const r = await call(w, "PUT", path, {
         auth: "Bearer " + w.accounts[who].token,
         body: grant,
@@ -915,7 +916,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
     const w = fakeWorld();
     const body = { object: "repo", name: "acceptance/pin", at: AT };
     expect((await call(w, "POST", PITR, { body })).status).toBe(401);
-    for (const who of ["person", "agent", "connector"] as const) {
+    for (const who of ["person", "agent"] as const) {
       const r = await call(w, "POST", PITR, {
         auth: "Bearer " + w.accounts[who].token,
         body,
@@ -1042,7 +1043,7 @@ describe("organizations with no owner who can act", () => {
 
   it("is for site administrators only, and refuses what names no page or person", async () => {
     const w = fakeWorld();
-    for (const who of ["person", "agent", "connector"] as const)
+    for (const who of ["person", "agent"] as const)
       for (const path of [LIST, ALONE])
         expect(
           (
@@ -1114,9 +1115,9 @@ describe("an administrator's revoke of an account (POST /api/admin/accounts/:nam
     expect(w.sent.some((s) => s.path === "/revoke")).toBe(false);
   });
 
-  it("is for site administrators only: 403 for a person, an agent or a connector, 401 for none, never reaching the Account", async () => {
+  it("is for site administrators only: 403 for a person or an agent, 401 for none, never reaching the Account", async () => {
     const w = fakeWorld();
-    for (const who of ["person", "agent", "connector"] as const) {
+    for (const who of ["person", "agent"] as const) {
       const r = await call(w, "POST", "/api/admin/accounts/mona/revoke", {
         auth: "Bearer " + w.accounts[who].token,
       });
@@ -1606,7 +1607,7 @@ describe("how much reached someone (GET /api/admin/users/:login/notification-sta
       ).status,
     ).toBe(404);
     expect((await call(w, "GET", STATS)).status).toBe(401);
-    for (const who of ["person", "agent", "connector"] as const) {
+    for (const who of ["person", "agent"] as const) {
       const r = await call(w, "GET", STATS, {
         auth: "Bearer " + w.accounts[who].token,
       });
