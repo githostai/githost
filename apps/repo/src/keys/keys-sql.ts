@@ -319,7 +319,9 @@ function selectGivenBy(
     ...from("until, 0 AS userId FROM keys_workflows"),
     ...from("NULL AS until, -1 AS userId FROM keys_mirror"),
   ]
-    .sort((a, b) => a.number - b.number || a.userId - b.userId)
+    .sort((a, b) =>
+      a.number === b.number ? a.userId - b.userId : a.number - b.number,
+    )
     .slice(0, limit)
     .flatMap((row) => {
       const name = names.get(row.number);

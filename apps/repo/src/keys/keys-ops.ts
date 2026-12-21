@@ -1037,7 +1037,13 @@ function by(
         : KeysSql.selectKeys(sql).flatMap((k) =>
             k.savedBy === accountId ? [{ number: k.number, name: k.name }] : [],
           ),
-    uses: shown.map(({ userId: _, ...use }) => use),
+    uses: shown.map(({ number, name, user, givenAt, until }) => ({
+      number,
+      name,
+      user,
+      givenAt,
+      until,
+    })),
     next:
       last !== undefined && uses.length > shown.length
         ? String(last.number) + "." + String(last.userId)

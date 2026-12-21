@@ -735,7 +735,7 @@ describe("what somebody leaving saved and gave (githost#422)", () => {
       saved: [{ name: "SHARED" }, { name: "UNUSED" }],
       uses: [
         { user: "mirror", userLogin: null },
-        { user: one.agent.id, userLogin: expect.any(String) },
+        { user: one.agent.id, userLogin: expect.stringMatching(/./) as string },
       ],
     });
     // Nobody but an owner, on a full credential.
