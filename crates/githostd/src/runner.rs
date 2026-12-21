@@ -10670,7 +10670,13 @@ mod tests {
     fn a_report_says_whether_this_computer_takes_workflow_jobs() {
         let home = std::env::temp_dir().join(format!("githostd-wf-said-{}", std::process::id()));
         let r = Runner::new(home.clone(), Config::default(), "t", None);
-        assert!(r.said()["workflows"]["refused"].is_null());
+        // Windows has no job runner yet (workflows_windows.rs), so it says why it takes none.
+        let refused = &r.said()["workflows"]["refused"];
+        if cfg!(unix) {
+            assert!(refused.is_null(), "{refused}");
+        } else {
+            assert!(refused.is_string(), "{refused}");
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 

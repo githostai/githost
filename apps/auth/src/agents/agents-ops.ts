@@ -2896,7 +2896,15 @@ async function listedOf(
       unavailable,
       goal: row?.goal ?? null,
       stop: reads ? (row?.stop ?? null) : null,
-      asks: reads ? (row?.asks ?? null) : null,
+      // A start held on its person names their machine and why: theirs alone (githost/program#474).
+      asks:
+        !reads ||
+        row === undefined ||
+        (row.asks !== null &&
+          TenantClient.Listing.isHeldOn(row.asks.on) &&
+          principal?.id !== row.asks.account)
+          ? null
+          : row.asks,
       changedAt: row?.changedAt ?? 0,
       readyForYou: reads && (row?.readyForYou ?? false),
       path: agent.path,

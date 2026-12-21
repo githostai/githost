@@ -31,6 +31,7 @@ import type * as Rate from "@githost/lib/ratelimit";
 import type { GitEnv } from "./env.ts";
 import type { GitDeps, Verified } from "./serve.ts";
 import { sliced } from "./sliced.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** Seals by credential, and git's service claims by callee, purpose and seal: this isolate's. */
 const seals = createCache(10_000);
@@ -147,15 +148,15 @@ export function gitDeps(env: GitEnv, packs: PacksClient): GitDeps {
     },
     async admitAnonymous(ip, start) {
       return start
-        ? await chargeGitStart(env.GitStartLimiter, ip)
-        : await chargeGit(env.GitLimiter, ip);
+        ? await chargeGitStart(limitOn(env.LimitDomain, "GitStartLimiter"), ip)
+        : await chargeGit(limitOn(env.LimitDomain, "GitLimiter"), ip);
     },
     async admitVerify(ip) {
-      return await chargeVerify(env.VerifyLimiter, ip);
+      return await chargeVerify(limitOn(env.LimitDomain, "VerifyLimiter"), ip);
     },
     async admitCredential(credential) {
       return await chargeCredential(
-        env.CredentialLimiter,
+        limitOn(env.LimitDomain, "CredentialLimiter"),
         await sealCacheKey(credential),
       );
     },

@@ -197,10 +197,10 @@ const writes = (p: Permission) => order[p] <= order.push;
         <h2 id="grant-h">{readmit ? `Let ${readmit.login} back in` : editing ? `Change ${editing.login}'s access` : "Add users or agents"}</h2>
         <form method="post" action={back} class="set-sheet">
           <div class="set-body">
-            {outside !== "" && <Flash variant={ownAgent ? "attention" : "danger"} title={`${outside} can't be given access here yet.`} focus>{ownAgent ? <>It works only in the repositories named for it, and {name} isn't one of them. Add {name} to them, and it gets what you chose here. Its other repositories and limits stay as they are.</> : theirs ? <>It works only in the repositories named for it, and {name} isn't one of them. {outside.split("/")[0]} can add {name} to them; then save this.</> : `It works only where ${decides} has said. Ask ${decides} to add ${name}, then save this.`}{!ownAgent && " What you chose is still in the form."}{ownAgent && <div class="grant-widen"><Button type="submit" variant="primary" name="action" value={`${editing ? "change" : "add"}-widen`}>Add {name} and save</Button></div>}</Flash>}
+            {outside !== "" && <Flash variant={ownAgent ? "attention" : "danger"} title={`${outside} can't be given access here.`} focus>{ownAgent ? <>It works only in the repositories named for it, and {name} isn't one of them. Add {name} to them, and it gets what you chose here. Its other repositories and limits stay as they are.</> : theirs ? <>It works only in the repositories named for it, and {name} isn't one of them. {outside.split("/")[0]} can add {name} to them; then save this.</> : `It works only where ${decides} has said. Ask ${decides} to add ${name}, then save this.`}{!ownAgent && " What you chose is still in the form."}{ownAgent && <div class="grant-widen"><Button type="submit" variant="primary" name="action" value={`${editing ? "change" : "add"}-widen`}>Add {name} and save</Button></div>}</Flash>}
             {formError && outside === "" && <Flash variant="danger" title="Couldn't save." focus>{formError}{byGrant && <> <a href="/docs/using/agents#agents-that-start-agents-and-their-grants">How to change its grant</a></>}</Flash>}
             {readmit && <p class="set-row-d">It gets the role you choose here, and never does more than the person it acts for could.</p>}
-            {editingBrought !== null && <p class="set-row-d">{editingBrought} brought it here. Once you save a role, it's an administrator's to change: it counts as itself in reviews, and {editingBrought} can't change it.</p>}
+            {editingBrought !== null && <p class="set-row-d">{editingBrought} brought it here. Once you save a role, it's an administrator's to change: its reviews count as its own, and {editingBrought} can't change it.</p>}
             {editing ? (
               <>
                 <input type="hidden" name="login" value={editing.login} />
@@ -285,7 +285,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                           <p class="set-row-d"><AgentMaker maker={c.maker} person={c.person} /></p>
                         )}
                         {/* Brought by its person, who writes here: theirs to answer for until an administrator sets its role. */}
-                        {c.broughtBy !== null && <p class="set-row-d">Brought here by <a href={accountPath(c.broughtBy, "User")}>{c.broughtBy}</a>, who can write here. It's held to what they may do here, and counts as them in reviews.</p>}
+                        {c.broughtBy !== null && <p class="set-row-d">Brought here by <a href={accountPath(c.broughtBy, "User")}>{c.broughtBy}</a>, who can write here. It's held to what they may do here, and its reviews count as {c.broughtBy}'s, so {c.broughtBy}'s approval of its work doesn't count.</p>}
                       </div>
                     </div>
                     {manage && removing !== c && (
@@ -346,7 +346,7 @@ const writes = (p: Permission) => order[p] <= order.push;
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby="invited-h">
             {invites.map((i) => (
-              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} />
+              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.heldTo === null ? undefined : `Once ${i.heldTo} accepts for it, it can do no more here than ${i.heldTo} can, whatever its role.`} />
             ))}
           </ul>
         </div>
