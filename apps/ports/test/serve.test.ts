@@ -31,19 +31,27 @@ interface World {
   readonly deps: PortsDeps;
   readonly grants: Grants;
   readonly asked: string[];
+  /** Each time auth was about to be asked about a pass or a code, charged to the address. */
+  readonly charged: string[];
   readonly machine: Request[];
 }
 
 function world(over: Partial<PortsDeps> = {}): World {
   const asked: string[] = [];
+  const charged: string[] = [];
   const machine: Request[] = [];
   return {
     asked,
+    charged,
     machine,
     grants: new Grants(),
     deps: {
       apps: APPS,
       githost: "https://githost.example",
+      admit: async () => {
+        charged.push(asked.length === 0 ? "first" : "later");
+        return true;
+      },
       takePass: async (at, code, state) => {
         asked.push(
           `pass ${String(at.agentId)} ${String(at.port)} ${code} ${state}`,
@@ -411,4 +419,52 @@ void it("answers nothing at any other host, or where no apps are served", async 
     assert.equal((await serve(req, w.deps, w.grants, NOW)).status, 404);
     assert.deepEqual(w.asked, []);
   }
+});
+
+void describe("passes and codes nobody here holds", () => {
+  const over = (): World => world({ admit: async () => false });
+
+  void it("are turned away once the address has sent too many, before auth is asked", async () => {
+    const w = over();
+    const res = await ask(w, "/", { ...PAGE, ...withPass });
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.get("retry-after"), "60");
+    assert.match(await res.text(), /Too many tries from your network/);
+    const own = await ask(w, "/x.js", { ...OWN, ...withPass });
+    assert.equal(own.status, 429);
+    assert.equal(own.headers.get("retry-after"), "60");
+    assert.deepEqual(w.asked, []);
+    assert.deepEqual(w.machine, []);
+  });
+
+  void it("and so are codes, before one is used", async () => {
+    const w = over();
+    const res = await ask(w, "/.githost/open?code=c1", {
+      ...PAGE,
+      cookie: `${STATE}=s1`,
+    });
+    assert.equal(res.status, 429);
+    assert.deepEqual(w.asked, []);
+  });
+
+  void it("a pass whose grant is kept here is never charged, and a code is charged once for it and its grant", async () => {
+    const w = world();
+    await ask(w, "/.githost/open?code=c1", { ...PAGE, cookie: `${STATE}=s1` });
+    // Charged before the code was taken, and not again for its grant.
+    assert.deepEqual(w.charged, ["first"]);
+    assert.deepEqual(
+      w.asked.map((a) => a.split(" ")[0]),
+      ["pass", "grant"],
+    );
+    await ask(w, "/", { ...PAGE, ...withPass });
+    await ask(w, "/x.js", { ...OWN, ...withPass });
+    assert.equal(w.charged.length, 1);
+  });
+
+  void it("a grant run out is charged again when it's asked for", async () => {
+    const w = world();
+    await ask(w, "/", { ...PAGE, ...withPass });
+    await ask(w, "/", { ...PAGE, ...withPass }, {}, NOW + 60_000);
+    assert.equal(w.charged.length, 2);
+  });
 });

@@ -56,7 +56,7 @@ SQLite can't make a column `NOT NULL`, or drop one that's `UNIQUE`. A migration 
 
 - **Every trigger on the table goes with it,** other aspects' included. Make each one again; `grep -rn 'ON <table>' apps/*/migrations` finds them. A new object has them all, so a test on one can't see the loss.
 - **What references the table** can be emptied with it, by `ON DELETE CASCADE` or `SET NULL`. A plain reference only has to be met again by the end of the transaction, with `PRAGMA defer_foreign_keys = ON`.
-- **An `AUTOINCREMENT` table's sequence** starts over. Put back the larger of its old value and the highest row, so no number is given twice.
+- **An `AUTOINCREMENT` table's sequence** starts over. Put back the larger of its old value and the highest row, so no number is given twice. Some code reads the sequence itself: `packs`' is how a scan's reachable set is told newer than the one in force (packs-sql.ts `selectMaxSeq`), and started over, no later scan's set would take effect.
 - **SQLite may choose another index.** Compare the query plan of each statement on the table before and after, and name the index with `INDEXED BY` where it matters.
 
 ### Try it on data the live version wrote

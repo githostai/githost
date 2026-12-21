@@ -139,6 +139,12 @@ interface AgentsCreateBody {
   readonly firstToken?: false | undefined;
 }
 
+/** POST /grant/named's answer: the grant as it now stands, and what a making would say of what was named. */
+interface AgentsNamedView
+  extends
+    AgentsGrantView,
+    Pick<AgentsCreatedWithoutToken, "notGiven" | "takesPart"> {}
+
 /** POST /agents' answer where no first token was asked for. */
 interface AgentsCreatedWithoutToken {
   readonly agent: AgentsKey;
@@ -828,6 +834,7 @@ export type {
   AgentsGrant as Grant,
   AgentsChosen as Chosen,
   AgentsGrantView as GrantView,
+  AgentsNamedView as NamedView,
   AgentsGrantAnswer as GrantAnswer,
   AgentsGrantBody as GrantBody,
   AgentsRole as Role,

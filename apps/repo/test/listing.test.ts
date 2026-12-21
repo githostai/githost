@@ -767,6 +767,15 @@ describe("the owner's listing row", () => {
       // One made by a person spent today: the leads are those right below it.
       leads: [{ accountId: below, login: "below", days: [0, 2_000_000] }],
     });
+    // Revoked, the lead can spend none of what it has left, so the team has none; given back, it does.
+    await within((sql) => ListingSql.setRevoked(sql, lead, 5));
+    expect(
+      await ok("GET", "/agents/spend?at=" + at.join(","), seal),
+    ).toMatchObject({ left: null });
+    await within((sql) => ListingSql.setRevoked(sql, lead, null));
+    expect(
+      await ok("GET", "/agents/spend?at=" + at.join(","), seal),
+    ).toMatchObject({ left: 9_000_000 });
     // The lead's own row has its own and everyone's below it.
     const rows = await within((sql) =>
       sql
@@ -2191,6 +2200,8 @@ describe("the owner's listing row", () => {
       repoId: null,
       thing: null,
     });
+    // Asking is saying something: a list by who spoke last has it at when it asked (githost#681).
+    expect((await row())?.saidAt).toBe(22);
     await deliver(AGENT, [run(4, "asleep", null, A.person)]);
     expect((await row())?.asks).toEqual({
       account: A.person,
@@ -2226,6 +2237,59 @@ describe("the owner's listing row", () => {
       },
     );
     expect((await row())?.asks).toBeNull();
+  });
+
+  it("counts the team's money again with revoked agents left out", async () => {
+    await within((sql) => {
+      sql.exec(
+        "DELETE FROM _migrations WHERE aspect = 'listing-spend' AND version = 2",
+      );
+      sql.exec("DELETE FROM agent_listing");
+      const insert = (
+        id: number,
+        path: string,
+        revokedAt: number | null,
+        budget: number | null,
+        spent: number | null,
+        allotted: number | null,
+      ) =>
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, revoked_at, budget, spent, allotted) " +
+            "VALUES (?, ?, '', ?, 0, ?, ?, ?, ?)",
+          id,
+          "mona/a" + String(id),
+          path,
+          revokedAt,
+          budget,
+          spent,
+          allotted,
+        );
+      const top = "0".repeat(32);
+      insert(AGENT, top, null, 40, 15, 10);
+      insert(AGENT + 1, top + "0".repeat(16), null, 10, 0, null);
+      insert(AGENT + 2, top, 5, 70, 0, null);
+      insert(AGENT + 3, top, null, null, 3, null);
+      insert(AGENT + 4, top, 5, null, 3, null);
+      insert(AGENT + 5, top, null, 50, null, null);
+      // As counted before: the revoked ones in it.
+      sql.exec(
+        "UPDATE agent_spend_total SET left = 95, limited = 3, unlimited = 2",
+      );
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(
+      await within((sql) =>
+        sql
+          .exec<{ left: number; limited: number; unlimited: number }>(
+            "SELECT left, limited, unlimited FROM agent_spend_total",
+          )
+          .one(),
+      ),
+    ).toEqual({ left: 25, limited: 2, unlimited: 1 });
   });
 
   it("counts what deleting it stops from a listing built before the counts, the revoked left out", async () => {

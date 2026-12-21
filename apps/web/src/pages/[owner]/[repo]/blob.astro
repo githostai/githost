@@ -7,6 +7,8 @@ import Layout from "../../../layouts/Layout.astro";
 import RefBar from "../../../components/RefBar.astro";
 import Button from "../../../components/Button.astro";
 import Flash from "../../../components/Flash.astro";
+import Blankslate from "../../../components/Blankslate.astro";
+import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
 import { editPath, linkRef, newBranchPath, shortRef, tagsPath } from "../../../lib/format";
 import { indentStyle } from "../../../lib/diff";
@@ -41,7 +43,11 @@ const code = await Astro.locals.services.code();
 const data = await load(Astro, () => Promise.all([
   // The branch picker's branches and tags, as a folder's page has them.
   alreadyFound(Astro.locals.me !== null, "This repository's branches", () => readRefs(Astro.locals.services, found)),
-  code.blob(name, { ref: ref || undefined, path }),
+  // A version that hasn't this path: said below, on the page, when the version is one the menu lists.
+  code.blob(name, { ref: ref || undefined, path }).catch((e: unknown) => {
+    if (e instanceof ApiError && e.status === 404) return "missing" as const;
+    throw e;
+  }),
   code.history(name, { ref: ref || undefined, path, limit: 1 }).catch(() => null),
   markdown && !plain ? code.readme(name, { ref: ref || undefined, path }).catch(() => null) : Promise.resolve(null),
   // The viewer's watches in this repository, its own list (one call, signed in only). Failing, Watch
@@ -51,9 +57,17 @@ const data = await load(Astro, () => Promise.all([
     : Promise.resolve([]),
 ]));
 if (data instanceof Response) return data;
-const [{ refs, capped }, blob, hist, rendered, watches] = data;
+const [{ refs, capped }, read, hist, rendered, watches] = data;
 const shown = ref || (repo.defaultBranch ?? "");
-const current = refs.find((r) => r.name === shown || refName(r.name) === shown)?.name ?? shown;
+const listed = refs.find((r) => r.name === shown || refName(r.name) === shown || shortRef(r.name) === shown);
+const current = listed?.name ?? shown;
+// The repository and the version are there and only the path isn't (githost/githost#672): a 404
+// that names both and keeps the menu, as GitHub's "doesn't contain the path" does. A version the
+// menu doesn't list (a commit, or a name that isn't one) stays the plain not-found page.
+const missing = read === "missing";
+if (missing && ref !== "" && listed === undefined) return Astro.rewrite("/404");
+if (missing) Astro.response.status = 404;
+const blob = missing ? null : read;
 const base = repo.defaultBranch ?? "main";
 // The branch shown, by name when the link named one (the page doesn't load the repository to know
 // whether that's the default); findWatch tells a default-branch watch from either way.
@@ -69,15 +83,15 @@ const latest = hist?.commits[0] ?? null;
 // Highlighting is an extra: if it fails, the file still shows plain. A Markdown file that asked
 // for its preview doesn't highlight either (if rendering failed, its code shows plain), so the
 // page's calls stay fixed: blob, history, then one of render or highlight.
-const hl = !(markdown && !plain) && !blob.binary && blob.content !== null
+const hl = blob !== null && !(markdown && !plain) && !blob.binary && blob.content !== null
   ? await code.highlight(name, { ref: ref || undefined, path }).catch(() => null)
   : null;
 // The file's language, as blame's header names it: the highlighter's, or for a Markdown file shown
 // as its preview (which skips highlighting) Markdown, by its extension.
 const language = hl?.language ?? (markdown ? "Markdown" : null);
 const parts = path.split("/");
-const lines = !blob.binary && blob.content !== null && blob.encoding === "utf-8" ? blob.content.replace(/\n$/, "").split("\n") : null;
-const html = hl?.lines && lines && hl.oid === blob.oid && hl.lines.length === lines.length ? hl.lines : null;
+const lines = blob !== null && !blob.binary && blob.content !== null && blob.encoding === "utf-8" ? blob.content.replace(/\n$/, "").split("\n") : null;
+const html = hl?.lines && lines && hl.oid === blob?.oid && hl.lines.length === lines.length ? hl.lines : null;
 // What the page's links name: nothing on the default branch.
 const at = linkRef(ref, repo.defaultBranch);
 const raw = rawPath(name, at, path);
@@ -86,13 +100,21 @@ const image = /\.(png|jpe?g|gif|webp|avif|svg|ico)$/i.test(path);
 // GitHub's pencil: whoever may write edits a text file in place, on a branch (a tag or a commit has
 // none to commit to).
 const onBranch = current.startsWith("refs/heads/");
-const canEdit = onBranch && viewerCan(repo, "contents:write") && !blob.binary && blob.content !== null && blob.encoding === "utf-8";
+const canEdit = lines !== null && onBranch && viewerCan(repo, "contents:write");
+// Where a version without the path leaves its reader: that version's files, and the default branch's copy.
+const label = shortRef(current);
+const onDefault = repo.defaultBranch !== null && label === repo.defaultBranch;
 const note = flash(Astro.url);
 ---
 <Layout title={`${parts.at(-1)} · ${name}`} repo={{ name, tab: "code", code: "files", detail: repo, openPulls: found.openPulls }}>
   <div class="stack">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
     <RefBar create={current.startsWith("refs/heads/") && viewerCan(repo, "contents:write") ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={at} branches={refs.filter((r) => r.name.startsWith("refs/heads/")).map((r) => refName(r.name))} tags={refs.filter((r) => r.name.startsWith("refs/tags/")).map((r) => shortRef(r.name))} defaultBranch={repo.defaultBranch} href={(r) => blobPath(name, r, path)} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped} path={path} title={!titled} />
+    {blob === null ? (
+      <Blankslate icon="file" level={2} title={`${label} has no ${path}`}>
+        The repository and the {listed?.name.startsWith("refs/tags/") === true ? "tag" : "branch"} are both here, but this version doesn't have that path. <a href={treePath(name, at)}>Browse {label}'s files</a>{!onDefault && repo.defaultBranch !== null && <>, or <a href={blobPath(name, "", path)}>see it on {repo.defaultBranch}</a></>}.
+      </Blankslate>
+    ) : (
     <div class="with-outline"><div class="outline-grid">
     <section class="file" aria-label={`Contents of ${path}`}>
       {latest && <LatestCommit repo={name} commit={latest} history={commitsPath(name, { ref: at, path })} fold />}
@@ -116,6 +138,7 @@ const note = flash(Astro.url);
     </section>
     {outlineId !== undefined && <Outline id={outlineId} heads={heads} />}
     </div></div>
+    )}
   </div>
 </Layout>
 <script>
