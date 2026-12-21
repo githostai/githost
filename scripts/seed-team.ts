@@ -2057,8 +2057,21 @@ at(6, "runner-cloud asks mara", async () => {
     text: "runner-pool can finish on another $20: what's left is one race, with a test that shows it. Shall I fund it?",
     asks: true,
   });
+  const session = String(sessions.get("runner-cloud"));
   const until = Date.now() + 60_000;
-  for (;;) {
+  for (let turn = 0; ; turn++) {
+    // A turn's end, as the plugin has it: idle now, then what it waits on.
+    await mcpTool(t, "report_usage", {
+      session,
+      turns: [
+        {
+          turn: `runner-cloud-asks-${String(turn)}`,
+          state: "idle",
+          at: new Date().toISOString(),
+          usage: [],
+        },
+      ],
+    });
     await mcpTool(t, "turn_end", {});
     // The listing answers an array, which call's J holds by its indices.
     const rows: unknown[] = Object.values(
@@ -2077,7 +2090,10 @@ at(6, "runner-cloud asks mara", async () => {
         "waiting_for" in a &&
         a.waiting_for !== null,
     );
-    if (waits) return;
+    if (waits) {
+      console.error("seed-team: runner-cloud waits for mara's answer");
+      return;
+    }
     if (Date.now() > until) throw new Error("runner-cloud waits on nobody");
     await new Promise((done) => setTimeout(done, 2_000));
   }
