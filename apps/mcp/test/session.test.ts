@@ -67,7 +67,7 @@ describe("a session through mcp", () => {
     expect(row).toMatchObject({
       sessionId: id,
       principalId: PERSON.id,
-      kind: "connector",
+      kind: "user",
       clientName: "claude-ai",
       drawsViews: true,
     });

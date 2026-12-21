@@ -2,8 +2,8 @@
 // themselves presses it, and the request that takes a start's steps writes down each thing it made.
 //
 // The press hands out access and money, so it takes the person themselves (lib's actsAsPerson: signed
-// in, on their full-access token, or in a browser it opened): a fine-grained token, a connected chat
-// and an agent are refused. The steps themselves are asked by the page on the
+// in, on their full-access token, in a browser it opened, or in an app they connected): a fine-grained
+// token and an agent are refused. The steps themselves are asked by the page on the
 // person's own seal, each at the object that decides it. Nothing here acts for them.
 import { actsAsPerson } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -231,14 +231,18 @@ function requirePerson(access: Account.ContextAccess): number {
   if (
     entity.type !== "User" ||
     !AccountOps.isSelf(access) ||
-    (principal?.kind !== "user" && principal?.kind !== "connector")
+    principal?.kind !== "user"
   )
     throw notFound();
   AccountOps.requireFullCredential(access);
   return entity.accountId;
 }
 
-/** The person themselves (actsAsPerson): who may press. */
+/**
+ * The person themselves (actsAsPerson): who may press, an app they connected included, since it's them
+ * (githost#583). Handing the person the page to look at first is a choice the chat makes from what they
+ * said, because the page shows a program's parts better than a chat; it guards nothing.
+ */
 function requirePresser(access: Account.ContextAccess): number {
   const accountId = requirePerson(access);
   const principal = AccountOps.principalOf(access);

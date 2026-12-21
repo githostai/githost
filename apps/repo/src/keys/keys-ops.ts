@@ -197,7 +197,7 @@ const signInNeeded = (message: string): HttpError =>
   new HttpError({ status: 403, type: "sign-in-needed", message });
 
 const PERSONS_KEY =
-  "A key a person saved is a person's to give and change: not an agent's or a connected app's";
+  "A key a person saved is a person's to give and change: not an agent's";
 
 /** The act a transfer's or a purge's entries belong to: the one Repo says did it, or nobody named here. */
 function causedBy(
