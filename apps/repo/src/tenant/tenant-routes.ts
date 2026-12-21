@@ -849,12 +849,13 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "PUT",
     path: "/reach/access/:repoId/:accountId",
-    accepts: [principal],
+    // mcp's set_access: an agent gives or takes what one below it may do.
+    accepts: [principal, service(["mcp"], "access")],
     // The directory twice: an agent's home, and its path where this Tenant doesn't hold its tree; then
     // its home, for its grant.
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "A direct grant (a repository admin): an agent, an org member, or a change to a person's grant; a person new to it is invited instead (422). An agent whose grant doesn't name the repository, or gives an organization's own agent less, is refused too (422 `outside-grant`, `above-grant`). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there.",
+      "A direct grant (a repository admin): an agent, an org member, an agent below the caller's own, at most at the caller's own role (githost#734), or a change to a person's grant; a person new to it is invited instead (422). `refs` or `paths` left out stays as it is; null lifts it. It replaces an invitation they have waiting here, and starts from its limits. 200 {role, refs, paths}, the grant in force. The grant is an outbox item to the grantee's home; another owner's agent's home is read from the directory once (1). Or a token with agents: write for this organization, its person an owner: never admin, on a repository it names, for the organization's own agent whose grant fits inside it and who isn't an admin there.",
     // Measured 50 read and 18 written giving an organization's agent a repository, 56 and 19 changing a
     // person's grant, at 5 and 120 of everything; the system suites' costliest was 55 and 33 whole
     // (2026-12-19): an agent's role is judged on its makers and its person, and kept with its path.
@@ -886,7 +887,8 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "DELETE",
     path: "/reach/access/:repoId/:accountId",
-    accepts: [principal],
+    // mcp's set_access: an agent gives or takes what one below it may do.
+    accepts: [principal, service(["mcp"], "access")],
     // The directory once for an agent's path where neither its row nor this Tenant holds it.
     subrequests: 3 + TOLD_AT_ONCE,
     summary:

@@ -30,7 +30,7 @@ const personSend: Tool = {
 
 /**
  * `start_agent` for a person's connection, which is its person (githost#583): all of it, a new agent
- * with a grant included, as they'd start one signed in. A stopped one is said in their words: who
+ * a new one included, as they'd start one signed in. A stopped one is said in their words: who
  * stopped it and when, and how it starts again.
  */
 const personStart: Tool = {

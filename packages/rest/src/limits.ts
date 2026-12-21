@@ -1,13 +1,17 @@
-// A fine-grained token's limits and an agent's grant as REST bodies give them, in one shape:
-// {permissions, repositories, refs?, paths?, expires_at?}, and an agent's budget_usd, make_repositories, and
-// the models and max_effort it may start agents on. Repositories are named; auth takes ids,
-// so each is read as the caller reads it (repo's readable, one call): one it can't see is refused as
-// one that isn't there. auth checks the rest. Shared by api (POST /user/agents, the tokens) and mcp
-// (start_agent), which each pass `readable`, repo's read on their own claim.
+// What REST and MCP bodies say of limits, in one shape. A fine-grained token's: {permissions, repositories,
+// refs?, paths?, expires_at?}. What an agent is given as it's made: {repositories?, role?, budget_usd?}, and
+// what it may start agents on, {models?, max_effort?}. Repositories are named; auth takes ids, so each is read as
+// the caller reads it (repo's readable, one call): one it can't see is refused as one that isn't there. auth
+// checks the rest. Shared by api and mcp, which each pass `readable`, repo's read on their own claim.
 import type * as Agents from "@githost/auth/agents";
 import { MAX_AMOUNT } from "@githost/auth/budget";
 import { MAX_GRANT_REPOS } from "@githost/lib/claims";
-import { ORDINARY_WORK, tokenMakesRepos } from "@githost/lib/grant";
+import {
+  type Given,
+  type Role,
+  ROLES,
+  isRole,
+} from "@githost/lib/agent-roles";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Reads from "@githost/repo/reads";
 
@@ -150,7 +154,7 @@ function parseLimits(b: Record<string, unknown>, now: number): LimitsBody {
 
 /**
  * 422 for a field of `body` outside `known`: what a caller asked for and wouldn't get is refused,
- * never dropped. `where`: the object it's in, as a path prefix ("grant.").
+ * never dropped. `where`: the object it's in, as a path prefix ("new.").
  */
 function requireKnown(
   body: Record<string, unknown>,
@@ -166,32 +170,27 @@ function requireKnown(
   }
 }
 
-const GRANT_FIELDS: readonly string[] = [
-  "permissions",
+/** What an agent is given as it's made, as a body says it, before its repositories are ids. */
+interface GivingBody {
+  /** Where it works from the start; null: nowhere by a person's making, everywhere its maker does by an agent's. */
+  readonly repositories: readonly string[] | "all" | null;
+  readonly role: Role;
+  /** Micro-dollars (auth's unit); null: no budget of its own. */
+  readonly budget: number | null;
+  /** The models it may start agents on, by name (auth checks them); null: any. */
+  readonly models: readonly string[] | null;
+  /** The most effort it may start agents at (auth checks it); null: any. */
+  readonly effort: string | null;
+}
+
+/** GivingBody's fields, for whoever refuses the others (requireKnown). */
+const GIVING_FIELDS: readonly string[] = [
   "repositories",
-  "refs",
-  "paths",
-  "expires_at",
+  "role",
   "budget_usd",
-  "make_repositories",
   "models",
   "max_effort",
 ];
-
-/** An agent's grant as a body gives it: a token's limits, and what it may spend. */
-interface GrantBody extends LimitsBody {
-  /** Micro-dollars (auth's unit); null: no budget of its own. */
-  readonly budget: number | null;
-  /**
-   * `make_repositories`: it may make repositories, and reaches those it makes. Null when left out:
-   * true only with every repository and administration: write, as such a grant always could.
-   */
-  readonly makesRepos: boolean | null;
-  /** `models`: the models it may start agents on, by name (auth checks them); null: any. */
-  readonly models: readonly string[] | null;
-  /** `max_effort`: the most effort it may start agents at (auth checks it); null: any. */
-  readonly effort: string | null;
-}
 
 /** `budget_usd`: US dollars, more than 0, in micro-dollars; null when left out. */
 function budgetOf(v: unknown): number | null {
@@ -200,114 +199,108 @@ function budgetOf(v: unknown): number | null {
   if (!(micro >= 1 && micro <= MAX_AMOUNT))
     throw fail(
       422,
-      "grant.budget_usd is US dollars, more than 0, at most " +
+      "budget_usd is US dollars, more than 0, at most " +
         String(MAX_AMOUNT / 1_000_000),
     );
   return micro;
 }
 
-/**
- * `grant`: what an agent may do at most, in a token's shape; null when left out (its roles alone).
- * `repositories` is required, since "all" by omission would give more than was said.
- */
-function parseGrant(v: unknown, now: number): GrantBody | null {
-  if (v === undefined || v === null) return null;
-  if (typeof v !== "object" || Array.isArray(v))
-    throw fail(422, "grant must be {permissions, repositories, …} or null");
-  const b: Record<string, unknown> = Object.fromEntries(Object.entries(v));
-  requireKnown(b, GRANT_FIELDS, "grant.");
-  if (b["repositories"] === undefined)
-    throw fail(422, 'grant.repositories is required: "all" or a list');
-  const make = b["make_repositories"] ?? null;
-  if (make !== null && typeof make !== "boolean")
-    throw fail(422, "grant.make_repositories is true or false");
-  const effort = b["max_effort"] ?? null;
-  if (effort !== null && typeof effort !== "string")
+/** `max_effort`: undefined when left out, null for any. auth checks which. */
+function effortOf(v: unknown): string | null | undefined {
+  if (v !== undefined && v !== null && typeof v !== "string")
     throw fail(
       422,
-      'grant.max_effort is an effort, such as "high", or null for any',
+      'max_effort is an effort, such as "high", or null for any',
+    );
+  return v;
+}
+
+/** `role`: write when left out, since an agent is given a repository to work in it. */
+function roleOf(v: unknown): Role {
+  if (v === undefined) return "write";
+  if (!isRole(v)) throw fail(422, "role is one of " + ROLES.join(", "));
+  return v;
+}
+
+/** What a new agent is given: `b`'s GIVING_FIELDS. */
+function parseGiving(b: Readonly<Record<string, unknown>>): GivingBody {
+  const asked = b["repositories"];
+  if ((asked === undefined || asked === null) && b["role"] !== undefined)
+    throw fail(
+      422,
+      'role goes with repositories: "all", or a list of "owner/name"',
     );
   return {
-    ...parseLimits(b, now),
+    repositories:
+      asked === undefined || asked === null ? null : repositoriesOf(asked),
+    role: roleOf(b["role"]),
     budget: budgetOf(b["budget_usd"]),
-    makesRepos: make,
-    models: listOf(b["models"], "grant.models"),
-    effort,
+    models: listOf(b["models"], "models"),
+    effort: effortOf(b["max_effort"]) ?? null,
   };
 }
 
-/**
- * parseGrant for an agent being made: one that names repositories and says nothing of permissions may do
- * the ordinary work there (githost#648). Setting an agent's grant says them itself.
- */
-function parseNewGrant(v: unknown, now: number): GrantBody | null {
-  const ordinary =
-    typeof v === "object" &&
-    v !== null &&
-    Array.isArray(Reflect.get(v, "repositories")) &&
-    Reflect.get(v, "permissions") === undefined;
-  return parseGrant(ordinary ? { ...v, permissions: ORDINARY_WORK } : v, now);
+/** Whether an agent starts agents and on what, changed: what's left out stays (PUT /starts). */
+function parseStarts(b: Readonly<Record<string, unknown>>): Agents.StartsBody {
+  const mayStart = b["may_start"];
+  if (mayStart !== undefined && typeof mayStart !== "boolean")
+    throw fail(422, "may_start is true or false");
+  return {
+    mayStart,
+    models: b["models"] === undefined ? undefined : listOf(b["models"], "models"),
+    effort: effortOf(b["max_effort"]),
+  };
 }
 
+/** The same as an answer gives it. */
+const startsOut = (starts: Agents.Starts) => ({
+  may_start: starts.mayStart,
+  models: starts.models,
+  max_effort: starts.effort,
+});
+
 /**
- * Make something with a parsed grant as auth takes it: `make`, given the grant with its repositories
- * as ids (1 call when it names any). auth knows repositories by id alone, so where its refusal names
- * one ("repos: 502", or an `errors` entry for it), the name the caller gave goes back in its place.
+ * Give an agent a role on repositories as auth takes it: `give`, with them as ids (1 call when it names any).
+ * auth knows repositories by id alone, so where its refusal names one (an `errors` entry, or "repositories:
+ * 502"), the name the caller gave goes back in its place.
  */
-async function withGrant<T>(
-  body: GrantBody | null,
+async function withGiven<T>(
+  {
+    role,
+    repositories,
+  }: Pick<GivingBody, "role"> & {
+    readonly repositories: readonly string[] | "all";
+  },
   readable: Readable,
-  make: (given: {
-    readonly grant: Agents.Grant | null;
-    readonly budget: number | null;
-  }) => Promise<T>,
+  give: (given: Given) => Promise<T>,
 ): Promise<T> {
-  if (body === null) return await make({ grant: null, budget: null });
-  const names = body.repositories === "all" ? [] : body.repositories;
-  const ids = names.length === 0 ? [] : await idsOf(names, readable);
+  if (repositories === "all") return await give({ role, repos: "all" });
+  const ids =
+    repositories.length === 0 ? [] : await idsOf(repositories, readable);
   try {
-    return await make({
-      grant: {
-        scopes: body.permissions,
-        repos: body.repositories === "all" ? "all" : ids,
-        refs: body.refs,
-        paths: body.paths,
-        expiresAt: body.expiresAt ?? null,
-        makesRepos:
-          body.makesRepos ??
-          tokenMakesRepos({
-            repos: body.repositories === "all" ? "all" : ids,
-            scopes: body.permissions,
-          }),
-        ...(body.models === null ? {} : { models: body.models }),
-        ...(body.effort === null ? {} : { effort: body.effort }),
-      },
-      budget: body.budget,
-    });
+    return await give({ role, repos: ids });
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 422) throw error;
     const named = (id: string): string | undefined =>
-      names[ids.indexOf(Number(id))];
-    const unnumbered = (said: string, id: string): string => {
-      const name = named(id);
-      return name === undefined ? said : "repository " + name;
-    };
+      repositories[ids.indexOf(Number(id))];
+    const said = (text: string): string =>
+      text.replace(
+        /\b(repository |repositories: )(\d+)\b/g,
+        (whole, before: string, id: string) => {
+          const name = named(id);
+          return name === undefined ? whole : before + name;
+        },
+      );
     throw new HttpError({
       status: error.status,
       type: error.type,
-      message: error.message
-        .replace(/\brepos: (\d+)\b/g, (said, id: string) => {
-          const name = named(id);
-          return name === undefined ? said : "repositories: " + name;
-        })
-        .replace(/\bmakesRepos: true\b/g, "make_repositories: true")
-        .replace(/\brepository (\d+)\b/g, unnumbered),
+      message: said(error.message),
       errors: error.errors?.map((e) =>
         e.resource === "Repository"
           ? {
               ...e,
               field: named(e.field) ?? e.field,
-              message: e.message?.replace(/\brepository (\d+)\b/g, unnumbered),
+              message: e.message === undefined ? undefined : said(e.message),
             }
           : e,
       ),
@@ -316,12 +309,14 @@ async function withGrant<T>(
 }
 
 export {
+  GIVING_FIELDS,
   idsOf,
   parseChange,
-  parseGrant,
+  parseGiving,
   parseLimits,
-  parseNewGrant,
+  parseStarts,
   requireKnown,
-  withGrant,
+  startsOut,
+  withGiven,
 };
-export type { ChangeBody, GrantBody, LimitsBody, Readable };
+export type { ChangeBody, GivingBody, LimitsBody, Readable };

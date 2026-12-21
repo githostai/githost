@@ -155,11 +155,10 @@ async function verify(
         String(sealKid(verified.seal)) +
         ")",
     });
-  const { grantScopes } = verified;
   putCached(
     sealCache,
     sealKey,
-    { token: verified.seal, exp, grantScopes },
+    { token: verified.seal, exp },
     req.now,
   );
   return {
@@ -169,7 +168,6 @@ async function verify(
       seal: verified.seal,
       principal,
       rate: verified.rate,
-      grantScopes,
     },
   };
 }
@@ -251,7 +249,7 @@ async function authenticate(
   const sealKey = await sealCacheKey(credential);
   const entry = getCachedEntry(sealCache, sealKey, req.now);
   if (entry !== undefined) {
-    const { token: cached, grantScopes } = entry;
+    const { token: cached } = entry;
     const principal = await principalOf(env, cached, req.now);
     if (principal !== undefined) {
       // auth refuses a credential that no longer stands (revoked, expired): it stops on its next request, however
@@ -272,7 +270,7 @@ async function authenticate(
         return { kind: "over", rate, principal };
       return {
         kind: "caller",
-        caller: { sealKey, seal: cached, principal, rate, grantScopes },
+        caller: { sealKey, seal: cached, principal, rate },
       };
     }
     // A cached seal that no longer opens (a key rotated away): verify afresh, as a miss.

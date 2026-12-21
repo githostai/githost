@@ -5923,7 +5923,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{name, display_name?, grant?, may_start?, secrets?, token?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own; its secrets among those the maker uses): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1), and, when any repository named wasn't given, the names of those (1). Its token is answered once, or none is made with token: false. Any other field is 422. 201.",
+      "{name, display_name?, repositories?, role?, budget_usd?, models?, max_effort?, may_start?, secrets?, token?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (on `repositories` at `role`, write unless said, never more than the maker has there; left out, wherever the maker works; its budget_usd out of its own; its models, effort and secrets within the maker's): the repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1), and, when any repository named wasn't given, the names of those (1). Its token is answered once, or none is made with token: false. Any other field is 422. 201.",
   },
   {
     aspect: "principals",
@@ -5932,7 +5932,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "{name, display_name?, grant?, may_start?, secrets?, token?}: an agent of the organization's, by an owner's full credential or their token with agents: write for it (then grant is required, inside the token): the org by login (1), the grant's repositories as the caller reads them (1), its Account POST /agents on the caller's seal (1), the chain's names (1), and the names of the public repositories it only takes part in, if any (1). 403 for an agent, which makes its own on /user/agents. Any other field is 422. 201.",
+      "{name, display_name?, repositories?, role?, budget_usd?, models?, max_effort?, may_start?, secrets?, token?}: an agent of the organization's, by an owner's full credential or their token with agents: write for it (then what it's given lies inside the token): the org by login (1), the repositories, the organization's own, as the caller reads them (1), its Account POST /agents on the caller's seal (1), the chain's names (1), and the names of any it wasn't given after all (1). 403 for an agent, which makes its own on /user/agents. Any other field is 422. 201.",
   },
   {
     aspect: "principals",
@@ -5941,7 +5941,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{name, created_at?}: a placeholder agent of the organization for an identity from before githost (an import's author), made already retired, with no token, session, grant or budget: the org by login (1), its Account's POST /agents/placeholders on the caller's seal (1), which decides who may (an owner, or an org agent that may start agents). 201 made, 200 there already; 409 names a real agent of that name, live or retired; a reserved name 422. Any other field is 422.",
+      "{name, created_at?}: a placeholder agent of the organization for an identity from before githost (an import's author), made already retired, with no token, session, role or budget: the org by login (1), its Account's POST /agents/placeholders on the caller's seal (1), which decides who may (an owner, or an org agent that may start agents). 201 made, 200 there already; 409 names a real agent of that name, live or retired; a reserved name 422. Any other field is 422.",
   },
   {
     aspect: "rest",
@@ -5977,34 +5977,16 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "One new token, answered once, in place of every one the agent had; the agents it made, its roles and grant stay. Its owner's full credential, or their token with agents: write for the org: the owner (1), the agent (1), its POST /tokens/replace (1). 201; 409 for a revoked or retired agent.",
+      "One new token, answered once, in place of every one the agent had; the agents it made and its roles stay. Its owner's full credential, or their token with agents: write for the org: the owner (1), the agent (1), its POST /tokens/replace (1). 201; 409 for a revoked or retired agent.",
   },
   {
     aspect: "principals",
     method: "GET",
-    path: "/api/v3/agents/:owner/:name/grant",
+    path: "/api/v3/agents/:owner/:name/may_start",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "What an agent may do at most, and its version: the owner by login (1), the agent on its owner (1), its GET /grant (1), which decides who sees it (itself, its owner or an owner of its organization, its chain, an administrator), and its repositories as the caller reads them (1), the rest counted in unlisted_repositories.",
-  },
-  {
-    aspect: "principals",
-    method: "PUT",
-    path: "/api/v3/agents/:owner/:name/grant",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{version, grant: {permissions, repositories, refs?, paths?, expires_at?} | null}: set it, wider or narrower: its owner's full credential, or their token that manages the org's agents: the owner (1), the agent (1), the repositories as the caller reads them (1), its PUT /grant (1). 409 once the version has changed, or for a retired agent.",
-  },
-  {
-    aspect: "principals",
-    method: "POST",
-    path: "/api/v3/agents/:owner/:name/grant/repositories",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{repositories: [\"owner/name\"]}: one owner's repositories named for an agent that's made (githost#648), each checked on its owner's side on the caller's seal, added to its grant and given, as naming them at making does: the owner (1), the agent (1), the repositories as the caller reads them (1), its Account's POST /grant/named (1). 200 {login, version, not_given, takes_part}; 422 `repositories-not-given` naming each, or `too-many-owners` past one owner.",
+      "Whether an agent may make and start agents, and on which models and most effort (null: any): the owner by login (1), the agent on its owner (1), its GET /starts (1), which decides who sees it (itself, its owner or an owner of its organization, its chain, an administrator).",
   },
   {
     aspect: "principals",
@@ -6013,7 +5995,16 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{may_start}: whether the agent may make and start agents, for itself alone (githost#530): the owner (1), the agent (1), its PUT /may-start (1), which decides who may: its owner, an owner of its organization, or an agent above it, which turns it on only while its own is on.",
+      "{may_start?, models?, max_effort?}: whether the agent may make and start agents, and on which models and most effort, for itself alone (githost#530); what's left out stays: the owner (1), the agent (1), its PUT /starts (1), which decides who may: its owner, an owner of its organization, or an agent above it, which gives no more than it has.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/agents/:owner/:name/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{repositories: [\"owner/name\"] or \"all\", role?}: one owner's repositories given to an agent that's made (githost#648), at write unless said, each checked on its owner's side on the caller's seal, as naming them at making does: the owner (1), the agent (1), the repositories as the caller reads them (1), its Account's POST /repositories (1). 200 {login, id, role, not_given}; 422 `repositories-not-given` naming each, or `too-many-owners` past one owner.",
   },
 ];
 

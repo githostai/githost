@@ -8,10 +8,8 @@
 //   empty one), and no githost route asks a full credential for a scope.
 // - `X-Githost-Token-Permissions`, ours: a fine-grained token's permissions, in the syntax of
 //   GitHub's `X-Accepted-GitHub-Permissions` (`contents=write,issues=read`), so a refusal's header
-//   and this one compare directly. GitHub tells a fine-grained token nothing about itself. An agent's is
-//   what its token and its grant both allow, its full token's too; left out where neither limits it. The
-//   grant's part is what auth said beside the seal (at most a minute old, and gone at once when the grant
-//   changes), so nothing may decide by it: the agent's home and each repository read the grant itself.
+//   and this one compare directly. GitHub tells a fine-grained token nothing about itself.
+//   Left out for a full token, an agent's too: its role in each repository says what it may do there.
 // - `GitHub-Authentication-Token-Expiration`, GitHub's: when the token ends, for one that does.
 // A refusal's `X-Accepted-GitHub-Permissions` comes from whoever refused (repo's can.ts).
 //
@@ -19,8 +17,6 @@
 // caller is authenticated, stamped once in handleApiRequest, on success and error alike. No call.
 import {
   permissionsOfToken,
-  permissionsWithin,
-  type Principal,
 } from "@githost/lib/claims";
 import { acceptedPermissions } from "@githost/lib/http-error";
 import type { Caller } from "../caller/caller.ts";
@@ -39,8 +35,8 @@ const FULL_SCOPES: readonly string[] = [
   "workflow",
 ];
 
-/** Who a request was authenticated as, and what auth said of its grant. */
-type Described = Pick<Caller, "principal" | "grantScopes">;
+/** Who a request was authenticated as. */
+type Described = Pick<Caller, "principal">;
 
 const described = new WeakMap<Request, Described>();
 
@@ -57,27 +53,11 @@ function expirationOf(ms: number): string {
     .replace(/\.\d+Z$/, " UTC");
 }
 
-/** What limits a caller's credential: its token, its grant, or both; undefined where neither does. */
-function permissionsOf(
-  principal: Principal,
-  grantScopes: Described["grantScopes"],
-): ReturnType<typeof permissionsOfToken> | undefined {
-  if (grantScopes !== undefined)
-    return permissionsWithin(principal.token, grantScopes);
-  return principal.token === null
-    ? undefined
-    : permissionsOfToken(principal.token);
-}
-
 /** The credential headers for a caller, by name. */
-function credentialHeaders({
-  principal,
-  grantScopes,
-}: Described): Record<string, string> {
+function credentialHeaders({ principal }: Described): Record<string, string> {
   const out: Record<string, string> = {};
-  const permissions = permissionsOf(principal, grantScopes);
-  if (permissions !== undefined) {
-    const value = acceptedPermissions([permissions]);
+  if (principal.token !== null) {
+    const value = acceptedPermissions([permissionsOfToken(principal.token)]);
     if (value !== undefined) out["X-Githost-Token-Permissions"] = value;
   } else if (principal.kind === "user") {
     out["X-OAuth-Scopes"] = FULL_SCOPES.join(", ");

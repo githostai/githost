@@ -3,14 +3,12 @@
 
 import type {
   Cascade,
-  Grant,
-  Narrowed,
   Stopped,
   Tree,
 } from "@githost/auth/agents";
 import { iso } from "@githost/github-shapes/time";
 import type { Deps } from "./deps.ts";
-import { namesOf, readsNow, type Names } from "./names.ts";
+import { namesOf, type Names  } from "./names.ts";
 
 /** A cascade under way, in its wire names. */
 function cascadeJson(c: Cascade) {
@@ -27,37 +25,9 @@ function cascadeJson(c: Cascade) {
   return { kind: c.kind, started_at: iso(c.startedAt), revoked: c.revoked };
 }
 
-/** A login, or `#id` for one the directory no longer names, as a grant's repositories are. */
+/** A login, or `#id` for one the directory no longer names. */
 const loginOf = (names: Names, id: number): string =>
   names.accounts.get(id)?.login ?? "#" + String(id);
-
-/** A repository's `owner/name`, or `#id` for one the directory no longer names or the caller can't read. */
-function repoNameOf(names: Names, id: number): string {
-  const d = names.repos.get(id);
-  return d === undefined ? "#" + String(id) : d.owner + "/" + d.name;
-}
-
-/** A grant as the API gives it: repositories by `owner/name` ("all": everything its roles allow). */
-function grantJson(g: Grant | null, names: Names) {
-  if (g === null) return null;
-  return {
-    permissions: g.scopes,
-    repositories:
-      g.repos === "all" ? "all" : g.repos.map((id) => repoNameOf(names, id)),
-    refs: g.refs,
-    paths: g.paths,
-    expires_at: iso(g.expiresAt),
-  };
-}
-
-/** Where the chain capped a role the agent held. */
-const narrowedJson = (n: Narrowed, names: Names) => ({
-  repository: repoNameOf(names, n.repoId),
-  was: n.was,
-  now: n.now,
-  limited_by: loginOf(names, n.byId),
-  at: iso(n.at),
-});
 
 /**
  * Why it's stopped: someone stopped it, or its creator left its organization. For a reader auth doesn't
@@ -73,41 +43,22 @@ function stoppedJson(s: Stopped, names: Names) {
 
 /** Every account id a tree names. */
 function peopleOf(t: Tree): number[] {
-  const ids = [...t.chain, ...(t.narrowed ?? []).map((n) => n.byId)];
+  const ids = [...t.chain];
   if (t.creatorId !== null) ids.push(t.creatorId);
   if (t.stopped?.reason === "creator_left") ids.push(t.stopped.orgId);
   return ids;
 }
 
-/** Every repository id a tree names: its grant's and its narrowings'. */
-function reposOf(t: Tree): number[] {
-  const g = t.grant?.grant ?? null;
-  return [
-    ...(g === null || g.repos === "all" ? [] : g.repos),
-    ...(t.narrowed ?? []).map((n) => n.repoId),
-  ];
-}
-
 /**
  * The agent's tree on its user: creator and chain (agents in it as `owner/name` Bots), retirement,
  * cascade for anyone who sees the agent, and its stop as auth answered it (who and why only for whoever
- * may read its sessions); its grant and narrowings when auth answered them, which it does only for the
- * near (the agent, its chain, its person owner, a site administrator), so rest decides nothing here. A
- * repository the reader can't open is its id alone: its name may be a later one. Calls: the directory
- * batch of its names and the repositories the caller reads (1 each; 0 for none).
+ * may read its sessions), so rest decides nothing here. Calls: the directory's read of its names (1).
  */
 export async function agentTree(deps: Deps, t: Tree) {
-  const [all, read] = await Promise.all([
-    namesOf(deps, reposOf(t), peopleOf(t)),
-    readsNow(deps, reposOf(t)),
-  ]);
-  const names: Names = {
-    ...all,
-    repos: new Map([...all.repos].filter(([id]) => read.has(id))),
-  };
+  const names = await namesOf(deps, [], peopleOf(t));
   const creator =
     t.creatorId === null ? undefined : names.accounts.get(t.creatorId);
-  const out = {
+  return {
     creator:
       creator === undefined ? null : { login: creator.login, id: creator.id },
     // A link the directory no longer names (a deletion in flight) is left out, never invented.
@@ -132,15 +83,5 @@ export async function agentTree(deps: Deps, t: Tree) {
     ...(t.stopped === undefined
       ? {}
       : { stopped: t.stopped === null ? null : stoppedJson(t.stopped, names) }),
-  };
-  return {
-    ...out,
-    ...(t.grant === undefined
-      ? {}
-      : { grant: grantJson(t.grant.grant, names) }),
-    ...(t.narrowed === undefined
-      ? {}
-      : { narrowed: t.narrowed.map((n) => narrowedJson(n, names)) }),
-    ...(t.narrowedMore === true ? { narrowed_truncated: true } : {}),
   };
 }

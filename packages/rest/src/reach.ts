@@ -149,13 +149,7 @@ async function agentReach(
     { tenantId },
     { repoId: repo.id, agentId: agent.id, chain: agentView.chain },
   );
-  // Outside its own grant's repositories a person's agent works nowhere, whatever someone gave it here.
-  const within =
-    agentView.grant === null ||
-    agentView.grant.repos === "all" ||
-    agentView.grant.repos === "roles" ||
-    agentView.grant.repos.includes(repo.id);
-  if (!reads || !(agentView.sees || (works && within))) throw notFound();
+  if (!reads || !(agentView.sees || works)) throw notFound();
   const whole = agent.owner + "/" + agent.name;
   const owner = loginOf(agentView.ownerId) ?? "";
   const own =
@@ -164,7 +158,7 @@ async function agentReach(
     viewer.accountId === agentView.ownerId ||
     agentView.chain.includes(viewer.accountId) ||
     viewer.ownerId === agentView.ownerId;
-  if (!own && !(writes && works && within))
+  if (!own && !(writes && works))
     return { login: whole, state: "uncertain", owner };
 
   const g = agentView.session?.goal ?? null;

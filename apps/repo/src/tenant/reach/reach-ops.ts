@@ -1833,6 +1833,50 @@ function cannotBring(
   return null;
 }
 
+/**
+ * An agent handing one below it a role it has here itself (githost#734), as it could by making it: at most its
+ * own role now, never admin, on a credential that may write contents here. Never past a removal, and never
+ * raising a role the agent has already, which somebody may have set lower on purpose: whoever administers the
+ * repository does those. False for anyone else, who is judged as a giver of their own (requireGiver).
+ */
+function mayHandDown(
+  access: Tenant.ContextAccess,
+  repoId: number,
+  accountId: number,
+  path: string | null,
+  role: Role,
+): boolean {
+  const p = TenantAuth.principalOf(access);
+  if (p.kind !== "agent" || accountId === p.id || path === null) return false;
+  if (!idsOf(path).includes(p.id)) return false;
+  if (role === "admin") refuseBringing("admin-role");
+  const { sql } = access.context;
+  const level = ReachSql.rankOf(role) < ReachSql.rankOf("write") ? "read" : "write";
+  if (
+    TenantAuth.refusalWithin(access, p, repoId, "contents", level) !== null ||
+    TenantAuth.rankWithin(access, p, repoId, { public: false, direct: true }) <
+      ReachSql.rankOf(role)
+  )
+    refuse(
+      403,
+      "forbidden",
+      "An agent hands down only what it has itself, and your role here is less than " +
+        role,
+    );
+  if (ReachSql.isShutOut(sql, repoId, accountId)) refuseBringing("removed");
+  const held = ReachSql.selectAccess(sql, repoId, accountId);
+  if (
+    held !== undefined &&
+    ReachSql.rankOf(held.role) < ReachSql.rankOf(role)
+  )
+    refuse(
+      403,
+      "forbidden",
+      "This agent has a role here already, and only an administrator raises it",
+    );
+  return true;
+}
+
 /** A refusal for each reason, for whoever asked to bring the agent. */
 function refuseBringing(why: NotBrought): never {
   switch (why) {
@@ -1886,6 +1930,7 @@ function refuseBringing(why: NotBrought): never {
  * owner didn't agree to. A token that manages this organization's agents gives roles by requireAgentsRole instead of
  * a repository admin's authority. The agent's own person, writing here and not administering, may bring it
  * (githost#648): at most their own role, never admin, within their limits, never past a removal (cannotBring).
+ * An agent above it hands down what it has here (mayHandDown).
  * A limit the change leaves out stays as it is. Answers the grant in force.
  */
 async function putAccess(
@@ -1968,6 +2013,19 @@ async function putAccess(
     );
   const home = await agentHomeToLearn(context, accountId);
   const path = await AccessSetOps.pathOf(context, accountId);
+  if (
+    brought !== null &&
+    mayHandDown(access, repoId, accountId, path, change.role)
+  )
+    // Nothing is awaited since: judged with the write.
+    return writeAccess(
+      access,
+      repoId,
+      accountId,
+      withinBringer(sql, repoId, brought, change),
+      home,
+      path,
+    );
   if (isAgentId(accountId)) {
     const homeId = agentOwner(context, accountId, home);
     requireTheirs(homeId);
