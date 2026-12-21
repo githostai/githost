@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `pnpm selfhost`: build githost's eight Workers (config/workers.ts), upload them to the operator's Cloudflare
+// `pnpm selfhost`: build githost's nine Workers (config/workers.ts), upload them to the operator's Cloudflare
 // account as one instance under one hostname, and check that it answers. It only goes forward: a deploy that
 // breaks something is mended by the next. A new prefix is a new instance; `--remove` takes one down whole.
 //
