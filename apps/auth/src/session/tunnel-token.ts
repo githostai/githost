@@ -4,13 +4,15 @@
 // - `ports` (managePortsAccessToken): accepted only by the Dev Tunnels management routes for that tunnel
 //   (`GET /tunnels/{id}` and its ports; gh's GetTunnel reads with this one, as the SDK's scope order picks it).
 //
-// Minted at the agent's Account, in an answer to one who passed requireMachineOpener, and never stored.
-// Each binds one person (`b`), who must pass the machine rule again wherever it's used, and one agent
-// (`a`), which must be the tunnel the path names; it lives TUNNEL_TOKEN_MS. It's no claims seal: those
+// Minted at the Account that holds the codespace, in an answer to one who may open it, and never stored:
+// an agent's, for one who passed requireMachineOpener, or a person's own (program#474), for its person.
+// Each binds one person (`b`), who must pass its rule again wherever it's used, and the Account (`a`),
+// whose codespace must be the tunnel the path names; for a person's own codespace, also that codespace's
+// id (`c`), absent from an agent's, so neither kind opens the other. It lives TUNNEL_TOKEN_MS. It's no claims seal: those
 // live a minute and name no person beside whom they act for; nor a credential anywhere else, since only
 // the two checks above open it, each for its own purpose (#394).
 //
-// `ght1.<payload>.<signature>`: the payload base64url JSON `{v, p, a, b, e, k}`, the signature auth's
+// `ght1.<payload>.<signature>`: the payload base64url JSON `{v, p, a, c?, b, e, k}`, the signature auth's
 // SERVICE_KEYS Ed25519 key's over TUNNEL_CONTEXT and the payload text, so no seal of another kind
 // verifies as one, nor one of these as a seal. Verified against the ring's entry its `k` names, so a
 // rotation's older key still opens what it signed until it's dropped.
@@ -36,21 +38,20 @@ const MAX_TOKEN = 512;
 /** What a token says, opened. */
 interface TunnelToken {
   readonly purpose: TunnelPurpose;
-  readonly agentId: number;
+  /** The Account that holds the codespace: an agent's, or the person's whose own it is. */
+  readonly accountId: number;
+  /** A person's own codespace's id; undefined for an agent's machine. */
+  readonly codespace: string | undefined;
   readonly by: number;
   readonly exp: number;
 }
 
 const encoder = new TextEncoder();
 
-/** A token for `purpose` on agent `agentId`'s machine, for person `by`, signed now. */
+/** A token for `purpose` on the codespace `t` names, for person `by`, signed now. */
 async function mintTunnelToken(
   keys: string,
-  t: {
-    readonly purpose: TunnelPurpose;
-    readonly agentId: number;
-    readonly by: number;
-  },
+  t: Omit<TunnelToken, "exp">,
   now: number,
 ): Promise<{ readonly token: string; readonly exp: number }> {
   const key = await importSigningKey(keys, { iss: "auth", ring: "service" });
@@ -60,7 +61,8 @@ async function mintTunnelToken(
       JSON.stringify({
         v: 1,
         p: t.purpose,
-        a: t.agentId,
+        a: t.accountId,
+        ...(t.codespace === undefined ? {} : { c: t.codespace }),
         b: t.by,
         e: exp,
         k: key.kid,
@@ -81,34 +83,64 @@ const isId = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 /**
- * `token` opened, if it's one auth signed, for `want.purpose` on `want.agentId`, unexpired at `now`:
+ * The Account a token says holds its codespace, unverified: only where to ask, since that Account
+ * verifies it (verifyTunnelToken) before anything is done. Undefined for anything that can't be one.
+ */
+function tunnelAccountOf(token: string): number | undefined {
+  const body = payloadOf(token);
+  const a = body === undefined ? undefined : body["a"];
+  return isId(a) ? a : undefined;
+}
+
+/** A token's payload, parsed but unverified; undefined for anything that can't be one. */
+function payloadOf(token: string): Record<string, unknown> | undefined {
+  if (token.length > MAX_TOKEN || !token.startsWith(PREFIX)) return undefined;
+  const [payload] = token.slice(PREFIX.length).split(".");
+  const text = unb64url(payload ?? "");
+  if (text === undefined) return undefined;
+  try {
+    const body: unknown = JSON.parse(new TextDecoder().decode(text));
+    return typeof body === "object" && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `token` opened, if it's one auth signed, for `want.purpose` on `want.accountId`'s codespace, and on
+ * `want.codespace` exactly (a person's own codespace's id; undefined for an agent's machine, whose token
+ * carries none), unexpired at `now`:
  * else undefined, whatever is wrong with it (a caller answers 401 or 404, never why). Pure: no calls.
  */
 async function verifyTunnelToken(
   keys: string,
   token: string,
-  want: { readonly purpose: TunnelPurpose; readonly agentId: number },
+  want: {
+    readonly purpose: TunnelPurpose;
+    readonly accountId: number;
+    readonly codespace: string | undefined;
+  },
   now: number,
 ): Promise<TunnelToken | undefined> {
-  if (token.length > MAX_TOKEN || !token.startsWith(PREFIX)) return undefined;
+  const body = payloadOf(token);
   const [payload, signature, ...more] = token.slice(PREFIX.length).split(".");
-  if (payload === undefined || signature === undefined || more.length > 0)
+  if (
+    body === undefined ||
+    payload === undefined ||
+    signature === undefined ||
+    more.length > 0
+  )
     return undefined;
   const sig = unb64url(signature);
-  const text = unb64url(payload);
-  if (sig === undefined || text === undefined) return undefined;
-  let body: unknown;
-  try {
-    body = JSON.parse(new TextDecoder().decode(text));
-  } catch {
-    return undefined;
-  }
-  if (typeof body !== "object" || body === null) return undefined;
-  const { v, p, a, b, e, k } = body as Record<string, unknown>;
+  if (sig === undefined) return undefined;
+  const { v, p, a, c, b, e, k } = body;
   if (
     v !== 1 ||
     p !== want.purpose ||
-    a !== want.agentId ||
+    a !== want.accountId ||
+    c !== want.codespace ||
     !isId(a) ||
     !isId(b) ||
     typeof e !== "number" ||
@@ -132,8 +164,16 @@ async function verifyTunnelToken(
     sig,
     encoder.encode(TUNNEL_CONTEXT + payload),
   );
-  return ok ? { purpose: want.purpose, agentId: a, by: b, exp: e } : undefined;
+  return ok
+    ? {
+        purpose: want.purpose,
+        accountId: a,
+        codespace: want.codespace,
+        by: b,
+        exp: e,
+      }
+    : undefined;
 }
 
 export type { TunnelPurpose, TunnelToken };
-export { TUNNEL_TOKEN_MS, mintTunnelToken, verifyTunnelToken };
+export { TUNNEL_TOKEN_MS, mintTunnelToken, tunnelAccountOf, verifyTunnelToken };
