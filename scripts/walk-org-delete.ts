@@ -92,6 +92,29 @@ export default async function walk(w: Walk): Promise<void> {
     check(`${what}, answers 404`, got.status === 404, got.status);
   }
 
+  // Nor does any page that gathers what someone follows still list it, or fail for want of it.
+  for (const [name, path] of [
+    ["home", "/"],
+    ["agents", "/agents"],
+    ["notifications", "/notifications"],
+    ["issues", "/issues"],
+    ["pulls", "/pulls"],
+    ["search", "/search?q=floor"],
+    ["profile", "/mara"],
+  ] as const) {
+    const answer = await page.goto(base + path);
+    const links = await page.locator('main a[href^="/harbor/"]').count();
+    const agents = await page
+      .locator('main a[href^="/agents/harbor/"]')
+      .count();
+    check(
+      `${path} answers, with nothing of harbor in it`,
+      answer?.status() === 200 && links === 0 && agents === 0,
+      `${String(answer?.status())}, ${String(links)} links to its repositories, ${String(agents)} to its agents`,
+    );
+    await shot(`org-deleted-${name}`, true);
+  }
+
   await page.goto(base + "/harbor");
   await says("its page says who deleted it", "Deleted by you");
   await four("org-deleted-page");
