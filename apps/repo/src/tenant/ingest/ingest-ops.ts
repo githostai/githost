@@ -1093,7 +1093,12 @@ function applyEvent(
         e.accountId,
         e.stopped === null
           ? null
-          : { at: e.stopped.at, by: e.stopped.by, why: e.stopped.why ?? "" },
+          : {
+              at: e.stopped.at,
+              by: e.stopped.by,
+              why: e.stopped.why ?? "",
+              top: e.stopped.top ?? undefined,
+            },
         e.at,
       );
       // auth tells a revoked agent's home a grant that allows nothing (agents-ops.ts homeGrant), and

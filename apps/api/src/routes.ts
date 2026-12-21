@@ -2540,6 +2540,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/images/:id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own: an image deleted for good, by its uploader or whoever may triage here: the repository (1), the Repo (1). 204; 403 for another, 404 for none.",
+  },
+  {
+    aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/releases/:release_id/assets/uploads",
     accepts: [raw],
@@ -5753,20 +5762,56 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "PUT",
-    path: "/api/v3/users/:agent/suspended",
+    path: "/api/v3/user/suspended_agents",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Suspend the agent (pages say Stop), as GitHub suspends a user, with a session or without one, {reason?}: the agent by login (1), auth's PUT /stop (1), which decides who may. Until it's unsuspended it reads and saves its work, and nothing else, and isn't started. 202, with the suspension and the session it's ending.",
+      "Suspend all of a person's own agents, {reason?}: auth's PUT /stop/tree at their Account (1), which asks each from its own queue, and names for those not reached yet (1). 202, as GET. 403 for an agent.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/user/suspended_agents",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "How that is going, as an agent's with everyone below it: auth's GET /stop/tree (1), names (1). ?state=, ?after=. 404 when there was none.",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/user/suspended_agents",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Unsuspend exactly those: auth's DELETE /stop/tree (1), names (1). Those that were working carry on. 202, as GET.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/users/:agent/suspended",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "How suspending the agent with everyone below it, or unsuspending them, is going (githost#428): counts, and a page of the agents (?state=open: those not reached, still ending, outside githost, with a suspension of their own, spared or not resumed; all), past ?after. The agent by login (1), auth's GET /stop/tree (1), names for those not reached yet (1). 404 when it was never suspended with everyone below it.",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/users/:agent/suspended",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Suspend the agent (pages say Stop), as GitHub suspends a user, with a session or without one, {reason?}: the agent by login (1), auth's PUT /stop (1), which decides who may. Until it's unsuspended it reads and saves its work, and nothing else, and isn't started. 202, with the suspension and the session it's ending. With everyone_below, everyone below it too: auth's PUT /stop/tree, and names for those not reached yet (1); 202, as GET.",
   },
   {
     aspect: "principals",
     method: "DELETE",
     path: "/api/v3/users/:agent/suspended",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "Unsuspend the agent (pages say Start it again), starting no session: the agent by login (1), auth's DELETE /stop (1), which lets only whoever outranks the suspender. 204.",
+      "Unsuspend the agent (pages say Start it again), starting no session: the agent by login (1), auth's DELETE /stop (1), which lets only whoever outranks the suspender. 204. With ?everyone_below=true, exactly those that suspended with everyone below it: auth's DELETE /stop/tree, and names (1); 202, as GET.",
   },
   {
     aspect: "principals",
@@ -5920,6 +5965,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 1,
     summary:
       "{login, name?}: a person, for a site administrator: auth's POST /service/accounts with S(api, create) on the caller's seal (1). 201.",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/admin/users/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Remove an account nobody ever used, for a site administrator: the directory (1), its Account's DELETE / on the caller's seal (1). 204; 202 while a step that failed is being finished; 422 when it was used, can't be shown not to have been, or holds anything; 404 for a login nobody has and for anyone else.",
   },
   {
     aspect: "principals",

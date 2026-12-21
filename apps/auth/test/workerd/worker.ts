@@ -142,6 +142,23 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       await this.ctx.storage.put(key, last);
       return Response.json({ acked: last, refused: [] });
     }
+    // What the person whose home this is holds at other Tenants (GET /views/held): what a test stored
+    // (`held`), else nothing; 503 while `heldFails`.
+    if (request.method === "GET" && url.pathname === "/views/held") {
+      if ((await this.ctx.storage.get<boolean>("heldFails")) === true)
+        return Response.json(
+          { type: "unavailable", message: "The Tenant is down" },
+          { status: 503 },
+        );
+      return Response.json(
+        (await this.ctx.storage.get("held")) ?? { tenants: 0, invitations: [] },
+      );
+    }
+    if (
+      request.method === "DELETE" &&
+      url.pathname.startsWith("/reach/invitations/")
+    )
+      return new Response(null, { status: 204 });
     // The listing rows auth's lists read each agent's state from, as the home Tenant answers them: of
     // the ids asked, those a test stored (`listing`, by id), in the order asked; none stored, none.
     if (request.method === "GET" && url.pathname === "/agents/listing/rows") {
@@ -455,6 +472,22 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           status: 201,
         },
       );
+    }
+    // A repository, as its own object answers whoever asks: one a test set (`repoView`), or not found.
+    // `repoDown`: it can't be reached.
+    if (request.method === "GET" && url.pathname === "/") {
+      if ((await this.ctx.storage.get<boolean>("repoDown")) === true)
+        return Response.json(
+          { type: "unavailable", message: "The repository is down" },
+          { status: 503 },
+        );
+      const view = await this.ctx.storage.get("repoView");
+      return view === undefined
+        ? Response.json(
+            { type: "not-found", message: "Not Found" },
+            { status: 404 },
+          )
+        : Response.json(view);
     }
     // Whether a computer can take a start now, as a test set (`placement`; connected, with room).
     if (request.method === "GET" && url.pathname === "/placement")

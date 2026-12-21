@@ -53,8 +53,7 @@ A read takes one of three ways, and which one decides whether it still works in 
   any size (`gridInOrder`).
 - **A board in the Project's own order,** with its columns from one single-select or iteration field, reads a page of
   each column down a stored index, `open_values`, at any size (`boardInOrder`). It has a row for each unarchived item and
-  each such field, and a count for each column. Database triggers keep it, so every way of writing an item does, a restore
-  included. A new field's is filled a page at a time, and until then its board reads the copy.
+  each such field, and a count for each column. Database triggers keep it, so every way of writing an item does. A new field's is filled a page at a time, and until then its board reads the copy.
 - **Everything else** (a filter, a sort by a field, groups, sums, charts, auto-archive) works from a copy of the open
   items and their values, kept in the object's memory. It's read whole the first time it's needed after the object wakes, and
   each write keeps it current (`selectLiveItems`).
@@ -135,9 +134,7 @@ carries the Project's team ids, and the Tenant answers which of them the caller 
 with `teams`, so a deleted team counts for nothing), for a person inside the organization only, never an agent. So a
 team role costs no subrequest, and stays exact however many teams someone is in. The Project copies its teams to the
 directory (`project_teams`, keyed by owner, since team ids are an organization's own) for the team's page, which reads
-a page of them in one call. A backup names each team by slug (the export's `teams` list, from the owner's Tenant), and
-a restore gives its role to the team of that slug in the organization, whose teams it makes first, and to no team
-when none has it.
+a page of them in one call.
 
 Add item's presets (the `v` it posts) are its column's, lane's and slice's values and then what the view's
 filter names (lib/projects/filter-fills.ts): the filter is read by the Project's own parser
@@ -212,9 +209,12 @@ levels they share are written once. Writes cost far more than reads, so the tree
 (migration 0026) aren't in it: those days are walked from where the log begins, with the same limit and note. A filter,
 a sum, or an item the reader can't read takes the walk, since the totals count every item.
 
+A point is the end of its day in the reader's zone, which the page sends as `zone`, so a day has one count in every range
+(#637); the last point is the range's end, now when that's today. Days are stepped by date (`zone-days.ts`), since 24 hours
+isn't a day where the clocks change.
+
 A custom range is two days in the reader's zone (`customSpan` in `project-insights.ts`). It and Max read every change,
-since they start no earlier than the first item's oldest one: a Project restored with its history has changes from
-before its items' own add. Past `MAX_COPIED_ITEMS` open items nothing is charted, and the page says why.
+since they start no earlier than the first item's oldest one. Past `MAX_COPIED_ITEMS` open items nothing is charted, and the page says why.
 
 ## Saves that are refused or lost
 

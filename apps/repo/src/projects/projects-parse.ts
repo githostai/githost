@@ -1064,6 +1064,18 @@ const rangeOf = (v: unknown): Projects.BurnupRange =>
   Projects.BURNUP_RANGES.find((r) => r === v) ??
   contract("range must be " + Projects.BURNUP_RANGES.join(", "));
 
+/** The reader's time zone, one this runtime knows; null when none is named. */
+function zoneOf(v: string | null): string | null {
+  if (v === null) return null;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: v,
+    }).resolvedOptions().timeZone;
+  } catch {
+    return contract("zone must be a time zone's name");
+  }
+}
+
 /** What a chart draws, every part: by `kind`, a field across X or Time. The rest but these may be null. */
 function chartDrawnOf(b: Json): Projects.ChartDrawn {
   const sumField = idOrNull(b["sumField"], "sumField");
@@ -1143,12 +1155,14 @@ function parseInsightsQuery(url: URL): Projects.InsightsQuery {
     sumField: clearable("sumField"),
     measure: measure === null ? null : measureOf(measure),
     filter: filter === null ? null : (filterOf(filter) ?? ""),
+    zone: zoneOf(p.get("zone")),
   };
 }
 
 /**
  * GET /insights/burnup: `chart` (a saved chart's number; absent, the Project's Burn up), and unsaved
- * changes: `range` (with a custom one's `from` and `to`), `sumField` and `filter` (empty: none).
+ * changes: `range` (with a custom one's `from` and `to`), `sumField` and `filter` (empty: none); and
+ * `zone`, the reader's, whose days it draws.
  */
 function parseBurnupQuery(url: URL): Projects.BurnupQuery {
   const p = url.searchParams;
@@ -1173,6 +1187,7 @@ function parseBurnupQuery(url: URL): Projects.BurnupQuery {
         ? null
         : { field: sum === "" ? null : id(Number(sum), "sumField") },
     filter: filter === null ? null : (filterOf(filter) ?? ""),
+    zone: zoneOf(p.get("zone")),
   };
 }
 
