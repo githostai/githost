@@ -13,7 +13,6 @@ void test("a refusal is read by its type, before its status", () => {
   const kinds = [
     [409, "no-machine", "no-machine"],
     [409, "not-running", "asleep"],
-    [409, "own-computer", "own-computer"],
     [403, "over-limit", "limit"],
     [403, "machine-login-person-only", "login"],
     [403, "machine-secrets-person-only", "secrets"],

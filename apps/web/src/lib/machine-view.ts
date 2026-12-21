@@ -121,8 +121,6 @@ export type MachineRefusal =
    * own for it. `line` is the server's sentence, which says which, and until when.
    */
   | { readonly kind: "limit"; readonly line: string }
-  /** It runs on a computer of someone's, which githost doesn't open. */
-  | { readonly kind: "own-computer" }
   /**
    * It runs on its person's own computer, which isn't connected now: githost can't wake a computer, so
    * there's nothing to press, and the page looks again. Only the computer's person is told this.
@@ -146,7 +144,6 @@ export function refusalOf(
 ): MachineRefusal {
   if (type === "no-machine") return { kind: "no-machine" };
   if (type === "in-claude-code") return { kind: "in-claude-code" };
-  if (type === "own-computer") return { kind: "own-computer" };
   if (type === "over-limit") {
     const why = message ?? "its account reached a limit for the month";
     return {

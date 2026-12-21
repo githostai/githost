@@ -473,20 +473,6 @@ export default function Machine(props: Props): ReactNode {
           </div>
         </>
       )}
-      {r.kind === "own-computer" && (
-        <>
-          <h1 id="mc-refused-h">{short} runs on somebody's own computer</h1>
-          <p>
-            Its files are on the computer it was started on. githost opens only
-            the machines it runs itself.
-          </p>
-          <div className="mc-acts">
-            <a className="btn" href={back}>
-              Back to {backTo}
-            </a>
-          </div>
-        </>
-      )}
       {r.kind === "person-only" && (
         <>
           <h1 id="mc-refused-h">Only a person opens an agent's machine</h1>
