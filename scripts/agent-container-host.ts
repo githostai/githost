@@ -25,8 +25,9 @@
 //
 // For ContainerDomain's stand-in, under /c/<name>:
 //   GET            whether it runs: {running}
-//   POST /start    {env, instance, internet, disk}: `docker run` with that environment, its calls to githost's
-//                  own hosts sent back here (below); `disk`, a saved one's id, instead of the image
+//   POST /start    {env, instance, internet, disk, entrypoint}: `docker run` with that environment, its calls to
+//                  githost's own hosts sent back here (below); `disk`, a saved one's id, instead of the image; and
+//                  `entrypoint`, the whole command, instead of the image's own
 //   POST /disk     saves its disk as it is (`docker commit`): {id, size}. Its environment isn't part of it.
 //   POST /wait     answers {exitCode} when it exits, then removes it
 //   POST /destroy  `docker rm -f`;  POST /signal?n=  `docker kill -s`
@@ -274,6 +275,11 @@ async function start(name: string, body: unknown): Promise<void> {
   const https = Reflect.get(Object(body), "https") as string[] | undefined;
   const disk: unknown = Reflect.get(Object(body), "disk");
   const from = typeof disk === "string" ? `${DISKS}:${disk}` : image;
+  const command = Reflect.get(Object(body), "entrypoint") as
+    | string[]
+    | null
+    | undefined;
+  const [program, ...words] = command ?? [];
   const intercepts =
     HTTPS_HERE && https !== undefined && https.length > 0
       ? await intercepting(name, https)
@@ -311,7 +317,9 @@ async function start(name: string, body: unknown): Promise<void> {
       : ["-v", `${githostd}:/usr/local/bin/githost-runner:ro`]),
     ...(plugin === "" ? [] : ["-v", `${plugin}:/opt/githost/plugin:ro`]),
     ...(claude === "" ? [] : ["-v", `${claude}:/usr/local/bin/claude:ro`]),
+    ...(program === undefined ? [] : ["--entrypoint", program]),
     from,
+    ...words,
   ];
   try {
     await docker(...args);
