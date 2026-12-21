@@ -8,6 +8,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ExportSql from "../export/export-sql.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import migration0020 from "../../migrations/packs/0020-tables.sql";
 import migration0021 from "../../migrations/packs/0021-roots-log.sql";
@@ -1292,13 +1293,18 @@ function selectScanned(sql: SqlStorage, keys: readonly string[]): string[] {
     .map((r) => r.key);
 }
 
-/** A listed pack is about to go: its bytes come off the repository's stored total. */
+/**
+ * A listed pack is about to go: its bytes come off the repository's stored total, and the payer is
+ * told now, as for anything freed (a repack's smaller output, a reclaim), or nothing would tell it.
+ */
 function uncountPack(sql: SqlStorage, key: string): void {
   for (const { bytes } of sql.exec<{ bytes: number }>(
     "SELECT bytes FROM packs WHERE key = ?",
     key,
-  ))
+  )) {
     RepoSql.addStoredPack(sql, key, -bytes);
+    StoredSql.queueSettle(sql, -bytes);
+  }
 }
 
 /** Drop a live pack (a job's input, at its swap), and its scan row. */

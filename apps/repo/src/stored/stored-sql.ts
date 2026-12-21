@@ -19,7 +19,7 @@ const storedMigrations: readonly Migration[] = [
 
 /** How long a change waits for others to be told with it. */
 const SETTLE_WAIT_MS = 3600_000;
-/** A change of this many bytes, either way, is told now. */
+/** A growth of this many bytes is told now. Anything freed is told now too, since whoever freed it is waiting for the room. */
 const SETTLE_NOW_BYTES = 1 << 20;
 
 /** Queue the stored/settle that tells the total after a change of `delta`, or bring the one waiting forward. */
@@ -31,7 +31,7 @@ function queueSettle(sql: SqlStorage, delta: number): void {
     {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled:
-        Math.abs(delta) >= SETTLE_NOW_BYTES ? now : now + SETTLE_WAIT_MS,
+        delta < 0 || delta >= SETTLE_NOW_BYTES ? now : now + SETTLE_WAIT_MS,
     },
   );
 }
