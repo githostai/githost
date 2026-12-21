@@ -1685,6 +1685,13 @@ function applyBatch(
       });
     // A newer epoch (a transfer) starts the stream over at seq 1.
     const acked = epoch > here.epoch ? 0 : here.ackedSeq;
+    if (epoch === here.epoch && batch.stream.kind === "account")
+      RecoveredOps.checkBehind(
+        context,
+        batch.stream,
+        batch.ahead === null ? batch.events : [...batch.events, batch.ahead],
+        acked,
+      );
     if (epoch > here.epoch) {
       if (batch.stream.kind === "account")
         RecoveredOps.checkGrant(
