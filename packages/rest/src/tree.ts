@@ -128,7 +128,10 @@ export async function agentTree(deps: Deps, t: Tree) {
             t.retired.returned === null ? null : t.retired.returned / 1_000_000,
         }),
     cascade: t.cascade === null ? null : cascadeJson(t.cascade),
-    stopped: t.stopped === null ? null : stoppedJson(t.stopped, names),
+    // Left out, stopped or not, for whoever doesn't see it among its owner's agents.
+    ...(t.stopped === undefined
+      ? {}
+      : { stopped: t.stopped === null ? null : stoppedJson(t.stopped, names) }),
   };
   return {
     ...out,

@@ -42,6 +42,7 @@ import * as SessionClient from "../../src/session/session-client.ts";
 import type * as Removal from "../../src/removal/removal.ts";
 import * as RemovalClient from "../../src/removal/removal-client.ts";
 import * as StopClient from "../../src/stop/stop-client.ts";
+import * as DeletionClient from "../../src/deletion/deletion-client.ts";
 import * as WalkClient from "../../src/stop/stop-walk-client.ts";
 import type * as Walk from "../../src/stop/stop-walk.ts";
 import type * as Machine from "../../src/machine/machine.ts";
@@ -918,6 +919,24 @@ const CALLS = {
   },
   "GET /session/ends": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getEnds(account(f, sent), refOf(f)),
+  "GET /deletion": (f: AnyFixture, sent: Sent[]) =>
+    DeletionClient.getDeletion(account(f, sent), refOf(f)),
+  "PUT /deletion": (f: AnyFixture, sent: Sent[]) =>
+    DeletionClient.deleteOrg(account(f, sent), refOf(f)),
+  "DELETE /deletion": (f: AnyFixture, sent: Sent[]) =>
+    DeletionClient.restoreOrg(account(f, sent), refOf(f)),
+  "PUT /agents-stopped": (f: AnyFixture, sent: Sent[]) =>
+    DeletionClient.stopAgents(account(f, sent), refOf(f)),
+  "PUT /org-stopped": (
+    f: Fixture<{ readonly org: string }, unknown>,
+    sent: Sent[],
+  ) => DeletionClient.agentStopped(account(f, sent), refOf(f), f.body),
+  "PUT /org-deleted": (
+    f: Fixture<{ readonly org: string; readonly at: number }, unknown>,
+    sent: Sent[],
+  ) => DeletionClient.agentDeleted(account(f, sent), refOf(f), f.body),
+  "DELETE /org-deleted": (f: AnyFixture, sent: Sent[]) =>
+    DeletionClient.agentRestored(account(f, sent), refOf(f)),
   "PUT /stop/tree": (
     f: Fixture<{ readonly why: string | null }, unknown>,
     sent: Sent[],
@@ -957,6 +976,10 @@ const CALLS = {
     f: Fixture<Inbound.RunnerLinkMessage, unknown>,
     sent: Sent[],
   ) => RunnerClient.linkRunner(account(f, sent), refOf(f), f.body),
+  "POST /runner/said": (
+    f: Fixture<Inbound.RunnerSaidMessage, unknown>,
+    sent: Sent[],
+  ) => RunnerClient.runnerSaid(account(f, sent), refOf(f), f.body),
   "POST /session/removed": (
     f: Fixture<Inbound.RunnerRemovedMessage, unknown>,
     sent: Sent[],
@@ -1084,6 +1107,15 @@ const CALLS = {
       { start: num1(params, "start"), final: params.get("final") === "true" },
     );
   },
+  "GET /transcripts/:session/changes": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.getChanges(account(f, sent), refOf(f), arg(f, 0)),
+  "PUT /transcripts/:session/changes": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.putChanges(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      new Uint8Array(),
+    ),
   "GET /budget": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

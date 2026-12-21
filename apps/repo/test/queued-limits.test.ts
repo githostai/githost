@@ -159,7 +159,7 @@ it("project-items/carried: a full page, however many issues carry the label and 
             "INSERT INTO project_items (number, project_id, item_id, joined_at) SELECT i, ?, i, 1 FROM n",
           project,
         );
-      const walk = async (kind: "label" | "milestone") => {
+      const walk = async (kind: "label" | "milestone" | "repository") => {
         sql.exec("UPDATE project_items SET pending = 0");
         const costs: RowCeiling[] = [];
         let message: ProjectItemsOps.CarriedMessage | undefined = {
@@ -193,14 +193,18 @@ it("project-items/carried: a full page, however many issues carry the label and 
           .one().n;
         return { costs, reached };
       };
-      return [await walk("label"), await walk("milestone")];
+      return [
+        await walk("label"),
+        await walk("milestone"),
+        await walk("repository"),
+      ];
     });
   const few = await walked(60, 2);
   const many = await walked(230, 2);
   const crowded = await walked(3, 150);
-  expect(few.map((w) => w.reached)).toEqual([120, 120]);
-  expect(many.map((w) => w.reached)).toEqual([460, 460]);
-  expect(crowded.map((w) => w.reached)).toEqual([450, 450]);
+  expect(few.map((w) => w.reached)).toEqual([120, 120, 120]);
+  expect(many.map((w) => w.reached)).toEqual([460, 460, 460]);
+  expect(crowded.map((w) => w.reached)).toEqual([450, 450, 450]);
   expect(many.map((w) => w.costs[0])).toEqual(few.map((w) => w.costs[0]));
   for (const { costs } of [...few, ...many, ...crowded])
     for (const cost of costs)

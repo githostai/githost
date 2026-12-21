@@ -190,7 +190,7 @@ export function headerOf(
     uses: a.uses,
     nextOnYourLogin: sessions?.yourLogin,
     owner: a.agent.owner,
-    labels: a.siteAdmin ? [{ text: "administrator" }] : [],
+    labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
     canFund: acts && (may.fund || may.give),
@@ -257,6 +257,8 @@ export function waitsFor(
   if (!h.stateKnown || h.state.why !== null) return null;
   if (h.state.state === "running")
     return `${h.short} reads this after the step it's on.`;
+  if (h.state.state === "starting")
+    return `${h.short} is waking. It reads this as it starts.`;
   return h.state.state === "done"
     ? `${h.short} is done for now. This brings it back.`
     : null;
