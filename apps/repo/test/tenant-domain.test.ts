@@ -2433,13 +2433,12 @@ describe("usage notices", () => {
   });
 
   it("is held to the default plan as it wakes with no limits kept, as an account from before plans is", async () => {
-    const org = tenantName("org");
-    const stub = () => env.TenantDomain.getByName(org);
+    const stub = () => env.TenantDomain.getByName(t());
     await runInDurableObject(stub(), (_i: unknown, state: DurableObjectState) =>
       state.storage.sql.exec("DELETE FROM limits RETURNING id").toArray(),
     );
     await evictDurableObject(stub());
-    expect(await ok(org, "GET", "/usage", repoSvc("usage"))).toMatchObject({
+    expect(await ok(t(), "GET", "/usage", repoSvc("usage"))).toMatchObject({
       limits: {
         unlimited: false,
         plan: "open",

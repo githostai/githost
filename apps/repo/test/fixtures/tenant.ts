@@ -46,7 +46,7 @@ const limits: Usage.Limits = {
   plan: "free",
   label: "Free",
   account: "mona",
-  page: "https://githost.test/settings/billing",
+  page: "http://127.0.0.1:8787/settings/billing",
   grace: 1.1,
   storageBytes: 1_000_000_000,
   repoCount: 100,
