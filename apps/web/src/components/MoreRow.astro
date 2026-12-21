@@ -16,7 +16,7 @@
  * elsewhere. `tone="rail"` sits on the conversation's rail. A `Tally` that isn't exact reads
  * "100+ more".
  *
- * @example <MoreRow list="commits" n={exactly(140)} noun={["commit", "commits"]} href={withParam(Astro.url, "commits_page", 2, "commits-more")} />
+ * @example <MoreRow list="commits" n={exactly(140)} noun={["commit", "commits"]} href={withPage(Astro.url, "commits_page", 2, "commits-more")} />
  */
 import type { Tally } from "../lib/paging";
 import { tallyText, tallySpoken } from "../lib/paging";
