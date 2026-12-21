@@ -64,6 +64,16 @@ function nothingListens(port: number): Response {
   );
 }
 
+/** A page of another site sent the browser here, a form posted from another app's page above all. */
+function fromElsewhere(): Response {
+  return page(
+    403,
+    "Another page can't send this here",
+    `<p>This address takes requests from its own pages only, and this came from another one.</p>` +
+      `<p>If your app's front end and its API are on different ports, have the front end's server pass the API's requests on (in Vite, <code>server.proxy</code>), so the browser uses one address.</p>`,
+  );
+}
+
 function cookiesBlocked(): Response {
   return page(
     400,
@@ -88,4 +98,4 @@ function unavailable(): Response {
   );
 }
 
-export { cantOpen, cookiesBlocked, nothingListens, unavailable };
+export { cantOpen, cookiesBlocked, fromElsewhere, nothingListens, unavailable };

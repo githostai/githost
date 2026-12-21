@@ -207,7 +207,12 @@ async function serve(
   if (secure && url.protocol === "http:")
     return redirect(origin + url.pathname + url.search);
   const why = refuse(req, origin);
-  if (why !== undefined) return refusal(why);
+  if (why !== undefined)
+    // A browser sent somewhere gets a page; a script, or whoever reads a console, the plain words.
+    return why === "from-elsewhere" &&
+      req.headers.get("sec-fetch-mode") === "navigate"
+      ? Pages.fromElsewhere()
+      : refusal(why);
   const page = isPage(req);
   if (url.pathname === OPEN)
     return page

@@ -216,6 +216,23 @@ void describe("another page's requests, pass and all", () => {
       assert.deepEqual(w.asked, []);
     });
 
+  void it("tells a browser sent here by another page why in a page, and a script in plain words", async () => {
+    const posted = await ask(
+      world(),
+      "/",
+      { ...PAGE, "sec-fetch-site": "same-site", ...withPass },
+      { method: "POST" },
+    );
+    assert.match(posted.headers.get("content-type") ?? "", /^text\/html/);
+    assert.match(await posted.text(), /from its own pages only/);
+    const fetched = await ask(world(), "/", {
+      ...OWN,
+      "sec-fetch-site": "same-site",
+      ...withPass,
+    });
+    assert.match(fetched.headers.get("content-type") ?? "", /^text\/plain/);
+  });
+
   void it("lets a link from anywhere open the page", async () => {
     const res = await ask(world(), "/", {
       ...PAGE,
