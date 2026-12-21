@@ -32,7 +32,8 @@ fn main() {
     let port: u16 = a.next().map_or(7703, |p| p.parse().expect("port"));
     let door = githostd::machine_door::Door::new(githostd::machine_door::key(), Here(folder))
         .expect("a key in GITHOSTD_DOOR_KEY");
-    let bound = githostd::machine_door::serve(door, port).expect("serve");
+    let bound = githostd::machine_door::serve(door, std::net::Ipv4Addr::LOCALHOST.into(), port)
+        .expect("serve");
     eprintln!("door on 127.0.0.1:{bound}");
     loop {
         std::thread::park();

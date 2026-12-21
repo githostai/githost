@@ -2644,20 +2644,19 @@ impl Runner {
             record(&self.home, json!({ "warning": w }));
             self.warnings.lock().unwrap().push(w);
         }
-        // githost reaches a container's door at its port; a computer's, through door_bridge.rs, at whichever
-        // port was free, since one computer may run several githost-runners.
-        let port = if self.cfg.container.is_none() {
-            0
-        } else {
-            crate::machine_door::PORT
-        };
-        match crate::machine_door::serve(door.clone(), port) {
+        // githost reaches a container's door at its port, on every address; a computer's, through
+        // door_bridge.rs, on loopback at whichever port was free, since one computer may run several
+        // githost-runners.
+        let inside = self.cfg.container.is_some();
+        let at = crate::machine_door::address(inside);
+        let port = if inside { crate::machine_door::PORT } else { 0 };
+        match crate::machine_door::serve(door.clone(), at, port) {
             Ok(bound) => {
                 crate::door_bridge::door_at(bound);
                 *self.machine_door.lock().unwrap() = Some(door);
             }
             Err(e) => {
-                let w = format!("the machine door at 127.0.0.1:{port}: {e}");
+                let w = format!("the machine door on {at}:{port}: {e}");
                 record(&self.home, json!({ "warning": w }));
                 self.warnings.lock().unwrap().push(w);
             }
