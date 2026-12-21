@@ -7,12 +7,13 @@
 // 1. Every migration `from` has is here with the same SQL (shipped.ts).
 // 2. `from` is checked out beside this one, installed, and served on an empty state folder. Its own
 //    seed (tests/backup/seed.ts, as `from` has it) fills it through its API and git, so the rows are
-//    what that version writes, and seed-more.ts adds what that leaves out. Its own reader (snapshot.ts) reads everything back, and it's stopped.
-// 3. This checkout is served on the same folder, at the same address. The same reader reads
-//    everything again: each thing `from` answered is answered the same, and this version may add to it.
+//    what that version writes, and seed-more.ts adds what that leaves out. This checkout's reader
+//    (snapshot.ts) reads everything back, a read that's refused being a fault, and it's stopped.
+// 3. This checkout is served on the same folder, at the same address, and the same reader reads
+//    everything again: each thing the older version answered is answered the same, and this one may add to it.
 // 4. The instance goes on being used, since some faults show only on the next write (carry-on.ts), and is
-//    backed up and restored onto an empty one (tests/backup/round-trip.ts): what the migrations filled in is held
-//    beside what a new instance works out from the same rows.
+//    backed up and restored onto an empty one (tests/backup/round-trip.ts): what the migrations filled in
+//    is held beside what a new instance works out from the same rows.
 // 5. No store failed on its SQL in this version's log.
 //
 // The seed is made up, so this shows nothing about data it doesn't make, or an instance's real size.
@@ -30,7 +31,8 @@ import type * as Seed from "../backup/seed.ts";
 import { instances, since } from "../backup/serve.ts";
 import type * as Serve from "../backup/serve.ts";
 import type * as Settled from "../backup/settled.ts";
-import type * as Snapshot from "../backup/snapshot.ts";
+import { compare, RULES, snapshot } from "../backup/snapshot.ts";
+import { addStray } from "../backup/stray.ts";
 import type * as Join from "../runner/join.ts";
 import { carryOn } from "./carry-on.ts";
 import { seedMore } from "./seed-more.ts";
@@ -50,6 +52,11 @@ const SETTLE_MS = 600_000;
 const log = (s: string): void => {
   process.stderr.write(`[upgrade] ${s}\n`);
 };
+/** What the backup's compare allows to differ, and a page's address, which is worked out and never stored. */
+const SAME = [
+  ...RULES,
+  { re: /(^|\.)html_url$/, kind: "ignore" as const, why: "not stored" },
+];
 const failures: string[] = [];
 /** How many differences one check names. */
 const SHOWN = 300;
@@ -109,7 +116,6 @@ async function main(): Promise<void> {
   const { instances: serving } = await theirs<typeof Serve>("serve.ts");
   const { seed } = await theirs<typeof Seed>("seed.ts");
   const { unsettledCi } = await theirs<typeof Settled>("settled.ts");
-  const { compare, snapshot } = await theirs<typeof Snapshot>("snapshot.ts");
 
   const state = join(work, "state");
   mkdirSync(state, { recursive: true });
@@ -162,11 +168,11 @@ async function main(): Promise<void> {
   try {
     check(
       "what it answered, this version answers the same on its data",
-      compare(was, await read("snap-to")),
+      compare(was, await read("snap-to"), SAME),
     );
     check(
       "and of what the backup's seed leaves out (seed-more.ts)",
-      compare(wasMore, await more.facts()),
+      compare(wasMore, await more.facts(), SAME),
     );
     check("used on, it takes new work", [
       ...(await carryOn({
@@ -176,6 +182,8 @@ async function main(): Promise<void> {
       })),
       ...(await more.append()),
     ]);
+    // round-trip.ts looks for it in what it exports.
+    addStray(state);
     const empty = join(work, "empty-state");
     mkdirSync(empty, { recursive: true });
     const problems: string[] = [];
