@@ -15,6 +15,7 @@
     "@fontsource/red-hat-text": "catalog:",
     "@noble/hashes": "catalog:",
     "@xterm/addon-fit": "catalog:",
+    "@xterm/addon-web-links": "catalog:",
     "@xterm/xterm": "catalog:",
     "astro": "catalog:",
     "dompurify": "catalog:",

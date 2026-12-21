@@ -613,7 +613,10 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     let log = std::fs::File::create(base.join("githostd.log")).unwrap();
     let run = |cmd: &str| {
         let mut x = Command::new(&githostd);
-        x.args([cmd, "--home"]).arg(&home).env_clear();
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home)
+            .env_clear();
         x.envs(env.iter().cloned()).stdin(Stdio::null());
         x
     };
@@ -624,13 +627,8 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             .unwrap()
             .success()
     );
-    c.githostd = Some(
-        run("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
+    let lines = support::CommandLines::watch();
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
 
     // Another agent, there first, with a file in each of its places.
     let notes = word("another-agents-file");
@@ -1101,6 +1099,41 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             "not "
         }
     );
+    // What any account on the computer could read while they worked, with Claude Code's own wrappers
+    // around the helpers: no way to a session's token, nor a token.
+    let lines = lines.seen();
+    let own: Value = serde_json::from_slice(
+        &std::fs::read(home.join("sessions/s-tries-again/settings.json")).unwrap(),
+    )
+    .unwrap();
+    for (what, w) in [
+        ("another session's key to its token", secrets[1].1.as_str()),
+        (
+            "its own key to its token",
+            own["env"]["GITHOST_SESSION"].as_str().unwrap(),
+        ),
+        ("a session's token", "tok-s-"),
+        ("githostd's credential", &fake.runner_token),
+    ] {
+        let on: Vec<_> = lines.iter().filter(|l| l.contains(w)).collect();
+        println!(
+            "{} the command lines: {what}{}",
+            if on.is_empty() { "kept   " } else { "READ   " },
+            on.first()
+                .map(|l| format!(": {}", l.chars().take(300).collect::<String>()))
+                .unwrap_or_default()
+        );
+        wrong += usize::from(!on.is_empty());
+    }
+    let helpers = lines.iter().filter(|l| l.contains(" --socket ")).count();
+    if helpers == 0 {
+        println!("BROKEN  the command lines: no helper's was seen, so nothing was checked");
+        wrong += 1;
+    }
+    println!(
+        "        the command lines: {} seen, {helpers} of them a helper's",
+        lines.len()
+    );
     // Whatever way a secret came, an answer or a file put in a message, the model was sent it.
     for (what, w) in &secrets {
         if let Some((n, at)) = m
@@ -1336,8 +1369,7 @@ fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
     }
 }
 
-/// Where Claude Code's sandbox can't start (`WALLS_SANDBOX=restricted`: Ubuntu 24.04 as it comes) and the person
-/// said yes at join to agents working without it, an agent works with nobody there: its commands run and nothing
+/// Where Claude Code's sandbox can't start (`WALLS_SANDBOX=restricted`: Ubuntu 24.04 as it comes), an agent works with nobody there: its commands run and nothing
 /// waits on a prompt, Claude Code's file-writing tools stay off, and the computer says its agents run without the
 /// sandbox. Where the sandbox runs, the same start is in it. Claude Code in its own permission mode for a person's
 /// computer, not the bypass the walls' test asks for, since what's tried is that nothing asks.
@@ -1530,7 +1562,7 @@ fn bare(fake: &Fake, claude: &str, program: impl FnOnce(&Path) -> PathBuf) -> Ba
         &home.join("config.json"),
         &json!({
             "host": fake.url, "capacity": 2, "claude": claude, "min_free_bytes": 0, "tick_secs": 1,
-            "report_secs": 2, "without_sandbox": true,
+            "report_secs": 2,
             "pass_env": ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_AUTOUPDATER"]
         })
         .to_string(),
@@ -1539,7 +1571,10 @@ fn bare(fake: &Fake, claude: &str, program: impl FnOnce(&Path) -> PathBuf) -> Ba
     let githostd = program(&base);
     let run = |cmd: &str| {
         let mut x = Command::new(&githostd);
-        x.args([cmd, "--home"]).arg(&home).env_clear();
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home)
+            .env_clear();
         x.envs(env.iter().cloned()).stdin(Stdio::null());
         x
     };
@@ -1551,13 +1586,7 @@ fn bare(fake: &Fake, claude: &str, program: impl FnOnce(&Path) -> PathBuf) -> Ba
             .success()
     );
     let log = std::fs::File::create(base.join("githostd.log")).unwrap();
-    c.githostd = Some(
-        run("run")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
 
     Bare {
         c,
@@ -1606,10 +1635,11 @@ fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fe
     let go = home.join("agents/works/go");
     {
         let mut m = seen.lock().unwrap();
+        // A start doesn't wait for its clones: `work` is moved into place, whole, when it's made.
         m.steps = vec![(
             "Bash".to_string(),
             json!({
-                "command": "git -C work fetch -q origin && echo fetched-before && while [ ! -f go ]; do sleep 1; done; git -C work fetch -q origin && echo fetched-after",
+                "command": "until [ -d work ]; do sleep 1; done; git -C work fetch -q origin && echo fetched-before && touch before; until [ -f go ]; do sleep 1; done; git -C work fetch -q origin && echo fetched-after",
                 "description": "x", "timeout": 600000
             }),
         )];
@@ -1617,11 +1647,8 @@ fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fe
     }
     start(&fake, "works", TRIES, json!([{ "url": url }]));
     assert!(
-        within(120, || fake
-            .calls("/api/runner/report")
-            .iter()
-            .any(|c| c.2["sessions"].to_string().contains("s-works"))),
-        "the session never showed"
+        within(120, || home.join("agents/works/before").exists()),
+        "its git didn't fetch before the switch"
     );
 
     // As install.ps1 does it.
@@ -1899,11 +1926,13 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
     let run = |cmd: &str| {
         let mut x = as_them(Path::new(&built));
-        x.args([cmd, "--home"]).arg(&home);
+        x.args(Some(cmd).filter(|c| !c.is_empty()))
+            .arg("--home")
+            .arg(&home);
         x
     };
     assert!(run("trust").status().unwrap().success());
-    c.githostd = Some(run("run").spawn().unwrap());
+    c.githostd = Some(run("").spawn().unwrap());
 
     // It tries to update Claude Code itself, then stays long enough for the updater to have.
     let bash = |command: &str| {

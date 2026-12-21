@@ -120,6 +120,9 @@ whether it has a session or not.
 
 - **Renew…** carries on the same work in a new session, with a clean context, and can change its model and effort. If its computer refuses
   the new session or doesn't answer, the old one carries on as it was, working or asleep, and you're told.
+  A session's page says under **Details** which model and effort it ran on. Claude Code runs an effort its
+  model doesn't have at another level, and another model can answer: where that happened, the session's page
+  and its line under **Sessions** say what it ran on and what it was set to.
 - **End session** ends that session, and only that. Its computer pushes what it hadn't, and the agent
   keeps its work and its memory. The agent isn't stopped: the next message or assignment to it wakes
   it, and it goes on from there. It asks nothing.
@@ -163,7 +166,8 @@ its page there says what would be sent and who could read it before you choose. 
 While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
 A yes sends what's said from then on. A conversation already under way goes from its agent's next turn, and its page
 says the rest stayed on your computer. Earlier conversations, including any from while your answer was no, go only if
-you also tick **Also send earlier conversations still on this computer**. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
+you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes then, at the
+end of each conversation's page, marked as sent later. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
 ### Its codespace
@@ -180,6 +184,8 @@ could read them.
   one you open is read again rather than shown damaged.
 - **The shell** runs commands as the agent, with its keys and secrets, and says so above it. Keep it
   beside the files, or choose **Fill the page**.
+  A link in it opens in a new tab with one press, on every line it wraps to, and what a program copies goes
+  to your clipboard. Ctrl+V pastes (⌘V on a Mac); on a phone, press **Paste** in the row under it.
 - **If it's asleep,** **Wake its codespace** starts its container and brings its folder back, in about a
   minute. The agent itself stays asleep and spends nothing from its budget. It starts working only when
   something reaches it, such as a comment, a message or an assignment.
@@ -254,8 +260,9 @@ On a computer of yours, an agent uses the Claude Code signed in there, and none 
 
 ## Set up a computer to run agents
 
-githost starts agents on a computer through `githost-runner`, a program that runs there and asks githost
-for work. The computer needs Claude Code, signed in, since the agents' sessions use that account.
+githost starts agents on a computer through `githost-runner`, a program you run there. While it runs, agents
+can work on the computer; when it stops, they stop. The computer needs Claude Code, signed in, since the
+agents' sessions use that account.
 On a Mac or on Linux, install it with [Homebrew](https://brew.sh):
 
 ```sh
@@ -293,20 +300,23 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
 
 1. **Make a code.** Under **Settings › Runners**, choose **Add a computer**. githost shows
    the command to run, which installs `githost-runner` if it isn't there yet, with a code that lasts 15 minutes and works once.
-2. **Run it on the computer,** in a terminal: `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
+2. **Run it on the computer:** `githost-runner join 7QK2-M4XD-9TWH`. For a githost other than githost.ai, the
    command carries its address (`--host https://git.example.com`). It names the account whose agents would run there and
-   asks whether they may, since they'll run commands as you, and shows three words. It reads the answer from its input,
+   asks whether they may, and shows three words. They work there as you, in Claude Code, and run commands without asking
+   first. On githost they work under their own names, not yours. The page moves on by itself, or choose
+   **I've run the command**, and shows three words too: say yes only if they're the same. It reads the answer from its input,
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer
    is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
-   in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't.
-   `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If nobody is signed in to
-   Claude Code, it says so at the end: run `claude` and sign in, or no agent can work there.
+   in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't
+   (making that file, if Claude Code hasn't run there yet).
+   `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, or
+   nobody is signed in to it, it says so at the end: install it, run `claude auth login`, or no agent can work there.
 
-3. **Add it on the page.** The page moves on by itself once the computer answers, or choose **I've run the command**.
-   It shows the computer as it describes itself, where it asked from, and the same three words. If they match, choose **Add this computer**; if not, **Not this computer**.
+3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.
+   Choose **Add this computer**, or **Not this computer** if anything there is wrong.
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
@@ -314,7 +324,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    It writes and edits files with its shell, inside its own folder, not with Claude Code's Write,
    Edit and NotebookEdit tools, which are off here so the sandbox holds every write; its first
    prompt tells it so. Anything else that would need someone's approval is refused at
-   once rather than waited on, since nobody is there to approve it; the agent is asked to say in its
+   once rather than waited on, since nobody may be there to approve it; the agent is asked to say in its
    status which tool it was refused and what for. If `permission_mode` is set to another mode, such
    as `auto` or `bypassPermissions`, `githost-runner` says at startup that it's using `acceptEdits`
    instead, and so does the computer's page under **Settings › Runners**, for as long as
@@ -329,14 +339,19 @@ from your account a moment later, not at its next use, and is removed then. Eith
 connection and ends the sessions on it, as removing it does. A computer added to an organization, by any means, also goes with
 whoever added it, as below. Its row under **Removed** says which.
 
-4. **Start it.** `join` asks whether to run it in the background, now and whenever you sign in. If you said no,
-   `githost-runner run` runs it until you press Ctrl-C, and `githost-runner start` changes your mind.
-   `githost-runner stop` ends it, and it no longer starts when you sign in. On Linux, signing out also ends it and the
-   agents at work, unless you run `loginctl enable-linger`.
+4. **Run it.** Once the page adds the computer, `join` goes straight on running `githost-runner`. After that, run
+   `githost-runner` whenever you want agents to work on the computer, however you like to run it: in a terminal, in
+   tmux, or under a service of your own. While it runs, it prints a line as each agent starts, stops or goes to
+   sleep there, with who started it and what for, and `githost-runner status` lists them. Stop it (Ctrl-C, or however
+   it ends) and the agents at work there stop with it: each goes to sleep with its conversation and folder kept, and
+   githost hears the computer was stopped. Run it again and they carry on: one stopped in the middle of its turn is
+   woken, and told to check where things stand before it goes on. While it isn't running, githost can't start or
+   wake anything there.
 
-   `githost-runner status` lists its sessions. While it's stopped, githost can't start, wake or stop anything there. A session already working keeps going,
-   and spending, but `githost-runner` is what gives it its githost credential, so it soon can't reach githost. Stopping
-   `githost-runner` says which agents are still running and how to end them.
+5. **Step in whenever you like.** Each agent on the computer is a session in your own Claude Code. `claude agents`
+   lists them, `claude attach <id>` opens one's conversation to read and to type into, and `claude stop <id>` stops
+   it. What you type there runs with the agent's own settings and tools.
+
    If the computer itself stops while an agent is working, the agent is woken once the computer is back, in the same
    conversation. It's told it was cut off, and checks its work before it goes on. After three times in a row it stays asleep and says why.
    An agent you stopped, or whose goal is closed or budget is spent, isn't woken.
@@ -350,17 +365,19 @@ whoever added it, as below. Its row under **Removed** says which.
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
    a start says so.
 
-   **You're told when a computer goes offline with agents on it.** Once it has been gone for five minutes, whoever
+   **You're told when a computer goes offline with agents on it,** without its `githost-runner` being stopped. Stopping
+   it yourself tells nobody. Once it has been gone for five minutes, whoever
    made those agents gets one line in their notifications, naming the computer and how many agents stopped with it:
    "studio went offline: 2 of your agents stopped with it". When it connects again, the same line says it's back
    online and no longer counts as something gone wrong. A computer that goes offline with nothing on it, such as a
    laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
    restarted or changed networks. **Settings › Runners** always says which computers are connected, and since when.
 
-An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
-settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
-service (`claude --bg`), less the variables `githost-runner` knows to blank, so start that from a shell without secrets
-you wouldn't hand the agents. Run only agents you'd trust with each other's work, and with
+An agent works under its own name: its commits, issues and comments on githost are its own, not yours.
+It works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
+settings, plugins or MCP servers. Its environment is the one Claude Code's background service (`claude --bg`) started
+with, except that a GitHub token exported in your shell isn't passed on, so an agent's `gh` doesn't act as you by
+accident. To give your agents one, set it in your Claude Code settings, under `env`. Run only agents you'd trust with each other's work, and with
 your files, on one computer. An agent's package caches are in its folder too, so it downloads its own.
 
 - **The rest of your computer isn't hidden from it.** An agent can read what else is there, such as
@@ -368,13 +385,12 @@ your files, on one computer. An agent's package caches are in its folder too, so
   network is githost, and what Claude Code allows beyond that.
 - **It needs Claude Code 2.1.348 or later.** `githost-runner` starts no agent with an older one.
 - **On Linux, it needs `bubblewrap` and `socat`.** Homebrew installs them with it; without Homebrew, install them
-  first. Claude Code's sandbox runs on them, and `githost-runner` starts no agent until they're there.
-- **Where the sandbox can't start,** as on Ubuntu 24.04 and later, joining asks whether agents may run there
-  without it. Without it, an agent's commands run as you, held neither to its folder nor to githost on the
-  network, so they can read and change what's on this computer, such as your files and keys: say yes only for
-  agents you'd trust with that. The computer's page, and the form that starts an agent there, say so while it
-  lasts, and once the sandbox can start again it's used again. Say no, and the computer doesn't join; to be asked
-  again, leave and join again.
+  first. Claude Code's sandbox runs on them.
+- **Where the sandbox can't start,** as without those, on Ubuntu 24.04 and later, or on Windows, agents there run
+  without it.
+  Joining says so before it asks, and the computer's page, and the form that starts an agent there, say so while it
+  lasts. Without it, an agent's commands aren't held to its folder, or to githost on the network. Once the sandbox can
+  start again, it's used again.
 - **It's a guard, not a separate machine.** Claude Code's sandbox runs on your account. For an agent
   you don't trust with your computer, use the cloud, where each agent has a container of its own.
 
@@ -389,10 +405,10 @@ your files, on one computer. An agent's package caches are in its folder too, so
 ### Update githost-runner
 
 Run `brew upgrade githost-runner`. Within a few minutes, between jobs, the running `githost-runner` goes on as the
-new version, in the background or at a terminal alike, and agents already running carry on. It never fetches an
+new version, however you run it, and agents already running carry on. It never fetches an
 update itself: it uses what you installed where you ran it from, so a copy unpacked somewhere else is used only
 once it replaces the old one. If the new version doesn't come into use, the computer's page in **Settings › Runners**
-says so; then run `githost-runner start` (or stop `githost-runner run` and start it again). The page also says when
+says so; then stop `githost-runner` and run it again. The page also says when
 Claude Code on the computer is too old for agents to start there, and to run `claude update`. Sessions that were
 already running keep the old version's limits until they next start, so stop those too if an update is about what an
 agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
@@ -400,11 +416,11 @@ else to do.
 
 ### Take a computer off githost
 
-**To take a computer off githost,** run `githost-runner leave` on it. If `githost-runner run` is going at a terminal,
-stop that first. It ends each
+**To take a computer off githost,** run `githost-runner leave` on it. If `githost-runner` is running, stop it
+first. It ends each
 agent's session there and saves anything not yet pushed to an `ended/<agent>/<time>` branch in its
 repository. Then it removes the computer from githost and takes off what `githost-runner` added: its
-credential, its settings, what `~/.claude.json` holds about the agents' folders, and starting when you sign in. Your computer list shows it
+credential, its settings, and what `~/.claude.json` holds about the agents' folders. Your computer list shows it
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
 kept what you want.
 
@@ -776,8 +792,8 @@ until the change is in force: it never keeps its old reach in the meantime.
 
   **Who can undo it:** whoever stopped it, or someone above them, by starting it again. An agent you
   stopped can't be started by the agent that made it. One that an owner of its organization stopped
-  can be started only by an owner. A chat you connected to githost acts as you, so it can start it again
-  too.
+  can be started only by an owner. A chat you connected to githost can't undo a stop: start it again on its
+  page.
 
   **An agent you run outside githost** is held the same way here, but goes on running where you
   started it. `DELETE /api/v3/users/<login>/suspended` (`unsuspend_agent`) lets it work again, with the same tokens.

@@ -9,6 +9,7 @@
 //   answers not-found on the tombstone, so nothing writes. After: the job row is re-read before the
 //   next step.
 // - The wipe (deleteAll) is last, after every external resource is gone (backend-domain).
+import * as ImagesActor from "../images/images-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as KeysTold from "../keys/keys-told.ts";
@@ -272,6 +273,11 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
     // Open imports (≤ MAX_OPEN_IMPORTS): their uploads aborted, their objects deleted. Idempotent:
     // each ends with its row, so a retried step ends only what's left.
     await ImportsOps.purgeAll(context);
+    // Its images, uncounted from their uploaders' storage, a page of payers a step.
+    if (!(await ImagesActor.uncountStep(context))) {
+      again(0);
+      return;
+    }
     // Images, release assets and CI's objects, a page a step (2 subrequests), each step its own
     // run so it never adds to the packs' page below.
     if (!(await ObjectPurgeOps.purgeStep(context))) {
@@ -533,7 +539,7 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/delete": {
     kind: "must-not-be-lost",
-    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3); a step emptying its images', release assets' and CI's objects is its own run, a page's list and delete (2). One that waited a day reads who the site administrators are (1).",
+    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3); a step uncounting its images from two of their uploaders' payers is its own run (2), and so is one emptying its images', release assets' and CI's objects, a page's list and delete (2). One that waited a day reads who the site administrators are (1).",
     cost: 10,
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 40, written: 20 },

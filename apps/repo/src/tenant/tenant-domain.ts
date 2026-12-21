@@ -157,6 +157,7 @@ import type * as Views from "./views/views.ts";
 import * as WaitingOps from "./waiting/waiting-ops.ts";
 import * as WaitingSql from "./waiting/waiting-sql.ts";
 import type * as Usage from "./usage/usage.ts";
+import { countItems } from "@githost/lib/row-meter-part";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import { reads, type Reads } from "@githost/directory/d1";
@@ -675,6 +676,18 @@ function settleOf(body: Json): Usage.SettleBody {
     bytes: body.bytes,
     repos,
     gone: body.gone,
+  };
+}
+
+function imagesOf(body: Json): Usage.ImagesBody {
+  if (!isInt(body.repoId) || !isInt(body.bytes))
+    return contract("images takes {repoId, bytes, reservationId?}");
+  if (body.reservationId !== undefined && !isStr(body.reservationId))
+    return contract("reservationId must be a string");
+  return {
+    repoId: body.repoId,
+    bytes: body.bytes,
+    reservationId: body.reservationId,
   };
 }
 
@@ -1229,6 +1242,7 @@ class TenantDomain extends DurableObject<Env> {
         const body = await readObject(request);
         if (!isStrs(body.names))
           return contract("names must be a list of names");
+        countItems(body.names.length);
         return json(DirectoryOps.byName(context, reader, body.names, now));
       }
       case "GET /directory/repos/shown":
@@ -2528,6 +2542,14 @@ class TenantDomain extends DurableObject<Env> {
         // A crossing of 80% or 100% of the plan's storage is queued with the change that made it.
         storage.transactionSync(() => {
           UsageActor.enqueueCrossing(sql, UsageOps.settle(sql, body, now), now);
+        });
+        return noContent();
+      }
+      case "POST /usage/images": {
+        const body = imagesOf(await readObject(request));
+        // Its crossing is queued with it, as a settle's is.
+        storage.transactionSync(() => {
+          UsageActor.enqueueCrossing(sql, UsageOps.countImages(sql, body), now);
         });
         return noContent();
       }
