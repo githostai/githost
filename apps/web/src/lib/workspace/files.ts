@@ -1,7 +1,12 @@
 // What the workspace asks of the machine for its files (lib/machine.ts says what each call answers): read one, save one
 // only if it's still what was opened, and hear when one changes. Every call is the page's own, to `/-/machine/<op>`.
 import { thisWindow } from "./drafts.ts";
-import { machineUrl, SHOW_BYTES, contentDigest } from "../machine-view.ts";
+import {
+  machineUrl,
+  SHOW_BYTES,
+  contentDigest,
+  type Whose,
+} from "../machine-view.ts";
 import { readText, toBytes, type Ends } from "./shared-file.ts";
 
 /** A file as read to be edited, or why it can't be. */
@@ -51,13 +56,13 @@ async function why(
 
 /** Read it whole, up to 1 MiB. `again` is a read the page makes by itself, which isn't somebody using the machine. */
 export async function readFile(
-  agent: string,
+  whose: Whose,
   path: string,
   /** `asked`, somebody pressed for it; `again`, the page reads it by itself, on news; `arriving`, it was open before. */
   how: "asked" | "again" | "arriving",
 ): Promise<Read> {
   const res = await fetch(
-    machineUrl(agent, "file", {
+    machineUrl(whose, "file", {
       path,
       ...(how === "asked"
         ? { asked: "1" }
@@ -91,7 +96,7 @@ async function etagOf(res: Response, bytes: ArrayBuffer): Promise<string> {
 
 /** Save it if the file is still the one named by `etag`; null makes a file that mustn't be there yet. */
 export async function saveFile(
-  agent: string,
+  whose: Whose,
   path: string,
   text: string,
   ends: Ends,
@@ -99,7 +104,7 @@ export async function saveFile(
 ): Promise<Saved> {
   const body = toBytes(text, ends);
   // Named, so that what's kept of its unsaved words goes in the same step (drafts.ts).
-  const at = machineUrl(agent, "file", { path, tab: thisWindow() });
+  const at = machineUrl(whose, "file", { path, tab: thisWindow() });
   const res = await fetch(at, {
     method: "PUT",
     credentials: "same-origin",
@@ -154,7 +159,7 @@ interface Watched {
 const AWAY_MS = 60_000;
 
 export class Watch {
-  readonly #agent: string;
+  readonly #whose: Whose;
   readonly #onNews: (news: News) => void;
   readonly #onBack: () => void;
   #socket: WebSocket | undefined;
@@ -166,8 +171,8 @@ export class Watch {
   #been = false;
   #leaving: number | undefined;
 
-  constructor(agent: string, onNews: (news: News) => void, onBack: () => void) {
-    this.#agent = agent;
+  constructor(whose: Whose, onNews: (news: News) => void, onBack: () => void) {
+    this.#whose = whose;
     this.#onNews = onNews;
     this.#onBack = onBack;
     this.#connect();
@@ -191,7 +196,7 @@ export class Watch {
   };
 
   #connect(): void {
-    const url = new URL(machineUrl(this.#agent, "watch"), window.location.href);
+    const url = new URL(machineUrl(this.#whose, "watch"), window.location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const s = new WebSocket(url);
     this.#socket = s;
@@ -242,12 +247,12 @@ export class Watch {
 
 /** Every file's path in the folder, for finding one by name. `etag` asks only whether it's still the same list. */
 export async function fileNames(
-  agent: string,
+  whose: Whose,
   had: { readonly files: readonly string[]; readonly etag: string } | undefined,
 ): Promise<
   { readonly files: readonly string[]; readonly etag: string } | undefined
 > {
-  const res = await fetch(machineUrl(agent, "names"), {
+  const res = await fetch(machineUrl(whose, "names"), {
     credentials: "same-origin",
     ...(had === undefined ? {} : { headers: { "if-none-match": had.etag } }),
   }).catch(() => null);

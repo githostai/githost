@@ -1,5 +1,5 @@
 // Searching what's in the files (`/-/machine/search`, lib/machine.ts): a file a line, as the machine finds them.
-import { machineUrl } from "../machine-view.ts";
+import { machineUrl, type Whose } from "../machine-view.ts";
 
 export interface FoundLine {
   readonly line: number;
@@ -31,7 +31,7 @@ export interface Asked {
 
 /** Search, telling each file as it's found; answers how it ended, or the machine's reason for refusing. */
 export async function searchFiles(
-  agent: string,
+  whose: Whose,
   asked: Asked,
   page: string,
   onFile: (found: FoundIn) => void,
@@ -40,7 +40,7 @@ export async function searchFiles(
   const on = (k: "case" | "word" | "regex"): Record<string, string> =>
     asked[k] ? { [k]: "1" } : {};
   const res = await fetch(
-    machineUrl(agent, "search", {
+    machineUrl(whose, "search", {
       page,
       asked: "1",
       ...on("case"),

@@ -22,13 +22,14 @@ import {
   type MachineListing,
   type MachineRefusal,
   refusalOf,
+  type Whose,
 } from "../lib/machine-view";
 import { useFollowing } from "./Following.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 interface Props {
   /** The agent, `owner/name`. */
-  agent: string;
+  whose: Whose;
   /** Who's looking. What they type and haven't saved is kept under their name. */
   login: string;
   /** Its name alone, as the page says it. */
@@ -56,7 +57,7 @@ interface Opened {
  * the agent stays asleep, which takes about a minute.
  */
 export default function Machine(props: Props): ReactNode {
-  const { agent, short, back } = props;
+  const { whose, short, back } = props;
   const [state, setState] = useState<
     | { readonly kind: "arriving" }
     | { readonly kind: "open"; readonly opened: Opened }
@@ -66,7 +67,7 @@ export default function Machine(props: Props): ReactNode {
   const [tick, setTick] = useState(0);
 
   const arrive = useCallback(async (): Promise<MachineRefusal | Opened> => {
-    const res = await fetch(machineUrl(agent, "ls"), {
+    const res = await fetch(machineUrl(whose, "ls"), {
       credentials: "same-origin",
     });
     if (!res.ok) {
@@ -75,7 +76,7 @@ export default function Machine(props: Props): ReactNode {
     }
     const folder = (await res.json()) as MachineListing;
     const changed = await fetch(
-      machineUrl(agent, "lately", { within: "3600" }),
+      machineUrl(whose, "lately", { within: "3600" }),
       { credentials: "same-origin" },
     );
     const lately = changed.ok
@@ -87,13 +88,13 @@ export default function Machine(props: Props): ReactNode {
       now: Date.now(),
       limitedAt: limitedAtOf(changed.ok ? changed.headers : res.headers),
     };
-  }, [agent]);
+  }, [whose]);
 
   const wake = useCallback(async () => {
     // Said at once: the request is on its way, and a press that shows nothing reads as broken.
     setTick(0);
     setState({ kind: "waking", since: Date.now() });
-    const res = await fetch(machineUrl(agent, "wake"), {
+    const res = await fetch(machineUrl(whose, "wake"), {
       method: "POST",
       credentials: "same-origin",
     }).catch(() => null);
@@ -109,7 +110,7 @@ export default function Machine(props: Props): ReactNode {
         refusal: refusalOf(res.status, type, message),
       });
     }
-  }, [agent]);
+  }, [whose]);
 
   // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away.
   useEffect(() => {
@@ -264,12 +265,14 @@ export default function Machine(props: Props): ReactNode {
             try again once a session that's starting or stopping has settled.
           </p>
           <div className="mc-acts">
-            <a
-              className="btn btn-primary"
-              href={sessionsPath(agent, { start: "1" })}
-            >
-              Start a session…
-            </a>
+            {whose.agent !== undefined && (
+              <a
+                className="btn btn-primary"
+                href={sessionsPath(whose.agent, { start: "1" })}
+              >
+                Start a session…
+              </a>
+            )}
             <a className="btn" href={back}>
               Back to {short}
             </a>
@@ -403,7 +406,7 @@ async function refusalBody(
  * the machine itself, by its `lately`, which is no visit: it records none, and keeps no idle machine up.
  */
 function useLimit(
-  agent: string,
+  whose: Whose,
   first: number | null,
 ): { readonly stopsAt: number; readonly stopped: boolean } | null {
   const [at, setAt] = useState(first);
@@ -415,7 +418,7 @@ function useLimit(
       () => {
         void (async () => {
           const res = await fetch(
-            machineUrl(agent, "lately", { within: "60" }),
+            machineUrl(whose, "lately", { within: "60" }),
             { credentials: "same-origin" },
           ).catch(() => null);
           if (res?.ok === true) {
@@ -429,7 +432,7 @@ function useLimit(
       limitLookMs(at, Date.now()),
     );
     return () => window.clearTimeout(t);
-  }, [agent, at, looked, stopped]);
+  }, [whose, at, looked, stopped]);
   return at === null || at > looked
     ? null
     : { stopsAt: at + MACHINE_FINISH_MS, stopped };
@@ -437,7 +440,7 @@ function useLimit(
 
 /** The machine, open: the strip, and the workspace or what the agent changed. */
 function Open({
-  agent,
+  whose,
   short,
   back,
   login,
@@ -448,11 +451,11 @@ function Open({
   pushes,
   limitedAt: limitedAtFirst,
 }: Props & Opened): ReactNode {
-  const limit = useLimit(agent, limitedAtFirst);
+  const limit = useLimit(whose, limitedAtFirst);
   const workspace = useRef<WorkspaceHandle>(null);
   const root = useRef<HTMLDivElement>(null);
   const following = useFollowing({
-    agent,
+    whose,
     short,
     mark: (
       <span
@@ -509,7 +512,7 @@ function Open({
           onTheirOwn={following.theirOwn}
           following={following.following}
           run={following.run}
-          agent={agent}
+          whose={whose}
           short={short}
           back={back}
           login={login}

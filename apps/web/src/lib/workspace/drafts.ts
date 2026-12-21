@@ -1,7 +1,7 @@
 // What somebody typed and hasn't saved, kept on the machine too, so that a closed window or a lost laptop doesn't take
 // it (program#489). `/-/machine/draft`, lib/machine.ts, says what each call answers. Each window keeps its own under a
 // name it makes up on loading, so a laptop's and a phone's never take each other's place.
-import { machineUrl } from "../machine-view.ts";
+import { machineUrl, type Whose } from "../machine-view.ts";
 
 /** Words left unsaved, with the file as it was when they were typed, to be brought into what it is now. */
 export interface Draft {
@@ -22,11 +22,11 @@ let made: string | undefined;
 export const thisWindow = (): string => (made ??= crypto.randomUUID());
 
 const call = async (
-  agent: string,
+  whose: Whose,
   query: Record<string, string>,
   put?: unknown,
 ): Promise<Response | null> =>
-  fetch(machineUrl(agent, "draft", query), {
+  fetch(machineUrl(whose, "draft", query), {
     credentials: "same-origin",
     ...(put === undefined
       ? {}
@@ -42,15 +42,15 @@ const call = async (
  * changed under them, since it's as long as the file.
  */
 export class DraftSender {
-  readonly #agent: string;
+  readonly #whose: Whose;
   readonly #path: string;
   readonly #others = new Set<string>();
   #sentBase: string | undefined;
   #next: (() => Promise<void>) | undefined;
   #going: Promise<void> | undefined;
 
-  constructor(agent: string, path: string) {
-    this.#agent = agent;
+  constructor(whose: Whose, path: string) {
+    this.#whose = whose;
     this.#path = path;
   }
 
@@ -61,7 +61,7 @@ export class DraftSender {
 
   async #letOthersGo(): Promise<void> {
     for (const tab of this.#others)
-      if (await letGo(this.#agent, this.#path, tab)) this.#others.delete(tab);
+      if (await letGo(this.#whose, this.#path, tab)) this.#others.delete(tab);
   }
 
   /** Until everything asked for so far is done. */
@@ -84,7 +84,7 @@ export class DraftSender {
     this.#next = async () => {
       const put = (base: boolean): Promise<Response | null> =>
         call(
-          this.#agent,
+          this.#whose,
           {
             path: this.#path,
             tab: thisWindow(),
@@ -105,7 +105,7 @@ export class DraftSender {
     const sent = this.#sentBase !== undefined || this.#going !== undefined;
     this.#next = async () => {
       this.#sentBase = undefined;
-      if (sent) await letGo(this.#agent, this.#path, thisWindow());
+      if (sent) await letGo(this.#whose, this.#path, thisWindow());
       await this.#letOthersGo();
     };
     void this.#run();
@@ -113,27 +113,27 @@ export class DraftSender {
 }
 
 export async function letGo(
-  agent: string,
+  whose: Whose,
   path: string,
   tab: string,
 ): Promise<boolean> {
-  const res = await call(agent, { path, tab, act: "remove", auto: "1" }, null);
+  const res = await call(whose, { path, tab, act: "remove", auto: "1" }, null);
   return res?.ok === true || res?.status === 404;
 }
 
 /** Every file here that this person has unsaved words in, from any window, the newest first. */
-export async function draftsHere(agent: string): Promise<readonly DraftAt[]> {
-  const res = await call(agent, { auto: "1" });
+export async function draftsHere(whose: Whose): Promise<readonly DraftAt[]> {
+  const res = await call(whose, { auto: "1" });
   return res?.ok === true
     ? ((await res.json()) as { readonly drafts: readonly DraftAt[] }).drafts
     : [];
 }
 
 export async function readDraft(
-  agent: string,
+  whose: Whose,
   path: string,
   tab: string,
 ): Promise<Draft | undefined> {
-  const res = await call(agent, { path, tab });
+  const res = await call(whose, { path, tab });
   return res?.ok === true ? ((await res.json()) as Draft) : undefined;
 }

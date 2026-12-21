@@ -4,11 +4,11 @@
 // pressed: joining draws its whole screen. islands/TerminalView.tsx is the terminal itself.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ICONS, type IconName } from "../components/icons";
-import { machineUrl } from "../lib/machine-view";
+import { machineUrl, type Whose } from "../lib/machine-view";
 import TerminalView, { type TerminalHere } from "./TerminalView.tsx";
 
 interface Props {
-  agent: string;
+  whose: Whose;
   short: string;
   /** On the page now, filling it or beside the files. */
   shown: boolean;
@@ -49,7 +49,7 @@ interface Asked {
 }
 
 export default function MachineShell({
-  agent,
+  whose,
   short,
   shown,
   full,
@@ -214,7 +214,7 @@ export default function MachineShell({
       )}
       <TerminalView
         key={asked.n}
-        url={machineUrl(agent, "shell")}
+        url={machineUrl(whose, "shell")}
         join={asked.join}
         place={`${short}'s machine`}
         shown={shown && !(onRun && run !== undefined)}

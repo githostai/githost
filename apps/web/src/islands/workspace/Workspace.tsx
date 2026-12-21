@@ -25,6 +25,8 @@ import {
   splitPath,
   type MachineChange,
   type MachineListing,
+  type Whose,
+  whoseKey,
 } from "../../lib/machine-view";
 import { draftsHere, type DraftAt } from "../../lib/workspace/drafts";
 import { fileNames, Watch } from "../../lib/workspace/files";
@@ -89,7 +91,7 @@ export interface WorkspaceHandle {
 
 interface Props {
   /** The agent, `owner/name`, whose machine it is. */
-  agent: string;
+  whose: Whose;
   short: string;
   back: string;
   login: string;
@@ -172,7 +174,7 @@ const narrow = (): boolean =>
   window.matchMedia("(max-width: 47.99rem)").matches;
 
 export default function Workspace({
-  agent,
+  whose,
   short,
   back,
   login,
@@ -236,13 +238,13 @@ export default function Workspace({
   const refresh = useCallback(
     async (dir: string, byItself = false): Promise<void> => {
       try {
-        const l = await list(agent, dir, byItself);
+        const l = await list(whose, dir, byItself);
         setListings((m) => new Map(m).set(dir, l));
       } catch {
         // The tree keeps what it had.
       }
     },
-    [agent],
+    [whose],
   );
 
   const openFile = useCallback((what: Opening): void => {
@@ -311,7 +313,7 @@ export default function Workspace({
     async (path: string): Promise<void> => {
       // What's typed goes into the file as it closes; what can't be stays open, saying why.
       await files.current.get(path)?.save();
-      if (unsavedIn(sessionStorage, agent, login).includes(path)) {
+      if (unsavedIn(sessionStorage, whoseKey(whose), login).includes(path)) {
         setOn(path);
         return;
       }
@@ -325,7 +327,7 @@ export default function Workspace({
       });
       setOn((had) => (had === path ? next?.path : had));
     },
-    [agent, login, tabs],
+    [whose, login, tabs],
   );
 
   // A folder that's open and hasn't been read yet is read, however it came to be open.
@@ -343,11 +345,11 @@ export default function Workspace({
     void (async () => {
       // Somebody else's, on a computer that people share, goes before anything is read.
       sweep(sessionStorage, login);
-      const were = keptOpen(sessionStorage, agent, login);
+      const were = keptOpen(sessionStorage, whoseKey(whose), login);
       if (were !== undefined) setMine(new Set(were.mine));
       const left = new Set([
         ...(were?.paths ?? []),
-        ...unsavedIn(sessionStorage, agent, login),
+        ...unsavedIn(sessionStorage, whoseKey(whose), login),
       ]);
       arrived.current = true;
       if (left.size > 0) {
@@ -368,7 +370,7 @@ export default function Workspace({
       const clones = folder.entries.filter((e) => e.branch !== undefined);
       const [only] = clones;
       if (only === undefined || clones.length > 1) return;
-      const l = await list(agent, only.name, true).catch(() => undefined);
+      const l = await list(whose, only.name, true).catch(() => undefined);
       if (l === undefined) return;
       setListings((m) => new Map(m).set(only.name, l));
       setOpen((had) => new Set(had).add(only.name));
@@ -382,13 +384,13 @@ export default function Workspace({
   useEffect(() => {
     void (async () => {
       const had = new Set(
-        unsavedIn(sessionStorage, agent, login).map(
-          (path) => kept(sessionStorage, agent, path, login)?.tab,
+        unsavedIn(sessionStorage, whoseKey(whose), login).map(
+          (path) => kept(sessionStorage, whoseKey(whose), path, login)?.tab,
         ),
       );
       // The newest of each file's. This window's own, from before a reload, it has already.
       const drafts = new Map(
-        (await draftsHere(agent))
+        (await draftsHere(whose))
           .filter((d) => !had.has(d.tab))
           .reverse()
           .map((d) => [d.path, d]),
@@ -410,14 +412,14 @@ export default function Workspace({
   const lookAtChanges = useCallback(async (): Promise<void> => {
     if (looking.current || document.visibilityState !== "visible") return;
     looking.current = true;
-    const res = await fetch(machineUrl(agent, "changes"), {
+    const res = await fetch(machineUrl(whose, "changes"), {
       credentials: "same-origin",
     }).catch(() => null);
     looking.current = false;
     setClonesFailed(res?.ok !== true);
     if (res?.ok === true)
       setClones(((await res.json()) as { clones: Clone[] }).clones);
-  }, [agent]);
+  }, [whose]);
   const changedHere = useCallback((): void => {
     window.clearTimeout(lookSoon.current);
     lookSoon.current = window.setTimeout(() => void lookAtChanges(), 1000);
@@ -454,12 +456,12 @@ export default function Workspace({
   // The same files are open after a reload.
   useEffect(() => {
     if (arrived.current)
-      keepOpen(sessionStorage, agent, login, {
+      keepOpen(sessionStorage, whoseKey(whose), login, {
         paths: tabs.map((t) => t.path),
         on,
         mine: [...mine],
       });
-  }, [agent, login, tabs, on, mine]);
+  }, [whose, login, tabs, on, mine]);
 
   // Signed out in another tab: nothing of theirs stays here to be read, on the page or kept.
   useEffect(() => {
@@ -472,7 +474,7 @@ export default function Workspace({
   // Hearing what changes: the files open here and the folders open in the tree.
   useEffect(() => {
     const w = new Watch(
-      agent,
+      whose,
       (news) => {
         changedHere();
         if ("file" in news) files.current.get(news.file)?.changed(news.etag);
@@ -486,7 +488,7 @@ export default function Workspace({
     );
     watch.current = w;
     return () => w.close();
-  }, [agent, refresh, changedHere]);
+  }, [whose, refresh, changedHere]);
   const watched = useMemo(
     () => ({
       files: tabs.flatMap((t) => {
@@ -503,9 +505,9 @@ export default function Workspace({
   }, [watched]);
 
   const askNames = useCallback(async (): Promise<void> => {
-    const got = await fileNames(agent, names);
+    const got = await fileNames(whose, names);
     if (got !== undefined) setNames(got);
-  }, [agent, names]);
+  }, [whose, names]);
 
   const showTerminal = useCallback((): void => {
     setEverShell(true);
@@ -579,7 +581,7 @@ export default function Workspace({
     const body = await file.arrayBuffer();
     const digest = await contentDigest(body);
     const send = (replace: boolean): Promise<Response> =>
-      fetch(machineUrl(agent, "file", { path }), {
+      fetch(machineUrl(whose, "file", { path }), {
         method: "PUT",
         credentials: "same-origin",
         headers: {
@@ -664,7 +666,7 @@ export default function Workspace({
     query: Record<string, string>,
     init: RequestInit = {},
   ): Promise<Response | undefined> => {
-    const res = await fetch(machineUrl(agent, "file", query), {
+    const res = await fetch(machineUrl(whose, "file", query), {
       method: "PUT",
       credentials: "same-origin",
       ...init,
@@ -698,7 +700,10 @@ export default function Workspace({
         return;
       }
       await saveAll();
-      const left = under(n.from, unsavedIn(sessionStorage, agent, login));
+      const left = under(
+        n.from,
+        unsavedIn(sessionStorage, whoseKey(whose), login),
+      );
       if (left[0] !== undefined) {
         setNote({
           tone: "failed",
@@ -776,7 +781,7 @@ export default function Workspace({
     setOn((had) =>
       had !== undefined && shut.includes(had) ? rest.at(-1)?.path : had,
     );
-    for (const p of shut) drop(sessionStorage, agent, p);
+    for (const p of shut) drop(sessionStorage, whoseKey(whose), p);
     setOpen((had) => {
       const dirs = [...had];
       const went = under(path, dirs);
@@ -799,12 +804,12 @@ export default function Workspace({
   };
 
   const refreshLately = useCallback(async () => {
-    const res = await fetch(machineUrl(agent, "lately", { within: "3600" }), {
+    const res = await fetch(machineUrl(whose, "lately", { within: "3600" }), {
       credentials: "same-origin",
     });
     if (res.ok)
       setChanges(((await res.json()) as { entries: MachineChange[] }).entries);
-  }, [agent]);
+  }, [whose]);
 
   /** The line between the editor and the terminals, dragged or moved by the arrow keys. */
   const size = (to: number): void =>
@@ -926,19 +931,19 @@ export default function Workspace({
           />
         </div>
         <Search
-          agent={agent}
+          whose={whose}
           focus={searchFocus}
           shown={side === "search"}
           onOpen={(path, line) => opensTheirs({ path, line })}
         />
         <Changes
-          agent={agent}
+          whose={whose}
           mine={mine}
           pushes={pushes}
           before={async (paths) => {
             await saveAll();
-            const left = unsavedIn(sessionStorage, agent, login).find((p) =>
-              paths.includes(p),
+            const left = unsavedIn(sessionStorage, whoseKey(whose), login).find(
+              (p) => paths.includes(p),
             );
             return left === undefined
               ? undefined
@@ -1007,7 +1012,7 @@ export default function Workspace({
           onDrop={(e) => onDrop(e, "")}
         >
           <Tree
-            agent={agent}
+            whose={whose}
             dir=""
             level={1}
             listings={listings}
@@ -1135,7 +1140,7 @@ export default function Workspace({
                 if (f === null) files.current.delete(t.path);
                 else files.current.set(t.path, f);
               }}
-              agent={agent}
+              whose={whose}
               path={t.path}
               login={login}
               shown={on === t.path}
@@ -1160,7 +1165,7 @@ export default function Workspace({
           {on === undefined && (
             <div className="ws-first">
               <Lately
-                agent={agent}
+                whose={whose}
                 short={short}
                 changes={changes}
                 now={now}
@@ -1209,7 +1214,7 @@ export default function Workspace({
           >
             <Suspense fallback={<p className="ws-note">Opening a terminal…</p>}>
               <MachineShell
-                agent={agent}
+                whose={whose}
                 short={short}
                 shown={terminalShows}
                 full={onlyTerminal}
@@ -1239,7 +1244,7 @@ export default function Workspace({
 
       {menu !== undefined && (
         <RowMenu
-          agent={agent}
+          whose={whose}
           at={menu}
           onAct={act}
           onClose={() => setMenu(undefined)}

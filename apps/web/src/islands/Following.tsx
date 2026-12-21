@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { machineUrl } from "../lib/machine-view";
+import { machineUrl, type Whose } from "../lib/machine-view";
 import {
   Follower,
   type Command,
@@ -82,13 +82,13 @@ export interface Following {
 }
 
 export function useFollowing({
-  agent,
+  whose,
   short,
   mark,
   workspace,
   root,
 }: {
-  agent: string;
+  whose: Whose;
   short: string;
   mark: ReactNode;
   workspace: RefObject<WorkspaceHandle | null>;
@@ -267,7 +267,7 @@ export function useFollowing({
     };
 
     const connect = (): void => {
-      const url = new URL(machineUrl(agent, "follow"), window.location.href);
+      const url = new URL(machineUrl(whose, "follow"), window.location.href);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const s = new WebSocket(url);
       socket = s;
@@ -307,7 +307,7 @@ export function useFollowing({
       document.removeEventListener("visibilitychange", seen);
       socket?.close();
     };
-  }, [agent, show, workspace, root]);
+  }, [whose, show, workspace, root]);
 
   // The face is drawn in its new place already; this shows the way it went.
   useLayoutEffect(() => {

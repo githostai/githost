@@ -10,6 +10,7 @@ import {
   lookOf,
   type MachineEntry,
   type MachineListing,
+  type Whose,
 } from "../../lib/machine-view";
 import { Ico } from "./Ico.tsx";
 import type { Beside } from "./Workspace.tsx";
@@ -48,7 +49,7 @@ export function treeKeys(e: KeyboardEvent<HTMLElement>): void {
 }
 
 interface TreeProps {
-  agent: string;
+  whose: Whose;
   dir: string;
   level: number;
   listings: ReadonlyMap<string, MachineListing>;
@@ -186,7 +187,7 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
       </div>
       {isOpen && (
         <Tree
-          agent={p.agent}
+          whose={p.whose}
           dir={path}
           level={p.level + 1}
           listings={p.listings}

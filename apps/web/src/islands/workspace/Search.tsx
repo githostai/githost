@@ -1,7 +1,7 @@
 // Searching all the files (⌘⇧F), beside the editor: results come as they're found, and pressing one opens the file at
 // that line. A search still running stops when what's asked changes, or when this closes.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { splitPath } from "../../lib/machine-view";
+import { splitPath, type Whose } from "../../lib/machine-view";
 import {
   searchFiles,
   type Asked,
@@ -11,7 +11,7 @@ import {
 } from "../../lib/workspace/search";
 
 interface Props {
-  agent: string;
+  whose: Whose;
   /** Raised to put the cursor in the box. */
   focus: number;
   shown: boolean;
@@ -48,7 +48,7 @@ function Hit({ text, hits }: FoundLine): ReactNode {
   );
 }
 
-export function Search({ agent, focus, shown, onOpen }: Props): ReactNode {
+export function Search({ whose, focus, shown, onOpen }: Props): ReactNode {
   const page = useId();
   const input = useRef<HTMLInputElement>(null);
   const [asked, setAsked] = useState<Asked>({
@@ -79,7 +79,7 @@ export function Search({ agent, focus, shown, onOpen }: Props): ReactNode {
       setEnd({ looking: true });
       let first = true;
       void searchFiles(
-        agent,
+        whose,
         asked,
         page,
         (f) => {
@@ -102,7 +102,7 @@ export function Search({ agent, focus, shown, onOpen }: Props): ReactNode {
       window.clearTimeout(t);
       stop.abort();
     };
-  }, [agent, asked, page]);
+  }, [whose, asked, page]);
   const option = (
     k: "case" | "word" | "regex",
     sign: string,

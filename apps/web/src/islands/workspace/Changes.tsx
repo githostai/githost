@@ -2,7 +2,7 @@
 // about to commit wants first, then its commits that aren't pushed, then what else its branch holds. Pressing a file
 // opens it on what changed in it.
 import { useState, type ReactNode } from "react";
-import { joinPath, splitPath } from "../../lib/machine-view";
+import { joinPath, splitPath, type Whose } from "../../lib/machine-view";
 import type { ChangedFile, Clone } from "../MachineChanges.tsx";
 import { Commit } from "./Commit.tsx";
 
@@ -81,7 +81,7 @@ function Files({
 }
 
 export function Changes({
-  agent,
+  whose,
   mine,
   pushes,
   before,
@@ -92,7 +92,7 @@ export function Changes({
   current,
   onOpen,
 }: {
-  agent: string;
+  whose: Whose;
   /** The files this person typed in here. */
   mine: ReadonlySet<string>;
   /** Whether a commit can go out from here as this person. */
@@ -144,7 +144,7 @@ export function Changes({
               <code>{c.branch ?? "no branch"}</code>
             </p>
             <Commit
-              agent={agent}
+              whose={whose}
               clone={c.path}
               branch={c.branch}
               files={going.map((f) => f.path)}

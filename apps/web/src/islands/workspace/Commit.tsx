@@ -1,10 +1,11 @@
 // Committing what's changed in one clone, over its list: a message, and one press. What git and the repository's own
 // checks say is shown as it comes, since a check can take minutes.
+import type { Whose } from "../../lib/machine-view";
 import { useId, useState, type ReactNode } from "react";
 import { commit, outcome, type Done } from "../../lib/workspace/commit";
 
 export function Commit({
-  agent,
+  whose,
   clone,
   branch,
   files,
@@ -13,7 +14,7 @@ export function Commit({
   before,
   onDone,
 }: {
-  agent: string;
+  whose: Whose;
   clone: string;
   branch: string | null;
   /** The ones ticked, by their paths in the clone. */
@@ -54,7 +55,7 @@ export function Commit({
       return;
     }
     const done: Done = await commit(
-      agent,
+      whose,
       {
         clone,
         files: what === "commit" ? files : [],

@@ -1,6 +1,6 @@
 // What can be done with one file or folder in the tree: the row's "…", or a right press on it.
 import { useEffect, useRef, type ReactNode } from "react";
-import { splitPath } from "../../lib/machine-view";
+import { splitPath, type Whose } from "../../lib/machine-view";
 import { takeHref } from "./machine-calls.ts";
 
 /** The row it's for, and where on the page it opens. */
@@ -14,12 +14,12 @@ export interface MenuAt {
 export type RowAct = "new-file" | "new-folder" | "move" | "remove";
 
 export function RowMenu({
-  agent,
+  whose,
   at,
   onAct,
   onClose,
 }: {
-  agent: string;
+  whose: Whose;
   at: MenuAt;
   onAct: (what: RowAct, path: string, folder: boolean) => void;
   onClose: () => void;
@@ -92,7 +92,7 @@ export function RowMenu({
       <a
         role="menuitem"
         tabIndex={-1}
-        href={takeHref(agent, at.path, at.folder)}
+        href={takeHref(whose, at.path, at.folder)}
         download
         onClick={onClose}
       >

@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { parsePatch, type DiffLine } from "../lib/diff";
-import { machineUrl } from "../lib/machine-view";
+import { machineUrl, type Whose } from "../lib/machine-view";
 import { Ago } from "./Ago.tsx";
 
 export interface ChangedFile {
@@ -44,11 +44,11 @@ export interface Clone {
 const EVERY_MS = 5000;
 
 export default function MachineChanges({
-  agent,
+  whose,
   short,
   shown,
 }: {
-  agent: string;
+  whose: Whose;
   short: string;
   /** Looked at now: only then does it ask. */
   shown: boolean;
@@ -59,7 +59,7 @@ export default function MachineChanges({
   const [open, setOpen] = useState<string | null | undefined>(undefined);
 
   const look = useCallback(async () => {
-    const res = await fetch(machineUrl(agent, "changes"), {
+    const res = await fetch(machineUrl(whose, "changes"), {
       credentials: "same-origin",
     }).catch(() => null);
     setFailed(res?.ok !== true);
@@ -72,7 +72,7 @@ export default function MachineChanges({
       const key = `${first.path}\n${first.files[0].path}`;
       setOpen((o) => (o === undefined ? key : o));
     }
-  }, [agent]);
+  }, [whose]);
 
   useEffect(() => {
     if (!shown) return;
@@ -181,7 +181,7 @@ export default function MachineChanges({
                         {f.mtime !== null && <Ago at={f.mtime} />}
                       </span>
                     </button>
-                    {isOpen && <Lines agent={agent} clone={c.path} file={f} />}
+                    {isOpen && <Lines whose={whose} clone={c.path} file={f} />}
                   </li>
                 );
               })}
@@ -225,12 +225,12 @@ function Count({
 
 /** One file's changed lines: read again when the file changes, the old ones staying until the new are here. */
 export function Lines({
-  agent,
+  whose,
   clone,
   file,
   onLine,
 }: {
-  agent: string;
+  whose: Whose;
   clone: string;
   file: ChangedFile;
   /** Pressing a line's number, which goes to it in the file. */
@@ -244,7 +244,7 @@ export function Lines({
     const mine = ++asked.current;
     void (async () => {
       const res = await fetch(
-        machineUrl(agent, "diff", { path: clone, file: file.path }),
+        machineUrl(whose, "diff", { path: clone, file: file.path }),
         { credentials: "same-origin" },
       ).catch(() => null);
       if (mine !== asked.current) return;
@@ -260,7 +260,7 @@ export function Lines({
       );
       setCut(truncated);
     })();
-  }, [agent, clone, file.path, file.mtime, file.added, file.deleted]);
+  }, [whose, clone, file.path, file.mtime, file.added, file.deleted]);
   if (failed && lines === null)
     return <p className="mc-failed">Its lines couldn't be read.</p>;
   if (lines === null) return <p className="mc-loading">Reading…</p>;

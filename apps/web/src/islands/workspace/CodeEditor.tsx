@@ -12,7 +12,7 @@ import {
   type Ref,
 } from "react";
 import { relative } from "../../lib/format";
-import { splitPath } from "../../lib/machine-view";
+import { splitPath, type Whose, whoseKey } from "../../lib/machine-view";
 import {
   editorState,
   firstClash,
@@ -62,7 +62,7 @@ export interface FileState {
 }
 
 interface Props {
-  agent: string;
+  whose: Whose;
   path: string;
   /** Who's looking: what they type is kept under their name. */
   login: string;
@@ -90,7 +90,7 @@ type Trouble =
   | { readonly kind: "not-kept" };
 
 export default function CodeEditor({
-  agent,
+  whose,
   path,
   login,
   shown,
@@ -128,9 +128,10 @@ export default function CodeEditor({
     keeping.current = undefined;
     if (view.current === undefined) return;
     const now = view.current.state.doc.toString();
-    if (now === file.current.inFile) drop(sessionStorage, agent, path);
+    if (now === file.current.inFile)
+      drop(sessionStorage, whoseKey(whose), path);
     else if (
-      !keep(sessionStorage, agent, path, {
+      !keep(sessionStorage, whoseKey(whose), path, {
         login,
         file: file.current,
         text: now,
@@ -138,13 +139,13 @@ export default function CodeEditor({
       })
     )
       setTrouble({ kind: "not-kept" });
-  }, [agent, path, login]);
+  }, [whose, path, login]);
 
   /** And on the machine, soon after: once it's in the file, that copy goes. */
   const madeSender = useRef<DraftSender | undefined>(undefined);
   const sender = useCallback(
-    (): DraftSender => (madeSender.current ??= new DraftSender(agent, path)),
-    [agent, path],
+    (): DraftSender => (madeSender.current ??= new DraftSender(whose, path)),
+    [whose, path],
   );
   const sending = useRef<number | undefined>(undefined);
   const byHand = useRef(false);
@@ -208,7 +209,7 @@ export default function CodeEditor({
         const now = v.state.doc.toString();
         if (now === file.current.inFile || openClashes(v.state) > 0) return;
         const r = await saveFile(
-          agent,
+          whose,
           path,
           now,
           ends.current,
@@ -239,7 +240,7 @@ export default function CodeEditor({
     } finally {
       saving.current = undefined;
     }
-  }, [agent, path, bringIn, keepNow, look]);
+  }, [whose, path, bringIn, keepNow, look]);
 
   // The newest `save`, for the editor's own keys, which are set once.
   const saveNow = useRef(save);
@@ -248,7 +249,7 @@ export default function CodeEditor({
   useEffect(() => {
     const parent = box.current;
     if (parent === null) return;
-    const left = kept(sessionStorage, agent, path, login);
+    const left = kept(sessionStorage, whoseKey(whose), path, login);
     if (left !== undefined) file.current = left.file;
     const run = { gone: false };
     const given = (): boolean => run.gone;
@@ -346,7 +347,7 @@ export default function CodeEditor({
         }
         if (tag === file.current.etag || saving.current !== undefined) return;
         void (async () => {
-          const r = await readFile(agent, path, "again");
+          const r = await readFile(whose, path, "again");
           if (r.kind === "text" && r.etag !== file.current.etag) {
             ends.current = r.ends;
             setTrouble((had) => (had?.kind === "gone" ? undefined : had));
@@ -359,7 +360,7 @@ export default function CodeEditor({
       },
       focus: () => view.current?.focus(),
     }),
-    [agent, path, bringIn, save],
+    [whose, path, bringIn, save],
   );
 
   /** Leaving the editor puts what's typed into the file; leaving the window, to read something else, doesn't. */
@@ -372,7 +373,7 @@ export default function CodeEditor({
 
   /** Words from another window, put in as this person's own: an undo takes them out, and nobody else's go. */
   const bringOwn = async (at_: DraftAt): Promise<void> => {
-    const d = await readDraft(agent, path, at_.tab);
+    const d = await readDraft(whose, path, at_.tab);
     const v = view.current;
     if (v === undefined) return;
     setAsked(undefined);
@@ -394,7 +395,7 @@ export default function CodeEditor({
 
   const makeAgain = async (): Promise<void> => {
     const now = text();
-    const r = await saveFile(agent, path, now, ends.current, null);
+    const r = await saveFile(whose, path, now, ends.current, null);
     if (r.kind === "saved") {
       file.current = opened(now, r.etag);
       setEtag(r.etag);
@@ -467,7 +468,7 @@ export default function CodeEditor({
               className="btn btn-sm btn-quiet"
               onClick={() => {
                 setAsked(undefined);
-                void letGo(agent, path, asked.tab);
+                void letGo(whose, path, asked.tab);
               }}
             >
               Leave them out

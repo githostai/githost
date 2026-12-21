@@ -5,13 +5,14 @@ import {
   lookOf,
   splitPath,
   type MachineChange,
+  type Whose,
 } from "../../lib/machine-view";
 import { Ico } from "./Ico.tsx";
 import { takeHref } from "./machine-calls.ts";
 
 /** What changed in its folder in the last hour, whoever changed it, newest first: nearly always why someone came. */
 export function Lately(p: {
-  agent: string;
+  whose: Whose;
   short: string;
   changes: readonly MachineChange[];
   now: number;
@@ -72,7 +73,7 @@ export function Lately(p: {
                   <span className="mc-size">{bytes(c.size)}</span>
                   <a
                     className="mc-take"
-                    href={takeHref(p.agent, c.path, false)}
+                    href={takeHref(p.whose, c.path, false)}
                     download
                     aria-label={`Take out ${c.path}`}
                     title="Take out"
