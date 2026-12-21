@@ -6849,6 +6849,7 @@ describe("turn_end and turn_rest", () => {
         mentions: [
           { by: 101, passages: ["@mona/scout is this the right one?"] },
         ],
+        heard: [],
       },
     ],
     more: false,
