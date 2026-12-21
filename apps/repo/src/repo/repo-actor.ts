@@ -414,7 +414,7 @@ async function receiveRepoTransfer(
     RepoSql.markTransferPart(context.sql, message.generation, part);
   };
   try {
-    await KeysTold.tellMoved(context, job.cause);
+    await KeysTold.tellMoved(context, job.fromTenant, job.cause);
     if (!job.uncounted) {
       await context.ports.tenant.settle(job.fromTenant, {
         repoId,

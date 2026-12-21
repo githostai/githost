@@ -27,11 +27,12 @@ import { isRefName, ZERO_OID } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { callerOf, can, sameCaller } from "../repo/can.ts";
+import type { Answer as EngineAnswer } from "../repo/engine-port.ts";
 import { overLimit } from "../repo/over-limit.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Objects from "./objects.ts";
 import { MAX_UNUSED_BYTES, MAX_UNUSED_OBJECTS } from "./objects.ts";
-import { isOwn, reachOf, tipsOf } from "./objects-own.ts";
+import { isOwn, mainTip, reachOf, tipsOf } from "./objects-own.ts";
 import * as ObjectsSql from "./objects-sql.ts";
 import * as Leaked from "../repo/leaked.ts";
 
@@ -246,7 +247,6 @@ async function make(
     object,
     PacksSql.select(sql),
   );
-  const tips = strangers.length === 0 ? [] : tipsOf(context);
 
   const repo = context.entity;
   const held = await context.ports.tenant.reserve(repo.tenantId, {
@@ -264,32 +264,39 @@ async function make(
       const packs = PacksSql.select(sql);
       const listed = packs.map((p) => p.key);
       const reach = PacksSql.selectReach(sql);
-      const r = await context.ports.engine.code<CodeActions["make"]["answer"]>(
-        await codeGrant(context, id, "push"),
-        "make",
-        {
-          key,
-          api: req.api,
-          object: completed(
-            object,
-            gitIdentity(login, id, context.env.PUBLIC_ORIGIN),
-            now,
-          ),
-          tips,
-          strangers,
-          unreadable: unreadableOf(context, packs),
-          ...(lent.length === 0
-            ? {}
-            : {
-                lent: lent.filter((k) => listed.includes(k)),
-                // The fork's own history in them stays nameable: what its last scan reached.
-                reach: reach?.key ?? null,
-                ...(reach?.sha256 === undefined
-                  ? {}
-                  : { reachSha256: reach.sha256 }),
-              }),
-        },
-      );
+      const ask = async (
+        tips: readonly Repo.Oid[],
+      ): Promise<EngineAnswer<CodeActions["make"]["answer"]>> =>
+        context.ports.engine.code<CodeActions["make"]["answer"]>(
+          await codeGrant(context, id, "push"),
+          "make",
+          {
+            key,
+            api: req.api,
+            object: completed(
+              object,
+              gitIdentity(login, id, context.env.PUBLIC_ORIGIN),
+              now,
+            ),
+            tips,
+            strangers,
+            unreadable: unreadableOf(context, packs),
+            ...(lent.length === 0
+              ? {}
+              : {
+                  lent: lent.filter((k) => listed.includes(k)),
+                  // The fork's own history in them stays nameable: what its last scan reached.
+                  reach: reach?.key ?? null,
+                  ...(reach?.sha256 === undefined
+                    ? {}
+                    : { reachSha256: reach.sha256 }),
+                }),
+          },
+        );
+      let r = await ask(strangers.length === 0 ? [] : mainTip(context));
+      // What it names may be on another branch than the default one, which nearly every commit named is.
+      if (!r.ok && strangers.length > 0 && Leaked.foundIn(r.detail) === null)
+        r = await ask(tipsOf(context));
       if (!r.ok) {
         // Secret scanning: githost's own tokens in what the engine made refuse it, nothing stored, and
         // their holders' Accounts end them (repo/leaked.ts: 2 subrequests).

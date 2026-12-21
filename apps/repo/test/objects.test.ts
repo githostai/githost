@@ -15,6 +15,7 @@ import type * as Objects from "../src/objects/objects.ts";
 import { MADE_KEPT_MS, MAX_UNUSED_OBJECTS } from "../src/objects/objects.ts";
 import * as ObjectsActor from "../src/objects/objects-actor.ts";
 import * as ObjectsOps from "../src/objects/objects-ops.ts";
+import { reachOf } from "../src/objects/objects-own.ts";
 import * as ObjectsSql from "../src/objects/objects-sql.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import { visibleAmong, visibleQueries } from "../src/packs/readable-ops.ts";
@@ -33,6 +34,7 @@ import {
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { waitingIn } from "./fixtures/queue.ts";
 import { writePacksByHand } from "./fixtures/packs.ts";
+import { rowsIn } from "./rows-of.ts";
 
 const MAIN = "a".repeat(40);
 const BLOB = "1".repeat(40);
@@ -626,13 +628,27 @@ describe("POST /objects", () => {
         BLOB,
       );
       await make(w, commit(STRANGER));
-      return w.calls.map(([, p]) => [p["strangers"], p["tips"]]);
+      w.refuse = {
+        ok: false,
+        status: 422,
+        message: "Parent SHA does not exist",
+      };
+      const lost = await refused(make(w, commit(STRANGER)));
+      return {
+        lost,
+        asked: w.calls.map(([, p]) => [p["strangers"], p["tips"]]),
+      };
     });
-    expect(asked).toEqual([
-      [[], []],
-      // The made commit and the kept tip are its history's too.
-      [[STRANGER], [MAIN, COMMIT, BLOB]],
-    ]);
+    expect(asked).toEqual({
+      lost: "422 Parent SHA does not exist",
+      asked: [
+        [[], []],
+        [[STRANGER], [MAIN]],
+        // Not on the default branch: the made commit and the kept tip are its history's too.
+        [[STRANGER], [MAIN]],
+        [[STRANGER], [MAIN, COMMIT, BLOB]],
+      ],
+    });
   });
 
   it("makes it again when a rewrite replaced a pack it was made against", async () => {
@@ -712,6 +728,38 @@ describe("POST /objects/ref", () => {
       missing: "422 Object does not exist",
       reached: STRANGER,
     });
+  });
+
+  it("reads the same for a commit the default branch reaches however many branches there are, and looks from the rest only when it doesn't", async () => {
+    const asked = async (branches: number, reached: boolean) =>
+      withCollab(async (base) => {
+        const w = world(base);
+        const { context } = w.access;
+        const { sql } = context;
+        const tips = Array.from({ length: branches }, (_, i) =>
+          (i + 1).toString(16).padStart(40, "0"),
+        );
+        tips.forEach((oid, i) =>
+          sql.exec(
+            "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
+            "refs/heads/b" + String(i).padStart(3, "0"),
+            oid,
+          ),
+        );
+        if (reached) w.reached.add(STRANGER);
+        const { read } = await rowsIn(
+          sql,
+          () => reachOf(context, null, STRANGER),
+          true,
+        );
+        return { read, tips: w.calls.map(([, p]) => p["tips"]), all: tips };
+      });
+    const few = await asked(3, true);
+    const many = await asked(200, true);
+    expect(few.tips).toEqual([[MAIN]]);
+    expect([many.read, many.tips]).toEqual([few.read, few.tips]);
+    const lost = await asked(3, false);
+    expect(lost.tips).toEqual([[MAIN], [MAIN, ...lost.all]]);
   });
 
   it("refuses as GitHub does: a ref that exists, one that doesn't, a move that drops commits", async () => {
