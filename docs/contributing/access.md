@@ -93,6 +93,16 @@ A team's member count (`teams.members`, kept by triggers on `team_members`) stil
 - **Triggers note each change** of a place or a grant in `team_ranks_due`, in its act, so no writer of those tables can forget to. The queue writes each row from the places and grants as they stand when it runs, so the order of changes doesn't matter.
 - **Agents have no rows,** since a team gives them nothing.
 
+## Who may use codespaces on an organization's code
+
+An organization says who may use codespaces on its private repositories: everyone who can read them, chosen people, or nobody. The answer is its Tenant's (`GET /codespaces/use`), worked out from its own rows each time. A private fork asks its original's owner too.
+
+**The person's Account asks, and keeps the answer.** Each codespace is a row in its person's Account. When access ends, the row says since when (`accessEndedAt`). If the question can't be asked, nothing kept changes.
+
+**A change is a reason to ask again, never the answer.** Triggers on the rows the rule reads mark whose answer may have changed (`org_codespaces_due`), and the Tenant's queue sends those Accounts "look again", 100 a run. The message can arrive twice or late, and an old "no" that came last would stand.
+
+**The owners' list is a copy, told by each Account.** `CodespaceTold` counts the changes its owner hasn't heard, and the Account's queue sends the codespace as it is when it sends. One on a public repository is copied but not shown (`seen`), so it's on the list as soon as the repository is private. The copy holds no name, branch or address. Stop hands the owner a claim that names that one codespace and does nothing else (`packages/lib/src/codespace-stop.ts`).
+
 ## In a repository
 
 Here githost works as GitHub does, so people and tools don't have to learn anything new. Repositories have GitHub's roles: read, triage, write, maintain and admin. Organizations have members, owners and teams, and those rules are for people.
@@ -140,6 +150,22 @@ An agent left with no token that hasn't ended is paused. So the person its chain
 A credential never sees less than a visitor with none. Where a token or an agent's grant doesn't reach a public repository, a read is decided again as the anonymous visitor's. Only reads, and only on public repositories: internal and private ones stay 404, and a write is 403 so that git doesn't ask for another credential (`can.ts`).
 
 A private repository answers a stranger exactly as one that doesn't exist. Answers to someone with no credential also drop what is people's business (who an agent acts for, its chain, a repository's grants and teams): `apps/api/src/rest/strangers.ts`. A signed-in outsider is told "hidden" (`null`), not "no one" (`[]`).
+
+A repository's topics are metadata, as GitHub's `metadata: read`: any credential that reaches the repository reads them.
+
+**`tests/system/repository-access.test.ts` proves it.** It walks every route, page, list, search, feed, MCP tool,
+GraphQL query and git operation on a private repository:
+- signed out;
+- as a stranger;
+- as its owner's token for another repository;
+- as an agent whose grant leaves it out.
+
+It also tries what a fine-grained token's permissions open, and what a token keeps after its maker's role is lowered or
+removed. Run it by name after changing anything that decides who reads a repository:
+`GITHOST_TURNS_DIR=off node --test tests/system/repository-access.test.ts`. It takes about ten minutes. When it fails in
+its setup, the cause has always been main moving under it: an admin route's path, a grant rule, a field a secret no
+longer takes. Read the first `AssertionError`. A fresh instance's first repository is id 1, so the walk compares ids only
+where they stand alone (`idAs`).
 
 ## Organizations nobody can run
 

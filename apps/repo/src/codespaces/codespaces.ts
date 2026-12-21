@@ -5,10 +5,12 @@
 // A value goes in and never comes out of any API: it's kept as a box sealed to the engine's keys ring, and
 // only the engine opens it, as an agent's container starts. `place` ("where it may go") is githost's one
 // addition: with one, the value never goes in the environment, only through the key door toward its hosts.
+import type * as Audit from "@githost/lib/audit";
 import type * as KeyPlace from "@githost/lib/key-place";
 import type * as KnownKeys from "@githost/lib/known-keys";
 import { UNKNOWN_SHAPE } from "@githost/lib/known-keys";
 import * as SecretNames from "@githost/lib/secret-names";
+import type * as Keys from "../keys/keys.ts";
 
 /** Most secrets one level keeps (GitHub's 100). */
 const MAX_SECRETS = 100;
@@ -126,8 +128,16 @@ interface PutBody {
   readonly agents?: Agents;
   /** A person's own secret only: exactly these agents selected; giving it sets `agents` to "selected" unless it says otherwise. */
   readonly selectedAgents?: readonly number[];
-  /** Who sets it: the account the deciding claim acted for. */
-  readonly by: number;
+}
+
+/**
+ * What every write says, for the entry written with it (migrations/codespaces 0005): who makes it, as whoever
+ * decided saw them (auth for an account's, Repo for a repository's), and, at a repository's level only, whose the
+ * repository is now, as with a key's.
+ */
+interface Write {
+  readonly actor: Audit.Actor;
+  readonly home: Keys.Owner | null;
 }
 
 interface PutAnswer {
@@ -259,6 +269,7 @@ export type {
   StartSecret,
   ValueIn,
   Visibility,
+  Write,
 };
 export {
   EXPORT_PAGE,

@@ -11895,7 +11895,8 @@ jobs:
         `Yours, asked for: ${mine.status} ${mine.location ?? ""}`,
       );
       await api("DELETE", "/api/v3/orgs/guild/members/hale");
-      // An outsider: no tab, and told plainly whose page it is.
+      // An outsider sees what anyone may read: none of guild-triage's words, which name no public
+      // repository showing its agents, and says so plainly; the tab is there for them too (#258).
       const ob = browser();
       await ob.post("/signin", {
         name: AGENT_LOGIN("builder"),
@@ -11903,14 +11904,16 @@ jobs:
       });
       const out = await ob.get(page);
       expect(
-        out.status === 403 &&
-          /Only guild(&#39;|')s members see its agents/.test(out.html) &&
-          !out.html.includes("guild-triage"),
+        out.status === 200 &&
+          /Nothing from guild(&#39;|')s agents to show/.test(out.html) &&
+          /guild(&#39;|')s members see all of its agents/.test(out.html) &&
+          !out.html.includes("guild-triage") &&
+          !out.html.includes("Manage agents"),
         `an outsider opens guild's agents: ${out.status}`,
       );
       expect(
-        !(await ob.get("/orgs/guild/people")).html.includes(`href="${page}"`),
-        "an outsider is shown the Agents tab",
+        (await ob.get("/orgs/guild/people")).html.includes(`href="${page}"`),
+        "an outsider isn't shown the Agents tab",
       );
     },
   );

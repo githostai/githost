@@ -145,10 +145,10 @@ export function transform(html: string, ctx: TransformContext): Transformed {
     );
   });
 
-  // A row's last cell that holds prose, marked as the engine marks one (crates/engine/src/markdown.rs
+  // A cell that holds prose, marked as the engine marks one (crates/engine/src/markdown.rs
   // prose_cells): styles/content.css keeps such a column readable on a phone.
   html = html.replace(
-    /<td([^>]*)>((?:(?!<\/td>)[\s\S])*)<\/td>(?=\s*<\/tr>)/g,
+    /<td([^>]*)>((?:(?!<\/td>)[\s\S])*)<\/td>/g,
     (cell, attrs: string, inner: string) =>
       text(inner).length > SHORT_CELL && !inner.includes("<img")
         ? `<td${attrs} class="prose">${inner}</td>`
