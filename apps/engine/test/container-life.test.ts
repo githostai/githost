@@ -35,6 +35,15 @@ class World {
   idleChecks: number | undefined;
   signals: number[] = [];
   destroyed = 0;
+  /** What a codespace's sleep did, in order: rest, rise, save, stop, end. */
+  slept: string[] = [];
+  rests: "rested" | "busy" | "unanswered" = "rested";
+  /** Why Cloudflare doesn't save the disk. */
+  unsaved: string | null = null;
+  /** When the disk was last saved. */
+  savedAt: number | undefined;
+  /** Holds a save until it's resolved. */
+  saving: Promise<void> | undefined;
   now = 1_000_000;
   alarm: number | null = null;
   record: Life.Record | undefined;
@@ -78,9 +87,11 @@ class World {
           running: false,
           signal: (n: number) => {
             this.signals.push(n);
+            this.slept.push("stop");
           },
           destroy: () => {
             this.destroyed++;
+            this.slept.push("end");
             this.exit();
             return Promise.resolve();
           },
@@ -111,6 +122,25 @@ class World {
       now: () => this.now,
       maxMs: MAX_MS,
       idleChecks: () => this.idleChecks,
+      codespace: {
+        rest: () => {
+          this.slept.push("rest");
+          return Promise.resolve(this.rests);
+        },
+        rise: () => {
+          this.slept.push("rise");
+          return Promise.resolve();
+        },
+        save: async () => {
+          this.slept.push("save");
+          const at = this.now;
+          await this.saving;
+          if (this.unsaved !== null) throw new Error(this.unsaved);
+          this.savedAt = at;
+        },
+        saved: () =>
+          this.savedAt === undefined ? undefined : { at: this.savedAt },
+      },
       githost: {
         origin: "https://githost.example",
         serviceKeys: ring,
@@ -777,7 +807,8 @@ void describe("an agent's container", () => {
     const asked = w.calls.length;
     assert.equal(await w.life.askStop("stopped"), "stopping");
     assert.equal(await w.life.askStop("stopped"), "stopping");
-    assert.deepEqual(w.signals, [15]);
+    await settle();
+    assert.deepEqual(w.slept, ["rest", "save", "stop"]);
     assert.equal(w.calls.length, asked);
     w.exit();
     await settle();
@@ -785,5 +816,111 @@ void describe("an agent's container", () => {
     assert.equal(w.calls.at(-1), ENDED);
     assert.deepEqual(w.reports.at(-1), {});
     assert.equal(await w.life.askStop("stopped"), "down");
+  });
+
+  /** A codespace up, with nothing running in it, and its idle time too long to matter. */
+  const ownUp = async (): Promise<World> => {
+    const w = new World();
+    w.idleChecks = 1_000;
+    w.work = { open_jobs: 0, sessions: [{ state: "asleep" }] };
+    await w.life.boot(OWN);
+    return w;
+  };
+
+  void it("never stops a codespace whose disk wasn't saved, and tries again", async () => {
+    const w = await ownUp();
+    w.unsaved = "Cloudflare is away";
+    await w.life.askStop("stopped");
+    await settle();
+    await w.tick();
+    assert.deepEqual(w.slept, ["rest", "save", "rise", "rest", "save", "rise"]);
+    assert.equal(w.running, true);
+    w.unsaved = null;
+    // An object that restarted goes on with it.
+    w.restart();
+    await w.tick();
+    assert.deepEqual(w.slept.slice(6), ["rest", "save", "stop"]);
+  });
+
+  void it("waits for what's under way in a codespace before it sleeps, and not for ever", async () => {
+    const w = await ownUp();
+    w.rests = "busy";
+    await w.life.askStop("stopped");
+    await settle();
+    for (let i = 2; i < Life.STOP_CHECKS; i++) await w.tick();
+    assert.deepEqual(
+      w.slept,
+      Array.from({ length: Life.STOP_CHECKS - 1 }, () => "rest"),
+    );
+    await w.tick();
+    assert.deepEqual(w.slept.slice(-3), ["rest", "save", "stop"]);
+    // githostd isn't there to ask: the disk is saved as it is.
+    const gone = await ownUp();
+    gone.rests = "unanswered";
+    await gone.life.askStop("stopped");
+    await settle();
+    assert.deepEqual(gone.slept, ["rest", "save", "stop"]);
+  });
+
+  void it("keeps an idle codespace up when it's wanted again while its disk is saved", async () => {
+    const w = await ownUp();
+    w.idleChecks = 1;
+    const held = Promise.withResolvers<void>();
+    w.saving = held.promise;
+    const check = w.tick();
+    await settle();
+    assert.deepEqual(w.slept, ["rest", "save"]);
+    assert.equal((await w.life.boot(OWN)).kind, "up");
+    held.resolve();
+    await check;
+    assert.deepEqual(w.slept, ["rest", "save", "rise"]);
+    // Its person's own stop stands, whoever asks meanwhile.
+    const told = await ownUp();
+    const until = Promise.withResolvers<void>();
+    told.saving = until.promise;
+    await told.life.askStop("stopped");
+    await settle();
+    await told.life.boot(OWN);
+    until.resolve();
+    await settle();
+    assert.deepEqual(told.slept, ["rest", "save", "stop"]);
+  });
+
+  void it("saves a codespace's disk now and then while it's used, and not while nobody does", async () => {
+    const w = await ownUp();
+    w.work = { open_jobs: 0, sessions: [{ state: "running" }] };
+    const every = Life.SAVE_EVERY_MS / Life.CHECK_MS;
+    for (let i = 1; i < every; i++) await w.tick();
+    assert.deepEqual(w.slept, []);
+    await w.tick();
+    assert.deepEqual(w.slept, ["save"]);
+    w.work = { open_jobs: 0, sessions: [{ state: "asleep" }] };
+    for (let i = 0; i < every - 1; i++) await w.tick();
+    assert.deepEqual(w.slept, ["save"]);
+    // An agent's container has its home saved by githostd, and never a disk.
+    const agents = new World();
+    agents.work = { open_jobs: 0, sessions: [{ state: "running" }] };
+    await agents.life.boot(OF);
+    for (let i = 0; i <= every; i++) await agents.tick();
+    assert.deepEqual(agents.slept, []);
+  });
+
+  void it("saves a codespace's disk before it ends one that's stuck, and keeps it when it can't", async () => {
+    const w = await ownUp();
+    await w.life.askStop("stopped");
+    await settle();
+    w.unsaved = "Cloudflare is away";
+    for (let i = 0; i < Life.STOP_CHECKS; i++) await w.tick();
+    assert.deepEqual(w.slept, ["rest", "save", "stop", "save"]);
+    w.unsaved = null;
+    await w.tick();
+    assert.deepEqual(w.slept.slice(4), ["save", "end"]);
+    // githostd went silent: nobody to ask, and its disk still comes first.
+    const silent = await ownUp();
+    silent.seen = null;
+    // One check more than that: the first is when githost is known to be reached.
+    for (let i = 0; i <= Life.SILENT_MS / Life.CHECK_MS; i++)
+      await silent.tick();
+    assert.deepEqual(silent.slept, ["save", "end"]);
   });
 });

@@ -801,6 +801,7 @@ void describe("ContainerEgress", () => {
       ["POST", "/api/runner/ended"],
       ["DELETE", "/api/runner"],
       ["GET", "/api/v3/user"],
+      ["POST", "/saved-disk/other"],
     ] as const)
       assert.equal(
         (await call(method, path, {}, "Own")).status,
@@ -808,6 +809,11 @@ void describe("ContainerEgress", () => {
         method + " " + path,
       );
     assert.equal(asked.length + claude.length, 0);
+    // Its own disk's save, with no Container here to save: said so, and never as if it had been. An agent's
+    // container has no such call.
+    assert.equal((await call("GET", "/saved-disk", {}, "Own")).status, 405);
+    assert.equal((await call("POST", "/saved-disk", {}, "Own")).status, 503);
+    assert.equal((await call("POST", "/saved-disk", {}, "Mine")).status, 404);
     // An agent's container names no codespace, whatever its call says.
     await call(
       "POST",

@@ -67,15 +67,19 @@ function agentStart(
 /**
  * What a person's own codespace starts with (githost/program#474): where githost is, its size, and the door's
  * key. No Claude key, saved key or secret of anyone's: its person signs in to Claude in it themselves.
+ * From its image the first time, and from its saved disk after that (saved-disk.ts), never both.
  */
 function codespaceStart(
-  image: string | undefined,
+  from:
+    | string
+    | { readonly containerSnapshot: { readonly id: string } }
+    | undefined,
   origin: string,
   size: AgentSize,
   door: string,
 ): ContainerStartupOptions {
   return {
-    ...(image !== undefined ? { image } : {}),
+    ...(typeof from === "string" ? { image: from } : from),
     instance: size,
     env: {
       GITHOST_MACHINE: "codespace",

@@ -92,10 +92,38 @@ const notServed = (): HttpError =>
       "gateway.internal answers /api/runner, /claude and /disk; call githost by its public address",
   });
 
-/** What a codespace's container reaches here: the runner protocol, and nothing of an agent's. */
+/** What a codespace's container reaches here: the runner protocol and its own disk's save, and nothing of an agent's. */
 interface CodespaceEgress {
   readonly of: AgentGithost.CodespaceOf;
   readonly githost: AgentGithost.Githost;
+  /** Save its whole disk (ContainerDomain's saveDisk). */
+  readonly saveDisk: () => Promise<{
+    readonly size: number;
+    readonly at: number;
+  }>;
+}
+
+/** Where githostd in a codespace asks for its disk to be saved: answered {size, at} once it is. */
+const SAVED_DISK = "/saved-disk";
+
+async function saveDisk(
+  request: Request,
+  egress: CodespaceEgress,
+): Promise<Response> {
+  if (request.method !== "POST")
+    throw new HttpError({ status: 405, type: "method", message: "POST" });
+  await request.body?.cancel();
+  try {
+    const { size, at } = await egress.saveDisk();
+    return Response.json({ size, at });
+  } catch (error) {
+    console.error("codespace disk: not saved", egress.of.runnerId, error);
+    throw new HttpError({
+      status: 503,
+      type: "not-saved",
+      message: "The disk couldn't be saved. Try again shortly",
+    });
+  }
 }
 
 /** The runner protocol: githostd's calls, as this container's runner. */
@@ -555,8 +583,8 @@ async function agentEgress(
 }
 
 /**
- * A person's codespace's call to gateway.internal: the runner protocol alone. Claude there is signed in by its
- * person and called by Claude Code itself, its disk is saved whole, and no key of anyone's is given to it.
+ * A person's codespace's call to gateway.internal: the runner protocol, and a save of its disk. Claude there is
+ * signed in by its person and called by Claude Code itself, and no key of anyone's is given to it.
  */
 async function codespaceEgress(
   request: Request,
@@ -565,6 +593,7 @@ async function codespaceEgress(
   const url = new URL(request.url);
   try {
     if (url.hostname !== GATEWAY_HOST) throw notServed();
+    if (url.pathname === SAVED_DISK) return await saveDisk(request, egress);
     return await runner(request, url, egress);
   } catch (error) {
     if (!request.bodyUsed) await request.body?.cancel();

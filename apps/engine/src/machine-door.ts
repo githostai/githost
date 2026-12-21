@@ -200,7 +200,53 @@ async function relay(
   return new Response(res.body, { status: res.status, headers: out });
 }
 
+/** The door of a running machine, and its key. */
+interface Door {
+  readonly port: DoorPort;
+  readonly key: string;
+}
+
+/** How long githostd has to come to rest: it waits up to a minute for the jobs under way itself. */
+const REST_MS = 2 * 60_000;
+
+const ask = (door: Door, path: string): Promise<Response> =>
+  door.port.fetch("http://door/machine/" + path, {
+    method: "POST",
+    headers: { [DOOR_HEADER]: door.key },
+    signal: AbortSignal.timeout(REST_MS),
+  });
+
+/**
+ * Have a codespace's githostd come to rest before its disk is saved: it takes no more jobs, puts its agents
+ * to sleep and writes everything out. "busy" when it said it can't yet, and it has gone on working then.
+ * "unanswered" when it isn't there to ask: the disk is saved as it is.
+ */
+async function rest(door: Door): Promise<"rested" | "busy" | "unanswered"> {
+  try {
+    const answer = await ask(door, "rest");
+    await answer.body?.cancel();
+    if (answer.ok) return "rested";
+    return answer.status === 503 ? "busy" : "unanswered";
+  } catch (error) {
+    console.error("machine door: rest", error);
+    return "unanswered";
+  }
+}
+
+/** It isn't stopping after all: githostd takes jobs again. Asked twice, the second changes nothing. */
+async function rise(door: Door): Promise<void> {
+  try {
+    const answer = await ask(door, "rise");
+    await answer.body?.cancel();
+  } catch (error) {
+    console.error("machine door: rise", error);
+  }
+}
+
 export {
+  type Door,
+  rest,
+  rise,
   BY_HEADER,
   isFor,
   mayOpenHolding,

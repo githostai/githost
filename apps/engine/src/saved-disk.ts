@@ -157,6 +157,11 @@ class SavedDisk {
     listSoon();
   }
 
+  /** Whether the list is owed any. */
+  owes(): boolean {
+    return this.#ports.kv.get(OWED) !== undefined;
+  }
+
   /** Put the next few on the list, and whether there are more. Throws when it couldn't: they stay owed. */
   async listNext(): Promise<boolean> {
     const { kv, list } = this.#ports;

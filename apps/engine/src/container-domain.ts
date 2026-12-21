@@ -27,7 +27,11 @@
 //   owe(of, used)   ContainerEgress, by RPC: what one of the agent's calls to Claude used, kept here until
 //                  githost has counted it (spend-outbox.ts)
 //
-// Its one alarm is the container's life's, the forgetting's and the reports': the earliest any of them asks.
+//   saveDisk()     ContainerEgress, by RPC: githostd in a codespace asks for its disk to be saved now, as
+//                  when its setup is done or its person has signed in to Claude (saved-disk.ts)
+//
+// Its one alarm is the container's life's, the forgetting's, the reports' and the forgotten disks': the
+// earliest any of them asks.
 //
 // The container is on the internet, as its agent would be on a person's computer, and holds no
 // lasting secret: what needs one goes through ContainerEgress (agent-egress.ts).
@@ -66,7 +70,9 @@ import {
 import type { ContainerStartupOptions } from "@cloudflare/workers-types";
 import { StartOnce } from "./container-start.ts";
 import * as ContainerLife from "./container-life.ts";
+import * as ForgottenDisks from "./forgotten-disks.ts";
 import * as MachineDoor from "./machine-door.ts";
+import { SavedDisk, type SavedAt } from "./saved-disk.ts";
 import {
   ASKED_HEADER,
   type AgentContainerStandIn,
@@ -155,6 +161,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /** Local development's Container, where one is configured (agent-container-stand-in.ts). */
   private readonly standIn: AgentContainerStandIn | undefined;
   private readonly outbox: SpendOutbox;
+  /** A codespace's saved disk; undefined where no Container is bound. An agent's container never saves one. */
+  private readonly disk: SavedDisk | undefined;
   /**
    * When the life's next check is due; null for none. Undefined in an object that started since it was
    * set: the alarm it finds may be that one, so it checks.
@@ -186,6 +194,15 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     });
     const container: ContainerOf | undefined = ctx.container ?? this.standIn;
     if (container === undefined) return;
+    this.disk = new SavedDisk({
+      container,
+      kv,
+      now: () => Date.now(),
+      list: (ids) => ForgottenDisks.add(env.folders, ids),
+      listSoon: () => {
+        ctx.waitUntil(this.alarmBy(Date.now()));
+      },
+    });
     const life = new ContainerLife.ContainerLife({
       container,
       start: (what) =>
@@ -206,7 +223,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
           options: () =>
             "claude" in what
               ? this.agentOptions(container, what.of, what.claude)
-              : Promise.resolve(this.codespaceOptions(container)),
+              : this.codespaceOptions(container),
           idleMs: ContainerLife.INACTIVE_MS,
           healthy: null,
           waitsMs: [],
@@ -222,7 +239,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       alarmAt: async (ms) => {
         if (kv.get(FORGOTTEN) !== undefined) return;
         this.checkAt = ms;
-        if (this.outbox.waits()) await this.alarmBy(ms ?? Date.now() + OWED_MS);
+        if (this.outbox.waits() || this.disk?.owes() === true)
+          await this.alarmBy(ms ?? Date.now() + OWED_MS);
         else if (ms === null) await ctx.storage.deleteAlarm();
         else await ctx.storage.setAlarm(ms);
       },
@@ -235,6 +253,12 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         return minutes === undefined
           ? undefined
           : Math.ceil((minutes * 60_000) / ContainerLife.CHECK_MS);
+      },
+      codespace: {
+        rest: () => MachineDoor.rest(this.doorPort(container)),
+        rise: () => MachineDoor.rise(this.doorPort(container)),
+        save: () => this.savedDisk().save(),
+        saved: () => this.disk?.newest(),
       },
     });
     this.life = life;
@@ -252,6 +276,20 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       });
       await life.resume();
     });
+  }
+
+  private savedDisk(): SavedDisk {
+    if (this.disk === undefined)
+      throw new Error("ContainerDomain: no Container, so no disk");
+    return this.disk;
+  }
+
+  /** The machine door of the container running now, and its key. */
+  private doorPort(container: ContainerOf): MachineDoor.Door {
+    return {
+      port: container.getTcpPort(MachineDoor.DOOR_PORT),
+      key: this.ctx.storage.kv.get<string>(DOOR_KEY) ?? "",
+    };
   }
 
   /** A fresh key for the machine door, kept for this start (machine-door.ts). */
@@ -273,10 +311,16 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     return this.ctx.storage.kv.get<AgentSize>(SIZE) ?? DEFAULT_AGENT_SIZE;
   }
 
-  /** What a person's own codespace starts with: nothing of an agent's, and no secret. */
-  private codespaceOptions(container: ContainerOf): ContainerStartupOptions {
+  /**
+   * What a person's own codespace starts with: nothing of an agent's, and no secret. From its saved disk,
+   * once it has one, and never from its image again: a start from the disk that fails is tried again, since
+   * the next save would put an empty disk in the place of theirs. Cloudflare takes a disk or an image, not both.
+   */
+  private async codespaceOptions(
+    container: ContainerOf,
+  ): Promise<ContainerStartupOptions> {
     return codespaceStart(
-      this.nextImage(container),
+      (await this.disk?.startFrom()) ?? this.nextImage(container),
       this.env.RUNNER_GATEWAY,
       this.nextSize(),
       this.newDoor(),
@@ -374,6 +418,26 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   override async alarm(): Promise<void> {
+    try {
+      await this.turn();
+    } finally {
+      await this.listDisks();
+    }
+  }
+
+  /** Put the next few forgotten disks on the instance's list, and come back until it has them all. */
+  private async listDisks(): Promise<void> {
+    if (this.disk?.owes() !== true) return;
+    try {
+      if (await this.disk.listNext()) await this.alarmBy(Date.now());
+    } catch (error) {
+      console.error("forgotten disks: not listed", this.ctx.id.name, error);
+      await this.alarmBy(Date.now() + FORGET_AGAIN_MS);
+    }
+  }
+
+  /** What the alarm is for but the forgotten disks. */
+  private async turn(): Promise<void> {
     const { kv } = this.ctx.storage;
     if (kv.get(FORGOTTEN) === "due")
       await this.forgetPage().catch(async (error: unknown) => {
@@ -417,7 +481,15 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     this.ctx.waitUntil(this.outbox.drain());
   }
 
-  /** End the container, then delete its folder a page at a time, until a list finds nothing. */
+  /** Save a codespace's disk now, and answer once it is: what's on it then is what a wake brings back. */
+  async saveDisk(): Promise<SavedAt> {
+    const of = this.ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of;
+    if (of === undefined || "agentId" in of)
+      throw new Error("ContainerDomain: no codespace's disk to save");
+    return await this.savedDisk().save();
+  }
+
+  /** End the container, forget its saved disk, then delete its folder a page at a time, until a list finds nothing. */
   private async forgetPage(): Promise<void> {
     const { ctx, env, container } = this;
     if (container?.running === true) {
@@ -425,6 +497,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       await ctx.storage.setAlarm(Date.now() + FORGET_AFTER_MS);
       return;
     }
+    // Only once it's stopped: from here nothing starts it, and its id goes on the list to remove.
+    this.disk?.forget();
     const name =
       ctx.id.name ??
       ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of.runnerId;
@@ -714,6 +788,6 @@ const sameMachine = (
     : !("agentId" in b) && a.codespace === b.codespace);
 
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
-meterRows(ContainerDomain, ["owe"]);
+meterRows(ContainerDomain, ["owe", "saveDisk"]);
 
 export { ContainerDomain, STAND_IN_EGRESS, githostOf };
