@@ -2344,6 +2344,8 @@ impl Runner {
         // has to be there, so any shell this misses is refused one.
         env.retain(|(n, _)| n != OWN_TERMINAL);
         if codespace && asked.is_none() {
+            env.retain(|(n, _)| n != "GITHOST_URL");
+            env.push(("GITHOST_URL".into(), self.cfg.host().to_string()));
             env.push((OWN_TERMINAL.into(), "1".into()));
         }
         // Its person's, not the session's: marked as that (sweep.rs), it'd be ended when the agent sleeps.
@@ -8141,7 +8143,10 @@ mod tests {
                 assert_eq!(value(&agents, k), v, "{k}");
             }
             // Only what the machine itself has, some of which (PATH, HOME) an agent's settings repeat.
-            assert_eq!(value(&mine, k), value(&launch, k), "{k}");
+            // (and githost's address, which gh.sh needs in both).
+            if k != "GITHOST_URL" {
+                assert_eq!(value(&mine, k), value(&launch, k), "{k}");
+            }
         }
         assert!(
             value(&agents, "GIT_AUTHOR_NAME")
@@ -8161,6 +8166,8 @@ mod tests {
         // goes in their home, never an agent's folder.
         let of_agents_machine = r.door_env(None, false).unwrap();
         assert_eq!(value(&mine, OWN_TERMINAL).as_deref(), Some("1"));
+        assert_eq!(value(&mine, "GITHOST_URL"), value(&agents, "GITHOST_URL"));
+        assert!(value(&mine, "GITHOST_URL").is_some());
         for env in [&agents, &of_agents_machine, &launch] {
             assert_eq!(value(env, OWN_TERMINAL), None);
         }
