@@ -83,6 +83,8 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/actions/workflows/[file].ts": 2,
   "[owner]/[repo]/blob/[...path].ts": 5, // GitHub's address: the repository (2) and the refs it starts with (1), plus the shell's fixed calls; a commit or HEAD asks nothing
   "[owner]/[repo]/tree/[...path].ts": 5,
+  "[owner]/[repo]/blame/[...path].ts": 5,
+  "[owner]/[repo]/commits/[...path].ts": 5,
   "[owner]/[repo]/edit.astro": 11, // the repository (2), then the branch's tip and the file (2); a post saves instead (1) and asks who else did when the edits overlap (1); a preview renders (≤3); plus the shell's fixed calls
   "[owner]/[repo]/upload.astro": 13, // the repository (2), then the branch's tip and the folder (2); a post reads the folder as it was opened (1) and commits (1), and only when it's refused the tip and folder again (2) and who changed the file meanwhile (1); plus the shell's fixed calls
   "[owner]/[repo]/upload/file.ts": 5, // a file the upload page sends ahead of its commit: the repository (2), then RepoService streaming it to storage (1), plus the shell's 2

@@ -14,11 +14,11 @@
 // it. A CI job's token (ghs_) has another shape, isn't looked for, and is refused once its job ends.
 //
 // Nothing is logged of a credential but its id.
-import type { SqlStorage } from "@cloudflare/workers-types";
 import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import * as ConnectorOps from "../connector/connector-ops.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
@@ -113,7 +113,7 @@ function revokeLeaked(
       revoked.push(id);
       continue;
     }
-    const connection = endConnection(sql, hash, now);
+    const connection = endConnection(context, hash, now);
     if (connection !== undefined) {
       const id = "connector:" + connection.id;
       tell(
@@ -153,10 +153,11 @@ function revokeLeaked(
  * token it issued; undefined when the hash names no live one, or its connection no longer stands.
  */
 function endConnection(
-  sql: SqlStorage,
+  context: Account.Context,
   hash: string,
   now: number,
 ): ConnectorSql.GrantRow | undefined {
+  const { sql } = context;
   const token =
     ConnectorSql.selectToken(sql, hash, "access") ??
     ConnectorSql.selectToken(sql, hash, "refresh");
@@ -168,7 +169,10 @@ function endConnection(
     return undefined;
   const grant = ConnectorSql.selectGrant(sql, token.grantId);
   if (grant === undefined || !ConnectorOps.stands(grant, now)) return undefined;
-  return ConnectorSql.revokeGrant(sql, grant.id, now) ? grant : undefined;
+  const ended = AuditActs.following(context, now, "credential-leaked", () =>
+    ConnectorSql.revokeGrant(sql, grant.id, now),
+  );
+  return ended ? grant : undefined;
 }
 
 /**
