@@ -344,7 +344,7 @@ const MAX_PRINCIPAL_JSON =
   MAX_CLAIMS_CHAIN * JSON_ID +
   // login: the longest of any kind.
   jsonStrings(1, MAX_LOGIN) +
-  // token.id, credential (a token's id or an app's name), the token's via and session.
+  // token.id, credential (a token's id or an app's name), the token's via or the app's connection, and session.
   jsonStrings(4, MAX_CLAIMS_NAME) +
   '"via":'.length +
   // the token's viaApp, with its via.
@@ -571,6 +571,11 @@ type ClaimsCredential =
   | {
       readonly kind: "connector";
       readonly app: string;
+      /**
+       * Which connection of theirs: its grant's id at their Account, so what's made through it can say so.
+       * Absent for now: every Worker reads it a deploy before auth writes it ("Changing the seal", above).
+       */
+      readonly connection?: string;
     }
   /**
    * What keeps a person's codespace's unpushed work once their access to its repository ended
@@ -1214,8 +1219,16 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
     case "browser":
       return hasOnly(value, ["kind"]) ? { kind: value.kind } : undefined;
     case "connector":
-      return hasOnly(value, ["kind", "app"]) && isName(value.app)
-        ? { kind: "connector", app: value.app }
+      return hasOnly(value, ["kind", "app", "connection"]) &&
+        isName(value.app) &&
+        (value.connection === undefined || isName(value.connection))
+        ? {
+            kind: "connector",
+            app: value.app,
+            ...(value.connection === undefined
+              ? {}
+              : { connection: value.connection }),
+          }
         : undefined;
     case "keep":
       return hasOnly(value, ["kind", "codespace", "repo"]) &&
