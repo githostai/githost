@@ -24,7 +24,7 @@
 // serve githost. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
 // --list says what would run. --no-tests runs no test at all, guards included: whoever asks chose their own, and
 // main's run has the rest. For a migration it says which guards to run by hand. --types checks the types and
-// nothing else: what a merge of main into a checked change can break. --quick is the steps that take seconds.
+// nothing else, .astro files aside: what a merge of main into a checked change can break. --quick is the steps that take seconds.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -329,14 +329,14 @@ if (
     );
 }
 
+// The pages' own checker starts from nothing each time: 409 of the 509 s a look after a merge took on the shared Mac
+// (2026-12-20). The whole check has it, and main's run of every suite.
+const soon = steps.filter((s) => s.name !== "types-pages");
 const wanted = args.includes("--types")
-  ? steps.filter((s) => /^(?:astro-)?types/.test(s.name))
+  ? soon.filter((s) => /^(?:astro-)?types/.test(s.name))
   : args.includes("--quick")
-    ? // The pages' own checker takes minutes.
-      steps.filter(
-        (s) =>
-          /^(?:scans|format|lint|astro-types|types)/.test(s.name) &&
-          s.name !== "types-pages",
+    ? soon.filter((s) =>
+        /^(?:scans|format|lint|astro-types|types)/.test(s.name),
       )
     : steps;
 console.log(
