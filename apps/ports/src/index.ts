@@ -8,6 +8,7 @@ import type {
 import * as PortClient from "@githost/auth/port-client";
 import { appsApart } from "@githost/lib/app-address";
 import { HttpError } from "@githost/lib/http-error";
+import { chargeVerify } from "@githost/lib/shed";
 import type { PortsEnv } from "./env.ts";
 import { Grants, serve, type PortsDeps } from "./serve.ts";
 import { portClaim } from "./sign.ts";
@@ -24,7 +25,7 @@ const isSocket = (v: unknown): v is WorkersWebSocket =>
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
 
-function depsOf(env: PortsEnv, rid: string): PortsDeps {
+function depsOf(env: PortsEnv, req: Request, rid: string): PortsDeps {
   const auth = async () => ({
     AccountDomain: env.AccountDomain,
     token: await portClaim(env.SERVICE_KEYS, rid),
@@ -32,6 +33,11 @@ function depsOf(env: PortsEnv, rid: string): PortsDeps {
   return {
     apps: appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN),
     githost: env.PUBLIC_ORIGIN,
+    admit: async () =>
+      await chargeVerify(
+        env.VerifyLimiter,
+        req.headers.get("cf-connecting-ip"),
+      ),
     takePass: async (at, code, state) => {
       const accountId = PortClient.holderOf("code", code);
       if (accountId === undefined) throw notFound();
@@ -66,7 +72,7 @@ export default {
   async fetch(req, env) {
     const rid = req.headers.get("cf-ray") ?? crypto.randomUUID();
     try {
-      return await serve(req, depsOf(env, rid), grants, Date.now());
+      return await serve(req, depsOf(env, req, rid), grants, Date.now());
     } catch (e) {
       // The address alone: what an app's paths and queries say is its person's.
       console.error("ports: 500 for", new URL(req.url).host, rid, e);

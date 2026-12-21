@@ -6,6 +6,7 @@
 // which slots are old, since every delivery and acknowledgment would write it: a walk reads them all by
 // key, a page a turn, and begins again once the oldest it kept expires, at least a week on. So a slot may
 // outlast its thread by that week, and nothing reads it. Pure SQL, no subrequest, no await.
+import * as WakeSql from "../wake/wake-sql.ts";
 import type * as Queue from "@githost/lib/queue";
 import type * as Ctx from "../inbox-context.ts";
 import * as InvolvedSql from "../involved/involved-sql.ts";
@@ -80,6 +81,7 @@ function walkSlots(context: Ctx.Context, now: number): number | null {
   if (gone.length > 0) {
     SlotsSql.dropAll(sql, gone);
     AsksSql.forgetAll(sql, gone);
+    WakeSql.forgetAcks(sql, gone);
   }
   const last = rows.at(-1);
   if (last !== undefined && rows.length === PRUNE_PAGE) {
