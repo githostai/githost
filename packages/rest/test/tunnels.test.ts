@@ -125,7 +125,7 @@ void describe("the Dev Tunnels management API", () => {
           getByName: (name: string) => {
             const inner = domain.getByName(name);
             return {
-              fetch: (input: string, init?: RequestInit) => {
+              fetch: (...[input, init]: Parameters<typeof inner.fetch>) => {
                 const sent = init?.body;
                 if (typeof sent === "string")
                   asked.push(Reflect.get(Object(JSON.parse(sent)), "ports"));
