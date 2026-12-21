@@ -2521,6 +2521,86 @@ describe("membership", () => {
     await res.text();
   });
 
+  it("invites only someone who isn't a member: an owner keeps their role, the last of them or one of several", async () => {
+    const roleOf = async (id: number): Promise<unknown> =>
+      await runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ role: string }>(
+              "SELECT role FROM members WHERE account_id = ?",
+              id,
+            )
+            .toArray()[0]?.role,
+      );
+    const invite = async (inviteeId: number) =>
+      await call(t(), "POST", "/reach/invitations", as("person"), {
+        kind: "org",
+        repoId: null,
+        inviteeId,
+        role: "member",
+      });
+    for (const several of [false, true]) {
+      if (several)
+        await ok(
+          t(),
+          "PUT",
+          "/reach/members/" + String(A.member),
+          as("person"),
+          {
+            role: "owner",
+          },
+        );
+      // An owner, themselves among them, and a member are each refused.
+      for (const id of [A.person, A.member]) {
+        const res = await invite(id);
+        expect(res.status).toBe(422);
+        expect(await res.text()).toContain("already-a-member");
+      }
+      expect(await roleOf(A.person)).toBe("owner");
+      expect(await roleOf(A.member)).toBe(several ? "owner" : "member");
+      // One made before they were a member (written as an older githost could): accepting it ends
+      // it, and their role stays.
+      await runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: TenantDomain, state: DurableObjectState) => {
+          seeded(state, () => {
+            state.storage.sql.exec(
+              "DELETE FROM invitations WHERE invitee_id = ? AND kind = 'org'",
+              A.person,
+            );
+            state.storage.sql.exec(
+              "INSERT INTO invitations (invite_id, kind, repo_id, invitee_id, role, invited_by, created_at, expires_at) " +
+                "VALUES (90, 'org', NULL, ?, 'member', ?, 0, ?)",
+              A.person,
+              A.member,
+              Date.now() + 86_400_000,
+            );
+          });
+        },
+      );
+      const accepted = await call(
+        t(),
+        "POST",
+        "/reach/invitations/90/accept",
+        as("person"),
+      );
+      expect(accepted.status).toBe(422);
+      await accepted.text();
+      expect(await roleOf(A.person)).toBe("owner");
+      const left = await runInDurableObject(
+        env.TenantDomain.getByName(t()),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec("SELECT invite_id FROM invitations WHERE invite_id = 90")
+            .toArray().length,
+      );
+      expect(left).toBe(0);
+    }
+    // Someone who isn't a member is invited, and joins, as before.
+    expect((await invite(A.stranger)).status).toBe(201);
+  });
+
   it("lets the person who owns an invited agent accept for it, as the directory names its owner", async () => {
     // The agent as the directory has it: person's.
     await addAccount(env.directory, { id: A.person, login: "mona" });
@@ -3481,6 +3561,50 @@ describe("agents' grants", () => {
   });
 
   const ANY_NUMBER: unknown = expect.any(Number);
+
+  it("answers a stopped agent on no route, asked by itself or by a Worker for it", async () => {
+    const t = tenantName("person");
+    const own = async (stopped: boolean): Promise<string> =>
+      await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...principal("agent"),
+          ...(stopped ? { stopped: { at: 5, by: "mona" } } : {}),
+        },
+      });
+    const through = async (seal: string): Promise<string> =>
+      await testSeal({
+        iss: "api",
+        key: TEST_KEYS.apiPrivate,
+        sub: { kind: "service", purpose: "reach", on: seal },
+      });
+    const ask = async (
+      method: string,
+      path: string,
+      seal: string,
+    ): Promise<unknown> => {
+      const res = await env.TenantDomain.getByName(t).fetch(
+        "https://tenant.local" + path,
+        { method, headers: { Authorization: "Bearer " + seal } },
+      );
+      const text = await res.text();
+      return text.startsWith("{")
+        ? field(JSON.parse(text) as unknown, "type")
+        : undefined;
+    };
+    const stopped = await own(true);
+    const seals = [stopped, await through(stopped)];
+    for (const { method, path } of TENANT_ROUTES)
+      for (const seal of seals)
+        expect(await ask(method, path, seal), method + " " + path).toBe(
+          "agent-stopped",
+        );
+    // Not stopped, the same agent gets past the door.
+    const well = await own(false);
+    for (const path of ["/reach/members/which", "/reach/teams/which"])
+      expect(await ask("POST", path, well), path).not.toBe("agent-stopped");
+  });
 
   it("keeps an agent's stop with its grant until it's started again; one it can't read refuses the agent", async () => {
     const t = tenantName("person");
@@ -8943,6 +9067,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       title: "PR " + String(number),
       authorId: A.person,
       authorRelation: "none",
+      blocked: false,
+      blocking: false,
       involved: [],
       assignees: [],
       requested: [],
@@ -9216,6 +9342,73 @@ describe("the feed and reviews, as a reader sees them", () => {
       [3, "owner"],
       [2, "member"],
     ]);
+  });
+
+  it("finds the issues that are blocked or block one as their Repo last said, and only the issues a search is held to", async () => {
+    const t = await fill();
+    const issue = (
+      seq: number,
+      number: number,
+      blocked: boolean | null,
+      blocking: boolean | null,
+    ): Ingest.StreamEvent =>
+      review(seq, number, {
+        kind: "issue",
+        title: "Issue " + String(number),
+        blocked,
+        blocking,
+      });
+    await deliver(t, orgStream, [
+      issue(8, 41, true, false),
+      issue(9, 42, false, true),
+      issue(10, 43, true, true),
+      issue(11, 44, null, null),
+    ]);
+    const numbers = async (query: string): Promise<number[]> =>
+      reviewsOf(
+        await ok(t, "GET", "/reviews?state=all" + query, as("person")),
+      ).reviews.map((r) => r.number);
+    expect(await numbers("&blocked=true")).toEqual([43, 41]);
+    expect(await numbers("&blocking=true")).toEqual([43, 42]);
+    expect(
+      await numbers(
+        "&blocked=true&blocking=true&repoId=" + String(REPOS.orgRepo),
+      ),
+    ).toEqual([43]);
+    // Another issue closed: those it moved, in one event, and none this doesn't hold.
+    await deliver(t, orgStream, [
+      {
+        type: "review/blocks",
+        seq: 12,
+        at: T0 + 12,
+        repoId: REPOS.orgRepo,
+        issues: [
+          { number: 41, blocked: false, blocking: false },
+          { number: 44, blocked: true, blocking: false },
+          { number: 77, blocked: true, blocking: true },
+        ],
+      },
+    ]);
+    expect(await numbers("&blocked=true")).toEqual([44, 43]);
+    const among = (...keys: readonly (readonly [number, number])[]): string =>
+      "&among=" + encodeURIComponent(JSON.stringify(keys));
+    const named = among(
+      [REPOS.orgRepo, 42],
+      [REPOS.orgRepo, 41],
+      [REPOS.orgRepo, 999],
+      [REPOS.personRepo, 43],
+    );
+    expect(await numbers(named)).toEqual([42, 41]);
+    expect(await numbers(named + "&q=42")).toEqual([42]);
+    expect(await numbers(named + "&blocking=true")).toEqual([42]);
+    expect(await numbers(among())).toEqual([]);
+    const refused = await call(
+      t,
+      "GET",
+      "/reviews?among=" + encodeURIComponent("[[1]]"),
+      as("person"),
+    );
+    expect(refused.status).toBe(400);
   });
 
   it("adds the people a restored repository says an entry has had, and none to one it doesn't hold", async () => {
@@ -10488,6 +10681,8 @@ describe("the feed and reviews, as a reader sees them", () => {
           title: "Carriers",
           authorId: A.agent,
           authorRelation: "none",
+          blocked: false,
+          blocking: false,
           involved: [],
           assignees: [],
           requested: [],
@@ -15507,6 +15702,8 @@ describe("retention", () => {
           title: "old and closed",
           authorId: A.person,
           authorRelation: "none",
+          blocked: false,
+          blocking: false,
           involved: [A.person],
           assignees: [A.person],
           requested: [],
@@ -15537,6 +15734,8 @@ describe("retention", () => {
           title: "old and open",
           authorId: A.person,
           authorRelation: "none",
+          blocked: false,
+          blocking: false,
           involved: [],
           assignees: [],
           requested: [],
@@ -16423,6 +16622,13 @@ describe("repository facts, and the updated and pushed orders", () => {
 
 describe("search facts", () => {
   beforeEach(buildWorld);
+  // One store for every test, and a repository that has moved keeps its row there.
+  beforeEach(async () => {
+    await env.facts
+      .prepare("DELETE FROM repo_facts WHERE id = ?")
+      .bind(REPOS.personRepo)
+      .run();
+  });
   const t = (): string => tenantName("person");
   // The write waits COALESCE_MS for more changes; here it's due at once.
   const settle = async (tenant = t()): Promise<void> => {
@@ -16629,7 +16835,8 @@ describe("search facts", () => {
         why: "repository-purged",
         cause: null,
       }),
-    ).toBeNull();
+      // One that has moved keeps a blank row, which stops an owner it left from bringing it back.
+    ).toMatchObject({ public: 0, name: "", fullName: "/", description: null });
     expect(await listed(t())).toEqual([]);
   });
 
@@ -16654,11 +16861,26 @@ describe("search facts", () => {
     await settle(org);
     const moved = await row();
     expect(moved).toMatchObject({ tenant: A.org, public: 0, name: "" });
-    expect(moved?.stateV).toBeGreaterThan(first?.stateV ?? Infinity);
+    // The old owner's Tenant, which hasn't heard that it left, applies a late event of it and its
+    // owner's new name: both marked after the new one's write, and the second a rewrite.
+    await deliver(t(), stream, [facts(900_001, "Late")]);
+    await settle();
+    expect(await row()).toEqual(moved);
+    await deliver(t(), { kind: "account", id: A.person }, [
+      {
+        type: "account/renamed",
+        seq: 3,
+        at: 0,
+        accountId: A.person,
+        login: "lisa",
+      },
+    ]);
+    await settle();
+    expect(await row()).toEqual(moved);
     await deliver(t(), stream, [
       {
         type: "repo/removed",
-        seq: 900_001,
+        seq: 900_002,
         at: 0,
         repoId: REPOS.personRepo,
         why: "repository-transferred",
