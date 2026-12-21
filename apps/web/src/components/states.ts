@@ -88,6 +88,8 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     // The agent's line (githost#145): between turns it's done for now, whatever its machine is
     // doing; reaching it brings it back, so no machine state shows.
     done: { v: "default", icon: "check", word: "Done for now" },
+    // Between turns, and it said it can't go on without someone's answer: theirs to act on, so attention.
+    asking: { v: "attention", icon: "comment", word: "Waiting for you" },
     stopping: { v: "attention", icon: "clock", word: "Stopping" },
     ended: { v: "default", icon: "dot-fill", word: "Ended" },
     failed: { v: "danger", icon: "x-circle", word: "Failed to start" },

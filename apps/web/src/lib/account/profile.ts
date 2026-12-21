@@ -1458,6 +1458,21 @@ async function profileOf(
       },
       agent.ownerType === "Organization",
       Date.now(),
+      // Its home lists every repository it has a role in, unless there are more pages of them.
+      (id) => {
+        const name = repo(id);
+        return name === undefined ||
+          !reads(name) ||
+          repos === null ||
+          repos.next !== null ||
+          tab !== "overview" ||
+          agent.ownerType === "Organization" ||
+          repos.repos.some((r) => r.repoId === id)
+          ? undefined
+          : isPublic(name)
+            ? "public"
+            : "private";
+      },
     ),
     narrowed: narrowed.map((n) => {
       const name = repo(n.repoId);

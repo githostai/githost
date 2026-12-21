@@ -4969,6 +4969,46 @@ const TENANTS: Record<
         made: [],
       });
     }
+    // ledger-bot's: ada asked, and it answered with what it needs from her.
+    if (
+      method === "GET" &&
+      url.pathname === "/timeline" &&
+      url.searchParams.get("accountId") === String(LEDGER) &&
+      url.searchParams.get("with") === null
+    ) {
+      const one = (id: string, ago: number, sent: boolean, text: string) => ({
+        id,
+        at: Date.now() - ago * 60_000,
+        agentId: LEDGER,
+        kind: "message",
+        direction: sent ? "sent" : "received",
+        fromId: sent ? LEDGER : 101,
+        fromKind: sent ? "agent" : "user",
+        toId: sent ? 101 : LEDGER,
+        toKind: sent ? "user" : "agent",
+        text,
+        session: "s14",
+        via: null,
+        steering: !sent,
+        heard: sent ? null : { at: Date.now() - 9 * 60_000, session: "s14" },
+      });
+      return json({
+        latest: null,
+        made: [],
+        events: [
+          one(
+            "l2",
+            5,
+            true,
+            "The ledger is balanced, but I can't push it: **`acceptance/atlas` refuses my push**.\n\n**What I need from you:** a role there that can write, and one that can open pull requests.\n\n- `march.csv` is ready\n- its tests pass",
+          ),
+          one("l1", 10, false, "Balance March, then open a pull request."),
+        ],
+        next: null,
+        retainedSince: 0,
+        unheard: null,
+      });
+    }
     if (
       method === "GET" &&
       url.pathname === "/timeline" &&
@@ -5144,6 +5184,13 @@ const TENANTS: Record<
         running: 1,
         runs: [{ repoId: 7, runId: 23, name: "ship" }],
       });
+    // ledger-bot has a role nowhere yet.
+    if (
+      method === "GET" &&
+      url.pathname === "/views/repos" &&
+      url.searchParams.get("accountId") === String(LEDGER)
+    )
+      return json({ repos: [], next: null });
     if (method === "GET" && url.pathname === "/views/repos")
       return url.searchParams.get("accountId") !== String(BUILDER)
         ? json({ type: "not-found", message: "No such agent here" }, 404)
