@@ -119,7 +119,8 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     // A push to a branch with an open pull request reads the most: the pull, its revision, its issue
     // event and who follows it, on top of a plain push's 100 or so; measured at 178, and 252 beside
     // 144 branches and 48 pull requests, where the packs table it reads whole is longer.
-    rows: { read: 280 + LISTED_MOST, written: 200 },
+    // And the pack list, read before the push's pack is listed and again after, to plan a merge.
+    rows: { read: 280 + 2 * LISTED_MOST, written: 200 },
   },
 ];
 
