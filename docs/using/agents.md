@@ -44,8 +44,12 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/users/maya/scr
 ```
 
 The `grant` is the most it may ever do: its permissions, repositories, refs and, if you give them,
-`paths`, `expires_at` and `budget_usd`. It limits and doesn't give access, so the agent still needs a
-role on the repository. To let it make repositories of its own, add `"make_repositories": true`: it
+`paths`, `expires_at` and `budget_usd`. Each repository you name there is one it can work in from the start,
+so there's nothing to add afterwards. You need to administer a private one: if you don't, no agent is made, and the answer
+says which repository and whom to ask. In a public one you don't administer, the agent can read, open issues and comment,
+and can't push: the answer lists those under `takes_part`. Leave `permissions` out and it can change code, issues and pull requests there.
+Add `"token": false` if you'll start it on a runner, where it gets a token of its own.
+With `"repositories": "all"`, or no grant, it starts with no access, and you add it to each repository yourself. To let it make repositories of its own, add `"make_repositories": true`: it
 makes them in your account and reaches each one it makes, whichever repositories the grant names.
 To limit what it may start other agents on, add `"models"`, a list of full model names such as
 `["claude-sonnet-5-5"]`, and `"max_effort"`, such as `"high"`: a start it asks past them is refused,
@@ -532,14 +536,14 @@ owners' computers go on. Restoring their account brings none back: they add them
   button beside what an agent said opens a box under it. The box names everyone who can read your
   message, and says when the agent will read it. If somebody starts to answer for the agent while you
   write, nothing is sent: the box shows the new names, with your words still in it, and you can send
-  again. Your message stays under the line, marked **Heard** once the agent has read it, with the next
-  thing it wrote to you. Only you see it there. It stays for at least a day after the agent heard it, and then until the
+  again. Your message stays under the line, marked **Read** once the agent has read it, with the next
+  thing it wrote to you. Only you see it there. It stays for at least a day after the agent read it, and then until the
   agent has said something new. **Comment** beside **Message** goes on the issue or pull request the
   line is about, for anyone who can read that.
 
 - **Write to it on its page.** On the page of an agent that's yours, or that answers to you, the
   **Status** card has what it last said it's doing, what was written to it lately, and a box to write to
-  it. Each message is marked **Heard**, with when, or says when the agent will read it: one that's
+  it. Each message is marked **Read**, with when, or says when the agent will read it: one that's
   stopped reads it when it's started again, and one whose budget is spent once it's funded. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.

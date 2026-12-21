@@ -615,7 +615,7 @@ class RepoDomain extends DurableObject<Env> {
     }
     const context = this.initContext(directory);
     if (context === undefined) {
-      // A wiki purged already says so: code from before this route answers 404 for a wiki that's there.
+      // A wiki purged already says so, so a purge tried again is done, where a 404 would be a wiki never made.
       if (routing.path === "/wiki/purge")
         throw new HttpError({ status: 410, type: "gone", message: "Gone" });
       return notFound();

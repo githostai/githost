@@ -135,12 +135,12 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
       {target && <Reactions reactions={reactions} target={target} can={canReact} anchor={id} />}
     </div>}
     {heard.length > 0 && editing === undefined && (
-      <ul class="comment-heard" aria-label="Who has heard it">
+      <ul class="comment-heard" aria-label="Who has read it">
         {heardYet.map((m) => (
-          <li class="heard-yes"><Icon name="check" /><AgentName class="heard-who" login={m.agent} /> heard it {m.session !== null ? <a href={sessionPath(m.agent, m.session)}><Time at={ms(m.at ?? "")} /></a> : <Time at={ms(m.at ?? "")} />}</li>
+          <li class="heard-yes"><Icon name="check" /><AgentName class="heard-who" login={m.agent} /> read it {m.session !== null ? <a href={sessionPath(m.agent, m.session)}><Time at={ms(m.at ?? "")} /></a> : <Time at={ms(m.at ?? "")} />}</li>
         ))}
         {notYet.map((m) => (
-          <li class="heard-not"><span class="heard-dot" aria-hidden="true"></span><AgentName class="heard-who" login={m.agent} /> hasn't heard it yet</li>
+          <li class="heard-not"><span class="heard-dot" aria-hidden="true"></span><AgentName class="heard-who" login={m.agent} /> hasn't read it yet</li>
         ))}
       </ul>
     )}

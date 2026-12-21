@@ -105,6 +105,7 @@
     "objects/2",
     "repo-retention/1",
     "mirror/1",
-    "secret-scanning/1"
+    "secret-scanning/1",
+    "secret-scanning/2"
   ]
 }
