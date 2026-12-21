@@ -105,6 +105,9 @@ const TENANT_TABLES: OwnerTables = {
       "work in flight: changes of a team that team_ranks hasn't caught up with",
     agent_keys_above:
       "derived from agent_keys and each agent's chain by triggers, so it's made again as those are restored",
+    codespaces_access:
+      "who the organization lets use codespaces on its private repositories: its owners' to set again",
+    codespaces_users: "the people it chose for that",
     tenant:
       "which account this object is: the target's is made with the account",
 

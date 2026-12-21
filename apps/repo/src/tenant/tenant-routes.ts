@@ -142,7 +142,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "POST",
     path: "/directory/repos/by-name",
-    whileStopped: true,
     accepts: [principal, service(["repo"], "resolve")],
     subrequests: 1,
     summary: "≤100 names to repositories, ranked for the principal.",
@@ -153,7 +152,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "GET",
     path: "/directory/repos/shown",
-    whileStopped: true,
     accepts: [service(["repo"], "shown")],
     subrequests: 0,
     summary:
@@ -164,7 +162,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "GET",
     path: "/directory/repos/:repoId/agents",
-    whileStopped: true,
     accepts: [service(["repo"], "shown")],
     subrequests: 0,
     summary:
@@ -299,7 +296,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/mentioned",
-    whileStopped: true,
     accepts: [service(["api", "web"], "reach")],
     subrequests: 0,
     summary:
@@ -424,7 +420,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/members/which",
-    whileStopped: true,
     accepts: [
       service(["auth"], "members"),
       service(["repo"], "members"),
@@ -593,7 +588,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/roles",
-    whileStopped: true,
     accepts: [
       service(["repo"], "authorize"),
       // api's collaborator reads, bounded by their viewer (reach-ops.ts rolesSeen): their own role on
@@ -609,7 +603,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/teams/which",
-    whileStopped: true,
     accepts: [
       service(["repo", "auth"], "teams"),
       // api's org routes, which name a team by slug: anyone inside, or a site administrator through
@@ -1014,7 +1007,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/approvers",
-    whileStopped: true,
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:
@@ -1232,6 +1224,17 @@ const TENANT_ROUTES: readonly Route[] = [
       "Limits, counters and warnings: for Account's billing, Repo's view (its administrators' plan warnings), or the owner (an org's owners).",
     rows: { read: 10, written: 0 },
   },
+  {
+    aspect: "usage",
+    method: "GET",
+    path: "/usage/deletion",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name. One pass over its agents' listing rows.",
+    // The listing's rows, one each, at most the agents cap (500 by default, 10,000 raised), and the plan's.
+    rows: { read: 10_100, written: 0 },
+  },
   // projects (GitHub's Projects: src/projects)
   {
     aspect: "projects",
@@ -1312,6 +1315,76 @@ const TENANT_ROUTES: readonly Route[] = [
       "The issue type deleted (an owner of the organization): an issue that carried it carries none. 204.",
     // The row and its index: no issue is touched (each repository reads the types again, issues-types.ts).
     rows: { read: 10, written: 6 },
+  },
+  // org-codespaces: who may use codespaces on a repository here
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/use",
+    accepts: [service(["auth"], "codespace-use")],
+    subrequests: 4,
+    summary:
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true}, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read any more). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
+    rows: { read: 30, written: 0 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/use/here",
+    accepts: [service(["repo"], "codespace-use")],
+    subrequests: 0,
+    summary:
+      "GET /codespaces/use's answer from this owner alone, for another Tenant whose repository is a private fork of ?repoId=.",
+    rows: { read: 30, written: 0 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/access",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Who may use codespaces on the organization's private and internal repositories: {visibility, chosen, total, next}, the people chosen by account id (?after=&limit=). An owner's.",
+    // A page (≤ 100), and a count of those chosen, a row each.
+    rows: { read: 130, written: 0, each: { read: 1, written: 0, most: 1_000 } },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "PUT",
+    path: "/codespaces/access",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{visibility, chosen?} (an owner): the setting, and exactly the people chosen where `chosen` is given (≤ 100, each a member or a collaborator here, 400 otherwise). 204.",
+    rows: {
+      read: 60,
+      written: 20,
+      each: { read: 10, written: 6, most: 1_100 },
+    },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "POST",
+    path: "/codespaces/access/users",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{ids} (an owner; ≤ 100): chosen too, while the setting is `selected_members` (422 otherwise, and past 1,000 chosen). 204.",
+    rows: {
+      read: 130,
+      written: 10,
+      each: { read: 10, written: 6, most: 1_100 },
+    },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "DELETE",
+    path: "/codespaces/access/users",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
+    rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
   },
   // settings: what someone set here, for the instance's backup
   {
@@ -1652,7 +1725,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The orgs the home reads, with their (sig, epoch) and the home account's role in each.",
-    rows: { read: 10, written: 0 },
+    // One each: every organization the account belongs to, in one pass (3 for 3, 30 for 30).
+    rows: { read: 100, written: 0 },
   },
   {
     aspect: "views",

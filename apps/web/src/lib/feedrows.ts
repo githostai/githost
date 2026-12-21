@@ -129,6 +129,30 @@ export function excerpt(body: string, max = 200): string {
   return s.length > max ? `${s.slice(0, max).trimEnd()}…` : s;
 }
 
+/**
+ * What a message says first, in one line: its words up to its first list, which run together read as stray dashes. A
+ * list the words lead into ("What I need:") is what they say, so it stays, as "a; b".
+ */
+export function gist(body: string, max = 240): string {
+  const lines = body.split(/\r\n|\r|\n/);
+  const item = /^\s*(?:[-*+]|\d+[.)])\s+/;
+  const kept: string[] = [];
+  const items: string[] = [];
+  for (const line of lines) {
+    if (item.test(line)) {
+      const before = kept.findLast((l) => l.trim() !== "");
+      if (before !== undefined && !/:[*_]*\s*$/.test(before)) break;
+      items.push(line.replace(item, "").trim());
+    } else if (items.length === 0) kept.push(line);
+    else if (line.trim() !== "") {
+      // A line indented under an item goes on with it; any other ends the list.
+      if (!/^\s/.test(line)) break;
+      items.push(`${items.pop() ?? ""} ${line.trim()}`);
+    }
+  }
+  return excerpt([...kept, items.join("; ")].join("\n"), max);
+}
+
 /** "tag v1.0.0", "branch main", "pull request #15": what a ref is, in words. */
 export function refWords(ref: string): {
   kind: "tag" | "branch" | "pull" | "ref";
