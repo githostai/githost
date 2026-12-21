@@ -1238,6 +1238,24 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete the organization (an owner in a session they signed in to; 403 sign-in-required for a token): org-v3 deleteOrg (≤2: the org from the directory, auth's PUT /deletion on the caller's seal). 202 `{}`, as GitHub's; its agents stop from auth's queue. Restorable for 90 days.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/restore",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2 + 4,
+    summary:
+      "Restore a deleted organization within its window (its owners, as DELETE): org-v3 restoreOrg (≤6: the deleted org from the directory's primary, auth's DELETE /deletion on the caller's seal, then rest getOrg's 4 for the answer). 404 for one that isn't deleted, or to anyone outside it.",
+  },
+  {
+    aspect: "rest",
     method: "PATCH",
     path: "/api/v3/orgs/:org",
     accepts: [raw],

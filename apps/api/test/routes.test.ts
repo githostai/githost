@@ -2071,6 +2071,20 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       OrgV3.BOUNDS.patchOrg,
     ],
     [
+      "DELETE",
+      "/api/v3/orgs/:org",
+      "/api/v3/orgs/acceptance",
+      undefined,
+      OrgV3.BOUNDS.deleteOrg,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/restore",
+      "/api/v3/orgs/gone/restore",
+      undefined,
+      OrgV3.BOUNDS.restoreOrg,
+    ],
+    [
       "GET",
       "/api/v3/orgs/:org/plan",
       "/api/v3/orgs/acceptance/plan",

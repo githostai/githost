@@ -115,6 +115,8 @@ export interface Names {
   readonly accounts: ReadonlyMap<number, Account>;
   /** Of the agents named, the retired ones: history still names them. */
   readonly retired: ReadonlySet<number>;
+  /** Of the agents named, those whose organization is deleted, until it's restored. */
+  readonly ownerDeleted: ReadonlySet<number>;
 }
 
 /**
@@ -164,7 +166,12 @@ export async function namesOf(
   );
   const accountSet = [...asked];
   if (repoSet.length === 0 && accountSet.length === 0)
-    return { repos: new Map(), accounts, retired: new Set() };
+    return {
+      repos: new Map(),
+      accounts,
+      retired: new Set(),
+      ownerDeleted: new Set(),
+    };
   const rows = await batch(deps.directory, [
     ...chunks(repoSet).map(reposByIdsQuery),
     ...chunks(accountSet.filter((id) => !isAgentId(id))).map(
@@ -174,6 +181,7 @@ export async function namesOf(
   ]);
   const repos = new Map<number, DirectoryRepo>();
   const retired = new Set<number>();
+  const ownerDeleted = new Set<number>();
   // The kinds share one batch of chunks, so each row tells its kind by its columns: only
   // accounts have a login, and of the others only repositories their owner's login version.
   for (const r of rows.flat()) {
@@ -198,9 +206,10 @@ export async function namesOf(
         owner: { login: r.owner, type: r.owner_type },
       });
       if (r.retired_at !== null) retired.add(r.id);
+      if (typeof r.owner_deleted_at === "number") ownerDeleted.add(r.id);
     }
   }
-  return { repos, accounts, retired };
+  return { repos, accounts, retired, ownerDeleted };
 }
 
 /** The directory account a login names (an old login follows its rename), or 404. 1 call. */

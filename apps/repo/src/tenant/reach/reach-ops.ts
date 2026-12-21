@@ -209,7 +209,8 @@ function narrowing(
  * The lowest rank over a principal and its chain (`accounts`, the principal first) here: an agent's
  * own rows, at most its person's role (ReachSql.lowestRank), and what its own rows alone give. An
  * organization's own agent with no person in its chain (none is made so: a person or the organization
- * starts every chain) has nothing.
+ * starts every chain) has nothing. Nor has anyone while the organization is deleted (githost#362),
+ * whoever asks: a repository that still has its id asks here, so no request that holds one gets in.
  */
 function judged(
   context: Tenant.Context,
@@ -224,7 +225,7 @@ function judged(
     accounts.every((id) => isAgentId(id)) &&
     DirectorySql.selectAccount(context.sql, principal)?.ownerId ===
       entity.tenantId;
-  return unrooted
+  return unrooted || entity.deletion !== undefined
     ? { lowest: 0, own: 0 }
     : ReachSql.judgedOn(context.sql, repoId, accounts);
 }
@@ -3216,6 +3217,7 @@ function approvers(
   except: number | null,
 ): ApproversAnswer {
   requireRepo(context, repoId);
+  if (context.entity.deletion !== undefined) return { ids: [] };
   return {
     ids: ReachSql.administrators(
       context.sql,
