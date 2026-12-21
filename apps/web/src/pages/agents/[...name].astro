@@ -61,6 +61,7 @@ import { alreadyFound } from "../../lib/already-found";
 import { flash, load } from "../../lib/page";
 import { atLeast, exactly, withParam, type Tally } from "../../lib/paging";
 import { expiresSoon } from "../../lib/tokens";
+import { firstStart } from "../../lib/first-start";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
 import { claudeHere, claudeKeyPath, startPost, type StartOutcome } from "../../lib/account/start";
@@ -529,9 +530,14 @@ const madeNames = made === null ? "" : (() => {
 })();
 const revokeTitle = madeCount === null ? `Revoke ${short} and every agent it made?` : madeCount === 0 ? `Revoke ${short}?` : `Revoke ${short} and the ${madeCount === 1 ? "agent" : `${madeCount} agents`} it made?`;
 const manageTokens = isSelf ? "/settings/tokens" : `/settings/tokens?${new URLSearchParams({ for: login })}`;
-// Straight after New agent (`made`): the form says what was made. Once it has worked, the address means nothing more.
+// Until it has first started, its start form says where it works and where it can't yet (lib/first-start.ts). Straight
+// after New agent the address says so (`made`), and which repositories wouldn't take it (`without`).
 const madeAsk = Astro.url.searchParams.get("made");
-const justMade = sessionForm === "start" && a !== null && madeAsk !== null && sessions.length === 0 ? { may: a.mayDo, modelUnset: madeAsk === "no-model", tokens: `${manageTokens}&new=1` } : null;
+const without = Astro.url.searchParams.getAll("without");
+const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ may: a.mayDo, made: madeAsk, without, has: a.repos === null || a.repos.next !== null ? null : a.repos.rows.map((r) => r.name), person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
+const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r])]);
+// It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
+const idleNew = tab === "overview" && canAct && a !== null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
 // owners', which only auth knows here.
 const mayCarry = me.kind === "user" && me.signedIn === true && a !== null && (a.agent.ownerType === "Organization" || a.agent.owner === me.name);
@@ -625,7 +631,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions"}>
+    <AgentHeader slot="header" {...head} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its codespace</Button>}
     </AgentHeader>
   )}
@@ -718,6 +724,12 @@ const haltRunner = live === undefined ? null : (() => {
   {a?.cascade && (
     <Flash title={a.cascade.kind === "revoke" ? "Revoking." : "Retiring."} class="profile-flash">
       {a.cascade.kind === "revoke" ? `The agents below ${who} are being revoked, a few at a time.` : `What ${who} held is moving up to its creator, a few at a time.`} This page shows it until it's done.
+    </Flash>
+  )}
+  {idleNew && (
+    <Flash title={`${short} has nothing to do yet.`} class="profile-flash">
+      Say what it should do, and githost starts it.
+      <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>What should it do?</Button>
     </Flash>
   )}
   {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
@@ -999,7 +1011,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} made={justMade} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name, justMade !== null ? { made: madeAsk ?? "1" } : {})} cancel={justMade !== null ? here : sessionsPath(name)} />
+        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} cancel={first?.made === true ? here : sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, whose)}.` : <>Runs {placeWords(place.holds, runners, whose)}.</>}{" "}

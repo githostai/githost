@@ -55,13 +55,6 @@ export interface ShownToken {
   readonly view: Credential.View;
 }
 
-/** An agent just made that some of the repositories named for it wouldn't take after all. */
-export interface MadeShort {
-  readonly login: string;
-  /** The ones it wasn't given, as `owner/name`. */
-  readonly notGiven: readonly string[];
-}
-
 const accountAccess = async (s: Services, on: string | null) => ({
   AccountDomain: (await s.env()).AccountDomain,
   token: on ?? undefined,
@@ -226,8 +219,7 @@ export function newAgentSecrets(
 
 /**
  * The agents pages' POST (create, revoke, restore), for /settings/agents and /orgs/:org/agents:
- * where to redirect (303), why the create form was refused, an agent made without some of the
- * repositories named for it, or a restored one's token to show once. auth decides
+ * where to redirect (303), why the create form was refused, or a restored agent's token to show once. auth decides
  * who may: a refusal other than a bad name comes back as a `failed=` flash; a 5xx throws.
  */
 export async function agentsAction(
@@ -237,7 +229,6 @@ export async function agentsAction(
 ): Promise<
   | { redirect: string }
   | { refused: RefusedAgent }
-  | { short: MadeShort }
   | { shown: ShownToken }
   | null
 > {
@@ -318,20 +309,15 @@ export async function agentsAction(
           if (!(e instanceof HttpError)) throw e;
           unset = true;
         }
-      if (made.notGiven.length > 0)
-        return {
-          short: {
-            login: made.agent.login,
-            notGiven: typed.filter((_, i) =>
-              made.notGiven.includes(ids[i] ?? NO_REPOSITORY),
-            ),
-          },
-        };
+      // What it wasn't given after all goes with it, for the start form to say before it's given any work.
+      const without = typed.filter((_, k) =>
+        made.notGiven.includes(ids[k] ?? NO_REPOSITORY),
+      );
       return {
-        redirect: sessionsPath(made.agent.login, {
+        redirect: `${sessionsPath(made.agent.login, {
           start: "1",
           made: unset ? "no-model" : "1",
-        }),
+        })}${without.map((r) => `&without=${encodeURIComponent(r)}`).join("")}`,
       };
     }
     if (action === "revoke" || action === "restore") {

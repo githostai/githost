@@ -9,14 +9,14 @@
  * @example <AgentsPanel agents={page.items} total={page.total} here={here} tokensFor={tokensFor} manage heading="Agents you started" empty="…" />
  */
 import Login from "./Login.astro";
-import type { MadeShort, RefusedAgent, ShownToken } from "../lib/account/agents";
+import type { RefusedAgent, ShownToken } from "../lib/account/agents";
 import type { SecretChoices } from "../lib/secrets/secrets";
 import type { OwnedAgent } from "../lib/agents";
 import type { Tally } from "../lib/paging";
 import CloneUrl from "./CloneUrl.astro";
 import Count from "./Count.astro";
 import Pagination from "./Pagination.astro";
-import { agentPath, plural, repoSettingsPath, sessionsPath } from "../lib/format";
+import { agentPath, plural } from "../lib/format";
 import { Feed } from "@githost/repo/tenant";
 import Button from "./Button.astro";
 import NewAgentForm from "./agents/NewAgentForm.astro";
@@ -38,8 +38,6 @@ interface Props {
   at?: Record<string, string>;
   /** A restored agent's new token, shown once. */
   shown?: ShownToken | null;
-  /** An agent just made that some of its repositories wouldn't take. */
-  short?: MadeShort | null;
   /** The page's own URL, without a query: forms post here, confirmations link here. */
   here: string;
   /** An agent's tokens page (`?for=`), with an optional query. */
@@ -65,7 +63,7 @@ interface Props {
   /** The empty list's text. */
   empty: string;
 }
-const { agents, total, previous, following, at = {}, shown = null, short = null, here, tokensFor, manage = false, heading, showForm = false, refused = null, org = null, repo = null, secrets, confirm = null, confirmLogin = null, empty } = Astro.props;
+const { agents, total, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, showForm = false, refused = null, org = null, repo = null, secrets, confirm = null, confirmLogin = null, empty } = Astro.props;
 // Revoked last; the rest in auth's order, by name (a stable sort).
 const rows = [...agents].sort((a, b) => Number(a.revoked) - Number(b.revoked));
 const target = manage ? agents.find((a) => a.login === confirmLogin) : undefined;
@@ -88,13 +86,6 @@ const QUIET_MS = 90 * 86_400_000;
     <span class="ap-terms">{shown.view.expiresAt !== null ? <>Expires <Time at={shown.view.expiresAt} format="date" /></> : "Doesn't expire"} · <a href={tokensFor(shown.agent)}>change it in Tokens</a></span>
   </Flash>
 )}
-{short !== null && (
-  <Flash variant="attention" title={`${short.login} is made, but it doesn't have access everywhere you named.`} focus>
-    Giving it access didn't work in {short.notGiven.map((r, i) => <>{i > 0 && (i === short.notGiven.length - 1 ? " and " : ", ")}<a href={repoSettingsPath(r, "access")}>{r}</a></>)}. Add it there, then say what it should do.
-    <Button slot="actions" size="sm" href={sessionsPath(short.login, { start: "1", made: "1" })}>Say what it should do</Button>
-  </Flash>
-)}
-
 {manage && showForm && <NewAgentForm here={here} org={org} refused={refused} secrets={secrets} repo={repo} />}
 
 <section aria-labelledby="agents-h" class="set-sec">

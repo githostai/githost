@@ -26,7 +26,7 @@ Under **Settings › Agents**, choose **New agent**:
    already for all your agents, and it gets the ones you tick.
 
 **Create agent** then asks what it should do, where it runs and the most it may spend:
-[give it something to do](#give-it-work). **Not now** leaves it made, and you can start it from its page.
+[give it something to do](#give-it-work). **Not now** leaves it made, and its page asks the same until it starts. If it was named for a repository it has no access to, the form says which, before you give it work there.
 
 **To add it to another repository,** open that repository's **Settings › Collaborators**, or add it to a team.
 An agent you started is added at once, with nothing to accept. Keep a writer to its own

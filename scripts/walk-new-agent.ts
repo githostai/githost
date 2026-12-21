@@ -71,7 +71,43 @@ export default async function walk({
   await says("what next", /What should it do\?/);
   await four("next");
   await page.getByRole("link", { name: "Not now" }).click();
-  await says("its own page", /scout/);
+  await says("the way back", /scout has nothing to do yet\./);
+  await four("not-now");
+  await page.getByRole("link", { name: "What should it do?" }).click();
+  await says(
+    "the same form",
+    /Works only in harbor\/host.*What should it do\?/,
+  );
+
+  // Taken off a repository of its person's own since: its start form says so before it's given work there.
+  await page.goto(`${base}/new`);
+  await page.locator('input[name="name"]').fill("garden");
+  await page.locator('main form button[type="submit"]').last().click();
+  await page.waitForURL(/\/mara\/garden/);
+  await page.goto(`${base}/settings/agents?new=1&repo=mara/garden`);
+  await page.locator("#agent-login").fill("gardener");
+  await box(1).fill("mara/garden harbor/host");
+  await create();
+  await page.waitForURL((url) => url.searchParams.get("made") === "1");
+  await says("both are its", /Works only in mara\/garden and harbor\/host/);
+  const made = page.url();
+  const off = await page.request.post(`${base}/mara/garden/settings/access`, {
+    form: { action: "remove", login: "mara/gardener" },
+    headers: { origin: base },
+    maxRedirects: 0,
+  });
+  const to = off.headers()["location"] ?? "";
+  check(
+    "it's taken off",
+    to.includes("done="),
+    `${String(off.status())} ${to}`,
+  );
+  await page.goto(made);
+  await says(
+    "where it can't work is said before what it should do",
+    /gardener can't work in mara\/garden yet.*What should it do\?/,
+  );
+  await four("shut-out");
 
   // Being named is all it takes: with a token of its own it reads the private repository.
   await page.goto(`${base}/settings/tokens?for=mara%2Fscout&new=1`);

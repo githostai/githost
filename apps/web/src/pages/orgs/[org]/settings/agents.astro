@@ -9,7 +9,7 @@ import AgentsPanel from "../../../../components/AgentsPanel.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { agentsAction, listOwned, type MadeShort, type RefusedAgent, type ShownToken } from "../../../../lib/account/agents";
+import { agentsAction, listOwned, type RefusedAgent, type ShownToken } from "../../../../lib/account/agents";
 import { readOrg } from "../../../../lib/account/orgs";
 import { exactly, keyAt, keyLinks, keyQuery, nameKey } from "../../../../lib/paging";
 import { orgAgentsPath, orgAgentsSettingsPath, settingsPath } from "../../../../lib/format";
@@ -23,13 +23,11 @@ const here = orgAgentsSettingsPath(o.login);
 const tokensFor = (login: string, q: Record<string, string> = {}) => `${settingsPath("tokens")}?${new URLSearchParams({ for: login, ...q })}`;
 
 let refused: RefusedAgent | null = null;
-let short: MadeShort | null = null;
 let shown: ShownToken | null = null;
 if (Astro.request.method === "POST") {
   const r = await agentsAction(services, await Astro.request.formData(), { owner: o, org: true, here });
   if (r !== null && "redirect" in r) return Astro.redirect(r.redirect, 303);
   if (r !== null && "refused" in r) refused = r.refused;
-  if (r !== null && "short" in r) short = r.short;
   if (r !== null && "shown" in r) shown = r.shown;
 }
 
@@ -60,7 +58,6 @@ const note = flash(Astro.url);
       heading={`${o.login}'s agents`}
       showForm={showForm}
       refused={refused}
-      short={short}
       repo={repoTyped(q.get("repo") ?? "")}
       org={o.login}
       confirm={q.get("confirm")}
