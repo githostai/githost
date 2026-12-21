@@ -6406,7 +6406,7 @@ const RUNNER_ROUTES: readonly Route[] = [
  * no caller step, and no seal. Each: the Account (1), and for the tunnel itself the agent's name (1).
  */
 const TUNNEL_PORTS_SUMMARY =
-  "githost keeps no ports (gh forwards inside its relay's SSH session): the agent's Account checks the token (1), then ";
+  "githost keeps no ports (gh forwards inside its relay's SSH session): the agent's Account checks the token (1), and asks the machine where ports are read; then ";
 const TUNNEL_ROUTES: readonly Route[] = [
   {
     aspect: "tunnels",
@@ -6423,7 +6423,8 @@ const TUNNEL_ROUTES: readonly Route[] = [
     path: "/tunnels/:tunnel_id/ports",
     accepts: [raw],
     subrequests: 1,
-    summary: TUNNEL_PORTS_SUMMARY + "{value: []}.",
+    summary:
+      TUNNEL_PORTS_SUMMARY + "{value: [...]}, what listens in the machine now.",
   },
   {
     aspect: "tunnels",
@@ -6431,7 +6432,9 @@ const TUNNEL_ROUTES: readonly Route[] = [
     path: "/tunnels/:tunnel_id/ports",
     accepts: [raw],
     subrequests: 1,
-    summary: TUNNEL_PORTS_SUMMARY + "the port as sent, echoed.",
+    summary:
+      TUNNEL_PORTS_SUMMARY +
+      "the port as sent, echoed; 403 `port-private-only` for one shared with others.",
   },
   {
     aspect: "tunnels",
@@ -6439,7 +6442,8 @@ const TUNNEL_ROUTES: readonly Route[] = [
     path: "/tunnels/:tunnel_id/ports/:port",
     accepts: [raw],
     subrequests: 1,
-    summary: TUNNEL_PORTS_SUMMARY + "404: none is kept.",
+    summary:
+      TUNNEL_PORTS_SUMMARY + "that port, or 404 while nothing listens on it.",
   },
   {
     aspect: "tunnels",
@@ -6447,7 +6451,9 @@ const TUNNEL_ROUTES: readonly Route[] = [
     path: "/tunnels/:tunnel_id/ports/:port",
     accepts: [raw],
     subrequests: 1,
-    summary: TUNNEL_PORTS_SUMMARY + "the port as sent, echoed.",
+    summary:
+      TUNNEL_PORTS_SUMMARY +
+      "the port as sent, echoed; 403 `port-private-only` for one shared with others.",
   },
   {
     aspect: "tunnels",

@@ -727,20 +727,24 @@ async function getCodespace(
   return response.json<Session.Codespace>();
 }
 
-/** `POST /codespace/tunnel`: whose tunnel a `ports` tunnel token opens, now. One subrequest. */
+/**
+ * `POST /codespace/tunnel`: whose tunnel a `ports` tunnel token opens, now, and with `ports`, what listens
+ * in its machine. One subrequest.
+ */
 async function codespaceTunnel(
   access: Client.AccountAccess,
   ref: Account.Ref,
   token: string,
-): Promise<{ readonly agentId: number; readonly by: number }> {
+  ports = false,
+): Promise<Session.OpenedTunnel> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/codespace/tunnel",
-    { json: { token } },
+    { json: { token, ports } },
   );
-  return response.json<{ readonly agentId: number; readonly by: number }>();
+  return response.json<Session.OpenedTunnel>();
 }
 
 /** `POST /codespace/start` or `/stop`: GitHub's start or stop, and the codespace after. One subrequest. */
