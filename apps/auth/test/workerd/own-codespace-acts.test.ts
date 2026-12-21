@@ -774,6 +774,32 @@ describe("gh's tunnel into it", () => {
         await tokenFor("connect", { ...own, codespace: two.id }),
       ),
     ).toBe(404);
+    // gh's relay alike: no connect token but this codespace's, for its person, minted here, brings it.
+    const wrongConnect: Readonly<Record<string, string>> = {
+      "for someone else": await tokenFor("connect", {
+        ...own,
+        codespace: one.id,
+        by: ACCOUNTS.stranger,
+      }),
+      "an agent's machine's": await tokenFor("connect", {
+        accountId: AGENT,
+        codespace: undefined,
+        by: ACCOUNTS.person,
+      }),
+      "its person's for an agent's machine": await tokenFor("connect", {
+        ...own,
+        codespace: undefined,
+      }),
+      "minted at another Account": await tokenFor("connect", {
+        accountId: ACCOUNTS.stranger,
+        codespace: one.id,
+        by: ACCOUNTS.stranger,
+      }),
+      "its ports token": right,
+      none: "",
+    };
+    for (const [what, token] of Object.entries(wrongConnect))
+      expect(await relay(one.name, token), what).toBe(404);
     // Once its person's access to its repository has ended, nothing opens.
     await sql((s) => {
       s.exec("UPDATE Codespace SET accessEndedAt = 5 WHERE id = ?", one.id);
