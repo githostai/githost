@@ -494,6 +494,9 @@ async function serve() {
       GITHOST_PUSH_ORIGINS: pushService.svc.origin,
       // Notifications without settling: the pages are read right after acting.
       GITHOST_NOTIFY_SETTLE: "0",
+      // People's own codespaces open, so their pages are measured at their most: closed, the Code menu's
+      // read answers 204 before reading anything, and New codespace reads nothing.
+      PEOPLES_CODESPACES: "open",
     },
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,

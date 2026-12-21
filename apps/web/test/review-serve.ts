@@ -48,7 +48,12 @@ const state = mkdtempSync(join(tmpdir(), "githost-web-review-"));
 const server = await startWorkers({
   workers: [
     { dir: app, text: { SERVICE_KEYS: makeKeys().service.web ?? "" } },
-    mockAuth(SIGN_IN, process.argv[3] !== "new"),
+    // SAVE=failed: saving ledger's unpushed work failed, rather than saved.
+    mockAuth(
+      SIGN_IN,
+      process.argv[3] !== "new",
+      process.env["SAVE"] === "failed",
+    ),
     mockRepo(),
   ],
   port: Number(process.argv[2] ?? 8790),

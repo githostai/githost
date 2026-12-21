@@ -66,6 +66,12 @@ export interface OwnCodespace {
    * unpushed work is saved (#474). Null while it lasts.
    */
   readonly accessEnded: number | null;
+  /** Once access ended, the branch its unpushed work was saved to on its repository, for its owners; null: not saved. */
+  readonly savedAs: string | null;
+  /** Saving that work failed, and githost keeps trying: the codespace is held meanwhile. */
+  readonly saveFailed: boolean;
+  /** Clones whose unpushed work githost can't save (a repository they can't push to, a remote elsewhere), by name. */
+  readonly unkept: readonly string[];
 }
 
 /** How long one stays after its person's access to its repository ended, waiting for that to come back. */
@@ -131,6 +137,10 @@ async function shown(
       expiresAt: c.expiresAt,
       standingBy: c.standingBy,
       agents: c.agents,
+      savedAs:
+        c.savedAs === null ? null : c.savedAs.replace(/^refs\/heads\//, ""),
+      saveFailed: c.save !== null && c.save.failed !== null,
+      unkept: c.save?.unkept ?? [],
       neverRan:
         c.setup === null &&
         c.git === null &&

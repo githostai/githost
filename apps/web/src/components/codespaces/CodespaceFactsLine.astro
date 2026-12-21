@@ -17,8 +17,11 @@ interface Props {
 }
 const { c } = Astro.props;
 const DAY = 24 * 3_600_000;
-/** Deleted for age within the week: from here on the row says so. */
-const ended = c.accessEnded === null ? null : c.accessEnded + ACCESS_GRACE_MS;
+/** When it goes once access ended: its own expiry (later while saving its work fails), else the week's grace. */
+const ended = c.accessEnded === null ? null : (c.expiresAt ?? c.accessEnded + ACCESS_GRACE_MS);
+const where = c.repo === null || c.repo === "lost" ? "its repository" : c.repo.name;
+/** "a", "a and b", "a, b and c". */
+const listed = (names: readonly string[]): string => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`);
 const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.now() < 7 * DAY ? c.expiresAt : null;
 ---
 <p class="cs-facts">
@@ -30,7 +33,15 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
   {c.agents > 0 && <span>{plural(c.agents, "agent")} there</span>}
   {c.standing === "standing_by" && c.state === "Shutdown" ? <span>Wakes when an agent starts</span> : c.neverRan ? <span>Made <Time at={c.createdAt} /></span> : <span>Last used <Time at={c.lastUsedAt} /></span>}
 </p>
-{ended !== null && <p class="cs-note">It won't open, because your access to {c.repo === null || c.repo === "lost" ? "its repository" : c.repo.name} ended. Given access again before <Time at={ended} format="date" />, you'll find it as you left it.</p>}
+{ended !== null && (
+  <p class="cs-note">
+    It won't open, because your access to {where} ended.
+    {c.savedAs !== null && <>{" "}What you hadn't pushed is saved there as <code>{c.savedAs}</code>, for its owners.</>}
+    {c.savedAs === null && c.saveFailed && <>{" "}githost couldn't save what you hadn't pushed there, and keeps trying.</>}
+    {c.unkept.length > 0 && <>{" "}What's in {listed(c.unkept)} isn't saved, because githost can't push there for you.</>}
+    {" "}Given access again before <Time at={ended} format="date" />, you'll find it as you left it.
+  </p>
+)}
 {c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}
 <style>
