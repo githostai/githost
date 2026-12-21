@@ -141,6 +141,16 @@ before a view filters or groups, so no view reads anything more. The stored copy
 nobody asking, such as a workflow's filter: a rename or a transfer queues one `project-items/carried` message, which
 tells every item's Project again a page at a time, and each telling carries the owner's account for the Project to name.
 
+A person's login changes the same way, but their issues are spread over any number of repositories, so nothing has a
+bounded list of them to tell. The copy keeps the login each person had when the issue last changed, and reads put it
+right instead. The same directory batch that says whose each repository is also names the people on the items being
+shown (authors, assignees, reviewers and creators, up to `MAX_PEOPLE_NAMED`), and `seen` gives each one their login as
+it is now. It also resolves the logins a filter names (`ProjectsFilter.loginsNamed`, up to `MAX_FILTER_LOGINS`) to
+accounts, an old login included. So `assignee:`, `author:` and `reviewers:` match by account, whichever login was
+typed. Auto-archive, which runs with nobody reading, asks the directory for its filter's accounts itself, only when
+the filter names people. A workflow that runs as an issue changes matches the copy just told, which already has the
+person's current login.
+
 A team's role on an organization's Project lives in the Project (`team_collaborators`, ≤ `MAX_TEAM_COLLABORATORS`),
 where its admin is checked. Membership is the Tenant's: the standing call the Project makes on every request already
 carries the Project's team ids, and the Tenant answers which of them the caller is in (`ReachSql.teamsAmong`, joined
