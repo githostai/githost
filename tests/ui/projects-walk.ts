@@ -3849,6 +3849,101 @@ try {
     await four("reader-table", main.path + "/views/1", ines.session);
   });
 
+  // A draft's text as it reads (#526): Markdown in its title and body, in a public Project of its own, on
+  // the table, board and roadmap and in its panel, for ines, who can only read it, and for rhea, who writes.
+  await section("drafts", async () => {
+    const md = await newProject("Pilot notes", []);
+    const board = await newView(md.path, "board");
+    const road = await newView(md.path, "roadmap");
+    await page.goto(BASE + road);
+    await page.getByRole("button", { name: "Add date fields" }).click();
+    await page.waitForURL(/done=/);
+    const me = await api<{ id: number }>("GET", "/user");
+    const made = await api<{ id: number }>(
+      "POST",
+      `/user/${String(me.id)}/projectsV2/${md.path.split("/").pop()}/drafts`,
+      {
+        title: "Print the `night` pilot guide",
+        body: "Before the **winter** timetable:\n\n- tide tables\n- the `VHF 12` channel\n\nAs in [the old guide](https://example.com/guide).",
+      },
+    );
+    const day = (n: number) =>
+      new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    await api("PATCH", `${md.rest}/items/${String(made.id)}`, {
+      fields: [
+        { id: (await fieldOf(md, "Start date")).id, value: day(-2) },
+        { id: (await fieldOf(md, "Target date")).id, value: day(5) },
+      ],
+    });
+    await page.goto(BASE + md.path + "/settings");
+    await page.locator("button[name=action][value=visibility]").first().click();
+    await page.waitForTimeout(1500);
+    const confirm = page.locator(
+      "dialog[open] button[name=action][value=visibility], [popover]:popover-open button[name=action][value=visibility]",
+    );
+    if ((await confirm.count()) > 0) {
+      await confirm.first().click();
+      await page.waitForTimeout(1500);
+    }
+    const panel = `${md.path}/views/1?pane=issue&itemId=${String(made.id)}`;
+    const places = [
+      ["table", md.path + "/views/1"],
+      ["board", board],
+      ["roadmap", road],
+      ["panel", panel],
+    ] as const;
+    const reader = await context(ines.session);
+    for (const [who, p] of [
+      ["a reader", reader.page],
+      ["a writer", page],
+    ] as const)
+      for (const [where, path] of places) {
+        const r = await p.goto(BASE + path);
+        const codes = await p.locator("main code").allInnerTexts();
+        const text = await p.locator("main").innerText();
+        check(
+          `${who} reads the draft's title on the ${where} with its code as code`,
+          r?.status() === 200 &&
+            codes.includes("night") &&
+            !text.includes("`night`"),
+          [r?.status(), codes, text.slice(0, 300)],
+        );
+      }
+    await reader.page.goto(BASE + panel);
+    const body = reader.page.locator("#pj-pane");
+    const read = {
+      bold: await body.locator("strong", { hasText: "winter" }).count(),
+      items: await body.locator("li").count(),
+      code: await body.locator("code", { hasText: "VHF 12" }).count(),
+      link: await body
+        .locator("a[href='https://example.com/guide']", {
+          hasText: "the old guide",
+        })
+        .count(),
+      typed: /\*\*|^- /m.test(await body.innerText()),
+      editable: await body.locator("textarea, input[name=title]").count(),
+    };
+    check(
+      "a reader reads the draft's body formatted, with nothing to edit",
+      read.bold === 1 &&
+        read.items === 2 &&
+        read.code === 1 &&
+        read.link === 1 &&
+        !read.typed &&
+        read.editable === 0,
+      read,
+    );
+    await page.goto(BASE + panel);
+    check(
+      "a writer edits the body as typed",
+      (await page.locator("#pj-pane-body").inputValue()).includes("**winter**"),
+    );
+    await reader.ctx.close();
+    for (const [where, path] of places)
+      await four(`draft-reader-${where}`, path, ines.session);
+    await four("draft-writer-panel", panel);
+  });
+
   // Last, since a run of refused sign-ins slows every request after it (429).
   await section("limit", async () => {
     const post = async (p: Page, path: string, body: string) =>
