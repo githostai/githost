@@ -321,6 +321,9 @@ function specOf(v: unknown): JobSpec {
       ...(isEffortName(a.effort) ? { effort: a.effort } : {}),
       // Set in the harness's environment, so only a model's name.
       ...(isModelName(a.small_model) ? { small_model: a.small_model } : {}),
+      ...(isModelName(a.fallback_model)
+        ? { fallback_model: a.fallback_model }
+        : {}),
     },
     session: v.session,
     ends: optStr(v, "ends"),
