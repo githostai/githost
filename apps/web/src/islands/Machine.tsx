@@ -49,6 +49,8 @@ interface Props {
   pushes?: boolean | undefined;
   /** A codespace of one's own that isn't running: its files from its repository, shown while it starts. */
   standIn?: StandIn | undefined;
+  /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
+  ended?: boolean | undefined;
 }
 
 /** The machine as read on arriving: its folder and what changed in the last hour. */
@@ -72,7 +74,11 @@ export default function Machine(props: Props): ReactNode {
     | { readonly kind: "open"; readonly opened: Opened }
     | { readonly kind: "refused"; readonly refusal: MachineRefusal }
     | { readonly kind: "waking"; readonly since: number }
-  >({ kind: "arriving" });
+  >(
+    props.ended === true
+      ? { kind: "refused", refusal: { kind: "access-ended" } }
+      : { kind: "arriving" },
+  );
   const [tick, setTick] = useState(0);
 
   const arrive = useCallback(async (): Promise<MachineRefusal | Opened> => {
@@ -135,6 +141,7 @@ export default function Machine(props: Props): ReactNode {
   // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away, and
   // a person's own codespace whenever it's down.
   useEffect(() => {
+    if (props.ended === true) return;
     void (async () => {
       const r = await arrive();
       if (
@@ -531,6 +538,20 @@ export default function Machine(props: Props): ReactNode {
               href={`/signin?next=${encodeURIComponent(window.location.pathname)}`}
             >
               Sign in
+            </a>
+          </div>
+        </>
+      )}
+      {r.kind === "access-ended" && (
+        <>
+          <h1 id="mc-refused-h">{short} can't start</h1>
+          <p>
+            Your access to its repository has ended, so it doesn't start or open
+            again. Your codespaces says what becomes of its work.
+          </p>
+          <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
             </a>
           </div>
         </>

@@ -47,6 +47,8 @@ import * as CallsSql from "../src/pushhooks/pushhooks-calls-sql.ts";
 import * as PushHooksQueue from "../src/pushhooks/pushhooks-queue.ts";
 import * as PushHooksRuns from "../src/pushhooks/pushhooks-runs.ts";
 import * as PushHooksSchedule from "../src/pushhooks/pushhooks-schedule.ts";
+import * as PushHooksSecrets from "../src/pushhooks/pushhooks-secrets.ts";
+import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as PushHooksStart from "../src/pushhooks/pushhooks-start.ts";
@@ -2045,6 +2047,8 @@ describe("a hook that starts an agent", () => {
   it.each([
     ["signed in", {}, {}],
     ["a full-access token", { kind: "token", id: "t", limited: false }, {}],
+    // An app a person connected is that person (githost#583).
+    ["an app they connected", { kind: "connector", id: "app" }, {}],
     ["an agent's session", { kind: "session", ...granted }, anAgents],
     [
       "an agent's full token, whatever its grant",
@@ -2075,12 +2079,6 @@ describe("a hook that starts an agent", () => {
       { kind: "token", id: "t", limited: true, refs: [["docs/*"]] },
       {},
       "a fine-grained token",
-    ],
-    [
-      "a connected app",
-      { kind: "connector", id: "app" },
-      {},
-      "a connected app",
     ],
     ["a CI job's token", { kind: "job" }, {}, "no one's own credential"],
     [
@@ -2799,7 +2797,7 @@ describe("who reads what a mod's run said", () => {
           ...by,
           act: {
             ...by.act,
-            credential: { ...by.act.credential, kind: "connector" },
+            credential: { ...by.act.credential, kind: "job" },
           },
         });
         if (role !== undefined) w.roles.set(STRANGER, role);
@@ -2992,7 +2990,7 @@ describe("who reads what a mod's run said", () => {
       [false, null],
     ]);
     expect(JSON.stringify(got)).not.toContain("budget");
-    expect(got.landed?.startProblem).toContain("connected app");
+    expect(got.landed?.startProblem).toContain("no one's own credential");
     // Asked of octo's home, as a mod the reader put in place would be.
     expect(asked).toEqual([
       {
@@ -3326,7 +3324,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
         ...by,
         act: {
           ...by.act,
-          credential: { ...by.act.credential, kind: "connector" },
+          credential: { ...by.act.credential, kind: "job" },
         },
       });
       const [m] = landed(w);
@@ -3334,7 +3332,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       const asked: TenantListing.StartableBody[] = [];
       await PushHooksLanded.receiveLanded(answering(w, STATES, asked), m);
       expect(noticed(w)[0]?.delivery.subject.title).toMatch(
-        /^3 of register\.ts's hooks won't start their agents: register\.ts was put in place through a connected app/,
+        /^3 of register\.ts's hooks won't start their agents: register\.ts was put in place with no one's own credential/,
       );
       expect(asked).toEqual([]);
     });
@@ -3683,6 +3681,69 @@ describe("a hook that may call out", () => {
     });
   });
 
+  it("gives a run that may call outside the secrets an administrator let the mods send, and where they may go", async () => {
+    const outward: Register = (on) => {
+      on(
+        "issues.labeled",
+        { fetch: ["https"] },
+        function out($: Dollar, e: LabeledEvent) {
+          $.comment({ issue: e.issue.number }, "Labeled");
+        },
+      );
+    };
+    await inWorld(outward, async (w) => {
+      await land(w, outward, LANDED, MAY);
+      const origin = w.access.context.env.PUBLIC_ORIGIN;
+      // Only an Actions secret that's there, and only to an origin a hook could call.
+      await expect(async () => {
+        PushHooksSecrets.grant(
+          w.access,
+          "TOKEN",
+          ["https://api.example.com"],
+          1,
+        );
+      }).rejects.toMatchObject({ status: 404 });
+      await CiSecretsOps.putSecret(
+        w.access,
+        "TOKEN",
+        await CiSecretsOps.sealedFor(w.access.context, "s3cr3t"),
+        1,
+      );
+      for (const bad of [
+        ["http://api.example.com"],
+        ["https://10.0.0.1"],
+        ["https://api.example.com/path"],
+        ["https://printer.local"],
+        [origin],
+        [],
+      ])
+        expect(() =>
+          PushHooksSecrets.parseGrant({ origins: bad }, origin),
+        ).toThrow();
+      const origins = PushHooksSecrets.parseGrant(
+        { origins: ["https://api.example.com/", "https://api.example.com"] },
+        origin,
+      );
+      expect(origins).toEqual(["https://api.example.com"]);
+      expect(PushHooksSecrets.grant(w.access, "TOKEN", origins, 2)).toEqual({
+        created: true,
+      });
+      expect(PushHooksSecrets.selectGrants(w.access.context.sql)).toEqual([
+        { name: "TOKEN", origins, updatedAt: 2 },
+      ]);
+      const m = await setOff(w);
+      expect(await PushHooksRuns.begin(w.access, m)).toMatchObject({
+        state: "run",
+        to: ["https"],
+        secrets: [{ name: "TOKEN", value: "s3cr3t", origins }],
+      });
+      // Taken back: the next run has nothing to send.
+      expect(PushHooksSecrets.revoke(w.access, "TOKEN", 3)).toBe(true);
+      expect(PushHooksSecrets.revoke(w.access, "TOKEN", 4)).toBe(false);
+      expect(await PushHooksSecrets.forRun(w.access.context)).toEqual([]);
+    });
+  });
+
   it("runs as register.ts is now: not without its hook, and with no way out once it doesn't say so", async () => {
     await inWorld(outAndIn, async (w) => {
       await land(w, outAndIn, LANDED, MAY);
@@ -3936,6 +3997,7 @@ describe("githost-mod-runs' consumer", () => {
     state: "run",
     attempt: 2,
     to: ["githost"],
+    secrets: [],
     request: { key: "r7", bundle: "b", code: "", input: {} },
     hook: { name: "out" },
     after: {},

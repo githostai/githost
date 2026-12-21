@@ -630,6 +630,19 @@ function graphqlTenant(s: Sent): Answer | undefined {
       status: 200,
       body: { repos: [PIN_ENTRY], next: null, count: { n: 1, of: "all" } },
     };
+  if (s.path === "/issue-types")
+    return {
+      status: 200,
+      body: ["Task", "Bug", "Feature"].map((name, i) => ({
+        typeId: i + 1,
+        name,
+        description: null,
+        color: i === 1 ? "red" : null,
+        isEnabled: true,
+        createdAt: i + 1,
+        updatedAt: i + 1,
+      })),
+    };
   if (s.path === "/projects/standing")
     return { status: 200, body: { standing: "owner" } };
   if (s.path === "/projects" && s.method === "POST")
@@ -2662,6 +2675,28 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
     ]);
   });
 
+  it("deletes an issue by its node id, as GitHub's deleteIssue, and answers its repository", async () => {
+    const w = world();
+    const del = await gql(
+      w,
+      'mutation($id:ID!){ deleteIssue(input:{issueId:$id,clientMutationId:"x"}){ clientMutationId repository{ nameWithOwner } } }',
+      { id: ISSUE_ID },
+    );
+    expect(answerOf(del)).toEqual({
+      data: {
+        deleteIssue: {
+          clientMutationId: "x",
+          repository: { nameWithOwner: "acceptance/pin" },
+        },
+      },
+      errors: [],
+    });
+    bounded(del);
+    expect(repoCalls(w).filter((c) => c.startsWith("DELETE"))).toEqual([
+      "DELETE /issues/" + String(ISSUE.number),
+    ]);
+  });
+
   it("locks with a reason and unlocks as gh does, the record's locked and activeLockReason after; a reason GitHub lacks is refused unwritten", async () => {
     const w = world();
     const lock = await gql(
@@ -4240,6 +4275,30 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
     expect((await listed(w, "first: 10")).numbers).toEqual([4, 3, 2, 1]);
   });
 
+  it("answers an agent's own as none, so gh's --project goes on to the repository's and organization's (#204)", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      "{ viewer{ projectsV2(first: 100, orderBy: {field: TITLE, direction: ASC}){ totalCount nodes{ id title } pageInfo{ hasNextPage endCursor } } } }",
+      {},
+      { auth: "Bearer " + w.accounts.agent.token },
+    );
+    bounded(r);
+    expect(answerOf(r)).toEqual({
+      data: {
+        viewer: {
+          projectsV2: {
+            totalCount: 0,
+            nodes: [],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      },
+      errors: [],
+    });
+    expect(w.sent.filter((s) => s.to === "tenant")).toEqual([]);
+  });
+
   it("lists a repository's linked Projects: another owner's private one to that owner alone", async () => {
     const repoList = async (w: FakeWorld, as?: { readonly auth: string }) => {
       const r = await gql(
@@ -4279,6 +4338,66 @@ describe("an organization's rulesets (#614: gh ruleset list --org)", () => {
         },
       },
     });
+  });
+});
+
+describe("issue types (#614: gh issue create --type)", () => {
+  const types = (color: string, id: number, name: string) => ({
+    id: issueTypeNodeId("acceptance", id),
+    name,
+    color,
+  });
+
+  it("lists a repository's as its organization's, by the ids createIssue takes, in one call", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      'query { repository(owner:"acceptance",name:"pin") { issueTypes(first: 100) { totalCount nodes { id name color } } } }',
+    );
+    expect(answerOf(r)).toEqual({
+      data: {
+        repository: {
+          issueTypes: {
+            totalCount: 3,
+            nodes: [
+              types("GRAY", 1, "Task"),
+              types("RED", 2, "Bug"),
+              types("GRAY", 3, "Feature"),
+            ],
+          },
+        },
+      },
+      errors: [],
+    });
+    expect(w.sent.filter((s) => s.path === "/issue-types")).toHaveLength(1);
+    bounded(r);
+  });
+
+  it("lists an organization's own, by name when asked, a page at a time", async () => {
+    const w = world();
+    const q =
+      'query($after: String) { organization(login:"acceptance") { issueTypes(first: 2, after: $after, orderBy: {field: NAME, direction: ASC}) { nodes { name } pageInfo { hasNextPage endCursor } } } }';
+    const page = async (after: string | null) => {
+      const r = await gql(w, q, { after });
+      bounded(r);
+      expect(answerOf(r).errors).toEqual([]);
+      return (
+        answerOf(r).data as {
+          organization: {
+            issueTypes: {
+              nodes: { name: string }[];
+              pageInfo: { hasNextPage: boolean; endCursor: string };
+            };
+          };
+        }
+      ).organization.issueTypes;
+    };
+    const first = await page(null);
+    expect(first.nodes.map((t) => t.name)).toEqual(["Bug", "Feature"]);
+    expect(first.pageInfo.hasNextPage).toBe(true);
+    const rest = await page(first.pageInfo.endCursor);
+    expect(rest.nodes.map((t) => t.name)).toEqual(["Task"]);
+    expect(rest.pageInfo.hasNextPage).toBe(false);
   });
 });
 

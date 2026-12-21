@@ -264,7 +264,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "issue")],
     subrequests: 2,
     summary:
-      "Make a fine-grained token, shown once. A person's: themselves or an administrator, signed in or on a full-access token (403 for a fine-grained token or a connector). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) as themselves, or auth's own issue (an agent's first token, the one full token made here). An organization holds none (422).",
+      "Make a fine-grained token, shown once. A person's: themselves or an administrator, signed in, on a full-access token or in an app they connected (403 for a fine-grained token). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) as themselves, or auth's own issue (an agent's first token, the one full token made here). An organization holds none (422).",
     // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
     // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
     rows: { read: 40, written: 25 },
@@ -882,7 +882,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 120, written: 12 },
     summary:
-      "A code for adding one computer, {id, code, expiresAt}: shown this once and good for 15 minutes. Whoever may add a computer, signed in themselves or on their own full-access token (403 for a fine-grained token, an agent's, a connector's, or a browser a token opened). Only its hash is kept, and whose it is in signin D1. At most 5 wait at a time.",
+      "A code for adding one computer, {id, code, expiresAt}: shown this once and good for 15 minutes. Whoever may add a computer, signed in themselves or on their own full-access token or in an app they connected (403 for a fine-grained token, an agent's, or a browser a token opened). Only its hash is kept, and whose it is in signin D1. At most 5 wait at a time.",
   },
   {
     aspect: "join",
@@ -1129,7 +1129,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "Whether this person keeps a Remote Control login (their REMOTE_CONTROL_CREDENTIALS_JSON), and which agent holds its lease now, until when ({kept, holder: {agentId, until} | null}), as an agent's page shows it. Never anything of the login. The person themself, from their keys object (1); an organization keeps none, and its members hear that (whichMembers, 1); 403 for an agent or a connector.",
+      "Whether this person keeps a Remote Control login (their REMOTE_CONTROL_CREDENTIALS_JSON), and which agent holds its lease now, until when ({kept, holder: {agentId, until} | null}), as an agent's page shows it. Never anything of the login. The person themself, from their keys object (1); an organization keeps none, and its members hear that (whichMembers, 1); 403 for an agent.",
     // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
     rows: { read: 10, written: 0 },
   },
@@ -1220,12 +1220,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespaces",
     accepts: [principal],
-    subrequests: 4,
+    subrequests: 5,
     // Twenty at once, each a runner, a record, its audit entry and its first start; the count reads as many
     // as the person may have (Caps' ceiling), twice.
     rows: { read: 2300, written: 900 },
     summary:
-      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), the branch (1), and the devcontainer.json at its commit, with the image it names (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
   },
   {
     aspect: "codespace",
@@ -1486,7 +1486,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 70, written: 10 },
     summary:
-      "{plan, version}: the press, and pressing again. The person themselves (signed in, their full-access token, or a browser it opened), never a fine-grained token, a connected chat or an agent. The first freezes the plan; a later one changes only what isn't made yet. {proposal, hold}: `hold` for the one request that takes the steps, null while another does or once it's done.",
+      "{plan, version}: the press, and pressing again. The person themselves (signed in, their full-access token, a browser it opened, or an app they connected), never a fine-grained token or an agent. The first freezes the plan; a later one changes only what isn't made yet. {proposal, hold}: `hold` for the one request that takes the steps, null while another does or once it's done.",
   },
   {
     aspect: "proposal",
@@ -2082,6 +2082,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "The wake consumer asks whether a budget with something left covers the agent, so people and agents outside may start its turns.",
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/retell",
+    accepts: [service(["api"], "standing")],
+    subrequests: 0,
+    summary:
+      "The agent's run told its home, and why a message to it would wait told its Inbox, as they stand, changed or not (api's admin retell, for a site administrator; githost#200): each a queued message. Anyone else's account: nothing.",
+    // recompact's own reads and writes, as a move's telling (session/told).
+    rows: { read: 30, written: 12 },
   },
   {
     aspect: "session",

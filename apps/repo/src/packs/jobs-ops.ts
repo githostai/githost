@@ -9,7 +9,8 @@
 // 3. The engine reports on githost-pack-jobs; repo's consumer hands it to POST /packs/jobs/:job_id,
 //    which records it on a running job only (a repeat or a late one changes nothing) and enqueues
 //    packs/swap.
-// 4. packs/swap holds the queue for one transaction, no await: it re-validates against what landed
+// 4. packs/swap holds the queue for one transaction, no await (a rewrite's first checks its roots, a
+//    page a message, sending itself again until the last): it re-validates against what landed
 //    while the job ran (every merged pack still listed, the repository not deleted), then swaps
 //    (inputs to pack_garbage, the output listed) or refuses (the output to garbage).
 //    A job still running past its deadline is refused the same way.
@@ -35,6 +36,7 @@ import {
   type RepackMessage,
   type SwapMessage,
 } from "./jobs.ts";
+import { MAX_MERGE } from "./jobs-table.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
 import * as PacksSql from "./packs-sql.ts";
@@ -163,13 +165,6 @@ function noteInsert(sql: SqlStorage, now: number): void {
  * ref may reach into it: a fetch's grant lists it, packsFor) waits for the scan that clears it, so
  * a merge never widens what a grant lists.
  */
-/**
- * The most packs one merge takes, visible or hidden: the oldest of its plan first, and the next
- * merge takes the rest. Each is an index the engine opens and three rows its swap writes
- * (packs-actor.ts's rows for packs/swap), so a repository that piled up hundreds can't make one
- * job, or one swap, as large as its pile.
- */
-const MAX_MERGE = 64;
 
 const hiddenMergeable = (
   sql: SqlStorage,
@@ -506,24 +501,44 @@ function heldToRoots(
 }
 
 /**
- * What a rewrite about to be swapped in was given wrong (ReclaimOps.wrongRoots), undefined when it
+ * What a rewrite about to be swapped in was given wrong (ReclaimOps.wrongPage), undefined when it
  * wasn't checked: another job, or one that will be refused whatever the list says. A rewrite that
- * wasn't checked is never swapped in (ReclaimOps.swapRewrite).
+ * wasn't checked is never swapped in (ReclaimOps.swapRewrite). One page a message: with more to
+ * check and nothing wrong yet, packs/swap is sent again from where this page ended, and "again" says
+ * so. The last page and the swap are one message, as they were one turn when the check looped. A
+ * rewrite whose roots keep moving is refused at its swap, as before (swapRewrite's rootsChanged and
+ * its count of refusals).
  */
-async function wrongFor(
+function wrongFor(
   context: Repo.Context,
-  jobId: string,
-): Promise<readonly string[] | undefined> {
+  message: SwapMessage,
+): readonly string[] | undefined | "again" {
   const { sql } = context;
-  const job = PacksSql.selectJob(sql, jobId);
+  const job = PacksSql.selectJob(sql, message.jobId);
   if (job?.kind !== "rewrite" || job.state !== "reported") return undefined;
   if (context.entity.state !== "live") return undefined;
-  if (ReclaimOps.rootsChanged(sql, context.entity.repoId)) return undefined;
-  return ReclaimOps.wrongRoots(context);
+  const after = message.after ?? "";
+  // Asked once, at the start, to spare the pages: the swap asks again in its own transaction.
+  if (after === "" && ReclaimOps.rootsChanged(sql, context.entity.repoId))
+    return undefined;
+  const { wrong, next } = ReclaimOps.wrongPage(
+    sql,
+    context.entity.repoId,
+    after,
+  );
+  if (wrong.length > 0 || next === undefined) return wrong;
+  context.storage.transactionSync(() => {
+    QueueSql.enqueue<SwapMessage>(
+      sql,
+      { type: "packs/swap", jobId: job.jobId, after: next },
+      { priority: ReclaimOps.stepPriority(sql) },
+    );
+  });
+  return "again";
 }
 
 /**
- * packs/swap: one transaction, after a rewrite's roots are checked, a page at a time. A job ended
+ * packs/swap: one transaction, after a rewrite's roots are checked, a page a message. A job ended
  * already, or running before its deadline, is left as it is; else it swaps or is refused. Never
  * throws: every failure is a refusal, recorded.
  */
@@ -532,7 +547,8 @@ async function swap(
   message: SwapMessage,
 ): Promise<void> {
   const { sql } = context;
-  const wrong = await wrongFor(context, message.jobId);
+  const wrong = wrongFor(context, message);
+  if (wrong === "again") return;
   context.storage.transactionSync(() => {
     const now = Date.now();
     const job = PacksSql.selectJob(sql, message.jobId);

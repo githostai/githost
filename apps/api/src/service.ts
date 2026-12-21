@@ -12,6 +12,7 @@ import * as AcceptanceOps from "./acceptance/acceptance-ops.ts";
 import * as AdminRevoke from "./admin/admin-revoke.ts";
 import * as AdminMakeAccount from "./admin/admin-make-account.ts";
 import * as AdminGrants from "./admin/admin-grants.ts";
+import * as AdminStanding from "./admin/admin-standing.ts";
 import * as AdminInstance from "./admin/admin-instance.ts";
 import * as AdminPitr from "./admin/admin-pitr.ts";
 import * as AdminCaps from "./admin/admin-caps.ts";
@@ -72,6 +73,7 @@ import * as GoalOps from "./rest/goal-ops.ts";
 import * as SessionsOps from "./rest/sessions-ops.ts";
 import * as RepoAgentsOps from "./rest/repo-agents-ops.ts";
 import * as StatusesOps from "./rest/statuses-ops.ts";
+import * as ModSecretsOps from "./rest/mod-secrets-ops.ts";
 import * as TimelineOps from "./rest/timeline-ops.ts";
 import * as TokensOps from "./rest/tokens-ops.ts";
 import * as AppsOps from "./rest/apps-ops.ts";
@@ -354,6 +356,14 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     return method === "PATCH"
       ? await AdminAccount.patchRateLimit(call, named)
       : notAllowed();
+  // An agent's standing told again (githost#200): its `owner/name` as one segment or two.
+  if (what === "users" && s.at(-1) === "standing") {
+    return s.length === 3 || (s.length === 4 && !(named ?? "").includes("/"))
+      ? method === "POST"
+        ? await AdminStanding.postStanding(call, s.slice(1, -1).join("/"))
+        : notAllowed()
+      : notFound();
+  }
   // How much reached someone: an agent's `owner/name` as one segment or two.
   if (what === "users" && s.at(-1) === "notification-stats") {
     return s.length === 3 || (s.length === 4 && !(named ?? "").includes("/"))
@@ -1732,6 +1742,9 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       (tail.length === 2 || tail.length === 3)
     )
       return await routeCaches(call, routing.request.method, b, c, tail);
+    // Mod secrets: …/mods/secrets[/:name] (mod-secrets-ops.ts).
+    if (tail[0] === "mods" && tail[1] === "secrets")
+      return await ModSecretsOps.repoRoute(call, b, c, tail.slice(2));
     // Codespaces secrets: …/codespaces/secrets[/public-key|/:name] (codespaces-secrets-ops.ts).
     if (tail[0] === "codespaces" && tail[1] === "secrets")
       return await CodespacesSecretsOps.repoRoute(call, b, c, tail.slice(2));

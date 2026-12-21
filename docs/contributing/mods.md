@@ -94,6 +94,15 @@ A hook with `fetch: ["githost"]` can call githost's API while it runs, as the re
 - **A refusal is an answer, never a throw,** since a rejection that crosses the sandbox is reported as unhandled.
 - **A run makes at most `DOOR_CALLS` (4) calls,** counting only those it sends: an ask the door refuses reaches no Worker. Cloudflare allows 32 Worker invocations in one request, and each service binding call is one. Local development enforces neither that nor the CPU limit, so the number is 4 until githost.ai's Workers analytics have measured what a run of 8 costs (#562).
 
+### Secrets
+
+**A mod's secret is one of the repository's Actions secrets that an administrator granted to the mods, with the origins it may go to** (`pushhooks-secrets.ts`, table `push_hook_secrets`, githost#733). The value stays sealed in `ci_secrets`. A grant holds only the name and origins, and its triggers write the audit log as an Actions secret's do.
+
+- **`begin` opens them for a run of a hook that may call outside,** the repository's own secrets only, with no call out (`ownSecretsFor`), and hands them to the hooks Worker in `CallRequest.secrets`. They live in the door's memory for that run. Neither the sandbox nor the run's record sees them.
+- **The door puts a value in only where it's allowed** (`withSecrets` in `door.ts`): a header value, or a JSON or form body, on a request to one of the secret's origins. A placeholder in the address, in a request to githost, in another body, or naming a secret it wasn't given, refuses the call. Refusals name the secret, never its value.
+- **What comes back is scrubbed** (`scrubbed`): in every answer of the run, not only one whose request carried a secret, each value the run holds, as is, URL-encoded and in base64, is replaced with its placeholder in the headers and body. Scrubbing only the carrying call's answer would let a hook store a secret at an allowed origin and read it back with a second call. A partial or otherwise transformed echo can't be caught, which is why the origins are an administrator's choice of where to trust.
+- **A request that carries a secret follows no redirect,** so it reaches only the address it was checked for.
+
 ### The run
 
 **It runs from its own queue, `githost-mod-runs`,** so an answer it waits for holds up nothing of the repository's. The transaction that records the run queues it. A message holds ids alone: the event and `register.ts` are read as the hook runs, so a file changed since runs as it is now.
@@ -142,7 +151,7 @@ A start that's refused doesn't fail the run. It's said first in the run's messag
 
 The answer is the agent's home's, from `POST /agents/startable` (`startable-ops.ts`). It mirrors `modStart` over the rows the home already keeps: the chain, the listing's stop and spend, and the lander's membership. Three things keep it from telling anyone about an agent they couldn't already see:
 
-- **Only a credential that could start an agent asks** (`readerOf`): signed in, an agent's session, or a full-access token. A fine-grained token or a connected app is asked about as nobody. A credential reaches what it was given, and an agent's state isn't the repository's. This is the line `requireFullCredential` draws.
+- **Only a credential that could start an agent asks** (`readerOf`): signed in, an agent's session, a full-access token, or an app a person connected. A fine-grained token is asked about as nobody. A credential reaches what it was given, and an agent's state isn't the repository's. This is the line `requireFullCredential` draws.
 
 - **The reader must stand over the agent,** as they would to start it by hand. Otherwise the answer is `unseen`, the same as for an id that isn't an agent at all. The repository answers `unseen` for a name the directory doesn't know. Whoever put the file in place hears one wording for both ("there's no agent of that name that you can start"). Anyone else hears nothing.
 - **The lander's own trouble is one state, `lander`, and it's told only to a reader who stands over the agent.** It means the lander couldn't start the agent by hand. Whether an agent lander may start agents at all (its switch, kept at auth, githost#530) isn't judged here: the Tenant keeps no copy of it, and `modStart` asks it when a hook runs. Asking auth for it as the file lands would be one more call on every such push, to say early what the run says anyway.

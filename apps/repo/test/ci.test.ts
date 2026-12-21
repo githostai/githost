@@ -752,7 +752,7 @@ describe("ci checks and statuses", () => {
           { context: "build", state: "success" },
           { context: "docs", state: "success" },
           // Nothing reported: pending, never passing.
-          { context: "deploy", state: "pending" },
+          { context: "deploy", state: "pending", unreported: true },
           { context: "flaky", state: "failure" },
         ]);
         // Where the rule wants githost's runner, a check posted through the API is only a
@@ -762,7 +762,7 @@ describe("ci checks and statuses", () => {
         ).toEqual([
           // With who reported it, as they posted it: the blocker's hint names them.
           { context: "docs", state: "reported", reportedBy: "u11" },
-          { context: "deploy", state: "pending" },
+          { context: "deploy", state: "pending", unreported: true },
           { context: "flaky", state: "failure" },
         ]);
         // build's check passed, so its failing status doesn't list it among the failing.

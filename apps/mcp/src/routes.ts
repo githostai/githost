@@ -44,7 +44,7 @@ const MCP_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: MCP_FIXED_CALLS + MAX_TOOL_BOUND,
     summary:
-      "JSON-RPC (initialize, server/discover, ping, tools/list, tools/call, resources/list, resources/read): the limiter, auth's charge on a cached seal (≤), its verify (≤), the session (≤), the tool's bound, one re-verify and retry on grant-stale, one retry after waiting on grant-pending, and on a tool's error one read of the repository it's about.",
+      "JSON-RPC (initialize, server/discover, subscriptions/listen (a stream, at no call past the caller's own check), ping, tools/list, tools/call, resources/list, resources/read): the limiter, auth's charge on a cached seal (≤), its verify (≤), the session (≤), the tool's bound, one re-verify and retry on grant-stale, one retry after waiting on grant-pending, and on a tool's error one read of the repository it's about.",
   },
   {
     aspect: "transport",
@@ -52,7 +52,8 @@ const MCP_ROUTES: readonly Route[] = [
     path: "/mcp",
     accepts: [raw, anonymous],
     subrequests: 0,
-    summary: "405, Allow: POST: no SSE stream.",
+    summary:
+      "405, Allow: POST: no SSE stream by GET (subscriptions/listen has one).",
   },
   {
     aspect: "transport",
