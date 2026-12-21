@@ -4,16 +4,18 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import type { MachineState } from "@githost/lib/machine-state";
 import migration0001 from "../../migrations/codespace/0001-initial.sql";
+import migration0002 from "../../migrations/codespace/0002-told.sql";
 import * as Codespace from "./codespace.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 1, name: "initial", sql: migration0001 },
+  { aspect: "codespace", version: 2, name: "told", sql: migration0002 },
 ];
 
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq";
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);
@@ -268,6 +270,74 @@ function setGit(sql: SqlStorage, id: string, git: Codespace.Git): void {
   );
 }
 
+/**
+ * Whether its person may use codespaces on its repository, as the repository's owner said at `now`, and
+ * whose the repository is. When access ended stays as it was first heard.
+ */
+function setAccess(
+  sql: SqlStorage,
+  id: string,
+  said: { readonly may: boolean; readonly ownerId: number },
+  now: number,
+): void {
+  sql.exec(
+    "UPDATE Codespace SET seq = seq + (repoOwnerId <> ?1), repoOwnerId = ?1, " +
+      "accessEndedAt = CASE WHEN ?2 THEN NULL ELSE coalesce(accessEndedAt, ?3) END " +
+      "WHERE id = ?4 AND repoId IS NOT NULL AND (repoOwnerId <> ?1 OR (accessEndedAt IS NULL) <> ?2)",
+    said.ownerId,
+    said.may ? 1 : 0,
+    now,
+    id,
+  );
+}
+
+/** It has been given these of its repository's organization's secrets too, by name. */
+function addOrgSecrets(
+  sql: SqlStorage,
+  id: string,
+  names: readonly string[],
+): void {
+  const had = selectById(sql, id)?.orgSecrets;
+  if (had === undefined || names.every((n) => had.includes(n))) return;
+  sql.exec(
+    "UPDATE Codespace SET seq = seq + 1, orgSecrets = ? WHERE id = ?",
+    JSON.stringify([...new Set([...had, ...names])].sort()),
+    id,
+  );
+}
+
+/** One whose repository's owner is still to hear of it. */
+type Untold = {
+  readonly id: string;
+  /** Whose Tenant has it on its list now; null: nobody's. */
+  readonly toldId: number | null;
+  readonly due: number;
+};
+
+function selectUntold(sql: SqlStorage, limit: number): readonly Untold[] {
+  return sql
+    .exec<Untold>(
+      "SELECT id, toldId, due FROM CodespaceTold WHERE due > 0 ORDER BY id LIMIT ?",
+      limit,
+    )
+    .toArray();
+}
+
+/** `ownerId` has it on their list as it was at `one.due`; what changed since is still to tell. */
+function setTold(sql: SqlStorage, one: Untold, ownerId: number | null): void {
+  sql.exec(
+    "UPDATE CodespaceTold SET toldId = ?, due = due - ? WHERE id = ?",
+    ownerId,
+    one.due,
+    one.id,
+  );
+}
+
+/** It's deleted, and nobody has it on a list any more. */
+function removeTold(sql: SqlStorage, id: string): void {
+  sql.exec("DELETE FROM CodespaceTold WHERE id = ?", id);
+}
+
 function remove(sql: SqlStorage, id: string): void {
   sql.exec("DELETE FROM Codespace WHERE id = ?", id);
 }
@@ -290,19 +360,25 @@ function listExpired(
     .map(Codespace.fromRow);
 }
 
+export type { Untold };
 export {
+  addOrgSecrets,
   count,
   insert,
   list,
   listExpired,
   migrations,
   remove,
+  removeTold,
   select,
   selectById,
   selectMade,
+  selectUntold,
+  setAccess,
   setGit,
   setSettings,
   setSignedIn,
   setStandingBy,
   setState,
+  setTold,
 };

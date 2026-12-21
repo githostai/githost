@@ -2,6 +2,7 @@
 // tells this list of it (told, gone). An owner reads whose it is, its repository, size, state, last use,
 // whether work was never pushed and which of the organization's secrets it has, and can stop it. Nothing
 // here opens one, or says what it's called or what's in it.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { codespaceStopPurpose } from "@githost/lib/codespace-stop";
 import { HttpError } from "@githost/lib/http-error";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -33,10 +34,17 @@ function requireTeller(access: Tenant.ContextAccess, accountId: number): void {
     });
 }
 
+/** Whether a repository is here and not public, so its owners see the codespaces on it. */
+function isShut(sql: SqlStorage, repoId: number | null): boolean {
+  const repo =
+    repoId === null ? undefined : DirectorySql.selectRepoFull(sql, repoId);
+  return repo !== undefined && repo.visibility !== "public";
+}
+
 /**
  * `PUT /codespaces/list/:accountId/:codespaceId` (S(auth, codespace-told), for its person): what it is
- * now. One on a public repository, or on no repository here, is its person's business alone, unless it
- * has a secret of the organization's.
+ * now. One on a public repository is its person's business alone unless it has a secret of the
+ * organization's: it's kept, and its owners don't see it.
  */
 function told(
   access: Tenant.ContextAccess,
@@ -47,16 +55,14 @@ function told(
   requireTeller(access, accountId);
   const { entity, sql, storage } = access.context;
   if (entity.kind !== "Organization") return;
-  const repo =
-    is.repoId === null
-      ? undefined
-      : DirectorySql.selectRepoFull(sql, is.repoId);
-  const seen =
-    is.secrets.length > 0 ||
-    (repo !== undefined && repo.visibility !== "public");
   storage.transactionSync(() => {
-    if (seen) OrgCodespacesListSql.put(sql, accountId, codespaceId, is);
-    else OrgCodespacesListSql.remove(sql, accountId, codespaceId);
+    OrgCodespacesListSql.put(
+      sql,
+      accountId,
+      codespaceId,
+      is,
+      is.secrets.length > 0 || isShut(sql, is.repoId),
+    );
   });
 }
 
@@ -164,4 +170,4 @@ async function stop(
   };
 }
 
-export { gone, list, stop, told };
+export { gone, isShut, list, stop, told };

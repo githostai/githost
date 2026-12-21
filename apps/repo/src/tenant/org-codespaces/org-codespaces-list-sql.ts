@@ -40,10 +40,11 @@ function fromRow(row: StoredRow): List.Row {
   };
 }
 
+/** One its owners see. */
 function select(sql: SqlStorage, id: number): List.Row | undefined {
   const row = sql
     .exec<StoredRow>(
-      "SELECT " + COLUMNS + " FROM org_codespaces WHERE id = ?",
+      "SELECT " + COLUMNS + " FROM org_codespaces WHERE id = ? AND seen = 1",
       id,
     )
     .toArray()[0];
@@ -58,6 +59,7 @@ function page(
   limit: number,
 ): readonly List.Row[] {
   const where = [
+    "seen = 1",
     ...(accountId === null ? [] : ["account_id = ?"]),
     ...(after === null ? [] : ["(used_at, id) < (?, ?)"]),
   ];
@@ -66,8 +68,9 @@ function page(
       "SELECT " +
         COLUMNS +
         " FROM org_codespaces " +
-        (where.length === 0 ? "" : "WHERE " + where.join(" AND ") + " ") +
-        "ORDER BY used_at DESC, id DESC LIMIT ?",
+        "WHERE " +
+        where.join(" AND ") +
+        " ORDER BY used_at DESC, id DESC LIMIT ?",
       ...(accountId === null ? [] : [accountId]),
       ...(after === null ? [] : [after.usedAt, after.id]),
       limit,
@@ -82,7 +85,7 @@ function count(sql: SqlStorage, accountId: number | null): number {
     ? sql.exec<{ n: number }>("SELECT n FROM org_codespaces_count").one().n
     : sql
         .exec<{ n: number }>(
-          "SELECT COUNT(*) AS n FROM org_codespaces WHERE account_id = ?",
+          "SELECT COUNT(*) AS n FROM org_codespaces WHERE account_id = ? AND seen = 1",
           accountId,
         )
         .one().n;
@@ -94,14 +97,15 @@ function put(
   accountId: number,
   codespaceId: string,
   t: List.Told,
+  seen: boolean,
 ): void {
   sql.exec(
     "INSERT INTO org_codespaces (account_id, codespace_id, repo_id, size, state, made_at, used_at, " +
-      "ahead, uncommitted, looked_at, secrets, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ahead, uncommitted, looked_at, secrets, seq, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT (account_id, codespace_id) DO UPDATE SET repo_id = excluded.repo_id, " +
       "size = excluded.size, state = excluded.state, used_at = excluded.used_at, " +
       "ahead = excluded.ahead, uncommitted = excluded.uncommitted, looked_at = excluded.looked_at, " +
-      "secrets = excluded.secrets, seq = excluded.seq " +
+      "secrets = excluded.secrets, seq = excluded.seq, seen = excluded.seen " +
       "WHERE excluded.seq >= seq",
     accountId,
     codespaceId,
@@ -115,6 +119,7 @@ function put(
     t.git?.at ?? null,
     JSON.stringify(t.secrets),
     t.seq,
+    seen ? 1 : 0,
   );
 }
 
@@ -145,6 +150,7 @@ type DueRow = {
   readonly id: number;
   readonly accountId: number;
   readonly codespaceId: string;
+  readonly seen: number;
 };
 
 const DUE_WHERE: Readonly<Record<string, string>> = {
@@ -161,7 +167,7 @@ function selectDueRows(
   const where = DUE_WHERE[due.what];
   return sql
     .exec<DueRow>(
-      "SELECT id, account_id AS accountId, codespace_id AS codespaceId FROM org_codespaces WHERE " +
+      "SELECT id, account_id AS accountId, codespace_id AS codespaceId, seen FROM org_codespaces WHERE " +
         (where ?? "") +
         "id > ? ORDER BY id LIMIT ?",
       ...(where === undefined ? [] : [due.id]),
@@ -190,10 +196,12 @@ function advance(sql: SqlStorage, due: Due, after: number | null): void {
     );
 }
 
-/** A repository that's public now: those its owners no longer see, among `ids`. */
-function removeUnseen(sql: SqlStorage, ids: readonly number[]): void {
+/** Whether owners see these now, their repository being `shut` (private or internal, and here) or not. */
+function setSeen(sql: SqlStorage, ids: readonly number[], shut: boolean): void {
   sql.exec(
-    "DELETE FROM org_codespaces WHERE id IN (SELECT value FROM json_each(?)) AND secrets = '[]'",
+    "UPDATE org_codespaces SET seen = (?1 OR secrets <> '[]') " +
+      "WHERE id IN (SELECT value FROM json_each(?2)) AND seen <> (?1 OR secrets <> '[]')",
+    shut ? 1 : 0,
     JSON.stringify(ids),
   );
 }
@@ -204,8 +212,8 @@ export {
   page,
   put,
   remove,
-  removeUnseen,
   select,
   selectDue,
   selectDueRows,
+  setSeen,
 };

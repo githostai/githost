@@ -670,7 +670,7 @@ describe("the codespaces its owners see", () => {
     expect(await told(MEMBER, "aa-1", { seq: 9 }, OUTSIDE)).toBe(403);
   });
 
-  it("leaves out one on a public repository, unless it has the organization's secrets", async () => {
+  it("leaves out one on a public repository, unless it has the organization's secrets, until it's private", async () => {
     await told(STRANGER, "cc-1", { repoId: OPEN });
     expect((await list()).total).toBe(0);
     await told(STRANGER, "cc-1", { repoId: OPEN, secrets: ["KEY"] });
@@ -679,31 +679,40 @@ describe("the codespaces its owners see", () => {
     expect((await list()).total).toBe(0);
     await told(MEMBER, "aa-1");
     // Its repository says so, which is no audited act of the organization's.
-    const heard = await send(
-      ORG,
-      await testSeal({
-        iss: "repo",
-        key: TEST_KEYS.repoPrivate,
-        sub: { kind: "service", purpose: "replication", anonymous: true },
-      }),
-      "POST",
-      "/replication/deliver",
-      {
-        stream: { kind: "repo", id: SHUT },
-        events: [
-          {
-            type: "repo/visibility",
-            seq: 1,
-            at: 0,
-            repoId: SHUT,
-            visibility: "public",
-          },
-        ],
-      },
-    );
-    expect(await heard.json()).toMatchObject({ acked: 1, refused: [] });
-    await looked();
-    expect((await list()).total).toBe(0);
+    const becomes = async (seq: number, visibility: string) => {
+      const heard = await send(
+        ORG,
+        await testSeal({
+          iss: "repo",
+          key: TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose: "replication", anonymous: true },
+        }),
+        "POST",
+        "/replication/deliver",
+        {
+          stream: { kind: "repo", id: SHUT },
+          events: [
+            { type: "repo/visibility", seq, at: 0, repoId: SHUT, visibility },
+          ],
+        },
+      );
+      expect(await heard.json()).toMatchObject({ acked: 1, refused: [] });
+      return await looked();
+    };
+    const look = [
+      { kind: "codespace-look", accountId: MEMBER, codespaceId: "aa-1" },
+    ];
+    const [one] = (await list()).codespaces;
+    expect(await becomes(1, "public")).toEqual(look);
+    expect(await list()).toMatchObject({ codespaces: [], total: 0 });
+    const stop = "/codespaces/list/" + String(one?.id) + "/stop";
+    expect(await status(OWNER, "POST", stop, { accountId: MEMBER })).toBe(404);
+    // One that sleeps through it all is there the moment the code is private again.
+    expect(await becomes(2, "private")).toEqual(look);
+    expect(await list()).toMatchObject({
+      codespaces: [{ id: one?.id }],
+      total: 1,
+    });
   });
 
   it("asks each Account it may touch to look again, and says nothing of the answer", async () => {
@@ -734,6 +743,21 @@ describe("the codespaces its owners see", () => {
     ).toHaveLength(1);
     expect(await looked()).toHaveLength(2);
     expect((await list()).codespaces.some((c) => c.access)).toBe(false);
+  });
+
+  it("asks again for an owner made a member, who may have had it only as an owner", async () => {
+    await put(
+      ORG,
+      `UPDATE members SET role = 'owner' WHERE account_id = ${String(MEMBER)}`,
+    );
+    await told(MEMBER, "aa-1");
+    const path = "/reach/members/" + String(MEMBER);
+    expect(await status(OWNER, "PUT", path, { role: "member" })).toBeLessThan(
+      300,
+    );
+    expect(await looked()).toEqual([
+      { kind: "codespace-look", accountId: MEMBER, codespaceId: "aa-1" },
+    ]);
   });
 
   it("starts again when it changes while it's being told", async () => {

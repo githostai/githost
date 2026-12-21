@@ -500,10 +500,21 @@ interface InboundCodespaceLookMessage {
   readonly codespaceId: string;
 }
 
+const CODESPACE_ID = /^[0-9a-z-]{1,40}$/;
+
 /** Is `v` a message auth's `githost-member-left` consumer accepts? */
 function isMemberLeftMessage(
   v: unknown,
-): v is InboundMemberLeftMessage | InboundOwnerDemotedMessage {
+): v is
+  | InboundMemberLeftMessage
+  | InboundOwnerDemotedMessage
+  | InboundCodespaceLookMessage {
+  if (isRecord(v) && v["kind"] === "codespace-look")
+    return (
+      isId(v["accountId"]) &&
+      typeof v["codespaceId"] === "string" &&
+      CODESPACE_ID.test(v["codespaceId"])
+    );
   return (
     isRecord(v) &&
     (v["kind"] === "member-left" || v["kind"] === "owner-demoted") &&

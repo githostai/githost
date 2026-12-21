@@ -1,10 +1,15 @@
 // A codespace of a person's own: who may read it, at its person's object, and whether it opens as its
 // person's access to its repository stands now.
 import { reads } from "@githost/directory/d1";
-import { env, runInDurableObject } from "cloudflare:test";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import { lookOne } from "../../src/codespace/codespace-queue.ts";
 import * as CodespaceOps from "../../src/codespace/codespace-ops.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
@@ -434,5 +439,184 @@ describe("what a codespace's person may do in its repository", () => {
       "/codespaces/" + name,
     );
     expect(one.status).toBe(200);
+  });
+});
+
+describe("what the owner of its repository is told of it", () => {
+  const listOf = (id: number) => env.TenantDomain.getByName("t" + String(id));
+  /** What each Tenant heard about codespaces since the last time this was asked, once the queue has run. */
+  const heardSoFar = new Map<number, number>();
+  async function heard(id: number): Promise<readonly unknown[]> {
+    // One a run, and a run queues the next.
+    for (let i = 0; i < 4; i++) await runDurableObjectAlarm(stubOf("person"));
+    const all = (await sentTo(env.TenantDomain, "t" + String(id))).filter((s) =>
+      s.path.startsWith("/codespaces/list/"),
+    );
+    const since = all.slice(heardSoFar.get(id) ?? 0);
+    heardSoFar.set(id, all.length);
+    return since.map((s) => [s.method, s.path, s.body]);
+  }
+  const tenantIs = async (
+    id: number,
+    is: Readonly<Record<string, unknown>>,
+  ): Promise<void> => {
+    await runInDurableObject(listOf(id), async (_i, state) => {
+      await state.storage.put({ ...is });
+    });
+  };
+  const look = async (codespaceId: string): Promise<void> => {
+    await lookOne(env, {
+      kind: "codespace-look",
+      accountId: ACCOUNTS.person,
+      codespaceId,
+    });
+  };
+  /** One of the person's, its id and its path on a Tenant's list. */
+  async function one(): Promise<{ id: string; path: string }> {
+    const id = "r" + (await made()).slice(-15);
+    return {
+      id,
+      path: "/codespaces/list/" + String(ACCOUNTS.person) + "/" + id,
+    };
+  }
+  const read = (id: string) =>
+    inPerson((context) => CodespaceSql.selectById(context.sql, id));
+
+  it("is what they may know and no more, again as it changes, and once it's deleted", async () => {
+    heardSoFar.clear();
+    await world();
+    const { id, path } = await one();
+    // The object looks as a request ends, whatever that request was for.
+    await get(await principalSeal("person", "session"), "/codespaces");
+    const first = await heard(ACCOUNTS.org);
+    expect(first).toEqual([
+      [
+        "PUT",
+        path,
+        {
+          seq: 0,
+          repoId: REPO,
+          size: "standard-1",
+          state: "Queued",
+          madeAt: 1000,
+          usedAt: 1000,
+          git: null,
+          secrets: [],
+        },
+      ],
+    ]);
+    expect(await heard(ACCOUNTS.org)).toEqual([]);
+
+    await inPerson(({ sql }) => {
+      CodespaceSql.setGit(sql, id, {
+        ref: "secret-plan",
+        ahead: 2,
+        behind: 0,
+        uncommitted: true,
+        at: 5000,
+      });
+      CodespaceSql.addOrgSecrets(sql, id, ["NPM_TOKEN", "AWS_KEY"]);
+      CodespaceSql.addOrgSecrets(sql, id, ["AWS_KEY"]);
+    });
+    await get(await principalSeal("person", "session"), "/codespaces");
+    const second = await heard(ACCOUNTS.org);
+    // Two changes, told once, as it stands.
+    expect(second).toEqual([
+      [
+        "PUT",
+        path,
+        expect.objectContaining({
+          git: { ahead: 2, uncommitted: true, at: 5000 },
+          secrets: ["AWS_KEY", "NPM_TOKEN"],
+        }),
+      ],
+    ]);
+    expect(JSON.stringify([first, second])).not.toMatch(/harbor|secret-plan/);
+
+    await inPerson(({ sql }) => {
+      CodespaceSql.remove(sql, id);
+    });
+    await get(await principalSeal("person", "session"), "/codespaces");
+    expect(await heard(ACCOUNTS.org)).toEqual([["DELETE", path, null]]);
+    expect(
+      await inPerson(({ sql }) => CodespaceSql.selectUntold(sql, 9)),
+    ).toEqual([]);
+  });
+
+  it("moves with the repository, and leaves the last owner's secrets behind", async () => {
+    heardSoFar.clear();
+    await world();
+    const { id, path } = await one();
+    await inPerson(({ sql }) => {
+      CodespaceSql.addOrgSecrets(sql, id, ["NPM_TOKEN"]);
+    });
+    await get(await principalSeal("person", "session"), "/codespaces");
+    expect(await heard(ACCOUNTS.org)).toHaveLength(1);
+    await repoIs({ visibility: "private", tenantId: ACCOUNTS.stranger });
+    await look(id);
+    expect(await heard(ACCOUNTS.org)).toEqual([["DELETE", path, null]]);
+    expect(await heard(ACCOUNTS.stranger)).toEqual([
+      ["PUT", path, expect.objectContaining({ secrets: [] })],
+    ]);
+    // On a repository of their own there's nobody else to tell.
+    await repoIs({ visibility: "private", tenantId: ACCOUNTS.person });
+    await look(id);
+    expect(await heard(ACCOUNTS.stranger)).toEqual([["DELETE", path, null]]);
+    expect(await heard(ACCOUNTS.person)).toEqual([]);
+  });
+
+  it("asks the rule again when told to, and never takes silence for a yes", async () => {
+    await world();
+    const { id } = await one();
+    const ended = async () => (await read(id))?.accessEndedAt ?? null;
+    await repoIs({ visibility: "private", tenantId: ACCOUNTS.org });
+    await tenantIs(ACCOUNTS.org, { mayUse: true });
+    await look(id);
+    expect(await ended()).toBeNull();
+    await tenantIs(ACCOUNTS.org, { mayUse: false });
+    await look(id);
+    const at = await ended();
+    expect(at).toBeGreaterThan(0);
+    // Neither being told again nor a Tenant that can't be asked moves it, or gives anything back.
+    await look(id);
+    expect(await ended()).toBe(at);
+    await tenantIs(ACCOUNTS.org, { useDown: true });
+    await expect(look(id)).rejects.toMatchObject({ status: 503 });
+    expect(await ended()).toBe(at);
+    await tenantIs(ACCOUNTS.org, { useDown: false, mayUse: true });
+    await look(id);
+    expect(await ended()).toBeNull();
+    // Unreadable to them: ended, with nothing asked of the owner.
+    await repoIs(null);
+    await look(id);
+    expect(await ended()).toBeGreaterThan(0);
+    // It's still theirs, and one that's gone is nothing to look at.
+    expect(await read(id)).toBeDefined();
+    await look("r-none");
+  });
+
+  it("is looked at for auth's own claim alone, for its person", async () => {
+    await world();
+    const { id } = await one();
+    const post = async (seal: string): Promise<number> =>
+      (
+        await stubOf("person").fetch(
+          "https://auth/codespaces/" + id + "/look",
+          { method: "POST", headers: { Authorization: "Bearer " + seal } },
+        )
+      ).status;
+    for (const seal of [
+      await principalSeal("person", "session"),
+      await principalSeal("admin", "session"),
+      await serviceSeal("auth", "member-left", { for: ACCOUNTS.person }),
+      await serviceSeal("auth", "codespace-look", { for: ACCOUNTS.org }),
+    ])
+      expect(await post(seal)).toBeGreaterThanOrEqual(400);
+    await repoIs({ visibility: "private", tenantId: ACCOUNTS.org });
+    expect(
+      await post(
+        await serviceSeal("auth", "codespace-look", { for: ACCOUNTS.person }),
+      ),
+    ).toBe(204);
   });
 });
