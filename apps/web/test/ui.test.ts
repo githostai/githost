@@ -136,6 +136,7 @@ const PAGES: readonly (readonly [
   ["/connect?req=r1", "Connect"],
   ["/connect?error=invalid_client", "Can't connect this app"],
   ["/settings/connections", "Connections"],
+  ["/settings/security-log", "Security log"],
   ["/settings/sign-in", "Sign-in methods"],
   ["/settings/profile", "Profile"],
   ["/settings/repositories", "Repositories"],

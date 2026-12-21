@@ -1711,6 +1711,39 @@ function countBrought(sql: SqlStorage, bound: number): BroughtCount {
   };
 }
 
+/** The agents `personId` brought to the repository (githost#648): at most MAX_BROUGHT, by construction. */
+function selectBroughtBy(
+  sql: SqlStorage,
+  repoId: number,
+  personId: number,
+): { readonly agentId: number; readonly role: Reach.Role }[] {
+  return sql
+    .exec<{ readonly agentId: number; readonly role: Reach.Role }>(
+      "SELECT account_id AS agentId, role FROM access INDEXED BY access_brought WHERE brought_by = ? AND repo_id = ? LIMIT ?",
+      personId,
+      repoId,
+      MAX_BROUGHT,
+    )
+    .toArray();
+}
+
+/** Whether `personId` brought any agent to the repository (githost#648). */
+function hasBrought(
+  sql: SqlStorage,
+  repoId: number,
+  personId: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 AS found FROM access INDEXED BY access_brought WHERE brought_by = ? AND repo_id = ? LIMIT 1",
+        personId,
+        repoId,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** Whether `accountId`'s row on the repository is one its person brought (githost#648). */
 function isBrought(
   sql: SqlStorage,
@@ -3453,8 +3486,10 @@ export {
   broughtElse,
   clearWritersBringCause,
   countBrought,
+  hasBrought,
   isBrought,
   putWritersBring,
+  selectBroughtBy,
   selectBroughtEnded,
   selectWritersBring,
   countsAt,
