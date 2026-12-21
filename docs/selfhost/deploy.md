@@ -41,6 +41,10 @@ after, what an instance runs, its limits and cost, and plans and billing.
   deploy with `--keep-images` builds none of them and doesn't ask mcr.microsoft.com: it takes the newest
   built for its sources, and one the registry hasn't got is left out (the deploy says so, and agents that
   would run on it start on githost's own image), unless `--new-images` names it, which fails.
+  Before it uploads anything, the deploy asks Cloudflare to get each new image ready to run, and waits up
+  to ten minutes. A devcontainer image that isn't ready by then is left out in the same way. For any other
+  image, or one that `--new-images` names, the deploy stops there with nothing uploaded, and running it
+  again tries again.
 - **A Cloudflare account on the Workers Paid plan** (Containers need it), with R2 enabled (the R2
   page in the dashboard, once).
 - **A domain that's a zone on that account**, active on Cloudflare's nameservers. The instance
