@@ -1505,18 +1505,16 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "places")],
     subrequests: 0,
     summary:
-      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, or {codespace, size} for a person's own, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free.",
-    // Each name sent (at most MAX_NAMES, 2,000), read, held and kept. And the payer's places
-    // counted twice, at most its limit (MAX_PLACES, 10,000, 20 by default); and its holders waiting
-    // ahead, a row each: its repositories and sessions waiting at once, the quiet ones dropped
-    // after 15 minutes. Nothing caps those, so 1,000 is an allowance, not a cap. What it drops is
-    // written: up to LAPSE places that ran out, each with its machine and its size's totals (7 R, 7 W),
-    // those the holder let go (at most what was held, MAX_PLACES), and the quiet waits, a row and its
-    // index each. Then with a machine, the month as GET /usage/machines's. 1,824 R / 517 W measured
-    // placing a 256-job run.
+      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, or {codespace, size} for a person's own, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free. An ask looks at most 100 waits ahead in line: one further back waits until those ahead are granted, or are told of a place and don't come for it within 90 seconds, even while places are free.",
+    // Each name sent (at most MAX_NAMES, 2,000), read, held and kept, and the holder's own places
+    // counted. The payer's counts, a row a kind (place_counts), however many run or wait; the line
+    // ahead read at most AHEAD (100) deep, past which it waits its turn. What it takes out is written:
+    // up to LAPSE (10) places that ran out, each with its machine and its size's totals (7 R, 7 W), and
+    // up to QUIET (20) quiet waits and as many told that didn't come, a row and its index each. Then with a machine, the month as GET
+    // /usage/machines's.
     rows: {
-      read: 100 + 2 * 10_000 + 1000,
-      written: 20 + 2 * (10_000 + 1000),
+      read: 100 + 101 + 70 + 80 + 20,
+      written: 30 + 70 + 80,
       each: { read: 7, written: 2, most: 2000 },
     },
   },
@@ -1528,8 +1526,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The operator's number of jobs or sessions at once for this payer, {kind, places}; null goes back to the default, 20. What runs goes on. The state, as GET.",
-    // The setting written, and the state read as GET's.
-    rows: { read: 20 + 2 * (10_000 + 1000), written: 10 + 10_000 + 1000 },
+    // The setting written, a page of those waiting told, and the state read as GET's.
+    rows: { read: 20 + 2 * 100, written: 10 + 2 * 100 },
   },
   {
     aspect: "places",
@@ -1539,10 +1537,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Jobs and sessions at once: {job, session}, each {places, taken, waiting}. For the owner (an org's owners), or a front showing why something waits.",
-    // For each kind: waits that went quiet dropped (1,000 allowed as POST's), then the places that
-    // haven't run out counted (at most MAX_PLACES, 10,000) and the wants summed. Places that ran out
-    // go in POST's, with their machines. 1 R past the floor measured.
-    rows: { read: 20 + 2 * (10_000 + 1000), written: 10 + 10_000 + 1000 },
+    // For each kind: up to QUIET (20) waits that went quiet, and as many told that didn't come, dropped, a row and its index each, then its
+    // counts, a row (place_counts). Places that ran out go in POST's, with their machines.
+    rows: { read: 20 + 2 * 100, written: 10 + 2 * 100 },
   },
   // feed
   {
@@ -1878,11 +1875,12 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "status",
     method: "GET",
     path: "/statuses/shown",
-    // Nobody's in particular: it's the same list for a member, a stranger and a copy kept for both.
-    accepts: [service(["api"], "shown")],
+    // Nobody's in particular: it's the same list for a member, a stranger and a copy kept for both, as
+    // REST's agents/now and an organization's Agents tab ask it (api and web, each keeping one copy).
+    accepts: [service(["api", "web"], "shown")],
     subrequests: 0,
     summary:
-      "What an organization's agents are doing, for anyone: {statuses: [{id, at, agentId, text, issue}]}, the newest each said in the last day, newest first, at most 100 agents. Only those whose words name this organization's repositories alone, each public when it was said and public and showing its statuses now, by an agent with a role in its issue's. Nothing says what's left out. It looks at the newest 300 that could be shown.",
+      "What an organization's agents are doing, for anyone (REST's agents/now, and web's Agents tab for those not in the organization): {statuses: [{id, at, agentId, text, issue}]}, the newest each said in the last day, newest first, at most 100 agents. Only those whose words name this organization's repositories alone, each public when it was said and public and showing its statuses now, by an agent with a role in its issue's. Nothing says what's left out. It looks at the newest 300 that could be shown.",
     // 1,215 read at its most, 300 statuses and 100 agents' roles after a day of 1,100 (tenant-domain.test.ts),
     // and a fifth. api keeps one copy for everyone, so it's asked at most every 5 seconds in each place.
     rows: { read: 1500, written: 0 },

@@ -148,7 +148,7 @@ To count the calls for real, run the system with `GITHOST_COUNT_SUBREQUESTS=1`. 
 
 ## Old and new code side by side
 
-A deploy doesn't replace everything at once, and nothing in githost may assume it does. Measured on Cloudflare (the runner project's `notebooks/reliability.md`):
+A deploy doesn't replace everything at once, and nothing in githost may assume it does. Measured on Cloudflare:
 
 - **A call from outside reaches the new Worker code at once,** and so does a running container's call out.
 - **A Durable Object keeps its old code until it next goes idle,** 4 to 6 minutes for one woken by an alarm each minute. The deployments list says 100% throughout. Until then it calls, answers and queues as the old version.
