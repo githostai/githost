@@ -86,14 +86,17 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
                     None => None,
                 };
                 for s in shas {
-                    let full = (s.len() >= 7 && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    let found = (s.len() >= 7 && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
                         .then(|| g.rev_parse_single(s).ok())
                         .flatten()
                         .and_then(|id| id.object().ok())
                         .filter(|obj| obj.kind == gix::object::Kind::Commit)
-                        .filter(|obj| judge.as_ref().is_none_or(|j| j.holds(&obj.id)))
-                        .map(|obj| Value::String(obj.id.to_string()));
-                    commits.insert(s.to_string(), full.unwrap_or(Value::Null));
+                        .map(|obj| obj.id);
+                    let full = match (found, &judge) {
+                        (Some(id), Some(j)) if !j.holds(&id)? => None,
+                        (found, _) => found,
+                    };
+                    commits.insert(s.to_string(), full.map_or(Value::Null, |id| Value::String(id.to_string())));
                 }
             }
             // A conversation's references (`refs`: the repository, its issues and the accounts the
@@ -130,7 +133,7 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
         // An id the caller named that nothing here reaches is answered as one never pushed
         // (readable.rs), before any action reads it.
         if let Some(r) = Readable::of(&o)?
-            && let Some(id) = Judge::of(cfg, repo, &view, &r)?.refused(&r.ids)
+            && let Some(id) = Judge::of(cfg, repo, &view, &r)?.refused(&r.ids)?
         {
             let says = r.says(ObjectId::from_hex(id.as_bytes()).ok().and_then(|id| view.holder(&id)));
             // A save's base that's the page's own text, in its branch's history, is the saver's to read
@@ -229,7 +232,12 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
                         _ => None,
                     };
                     let judge = match (&reach, &fenced) {
-                        (Some(k), Some(v)) => Some(Judge::of(cfg, repo, v, &Readable { reach: Some(k.clone()), fresh: Vec::new(), ids: Vec::new() })?),
+                        (Some(k), Some(v)) => Some(Judge::of(cfg, repo, v, &Readable {
+                                reach: Some(k.clone()),
+                                reach_sha256: o.get("reachSha256").and_then(Value::as_str).map(str::to_owned),
+                                fresh: Vec::new(),
+                                ids: Vec::new(),
+                            })?),
                         _ => None,
                     };
                     let wide = wider.as_ref().map(|v| api::open(v.dir())).transpose()?;
@@ -255,7 +263,7 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     let out = match first {
         // The backstop: by the hidden packs' rule (nothing visible depends on one) this never runs.
         // If it does, it's a bug to hear about, and the reader still gets an answer.
-        Err(e) if narrowed.get() => {
+        Err(e) if narrowed.get() && !e.is::<readable::SetChanged>() => {
             eprintln!("code {action}: failed on the visible packs alone ({e}); BUG: run again with the hidden ones");
             run(true)
         }
@@ -272,6 +280,9 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     match out {
         Ok(o) => o,
         Err(e) => {
+            if let Some(changed) = e.downcast_ref::<readable::SetChanged>() {
+                return Out::ReachChanged(changed.clone());
+            }
             eprintln!("code {action}: failed: {e}");
             Out::Json(500, json!({"error": e.to_string()}))
         }
@@ -359,7 +370,7 @@ fn commits_by_prefix(cfg: &Cfg, repo: &str, view: &View, o: &Value) -> Res<Out> 
             Ok(found.into_iter().collect())
         },
         |id| Ok(g.try_find_header(*id)?.map(|h| h.kind())),
-        |id| judge.as_ref().is_none_or(|j| j.holds(id)),
+        |id| Ok(judge.as_ref().map_or(Ok(true), |j| j.holds(id))?),
     )
 }
 
@@ -371,7 +382,7 @@ pub(crate) fn prefix_answer(
     o: &Value,
     candidates: impl Fn(gix::hash::Prefix) -> Res<Vec<ObjectId>>,
     kind: impl Fn(&ObjectId) -> Res<Option<gix::object::Kind>>,
-    readable: impl Fn(&ObjectId) -> bool,
+    readable: impl Fn(&ObjectId) -> Res<bool>,
 ) -> Res<Out> {
     let asked: Vec<&str> = o.get("prefixes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     if asked.is_empty() || asked.len() > PREFIXES_MAX {
@@ -387,7 +398,7 @@ pub(crate) fn prefix_answer(
         let stored = ids.len();
         let found = commits_among(ids, &kind, &readable)?;
         if found.as_ref().is_some_and(Vec::is_empty) {
-            eprintln!("code prefix: no commit for {p}: {stored} stored objects start with it, {} may be read by id", candidates(prefix)?.iter().filter(|id| readable(id)).count());
+            eprintln!("code prefix: no commit for {p}: {stored} stored objects start with it, {} may be read by id", candidates(prefix)?.iter().filter(|id| matches!(readable(id), Ok(true))).count());
         }
         commits.insert(p.to_string(), json!(found));
     }
@@ -400,16 +411,21 @@ pub(crate) fn prefix_answer(
 /// to push, so no more than PREFIX_HEADERS have their kind read: None when more share it, since one
 /// commit among those read could look unique. Only the ids `readable` keeps count, so neither answer
 /// says anything of the others.
-fn commits_among(mut ids: Vec<ObjectId>, kind: impl Fn(&ObjectId) -> Res<Option<gix::object::Kind>>, readable: impl Fn(&ObjectId) -> bool) -> Res<Option<Vec<String>>> {
+fn commits_among(mut ids: Vec<ObjectId>, kind: impl Fn(&ObjectId) -> Res<Option<gix::object::Kind>>, readable: impl Fn(&ObjectId) -> Res<bool>) -> Res<Option<Vec<String>>> {
     ids.sort();
     ids.dedup();
     // Readable first: it's a lookup, a kind may be gets.
-    let ids: Vec<ObjectId> = ids.into_iter().filter(|id| readable(id)).take(PREFIX_HEADERS + 1).collect();
-    if ids.len() > PREFIX_HEADERS {
-        return Ok(None);
+    let mut kept = Vec::new();
+    for id in ids {
+        if readable(&id)? {
+            kept.push(id);
+        }
+        if kept.len() > PREFIX_HEADERS {
+            return Ok(None);
+        }
     }
     let mut commits = Vec::new();
-    for id in ids {
+    for id in kept {
         if kind(&id)? == Some(gix::object::Kind::Commit) {
             commits.push(id.to_string());
         }
@@ -421,7 +437,7 @@ fn commits_among(mut ids: Vec<ObjectId>, kind: impl Fn(&ObjectId) -> Res<Option<
 /// Every full object id a code body names, outside the fields that aren't the read's (its packs,
 /// grants and write key). Actions take ids whole (`ObjectId::from_hex`), never by prefix.
 fn named_ids(o: &Value, out: &mut Vec<ObjectId>) {
-    const NOT_READ: [&str; 9] = ["packs", "lazy", "unreadable", "lent", "reach", "egress_grants", "write", "key", "repo"];
+    const NOT_READ: [&str; 10] = ["packs", "lazy", "unreadable", "lent", "reach", "reachSha256", "egress_grants", "write", "key", "repo"];
     match o {
         Value::String(s) if s.len() == 40 => {
             if let Ok(id) = ObjectId::from_hex(s.as_bytes()) {
@@ -2597,7 +2613,7 @@ mod tests {
         let find = |p: &str, keep: &dyn Fn(&ObjectId) -> bool| {
             let mut ids = HashSet::new();
             g.objects.lookup_prefix(gix::hash::Prefix::from_hex(p).unwrap(), Some(&mut ids)).unwrap();
-            commits_among(ids.into_iter().collect(), |id| Ok(g.find_header(*id).ok().map(|h| h.kind())), keep).unwrap().unwrap()
+            commits_among(ids.into_iter().collect(), |id| Ok(g.find_header(*id).ok().map(|h| h.kind())), |id| Ok(keep(id))).unwrap().unwrap()
         };
         let sharing = |p: &str| {
             let mut v: Vec<String> = all.iter().filter(|c| c.starts_with(p)).cloned().collect();
@@ -2609,7 +2625,7 @@ mod tests {
         // with one unread would look like one, unique where git says ambiguous.
         let two: Vec<ObjectId> = all.iter().take(2).map(|c| ObjectId::from_hex(c.as_bytes()).unwrap()).collect();
         let first = two[0];
-        let failing = commits_among(two, |id| if *id == first { Err("a get failed".into()) } else { Ok(Some(gix::object::Kind::Commit)) }, |_| true);
+        let failing = commits_among(two, |id| if *id == first { Err("a get failed".into()) } else { Ok(Some(gix::object::Kind::Commit)) }, |_| Ok(true));
         assert!(failing.is_err());
         // Seven digits of one commit: that commit alone.
         assert_eq!(find(&head[..7], &|_| true), vec![head.clone()]);
@@ -2627,8 +2643,8 @@ mod tests {
             let ids: Vec<ObjectId> = (0..=PREFIX_HEADERS).map(|i| ObjectId::from_hex(format!("abcdef0{i:033x}").as_bytes()).unwrap()).collect();
             let commit = ids[at];
             let kind = |id: &ObjectId| Ok(Some(if *id == commit { gix::object::Kind::Commit } else { gix::object::Kind::Blob }));
-            assert_eq!(commits_among(ids.clone(), kind, |_| true).unwrap(), None);
-            assert_eq!(commits_among(ids, kind, |id| *id == commit).unwrap(), Some(vec![commit.to_string()]));
+            assert_eq!(commits_among(ids.clone(), kind, |_| Ok(true)).unwrap(), None);
+            assert_eq!(commits_among(ids, kind, |id| Ok(*id == commit)).unwrap(), Some(vec![commit.to_string()]));
         }
     }
 
