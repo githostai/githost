@@ -7,7 +7,7 @@ import type { Services } from "../services/request";
 import { onTenant } from "./on-tenant";
 import type { AgentsOwner } from "./agents";
 import { goalsRead } from "./tree";
-import { accountsByIds } from "@githost/directory/read";
+import { namedByIds } from "@githost/directory/read";
 import { readableRepos } from "../home/read";
 import { askedHref } from "./asked-in";
 import { conditionOf, type Condition } from "./condition.ts";
@@ -198,8 +198,13 @@ export async function readMembers(
       ? new Map<number, string>()
       : (async () => {
           s.budget.spend("directory accounts by id");
-          const found = await accountsByIds(await s.directory(), accountIds);
-          return new Map([...found].map(([id, x]) => [id, x.login] as const));
+          // Whom it waits on can be an agent (its lead, asked with send): never an account, so both named.
+          const found = await namedByIds(await s.directory(), accountIds);
+          return new Map(
+            [...found.accounts, ...found.agents].map(
+              ([id, x]) => [id, x.login] as const,
+            ),
+          );
         })().catch(() => new Map<number, string>()),
     readableRepos(s, repoIds)
       .then((r) => r.names)
