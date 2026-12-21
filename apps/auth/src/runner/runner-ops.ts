@@ -1350,11 +1350,11 @@ async function pickRunner(
       .filter(
         (load) =>
           load.runner.id !== at.id &&
+          load.live < load.runner.capacity &&
+          // A codespace that isn't up comes up for its person's start; a computer has to be on.
           (load.runner.kind === "codespace"
             ? load.runner.createdBy === body.by
-            : may(load) &&
-              Runner.isOnline(load.runner, now) &&
-              load.live < load.runner.capacity),
+            : may(load) && Runner.isOnline(load.runner, now)),
       )
       .slice(0, MAX_OTHERS)
       .map(({ runner: { id, name, kind } }) => ({ id, name, kind }));

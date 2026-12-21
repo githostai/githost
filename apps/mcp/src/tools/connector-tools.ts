@@ -41,7 +41,8 @@ const isOn = (v: unknown): v is On =>
 function whereWords(on: On, waits: unknown): string {
   const codespace = on.kind === "codespace";
   const named = on.name === null ? "" : " " + on.name;
-  if (on.kind === "githost") return "It's in githost's own container.";
+  if (on.kind === "githost")
+    return "It's in githost's own container, on the Claude credential they keep there.";
   const place = (codespace ? "their codespace" : "the computer") + named;
   // Their own start brings their codespace up (program#474), so it isn't one to choose again for.
   if (codespace && waits === "offline")
@@ -52,7 +53,7 @@ function whereWords(on: On, waits: unknown): string {
     ...on.others.map((o) =>
       o.kind === "codespace" ? "their codespace " + o.name : o.name,
     ),
-    'githost\'s own container (`runner` "githost"), if they keep a Claude credential there',
+    'githost\'s own container (`runner` "githost"), which uses the Claude credential they keep there, if they keep one: an API key there is billed for what it uses',
   ];
   return (
     "That's " +
@@ -60,7 +61,7 @@ function whereWords(on: On, waits: unknown): string {
     (waits === "offline" ? ", which is off" : ", which is full") +
     ". Tell them, and ask whether to wait or start it somewhere else now: " +
     others.join(", or ") +
-    ". On their word, cancel this session and start it with that `runner`."
+    ". To move it, on their word: `cancel_session` first, which takes this start back so it can't begin when that computer returns, then `start_agent` with that `runner` and the same goal and message."
   );
 }
 

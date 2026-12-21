@@ -111,7 +111,7 @@ async function pick(
   return answer.body;
 }
 
-const start = async () =>
+const start = async (runner: string | null = null) =>
   await call(
     "agent",
     await principalSeal("person", "session"),
@@ -120,7 +120,7 @@ const start = async () =>
     {
       goal: null,
       message: null,
-      runner: null,
+      runner,
       fresh: false,
       resume: true,
     },
@@ -640,6 +640,38 @@ describe("a start", () => {
     });
   });
 
+  it("moves a start waiting for a computer that's off once it's canceled, and never starts a second beside it (githost#583)", async () => {
+    await world();
+    await harbor({ standingBy: true, up: false });
+    await choose(on("computer", "r1"));
+    const first = await start();
+    expect(first.body).toMatchObject({ runner: "r1", waits: "offline" });
+    // Not taken back, the waiting one is the agent's session: another is refused, not begun beside it.
+    expect(await start("rharbor")).toMatchObject({
+      status: 409,
+      body: { type: "busy" },
+    });
+    const canceled = await call(
+      "agent",
+      await principalSeal("person", "session"),
+      "DELETE",
+      "/session",
+    );
+    expect(canceled.status).toBeLessThan(300);
+    const moved = await start("rharbor");
+    expect(moved.status, JSON.stringify(moved.body)).toBe(202);
+    expect(moved.body).toMatchObject({ runner: "rharbor" });
+    // The one live session is the new one: the first can't begin when its computer returns.
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      const live = state.storage.sql
+        .exec<{ id: string }>(
+          "SELECT id FROM Session WHERE endedAt IS NULL AND stoppingAt IS NULL",
+        )
+        .toArray();
+      expect(live).toEqual([{ id: field(moved.body, "id") }]);
+    });
+  });
+
   it("names a person's own codespace to nobody else", async () => {
     await world();
     await harbor({ standingBy: false, up: false });
@@ -647,6 +679,13 @@ describe("a start", () => {
       others: [{ id: "rharbor", name: "harbor", kind: "codespace" }],
     });
     expect(JSON.stringify(await pick({ by: CHILD }))).not.toContain("harbor");
+    // Full, it would only be another wait.
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Runner SET capacity = 0 WHERE id = 'rharbor'",
+      );
+    });
+    expect(await pick({ by: ACCOUNTS.person })).toMatchObject({ others: [] });
   });
 });
 

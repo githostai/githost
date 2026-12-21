@@ -173,7 +173,9 @@ describe("what a person's connection says of stopping, in their words", () => {
       await started("running", {
         on: { kind: "githost", name: null, others: [] },
       }),
-    ).toMatch(/^Started \S+ on runner r1\. It's in githost's own container\.$/);
+    ).toMatch(
+      /^Started \S+ on runner r1\. It's in githost's own container, on the Claude credential they keep there\.$/,
+    );
     expect(
       await started("running", {
         on: { kind: "computer", name: "studio", others: [] },
@@ -200,5 +202,7 @@ describe("what a person's connection says of stopping, in their words", () => {
     expect(waiting).toMatch(
       /That's the computer studio, which is off\. Tell them, and ask whether to wait or start it somewhere else now: their codespace harbor, or githost's own container/,
     );
+    expect(waiting).toContain("an API key there is billed");
+    expect(waiting).toMatch(/`cancel_session` first.*same goal and message/);
   });
 });
