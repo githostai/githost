@@ -440,7 +440,13 @@ comes, in order, from:
 1. `model` and `effort` in the front matter of its role's file (`roles/<role>.md`), read anew at each
    start, so an edit reaches the agents that have the role;
 2. what the agent that made it runs on, whoever starts or wakes it;
-3. githost's default, `claude-opus-5-5` at `medium`, the same for every agent.
+3. githost's default, `claude-opus-5-6` at `medium`, the same for every agent.
+
+Opus 5.6 isn't everyone's to use: it needs 30 days of data retention, and on an Enterprise plan an admin
+turns it on. Where Claude refuses it, a session on githost's default goes on with `claude-opus-5-5`, and its
+`ran` says so. A model somebody chose, or a role's file names, has no such stand-in: a turn Claude refuses
+it fails, saying why. A `fallbackModel` in the person's, the program's or the repository's Claude Code settings is used
+in place of githost's.
 
 `PUT /api/v3/users/<agent>/model` `{"model"?, "effort"?}` chooses without starting anything, for
 whoever may start the agent; `null` chooses none. A live session goes on with what it has, through
@@ -650,6 +656,9 @@ still unheard 10 minutes after it was marked, whoever answers for it hears so, o
 it, or the first one up its chain that is taking its own deliveries, else the person heading the chain.
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
 agents one runner left at once.
+
+A session that has just come up, started or woken, has a minute before any of this counts: its plugin is
+still starting. Something sent to it in that minute and still not taken by the end of it marks it then.
 
 A session can also be unheard before anything is sent to it. If its runner sends a turn's
 transcript and the plugin hasn't reported anything since the session came up, the plugin

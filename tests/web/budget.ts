@@ -107,6 +107,8 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/releases/assets.ts": 5, // a file the release form begins: the repository (2), then Repo's begin (1), plus the shell's 2
   "[owner]/[repo]/releases/assets/[id].ts": 5, // one of its parts, its end or its delete: the repository (2), then RepoService streaming it to storage, or Repo (1), plus the shell's 2
   "[owner]/[repo]/people.astro": 7, // the Tenant's people by role (every group's first rows, or one group's page, one call) and their names (one), plus the shell's and page's fixed calls
+  "[owner]/[repo]/labels.astro": 8, // the repository (2), a page of labels or those matching what was typed (1), those deleted lately (1), a write (1); plus the shell's fixed calls
+  "[owner]/[repo]/milestones.astro": 10, // the repository (2), a page of milestones with how many are open and closed and those deleted lately (4), or the one being changed (1), and a write (1); plus the shell's fixed calls
   "[owner]/[repo]/tags.astro": 10, // the tags with their dates, authors' accounts and releases, plus the shell's and page's fixed calls
   "[owner]/[repo]/blame.astro": 12, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)
   "[owner]/[repo]/blob.astro": 11, // the repository's refs (the branch picker, +1), the blob, its highlighting, and the latest commit that touched it (one history call, limit 1), the viewer's watches here (Watch), plus the shell's fixed calls
@@ -162,6 +164,10 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
   "[owner]/[repo]/settings/keys/index.astro": 9, // the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
   "[owner]/[repo]/settings/keys/asks/[id].astro": 10, // the keys, workflow secrets, the asks and the names (keysList), plus the shell's; answering or declining one more
+  "[owner]/[repo]/settings/hooks/index.astro": 6, // the shell's 3 (6 measured signed in), the repository (2), its webhooks (1)
+  "[owner]/[repo]/settings/hooks/[id].astro": 8, // the shell's 3 (8 measured with a delivery open), the repository (2), the hook, a page of its deliveries, and the one opened; a ping, redelivery or delete is 1
+  "[owner]/[repo]/settings/hooks/new.astro": 6, // the shell's 3 (5 measured, before an add), the repository (2), the add
+  "[owner]/[repo]/settings/hooks/[id]/edit.astro": 7, // the shell's 3, the repository (2), the hook, and the change
   "[owner]/[repo]/settings/security_analysis.astro": 6, // the shell's and the repository's, then a save of push protection
   "[owner]/[repo]/security/secret-scanning/unblock-secret/[placeholder].astro": 7, // the shell's and the repository's, the placeholder, and taking its bypass
   "[owner]/[repo]/settings/mirror.astro": 10, // the mirror, then the keys and the names (or, with none, the keys to choose from), plus the shell's; a change one more

@@ -213,7 +213,7 @@ export function postedRunsOn(form: FormData): PostedRunsOn {
   const effort = choice(field("effort"));
   const wrong =
     typeof model === "string" && !isModelName(model)
-      ? "That isn't a model's name. Claude Code's look like claude-opus-5-5"
+      ? "That isn't a model's name. Claude Code's look like claude-opus-5-6"
       : typeof effort === "string" && !isEffortName(effort)
         ? "That isn't an effort level. Choose one from the list"
         : null;
