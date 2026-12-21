@@ -1,6 +1,5 @@
-//! The runner's side of githost's runner protocol (program project/runner, notebooks/server.md and
-//! local-runner.md). Every call is one request with the runner token; nothing here loops over
-//! sessions or agents on githost's side.
+//! The runner's side of githost's runner protocol (docs/api/runners.md). Every call is one
+//! request with the runner token; nothing here loops over sessions or agents on githost's side.
 
 use serde::{Deserialize, Serialize};
 use std::io::Read;

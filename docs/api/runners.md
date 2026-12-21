@@ -687,6 +687,14 @@ kind of job for it says so while it's on. Its `kind` is one of:
   minutes over the session's repositories. Work it still can't push stays in the agent's folder.
 - `retire`: end it and delete the agent's folder, its work kept first. Retiring an agent sends this to
   the runner its session is on.
+- `keep`: a person's codespace, woken from its saved disk after it closed, keeps the work in it. The
+  job is `{id, kind, ref, token, author: {name, email}}`, with no agent. Every clone in the person's
+  home, and in each agent folder whose last end didn't keep all its work, goes to `ref` (under
+  `refs/heads/ended/`), pushed with `token` as `author`; a second clone of the same repository goes to
+  `<ref>-<folder>`. A push githost refuses stays on the disk, which githost keeps. The answer is
+  `POST /api/runner/keep/<id>` `{"clones": [{"path", "kept": {"ref", "sha"}} | {"path", "nothing": true}
+  | {"path", "failed"}]}`, in place of an ack, and the codespace takes no other job. One not standing
+  by asks for it in its first five minutes up, with `{"wait", "only": "keep"}` on `jobs/take`.
 
 Jobs come in order, one at a time per agent, so a stop never overtakes its start. A `start`,
 `resume` or `wake` waits while the runner's running sessions fill its capacity, without holding up the
