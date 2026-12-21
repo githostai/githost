@@ -149,6 +149,12 @@ function refAct(e: RefUpdate, times?: number): React.ReactNode {
   const how = describeUpdate(e.old, e.new);
   const chip = <Chip name={r.name} full={e.ref} />;
   const n = times !== undefined && times !== 0 ? ` ${times} times` : "";
+  const past =
+    e.bypassed === true ? (
+      <>
+        , <strong>bypassing the branch&apos;s rule</strong>
+      </>
+    ) : null;
   if (r.kind === "pull")
     return (
       <>
@@ -175,6 +181,7 @@ function refAct(e: RefUpdate, times?: number): React.ReactNode {
       <>
         created {r.kind === "branch" ? "branch " : ""}
         {chip}
+        {past}
       </>
     );
   if (how === "deleted")
@@ -204,12 +211,14 @@ function refAct(e: RefUpdate, times?: number): React.ReactNode {
       <>
         force-pushed to {chip}
         {n}
+        {past}
       </>
     );
   return (
     <>
       pushed to {chip}
       {n}
+      {past}
     </>
   );
 }

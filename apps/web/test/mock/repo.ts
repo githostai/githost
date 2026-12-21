@@ -1050,6 +1050,22 @@ const feedEvent = (
 });
 // Newest first, as a page answers.
 const feedEvents = [
+  // A push its branch's rule would refuse, let through for a bypasser: a push, said past the rule.
+  feedEvent(
+    10,
+    101,
+    "refs.pushed",
+    {
+      ref: "refs/heads/release",
+      old: "e".repeat(40),
+      new: "f".repeat(40),
+      forced: false,
+      reason: "bypass",
+      session: null,
+    },
+    { kind: "ref", id: "refs/heads/release" },
+    null,
+  ),
   // The merge closes #2 too, as GitHub's one `closed` with `merged`: the merge's row says it.
   feedEvent(
     9,
@@ -4129,6 +4145,8 @@ const SPOKEN: readonly Listing.Listed[] = [
       on: "message",
       repoId: null,
       thing: null,
+      machine: null,
+      machineName: null,
     },
     // What it asked her: what it needs to go on.
     withMe: {
@@ -4160,6 +4178,8 @@ const SPOKEN: readonly Listing.Listed[] = [
       on: "mention",
       repoId: 7,
       thing: "issue/3",
+      machine: null,
+      machineName: null,
     },
   }),
 ];
