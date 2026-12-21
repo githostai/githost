@@ -469,6 +469,11 @@ type RunnerPick =
       readonly name: string | null;
     }
   | {
+      /** A renewal of an agent its person now keeps to their codespaces, whose session runs somewhere else. */
+      readonly picked: false;
+      readonly why: "renews-outside";
+    }
+  | {
       /** The runner named is none of the owner's, by id or by name. */
       readonly picked: false;
       readonly why: "unknown";

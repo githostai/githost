@@ -344,6 +344,10 @@ const MAX_KIT = 32 * 1024;
 interface JobMovedFrom {
   readonly session: string;
   readonly computer?: string | undefined;
+  /** githost has a transcript of that session, for the agent to read; absent: none was kept. */
+  readonly transcript?: true | undefined;
+  /** What that session was started with. */
+  readonly message?: string | undefined;
 }
 
 /** A job as the runner takes it (the runner's wire). */

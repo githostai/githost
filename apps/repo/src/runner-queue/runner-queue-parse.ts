@@ -233,7 +233,12 @@ function movedFromOf(v: unknown): JobSpec["moved_from"] {
   if (v === undefined) return undefined;
   if (!isObject(v) || !isText(v.session))
     return contract("moved_from must name a session");
-  return { session: v.session, computer: optStr(v, "computer") };
+  return {
+    session: v.session,
+    computer: optStr(v, "computer"),
+    transcript: v.transcript === true ? true : undefined,
+    message: optStr(v, "message"),
+  };
 }
 
 function reposOf(

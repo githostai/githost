@@ -72,10 +72,11 @@ const rankOf = (c: Candidate): number => {
 const first = (codespaces: readonly Candidate[]): Candidate | undefined =>
   codespaces.toSorted(
     (x, y) =>
-      rankOf(x) - rankOf(y) ||
-      Number(isUp(y)) - Number(isUp(x)) ||
-      roomIn(y) - roomIn(x) ||
-      (x.id < y.id ? -1 : 1),
+      [
+        rankOf(x) - rankOf(y),
+        Number(isUp(y)) - Number(isUp(x)),
+        roomIn(y) - roomIn(x),
+      ].find((by) => by !== 0) ?? (x.id < y.id ? -1 : 1),
   )[0];
 
 function standsAt(c: Candidate): InCodespaces {

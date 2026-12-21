@@ -1968,7 +1968,8 @@ async function startAs(
         ? carried
         : asked;
   // Its computer gone or removed under it, it begins a new conversation here that knows nothing of the last: it's
-  // told again what that one was started with, and that it moved (githost#237).
+  // told what that one was started with, and that it moved (githost#237). Whoever starts it now may not be who
+  // said that, so it goes as words of the session it left, never as theirs.
   const movedOff =
     last !== undefined &&
     resumes === undefined &&
@@ -1977,14 +1978,22 @@ async function startAs(
         "computer-removed")
       ? last
       : undefined;
-  const message =
-    body.message ?? (body.goal === null ? (movedOff?.message ?? null) : null);
+  // Given something new to do, it's no longer what it's doing.
+  const toldBefore =
+    body.goal === null && body.message === null
+      ? (movedOff?.message ?? null)
+      : null;
   const movedFrom =
     movedOff === undefined
       ? undefined
       : {
           session: movedOff.id,
           computer: LOST_WHY.exec(movedOff.wakeRefused ?? "")?.[1],
+          transcript:
+            TranscriptOps.transcriptOf(context, movedOff.id).bytes > 0
+              ? true
+              : undefined,
+          message: toldBefore ?? undefined,
         };
   const origin = context.env.PUBLIC_ORIGIN;
   const job: PrepareJob = {
@@ -2006,7 +2015,7 @@ async function startAs(
       resumes: resumes?.id,
       native_id: resumes?.nativeId ?? undefined,
       goal: goal ?? undefined,
-      message: message ?? undefined,
+      message: body.message ?? undefined,
       moved_from: movedFrom,
       repos: reposOf(body.repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
@@ -2064,7 +2073,8 @@ async function startAs(
         runnerOwnerId: agent.ownerId,
         startedBy: by.id,
         goal,
-        message,
+        // Kept on, so another move has it too.
+        message: body.message ?? toldBefore,
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
         overflowed,
@@ -3348,8 +3358,14 @@ async function pickRunner(
       type: "no-computer",
       message:
         (picked.chosen
-          ? `${agent.login} runs on a computer, and its owner has none now`
+          ? `${agent.login} runs on a computer that isn't there now`
           : "The computer it ran on was removed") + ". Choose where it runs",
+    });
+  if (!picked.picked && picked.why === "renews-outside")
+    throw new HttpError({
+      status: 422,
+      type: "not-there",
+      message: `${agent.login} runs in its person's codespaces now, and a renewed session stays where it is. Stop it, then start it, and it starts in one`,
     });
   if (!picked.picked && picked.why === "no-codespace")
     throw new HttpError({

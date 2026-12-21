@@ -1272,32 +1272,62 @@ async function pickRunner(
     every.find((load) => load.runner.id === id);
   // The computer a person chose; removing it ends the choice of it (revokeRow, PlaceSql.endRunner).
   const chosen = loadOf(holds?.runner ?? null);
-  // Named by its id, or by its name.
-  const matches = runner === null ? [] : namedIn(every, runner);
+  const beside = RunnerSql.selectPlacement(
+    context.sql,
+    accountId,
+    body.by,
+  )?.runnerId;
+  const listed = RunnerSql.selectAllowedRunners(
+    context.sql,
+    accountId,
+    body.by,
+  );
+  const may = (load: Runner.Load): boolean =>
+    Runner.mayStartOn(load.runner, body.by, (id) => listed.has(id), beside);
+  // A codespace is only ever its person's own (selectCodespaceLoads, at this owner), so one they chose for
+  // this agent, or its conversation is on, is where they put it: whoever wakes it, it goes back there.
+  // A codespace has no list, so nobody else could be let in (program#474).
+  const kept = (load: Runner.Load): boolean =>
+    may(load) || load.runner.kind === "codespace";
   const namesCodespaces = runner === Runner.CODESPACES_RUNNER;
-  // A person may name another place for one start; an agent may not.
+  const isCodespace = (load: Runner.Load): boolean =>
+    load.runner.kind === "codespace";
+  // A person may name another place for one start; an agent may not, so of those by the name it gives, only the
+  // ones the choice allows are left to pick from: with none, it's told so, whether or not one has that name.
+  const heldTo = isAgentId(body.by) && body.renews !== true ? holds : null;
+  // Named by its id, or by its name.
+  const matches = (runner === null ? [] : namedIn(every, runner)).filter(
+    (load) =>
+      heldTo === null ||
+      (heldTo.place === "codespaces"
+        ? isCodespace(load) && may(load)
+        : chosen === undefined ||
+          (load === chosen && (may(load) || !isCodespace(load)))),
+  );
   const mayName = (at: Place.Choice): boolean => {
     if (contained) return Place.onGithost(at.place);
     if (namesCodespaces) return at.place === "codespaces";
-    return at.place === "codespaces"
-      ? matches.some((load) => load.runner.kind === "codespace")
-      : Place.onComputer(at.place) &&
-          (chosen === undefined || matches.includes(chosen));
+    return at.place === "codespaces" || chosen !== undefined
+      ? matches.length > 0
+      : Place.onComputer(at.place);
   };
-  if (
-    holds !== null &&
-    body.runner !== null &&
-    body.renews !== true &&
-    isAgentId(body.by) &&
-    !mayName(holds)
-  )
+  if (heldTo !== null && runner !== null && !mayName(heldTo))
     return {
       picked: false,
       why: "not-there",
       chosen: true,
-      place: holds.place,
-      name: chosen?.runner.name ?? null,
+      place: heldTo.place,
+      // Which codespace is its person's alone to hear.
+      name:
+        chosen === undefined || isCodespace(chosen) ? null : chosen.runner.name,
     };
+  // Kept to their codespaces since it began elsewhere: a renewal would begin a new conversation there again.
+  if (
+    body.renews === true &&
+    holds?.place === "codespaces" &&
+    !matches.some(isCodespace)
+  )
+    return { picked: false, why: "renews-outside" };
   // Nobody chose: an agent can't have githost's money spent on one that would go to a computer, nor its
   // person's codespaces woken for one.
   if (
@@ -1320,6 +1350,16 @@ async function pickRunner(
     return pickCodespace(context, body, every, now);
   if (runner === null && to === Place.NO_COMPUTER)
     return { picked: false, why: "no-computer", chosen: holds !== null };
+  // The one chosen can't be used now, as a codespace whose repository its person lost can't: never another.
+  if (
+    runner === null &&
+    holds !== null &&
+    holds.runner !== null &&
+    chosen === undefined
+  )
+    return Place.onGithost(holds.place) && container
+      ? pickContainer(context, body, now)
+      : { picked: false, why: "no-computer", chosen: true };
   if (
     contained ||
     (runner === null && to !== Place.NO_COMPUTER && to.place === "githost")
@@ -1339,23 +1379,6 @@ async function pickRunner(
       ? { picked: false, why: "none" }
       : noContainer(context, credential);
   }
-  const beside = RunnerSql.selectPlacement(
-    context.sql,
-    accountId,
-    body.by,
-  )?.runnerId;
-  const listed = RunnerSql.selectAllowedRunners(
-    context.sql,
-    accountId,
-    body.by,
-  );
-  const may = (load: Runner.Load): boolean =>
-    Runner.mayStartOn(load.runner, body.by, (id) => listed.has(id), beside);
-  // A codespace is only ever its person's own (selectCodespaceLoads, at this owner), so one they chose for
-  // this agent, or its conversation is on, is where they put it: whoever wakes it, it goes back there.
-  // A codespace has no list, so nobody else could be let in (program#474).
-  const kept = (load: Runner.Load): boolean =>
-    may(load) || load.runner.kind === "codespace";
   const one = (load: Runner.Load): Runner.Pick =>
     kept(load) ? Runner.pickedOf(load, now) : notAllowed(context, load.runner);
   // Its person starting an agent there themselves, just now: githost starting one again in their name
@@ -1384,7 +1407,8 @@ async function pickRunner(
     return { ...at, others };
   };
   if (runner !== null) {
-    const [named, ...more] = matches.filter(may);
+    // A renewal stays where its session runs, which was its person's to say.
+    const [named, ...more] = matches.filter(body.renews === true ? kept : may);
     const [other] = matches.filter((load) => load.runner.kind !== "codespace");
     // Only others' by that name: refused as any computer they aren't allowed on. A codespace has no
     // list to be put on, and is nobody else's to know of, so one by that name is as none (program#474).
@@ -1560,19 +1584,23 @@ function nextPlace(
   readonly next: Place.Choice | typeof Place.NO_COMPUTER;
 } {
   const { every, loads } = startLoads(context);
-  const holds = Place.holds(PlaceSql.selectUp(context.sql, agentId), (id) =>
-    every.some(
-      (load) => load.runner.id === id && load.runner.kind === "codespace",
-    ),
+  // By its kind alone: one that can't be used now is still a codespace, and never becomes a computer.
+  const holds = Place.holds(
+    PlaceSql.selectUp(context.sql, agentId),
+    (id) =>
+      RunnerSql.select(context.sql, {
+        accountId: context.entity.accountId,
+        id,
+      })?.kind === "codespace",
   );
   const ran = ranOn(context, agentId, last);
-  // A chosen codespace of theirs is a computer while they have it, standing by or not: a start goes
-  // there and waits, or brings it up when its person asks (program#474).
+  // One chosen counts alone: a codespace of theirs is there while they have it, standing by or not, and a start
+  // goes there and waits, or brings it up when its person asks (program#474).
+  const chosen = holds?.runner ?? null;
   const computers =
-    loads.length > 0 ||
-    (holds !== null &&
-      holds.runner !== null &&
-      every.some((load) => load.runner.id === holds.runner));
+    chosen === null
+      ? loads.length > 0
+      : every.some((load) => load.runner.id === chosen);
   return { holds, ran, next: Place.nextOf({ holds, ran, computers }) };
 }
 

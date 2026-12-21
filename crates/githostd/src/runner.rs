@@ -8494,13 +8494,27 @@ fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
             )
         },
     );
+    let read = if from.transcript {
+        format!(
+            " `gh api users/{}/sessions/{}/transcript` is your last conversation, as far as githost has \
+             it: the turn you were in when you were cut off may not be there.",
+            login.replace('/', "%2F"),
+            from.session
+        )
+    } else {
+        String::new()
+    };
+    let told = from
+        .message
+        .as_deref()
+        .filter(|m| !m.trim().is_empty())
+        .map_or_else(String::new, |m| {
+            format!("\nWhat you were started with there:\n{}", quoted(m))
+        });
     format!(
         "\nYou moved here because {why}. You were in the middle of your work, and this is a new \
-         conversation in a new folder. {work} See what's already done before you do it again. If you \
-         need what you'd worked out, `gh api users/{}/sessions/{}/transcript` is your last \
-         conversation, as far as githost has it.",
-        login.replace('/', "%2F"),
-        from.session
+         conversation in a new folder. {work} See what's already pushed before you do anything \
+         again.{read}{told}"
     )
 }
 
@@ -8738,7 +8752,8 @@ mod tests {
         let line = |from: serde_json::Value| {
             moved_line(&serde_json::from_value(from).unwrap(), "ada/wren")
         };
-        let offline = line(json!({ "session": "s1", "computer": "studio\n> two" }));
+        let offline =
+            line(json!({ "session": "s1", "computer": "studio\n> two", "transcript": true }));
         assert!(
             offline.starts_with(
                 "\nYou moved here because studio > two, the computer you were working on, went offline."
@@ -8750,6 +8765,12 @@ mod tests {
             "{offline}"
         );
         assert_eq!(offline.matches('\n').count(), 1, "{offline}");
+        let told = line(json!({ "session": "s1", "message": "Read the logs.\nThen stop." }));
+        assert!(!told.contains("gh api"), "{told}");
+        assert!(
+            told.ends_with("\nWhat you were started with there:\n> Read the logs.\n> Then stop."),
+            "{told}"
+        );
         assert!(line(json!({ "session": "s1" })).contains("What you hadn't pushed stayed there."));
     }
 

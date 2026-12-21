@@ -59,6 +59,12 @@ pub struct MovedFrom {
     /// The computer that went offline, by name. Absent: it was removed.
     #[serde(default)]
     pub computer: Option<String>,
+    /// githost has a transcript of that session, which the agent may read.
+    #[serde(default)]
+    pub transcript: bool,
+    /// What that session was started with, by whoever started it then.
+    #[serde(default)]
+    pub message: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

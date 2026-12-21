@@ -332,6 +332,73 @@ describe("a start in its person's codespaces (program#474)", () => {
       });
   });
 
+  it("tells an agent the same of a codespace's name as of one that isn't there, and never lands it on a computer of that name", async () => {
+    await world();
+    await codespaces({ harbor: ready });
+    await choose(on("codespaces"));
+    // The laptop takes its name, and the agent is at work on it: it could start others there.
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      const { sql } = state.storage;
+      sql.exec("UPDATE Runner SET name = 'harbor' WHERE id = 'r1'");
+      sql.exec(
+        "INSERT INTO RunnerPlacement (accountId, agentId, runnerId, since) VALUES (?, ?, 'r1', 1) " +
+          "ON CONFLICT DO UPDATE SET runnerId = 'r1'",
+        ACCOUNTS.person,
+        ACCOUNTS.agent,
+      );
+    });
+    const said = await pick({ by: ACCOUNTS.agent, runner: "harbor" }, CHILD);
+    expect(said).toEqual({
+      picked: false,
+      why: "not-there",
+      chosen: true,
+      place: "codespaces",
+      name: null,
+    });
+    expect(
+      await pick({ by: ACCOUNTS.agent, runner: "no-such" }, CHILD),
+    ).toEqual(said);
+    // One codespace chosen is as unsaid.
+    await choose(on("computer", "harbor"));
+    for (const runner of ["r1", "harbor", "no-such"])
+      expect(await pick({ by: ACCOUNTS.agent, runner }, CHILD)).toMatchObject({
+        why: "not-there",
+        name: null,
+      });
+  });
+
+  it("goes nowhere else once the one codespace chosen can't be used", async () => {
+    await world();
+    await keep(true);
+    await codespaces({ harbor: ready });
+    await choose(on("computer", "harbor"));
+    await choose(on("codespaces"), CHILD);
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Codespace SET accessEndedAt = 5 WHERE id = 'harbor'",
+      );
+    });
+    for (const agent of [ACCOUNTS.agent, CHILD])
+      expect(await pick({}, agent)).toEqual({
+        picked: false,
+        why: "no-computer",
+        chosen: true,
+      });
+  });
+
+  it("isn't renewed on a computer it was on before, and is renewed in its codespace by whoever may", async () => {
+    await world();
+    await codespaces({ harbor: ready });
+    await choose(on("codespaces"));
+    expect(await pick({ runner: "r1", renews: true })).toEqual({
+      picked: false,
+      why: "renews-outside",
+    });
+    expect(
+      await pick({ runner: "harbor", renews: true, by: CHILD }),
+    ).toMatchObject({ picked: true, id: "harbor" });
+  });
+
   it("is refused with none where agents may work, naming one to its person alone, and brings none up", async () => {
     await world();
     await keep(true);
@@ -611,20 +678,23 @@ describe("with nobody having chosen, the page and the start agree", () => {
     );
     expect(woke.status, JSON.stringify(woke.body)).toBeLessThan(300);
     // It's told again what it was started with, and where it was: its new conversation knows neither.
-    const job = await runInDurableObject(stubOf("agent"), (_i, state) =>
-      JSON.parse(
-        String(
+    const job = await runInDurableObject(
+      stubOf("agent"),
+      (_i, state): unknown =>
+        JSON.parse(
           state.storage.sql
-            .exec(
+            .exec<{ job: string }>(
               "SELECT job FROM SessionPrepare ORDER BY askedAt DESC LIMIT 1",
             )
-            .one()["job"],
+            .one().job,
         ),
-      ),
     );
     expect(field(job, "spec")).toMatchObject({
-      message: "Read the logs.",
-      moved_from: { session: lost, computer: "laptop" },
+      moved_from: {
+        session: lost,
+        computer: "laptop",
+        message: "Read the logs.",
+      },
     });
     const told = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
       .filter((x) => x.path === "/deliver")
