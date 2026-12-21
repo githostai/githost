@@ -74,7 +74,7 @@ In time, the engine rewrites a pack without the objects nothing needs any more. 
 - **The whole list is compared with the real roots before a rewrite takes effect** (`wrongRoots`). If they differ, the old pack stays and the list is built again.
 - **A missing object below a root fails the job.** The engine can't know what that object led to, so it doesn't guess. A root that isn't stored itself is skipped and counted.
 - **The engine reports which list it read,** and a rewrite from any other list is refused. For a few minutes after a deploy the two run different versions.
-- **The replaced pack is kept for a week,** and can be [put back by hand](../selfhost/backup.md#on-a-bad-day). When someone asked for a commit to be removed, it goes after 15 minutes instead, as a repack's inputs do.
+- **The replaced pack is kept for a week,** and can be [put back by hand](../selfhost/data.md#on-a-bad-day). When someone asked for a commit to be removed, it goes after 15 minutes instead, as a repack's inputs do.
 
 Some of it looks odd until you know why:
 
