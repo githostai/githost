@@ -236,6 +236,13 @@ async function usageOf(
   }
 }
 
+/** How widely each visibility lets a repository be read: a lower one hides it from some. */
+const REACH: Readonly<Record<Repo.Visibility, number>> = {
+  private: 0,
+  internal: 1,
+  public: 2,
+};
+
 /** The built-in org that owns the acceptance battery's repositories (directory id 1). */
 const ACCEPTANCE_ORG_ID = 1;
 
@@ -244,7 +251,10 @@ const ACCEPTANCE_ORG_ID = 1;
  * so a name the owner already uses is refused before anything here changes; if the row's own write
  * then fails, the directory holds the new name and a repeated rename settles it. A new
  * default branch's register.ts is registered as a push of it would be. At most 4 subrequests: can(),
- * the directory, and for a new default branch the engine and the hooks leaf.
+ * the directory, and for a new default branch the engine and the hooks leaf. An edit that hides it
+ * from some who could read it (a narrower visibility, or its wiki off) tells the owner's Tenant
+ * before it answers, one call more (replication-ops.ts tellTenantNow): every listing and search asks
+ * the Tenant who may see a repository.
  */
 async function editRepo(
   access: Repo.ContextAccess,
@@ -313,7 +323,8 @@ async function editRepo(
         "the owner already has a repository named " + edit.name,
       );
   }
-  return AuditActs.byCaller(access, { now }, () => {
+  const before = context.entity;
+  const edited = AuditActs.byCaller(access, { now }, () => {
     const current = liveRow(context);
     if (hooks !== null) PushHooksWrite.commitSwitch(access, hooks, act, now);
     const after = RepoSql.update(context.sql, current, edit, now);
@@ -357,13 +368,21 @@ async function editRepo(
       DefaultChecksOps.tipMoved(context, now);
     return after;
   });
+  // Hidden from some who could read it: its visibility narrowed, or its wiki off.
+  if (
+    REACH[edited.visibility] < REACH[before.visibility] ||
+    (before.settings.hasWiki && !edited.settings.hasWiki)
+  )
+    await ReplicationOps.tellTenantNow(context);
+  return edited;
 }
 
 /**
  * DELETE /: part 1 of the delete saga.
  * In one transaction: the tombstone (`deleted`, restorable for RESTORE_WINDOW_DAYS), the job row,
  * the `deleted` event, `repo/delete` for the window's parts now, and `repo/purge` at the window's end.
- * Then the request answers 204, and the rest drains from the queue.
+ * The owner's Tenant is told first, as for an edit that hides it (editRepo). Then the request
+ * answers 204, and the rest drains from the queue.
  */
 async function removeRepo(
   access: Repo.ContextAccess,
@@ -401,6 +420,8 @@ async function removeRepo(
       now,
     );
   });
+  // As an edit that hides it (editRepo): nobody finds it once the delete answers.
+  await ReplicationOps.tellTenantNow(context);
 }
 
 /**

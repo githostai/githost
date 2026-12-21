@@ -12,7 +12,10 @@ import {
   byThePerson,
   mark,
   parseElsewhere,
+  parseAgents,
   parseDelivery,
+  personSection,
+  PERSON_NAMED,
   renderWaiting,
 } from "../hooks/register.ts";
 
@@ -275,5 +278,60 @@ void describe("a person's own session", () => {
       count: 2,
       id: "a",
     });
+  });
+});
+
+void describe("a person's agents, named at the session's start (#636)", () => {
+  const agent = (login: string, state: string, moment?: string) => ({
+    login,
+    name: login,
+    state,
+    ...(moment === undefined ? {} : { now: { moment } }),
+  });
+
+  void test("named as the person says them, full name beside, working or waiting first", () => {
+    const p = parseAgents({
+      agents: [
+        agent("ines/archivist", "none"),
+        agent("ines/porter", "asleep", "waiting"),
+        agent("ines/walker", "running", "started"),
+      ],
+      next: null,
+    });
+    assert.ok(p !== undefined);
+    assert.equal(
+      personSection(p.agents, p.more),
+      "githost: the person's agents on githost are porter (ines/porter), walker (ines/walker), and " +
+        'archivist (ines/archivist). When the person tells or asks one of them something ("tell porter …"), ' +
+        "it's a message to that agent: send it with githost's `send`, `to` its full name and `text` the message.",
+    );
+  });
+
+  void test("a bounded few, the rest counted; more on githost's next page said as more", () => {
+    const many = Array.from({ length: PERSON_NAMED + 3 }, (_, i) =>
+      agent(`ines/a${String(i)}`, "none"),
+    );
+    const all = parseAgents({ agents: many, next: null });
+    assert.ok(all !== undefined);
+    assert.match(
+      personSection(all.agents, all.more) ?? "",
+      /a7 \(ines\/a7\), and 3 more\. /,
+    );
+    assert.doesNotMatch(personSection(all.agents, all.more) ?? "", /ines\/a8/);
+    const paged = parseAgents({ agents: many, next: "abc" });
+    assert.ok(paged !== undefined);
+    assert.match(
+      personSection(paged.agents, paged.more) ?? "",
+      /and over 3 more\. /,
+    );
+  });
+
+  void test("one agent, or none", () => {
+    assert.match(
+      personSection([{ login: "ines/walker", active: false }], false) ?? "",
+      /are walker \(ines\/walker\)\. When/,
+    );
+    assert.equal(personSection([], false), undefined);
+    assert.equal(parseAgents({ error: "no" }), undefined);
   });
 });

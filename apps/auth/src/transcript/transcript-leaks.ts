@@ -1,4 +1,4 @@
-// githost credentials in a transcript append (githost's wiki, How-a-leaked-githost-token-is-stopped),
+// githost credentials in a transcript append (docs/contributing/secrets.md),
 // scanned at the agent's own object before the bytes are stored, which is the only way a session's
 // text reaches a reader. The append is scanned with the last LEAK_TAIL bytes stored before it, so a
 // credential split across two appends is still found.
