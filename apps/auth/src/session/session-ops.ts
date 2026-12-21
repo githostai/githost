@@ -7358,7 +7358,10 @@ async function startElsewhere(
         movedWords(
           context.entity.login,
           gone,
-          Machine.onMachine(started.runner),
+          SessionSql.select(context.sql, {
+            accountId: context.entity.accountId,
+            id: started.id,
+          })?.place === "codespace",
         ),
         "lost-moved",
         now,

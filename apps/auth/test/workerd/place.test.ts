@@ -404,6 +404,44 @@ describe("with nobody having chosen, the page and the start agree", () => {
     });
   });
 
+  it("that one asleep on a computer gone offline, woken, goes to githost where it may, and its person hears so (githost#237)", async () => {
+    await world();
+    await keep(true);
+    await choose(on("computer-or-githost"));
+    await computer(true, 2);
+    const { status, body } = await start();
+    expect(status, JSON.stringify(body)).toBe(202);
+    const lost = String(field(body, "id"));
+    // Gone past the grace: its queue and its owner's list say so, and the session sleeps saying why.
+    await computer(false, 2);
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      RunnerSql.touch(
+        state.storage.sql,
+        { accountId: ACCOUNTS.person, id: "r1" },
+        Date.now() - 24 * 3600_000,
+      );
+    });
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Session SET state = 'asleep', wakeRefused = 'machine-lost: laptop went offline' WHERE id = ?",
+        lost,
+      );
+    });
+    const woke = await call(
+      "agent",
+      await principalSeal("person", "session"),
+      "POST",
+      "/session/wake",
+    );
+    expect(woke.status, JSON.stringify(woke.body)).toBeLessThan(300);
+    const told = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .filter((x) => x.path === "/deliver")
+      .map((x) => String(field(field(x.body, "subject"), "title")));
+    expect(told.find((t) => t.includes("since laptop went offline"))).toMatch(
+      /^\S+ runs on githost now, since laptop went offline, in a new conversation\./,
+    );
+  });
+
   it("that a person chose a computer for, and it was removed, starts where nobody choosing would send it (githost#237)", async () => {
     await world();
     await keep(true);
