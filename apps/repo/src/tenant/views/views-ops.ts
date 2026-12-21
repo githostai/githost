@@ -16,6 +16,7 @@ import * as MadeOps from "../reach/made-ops.ts";
 import * as MadeRepos from "../reach/made-repos.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
+import * as FeedOps from "../feed/feed-ops.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as Reach from "../reach/reach.ts";
@@ -352,7 +353,7 @@ function feedItemOf(v: unknown): Feed.Item | null {
     !(title === null || typeof title === "string")
   )
     return null;
-  const about = subject === null ? null : subjectIn(subject);
+  const about = subjectIn(subject);
   if (about === undefined) return null;
   return {
     seq,
@@ -926,10 +927,7 @@ function activity(
           !Array.isArray(payload)
             ? Object.fromEntries(Object.entries(payload))
             : {},
-        subject:
-          r.subjectKind !== null && r.subjectId !== null
-            ? { kind: r.subjectKind, id: r.subjectId }
-            : null,
+        subject: FeedOps.subjectOf(r),
         title: r.title,
       };
     }),

@@ -70,6 +70,19 @@ function withoutTakenBack(
   };
 }
 
+/**
+ * A feed row's subject. Every event is written with one, so a row without it is damaged, and
+ * reading it fails as any damaged row does rather than standing in for something else.
+ */
+function subjectOf(r: {
+  readonly subjectKind: string | null;
+  readonly subjectId: string | null;
+}): Feed.Item["subject"] {
+  if (r.subjectKind === null || r.subjectId === null)
+    throw new Error("feed row: no subject");
+  return { kind: r.subjectKind, id: r.subjectId };
+}
+
 function itemOf(sql: SqlStorage, r: FeedSql.EventRow): Feed.Item {
   const payload: unknown = JSON.parse(r.payload);
   return {
@@ -82,10 +95,7 @@ function itemOf(sql: SqlStorage, r: FeedSql.EventRow): Feed.Item {
       typeof payload === "object" && payload !== null && !Array.isArray(payload)
         ? withoutTakenBack(sql, r, Object.fromEntries(Object.entries(payload)))
         : {},
-    subject:
-      r.subjectKind !== null && r.subjectId !== null
-        ? { kind: r.subjectKind, id: r.subjectId }
-        : null,
+    subject: subjectOf(r),
     title: r.title,
   };
 }
@@ -508,4 +518,4 @@ async function pull(
   }
 }
 
-export { MAX_AGENTS, agents, events, head, pull, signature, tail };
+export { MAX_AGENTS, agents, events, head, pull, signature, subjectOf, tail };
