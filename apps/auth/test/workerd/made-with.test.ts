@@ -2,11 +2,27 @@
 // and its audit entries. (A token's own tokens end with it: mint-authority.test.ts.)
 import { NOBODY } from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { runInDurableObject } from "cloudflare:test";
+import { SELF, env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { s256 } from "../../src/connector/connector-ops.ts";
 import { call, post, revoke, sealFor, signedIn, world } from "./as-person.ts";
-import { rawToken, serviceSeal, stubOf } from "./replay.ts";
+import { ACCOUNTS } from "../fixtures/fixture.ts";
+import { SERVICE_FIXTURES } from "../fixtures/service.ts";
+import { makeWorld, rawToken, serviceSeal, stubOf } from "./replay.ts";
+
+/** `credential`'s seal at any account's object. */
+async function sealAt(at: "admin", credential: string): Promise<string> {
+  const response = await stubOf(at).fetch("https://auth/verify", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + credential,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ aud: ["web", "auth"], rid: "test", meter: null }),
+  });
+  expect(response.status).toBe(200);
+  return (await response.json<{ seal: string }>()).seal;
+}
 
 const VERIFIER =
   "a-pkce-verifier-of-at-least-forty-three-characters-0123456789";
@@ -64,6 +80,34 @@ const through = () =>
       .filter((e) => e.what === "app")
       .map((e) => e.through),
   );
+
+describe("an administrator's sign-in link", () => {
+  it("keeps the line of the token it was made with", async () => {
+    await makeWorld(SERVICE_FIXTURES.signInLink);
+    const seal = await sealAt(
+      "admin",
+      await rawToken("admin", "personal", "admin"),
+    );
+    const made = await SELF.fetch("https://auth/service/signin/links", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " + (await serviceSeal("web", "admin", { on: seal })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ login: "mona", hours: 24 }),
+    });
+    expect(made.status).toBe(201);
+    await made.body?.cancel();
+    const link = await env.signin
+      .prepare("SELECT made_with FROM links")
+      .first<{ made_with: string }>();
+    expect(JSON.parse(link?.made_with ?? "null")).toEqual({
+      account: ACCOUNTS.admin,
+      tokens: ["t-personal"],
+    });
+  });
+});
 
 describe("a connected app", () => {
   it("names the token whose browser approved it, and so do its audit entries", async () => {

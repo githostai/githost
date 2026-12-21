@@ -551,6 +551,15 @@ function deleteTokenRunner(
   );
 }
 
+/**
+ * Whether this account's token has ended by `now`: revoked, or past its expiry. Ended tokens are kept 90
+ * days, so one that isn't here ended long ago.
+ */
+function isEnded(sql: SqlStorage, ref: Credential.Ref, now: number): boolean {
+  const token = selectToken(sql, ref);
+  return token === undefined || !Credential.isLive(token, now);
+}
+
 /** The most of a token's line kept with what it made. */
 const LINE_MAX = 100;
 
@@ -924,6 +933,7 @@ export {
   deleteTokenRunner,
   pageTokenAgents,
   selectLine,
+  isEnded,
   deleteTokenSession as deleteSession,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,

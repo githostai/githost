@@ -135,8 +135,7 @@ function approverEnded(
 ): boolean {
   if (tokenId === null) return false;
   const { accountId } = context.entity;
-  const token = CredentialSql.select(context.sql, { accountId, tokenId });
-  return token === undefined || !Credential.isLive(token, now);
+  return CredentialSql.isEnded(context.sql, { accountId, tokenId }, now);
 }
 
 /**
@@ -150,9 +149,8 @@ async function issueCode(
   now: number,
 ): Promise<Connector.Code> {
   requirePerson(context);
-  const madeWith = actor.through?.kind ?? null;
-  const madeWithId = madeWith === "token" ? (actor.through?.id ?? null) : null;
-  if (approverEnded(context, madeWithId, now))
+  const maker = AuditActs.makerOf(actor);
+  if (approverEnded(context, maker.madeWithId, now))
     throw new HttpError({
       status: 401,
       type: "bad_credentials",
@@ -173,8 +171,7 @@ async function issueCode(
       challenge: body.codeChallenge,
       expiresAt,
       grantId: null,
-      madeWith,
-      madeWithId,
+      ...maker,
     },
     now - CODE_MS,
   );

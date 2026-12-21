@@ -81,6 +81,8 @@ async function world(repoId: number | null = REPO): Promise<void> {
         retentionMinutes: 60,
         standingBy: false,
         key: null,
+        madeWith: "signed-in",
+        madeWithId: null,
       },
       1000,
     );

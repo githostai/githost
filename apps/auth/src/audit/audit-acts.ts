@@ -48,6 +48,20 @@ function actorOf(access: Account.ContextAccess): Audit.Actor {
   return selfActor(context.entity);
 }
 
+/**
+ * What an actor acted on, as whatever they make keeps it (Token's madeWith and madeWithId): the kind of
+ * credential, and with "token" that token's id, at its own account. Both null for nobody.
+ */
+interface Maker {
+  readonly madeWith: string | null;
+  readonly madeWithId: string | null;
+}
+
+const makerOf = ({ through }: Audit.Actor): Maker => ({
+  madeWith: through?.kind ?? null,
+  madeWithId: through?.kind === "token" ? through.id : null,
+});
+
 /** An act: who, when, and what else it says. */
 interface ActParams {
   readonly actor: Audit.Actor;
@@ -145,5 +159,5 @@ function within<T>(
   return result;
 }
 
-export type { ActParams, CallerAct };
-export { act, actorOf, byCaller, following, selfActor, within };
+export type { ActParams, CallerAct, Maker };
+export { act, actorOf, byCaller, following, makerOf, selfActor, within };

@@ -1836,9 +1836,7 @@ function isEnded(
   now: number,
 ): boolean {
   const { accountId } = context.entity;
-  const token = CredentialSql.select(context.sql, { accountId, tokenId });
-  // Ended tokens are kept 90 days, so one that isn't here ended long ago.
-  return token === undefined || !Credential.isLive(token, now);
+  return CredentialSql.isEnded(context.sql, { accountId, tokenId }, now);
 }
 
 /**
