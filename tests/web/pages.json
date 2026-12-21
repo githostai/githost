@@ -840,7 +840,7 @@
     "settings: sign-in methods and the instance's sign-in settings, axe-clean"
   ],
   "settings/tokens.astro": [
-    "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; no token makes another; another site's form is refused",
+    "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; it makes another, a fine-grained one doesn't; another site's form is refused",
     "agents: write: a fine-grained token from a signed-in session makes an org's agent inside itself, gives it a role, sets its grant, replaces its token and revokes it; nothing wider, no person, no restore; revoking the token leaves its agent working and listed",
     "settings: create a token, see it once, use it, revoke it; profile and tokens axe-clean",
     "settings: your agents (create, revoke: sticky, minting refused; restore) and an editable profile; axe-clean"
@@ -858,7 +858,7 @@
     "Actions: runs played a job at a time",
     "Convert to draft and Ready for review, for whoever may edit it; a reader sees neither",
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
-    "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; no token makes another; another site's form is refused",
+    "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; it makes another, a fine-grained one doesn't; another site's form is refused",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
     "a new repository's first commit is a README written in the browser; only a writer is offered it",
     "a person goes from a branch their agent pushed to an open pull request: the prompt, compare's form, the new PR; readers get no form",
