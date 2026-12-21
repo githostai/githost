@@ -5,6 +5,7 @@
 // (ci-step-ops.ts), and its container is stopped (ci-pump-ops.ts), whoever said it was over: its
 // runner, a cancel, or the pump when it's heard from no more.
 import type { JobPerms } from "@githost/lib/claims";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as RecordEvent from "../events/record.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
@@ -359,8 +360,12 @@ function recordQueued(
   );
 }
 
-/** What a run that failed adds to its `runs.completed` payload: whom it tells, and its title. */
-type FailedTell =
+/**
+ * What a finished run adds to its `runs.completed` payload. A failure: whom it tells, its title, and
+ * the line it's told on (`line`), one per workflow and branch. A pass on a branch: who that line was
+ * told to, whom it no longer asks anything of (`putRight`).
+ */
+type FinishedTell =
   | {
       readonly tell: readonly {
         readonly accountId: number;
@@ -368,19 +373,48 @@ type FailedTell =
         readonly mine: true;
       }[];
       readonly title: string;
+      readonly line: string;
     }
+  | { readonly putRight: readonly number[]; readonly line: string }
   | Readonly<Record<string, never>>;
+
+/**
+ * The line a workflow's failures on a branch are told on, so the newest says what the older ones did and
+ * a pass can put it right (githost#730); a run with no branch has its own.
+ */
+const lineOf = (run: Ci.RunVal): string =>
+  run.headBranch !== null
+    ? "w" + String(run.workflowId) + ":" + run.headBranch
+    : String(run.runId);
 
 /**
  * Whom a finished run tells that it failed or timed out (notifications' ci_activity), as GitHub's
  * Actions notifications do: only whoever triggered it (a re-run's, whoever re-ran it), though
- * they're its actor. With GitHub's title, its head branch's even for a pull's run. Nothing for any
- * other conclusion.
+ * they're its actor. With GitHub's title, its head branch's even for a pull's run. A pass on a branch
+ * names whom the workflow's failures there since its last pass told, and a re-run's whoever triggered
+ * it (its earlier attempt may have failed for them), so their line stops asking: what failed is fixed,
+ * and a build that's green again isn't something waiting for them. A pass with nothing to put right, and
+ * any other conclusion, adds nothing.
  */
-function failedTell(
+function finishedTell(
+  sql: SqlStorage,
   run: Ci.RunVal,
   conclusion: Ci.Conclusion | null,
-): FailedTell {
+): FinishedTell {
+  if (conclusion === "success" && run.headBranch !== null) {
+    const putRight = new Set(
+      CiRunsSql.selectFailedSincePass(
+        sql,
+        run.workflowId,
+        run.headBranch,
+        run.runId,
+      ),
+    );
+    if (run.attempt > 1) putRight.add(run.triggeringActor.accountId);
+    return putRight.size > 0
+      ? { putRight: [...putRight], line: lineOf(run) }
+      : {};
+  }
   if (conclusion !== "failure" && conclusion !== "timed_out") return {};
   const on =
     run.headBranch !== null
@@ -395,6 +429,7 @@ function failedTell(
       },
     ],
     title: run.workflowName + " workflow run failed for " + on,
+    line: lineOf(run),
   };
 }
 
@@ -554,7 +589,7 @@ function settleRun(
           subject: { kind: "run", id: String(runId) },
           payload:
             state.status === "completed"
-              ? { ...payload, ...failedTell(run, state.conclusion) }
+              ? { ...payload, ...finishedTell(sql, run, state.conclusion) }
               : payload,
         },
         now,

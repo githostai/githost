@@ -266,7 +266,8 @@ const CI_ROUTES: readonly Route[] = [
     // The job's end: its run's jobs, at most MAX_JOBS (256), settled once, its outputs summed
     // against their cap when it has some, and the merges at its head looked at again. 1,424 R /
     // 203 W measured on a 256-job run. A report of steps, or a start in a run already going, reads
-    // none of the run's jobs: 39 R and 60 R at 8 jobs and at 64 (ci-reports.test.ts).
+    // none of the run's jobs: 39 R and 60 R at 8 jobs and at 64 (ci-reports.test.ts). A pass looks
+    // back over at most 50 of its workflow's runs for failures it puts right (finishedTell).
     rows: { read: 1800, written: 260 },
   },
   {
