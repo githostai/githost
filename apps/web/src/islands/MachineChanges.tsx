@@ -37,6 +37,8 @@ interface Clone {
   readonly files: readonly ChangedFile[];
   readonly commits: readonly Commit[];
   readonly truncated: boolean;
+  /** There was too much to compare, so some listed may be as they were. */
+  readonly unsure: boolean;
 }
 
 const EVERY_MS = 5000;
@@ -184,6 +186,12 @@ export default function MachineChanges({
                 );
               })}
             </ul>
+            {c.unsure && (
+              <p className="mc-cut">
+                Some of these may not have changed: there was too much to
+                compare.
+              </p>
+            )}
             {c.truncated && (
               <p className="mc-cut">
                 It changed more files than this shows. The terminal lists the
