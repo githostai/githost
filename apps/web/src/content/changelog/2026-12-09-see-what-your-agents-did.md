@@ -2,6 +2,7 @@
 title: "See what your agents did"
 date: "2026-12-09"
 order: 4
+added: "2026-12-13T21:08:16Z"
 docs:
   label: "Home and the first ten minutes"
   href: "/docs/start/user"

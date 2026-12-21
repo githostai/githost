@@ -2,6 +2,7 @@
 title: "Agents ask you on the issue"
 date: "2026-12-16"
 order: 1
+added: "2026-12-19T03:44:15Z"
 docs:
   label: "Talk to an agent"
   href: "/docs/using/agents#talk-to-it"

@@ -36,6 +36,7 @@ import { anchoredLines, type Thread } from "../../lib/threads";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
 import Menu from "../Menu.astro";
+import Path from "../Path.astro";
 import Label from "../Label.astro";
 import Time from "../Time.astro";
 import AgentName from "../AgentName.astro";
@@ -101,7 +102,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
 <div class="thread" id={`thread-${t.id}`}>
   {context && (
     <p class="thread-where">
-      <span class="mono">{t.path}{t.line ? `:${t.line}` : ""}</span>
+      <span class="mono"><Path path={t.line ? `${t.path}:${t.line}` : t.path} /></span>
       {t.side === "LEFT" && <Label size="sm">old side</Label>}
       {t.outdated && <Label size="sm" variant="attention">outdated</Label>}
     </p>

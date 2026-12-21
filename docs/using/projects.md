@@ -283,6 +283,14 @@ the **▾** menu leaves this view as it was. The address holds your changes too,
 exactly what you're looking at. If the address asks for something the view can't do, such as a board's columns by a
 multi-select, you get the view as saved, with a note saying why.
 
+### When a Project gets very large
+
+A Project holds up to 50,000 items. Past **10,000 open items**, filtering, sorting by a field, grouping a table, sums,
+roadmaps and charts stop working: the page says how many open items there are, and **Auto-archive items** stands paused. A
+table still works with nothing filtering, sorting or grouping it. So does a board like that, with its columns by a single
+select or an iteration, if you can read every repository its items come from. To get the rest back, [archive finished work](#put-finished-work-away): archived items don't count
+toward the 10,000.
+
 ## Who can see and change it
 
 - **An organization's Project:** its members can change it, and its owners can also change its settings.
