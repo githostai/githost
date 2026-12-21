@@ -72,7 +72,8 @@ function recordRate(request: Request, who: Charged, rate: RateState): void {
 function requestLine(
   request: Request,
   status: number,
-): Record<string, string | number | null> {
+  subrequests: Readonly<Record<string, number>>,
+): Record<string, string | number | null | Readonly<Record<string, number>>> {
   const charge = charges.get(request);
   const who = charge?.who;
   const rate = charge?.rate;
@@ -91,6 +92,9 @@ function requestLine(
         ? null
         : rate[rate.resource === "web" ? "core" : rate.resource].used,
     refused: rate?.refused ?? null,
+    // What it cost, by binding: a service binding's calls are the Worker invocations Cloudflare
+    // counts toward its 32 a request, a Durable Object's and D1's aren't.
+    subrequests,
   };
 }
 

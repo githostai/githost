@@ -3483,6 +3483,40 @@ async function fakeRepo(
         next: null,
       } satisfies Repo.Page<Refs.KeptVal>,
     };
+  // GET /refs: four branches and two tags (v1 annotated), by name, filtered and paged as the Repo does.
+  if (s.method === "GET" && path === "/refs") {
+    const p = new URL("https://repo" + s.path).searchParams;
+    const prefix = p.get("prefix") ?? "";
+    const after = p.get("after") ?? "";
+    const contains = (p.get("contains") ?? "").toLowerCase();
+    const down = p.get("order") === "desc";
+    const limit = Number(p.get("limit") ?? "100");
+    const all: Refs.Val[] = [
+      ...["feature-x", "Fix-typo", "fix-login", "main"].map((b, i) => ({
+        name: "refs/heads/" + b,
+        oid: String(i + 1).repeat(40),
+        peeled: null,
+      })),
+      { name: "refs/tags/v1", oid: "e".repeat(40), peeled: "1".repeat(40) },
+      { name: "refs/tags/v2", oid: "2".repeat(40), peeled: null },
+    ];
+    const kept = all
+      .filter((r) => r.name.startsWith(prefix))
+      .filter((r) =>
+        r.name.slice(prefix.length).toLowerCase().includes(contains),
+      )
+      .sort((x, y) => (x.name < y.name ? -1 : 1) * (down ? -1 : 1));
+    const from = after === "" ? 0 : kept.findIndex((r) => r.name === after) + 1;
+    const items = kept.slice(from, from + limit);
+    return {
+      status: 200,
+      body: {
+        items,
+        next: from + limit < kept.length ? (items.at(-1)?.name ?? null) : null,
+        ...(p.get("count") === "1" ? { total: kept.length } : {}),
+      } satisfies Refs.ListPage,
+    };
+  }
   // DELETE /refs?ref=: refs/heads/topic exists; any other ref doesn't.
   if (s.method === "DELETE" && path === "/refs") {
     const ref = new URL("https://repo" + s.path).searchParams.get("ref");

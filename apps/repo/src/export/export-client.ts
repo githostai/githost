@@ -9,7 +9,7 @@ import {
 } from "@githost/lib/domain-fetch-stream";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import { pathSegment as seg } from "../client-url.ts";
-import type { Manifest, ObjectsPage, Page } from "./export.ts";
+import type { Manifest, ObjectsPage, Page, Preparing } from "./export.ts";
 
 interface ExportAccess {
   readonly RepoService: DomainStreamStub;
@@ -32,25 +32,30 @@ async function call(
   return res;
 }
 
-/** `POST /export/:owner/:name`: a snapshot started (members:admin), any open one replaced. */
+/**
+ * `POST /export/:owner/:name`: a snapshot started (members:admin), any open one replaced. Its
+ * manifest, or that it's still preparing (202): read its manifest until it's there.
+ */
 async function start(
   access: ExportAccess,
   owner: string,
   name: string,
-): Promise<Manifest> {
-  return (await call(access, base(owner, name), "POST")).json<Manifest>();
+): Promise<Manifest | Preparing> {
+  return (await call(access, base(owner, name), "POST")).json<
+    Manifest | Preparing
+  >();
 }
 
-/** `GET …/:id`: the open snapshot's manifest. */
+/** `GET …/:id`: the open snapshot's manifest, or that it's still preparing (202). */
 async function manifest(
   access: ExportAccess,
   owner: string,
   name: string,
   id: string,
-): Promise<Manifest> {
-  return (
-    await call(access, base(owner, name) + "/" + seg(id))
-  ).json<Manifest>();
+): Promise<Manifest | Preparing> {
+  return (await call(access, base(owner, name) + "/" + seg(id))).json<
+    Manifest | Preparing
+  >();
 }
 
 /** `DELETE …/:id`: the snapshot ended. */
@@ -123,5 +128,8 @@ async function object(
   );
 }
 
-export type { ExportAccess };
+/** What a start or a manifest read answers: the manifest, or that it's still preparing. */
+type Started = Manifest | Preparing;
+
+export type { ExportAccess, Started };
 export { drop, manifest, object, objects, page, start };

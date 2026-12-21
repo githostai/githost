@@ -262,7 +262,7 @@ if (Astro.request.method === "POST") {
   if (action === "stop") {
     try {
       await agentAct(s, name, { kind: "end" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Its session is ending, its work pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: Start it again… goes on with its conversation.` })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Its session is ending, its work pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: write to it once it's ended and it starts again, going on with its conversation.` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Its session didn't end: ${e.message}.` })}`, 303);
@@ -434,7 +434,7 @@ const goalElsewhere = mayRaw.goal && !ownPress && me.kind === "user";
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
 const now = Date.now();
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn }, { fundedAt, now }, a.runners);
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn === true }, { fundedAt, now }, a.runners);
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const codespaces = a?.codespaces ?? [];
@@ -644,6 +644,8 @@ const waits = head === null ? null : waitsFor(head);
 const pulls = a?.pulls === null || a?.pulls === undefined ? null : pullsShown(a.pulls);
 /** Where its work is now: on the default branch, in a pull request, or on a branch of its own. */
 const where = a === null ? null : whereOf(a.pulls ?? [], events);
+// Its open pull requests that ask for the viewer's review: the header says they wait on them.
+const reviewsAsked = (pulls?.open ?? []).filter((p) => !p.draft && p.move === "reviewers" && p.forViewer).map((p) => ({ href: pullPath(p.repo, p.number), title: p.title }));
 const pullHrefs = new Set((a?.pulls ?? []).map((p) => pullPath(p.repo, p.number)));
 // What its comments said to the viewer, from the same events: whole in Said to you, not in What it did.
 const asks = a !== null && me.kind === "user" ? asksOf(events, me.name) : [];
@@ -685,7 +687,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalWaits={a?.goal?.state === "says_done" && a.goal.mayCall ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its machine</Button>}
     </AgentHeader>
   )}
