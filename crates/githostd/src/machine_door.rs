@@ -174,7 +174,7 @@ pub struct Door {
     open: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
-    machine: std::sync::OnceLock<OnMachine>,
+    asked: std::sync::OnceLock<OnMachine>,
     searches: find::Searches,
     names: find::Names,
 }
@@ -198,7 +198,7 @@ impl Door {
             terminals: Arc::new(crate::terminals::Terminals::new(move || {
                 *used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
             })),
-            machine: std::sync::OnceLock::new(),
+            asked: std::sync::OnceLock::new(),
             searches: find::Searches::default(),
             names: find::Names::default(),
         }))
@@ -209,7 +209,7 @@ impl Door {
         &self,
         answer: impl Fn(Ask) -> Result<serde_json::Value, String> + Send + Sync + 'static,
     ) {
-        let _ = self.machine.set(Box::new(answer));
+        let _ = self.asked.set(Box::new(answer));
     }
 
     /// When anyone last used the machine: a request, typing, or something printed in a terminal.
@@ -456,7 +456,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         _ => None,
     };
     if let Some(ask) = ask {
-        let said = match door.machine.get() {
+        let said = match door.asked.get() {
             None => plain(404, "this machine isn't a codespace of someone's own"),
             Some(answer) => match answer(ask) {
                 Ok(v) => json_answer(&v),
