@@ -6,7 +6,8 @@
 // The snapshot: at the start, each exported table's
 // highest rowid is its moment, and triggers save a row's first change since into `_x_o_<table>`, so
 // a page is the live rows up to the moment with each changed one's saved copy in its place. Writes
-// never wait for an export. A table without rowids is copied whole at the start instead.
+// never wait for an export. A table without rowids keeps its moment by key instead (export-sql.ts).
+// The rows each held at the moment, and whom they name, are counted after the start, a step at a time.
 import {
   requireService,
   type Accept,
