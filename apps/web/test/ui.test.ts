@@ -1365,6 +1365,23 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("giving a key says who can have the agent use it, with their full-access tokens to end (githost#422)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const at = `${base}/acceptance/atlas/settings/keys/2?give=1&to=ada%2Fbuilder-1&until=2031-01-02`;
+    const plain = await (await fetch(at, { headers })).text();
+    assert.match(plain, /name="reach" value="1"/);
+    assert.doesNotMatch(plain, /Who can have/);
+    const html = await (await fetch(`${at}&reach=1`, { headers })).text();
+    assert.match(html, /Who can have ada\/builder-1 use this key/);
+    assert.match(html, />ada<\/a> \(you\)/);
+    assert.match(
+      html,
+      /href="\/settings\/tokens\?confirm=revoke&(?:amp;)?id=[^"]+#revoke"/,
+    );
+    // What was filled in stays.
+    assert.match(html, /name="until"[^>]*value="2031-01-02"/);
+  });
+
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
