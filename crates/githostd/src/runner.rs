@@ -6315,7 +6315,15 @@ impl Runner {
                     // turns lost nothing: it's asleep, and what it's sent next wakes it.
                     // As it is now: githostd may have stopped it itself since the tick began.
                     let ours = self.session(&s.session).is_some_and(|x| x.stopped_here);
+                    // A process that died leaves its session `working` in Claude Code's list; one
+                    // stopped there (its person's own `claude stop`) doesn't, and isn't a crash.
+                    let stopped_there = row.is_some_and(|r| {
+                        r.status
+                            .as_deref()
+                            .is_some_and(|st| st != "working" && st != "busy")
+                    });
                     let crashed = !ours
+                        && !stopped_there
                         && !gave_up
                         && !walled
                         && !s.cut
