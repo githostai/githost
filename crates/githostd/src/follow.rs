@@ -7,13 +7,16 @@
 //!   line it starts `from` and how many `lines` where it asked for some; `tool`, with `name` and
 //!   `input`, and each of these has `began`, by this machine's clock. Over, they have `result` and `failed`. `past`
 //!   marks what happened before the page came: the last thing that was over, and what has begun since.
-//! - `{"changed": path, "diff", "gone", "during"}`: a file in one of its clones holds something else, whatever wrote
-//!   it: the lines since the last time this was said, as a unified diff's hunks, null where that isn't text or isn't
-//!   known. `during` has the ids of the steps that were running as it was written, which may be none.
+//! - `{"changed": path, "diff", "gone", "during", "by", "saved"}`: a file in one of its clones holds something else,
+//!   whatever wrote it: the lines since the last time this was said, as a unified diff's hunks, null where that isn't
+//!   text or isn't known. `during` has the ids of the steps that were running as it was written, which may be none.
+//!   `by` is there only with good reason to say whose it is (`Told::by`), and `saved` when it came through a page.
 //!   `{"changed_many": n, "during"}` when a great many did at once, as a checkout's.
 //! - `{"now": {…, "running"}}`: what's going on, as its session's plugin says in `NOW`, with `running` as the ids of
 //!   the steps that are, and any `path` as the steps have it. The rest is passed on as the plugin wrote it
 //!   (docs/using/claude-code-plugin.md): `turn_since`, `waiting_since`, `thinking_since`, each absent when it isn't so.
+//! - `{"writing": id, "more": text}`: what it has written since the last one, of the command or the edit it's
+//!   writing, or all of it with `again`. `now` says its tool, and its file once that's known.
 //! - `{"away": why}`: there's no session to follow just now. A step or `now` after it says there is again.
 //!
 //! **What it did is read from Claude Code's own file, and what it's doing from the plugin's.** Claude Code writes the
@@ -23,19 +26,25 @@
 //! **Files are watched while somebody follows, and not otherwise.** Agents change files with commands far more than
 //! with the editing tool, and a command doesn't say which. The kernel does, as each is written.
 //!
+//! **An agent nobody follows pays nothing for it.** The plugin writes `NOW` only while there's a file beside it
+//! named `WANTED`, which is there while somebody follows.
+//!
 //! Everything here is what a terminal on the machine shows, keys included, so it opens for whoever may open one and
 //! nobody else, and none of it is kept.
 
 use crate::machine_door::Following;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The plugin's file of what's going on now, in the session's folder (`GITHOST_NOW`).
 pub const NOW: &str = "now.json";
+/// Added to its name: the file that says somebody follows.
+const WANTED: &str = ".wanted";
 /// Between looks at the session's files.
 const EVERY: Duration = Duration::from_millis(50);
 /// Between asking again which session it is and where its file is.
@@ -46,6 +55,8 @@ const PAST: u64 = 256 << 10;
 const NEAR: Duration = Duration::from_millis(300);
 /// Of a result, a command or somebody's words, at most: the end of a result, the start of the others.
 const MAX_TEXT: usize = 16 << 10;
+/// Of a command, at most: a script is most of what there is to see. The plugin's file holds as much.
+const MAX_COMMAND: usize = 64 << 10;
 
 fn millis(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH)
@@ -67,7 +78,11 @@ fn ms_of(at: &str) -> Option<i64> {
 }
 
 fn start_of(s: &str) -> &str {
-    &s[..s.floor_char_boundary(MAX_TEXT)]
+    first(s, MAX_TEXT)
+}
+
+fn first(s: &str, most: usize) -> &str {
+    &s[..s.floor_char_boundary(most)]
 }
 
 fn end_of(s: &str) -> &str {
@@ -94,7 +109,10 @@ fn call(id: &str, tool: &str, input: &Value, folder: &Path) -> Value {
     match (tool, path) {
         ("Bash", _) => {
             step["kind"] = "command".into();
-            step["command"] = text("command").into();
+            step["command"] = input["command"]
+                .as_str()
+                .map(|c| first(c, MAX_COMMAND))
+                .into();
             step["why"] = text("description").into();
         }
         ("Edit" | "Write" | "MultiEdit" | "NotebookEdit", Some(path)) => {
@@ -272,6 +290,8 @@ struct Now {
     said: Value,
     /// Calls it has said are running, whose steps the page has.
     begun: HashSet<String>,
+    /// What it's writing, by its call's id, as far as the page has it.
+    writing: (String, String),
 }
 
 impl Now {
@@ -312,13 +332,90 @@ impl Now {
         {
             *path = in_folder(path.as_str().unwrap_or_default(), folder).into();
         }
+        let more = now.get_mut("writing").and_then(|w| {
+            let text = w.as_object_mut()?.remove("text")?;
+            Some((w["id"].as_str()?.to_string(), text.as_str()?.to_string()))
+        });
         let now = Value::Object(now);
         if self.said != now {
             self.said = now.clone();
             out.push(json!({ "now": now }));
         }
+        if let Some((id, text)) = more {
+            let had = if self.writing.0 == id {
+                self.writing.1.as_str()
+            } else {
+                ""
+            };
+            // Not only added to: the plugin began again, and so does the page.
+            let (more, again) = match text.strip_prefix(had) {
+                Some(more) => (more, false),
+                None => (text.as_str(), true),
+            };
+            if !more.is_empty() {
+                let mut v = json!({ "writing": id, "more": more });
+                if again {
+                    v["again"] = true.into();
+                }
+                out.push(v);
+            }
+            self.writing = (id, text);
+        }
         out
     }
+}
+
+/// Whether a script has a file's name in it, and not only as part of a longer one.
+fn names(script: &str, name: &str) -> bool {
+    let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    script.match_indices(name).any(|(i, _)| {
+        !script[..i].ends_with(|c| part(c) || c == '.')
+            && !script[i + name.len()..].starts_with(part)
+    })
+}
+
+/// How many follow each session, by its `WANTED` file.
+static WANTED_BY: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
+
+/// Says that somebody follows the session whose `NOW` file this is, until it's dropped.
+struct Wanted(PathBuf);
+
+impl Wanted {
+    fn of(now: &Path) -> Wanted {
+        let mut name = now.as_os_str().to_owned();
+        name.push(WANTED);
+        let path = PathBuf::from(name);
+        let mut by = WANTED_BY.lock().unwrap_or_else(|e| e.into_inner());
+        *by.entry(path.clone()).or_insert(0) += 1;
+        let _ = std::fs::write(&path, "");
+        Wanted(path)
+    }
+}
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        let mut by = WANTED_BY.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = by.get_mut(&self.0) {
+            *n -= 1;
+            if *n == 0 {
+                by.remove(&self.0);
+                let _ = std::fs::remove_file(&self.0);
+                // Nothing keeps it true from here on.
+                let _ = std::fs::remove_file(self.0.with_extension(""));
+            }
+        }
+    }
+}
+
+/// A step that takes time.
+struct Ran {
+    id: String,
+    from: Instant,
+    to: Option<Instant>,
+    /// The file an edit is of.
+    edits: Option<String>,
+    /// A command's text.
+    command: Option<String>,
 }
 
 /// What has begun and what's over, by id.
@@ -326,7 +423,7 @@ impl Now {
 struct Told {
     whole: HashMap<String, bool>,
     /// When each began and ended, as it was heard here, for the last few.
-    ran: Vec<(String, Instant, Option<Instant>)>,
+    ran: Vec<Ran>,
     /// When each began, by the machine's clock.
     began: HashMap<String, Value>,
 }
@@ -342,7 +439,14 @@ impl Told {
         self.whole.insert(id.to_string(), whole);
         if !whole {
             self.began.insert(id.to_string(), step["began"].clone());
-            self.ran.push((id.to_string(), Instant::now(), None));
+            let text = |name: &str| step[name].as_str().map(str::to_string);
+            self.ran.push(Ran {
+                id: id.to_string(),
+                from: Instant::now(),
+                to: None,
+                edits: text("path").filter(|_| step["kind"] == "edit"),
+                command: text("command"),
+            });
             if self.ran.len() > 100 {
                 self.ran.remove(0);
             }
@@ -351,19 +455,34 @@ impl Told {
         if let Some(began) = self.began.remove(id) {
             step["began"] = began;
         }
-        if let Some(r) = self.ran.iter_mut().find(|r| r.0 == id) {
-            r.2 = Some(Instant::now());
+        if let Some(r) = self.ran.iter_mut().find(|r| r.id == id) {
+            r.to = Some(Instant::now());
         }
         true
     }
 
     /// The steps that were running at `at`.
-    fn during(&self, at: Instant) -> Vec<&str> {
+    fn during(&self, at: Instant) -> Vec<&Ran> {
         self.ran
             .iter()
-            .filter(|(_, from, to)| *from <= at + NEAR && to.is_none_or(|to| to + NEAR >= at))
-            .map(|(id, _, _)| id.as_str())
+            .filter(|r| r.from <= at + NEAR && r.to.is_none_or(|to| to + NEAR >= at))
             .collect()
+    }
+
+    /// Which of the steps running then changed the file `path`, when there's good reason to say so: an edit of
+    /// that very file, or the one command that has its name. A page shows nobody sooner than the wrong one.
+    fn by(during: &[&Ran], path: &str) -> Option<String> {
+        if let Some(edit) = during.iter().find(|r| r.edits.as_deref() == Some(path)) {
+            return Some(edit.id.clone());
+        }
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let mut named = during
+            .iter()
+            .filter(|r| r.command.as_ref().is_some_and(|c| names(c, name)));
+        match (named.next(), named.next()) {
+            (Some(one), None) => Some(one.id.clone()),
+            _ => None,
+        }
     }
 
     /// `now` without calls that are over: one that was stopped may be left in the plugin's file.
@@ -377,10 +496,12 @@ impl Told {
     }
 }
 
-/// Follow until `gone`, or until `say` answers false: the page has left.
+/// Follow until `gone`, or until `say` answers false: the page has left. `saved`: whether a page saved that file
+/// about then.
 pub fn run(
     gone: &AtomicBool,
     following: impl Fn() -> Result<Following, String>,
+    saved: impl Fn(&Path, Instant) -> bool,
     mut say: impl FnMut(&Value) -> bool,
 ) {
     let mut seq = 0u64;
@@ -397,6 +518,7 @@ pub fn run(
     let mut asked: Option<(Instant, Result<Following, String>)> = None;
     let mut first = true;
     let mut told = Told::default();
+    let mut wanted: Option<(PathBuf, Wanted)> = None;
     while !gone.load(Ordering::SeqCst) {
         if asked.as_ref().is_none_or(|(at, _)| at.elapsed() > AGAIN) {
             let is = following();
@@ -413,6 +535,12 @@ pub fn run(
                 && files.as_ref().is_none_or(|w| w.root() != f.folder)
             {
                 files = files::Files::of(&f.folder);
+            }
+            let now = is.as_ref().ok().map(|f| f.now.clone());
+            if now.as_ref() != wanted.as_ref().map(|(p, _)| p) {
+                // The old one first: a session's file and the next one's may be the same.
+                drop(wanted.take());
+                wanted = now.map(|p| (p.clone(), Wanted::of(&p)));
             }
             asked = Some((Instant::now(), is));
         }
@@ -454,7 +582,15 @@ pub fn run(
             continue;
         };
         for (at, mut n) in w.look(EVERY) {
-            n["during"] = told.during(at).into();
+            let during = told.during(at);
+            n["during"] = during.iter().map(|r| r.id.as_str()).collect();
+            if let Some(path) = n["changed"].as_str() {
+                if saved(&w.root().join(path), at) {
+                    n["saved"] = true.into();
+                } else if let Some(by) = Told::by(&during, path) {
+                    n["by"] = by.into();
+                }
+            }
             if !say(n) {
                 return;
             }
@@ -535,7 +671,12 @@ mod files {
         pub fn look(&mut self, most: Duration) -> Vec<(Instant, Value)> {
             let heard = self.notices.hear(&self.clones, most);
             let now = Instant::now();
-            for at in heard {
+            // What githostd is writing itself, on its way to its own name.
+            let passing = |path: &str| {
+                let name = path.rsplit('/').next().unwrap_or(path);
+                name.starts_with(crate::watch::PASSING)
+            };
+            for at in heard.into_iter().filter(|(_, path)| !passing(path)) {
                 self.changed.entry(at).or_insert((now, now)).1 = now;
             }
             if self.many.is_none() && self.changed.len() > MANY {
@@ -842,7 +983,8 @@ mod tests {
                         now: now.clone(),
                     })
                 };
-                run(&gone, following, |v| tx.send(v.clone()).is_ok());
+                let saved = |p: &Path, _: Instant| p.ends_with("mine.txt");
+                run(&gone, following, saved, |v| tx.send(v.clone()).is_ok());
             });
             let next = || rx.recv_timeout(Duration::from_secs(10)).unwrap();
 
@@ -856,10 +998,14 @@ mod tests {
             // The plugin says it has begun, then Claude Code's file has it with its result.
             let input = json!({ "command": "sed -i s/two/2/ a.txt", "description": "Fix it" });
             let to = d.join("work/app/a.txt");
-            let going = json!({ "turn_since": 5, "writing": { "tool": "Edit", "path": to }, "running":
+            let going = json!({ "turn_since": 5, "writing": { "id": "t2", "tool": "Edit", "path": to, "text": "on" }, "running":
                 [{ "id": "t1", "tool": "Bash", "input": input, "at": 7 }] });
-            std::fs::write(d.join("n"), going.to_string()).unwrap();
-            std::fs::rename(d.join("n"), &now).unwrap();
+            let plugin = |v: &Value| {
+                std::fs::write(d.join("n"), v.to_string()).unwrap();
+                std::fs::rename(d.join("n"), &now).unwrap();
+            };
+            assert!(d.join("now.json.wanted").exists());
+            plugin(&going);
             let v = next();
             assert_eq!(v["step"], "t1");
             assert_eq!((&v["whole"], &v["began"]), (&json!(false), &json!(7)));
@@ -868,6 +1014,14 @@ mod tests {
             assert_eq!(v["now"]["running"], json!(["t1"]));
             assert_eq!(v["now"]["turn_since"], 5);
             assert_eq!(v["now"]["writing"]["path"], "app/a.txt");
+            assert_eq!(v["now"]["writing"]["text"], Value::Null);
+            // What it writes comes once, however often the file has it.
+            let v = next();
+            assert_eq!((&v["writing"], &v["more"]), (&json!("t2"), &json!("on")));
+            let mut going = going;
+            going["writing"]["text"] = "one more".into();
+            plugin(&going);
+            assert_eq!(next()["more"], "e more");
 
             // Its files are watched from a moment after the page came.
             std::thread::sleep(Duration::from_secs(2));
@@ -876,6 +1030,7 @@ mod tests {
             let v = next();
             assert_eq!(v["changed"], "app/a.txt");
             assert_eq!(v["during"], json!(["t1"]));
+            assert_eq!(v["by"], "t1", "its command names it");
             assert_eq!(v["diff"], "@@ -1,2 +1,2 @@\n one\n-two\n+2\n");
 
             // In a folder made while it's followed, too.
@@ -884,6 +1039,18 @@ mod tests {
             let v = next();
             assert_eq!(v["changed"], "app/new/b.txt");
             assert_eq!(v["gone"], false);
+            assert_eq!(
+                v["by"],
+                Value::Null,
+                "nobody's, though a command was running"
+            );
+
+            std::fs::write(clone.join("mine.txt"), "m\n").unwrap();
+            let v = next();
+            assert_eq!(
+                (&v["changed"], &v["saved"]),
+                (&json!("app/mine.txt"), &json!(true))
+            );
 
             line(
                 json!({ "type": "assistant", "uuid": "u3", "message": { "content":
@@ -915,6 +1082,21 @@ mod tests {
             }
             assert_eq!(n, 500);
         });
+        assert!(!d.join("now.json.wanted").exists() && !now.exists());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_script_names_a_file_by_its_whole_name() {
+        for (script, is) in [
+            ("sed -i s/a/b/ src/index.ts", true),
+            ("p='index.ts'; s=open(p)", true),
+            ("cat reindex.ts", false),
+            ("cat index.tsx", false),
+            ("cat my-index.ts", false),
+            ("cat x.index.ts", false),
+        ] {
+            assert_eq!(names(script, "index.ts"), is, "{script}");
+        }
     }
 }

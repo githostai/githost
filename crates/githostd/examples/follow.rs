@@ -21,6 +21,7 @@ fn main() {
                 now: now.clone(),
             })
         },
+        |_, _| false,
         |message| {
             let line = serde_json::json!({
                 "after_ms": began.elapsed().as_millis() as u64,

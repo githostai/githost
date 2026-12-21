@@ -62,9 +62,11 @@
 //!   - Text frames from the page: `{"resize":[cols,rows]}`; `{"ack":n}`, the bytes drawn so far on this
 //!     socket, without which it's sent only so many; `{"colors":{foreground,background}}`, `#rrggbb`,
 //!     for programs that ask; `{"end":true}`, end the terminal.
-//! - `GET /used`: `{"idle_secs","held"}`: how long since anyone used the machine, and whether an SSH
-//!   connection is open. Used is typing, something printed, or a file looked at or saved. An open page
-//!   isn't, nor a size, nor what a program prints to draw itself again at a new one.
+//! - `GET /used`: `{"acted_secs","stirred_secs"}`: how long since a person last clearly did something here, and
+//!   since the last sign of any use. Typing, opening a terminal, saving a file and connecting over SSH are
+//!   acts, and so is a read whose request says `asked=1`, since only the page knows that somebody pressed for
+//!   it. A printed line, any other read and an SSH connection's bytes are signs. An open page is neither,
+//!   nor a size, nor what a program prints to draw itself again at a new one.
 //!
 //! Every path is relative to the agent's folder, and stays in it: no absolute path, no `..`, and
 //! nothing that resolves (through a link) outside it. A shell can read more; the file views can't.
@@ -173,6 +175,30 @@ pub struct Agent {
     pub show: Vec<String>,
 }
 
+/// How the machine was used.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Use {
+    /// Something a person clearly did: typed, opened a terminal or a file, saved one, connected over SSH.
+    Act,
+    /// What may be a person or a program left running: a printed line, a connection's bytes.
+    Sign,
+}
+
+/// When it was last used, each way. An act is a sign too.
+struct Used {
+    acted: Instant,
+    stirred: Instant,
+}
+
+impl Used {
+    fn note(&mut self, how: Use) {
+        self.stirred = Instant::now();
+        if how == Use::Act {
+            self.acted = self.stirred;
+        }
+    }
+}
+
 /// What githost asks of a person's codespace itself (`Machine::asked`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum OfCodespace {
@@ -184,7 +210,9 @@ pub enum OfCodespace {
 pub struct Door {
     key: String,
     machine: Arc<dyn Machine>,
-    last: Arc<Mutex<Instant>>,
+    used: Arc<Mutex<Used>>,
+    /// Files saved through a page lately, and when: a page that follows an agent says those aren't its.
+    saves: Mutex<Vec<(PathBuf, Instant)>>,
     tunnels: AtomicUsize,
     open: AtomicUsize,
     #[cfg(unix)]
@@ -197,25 +225,36 @@ impl Door {
         if key.is_empty() {
             return None;
         }
-        let last = Arc::new(Mutex::new(Instant::now()));
+        let now = Instant::now();
+        let used = Arc::new(Mutex::new(Used {
+            acted: now,
+            stirred: now,
+        }));
         #[cfg(unix)]
-        let used = last.clone();
+        let noted = used.clone();
         Some(Arc::new(Door {
             key: key.to_string(),
             machine: Arc::new(machine),
-            last,
+            used,
+            saves: Mutex::new(Vec::new()),
             tunnels: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
             #[cfg(unix)]
-            terminals: Arc::new(crate::terminals::Terminals::new(move || {
-                *used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+            terminals: Arc::new(crate::terminals::Terminals::new(move |how| {
+                noted.lock().unwrap_or_else(|e| e.into_inner()).note(how);
             })),
         }))
     }
 
-    /// When anyone last used the machine: a request, typing, or something printed in a terminal.
+    /// When the machine last showed any sign of use: an act, something printed in a terminal, a read by a
+    /// page, bytes over SSH.
     pub fn last_activity(&self) -> Instant {
-        *self.last.lock().unwrap_or_else(|e| e.into_inner())
+        self.used.lock().unwrap_or_else(|e| e.into_inner()).stirred
+    }
+
+    /// When a person last clearly did something here.
+    pub fn last_act(&self) -> Instant {
+        self.used.lock().unwrap_or_else(|e| e.into_inner()).acted
     }
 
     /// Whether an SSH connection is open: that keeps the machine up, however quiet. A page's doesn't.
@@ -244,6 +283,21 @@ impl Door {
         }
     }
 
+    fn note_save(&self, path: PathBuf) {
+        let mut saves = self.saves.lock().unwrap_or_else(|e| e.into_inner());
+        saves.retain(|(_, at)| at.elapsed() < Duration::from_secs(5));
+        saves.push((path, Instant::now()));
+    }
+
+    /// Whether a page saved the file at `path` within a second of `at`.
+    fn saved(&self, path: &Path, at: Instant) -> bool {
+        const NEAR: Duration = Duration::from_secs(1);
+        let saves = self.saves.lock().unwrap_or_else(|e| e.into_inner());
+        saves
+            .iter()
+            .any(|(p, s)| p == path && *s + NEAR >= at && at + NEAR >= *s)
+    }
+
     /// Whether a person has the agent's session `id` open and typed in it within `lately`.
     pub fn with_agent(&self, id: &str, lately: Duration) -> bool {
         #[cfg(unix)]
@@ -258,8 +312,11 @@ impl Door {
         }
     }
 
-    pub(crate) fn touch(&self) {
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    pub(crate) fn note(&self, how: Use) {
+        self.used
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .note(how);
     }
 
     /// The environment a shell from the door gets.
@@ -274,7 +331,7 @@ impl Door {
     #[cfg(unix)]
     pub(crate) fn hold(self: &Arc<Self>) -> Held {
         self.tunnels.fetch_add(1, Ordering::SeqCst);
-        self.touch();
+        self.note(Use::Act);
         Held(self.clone())
     }
 }
@@ -287,7 +344,7 @@ pub(crate) struct Held(Arc<Door>);
 impl Drop for Held {
     fn drop(&mut self) {
         self.0.tunnels.fetch_sub(1, Ordering::SeqCst);
-        self.0.touch();
+        self.0.note(Use::Sign);
     }
 }
 
@@ -454,23 +511,29 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         };
         return w.write_all(&said);
     }
-    // What a page left open or githost asks by itself is nobody in it: what changed lately (to hear of the
-    // month's limit), the agent's changes, a new port, a terminal joined again, whether anyone is here.
-    // A read says it's the page's own with `auto=1`: a file it has open changed, and it looks again.
-    if !matches!(
-        h.path.as_str(),
-        "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/watch" | "/follow"
-    ) && !(h.method == "GET" && h.param("auto") == Some("1"))
-    {
-        door.touch();
+    match (h.method.as_str(), h.path.as_str()) {
+        // What a page left open or githost asks by itself is nobody in it: whether it's up, what changed lately
+        // (to hear of the month's limit), the agent's changes, a new port, whether anyone is here, and a terminal
+        // joined again.
+        (
+            _,
+            "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/watch"
+            | "/follow",
+        ) => {}
+        // Sent by the page itself, on news: a file it has open changed, and it looks again.
+        _ if h.param("auto") == Some("1") => {}
+        ("PUT", "/file") => door.note(Use::Act),
+        // A read somebody asked for and one the page made by itself look the same here, so the page says.
+        _ if h.param("asked") == Some("1") => door.note(Use::Act),
+        _ => door.note(Use::Sign),
     }
     if h.path == "/health" {
         return w.write_all(&plain(200, "ok"));
     }
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/used") {
         return w.write_all(&json_answer(&serde_json::json!({
-            "idle_secs": door.last_activity().elapsed().as_secs(),
-            "held": door.held(),
+            "acted_secs": door.last_act().elapsed().as_secs(),
+            "stirred_secs": door.last_activity().elapsed().as_secs(),
         })));
     }
     // githost's containers are Linux: neither a tunnel nor a shell is served anywhere else.
@@ -507,6 +570,11 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             Err((status, why)) => w.write_all(&plain(status, &why)),
         },
         ("PUT", "/file") if h.param("act").is_some() => {
+            // Noted before too: it can be heard of sooner than it's done.
+            door.note_save(folder.join(rel));
+            if let Some(from) = h.param("from") {
+                door.note_save(folder.join(from));
+            }
             let done = match h.param("act") {
                 Some("folder") => make_folder(&folder, rel),
                 Some("move") => move_to(&folder, h.param("from").unwrap_or(""), rel),
@@ -521,6 +589,9 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         }
         ("PUT", "/file") => {
             let r = write_file(&folder, rel, &h, &mut r);
+            if matches!(r, Ok(Saved::Kept(_))) {
+                door.note_save(folder.join(rel));
+            }
             w.write_all(&match r {
                 Ok(Saved::Kept(digest)) => {
                     let status = if h.header("if-match").is_some() {
@@ -1346,6 +1417,7 @@ fn follow(
             crate::follow::run(
                 &gone,
                 || door.machine.following(session.as_deref()),
+                |path, at| door.saved(path, at),
                 |news| tell(&out, &frame(1, news.to_string().as_bytes())),
             );
         })
@@ -3053,8 +3125,7 @@ mod tests {
         );
         assert_eq!(status, 200);
         let used: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(used["held"], false);
-        assert!(used["idle_secs"].is_u64());
+        assert!(used["acted_secs"].is_u64() && used["stirred_secs"].is_u64());
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(door.last_activity(), quiet);
         // A command that prints with no window open is use.
@@ -3065,6 +3136,24 @@ mod tests {
         let left = Instant::now();
         std::thread::sleep(Duration::from_millis(2500));
         assert!(door.last_activity() > left);
+        assert!(
+            door.last_act() < left,
+            "printing alone isn't something a person did"
+        );
+        let get = |target: &str| {
+            ask(
+                port,
+                &format!("GET {target} HTTP/1.1\r\nx-githost-door: k3y\r\n\r\n"),
+                b"",
+            )
+        };
+        get("/ls?path=");
+        assert!(door.last_act() < left, "a page may look by itself");
+        get("/ls?path=&asked=1");
+        assert!(door.last_act() > left, "a person asked for this one");
+        let acted = door.last_act();
+        Win::open(port, "7", "terminal=new").id();
+        assert!(door.last_act() > acted, "and opened this one");
         assert!(!door.held());
         let _ = std::fs::remove_dir_all(&d);
     }

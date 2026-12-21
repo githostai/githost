@@ -105,6 +105,7 @@ const PASSED = [
   "auto",
   "act",
   "from",
+  "asked",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {

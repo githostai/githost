@@ -6060,7 +6060,7 @@ function keepRest(
     JSON.stringify([
       of.as,
       of.on,
-      of.what.map((w) => [w.on, w.account, w.repoId, w.thing]),
+      of.what.map((w) => [w.on, w.account, w.repoId, w.thing, w.asks === true]),
       of.personOnly,
       of.wakeAt,
       of.lookAt,
