@@ -11,7 +11,7 @@ import { causeOfMany, causeWords } from "../../lib/account/cause-words";
 import type { GoalActed } from "../../lib/account/goal-row";
 import type { Writing } from "../../lib/account/steer-row";
 import type { SpokePage, StoppedNow } from "../../lib/account/spoke";
-import { mentionOf, spokeAt, type Spoke } from "../../lib/account/spoke-words";
+import { byDay, mentionOf, spokeAt, type Spoke } from "../../lib/account/spoke-words";
 import { accountPath, agentNamed, agentShown, dayOf, momentDay, pageWhere } from "../../lib/format";
 import type { RefsNow } from "../../lib/status-refs";
 
@@ -96,7 +96,7 @@ const moreOf = [...new Set(stops.slice(STOPS).map((x) => x.owner))];
 const agentHref = (login: string) => (onPage.has(login) ? `#a-${agentShown(login, ownerOf(login))}` : accountPath(login, "agent"));
 
 // Whether nobody has said anything about a stop can only be told where the page reaches back to it.
-const oldest = rows.length === 0 ? Infinity : Math.min(...rows.map(spokeAt));
+const oldest = Math.min(Infinity, ...rows.map(spokeAt).filter((at) => at !== null));
 const mentioned = (a: Spoke) => {
   if (a.trouble === null || a.trouble.kind === "chosen" || a.trouble.kind === "unavailable" || a.trouble.since === null) return undefined;
   const m = mentionOf(rows, a, a.trouble.since);
@@ -111,12 +111,7 @@ const dayName = (at: number) => {
   const d = dayOf(at);
   return d === today ? "Today" : d === yesterday ? "Yesterday" : momentDay(at, now);
 };
-const days: { name: string; rows: Spoke[] }[] = [];
-for (const r of rows) {
-  const name = dayName(spokeAt(r));
-  if (days.at(-1)?.name !== name) days.push({ name, rows: [] });
-  days.at(-1)!.rows.push(r);
-}
+const days = byDay(rows, dayName);
 
 const unread = (page?.leftOut ?? []).filter((l) => l.reason === "unread").map((l) => l.owner);
 const past = (page?.leftOut ?? []).filter((l) => l.reason === "past-the-last").map((l) => l.owner);
@@ -156,7 +151,7 @@ const and = (names: readonly string[]) => new Intl.ListFormat("en-US").format(na
   ) : (
     days.map((d, i) => (
       <section aria-labelledby={`day-${String(i)}`}>
-        <h2 id={`day-${String(i)}`} class="ags-day">{d.name}</h2>
+        <h2 id={`day-${String(i)}`} class:list={["ags-day", { "sr-only": d.name === null && days.length === 1 }]}>{d.name ?? (days.length === 1 ? "Agents" : "Others")}</h2>
         <ol class="said-list">
           {d.rows.map((a) => <AgentStatus agent={a} viewer={self} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
         </ol>

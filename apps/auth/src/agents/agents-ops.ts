@@ -31,6 +31,7 @@ import {
   isAgentId,
 } from "@githost/directory/read";
 import { putAgent, markAgent, takeIdBlock } from "@githost/directory/accounts";
+import * as CodespacesClient from "@githost/repo/codespaces-client";
 import * as TenantClient from "@githost/repo/tenant";
 import * as AccountClient from "../account/account-client.ts";
 import * as PlanOps from "../plan/plan-ops.ts";
@@ -46,6 +47,7 @@ import {
 } from "../account/names.ts";
 import * as BudgetClient from "../budget/budget-client.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
+import * as CodespacesOps from "../codespaces/codespaces-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import * as Stop from "../stop/stop.ts";
@@ -1242,6 +1244,16 @@ function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
   const mayStart = body["mayStart"] ?? true;
   if (typeof mayStart !== "boolean")
     throw invalid("mayStart: whether it may start agents, true or false");
+  const secrets = body["secrets"] ?? [];
+  if (
+    !Array.isArray(secrets) ||
+    secrets.length > Agents.MAX_NAMED_SECRETS ||
+    !secrets.every((s) => typeof s === "string")
+  )
+    throw invalid(
+      "secrets: names of Codespaces secrets, at most " +
+        String(Agents.MAX_NAMED_SECRETS),
+    );
   const firstToken = body["firstToken"] ?? true;
   if (typeof firstToken !== "boolean")
     throw invalid("firstToken: whether to make its first token");
@@ -1264,6 +1276,7 @@ function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
     budget,
     grant: grant === null ? null : parseGrant(grant, now),
     mayStart,
+    secrets,
     ...(firstToken ? {} : { firstToken }),
   };
 }
@@ -1425,7 +1438,14 @@ function parseAcceptanceAgentBody(body: unknown): Agents.CreateBody {
     throw invalid(
       "name: letters, digits, '.', '_' and '-', at most 100, not starting with '.' or '-'",
     );
-  return { name, displayName: null, budget: null, grant: null, mayStart: true };
+  return {
+    name,
+    displayName: null,
+    budget: null,
+    grant: null,
+    mayStart: true,
+    secrets: [],
+  };
 }
 
 /**
@@ -1785,6 +1805,25 @@ async function makeOwned(
       message: login + " already exists",
     });
   const inserted = held === undefined;
+  // Asked before anything is written: whoever may make an agent mayn't always give a secret. One an earlier
+  // try left half made is given exactly what this one names, none included: that try may have named others.
+  const secretsToken =
+    body.secrets.length > 0 || (!inserted && owner.type === "User")
+      ? await CodespacesOps.givingToken(
+          access,
+          by !== "agent" && body.secrets.length > 0,
+        )
+      : null;
+  const give = async (names: readonly string[], id: number): Promise<void> => {
+    if (secretsToken === null) return;
+    await CodespacesClient.selectAgent(
+      { KeysDomain: context.env.KeysDomain, token: secretsToken },
+      { kind: "account", accountId: owner.accountId },
+      id,
+      names,
+      by === "agent" ? creatorId : null,
+    );
+  };
   if (held === undefined) {
     const most = CapsOps.capOf(context, "agents");
     if (
@@ -1852,6 +1891,21 @@ async function makeOwned(
         },
         inserted,
       ));
+  // Before it exists, so one refused leaves no agent made without what was asked for.
+  try {
+    await give(body.secrets, held.accountId);
+  } catch (error) {
+    if (inserted && isRefusal(error)) {
+      if (by === "agent")
+        await AgentsClient.cancelMaking(
+          await makerAccess(access, creatorId),
+          { accountId: creatorId },
+          String(held.accountId),
+        );
+      AgentsSql.deleteUnmade(context.sql, held.accountId);
+    }
+    throw error;
+  }
   const construct = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "create",
@@ -1891,6 +1945,8 @@ async function makeOwned(
           String(held.accountId),
         );
         AgentsSql.deleteUnmade(context.sql, held.accountId);
+        // Its secrets, too. An id is never used twice, so any left behind are nobody's: what's said is the refusal.
+        await give([], held.accountId).catch(() => undefined);
       }
       throw error;
     }
@@ -2225,6 +2281,8 @@ async function restoreOwned(
       grant: grant === "none" ? null : Agents.EMPTY_GRANT,
       // As the backup kept it (githost#530).
       mayStart: body.mayStart,
+      // An account's secrets are in no backup, so there are none to give.
+      secrets: [],
     },
     // A site administrator's restore, which api asked auth about: no token of the creator's made it.
     // A stop that stood is made with it, so it's never here unstopped.
