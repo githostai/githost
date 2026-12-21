@@ -220,7 +220,7 @@ fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
         assert!(Instant::now() < until, "it never ended");
         let so_far = String::from_utf8_lossy(&shown.lock().unwrap()).into_owned();
         // Not this test's terminal's own process group, so Ctrl-C is the signal it sends.
-        if !stopped && so_far.contains("githost-runner is running on ") {
+        if !stopped && so_far.contains("Standing by for your agents.") {
             unsafe { libc::kill(child.id() as i32, libc::SIGINT) };
             stopped = true;
         }
@@ -413,23 +413,41 @@ fn the_pages_no_changes_nothing_here() {
 
 #[cfg(unix)]
 #[test]
-fn claude_code_signed_out_is_said_at_the_end_and_it_still_joins() {
+fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
     if no_terminals_here() {
         return;
     }
     let (g, c) = (Githost::start(Page::Adds), Computer::new("signed-out"));
-    std::fs::write(
-        c.0.join("bin/claude"),
-        "#!/bin/sh\nif [ \"$1\" = auth ]; then echo '{\"loggedIn\": false}'; exit 1; fi\n\
-         echo '2.9999.0 (Claude Code)'\n",
-    )
-    .unwrap();
+    // Claude Code, where `auth login` does `login`, and somebody is signed in once `signed-in` is there.
+    let claude = |c: &Computer, login: &str| {
+        let text = format!(
+            "#!/bin/sh\ncd '{}'\ncase \"$1 $2\" in\n\
+             'auth login') echo THE SIGN-IN; {login} ;;\n\
+             'auth status') [ -e signed-in ] || {{ echo '{{\"loggedIn\": false}}'; exit 1; }} ;;\n\
+             *) echo '2.9999.0 (Claude Code)' ;;\nesac\n",
+            c.0.display()
+        );
+        std::fs::write(c.0.join("bin/claude"), text).unwrap();
+    };
+    // Not finished: what's left is said, and it stands by all the same.
+    claude(&c, "exit 1");
     let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
     assert!(ok && c.home().join("runner-token").exists(), "{said}");
+    let plain = unwrapped(&said);
+    let at = |what: &str| plain.find(what).unwrap_or_else(|| panic!("{what}: {said}"));
+    let left = at("nobody is signed in to Claude Code on this computer");
+    assert!(at("Sign in to Claude first") < at("THE SIGN-IN"), "{said}");
     assert!(
-        unwrapped(&said).contains("nobody is signed in to Claude Code on this computer"),
+        at("THE SIGN-IN") < left && left < at("Standing by"),
         "{said}"
     );
+
+    // Finished: it stands by, with nothing left to do.
+    let c = Computer::new("signs-in");
+    claude(&c, "touch signed-in");
+    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
+    assert!(ok && said.contains("THE SIGN-IN"), "{said}");
+    assert!(!unwrapped(&said).contains("One thing left"), "{said}");
 }
 
 #[cfg(unix)]
@@ -443,7 +461,7 @@ fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {
     assert!(ok, "{said}");
     assert!(said.contains("amber otter field"), "{said}");
     assert_eq!(said.matches("[y/N]").count(), 1, "{said}");
-    assert!(said.contains("githost-runner is running on "), "{said}");
+    assert!(said.contains("Standing by for your agents."), "{said}");
     assert!(said.contains("githost-runner stopped."), "{said}");
     assert!(!said.contains(TOKEN), "{said}");
 
@@ -517,10 +535,8 @@ fn where_the_sandbox_cant_run_join_says_so_and_asks_nothing_more() {
     let plain = unwrapped(&said);
     for told in [
         "uid map",
-        "Claude Code's sandbox can't run on this computer, so agents here run without it.",
-        "they can change any file you can, and reach any host",
-        "That includes githost-runner's own credential and the other agents' tokens, so any agent here could act as any other.",
-        "Once the sandbox can start here, agents use it again",
+        "Claude Code's sandbox can't start on this computer, so agents here run without it.",
+        "Once it can, they use it",
         "work on this computer (",
         " while githost-runner runs? [y/N]",
     ] {

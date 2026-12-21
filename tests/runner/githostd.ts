@@ -1796,11 +1796,12 @@ async function main(): Promise<void> {
         (await runnerView()).online ? true : undefined,
       );
       // An upgrade that says it's 9.9.9 and runs as the same program: it's taken up once, by the same
-      // process, and the page then says which is installed and which runs.
+      // process. The one that goes says 9.9.9 is installed, and the page shows it until the one that
+      // comes reports for itself: that waits, long enough to be looked at.
       const lying = join(tmp, "bin", "lying");
       writeFileSync(
         lying,
-        `#!/bin/sh\n[ "$1" = --version ] && { echo 'githost-runner 9.9.9'; exit 0; }\nexec '${githostd}' "$@"\n`,
+        `#!/bin/sh\n[ "$1" = --version ] && { echo 'githost-runner 9.9.9'; exit 0; }\nsleep 10\nexec '${githostd}' "$@"\n`,
         { mode: 0o755 },
       );
       const swap = (to: string): void => {
@@ -2330,7 +2331,7 @@ async function main(): Promise<void> {
         }
         // Joined, it goes on running in the terminal, as a person's would, until Ctrl-C. Then the
         // input ends too: a Mac's `cat | script` lasts as long as it does.
-        if (!stopped && shown.includes("githost-runner is running on ")) {
+        if (!stopped && shown.includes("Standing by for your agents.")) {
           stopped = true;
           setTimeout(() => {
             c.stdin.write("\x03");

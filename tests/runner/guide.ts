@@ -737,7 +737,7 @@ async function walk(
   );
   check(
     "join goes straight on running",
-    joined.includes("githost-runner is running on "),
+    joined.includes("Standing by for your agents."),
     joined,
   );
   // The one thing done that the guide doesn't say, because the sign-in is made up: config.json passes it
@@ -747,20 +747,16 @@ async function walk(
     string,
     unknown
   >;
-  // Where Claude Code's sandbox can't start (Ubuntu 24.04 and later as it comes), join says so, and what
-  // agents without it reach, and asks nothing more; everywhere else, they keep it and it says nothing of it.
+  // Where Claude Code's sandbox can't start (Ubuntu 24.04 and later as it comes), join says so, and asks
+  // nothing more; everywhere else, they keep it and it says nothing of it.
   const withoutSandbox = process.env["GUIDE_WITHOUT_SANDBOX"] === "1";
   check(
     withoutSandbox
-      ? "join: it says Claude Code's sandbox can't run here, and what agents reach without it"
+      ? "join: it says Claude Code's sandbox can't start here, so agents run without it"
       : "join: agents keep Claude Code's sandbox here",
     joined
       .replaceAll(/\s+/g, " ")
       .includes("so agents here run without it.") === withoutSandbox &&
-      joined
-        .replaceAll(/\s+/g, " ")
-        .includes("so any agent here could act as any other") ===
-        withoutSandbox &&
       joined.split("[y/N]").length === 2,
     joined,
   );
@@ -991,6 +987,7 @@ async function joins(
   const run = keeps("join", page.command, c);
   let answered = false;
   let added = false;
+  let skipped = false;
   const read = (d: Buffer): void => {
     run.output.said += stripVTControlCharacters(
       d.toString().replaceAll("\r", ""),
@@ -1010,13 +1007,20 @@ async function joins(
         .add(words)
         .then((ok) => check("the page adds it, on the same three words", ok));
     }
+    // Nobody is signed in to Claude Code here, and a made-up sign-in can't finish, so it's skipped once
+    // it has shown its link.
+    const signing = said.split("Ctrl-C skips this.")[1];
+    if (!skipped && signing !== undefined && signing.includes("http")) {
+      skipped = true;
+      setTimeout(() => c.stdin?.write("\x03"), 3000);
+    }
   };
   c.stdout?.on("data", read);
   c.stderr?.on("data", read);
   const ended = new Promise<void>((done) => c.on("close", () => done()));
   await Promise.race([
     until("join goes on running", 120, () =>
-      run.output.said.includes("githost-runner is running on "),
+      run.output.said.includes("Standing by for your agents."),
     ),
     ended,
   ]);
@@ -1035,7 +1039,7 @@ async function runs(name: string, command: string): Promise<Running> {
   c.stdout?.on("data", read);
   c.stderr?.on("data", read);
   await until(`${name}: it's running`, 60, () =>
-    run.output.said.includes("githost-runner is running on "),
+    run.output.said.includes("Standing by for your agents."),
   );
   return run;
 }

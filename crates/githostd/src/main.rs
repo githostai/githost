@@ -29,11 +29,11 @@
 //!   stops it first, with the computer still joined; `--without-saving` only stops the sessions,
 //!   and goes on if githost can't be reached. Refused while `githostd run` holds the same home.
 //! - `githostd status`: sessions, folders and disk, from the runner's own record.
-//! - `githostd credential <get|store|erase> --socket <path> --session <nonce>`: git's credential
-//!   helper for a session (the session's settings name it).
+//! - `githostd credential <get|store|erase> --socket <path>`: git's credential helper for the session
+//!   whose nonce is in GITHOST_SESSION (the session's settings name both).
 //! - `githostd guard --rules <file>`: asked before each tool call of a session on a person's computer
 //!   (walls.rs); exits 2 to refuse it.
-//! - `githostd token --socket <path> --session <nonce>`: the session's MCP `headersHelper`.
+//! - `githostd token --socket <path>`: the session's MCP `headersHelper`, the same way.
 //!
 //! `--home <dir>` (or `$GITHOSTD_HOME`, default `~/.githost-runner`, and `~/.githostd` in a container)
 //! holds config.json, runner-token, state.json, records.jsonl, sessions/<id>/{settings,mcp}.json and, by
@@ -348,9 +348,10 @@ fn leave(home: &std::path::Path, without_saving: bool) {
     );
 }
 
-/// githost-runner's first line: which computer it is on githost, for which account, and for which
-/// folder, so whoever has several knows which one runs. Then, run in a folder of no computer of its
-/// own while there are some, how to give it one.
+/// What githost-runner says as it starts. The first line is the same on every computer, a codespace too.
+/// Under it, which computer this is on githost, for which account, and for which folder, so whoever has
+/// several knows which one runs; how many agents it takes, and where to change that; and, run in a folder
+/// of no computer of its own while there are some, how to give it one.
 fn running_as(home: &std::path::Path, cfg: &config::Config) -> String {
     let site = cfg
         .host()
@@ -360,18 +361,26 @@ fn running_as(home: &std::path::Path, cfg: &config::Config) -> String {
     let computer = cfg
         .name
         .as_deref()
-        .map(|n| format!(" as {n}"))
+        .map(|n| format!(", and this computer is {n}"))
         .unwrap_or_default();
+    let whose = if cfg.organization {
+        format!("They're {account}'s, on {site}")
+    } else {
+        format!("You're {account} on {site}")
+    };
     // Someone with one account never sees a project.
     let projects = std::fs::read_dir(home.join("projects")).is_ok_and(|mut d| d.next().is_some());
     let for_where = match &cfg.project {
-        Some(p) => format!(", for {}", githostd::trust::shown(p)),
-        None if projects => ", for anywhere without a computer of its own".to_string(),
+        Some(p) => format!(" It's for {}.", githostd::trust::shown(p)),
+        None if projects => " It's for anywhere without a computer of its own.".to_string(),
         None => String::new(),
     };
     let mut said = format!(
-        "githost-runner is running on {site}{computer}, for {account}{for_where}. While it runs, agents \
-         from {account} can work on this computer. Stop it (Ctrl-C) to stop them too."
+        "{}\n{whose}{computer}.{for_where}\nUp to {} at once: \
+         change `capacity` in {} for more or fewer.",
+        githostd::sign_in::STANDS_BY,
+        cfg.capacity,
+        githostd::trust::shown(&home.join("config.json"))
     );
     let person = githostd::util::person_home();
     let at_home = githostd::util::here() == person.real().unwrap_or(person);
@@ -411,6 +420,33 @@ fn say_whats_left(left: &[String]) {
     }
 }
 
+const NOT_SIGNED_IN: &str = "nobody is signed in to Claude Code on this computer: run `claude auth login`. A \
+                             key set only in your shell doesn't count, since agents don't get it";
+
+fn signed_out(cfg: &config::Config) -> bool {
+    githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env))
+}
+
+/// Nobody is signed in to Claude Code: its own sign-in, opened here at the person's terminal, and then
+/// githost-runner goes on. Skipped (Ctrl-C), not finished, or with no terminal to open it at, what's left
+/// to do is said, and it goes on all the same: whether somebody's signed in can be read wrong
+/// (`walls::signed_out`), and they may sign in while it runs.
+fn sign_in(cfg: &config::Config) {
+    use std::io::IsTerminal;
+    if !signed_out(cfg) {
+        return;
+    }
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        match githostd::sign_in::open(&cfg.claude) {
+            Err(e) => eprintln!("githost-runner: running {}: {e}", cfg.claude),
+            Ok(()) if !signed_out(cfg) => return,
+            Ok(()) => {}
+        }
+    }
+    say_whats_left(&[NOT_SIGNED_IN.to_string()]);
+    println!();
+}
+
 /// `githostd run`, and `githostd container` in the container githost started for one agent.
 fn run(home: PathBuf, in_container: bool) {
     // Before the lock, which makes the folder.
@@ -426,6 +462,9 @@ fn run(home: PathBuf, in_container: bool) {
     };
     let token = config::runner_token(&home, in_container).unwrap_or_else(|e| die(e));
     let said_as = joined.clone();
+    if let Some(cfg) = &joined {
+        sign_in(cfg);
+    }
     let (cfg, memory) = if let Some(mut cfg) = joined {
         if let Some(dir) = &cfg.plugin_dir {
             // Someone who set it before githostd carried a plugin would go on with an old one.
@@ -518,12 +557,13 @@ fn internal(cmd: &str, mut args: Vec<String>) {
     };
     let home = opt("--home").map(PathBuf::from);
     let socket = opt("--socket");
+    // The flag is what sessions started by an earlier githostd still run.
     let nonce = opt("--session").or_else(|| std::env::var("GITHOST_SESSION").ok());
     let rules = opt("--rules").map(PathBuf::from);
     match cmd {
         "credential" => {
             let (Some(s), Some(n)) = (socket, nonce) else {
-                die("credential needs --socket and --session")
+                die("credential needs --socket and GITHOST_SESSION")
             };
             std::process::exit(helper::credential(
                 args.get(1).map(String::as_str).unwrap_or("get"),
@@ -533,7 +573,7 @@ fn internal(cmd: &str, mut args: Vec<String>) {
         }
         "token" => {
             let (Some(s), Some(n)) = (socket, nonce) else {
-                die("token needs --socket and --session")
+                die("token needs --socket and GITHOST_SESSION")
             };
             std::process::exit(helper::token(&s, &n));
         }
@@ -607,13 +647,8 @@ fn join(
     }
     match ready {
         Err(why) => left.push(why),
-        Ok(()) if githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env)) => {
-            left.push(
-                "nobody is signed in to Claude Code on this computer: run `claude` and sign in. A key \
-                 set only in your shell doesn't count, since agents don't get it"
-                    .into(),
-            )
-        }
+        // Going on running, below, opens Claude's sign-in itself.
+        Ok(()) if !trust && signed_out(&cfg) => left.push(NOT_SIGNED_IN.into()),
         Ok(()) => {}
     }
     say_whats_left(&left);

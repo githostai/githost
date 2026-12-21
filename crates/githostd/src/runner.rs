@@ -1675,9 +1675,7 @@ fn home_as_tilde(said: &str, home: &Path) -> String {
 /// What a computer's page says while its agents run without Claude Code's sandbox, which can't run there,
 /// so whoever starts one knows (`check_sandbox`).
 const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't start on this \
-                           computer, so they can change any file the person who joined it can, and reach any \
-                           host. That includes githost-runner's own credential and the other agents' \
-                           tokens, so any agent here could act as any other.";
+                           computer.";
 
 /// On a person's computer, Claude Code's tools that write files: off, so that every write goes
 /// through the shell, which the sandbox holds to the agent's folder.
@@ -2105,8 +2103,9 @@ impl Runner {
 
     /// The helpers again on loopback TCP, for sandboxed sessions' git on Linux (`sandbox_helper`),
     /// on the port it had before if it can, so sessions started before a restart still reach it.
-    /// Over TCP the peer's user isn't checked; the nonce, which no sandboxed session can read but
-    /// its own, is what answers. Failing is a warning: those sessions' git then can't fetch.
+    /// Over TCP the peer's user isn't checked; the nonce is what answers. No sandboxed session can read
+    /// another's, and no other account on the computer can read any: it's only in files and
+    /// environments that are this user's, never on a command line. Failing is a warning: those sessions' git then can't fetch.
     fn bind_sandbox_helper(self: &Arc<Self>) {
         let saved = self.home.join(SANDBOX_HELPER_FILE);
         let mut tries = vec!["tcp:127.0.0.1:0".to_string()];
@@ -2398,12 +2397,9 @@ impl Runner {
         let host = self.cfg.host();
         let git_addr = self.git_helper_addr(self.cfg.container.is_none());
         // A running session keeps this command through an upgrade of githostd, so a newer one has to
-        // go on answering it (as with the guard's, walls.rs `hooks`).
-        let helper = format!(
-            "!{exe} credential --socket {} --session {}",
-            quote(&git_addr),
-            s.nonce
-        );
+        // go on answering it (as with the guard's, walls.rs `hooks`). It takes the session's nonce
+        // from GITHOST_SESSION, below: any account on the computer can read a command line.
+        let helper = format!("!{exe} credential --socket {}", quote(&git_addr));
         let email = s.agent.email.clone();
         let name = s.agent.name.clone();
         let mut env = serde_json::Map::new();
@@ -2698,7 +2694,7 @@ impl Runner {
             json!({
                 "type": "http",
                 "url": self.mcp_url()?,
-                "headersHelper": format!("{exe} token --socket {sock} --session {}", s.nonce)
+                "headersHelper": format!("{exe} token --socket {sock}")
             }),
             &s.kit,
             container,
@@ -3475,9 +3471,21 @@ impl Runner {
         )
     }
 
+    /// How many agents may run at once. On a person's computer it's read from config.json each time, so
+    /// a number they change counts from the next start, with nothing stopped. One that can't be read (the
+    /// file half saved) leaves it as it was when githost-runner started.
+    fn capacity(&self) -> usize {
+        let file = self.home.join("config.json");
+        if self.cfg.container.is_some() || !file.exists() {
+            return self.cfg.capacity;
+        }
+        crate::config::Config::load(&self.home).map_or(self.cfg.capacity, |c| c.capacity)
+    }
+
     fn at_capacity(&self) -> Res<()> {
-        if self.running() >= self.cfg.capacity {
-            return Err(at_capacity(self.cfg.capacity));
+        let capacity = self.capacity();
+        if self.running() >= capacity {
+            return Err(at_capacity(capacity));
         }
         Ok(())
     }
@@ -3495,8 +3503,9 @@ impl Runner {
             .values()
             .filter(|s| s.state == "running" && s.session != session)
             .count();
-        if others >= self.cfg.capacity {
-            return Err(at_capacity(self.cfg.capacity));
+        let capacity = self.capacity();
+        if others >= capacity {
+            return Err(at_capacity(capacity));
         }
         Ok(())
     }
@@ -3955,7 +3964,7 @@ impl Runner {
         };
         // The session is the runner's from here, so the helpers answer for it while it clones.
         // Capacity is checked again as the slot is taken: other agents' starts run alongside.
-        let capacity = self.cfg.capacity;
+        let capacity = self.capacity();
         let prior = self.with_state(|st| {
             if running_in(st) >= capacity {
                 return Err(at_capacity(capacity));
@@ -4018,14 +4027,14 @@ impl Runner {
     /// runner, and no other (the empty helper clears every one configured before it).
     fn git_as(&self, s: &Session) -> Vec<(String, String)> {
         let helper = format!(
-            "!{} credential --socket {} --session {}",
+            "!{} credential --socket {}",
             quote(&self.exe.display().to_string()),
-            quote(&self.helper_addr()),
-            s.nonce
+            quote(&self.helper_addr())
         );
         let mut env = self.base_env();
         env.extend(
             [
+                ("GITHOST_SESSION", s.nonce.clone()),
                 ("GIT_TERMINAL_PROMPT", "0".to_string()),
                 ("GIT_CONFIG_COUNT", "2".into()),
                 ("GIT_CONFIG_KEY_0", "credential.helper".into()),
@@ -4865,7 +4874,7 @@ impl Runner {
         s.transcript_base = old_len;
         // If Claude Code goes on in a copy, githost's transcript begins after what it copied.
         s.transcript_file = s.native.session_id.clone();
-        let capacity = self.cfg.capacity;
+        let capacity = self.capacity();
         self.with_state(|st| {
             if running_in(st) >= capacity {
                 return Err(at_capacity(capacity));
@@ -5955,7 +5964,7 @@ impl Runner {
         json!({
             "sessions": sessions,
             "machine": { "state": mstate, "since": since * 1000, "idle_timeout_minutes": self.idle_timeout_minutes() },
-            "capacity": self.cfg.capacity,
+            "capacity": self.capacity(),
             "budgets": self.budget_plugin().is_ok(),
             "conditions": self.conditions.lock().unwrap().clone(),
             "versions": self.versions.lock().unwrap().0,
@@ -6937,12 +6946,13 @@ impl Runner {
         } else if !idle && self.cfg.container.is_none() && self.switch_to().is_none() {
             self.put_to_sleep();
         }
-        // Closed with `shutdown` only once githost has heard each agent is asleep: a call after the
-        // close would count as the computer being there again (runner.ts isOnline).
+        let _ = ticker.join();
+        // Closed with `shutdown` only once githost has heard each agent is asleep and the last look
+        // round has reported: a call after the close would count as the computer being there again
+        // (runner.ts isOnline).
         if let Some(ch) = &channel {
             ch.close();
         }
-        let _ = ticker.join();
         if let Some(saver) = saver {
             let _ = saver.join();
         }
@@ -8027,6 +8037,25 @@ mod tests {
         assert!(door.contains(&("DB_URL".into(), "postgres://s3cret".into())));
         assert!(door.contains(&("ANTHROPIC_API_KEY".into(), "sk-it's".into())));
         assert!(!door.iter().any(|(k, _)| k == "CLAUDE_ENV_FILE"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn how_many_agents_it_takes_is_read_again_from_its_settings() {
+        let d =
+            std::env::temp_dir().join(format!("githostd-reads-capacity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let is = |text: &str| std::fs::write(d.join("config.json"), text).unwrap();
+        is(r#"{ "host": "https://h.example", "capacity": 4 }"#);
+        let cfg = Config::load(&d).unwrap();
+        let r = Runner::new(d.clone(), cfg, "t", None);
+        assert_eq!(r.capacity(), 4);
+        is(r#"{ "host": "https://h.example", "capacity": 6 }"#);
+        assert_eq!(r.capacity(), 6);
+        assert_eq!(r.said()["capacity"], 6, "and githost hears of it");
+        is("{ half saved");
+        assert_eq!(r.capacity(), 4, "as it was when it started");
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -20,6 +20,7 @@ pub mod plugin;
 pub mod runner;
 pub mod secrets;
 pub mod session_env;
+pub mod sign_in;
 pub mod socket;
 pub mod sweep;
 pub mod sys;

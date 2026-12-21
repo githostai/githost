@@ -87,11 +87,10 @@ pub fn join(
 
     eprintln!(
         "\nThis code is for the account {account} on {site}.\n\n\
-         {}If you say yes, this computer joins {account}. Then, while githost-runner runs on this computer, \
-         agents from {account} can work here as your user, started from {site} by whoever may start \
-         them on this computer there, so they can read what you can, such as your files and keys. \
-         Stop githost-runner and they stop. What they do and read here is kept on {site}, in their \
-         conversations, for the people who run those agents to read.\n\n\
+         {}While githost-runner runs on this computer, agents from {account} can work here, in Claude \
+         Code, as you. They run commands without asking first. On {site} they work under their own \
+         names, not yours. Stop githost-runner and they stop. What they do and read here is kept on \
+         {site}, in their conversations.\n\n\
          {}{}\n\n\
          The page where you made the code shows this computer's three words:\n\n    {words}\n\n\
          Say yes only if you made the code on {site} yourself, and the page shows the same words.\n",
@@ -186,17 +185,10 @@ fn unsandboxed(why: &str) -> String {
         .map(|c| c.to_uppercase().chain(first).collect())
         .unwrap_or_default();
     format!(
-        "Claude Code's sandbox can't run on this computer, so agents here run without it. {UNWALLED} \
-         Once the sandbox can start here, agents use it again by themselves, from the next time each \
-         starts or wakes.\n\n{why}\n\n"
+        "Claude Code's sandbox can't start on this computer, so agents here run without it. Once it can, \
+         they use it from the next time each starts or wakes.\n\n{why}\n\n"
     )
 }
-
-/// What agents without Claude Code's sandbox can reach, said as a computer joins and on its page.
-pub const UNWALLED: &str = "Each still gets a folder of its own, but nothing keeps its commands in it: they \
-                            can change any file you can, and reach any host on the network. That includes \
-                            githost-runner's own credential and the other agents' tokens, so any agent here \
-                            could act as any other.";
 
 /// What joining changes on this computer, said before it's asked. Claude Code's file is the person's own.
 fn changes(home: &Path, trusts: bool) -> String {
