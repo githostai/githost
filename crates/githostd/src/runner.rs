@@ -1186,7 +1186,7 @@ impl crate::machine_door::Machine for OnDoor {
                 format!(
                     "{}\n{}\n\n",
                     crate::sign_in::STANDS_BY,
-                    crate::standing_by::GOES_ON
+                    crate::sign_in::GOES_ON
                 )
             } else {
                 GREETING.into()
@@ -3545,7 +3545,7 @@ impl Runner {
                 json!({ "standing_by": false, "from": "githost" }),
             );
             self.stopped_elsewhere.store(true, Ordering::SeqCst);
-            self.say_here(crate::standing_by::STOPPED_ELSEWHERE);
+            self.say_here(crate::sign_in::STOPPED_ELSEWHERE);
         }
         // Pressed on a page, not typed here: githost-runner is put in front where its person can see it,
         // in a terminal of its own beside whatever they have open, so a sign-in it needs is there.
@@ -9402,7 +9402,7 @@ mod tests {
         assert!(!woken.stands_by() && woken.stopped_elsewhere.load(Ordering::SeqCst));
         assert_eq!(
             heard.recv_timeout(Duration::from_secs(1)).as_deref(),
-            Ok(crate::standing_by::STOPPED_ELSEWHERE)
+            Ok(crate::sign_in::STOPPED_ELSEWHERE)
         );
         // Typed there with nothing heard of a press since: it's the newest, whatever number it names.
         *has.lock().unwrap() = (false, 5);
