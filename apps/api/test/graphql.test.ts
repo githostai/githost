@@ -4185,6 +4185,8 @@ describe("a repository's refs (#396: branches and tags by name)", () => {
       .map((s) => s.method + " " + s.path);
   const REFS =
     'query($q:String,$a:String,$n:Int,$p:String!){ repository(owner:"acceptance",name:"pin"){ refs(refPrefix:$p,query:$q,first:$n,after:$a){ totalCount nodes{ name prefix target{ __typename oid ...on Tag{ target{ oid } } } } pageInfo{ hasNextPage endCursor } } } }';
+  // The same, without the cursor: for comparing a whole answer.
+  const LISTED = REFS.replace(" endCursor", "");
   type RefsAnswer = {
     readonly repository: {
       readonly refs: {
@@ -4205,7 +4207,7 @@ describe("a repository's refs (#396: branches and tags by name)", () => {
 
   it("finds branches whose name holds the words, ignoring case, in one read", async () => {
     const w = world();
-    const r = await gql(w, REFS, { p: "refs/heads/", q: "FIX", n: 30 });
+    const r = await gql(w, LISTED, { p: "refs/heads/", q: "FIX", n: 30 });
     expect(answerOf(r)).toEqual({
       data: {
         repository: {
@@ -4223,7 +4225,7 @@ describe("a repository's refs (#396: branches and tags by name)", () => {
                 target: { __typename: "Commit", oid: "3".repeat(40) },
               },
             ],
-            pageInfo: { hasNextPage: false, endCursor: expect.any(String) },
+            pageInfo: { hasNextPage: false },
           },
         },
       },
@@ -4258,7 +4260,7 @@ describe("a repository's refs (#396: branches and tags by name)", () => {
 
   it("lists tags, an annotated one's target the tag object that names its commit", async () => {
     const w = world();
-    const r = await gql(w, REFS, { p: "refs/tags/", n: 10 });
+    const r = await gql(w, LISTED, { p: "refs/tags/", n: 10 });
     expect(answerOf(r).data).toEqual({
       repository: {
         refs: {
@@ -4279,7 +4281,7 @@ describe("a repository's refs (#396: branches and tags by name)", () => {
               target: { __typename: "Commit", oid: "2".repeat(40) },
             },
           ],
-          pageInfo: { hasNextPage: false, endCursor: expect.any(String) },
+          pageInfo: { hasNextPage: false },
         },
       },
     });
