@@ -367,6 +367,7 @@ function rowOf(
       labels: [],
       parent: null,
       subIssues: { total: 0, completed: 0 },
+      milestone: null,
       linkedPulls: [],
       reviewers: [],
       updatedAt: i.updatedAt,
@@ -392,6 +393,7 @@ function rowOf(
       labels: [],
       parent: null,
       subIssues: { total: 0, completed: 0 },
+      milestone: null,
       linkedPulls: [],
       reviewers: [],
       updatedAt: i.updatedAt,
@@ -417,6 +419,13 @@ function rowOf(
     parent:
       f.parent === null ? null : { number: f.parent, title: f.parentTitle },
     subIssues: f.subIssues,
+    milestone:
+      f.milestone === null
+        ? null
+        : {
+            title: f.milestone.title,
+            dueOn: f.milestone.dueOn === null ? null : dayOf(f.milestone.dueOn),
+          },
     linkedPulls: f.linkedPulls,
     reviewers: f.reviewers,
     updatedAt: f.updatedAt,
@@ -884,8 +893,6 @@ function roadmap(
   const byId = new Map(input.items.map((i) => [i.itemId, i]));
   const rowOfGrid = (r: Projects.GridRow): Projects.RoadmapRow => {
     const i = byId.get(r.itemId);
-    const facts = i === undefined ? undefined : factsOf(i);
-    const ms = facts?.milestone ?? null;
     const dates: Record<string, string | null> = {};
     for (const id of dateFields) {
       const v = i === undefined ? undefined : valueOf(i, id);
@@ -896,13 +903,6 @@ function roadmap(
       start: i === undefined ? null : endOf(i, startField),
       target: i === undefined ? null : endOf(i, targetField),
       dates,
-      milestone:
-        ms === null
-          ? null
-          : {
-              title: ms.title,
-              dueOn: ms.dueOn === null ? null : dayOf(ms.dueOn),
-            },
     };
   };
   const spanOf = (key: string): Projects.RoadmapGroup["span"] => {

@@ -299,13 +299,66 @@ const moved = (): HttpError =>
  * A take, channel or acknowledgment from a session that ended (githost#279): refused as a moved window
  * is, so a plugin that knows "moved" stops; nothing is handed over or heard.
  */
-const endedSession = (): HttpError =>
+const endedSession = (why: "ended" | "asleep" = "ended"): HttpError =>
   new HttpError({
     status: 409,
     type: "moved",
     message:
-      "this session has ended: what it was handed waits for the agent's next session",
+      why === "ended"
+        ? "this session has ended: what it was handed waits for the agent's next session"
+        : "this session is asleep: githost wakes it when there's work, and only a woken session takes it",
   });
+
+/**
+ * Why `session` may not take, listen or acknowledge here, or undefined when it may: one that ended
+ * (githost#279), or the one githost last called asleep while its runner's queue says it isn't running
+ * (githost#229). A woken session is running there before its runner resumes it, so it's served, and the
+ * mark goes; one still asleep, stopping, ended or unknown there is an orphan acting on its own, refused.
+ * No answer from the queue is a 503 to try again, never "moved", so a hiccup can't stop a woken session.
+ */
+async function sessionBarred(
+  context: Ctx.Context,
+  session: string | null,
+): Promise<"ended" | "asleep" | undefined> {
+  if (session === null) return undefined;
+  const why = WakeOps.refused(context, session);
+  if (why === undefined || why.kind === "ended") return why?.kind;
+  let state: string | undefined;
+  try {
+    state = await context.ports.runner.sessionState(why.runner, session);
+  } catch (error) {
+    console.warn(
+      "inbox: a session held asleep couldn't be checked on its runner",
+      context.entity.accountId,
+      session,
+      error,
+    );
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "Couldn't check that this session is running; try again",
+    });
+  }
+  // Starting counts as running: a session brought up again under its id takes while it starts.
+  if (state === "running" || state === "starting") {
+    context.storage.transactionSync(() =>
+      WakeOps.awake(context, session, why.at),
+    );
+    console.log(
+      "inbox: a session held asleep runs again",
+      context.entity.accountId,
+      session,
+    );
+    return undefined;
+  }
+  console.log(
+    "inbox: a session githost calls asleep is refused",
+    context.entity.accountId,
+    session,
+    state ?? "unknown to its runner",
+  );
+  return "asleep";
+}
 
 /** The session an agent's credential names; null for anyone else's, or an agent's with none. */
 function sessionOf(principal: ClaimsPrincipal | undefined): string | null {
@@ -346,6 +399,7 @@ function asleepOf(body: Json): Inbox.AsleepBody {
   return {
     sessionId: body.sessionId,
     at: body.at,
+    ...(isStr(body["runner"]) ? { runner: body["runner"] } : {}),
     ...(body["again"] === true ? { again: true } : {}),
     ...(body["ended"] === true ? { ended: true } : {}),
   };
@@ -786,9 +840,12 @@ class InboxDomain extends DurableObject<Env> {
           const turn = url.searchParams.get("turn") === "1";
           // A window the agent has moved from takes nothing, and isn't listening (githost#315); nor does a
           // session that ended (githost#279).
-          if (WakeOps.hasEnded(context, session)) {
+          const barred = await sessionBarred(context, session);
+          if (barred !== undefined) {
             console.log(
-              "inbox: a take from an ended session is answered moved",
+              "inbox: a take from a session that " +
+                (barred === "ended" ? "ended" : "is asleep") +
+                " is answered moved",
               context.entity.accountId,
               session,
             );
@@ -817,14 +874,17 @@ class InboxDomain extends DurableObject<Env> {
         }
         const deliveryId = params.deliveryId ?? "";
         // A session that ended acknowledges nothing: what it took in after its end waits for the next.
-        if (WakeOps.hasEnded(context, session)) {
+        const barred = await sessionBarred(context, session);
+        if (barred !== undefined) {
           console.log(
-            "inbox: an acknowledgment from an ended session is refused",
+            "inbox: an acknowledgment from a session that " +
+              (barred === "ended" ? "ended" : "is asleep") +
+              " is refused",
             context.entity.accountId,
             session,
             deliveryId,
           );
-          throw endedSession();
+          throw endedSession(barred);
         }
         console.log(
           "inbox: delivery acknowledged",
@@ -860,7 +920,9 @@ class InboxDomain extends DurableObject<Env> {
           if (body.ended === true) {
             WakeOps.ended(context, body.sessionId, body.at);
             put = SlotsOps.putBackEnded(context, body.sessionId, body.at, now);
-          }
+          } else if (body.runner !== undefined)
+            // Asleep: its credential is refused until its runner's queue says it runs (githost#229).
+            WakeOps.sleeps(context, body.sessionId, body.runner, body.at);
           WakeOps.asleep(context, now, body.again === true);
           return put;
         });
@@ -1225,7 +1287,8 @@ class InboxDomain extends DurableObject<Env> {
       });
     const now = context.ports.now();
     const live = liveParam(new URL(request.url));
-    if (WakeOps.hasEnded(context, session)) throw endedSession();
+    const barred = await sessionBarred(context, session);
+    if (barred !== undefined) throw endedSession(barred);
     if (!this.liveWindow(context, live)) throw moved();
     const pair = new WebSocketPair();
     const client = pair[0];
