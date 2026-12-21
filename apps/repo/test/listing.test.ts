@@ -2394,6 +2394,9 @@ describe("the owner's listing row", () => {
         [AGENT + 2, "running"],
         [AGENT + 3, "none"],
         [AGENT + 4, "none"],
+        [AGENT + 5, "none"],
+        [AGENT + 6, "none"],
+        [AGENT + 7, "none"],
       ] as const)
         sql.exec(
           "INSERT INTO agent_listing (account_id, login, name, path, changed_at, run_state) VALUES (?, ?, '', '', 0, ?)",
@@ -2430,6 +2433,18 @@ describe("the owner's listing row", () => {
         "stopped, not confirmed: x",
         2,
       );
+      // Told by its Account already, between the two deploys: that stands.
+      moment(AGENT + 5, "s5", "ended", "stopped", "stopped", 2);
+      sql.exec(
+        "UPDATE agent_listing SET run_last = 's6', run_cause = 'disk-full' WHERE account_id = ?",
+        AGENT + 5,
+      );
+      // Its newest session failed to start, with no end after.
+      moment(AGENT + 6, "s7", "ended", "stopped", "stopped", 2);
+      moment(AGENT + 6, "s8", "failed", "start", "no machine", 3);
+      // Its newest moment is a start, which none disagrees with: left for its Account to tell.
+      moment(AGENT + 7, "s9", "ended", "stopped", "stopped", 2);
+      moment(AGENT + 7, "s10", "started", null, null, 3);
     });
     await runInDurableObject(
       env.TenantDomain.getByName(T),
@@ -2452,6 +2467,9 @@ describe("the owner's listing row", () => {
       { id: AGENT + 3, cause: "stop-unconfirmed", last: "s4" },
       // Never ran: nothing to fill.
       { id: AGENT + 4, cause: null, last: null },
+      { id: AGENT + 5, cause: "disk-full", last: "s6" },
+      { id: AGENT + 6, cause: "start-failed", last: "s8" },
+      { id: AGENT + 7, cause: null, last: null },
     ]);
   });
 
