@@ -10,5 +10,5 @@ shot:
   alt: "A fork says its main branch is 7 commits behind harbor/host, with a Sync fork button."
 ---
 
-**Fork**, at the top of a repository, makes your own copy to push to. The copy's page says how far it is
-behind the original, and **Sync fork** there catches it up in one press.
+**Fork** is now at the top of every repository's page, so your own copy to push to is one press away.
+The copy's page says how far it is behind the original, and **Sync fork** there catches it up.
