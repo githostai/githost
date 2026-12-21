@@ -83,7 +83,18 @@ export function refusalOf(
 /** A call to the agent's machine, from the page: `/-/machine/<op>?agent=…&…`. */
 export function machineUrl(
   agent: string,
-  op: "ls" | "file" | "tar" | "lately" | "changes" | "diff" | "shell" | "wake",
+  op:
+    | "ls"
+    | "file"
+    | "tar"
+    | "lately"
+    | "changes"
+    | "diff"
+    | "names"
+    | "search"
+    | "watch"
+    | "shell"
+    | "wake",
   query: Readonly<Record<string, string>> = {},
 ): string {
   return `/-/machine/${op}?${new URLSearchParams({ agent, ...query }).toString()}`;
