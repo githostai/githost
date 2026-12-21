@@ -1531,10 +1531,12 @@ type AccessRow = {
   readonly role: Reach.Role;
   readonly refs: string | null;
   readonly paths: string | null;
+  /** The person who brought their own agent here, writing and not administering (githost#648); else null. */
+  readonly broughtBy: number | null;
 };
 
 const ACCESS_COLUMNS =
-  "repo_id AS repoId, account_id AS accountId, role, refs, paths";
+  "repo_id AS repoId, account_id AS accountId, role, refs, paths, brought_by AS broughtBy";
 
 /**
  * `giverRoot`: where an agent gave it, the first agent of its tree (the one a person made); else null.

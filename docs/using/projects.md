@@ -64,8 +64,11 @@ list (`status:Todo,Done`), a range or a comparison says what an item may be, not
 nothing. A field the column or group already gives keeps the column's value.
 
 Click a draft to read it beside the view, its text formatted as an issue's is, with its lists, tables and links. Its
-title's `code` reads as code wherever the Project shows it. **Edit title and body** opens what was typed, to change it.
-When it's ready to be worked on, **Convert to issue** opens it as an issue in the repository you choose.
+title's `code` reads as code wherever the Project shows it, and who it's assigned to is under its text. **Edit
+assignees** offers the people who can be given it, as an issue's sidebar does: for a person's Project, its owner and
+whoever has a role on it; for an organization's, its members too. Tick up to 10 and **Apply assignees**. Nobody is told,
+since a draft is the Project's alone. **Edit title and body** opens what was typed, to change it. When it's ready to be worked on,
+**Convert to issue** opens it as an issue in the repository you choose.
 
 Click an issue or pull request to work on it beside the view: read its description and its last ten
 comments, add a comment, edit its title and description, and set the Project's own fields, saved together.
@@ -322,8 +325,8 @@ An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | `projects`                   | Finds one: an owner's Projects, or those linked to a repository              |
 | `project_view`               | Reads its fields and views, and a page of one view's items with their values |
-| `project_add_item`           | Adds an issue, a pull request or a draft                                     |
-| `project_set_item`           | Sets an item's fields by name, or moves it                                   |
+| `project_add_item`           | Adds an issue, a pull request or a draft, with its assignees                 |
+| `project_set_item`           | Sets an item's fields by name, a draft's text and assignees, or moves it     |
 | `project_save_view`          | Makes a view, or changes one                                                 |
 | `project_status_updates`     | Reads where the Project stands, newest first                                 |
 | `project_save_status_update` | Says where it stands, or changes what it said                                |

@@ -1377,6 +1377,7 @@ async function items(
   ctx: ProjectContext,
   q: Projects.ItemsQuery,
 ): Promise<Projects.FramedItems> {
+  if (q.query.trim() !== "") return queried(ctx, q);
   const first = Math.min(Math.max(q.first, 0), Projects.MAX_PAGE);
   const page = ProjectsSql.selectItems(ctx.sql, {
     archived: q.archived,
@@ -1403,6 +1404,64 @@ async function items(
       after: more && last !== undefined ? cursorOf(last) : null,
     },
     unasked: kept.some((i) => isUnasked(readable, i)),
+  };
+}
+
+/**
+ * GitHub's `items(query:)` and REST's `q`: the open items the filter keeps, in the Project's order, a
+ * page at a time, as a view's filter keeps them (ProjectsGrid.queryItems), from the copy of the open
+ * items a filtered view reads (copied). Archived items aren't in the copy, so a query reads open ones.
+ * Redacted before matching, so a query can't find what the caller can't read; a whole one answers
+ * once every owner has (stillChecking), as a filtered view does.
+ */
+async function queried(
+  ctx: ProjectContext,
+  q: Projects.ItemsQuery,
+): Promise<Projects.FramedItems> {
+  if (q.archived !== "no")
+    invalid(
+      "a query filters the open items: archived ones aren't matched by it",
+    );
+  const place = Projects.parseCheckCursor(q.after ?? null);
+  const live = copied(ctx);
+  const repos = reposOf(live);
+  const { readable } = await allowed(
+    ctx,
+    "read",
+    repos,
+    q.whole ? "whole" : "read",
+    peopleOf(live, [q.query]),
+  );
+  if (q.whole) {
+    const after = stillChecking(readable, repos, place);
+    if (after !== undefined)
+      return {
+        ...framed(ctx, []),
+        page: { rows: [], total: 0, after },
+        unasked: true,
+      };
+  }
+  const items = live.map((i) => seen(readable, i));
+  const got = ProjectsGrid.queryItems(
+    {
+      fields: fieldsWith(ctx.sql, items, [q.query]),
+      items,
+      callerLogin: ctx.caller?.login,
+      zone: ctx.zone,
+      people: readable.logins,
+      now: ctx.now,
+    },
+    q.query,
+    {
+      first: Math.min(Math.max(q.first, 0), Projects.MAX_PAGE),
+      after: place.after,
+      texts: q.texts,
+    },
+  );
+  return {
+    ...framed(ctx, got.items),
+    page: { rows: got.items, total: got.total, after: got.after },
+    unasked: (readable.unasked?.size ?? 0) > 0,
   };
 }
 
@@ -2679,6 +2738,28 @@ function checkBody(body: string): string {
   return body;
 }
 
+/**
+ * A draft's assignees, once each: people and agents, as the front named them (GitHub's assigneeIds
+ * name Users, and an agent answers as one). Nobody is told: a draft is the Project's alone.
+ */
+function checkAssignees(
+  people: readonly Projects.ProjectPerson[],
+): Projects.ProjectPerson[] {
+  const seen = new Map<number, Projects.ProjectPerson>();
+  for (const p of people) {
+    if (p.type === "Organization")
+      invalid("an organization can't be assigned a draft: " + p.login);
+    if (!seen.has(p.id)) seen.set(p.id, p);
+  }
+  if (seen.size > Projects.MAX_DRAFT_ASSIGNEES)
+    invalid(
+      "a draft has at most " +
+        String(Projects.MAX_DRAFT_ASSIGNEES) +
+        " assignees",
+    );
+  return [...seen.values()];
+}
+
 async function addDraft(
   ctx: ProjectContext,
   d: Projects.DraftAdd,
@@ -2694,7 +2775,7 @@ async function addDraft(
       draft: {
         title: checkTitle(d.title),
         body: checkBody(d.body),
-        assignees: [],
+        assignees: checkAssignees(d.assignees),
       },
     },
     creator,
@@ -3183,6 +3264,10 @@ async function patchItem(
             p.draft.body === null
               ? had.content.draft.body
               : checkBody(p.draft.body),
+          assignees:
+            p.draft.assignees === null
+              ? had.content.draft.assignees
+              : checkAssignees(p.draft.assignees),
         },
         ctx.now,
       );
@@ -3831,6 +3916,22 @@ async function access(ctx: ProjectContext): Promise<Projects.FramedAccess> {
     role,
     collaborators: collaboratorsBut(ctx, gone),
     teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
+  };
+}
+
+/**
+ * GET /assignable: a writer's, whom its drafts may be assigned to (Projects.AssignableAnswer). The
+ * Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).
+ */
+async function assignable(
+  ctx: ProjectContext,
+): Promise<Projects.AssignableAnswer> {
+  const { project } = await allowed(ctx, "write");
+  const ids = ProjectsSql.selectCollaborators(ctx.sql).map((c) => c.person.id);
+  return {
+    ownerId: project.ownerId,
+    ownerType: project.ownerType,
+    ids: project.ownerType === "User" ? [project.ownerId, ...ids] : ids,
   };
 }
 
@@ -4969,6 +5070,7 @@ export {
   updateTeamCollaborators,
   grid,
   access,
+  assignable,
   setBaseRole,
   updateCollaborators,
   page,

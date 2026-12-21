@@ -22,6 +22,7 @@ import type { Caller } from "../../src/route-guard.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as Runner from "../../src/runner/runner.ts";
 import * as JoinOps from "../../src/join/join-ops.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as RunnerOps from "../../src/runner/runner-ops.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
@@ -1063,8 +1064,17 @@ describe("pick", () => {
       inAccount("person", (context) => {
         CodespaceSql.setStandingBy(context.sql, id, { standingBy, choice });
       });
-    // Named, it's picked though nobody has said agents may work there yet: the start waits there for that.
+    // Named by its person, it's picked though nobody has said agents may work there yet, and asked to come
+    // up and stand by, as their "Let agents work here" would: the start waits there for that.
     expect((await pick(name)).body).toMatchObject({ picked: true, id });
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toMatchObject({ up: true, standing: true });
+    await inAccount("person", (context) => {
+      context.sql.exec("DELETE FROM CodespaceAsk");
+    });
     // Not named, it's passed over while its person hasn't offered it, however much room it has.
     await standing(laptop.id, 24 * 60 * 60_000, 2);
     await standing(id, 1000, 0);
@@ -1100,6 +1110,36 @@ describe("pick", () => {
       { agentId: ACCOUNTS.agent, by: ACCOUNTS.agent, runner: name },
     );
     expect(beside.body).toMatchObject({ picked: true, id });
+    // Started for somebody else (another's agent mentioning it, say), it goes nowhere of theirs on its own...
+    const waker = 987_654;
+    expect((await pickBy(waker, null)).body).toMatchObject({
+      picked: false,
+      why: "not-allowed",
+    });
+    // ...but once its person chose the codespace for it, it goes back there, whoever wakes it.
+    await inAccount("person", (context) => {
+      PlaceSql.set(
+        context.sql,
+        ACCOUNTS.agent,
+        { place: "computer", runner: id },
+        { id: ACCOUNTS.person, at: Date.now() },
+      );
+    });
+    expect((await pickBy(waker, null)).body).toMatchObject({
+      picked: true,
+      id,
+    });
+    // Named by them, it's still nobody else's to know of.
+    expect((await pickBy(waker, name)).body).toMatchObject({
+      picked: false,
+      why: "unknown",
+    });
+    // Nobody but its person asks it to stand by, an agent at work in it included.
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toBeUndefined();
   });
 
   it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {

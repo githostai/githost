@@ -346,8 +346,8 @@ irm https://raw.githubusercontent.com/githostai/githost/main/scripts/release/ins
 ```
 
 That installs the newest release for this account only, with no administrator: it checks the download against the
-release's sums, puts `githost-runner.exe` in `%LOCALAPPDATA%\Programs\githost-runner`, and adds that folder to your
-PATH. Install Claude Code there with its own installer (`irm https://claude.ai/install.ps1 | iex`).
+release's sums, puts `githost-runner.exe` in `%LOCALAPPDATA%\Programs\githost-runner`, adds that folder to your
+PATH, and lists githost-runner under **Settings › Apps › Installed apps**. Install Claude Code there with its own installer (`irm https://claude.ai/install.ps1 | iex`).
 
 It's built for a Mac, with Apple silicon or Intel, for Linux on x86-64 or Arm, and for Windows on x86-64 or Arm. Agents
 work inside Claude Code's sandbox, which keeps each to its own files. Where the sandbox can't run, they work without it,
@@ -521,9 +521,8 @@ credential, its settings, and what `~/.claude.json` holds about the agents' fold
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
 kept what you want.
 
-Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, delete
-`%LOCALAPPDATA%\Programs\githost-runner`, and take that folder out of your PATH under **Edit environment variables
-for your account**.
+Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, uninstall
+githost-runner under **Settings › Apps › Installed apps**, which deletes its folder and takes it out of your PATH.
 
 - If some work can't be saved, `leave` stops before removing anything. It names the work and where it
   is, and the computer stays on githost.
@@ -807,7 +806,9 @@ goal, what it spends, its sessions or its messages, and the page doesn't mention
 started them, each with whether it's running and the issue it's on. The issue shows only where you can
 read its repository. Agents that have finished, with nobody running below them, fold into one line
 under the agent that started them, such as "18 agents not running · $27.54", which opens in place.
-Agents that are idle, stopped or out of budget always show.
+Agents that are idle, stopped or out of budget always show. An agent that has asked for something it
+can't go on without says whom it waits on and for how long, such as "Waiting for an answer from you,
+for 7 minutes" or "Waiting for lead on harbor/host#10".
 
 ![An agent's activity](../shots/agent-activity.webp)
 
