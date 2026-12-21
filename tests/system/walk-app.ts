@@ -1,13 +1,15 @@
 // A walk, not a test: a person opens an app running in their agent's machine in their own browser, at the app's own
 // address (program#474, docs/contributing/ports.md). Chrome and WebKit, each: a Vite app with its live
 // updates, a form, a second app beside it trying what a page isn't allowed, an app that isn't up yet, and
-// a machine that's asleep, and signing out; and what the machine's pages are told listens there. Prints what a page costs in requests, bytes and time.
+// a machine that's asleep, and signing out; and what the machine's pages are told listens there. Then a codespace of
+// the person's own, made as gh makes one: its app at its own name, live, and what its page is told. Prints what a page costs in requests, bytes and time.
 // WALK_PICTURES=1 prints each of githost's own pages on the way as pictures too, in Chromium, 390 and 1440 wide, light
 // and dark, in base64, since a run elsewhere brings back nothing but its log: `picture <name> <part>/<parts> <base64>`.
 //
 //   npx playwright-core install --with-deps chromium webkit &&
 //     docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     WALK_IDLE_SECS=120 GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-app.ts    (Linux, away.ts)
+import { execFileSync } from "node:child_process";
 import { chromium, webkit, type Browser, type Page } from "playwright-core";
 import { formatAppLabel } from "../../packages/lib/src/app-address.ts";
 import { field, machineWalk } from "./walk-machine.ts";
@@ -340,6 +342,153 @@ APP`,
       stopped,
       slept === "Shutdown",
     );
+    // A codespace of the person's own, made as `gh codespace create` makes one, while the agent's machine sleeps: on
+    // Linux the walk's containers share the runner's network, so two at once would want one door. Docker here is
+    // shared, so its container is the one that wasn't there before; its app is started there as its person would in its terminal.
+    const docker = (...args: string[]): string =>
+      execFileSync("docker", args, { encoding: "utf8", stdio: "pipe" }).trim();
+    const containers = (): string[] =>
+      docker("ps", "-q", "--filter", "name=githost-ac-")
+        .split("\n")
+        .filter((id) => id !== "");
+    const existing = containers();
+    const api = async (
+      method: string,
+      path: string,
+      body?: unknown,
+    ): Promise<unknown> => {
+      const res = await fetch(base + "/api/v3" + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + w.token,
+          "Content-Type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return await res.json();
+    };
+    // The repository the walk made, its person's.
+    const repo = await api(
+      "GET",
+      "/repos/" + (w.agent.split("/")[0] ?? "") + "/shop",
+    );
+    const made = await api("POST", "/user/codespaces", {
+      repository_id: field(repo, "id"),
+      ref: "main",
+      machine: "standard-1",
+    });
+    const name = String(field(made, "name"));
+    const madeAt = Date.now();
+    let ownState = "";
+    while (ownState !== "Available" && Date.now() - madeAt < 600_000) {
+      await new Promise((r) => setTimeout(r, 3_000));
+      ownState = String(
+        field(await api("GET", "/user/codespaces/" + name), "state"),
+      );
+    }
+    const container = containers().find((id) => !existing.includes(id)) ?? "";
+    says(
+      `a codespace of the person's own, up in ${String(Math.round((Date.now() - madeAt) / 1000))} s`,
+      { name, state: ownState, container },
+      ownState === "Available" && container !== "",
+    );
+    const ownAt = (port: number, path = "/"): string =>
+      `http://${formatAppLabel({ codespace: name, port })}.localhost:${new URL(base).port}${path}`;
+    const inOwn = (script: string): string =>
+      docker("exec", container, "sh", "-c", script);
+    const started = inOwn(
+      [
+        "mkdir -p /tmp/own && cd /tmp/own && npm init -y > /dev/null && npm install --no-audit --no-fund vite 2>&1 | tail -1",
+        `echo '<h1 id="h">own</h1><script type="module" src="/main.js"></script>' > index.html`,
+        `echo 'document.title = "own"; import.meta.hot?.accept();' > main.js`,
+        "(setsid nohup npx vite --port 5174 --strictPort > vite.log 2>&1 &)",
+        "sleep 4; tail -3 vite.log",
+      ].join("\n"),
+    );
+    says("its app started in it", started, true);
+    let ownEdit = 0;
+    for (const engine of [chromium, webkit]) {
+      const browser = await engine.launch();
+      try {
+        const page = await signedIn(browser);
+        const engineName = engine.name();
+        await page.goto(`${base}/codespaces/${name}`);
+        const asked: unknown = await page.evaluate(
+          `fetch("/-/machine/ports?codespace=${encodeURIComponent(name)}").then((r) => r.json())`,
+        );
+        const listed = (
+          Array.isArray(field(asked, "ports"))
+            ? (field(asked, "ports") as unknown[])
+            : []
+        ).find((p) => field(p, "port") === 5174);
+        says(
+          `${engineName}: its page is told of port 5174 at the codespace's own address`,
+          { codespace: field(asked, "codespace"), listed },
+          field(asked, "codespace") === name &&
+            field(listed, "address") === ownAt(5174).slice(0, -1),
+        );
+        await page.goto(ownAt(5174), { waitUntil: "networkidle" });
+        says(
+          `${engineName}: its app, opened by its person`,
+          {
+            at: page.url(),
+            h1: await page
+              .locator("h1")
+              .first()
+              .textContent({ timeout: 10_000 })
+              .catch(() => null),
+          },
+          page.url() === ownAt(5174) &&
+            (await page.locator("#h").textContent()) === "own",
+        );
+        const title = `own edited ${String(++ownEdit)}`;
+        inOwn(
+          `cd /tmp/own && sed -i 's/document.title = "[^"]*"/document.title = "${title}"/' main.js`,
+        );
+        const live = await page
+          .waitForFunction(
+            `document.title === ${JSON.stringify(title)}`,
+            null,
+            { timeout: 30_000 },
+          )
+          .then(
+            () => true,
+            () => false,
+          );
+        says(
+          `${engineName}: an edit in it shows in the page, live`,
+          await page.title(),
+          live,
+        );
+        // Another port: an origin of its own, whose pass is its own, so it goes round githost for it first.
+        await page.goto(
+          ownAt(5174).replace(
+            formatAppLabel({ codespace: name, port: 5174 }),
+            formatAppLabel({ codespace: name, port: 5175 }),
+          ),
+        );
+        says(
+          `${engineName}: another port of it is an address of its own, and waits for its app`,
+          (await page.locator("h1").textContent()) ?? "",
+          (await page.locator("h1").textContent())?.startsWith(
+            "Nothing is running",
+          ) === true,
+        );
+        await picture(page, "own-nothing-listening");
+      } finally {
+        await browser.close();
+      }
+    }
+    const ownStopped = await w.cs("stop", "-c", name);
+    check(
+      "the codespace put to sleep, for the agent's machine to wake",
+      ownStopped,
+      ownStopped.code === 0,
+    );
+    const stoppedAt = Date.now();
+    while (containers().includes(container) && Date.now() - stoppedAt < 120_000)
+      await new Promise((r) => setTimeout(r, 2_000));
+
     await page.goto(at(5173, "/deep?x=1"));
     const asleep = (await page.locator("h1").textContent()) ?? "";
     await picture(page, "asleep");
