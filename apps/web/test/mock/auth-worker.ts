@@ -97,7 +97,6 @@ function account(): Account.Val {
 function runner(): Runner.View {
   return {
     ...RUNNER_FIXTURES.get.answer,
-    online: true,
     createdBy: 101,
     createdAt: Date.UTC(2026, 10, 2),
     lastUsedAt: Date.UTC(2026, 11, 9, 11, 0),
