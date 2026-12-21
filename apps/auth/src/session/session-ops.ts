@@ -4488,7 +4488,7 @@ const MAX_PORTS = 1000;
 
 /**
  * What listens in the agent's machine now, for person `by`, whom the machine rule let in: asked of its
- * door through its runner's queue (1). None while its machine isn't up, since nothing listens there then.
+ * door through its runner's queue (1). None while its machine isn't up or is starting, since nothing listens there then.
  */
 async function portsOpen(
   access: Account.ContextAccess,
@@ -4507,7 +4507,12 @@ async function portsOpen(
       () => Promise.resolve(),
     );
   } catch (error) {
-    if (error instanceof HttpError && error.type === "not-running") return [];
+    // Starting, or not running: nothing listens there yet.
+    if (
+      error instanceof HttpError &&
+      (error.type === "not-running" || error.type === "starting")
+    )
+      return [];
     throw error;
   }
   const body: unknown = await res.json().catch(() => null);
