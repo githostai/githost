@@ -37,17 +37,31 @@ fn home(name: &str) -> PathBuf {
 const OWN: (&str, &str) = ("GITHOST_OWN_TERMINAL", "1");
 
 fn gh(home: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
-    let out = Command::new(home.join("gh"))
-        .args(args)
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap())
-        .env("HOME", home)
-        .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GITHOST_URL", "https://githost.example")
-        .envs(env.iter().copied())
-        .output()
-        .unwrap();
+    let run = || {
+        Command::new(home.join("gh"))
+            .args(args)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", home)
+            .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GITHOST_URL", "https://githost.example")
+            .envs(env.iter().copied())
+            .output()
+    };
+    // On Linux a script just written can't be run while any process holds it open for writing, and a
+    // process another test starts meanwhile holds this one's until it has started its own program.
+    // That's over in moments, so it's tried again.
+    let mut tries = 0;
+    let out = loop {
+        match run() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            done => break done.unwrap(),
+        }
+    };
     String::from_utf8(out.stdout).unwrap().trim().to_string()
 }
 
