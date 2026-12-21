@@ -481,6 +481,25 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     // A codespace's stop, as a container's queue answers it: asked down, so it's going.
     if (request.method === "POST" && url.pathname === "/machine/down")
       return Response.json({ stopping: true });
+    // What listens in its machine, as the door says it, or the refusal a test set (`portsRefuse`, any status).
+    if (request.method === "GET" && url.pathname === "/machine/ports") {
+      const status = await this.ctx.storage.get<number>("portsRefuse");
+      if (status !== undefined)
+        return Response.json(
+          {
+            type: "status-" + String(status),
+            message: "Answered " + String(status),
+          },
+          { status },
+        );
+      return Response.json({
+        ports: [
+          { port: 5173, program: "node", since: 1_700_000_000_000 },
+          { port: 5432, program: null, since: null },
+          { port: 0, program: "nonsense" },
+        ],
+      });
+    }
     return new Response(null, { status: 204 });
   }
 }
