@@ -217,6 +217,7 @@ type Readable = ReadonlySet<number> & {
   readonly unasked?: ReadonlySet<number>;
   readonly left?: number;
   readonly owners?: number;
+  readonly addresses?: ReadonlyMap<number, Projects.RepoAddress>;
 };
 
 /**
@@ -252,6 +253,7 @@ async function roleOf(
     unasked: new Set(answer.unasked),
     left: answer.left ?? 0,
     owners: answer.owners ?? 0,
+    addresses: answer.addresses ?? new Map<number, Projects.RepoAddress>(),
   });
   const standing = answer.standing;
   const role: Projects.ProjectRole | "none" =
@@ -328,12 +330,18 @@ function reposOfItem(ctx: ProjectContext, itemId: number): number[] {
  * The item as the caller may see it: an issue or pull request in a repository it doesn't read is
  * GitHub's REDACTED item, its content gone and its values with it ("You don't have permission to
  * see this item"): a Project's field on it (a status, a note) can say what the issue is, so a public
- * Project shows none of it to someone who doesn't read the repository (githost#133).
+ * Project shows none of it to someone who doesn't read the repository (githost#133). One it does read
+ * has its repository's address as it is now, which a rename or a transfer changes without the issue.
  */
 function seen(readable: Readable, item: Projects.ItemVal): Projects.ItemVal {
   const c = item.content;
   if (c.type !== "Issue" && c.type !== "PullRequest") return item;
-  if (readable.has(c.facts.repoId)) return item;
+  if (readable.has(c.facts.repoId)) {
+    const address = readable.addresses?.get(c.facts.repoId);
+    return address === undefined
+      ? item
+      : { ...item, content: { ...c, facts: { ...c.facts, ...address } } };
+  }
   return {
     ...item,
     content:
@@ -2107,9 +2115,9 @@ function framedWorkflows(
           " for now."
         : null)(ProjectsSql.countOpenItems(ctx.sql)),
     // A repository's name is its readers' to see.
-    autoAdds: ProjectsSql.selectAutoAdds(ctx.sql).filter((a) =>
-      readable.has(a.repoId),
-    ),
+    autoAdds: ProjectsSql.selectAutoAdds(ctx.sql)
+      .filter((a) => readable.has(a.repoId))
+      .map((a) => ({ ...a, ...readable.addresses?.get(a.repoId) })),
   };
 }
 

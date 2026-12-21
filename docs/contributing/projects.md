@@ -128,6 +128,17 @@ reads the Project instead of whoever reads the repository. When text is needed, 
 read is null in REST and an error on the field in GraphQL, never an empty string. A draft's text lives nowhere but its
 Project.
 
+What it does keep follows the issue. The Repo queues each change to the Projects holding it (`project-items/facts`).
+Renaming, recoloring, closing, deleting or restoring a label or milestone changes every issue that carries it, so the
+edit queues one message (`project-items/carried`), which goes through those issues a page at a time and queues each
+as a change of its own. A page ends at `CARRIED_PAGE` issues or `CARRIED_ITEMS` of their items, partway through an
+issue's Projects if need be. So the edit and each page cost the same however many issues carry it and however many
+Projects they're in, and no view reads anything more.
+
+A repository's owner and name change without any of its issues changing, so a Project doesn't rely on its copy. Every
+read asks the directory whose each repository is, and `seen` puts the owner and name from that same row on the item,
+before a view filters or groups. A rename or a transfer costs no message, and no view reads anything more.
+
 A team's role on an organization's Project lives in the Project (`team_collaborators`, ≤ `MAX_TEAM_COLLABORATORS`),
 where its admin is checked. Membership is the Tenant's: the standing call the Project makes on every request already
 carries the Project's team ids, and the Tenant answers which of them the caller is in (`ReachSql.teamsAmong`, joined

@@ -4844,7 +4844,11 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
     grant:
       grant === undefined || grant === null
         ? null
-        : { repos: grant.repos, refs: grant.refs, paths: grant.paths },
+        : {
+            repos: AgentsOps.isOrgAgent(context) ? "roles" : grant.repos,
+            refs: grant.refs,
+            paths: grant.paths,
+          },
     session:
       live === undefined
         ? null
@@ -6046,7 +6050,7 @@ function keepRest(
     JSON.stringify([
       of.as,
       of.on,
-      of.what.map((w) => [w.on, w.account, w.repoId, w.thing]),
+      of.what.map((w) => [w.on, w.account, w.repoId, w.thing, w.asks === true]),
       of.personOnly,
       of.wakeAt,
       of.lookAt,

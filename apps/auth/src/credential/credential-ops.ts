@@ -45,6 +45,7 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialSql from "./credential-sql.ts";
 import * as EndingOps from "./ending-ops.ts";
+import * as TokenRunnersOps from "./token-runners-ops.ts";
 
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
@@ -2167,7 +2168,10 @@ const noSuchToken = (): HttpError =>
     message: "No such live token",
   });
 
-/** Revoke a personal token; the sessions its sign-in opened end with it. */
+/**
+ * Revoke a personal token; the sessions its sign-in opened end with it, and the computers it added
+ * (TokenRunnersOps).
+ */
 function revokeToken(
   context: Account.Context,
   tokenId: string,
@@ -2186,6 +2190,7 @@ function revokeToken(
     CredentialSql.revoke(context.sql, ref, now),
   );
   CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
+  TokenRunnersOps.queueRunnersEnd(context, tokenId, now);
   scheduleAfterChange(context);
   return AgentsOps.bumpGrantVersion(context, now);
 }
@@ -2453,9 +2458,13 @@ function changeToken(
     old.expiresAt !== next.expiresAt;
   if (!limitsMoved && old.name === next.name)
     return { view: viewOf(old), bumped: false };
-  const changed = AuditActs.act(context, { actor, now }, () =>
-    CredentialSql.change(context.sql, ref, next),
-  );
+  const changed = AuditActs.act(context, { actor, now }, () => {
+    const val = CredentialSql.change(context.sql, ref, next);
+    // The computers it added end no later than it does (githost#549).
+    if (next.expiresAt !== null && next.expiresAt !== old.expiresAt)
+      TokenRunnersOps.queueRunnersEnd(context, tokenId, next.expiresAt);
+    return val;
+  });
   if (changed === undefined) throw noSuchToken();
   if (!limitsMoved) return { view: viewOf(changed), bumped: false };
   // What it may do moved: the sessions its sign-ins opened end, as on revoking, and an agent's
@@ -2606,6 +2615,7 @@ function endCredentials(
       now,
     );
     ConnectorSql.revokeAll(context.sql, now);
+    TokenRunnersOps.queueRunnersEnd(context, null, now);
     return ended.length;
   });
 }
