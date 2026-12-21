@@ -9,21 +9,26 @@
 //
 // With --native, the same on a person's own computer: githostd built from this checkout runs here, joined
 // as the person's computer, with the `claude` on PATH in its own sandbox. It changes nothing of the
-// person's but a folder under /tmp/claude, which it removes.
+// person's but a folder under /tmp/claude (on Windows, under its temporary folder), which it removes.
 //
 //   cargo build -p githostd && node tests/system/walk-crash.ts --native
+//
+// On a Mac and on Windows it runs on GitHub's machines (.github/workflows/crash.yml).
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { servePort } from "../port.ts";
@@ -34,7 +39,20 @@ import { keepModelSecret } from "./model-secret.ts";
 
 const NATIVE = process.argv.includes("--native");
 const ROOT = join(import.meta.dirname, "../..");
-const GITHOSTD = join(ROOT, "target/debug/githost-runner");
+/** githost-runner: GITHOSTD, or the one `cargo build -p githostd` made. */
+const GITHOSTD =
+  process.env["GITHOSTD"] ??
+  join(
+    ROOT,
+    "target/debug",
+    process.platform === "win32" ? "githost-runner.exe" : "githost-runner",
+  );
+/**
+ * Where the person's computer keeps githostd's home: under /tmp/claude, which Claude Code's sandbox lets
+ * a session write; on Windows, where it has no sandbox, the system's temporary folder.
+ */
+const HOMES =
+  process.platform === "win32" ? join(tmpdir(), "claude") : "/tmp/claude";
 const PERSON = "rhea";
 /** A command that runs for minutes: Claude Code refuses a standalone `sleep`. */
 const LONG = `RUN node -e "setTimeout(() => {}, 300000)"`;
@@ -228,8 +246,8 @@ let nativeEnv: NodeJS.ProcessEnv = process.env;
  * on it. Nobody's Claude login is used: Claude Code talks to the stand-in, with a made-up token.
  */
 async function joinThisComputer(): Promise<void> {
-  mkdirSync("/tmp/claude", { recursive: true });
-  home = mkdtempSync(join("/tmp/claude", "wc-"));
+  mkdirSync(HOMES, { recursive: true });
+  home = mkdtempSync(join(HOMES, "wc-"));
   const config = join(home, "claude");
   mkdirSync(config, { recursive: true });
   writeFileSync(
@@ -277,17 +295,12 @@ async function joinThisComputer(): Promise<void> {
       ],
     }),
   );
-  runner = spawn(
-    "/bin/sh",
-    [
-      "-c",
-      `exec "$0" --home "$1" > "$2" 2>&1`,
-      GITHOSTD,
-      home,
-      join(home, "githostd.log"),
-    ],
-    { env: nativeEnv, stdio: "ignore" },
-  );
+  const log = openSync(join(home, "githostd.log"), "w");
+  runner = spawn(GITHOSTD, ["--home", home], {
+    env: nativeEnv,
+    stdio: ["ignore", log, log],
+  });
+  closeSync(log);
 }
 
 /** Claude Code's own list of its sessions, where the agent's runs. */
