@@ -11,6 +11,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import { callerOf, can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
+import * as CiCancelOps from "./ci-cancel-ops.ts";
 import * as CiComputersSql from "./ci-computers-sql.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
@@ -127,8 +128,9 @@ async function offerComputer(
 
 /**
  * DELETE /ci/computers/:runnerId: take a computer off. Any admin of the repository, agents included,
- * since it only narrows. 204 whether or not it was offered. The jobs it holds end, cancelled: their
- * runner hears so at its next report, within 30 seconds, and stops them.
+ * since it only narrows. 204 whether or not it was offered. The jobs it holds are told to stop, as a
+ * person's cancel tells them: githostd stops them at once (its queue takes them back), and their runner
+ * ends each cancelled with its whole log, saying why; the pump ends one that doesn't.
  */
 async function withdrawComputer(
   access: Repo.ContextAccess,
@@ -154,36 +156,37 @@ async function withdrawComputer(
         before: { name: before.name },
         after: null,
       });
-      endJobsOn(access, before, now);
+      endJobsOn(access, before, now, false);
     },
   );
 }
 
-/** Every job a computer taken off here still holds ends, in the caller's transaction. */
+/**
+ * Every job a computer taken off here still holds ends, in the caller's transaction: `atOnce`, here
+ * and now, for a computer that's gone; else told to stop, so its runner ends it with its log whole.
+ */
 function endJobsOn(
   access: Repo.ContextAccess,
   computer: Ci.Computer,
   now: number,
+  atOnce: boolean,
 ): void {
   for (const jobId of CiPlansSql.selectOnComputer(
     access.context.sql,
     computer.runnerId,
   )) {
     const found = CiStopOps.liveJob(access.context, jobId);
-    if (found !== undefined)
-      CiJobsOps.failJob(
-        access,
-        found.check,
-        found.run,
-        {
-          title: "Stopped",
-          why:
-            computer.name +
-            " was taken off this repository's workflows, so this job was cancelled",
-          cancelled: true,
-        },
-        now,
-      );
+    if (found === undefined) continue;
+    const why: CiJobsOps.Failure = {
+      title: "Stopped",
+      why:
+        computer.name +
+        " was taken off this repository's workflows, so this job was cancelled",
+      cancelled: true,
+    };
+    if (atOnce) CiJobsOps.failJob(access, found.check, found.run, why, now);
+    else if (CiCancelOps.stopJob(access, found.run, found.check, now, why))
+      CiJobsOps.settleRun(access, found.run, now);
   }
 }
 
@@ -217,7 +220,7 @@ function computerGone(
         after: null,
       });
       // Its jobs too, as a withdrawal here ends them: that one, coming second, finds it gone already.
-      endJobsOn(access, before, now);
+      endJobsOn(access, before, now, true);
     },
   );
 }

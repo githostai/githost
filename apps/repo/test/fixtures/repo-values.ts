@@ -340,6 +340,7 @@ const job = (
   summaryBytes: null,
   cause: null,
   waitsFor: null,
+  ranOn: null,
   createdAt: T0,
   updatedAt: T0 + 50_000,
   version: "4",
