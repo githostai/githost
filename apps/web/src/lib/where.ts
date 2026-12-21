@@ -59,8 +59,9 @@ const ANY = "computer";
 
 /**
  * Why a start waits where it was sent: a computer offline or running as many as it may, or a person's own codespace
- * that's waking, isn't standing by (nobody has typed `githost-runner` there, or pressed for it), can't start Claude
- * Code's sandbox (with the sandbox's own reason), or has nobody signed in to Claude. `name` is the place's name, or
+ * that's waking, can't start Claude Code's sandbox (with the sandbox's own reason: nothing typed there fixes it, so
+ * it's said first), isn't standing by (nobody has typed `githost-runner` there, or pressed for it), or has nobody
+ * signed in to Claude. `name` is the place's name, or
  * "its computer" where the page doesn't know it; `running` and `capacity` say how full, where known.
  */
 export type Held =
@@ -104,15 +105,15 @@ export function heldWords(h: Held): HeldWords {
       head: `Waking ${n}`,
       line: `Waking ${n}. It starts by itself then.`,
     };
-  if (!h.standingBy)
-    return {
-      head: `Waiting for githost-runner on ${n}`,
-      line: `Waiting for githost-runner on ${n}. Type githost-runner in its terminal, or press Let agents work here on its page. It starts by itself then.`,
-    };
   if (h.sandboxRefused !== null)
     return {
       head: `Waiting: Claude Code's sandbox can't start on ${n}`,
       line: `Waiting on ${n}: Claude Code's sandbox can't start there (${h.sandboxRefused.replace(/\.$/, "")}). It starts by itself once it can.`,
+    };
+  if (!h.standingBy)
+    return {
+      head: `Waiting for githost-runner on ${n}`,
+      line: `Waiting for githost-runner on ${n}. Type githost-runner in its terminal, or press Let agents work here on its page. It starts by itself then.`,
     };
   if (!h.signedIn)
     return {
