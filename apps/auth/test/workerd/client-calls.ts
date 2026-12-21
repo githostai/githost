@@ -773,6 +773,21 @@ const CALLS = {
     sent: Sent[],
   ) =>
     CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/tunnel": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.tunnel(
+      account(f, sent),
+      refOf(f),
+      "harbor-0123456789abcdef",
+      "ght1.x.y",
+      false,
+    ),
+  "GET /codespaces/relay": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.relay(
+      machineAccount(f, sent),
+      refOf(f),
+      "harbor-0123456789abcdef",
+      "ght1.x.y",
+    ),
   "GET /codespaces/held/:id": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.heldIn(account(f, sent), refOf(f), arg(f, 0)),
   "POST /codespaces/owner-stop": (f: AnyFixture, sent: Sent[]) =>

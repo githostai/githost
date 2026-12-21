@@ -5,7 +5,7 @@
 import Button from "../../components/Button.astro";
 import ErrorState from "../../components/ErrorState.astro";
 import Layout from "../../layouts/Layout.astro";
-import { agentPath, dashboardPath } from "../../lib/format";
+import { agentPath, dashboardPath, ownCodespacePath } from "../../lib/format";
 import { askedOf, standingOf, wakeFor } from "../../lib/port-open";
 
 const asked = askedOf(Astro.url.searchParams);
@@ -40,8 +40,13 @@ const waking =
   !tooLong &&
   (standing.kind === "waking" || (standing.kind === "asleep" && why === "waking" && !standing.failed));
 if (waking) Astro.response.headers.set("refresh", "2");
-const agent = "agent" in standing ? standing.agent : "";
-const short = agent.slice(agent.indexOf("/") + 1);
+// How the page names the machine, and where "back" goes: an agent's by its short name, a codespace by its own.
+const machine = "machine" in standing ? standing.machine : { agent: "" };
+const own = "codespace" in machine;
+const short = own ? machine.displayName : machine.agent.slice(machine.agent.indexOf("/") + 1);
+const whose = own ? short : `${short}'s machine`;
+const back = own ? ownCodespacePath(machine.codespace) : agentPath(machine.agent);
+const section = own ? null : "agents";
 const { port } = asked.at;
 ---
 {standing.kind === "none" ? (
@@ -55,22 +60,22 @@ const { port } = asked.at;
   <Layout title="Sign in to open this app">
     <section class="port">
       <h1>Sign in to open this app</h1>
-      <p>This browser was signed in with a token. Apps on an agent's machine open for you once you sign in yourself.</p>
+      <p>This browser was signed in with a token. Apps on a machine open for you once you sign in yourself.</p>
       <Button variant="primary" href={signIn}>Sign in</Button>
     </section>
   </Layout>
 ) : waking ? (
-  <Layout title={`Waking ${short}'s machine`} section="agents">
+  <Layout title={`Waking ${whose}`} section={section}>
     <section class="port" aria-busy="true">
-      <h1>Waking {short}'s machine</h1>
+      <h1>Waking {whose}</h1>
       <p role="status">Port {port} opens here as soon as it's up.</p>
-      <Button href={agentPath(agent)}>Back to {short}</Button>
+      <Button href={back}>Back to {short}</Button>
     </section>
   </Layout>
 ) : (
-  <Layout title={`${short}'s machine is asleep`} section="agents">
+  <Layout title={`${whose} is asleep`} section={section}>
     <section class="port">
-      <h1>{tooLong && standing.kind === "waking" ? `${short}'s machine is still waking` : `${short}'s machine is asleep`}</h1>
+      <h1>{tooLong && standing.kind === "waking" ? `${whose} is still waking` : `${whose} is asleep`}</h1>
       <p>{standing.kind === "asleep" && standing.failed
         ? "Its last start didn't work. You can try again."
         : tooLong

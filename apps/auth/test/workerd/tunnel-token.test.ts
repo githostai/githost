@@ -1,10 +1,11 @@
-// A codespace's tunnel tokens (tunnel-token.ts): each opens for its own purpose and agent only, and
-// only until it expires; nothing altered, truncated or re-signed opens.
+// A codespace's tunnel tokens (tunnel-token.ts): each opens for its own purpose and codespace only, and
+// only until it expires; an agent's and a person's own codespace's don't open each other; nothing altered, truncated or re-signed opens.
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import {
   TUNNEL_TOKEN_MS,
   mintTunnelToken,
+  tunnelAccountOf,
   verifyTunnelToken,
 } from "../../src/session/tunnel-token.ts";
 
@@ -16,7 +17,7 @@ describe("tunnel tokens", () => {
   it("open for their purpose and agent, naming the person they were minted for", async () => {
     const { token, exp } = await mintTunnelToken(
       env.SERVICE_KEYS,
-      { purpose: "ports", agentId: AGENT, by: PERSON },
+      { purpose: "ports", accountId: AGENT, codespace: undefined, by: PERSON },
       NOW,
     );
     expect(exp).toBe(NOW + TUNNEL_TOKEN_MS);
@@ -25,20 +26,36 @@ describe("tunnel tokens", () => {
       await verifyTunnelToken(
         env.SERVICE_KEYS,
         token,
-        { purpose: "ports", agentId: AGENT },
+        { purpose: "ports", accountId: AGENT, codespace: undefined },
         NOW + 60_000,
       ),
-    ).toEqual({ purpose: "ports", agentId: AGENT, by: PERSON, exp });
+    ).toEqual({
+      purpose: "ports",
+      accountId: AGENT,
+      codespace: undefined,
+      by: PERSON,
+      exp,
+    });
   });
 
   it("don't open for another purpose, another agent, or once expired", async () => {
     const { token } = await mintTunnelToken(
       env.SERVICE_KEYS,
-      { purpose: "connect", agentId: AGENT, by: PERSON },
+      {
+        purpose: "connect",
+        accountId: AGENT,
+        codespace: undefined,
+        by: PERSON,
+      },
       NOW,
     );
     const open = (purpose: "connect" | "ports", agentId: number, at: number) =>
-      verifyTunnelToken(env.SERVICE_KEYS, token, { purpose, agentId }, at);
+      verifyTunnelToken(
+        env.SERVICE_KEYS,
+        token,
+        { purpose, accountId: agentId, codespace: undefined },
+        at,
+      );
     expect(await open("connect", AGENT, NOW)).toBeDefined();
     expect(await open("ports", AGENT, NOW)).toBeUndefined();
     expect(await open("connect", AGENT + 1, NOW)).toBeUndefined();
@@ -47,10 +64,43 @@ describe("tunnel tokens", () => {
     ).toBeUndefined();
   });
 
+  it("open a person's own codespace's for that codespace alone, and never as an agent's", async () => {
+    const own = await mintTunnelToken(
+      env.SERVICE_KEYS,
+      { purpose: "connect", accountId: PERSON, codespace: "cs1", by: PERSON },
+      NOW,
+    );
+    const agents = await mintTunnelToken(
+      env.SERVICE_KEYS,
+      {
+        purpose: "connect",
+        accountId: PERSON,
+        codespace: undefined,
+        by: PERSON,
+      },
+      NOW,
+    );
+    const open = (token: string, codespace: string | undefined) =>
+      verifyTunnelToken(
+        env.SERVICE_KEYS,
+        token,
+        { purpose: "connect", accountId: PERSON, codespace },
+        NOW,
+      );
+    expect((await open(own.token, "cs1"))?.codespace).toBe("cs1");
+    expect(await open(own.token, "cs2")).toBeUndefined();
+    expect(await open(own.token, undefined)).toBeUndefined();
+    expect(await open(agents.token, "cs1")).toBeUndefined();
+    // Where to ask, read before anything is verified.
+    expect(tunnelAccountOf(own.token)).toBe(PERSON);
+    expect(tunnelAccountOf("ght1.e30.x")).toBeUndefined();
+    expect(tunnelAccountOf("Bearer x")).toBeUndefined();
+  });
+
   it("don't open altered, re-signed or malformed", async () => {
     const { token } = await mintTunnelToken(
       env.SERVICE_KEYS,
-      { purpose: "ports", agentId: AGENT, by: PERSON },
+      { purpose: "ports", accountId: AGENT, codespace: undefined, by: PERSON },
       NOW,
     );
     const [, payload, signature] = token.split(".");
@@ -65,7 +115,12 @@ describe("tunnel tokens", () => {
       .replace(/=+$/, "");
     const other = await mintTunnelToken(
       env.SERVICE_KEYS,
-      { purpose: "ports", agentId: AGENT, by: PERSON + 1 },
+      {
+        purpose: "ports",
+        accountId: AGENT,
+        codespace: undefined,
+        by: PERSON + 1,
+      },
       NOW,
     );
     const cases = [
@@ -82,7 +137,7 @@ describe("tunnel tokens", () => {
         await verifyTunnelToken(
           env.SERVICE_KEYS,
           bad,
-          { purpose: "ports", agentId: AGENT },
+          { purpose: "ports", accountId: AGENT, codespace: undefined },
           NOW,
         ),
       ).toBeUndefined();
