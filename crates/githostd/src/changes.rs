@@ -574,11 +574,23 @@ mod tests {
         );
     }
 
+    /// The agent's folder in a test's own, which goes when the test ends.
+    struct Made {
+        agent: PathBuf,
+        _test: crate::util::TestDir,
+    }
+
+    impl std::ops::Deref for Made {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.agent
+        }
+    }
+
     /// A folder with one clone, `acme/app`, on a branch of its own with a commit and work not committed.
-    fn made(name: &str) -> PathBuf {
-        let t =
-            std::env::temp_dir().join(format!("githostd-changes-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&t);
+    fn made(name: &str) -> Made {
+        let test = crate::util::TestDir::new(&format!("changes-{name}"));
+        let t = test.to_path_buf();
         // Beside the agent's folder, or it would be one of its clones.
         let origin = t.join("origin");
         let t = t.join("agent");
@@ -596,7 +608,10 @@ mod tests {
         run(&app, &["commit", "-qm", "Rename it"]);
         std::fs::write(app.join("a.txt"), "one\nTWO\n").unwrap();
         std::fs::write(app.join("héllo.txt"), "hi").unwrap();
-        t
+        Made {
+            agent: t,
+            _test: test,
+        }
     }
 
     #[test]

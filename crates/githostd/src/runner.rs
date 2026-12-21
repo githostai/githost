@@ -9842,7 +9842,8 @@ mod tests {
     #[test]
     fn a_session_has_begun_once_its_model_is_asked() {
         use crate::harness::begun_since;
-        let p = std::env::temp_dir().join(format!("githostd-begun-{}.jsonl", std::process::id()));
+        let dir = crate::util::TestDir::new("begun");
+        let p = dir.join("begun.jsonl");
         let told = 1_797_383_322; // 2026-12-16T01:08:42Z
         let at = |kind: &str, t: &str| {
             json!({ "type": kind, "timestamp": format!("2026-12-16T01:{t}Z"), "message": {} })
@@ -9899,8 +9900,8 @@ mod tests {
 
     #[test]
     fn a_session_answered_since_or_keeps_asking() {
-        let p =
-            std::env::temp_dir().join(format!("githostd-answered-{}.jsonl", std::process::id()));
+        let dir = crate::util::TestDir::new("answered");
+        let p = dir.join("answered.jsonl");
         let said = r#"{"type":"user","message":{"content":"go"}}"#;
         let after = r#"{"type":"system","subtype":"turn_duration"}"#;
         let answered =
