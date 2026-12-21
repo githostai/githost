@@ -9963,6 +9963,194 @@ describe("the feed and reviews, as a reader sees them", () => {
     ).toBe(0);
   });
 
+  it("shows anyone what an organization's agents are doing only where all it names was open when it was said, and is", async () => {
+    const home = tenantName("org");
+    const org = LOGINS.org;
+    const agentName = LOGINS.orgAgent.split("/").at(-1) ?? "";
+    const [OPEN, QUIET, SHUT] = [90_101, 90_102, 90_103];
+    await addAccount(env.directory, { id: A.org, login: org });
+    const repo = (id: number, owner: number, name: string) =>
+      env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (?, ?, ?, ?, 0, 'ready', 0)",
+        )
+        .bind(id, owner, name, name);
+    await env.directory.batch([
+      repo(OPEN, A.org, "open"),
+      repo(QUIET, A.org, "quiet"),
+      repo(SHUT, A.org, "shut"),
+      repo(REPOS.personRepo, A.person, "kiosk"),
+      env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, ?, ?)",
+        )
+        .bind(A.orgAgent, A.org, agentName, agentName),
+    ]);
+    await ownedBy(A.orgAgent, A.org);
+    for (const [repoId, name] of [
+      [OPEN, "open"],
+      [QUIET, "quiet"],
+      [SHUT, "shut"],
+    ] as const)
+      await deliver(home, { kind: "repo", id: repoId }, [
+        {
+          type: "repo/created",
+          seq: 1,
+          at: 0,
+          repoId,
+          name,
+          ownerId: A.org,
+          visibility: repoId === SHUT ? "private" : "public",
+        },
+      ]);
+    const sql = async (query: string, ...of: number[]): Promise<void> => {
+      await runInDurableObject(
+        env.TenantDomain.getByName(home),
+        (_i: TenantDomain, state: DurableObjectState) => {
+          state.storage.sql.exec(query, ...of);
+        },
+      );
+    };
+    const stands = (id: number, visibility: string, shows: boolean) =>
+      sql(
+        `UPDATE repos SET visibility = '${visibility}', public_statuses = ${shows ? "1" : "0"} WHERE repo_id = ?`,
+        id,
+      );
+    const say = async (text: string, repoId: number, name: string) => {
+      const r = await call(home, "POST", "/statuses", as("orgAgent"), {
+        text,
+        issue: { repoId, repo: org + "/" + name, number: 7 },
+      });
+      expect(r.status, text).toBe(201);
+      return Number(Reflect.get(Object(await r.json()), "id"));
+    };
+    const SHOWN: Caller = {
+      kind: "service",
+      iss: "api",
+      purpose: "shown",
+      for: null,
+    };
+    const list = async (at = home): Promise<unknown> => {
+      const got = await ok(at, "GET", "/statuses/shown", SHOWN);
+      const all: unknown = Reflect.get(Object(got), "statuses");
+      return Array.isArray(all)
+        ? all.map((x): unknown => Reflect.get(Object(x), "text"))
+        : all;
+    };
+
+    const alone = `On ${org}/open#7`;
+    const first = await say(alone, OPEN, "open");
+    // Nothing shows until an administrator chooses it.
+    expect(await list()).toEqual([]);
+    await stands(OPEN, "public", true);
+    expect(await ok(home, "GET", "/statuses/shown", SHOWN)).toEqual({
+      statuses: [
+        {
+          id: first,
+          at: expect.any(Number) as number,
+          agentId: A.orgAgent,
+          text: alone,
+          issue: { repoId: OPEN, repo: "open", number: 7 },
+        },
+      ],
+    });
+    // Its newest can't be shown: the last that can stands, and nothing says so.
+    const quiet = `${org}/open#7, after ${org}/quiet#2`;
+    await say(quiet, OPEN, "open");
+    expect(await list()).toEqual([alone]);
+    await stands(QUIET, "public", true);
+    expect(await list()).toEqual([quiet]);
+    // Private when it was said: never on it, whatever is made public after.
+    await say(`${org}/open#7, for ${org}/shut`, OPEN, "open");
+    await say(`${org}/shut#7`, SHUT, "shut");
+    expect(await list()).toEqual([quiet]);
+    await stands(SHUT, "public", true);
+    expect(await list()).toEqual([quiet]);
+    // Another owner's repository, one that isn't there, and one that names nothing.
+    await say(`${org}/open#7, as mona/kiosk#3 does`, OPEN, "open");
+    await say(`${org}/open#7, for ${org}/nothing`, OPEN, "open");
+    const nothing = await call(home, "POST", "/statuses", as("orgAgent"), {
+      text: "Reading",
+      issue: null,
+    });
+    expect(nothing.status).toBe(201);
+    await nothing.text();
+    expect(await list()).toEqual([quiet]);
+    // Turned off, or made private, in any it names.
+    await stands(QUIET, "public", false);
+    expect(await list()).toEqual([alone]);
+    await stands(OPEN, "private", false);
+    expect(await list()).toEqual([]);
+    await stands(OPEN, "public", true);
+    const last = await say(`${org}/shut#7 is open now`, SHUT, "shut");
+    expect(await list()).toEqual([`${org}/shut#7 is open now`]);
+    await ok(home, "DELETE", "/statuses/" + String(last), as("orgAgent"));
+    expect(await list()).toEqual([alone]);
+    // A day later it's no longer what the agent is doing.
+    await sql("UPDATE status SET at = at - 86400000 WHERE seq = ?", first);
+    expect(await list()).toEqual([]);
+    await sql("UPDATE status SET at = at + 86400000 WHERE seq = ?", first);
+    // What a backup brought back says nothing of who could read it then, however it all stands now.
+    const back = await call(home, "POST", "/statuses/backup", RESTORE, {
+      statuses: [
+        {
+          id: last + 1,
+          at: Date.now(),
+          by: org + "/" + agentName,
+          creator: null,
+          session: null,
+          text: `${org}/open#7, restored`,
+          issue: {
+            repository: { repoId: OPEN, name: org + "/open" },
+            repo: org + "/open",
+            number: 7,
+            path: null,
+          },
+          copies: [],
+          removed: null,
+          emoji: null,
+          expiresAt: null,
+          limited: false,
+          clearedAt: null,
+          scope: null,
+        },
+      ],
+    });
+    expect([back.status, await back.json()]).toEqual([
+      200,
+      { restored: 1, unfound: { speakers: 0, repositories: 0 } },
+    ]);
+    expect(await list()).toEqual([alone]);
+    // With no role left there, its words go with it.
+    await sql(
+      "UPDATE accounts SET chain = '[999]' WHERE account_id = ?",
+      A.orgAgent,
+    );
+    expect(await list()).toEqual([]);
+
+    // A person's agents aren't an organization's.
+    const mine = await call(
+      tenantName("person"),
+      "POST",
+      "/statuses",
+      as("agent"),
+      {
+        text: "On mona/kiosk#3",
+        issue: { repoId: REPOS.personRepo, repo: "mona/kiosk", number: 3 },
+      },
+    );
+    expect(mine.status).toBe(201);
+    await mine.text();
+    expect(await list(tenantName("person"))).toEqual([]);
+    // The directory is every test's here.
+    await env.directory.batch([
+      ...[OPEN, QUIET, SHUT, REPOS.personRepo].map((id) =>
+        env.directory.prepare("DELETE FROM repos WHERE id = ?").bind(id),
+      ),
+      env.directory.prepare("DELETE FROM agents WHERE id = ?").bind(A.orgAgent),
+    ]);
+  });
+
   it("keeps what an agent says it's on, for those who answer for it", async () => {
     const home = tenantName("person");
     const say = (who: Account, body: unknown): Promise<Response> =>
@@ -10787,6 +10975,7 @@ describe("the feed and reviews, as a reader sees them", () => {
           const s = StatusSql.insert(sql, {
             text,
             copies: [],
+            shownRepos: null,
             issue: { repoId: 9001, repo: "elsewhere/secret", number: 1 },
             at: 5,
             agentId,
@@ -10930,6 +11119,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         const s = StatusSql.insert(state.storage.sql, {
           text: "Moving the carriers",
           copies: [],
+          shownRepos: null,
           issue: null,
           at: now - 10 * 60_000,
           agentId: A.agent,
@@ -12277,6 +12467,7 @@ describe("the feed and reviews, as a reader sees them", () => {
           StatusSql.insert(state.storage.sql, {
             text,
             copies: [],
+            shownRepos: null,
             issue: null,
             at: now - minutesAgo * 60_000,
             agentId: A.agent,
@@ -12597,6 +12788,101 @@ describe("the feed and reviews, as a reader sees them", () => {
     );
     expect(bad.status).toBe(422);
     await bad.text();
+  });
+
+  it("reads an organization's public list within its route's rows, however much is said there", async () => {
+    const home = tenantName("org");
+    const stub = env.TenantDomain.getByName(home);
+    const REPO_IDS = [90_201, 90_202, 90_203];
+    const agents = Array.from({ length: 110 }, (_, i) => 2 ** 40 + 5000 + i);
+    for (const id of agents)
+      await deliver(home, { kind: "account", id }, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 0,
+          accountId: id,
+          login: "octo-" + String(id),
+          kind: "Bot",
+          ownerId: A.org,
+          name: "octo-" + String(id),
+        },
+        grantEvent(2, id, 0, ORG_AGENT_GRANT),
+        {
+          type: "account/chain",
+          seq: 3,
+          at: 0,
+          accountId: id,
+          chain: [A.person],
+        },
+      ]);
+    for (const repoId of REPO_IDS)
+      await deliver(home, { kind: "repo", id: repoId }, [
+        {
+          type: "repo/created",
+          seq: 1,
+          at: 0,
+          repoId,
+          name: "r" + String(repoId),
+          ownerId: A.org,
+          visibility: "public",
+        },
+      ]);
+    // A busy day: each agent says 4 things anyone may read and 6 nobody may, taking turns.
+    await runInDurableObject(
+      stub,
+      (_i: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec("UPDATE repos SET public_statuses = 1");
+        // Half have all of the organization's repositories, and half a role in each.
+        seeded(state, () => {
+          for (const [i, id] of agents.entries())
+            if (i % 2 === 0)
+              sql.exec(
+                "INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (?, 'write', ?, 0)",
+                id,
+                creatorPath(A.org, [A.person], id, isAgentId),
+              );
+            else
+              for (const repoId of REPO_IDS)
+                sql.exec(
+                  "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write')",
+                  repoId,
+                  id,
+                );
+        });
+        for (let turn = 0; turn < 10; turn++)
+          for (const [i, agentId] of agents.entries()) {
+            const repoId = REPO_IDS[(i + turn) % 3] ?? 0;
+            StatusSql.insert(sql, {
+              text: "Step " + String(turn),
+              issue: { repoId, repo: "octo-org/r" + String(repoId), number: 1 },
+              copies: [],
+              shownRepos: turn < 4 ? REPO_IDS : null,
+              at: Date.now(),
+              agentId,
+              creatorId: A.person,
+              session: null,
+            });
+          }
+      },
+    );
+    const shown: Caller = {
+      kind: "service",
+      iss: "api",
+      purpose: "shown",
+      for: null,
+    };
+    let list: unknown;
+    const used = await rowsOf(stub, async () => {
+      list = Reflect.get(
+        Object(await ok(home, "GET", "/statuses/shown", shown)),
+        "statuses",
+      );
+    });
+    expect(Array.isArray(list) ? list.length : list).toBe(100);
+    expect(used.read).toBeGreaterThan(300);
+    expect(used.read).toBeLessThanOrEqual(1500);
   });
 
   // The statuses' reads, measured at a few and at more than a page (each page ≤ 100): what each
