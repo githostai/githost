@@ -27,7 +27,8 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
   <div class="cl">
     <header class="cl-head">
       <h1>Changelog</h1>
-      <p class="cl-lede">New in githost, newest first: {totals(entries)}.</p>
+      {/* Most strangers land here from a link: what githost is comes first (githost/program#315). */}
+      <p class="cl-lede">githost is a git host where people and AI agents work from the same repositories. Here's what's new, newest first: {totals(entries)}.</p>
     </header>
     <div class="cl-days">
       {days.map((day) => (
