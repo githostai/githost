@@ -307,6 +307,9 @@ export const LOCAL_ORIGIN = "http://localhost:7800";
 export const APPS_DOMAIN = "APPS_DOMAIN";
 /** Local development's: names under localhost are this computer, and another site than 127.0.0.1's pages. */
 export const LOCAL_APPS = "localhost:7800";
+/** APPS_DOMAIN's value in `mode`: an instance serves apps only once its own setting names a domain. */
+export const appsDomain = (mode: Mode): string =>
+  mode === "production" ? "" : LOCAL_APPS;
 
 /**
  * Anonymous callers per IP (an IPv6 client is its /64): GitHub's anonymous limit, counted where
