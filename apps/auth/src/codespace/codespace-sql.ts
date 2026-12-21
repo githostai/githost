@@ -141,6 +141,18 @@ function countTo(sql: SqlStorage, most: number): number {
   );
 }
 
+/** Every display name the person's codespaces have: at most as many as an account keeps (its cap). */
+function displayNamesTaken(sql: SqlStorage): ReadonlySet<string> {
+  return new Set(
+    sql
+      .exec<{ readonly displayName: string }>(
+        "SELECT displayName FROM Codespace",
+      )
+      .toArray()
+      .map((r) => r.displayName),
+  );
+}
+
 /** A codespace made now: queued for its first machine. */
 function insert(
   sql: SqlStorage,
@@ -750,6 +762,7 @@ export {
   ask,
   count,
   countTo,
+  displayNamesTaken,
   heard,
   insert,
   insertToken,
