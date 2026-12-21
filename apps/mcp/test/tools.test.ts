@@ -5163,6 +5163,7 @@ describe("the supervisor tools", () => {
                       activitySince: 0,
                       activityAt: 0,
                       waits: null,
+                      started: null,
                       wakeAt: null,
                       models: [],
                     },
@@ -6354,13 +6355,17 @@ describe("whoami", () => {
       "whoami",
       {},
     );
-    expect(at(r.body, "result", "structuredContent", "githost")).toEqual({
+    expect(at(r.body, "result", "structuredContent", "githost")).toMatchObject({
       commit: "997da5bd4",
       deployed_at: "2026-12-16T09:40:00.123Z",
     });
+    // A tool loaded before a deploy keeps its old parameters in Claude Code (githost#710).
+    expect(
+      at(r.body, "result", "structuredContent", "githost", "loaded_tools"),
+    ).toContain("Pass a newer one");
     const local = fakeWorld({ account: accountAnswer, repo: repoAnswer });
     const l = await callTool(local, local.accounts.agent.token, "whoami", {});
-    expect(at(l.body, "result", "structuredContent", "githost")).toEqual({
+    expect(at(l.body, "result", "structuredContent", "githost")).toMatchObject({
       commit: null,
       deployed_at: null,
     });

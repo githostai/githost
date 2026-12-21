@@ -77,6 +77,13 @@ The copy is why there's a limit of `MAX_COPIED_ITEMS` open items: at 50,000 it t
 object that has 128. Past the limit, a view that needs it says how many items there are and that it can't be filtered,
 sorted or grouped, and auto-archive says it's paused.
 
+**Why sorts, groups and sums have no stored index.** One was built for sorted tables and not landed
+([#715](https://githost.ai/githost/githost/issues/715)). Once the copy is in memory, drawing a page from it takes under
+1 ms at about 600 open items and about 10 ms at 10,000. An index would write several rows each time an item moves, and a
+row written costs as much as 1,000 read. It would also store titles a second time, in an order that can hint at an item
+the reader can't see. Look again when a real Project reaches 5,000 open items, half of `MAX_COPIED_ITEMS`, so nobody
+meets the refusal first, or when its first view after a wake feels slow. Measure the copy at that Project's own shape first.
+
 A reader who can't read every repository in the Project gets the copy even for a plain board. Items they can't read show
 under "No Status" for them, and the stored columns and counts would say where those items really are. So past the limit, they
 get no board.

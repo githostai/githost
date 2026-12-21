@@ -25,6 +25,15 @@ export interface StandIn {
   readonly unpushed: boolean;
 }
 
+/**
+ * What a codespace's repository asks to run on, while it runs on githost's standard image instead
+ * (program#491): an image githost doesn't have, or one it would have to build.
+ */
+export type ImageMissing =
+  | { readonly by: "image"; readonly image: string }
+  | { readonly by: "build" }
+  | { readonly by: "dockerComposeFile" };
+
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
@@ -240,12 +249,12 @@ export function limitedAtOf(headers: Headers): number | null {
 }
 
 /**
- * How long until an open codespace's page asks again: every two minutes, a limit in sight or not, since
- * other machines starting can bring one near, and a codespace has ten minutes once it's reached. Sooner
- * when it's about to be, so the page says so then.
+ * How long until an open codespace's page asks again whether it's still up: every half minute, so one that slept
+ * isn't said to be running for long. Asking keeps no idle machine up. Sooner when the month's limit is about to
+ * be reached, so the page says so then.
  */
 export function limitLookMs(limitedAt: number | null, now: number): number {
-  const look = 2 * 60_000;
+  const look = 30_000;
   if (limitedAt === null || limitedAt <= now) return look;
   return Math.min(look, Math.max(1_000, limitedAt - now));
 }

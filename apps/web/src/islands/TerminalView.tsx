@@ -41,6 +41,8 @@ interface Props {
   join: string;
   /** Where it is, as the page says it: "lead's machine". */
   place: string;
+  /** The machine went down, and whatever ran in this with it. */
+  stopped?: boolean | undefined;
   /** Its tab is the one showing. */
   shown: boolean;
   /** Opened by a press that asked for one, so it takes the keyboard. */
@@ -157,6 +159,7 @@ export default function TerminalView({
   url: at,
   join,
   place,
+  stopped = false,
   shown,
   take,
   end,
@@ -420,14 +423,23 @@ export default function TerminalView({
 
   return (
     <div className="mc-shellbox" hidden={!shown}>
-      <div ref={box} className="mc-xterm" tabIndex={-1}>
+      {/* Named, since on a touch screen giving the keyboard back lands here. */}
+      <div
+        ref={box}
+        className="mc-xterm"
+        role="group"
+        aria-label={`Terminal on ${place}`}
+        tabIndex={-1}
+      >
         <div ref={host} className="mc-xterm-in" />
         {state !== "open" && (
           <p className="mc-term-state" role="status">
             {state === "opening"
               ? `Opening a terminal on ${place}…`
               : state === "lost"
-                ? "The connection dropped. It's still running there, and this joins it again by itself."
+                ? stopped
+                  ? `It stopped with ${place}. A new one opens here once ${place} is running.`
+                  : "The connection dropped. It's still running there, and this joins it again by itself."
                 : endedWords(why)}
           </p>
         )}

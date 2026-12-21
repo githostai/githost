@@ -377,7 +377,7 @@ function keeps(access: Repo.ContextAccess): boolean {
   const c = decidingClaims(access.claims);
   return (
     c !== undefined &&
-    (c.kind === "user" || c.kind === "agent" || c.kind === "connector") &&
+    (c.kind === "user" || c.kind === "agent") &&
     c.credential.kind === "keep"
   );
 }

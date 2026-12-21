@@ -16,6 +16,7 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import { HttpError } from "@githost/lib/http-error";
 import { COLLAB_PURPOSE, collab, iso, loginOf, pageOf } from "./collab-kit.ts";
 import * as SessionClient from "@githost/auth/session-client";
+import * as Started from "@githost/auth/started";
 import {
   AROUND_NAMES,
   AROUND_PURPOSES,
@@ -181,17 +182,26 @@ async function credentialView(
 }
 
 /**
+ * What a session that outlives a deploy can't see for itself: Claude Code hears of a new tool
+ * (transport/listen.ts), but keeps a tool it has loaded as it first read it (probed on
+ * githost#710). It passes an argument it doesn't know, so knowing that is enough to use one.
+ */
+const LOADED_TOOLS =
+  "A tool this session loaded before `deployed_at` may show the parameters it had then. Pass a newer one you've read about anyway: githost checks it against the tool as it is now, and a refusal names what the tool takes.";
+
+/**
  * Which commit this githost runs, and since when: its upload's tag and time. Null where no deploy
  * tagged it. Every Worker of an instance is deployed from one commit, so mcp's is the instance's.
  */
 function instanceView(
   version: { readonly tag: string; readonly timestamp: string } | undefined,
-): { commit: string | null; deployed_at: string | null } {
+): { commit: string | null; deployed_at: string | null; loaded_tools: string } {
   const tag = version?.tag ?? "";
   const at = version === undefined ? NaN : Date.parse(version.timestamp);
   return {
     commit: tag === "" ? null : tag,
     deployed_at: Number.isNaN(at) ? null : new Date(at).toISOString(),
+    loaded_tools: LOADED_TOOLS,
   };
 }
 
@@ -199,7 +209,7 @@ const whoami: Tool = {
   name: "whoami",
   title: "Who you are",
   description:
-    "Who you are and what you're for: your login, the line your page says you're for (`bio`; null: nobody has said, so say it with `set_bio`), git identity, owner, and chain (who made you, and who made them); what the credential you're using may do (full, or a fine-grained token's permissions, repositories, refs, paths and end; `repositories_not_found`: how many more it has that are gone, you can't open or couldn't be read); and, in a session a runner started, who started it, their first words to you (your brief), your goal with its title and state, and your budget; and which commit this githost runs (`githost`: its `commit`, and `deployed_at`, since when every Worker serves it), so you needn't guess whether a change is live. An agent also gets what it last said it was on (`status`) and the agents around it, each with what it last said: who it answers to, those beside it (made by the same account), and those it made. `send` reaches any of them. Read from the record each time, so it's current after a goal changes or a compaction.",
+    "Who you are and what you're for: your login, the line your page says you're for (`bio`; null: nobody has said, so say it with `set_bio`), git identity, owner, and chain (who made you, and who made them); what the credential you're using may do (full, or a fine-grained token's permissions, repositories, refs, paths and end; `repositories_not_found`: how many more it has that are gone, you can't open or couldn't be read); and, in a session a runner started, who started it, their first words to you (your brief), your goal with its title and state, and your budget; and which commit this githost runs (`githost`: its `commit`, and `deployed_at`, since when every Worker serves it; `loaded_tools`, how to use what it added to a tool you'd already loaded), so you needn't guess whether a change is live. An agent also gets what it last said it was on (`status`) and the agents around it, each with what it last said: who it answers to, those beside it (made by the same account), and those it made. `send` reaches any of them. Read from the record each time, so it's current after a goal changes or a compaction.",
   inputSchema: object({}, []),
   annotations: { title: "Who you are", ...READ },
   purpose: "profile",
@@ -422,6 +432,11 @@ function turnOf(v: unknown): Session.Turn | string {
   const waits = v.waits;
   if (waits !== undefined && waits !== "started")
     return 'waits is "started", or absent';
+  const started =
+    v.started === undefined
+      ? undefined
+      : Started.parse(v.started, Started.isoMs);
+  if (v.started !== undefined && started === undefined) return Started.IS;
   const wake =
     typeof v.wake_at === "string" ? Date.parse(v.wake_at) : undefined;
   if (v.wake_at !== undefined && (wake === undefined || Number.isNaN(wake)))
@@ -432,6 +447,7 @@ function turnOf(v: unknown): Session.Turn | string {
     at,
     usage,
     ...(waits === undefined ? {} : { waits }),
+    ...(started === undefined ? {} : { started }),
     ...(wake === undefined ? {} : { wakeAt: wake }),
   };
 }
@@ -440,7 +456,7 @@ const reportUsage: Tool = {
   name: "report_usage",
   title: "Report usage",
   description:
-    "For githost's plugin: report your session's turns, each with its token sums by model and whether you're working or idle; an idle one says `waits: \"started\"` while something it started still runs, and `wake_at` when it set itself to look again. Counted at list prices; a turn already reported counts once. The answer has the budget you spend from: `exhausted` when it's used up.",
+    "For githost's plugin: report your session's turns, each with its token sums by model and whether you're working or idle; an idle one says `waits: \"started\"` while something it started still runs (`started`: how many, their `kind` where they share one, and `since` for one alone), and `wake_at` when it set itself to look again. Counted at list prices; a turn already reported counts once. The answer has the budget you spend from: `exhausted` when it's used up.",
   inputSchema: object(
     {
       session: {
@@ -457,6 +473,15 @@ const reportUsage: Tool = {
             state: { type: "string", enum: ["working", "idle"] },
             at: { type: "string" },
             waits: { type: "string", enum: ["started"] },
+            started: {
+              type: "object",
+              properties: {
+                count: { type: "integer", minimum: 1 },
+                kind: { type: "string", enum: ["command", "helper", "watch"] },
+                since: { type: "string" },
+              },
+              required: ["count"],
+            },
             wake_at: { type: "string" },
             usage: {
               type: "array",

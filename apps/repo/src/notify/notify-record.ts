@@ -678,10 +678,6 @@ function recordRun(
 ): void {
   const { entity } = context;
   const runId = event.subject.id;
-  const title =
-    typeof event.payload.title === "string"
-      ? event.payload.title
-      : "Build " + runId;
   const recipients = NotifyRecipients.recipients({
     type: event.type,
     actorId: event.actor?.accountId ?? null,
@@ -698,6 +694,16 @@ function recordRun(
   const id = "r" + String(entity.repoId) + "." + String(event.seq);
   const approval = NotifyState.approvalChange(event);
   const pull = event.payload.pull;
+  // A failure says its own line. An approval is shown by its pull request's title or its run's, read
+  // where they're kept: the event doesn't hold them (events/words.ts).
+  const said =
+    approval === null
+      ? event.payload.title
+      : ((typeof pull === "number"
+          ? IssuesSql.selectRow(context.sql, pull)?.title
+          : CiRunsSql.selectRun(context.sql, entity.repoId, Number(runId))
+              ?.title) ?? event.payload.workflow);
+  const title = typeof said === "string" ? said : "Build " + runId;
   const subject: Inbox.Subject =
     approval !== null && typeof pull === "number"
       ? {

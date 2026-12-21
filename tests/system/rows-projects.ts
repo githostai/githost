@@ -258,10 +258,10 @@ export async function projectActions({
     {
       name: "projects: MCP project_view, a sorted view's first page",
       rows: LIST,
-      // Known debt, not the rule: a sorted view still reads every open item on its first read after
-      // the Project wakes (the copy, projects-sql.ts selectLiveItems; rows.json's grows says so of the
-      // route, which holds it to its own ceiling), until a stored index per sortable field serves a
-      // sorted page (githost#715, githost#616). Priced apart from the action's whole until then.
+      // Not the rule, and chosen: a sorted view reads every open item on its first read after the
+      // Project wakes (the copy, projects-sql.ts selectLiveItems; rows.json's grows says so of the
+      // route, which holds it to its own ceiling). A stored order would write more than this reads
+      // (githost#715), so it's priced apart from the action's whole.
       apart: (key: string) =>
         key === "ProjectDomain GET /views/:viewNumber(\\d+)/items",
       act: () => tool(me, "project_view", { ...at, view: 2 }),

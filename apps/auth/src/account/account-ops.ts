@@ -90,12 +90,7 @@ function principalOf(access: Account.ContextAccess): Principal | undefined {
       ? claims.acting.claims
       : claims;
   // A runner or a job is a machine on a repository's behalf, never a principal here.
-  if (
-    named.kind === "user" ||
-    named.kind === "agent" ||
-    named.kind === "connector"
-  )
-    return named;
+  if (named.kind === "user" || named.kind === "agent") return named;
   return undefined;
 }
 
@@ -327,7 +322,7 @@ function requireFullCredential(access: Account.ContextAccess): void {
 /**
  * What a person alone does (make their personal token): the person themselves (lib's actsAsPerson),
  * signed in or on a full-access token of theirs, or in a browser such a token opened. 403
- * sign-in-required for a fine-grained token, a connected app or an agent.
+ * sign-in-required for a fine-grained token or an agent.
  */
 function requirePerson(access: Account.ContextAccess, what: string): void {
   const principal = principalOf(access);
@@ -337,7 +332,7 @@ function requirePerson(access: Account.ContextAccess, what: string): void {
 
 /**
  * What a person does to their agents or computers takes the person themselves (actsAsPerson): 403
- * sign-in-required for a fine-grained token or a connected app. An agent acting within its own
+ * sign-in-required for a fine-grained token. An agent acting within its own
  * rights, and a service's own call, go on to the act's own checks, which never count an agent as
  * its person.
  */
@@ -354,7 +349,7 @@ function refuseNarrowPerson(access: Account.ContextAccess, what: string): void {
 /**
  * The caller's fine-grained token for managing `orgId`'s agents (its "agents: write"), or undefined
  * for a full credential, whose own checks follow. Any other fine-grained token is 403: no other
- * permission manages an agent. A person's only: an agent or a connector never uses it, whatever its
+ * permission manages an agent. A person's only: an agent never uses it, whatever its
  * seal says. That the person still owns the organization is the caller's to check, live.
  */
 function agentsTokenOf(

@@ -212,7 +212,7 @@ function roleOf(
         "model",
         isModelName,
         (v) =>
-          `the model ${v}, which isn't a model's name. Change it in the file to one such as "claude-opus-5-5"`,
+          `the model ${v}, which isn't a model's name. Change it in the file to one such as "claude-opus-5-6"`,
       ),
       effort: named(
         "effort",

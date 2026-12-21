@@ -16,6 +16,7 @@ import migration0028 from "../../migrations/issues/0028-milestone-counts.sql";
 import migration0029 from "../../migrations/issues/0029-list-orders.sql";
 import migration0030 from "../../migrations/issues/0030-hidden.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
+import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
@@ -43,6 +44,12 @@ const issuesMigrations: readonly Migration[] = [
     sql: issueDependencies0002,
   },
   { aspect: "issue-links", version: 2, name: "tables", sql: issueLinks0002 },
+  {
+    aspect: "event-titles",
+    version: 1,
+    name: "out-of-the-log",
+    sql: eventTitles0001,
+  },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -908,6 +915,75 @@ function selectFamily(
     subIssueOrder: subs.map((r) => ({ repoId: r.repoId, number: r.number })),
     ...selectDependencies(sql, repoId, number),
   };
+}
+
+// ---- closing references (issues-closing.ts) ----
+
+/** The issues among `numbers` here, no pull requests, in the order given. */
+function selectHeads(
+  sql: SqlStorage,
+  numbers: readonly number[],
+): Issues.Head[] {
+  return sql
+    .exec<{
+      readonly number: number;
+      readonly title: string;
+      readonly state: string;
+      readonly stateReason: string | null;
+    }>(
+      "SELECT i.number, i.title, i.state, i.state_reason AS stateReason " +
+        "FROM json_each(?) n CROSS JOIN issues i ON i.number = n.value WHERE i.is_pull = 0 ORDER BY n.key",
+      JSON.stringify(numbers),
+    )
+    .toArray()
+    .map((r) => ({
+      number: r.number,
+      title: r.title,
+      state: oneOf(STATES, r.state, "open"),
+      stateReason: orNull(STATE_REASONS, r.stateReason),
+    }));
+}
+
+/**
+ * The pulls here into `base` among the latest `limit` references to issue `number`, the latest
+ * first, each with its description: a seek on issue_events_xref, whose expressions this repeats.
+ */
+function selectNamingPulls(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  base: string,
+  limit: number,
+): (Issues.ClosingPull & { readonly body: string })[] {
+  return sql
+    .exec<{
+      readonly number: number;
+      readonly title: string;
+      readonly state: string;
+      readonly mergedAt: number | null;
+      readonly draft: number;
+      readonly body: string;
+    }>(
+      "SELECT p.number, p.title, p.state, p.merged_at AS mergedAt, d.draft, p.body " +
+        "FROM (SELECT event_id, json_extract(data, '$.sourceNumber') AS source FROM issue_events " +
+        "WHERE event = 'cross-referenced' AND number = ? AND json_extract(data, '$.sourceRepoId') = ? " +
+        "ORDER BY event_id DESC LIMIT ?) e " +
+        "CROSS JOIN issues p ON p.number = e.source CROSS JOIN pulls d ON d.number = p.number " +
+        "WHERE p.is_pull = 1 AND d.base_ref = ? ORDER BY e.event_id DESC",
+      number,
+      repoId,
+      limit,
+      base,
+    )
+    .toArray()
+    .map((r) => ({
+      number: r.number,
+      title: r.title,
+      state: oneOf(STATES, r.state, "open"),
+      merged: r.mergedAt !== null,
+      draft: r.draft !== 0,
+      body: r.body,
+    }));
 }
 
 // ---- dependencies ----
@@ -1950,6 +2026,52 @@ function selectLabels(
           ? last.name
           : String(last.labelId)
         : null,
+  };
+}
+
+/** Deleted labels still kept, newest deleted first, through labels_deleted: `limit` and whether more. */
+function selectDeletedLabels(
+  sql: SqlStorage,
+  repoId: number,
+  limit: number,
+): Issues.Restorable<Issues.LabelVal> {
+  const rows = sql
+    .exec<LabelRow>(
+      "SELECT " +
+        LABEL_COLUMNS +
+        " FROM labels l WHERE l.deleted_at IS NOT NULL ORDER BY l.deleted_at DESC LIMIT ?",
+      limit + 1,
+    )
+    .toArray();
+  return {
+    items: rows.slice(0, limit).map((row) => ({
+      ...fromLabelRow(repoId, row),
+      deletedAt: row.deletedAt ?? 0,
+    })),
+    more: rows.length > limit,
+  };
+}
+
+/** Deleted milestones still kept, newest deleted first, through milestones_deleted. */
+function selectDeletedMilestones(
+  sql: SqlStorage,
+  repoId: number,
+  limit: number,
+): Issues.Restorable<Issues.MilestoneVal> {
+  const rows = sql
+    .exec<MilestoneRow>(
+      "SELECT " +
+        MILESTONE_COLUMNS +
+        " FROM milestones m WHERE m.deleted_at IS NOT NULL ORDER BY m.deleted_at DESC LIMIT ?",
+      limit + 1,
+    )
+    .toArray();
+  return {
+    items: rows.slice(0, limit).map((row) => ({
+      ...fromMilestoneRow(repoId, row),
+      deletedAt: row.deletedAt ?? 0,
+    })),
+    more: rows.length > limit,
   };
 }
 
@@ -3575,6 +3697,20 @@ function selectTimeline(
   };
 }
 
+/** What a timeline event says, as it was written: one row by key, with no source read for it. */
+function selectEventData(
+  sql: SqlStorage,
+  eventId: number,
+): Issues.EventData | undefined {
+  const row = sql
+    .exec<{ data: string }>(
+      "SELECT data FROM issue_events WHERE event_id = ?",
+      eventId,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : eventData(row.data);
+}
+
 function selectEvent(
   sql: SqlStorage,
   repoId: number,
@@ -4484,6 +4620,8 @@ export {
   crossesBelow,
   selectBelow,
   selectFamily,
+  selectHeads,
+  selectNamingPulls,
   hasDependency,
   blocksThrough,
   insertDependency,
@@ -4511,6 +4649,8 @@ export {
   selectLabelByName,
   selectLabelRow,
   selectLabels,
+  selectDeletedLabels,
+  selectDeletedMilestones,
   insertLabel,
   updateLabel,
   markLabelDeleted,
@@ -4566,6 +4706,7 @@ export {
   selectCrossReferenceText,
   selectEvents,
   selectEvent,
+  selectEventData,
   selectOwnReactions,
   selectReacted,
   selectTimeline,

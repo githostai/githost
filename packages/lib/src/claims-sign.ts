@@ -244,7 +244,6 @@ function subRefusal(sub: Sub): string | undefined {
   switch (sub.kind) {
     case "user":
     case "agent":
-    case "connector":
       return principalRefusal(sub);
     case "runner":
       return sub.queues.length > MAX_CLAIMS_QUEUES
@@ -298,7 +297,6 @@ function boundOf(sub: Sub): number {
   switch (sub.kind) {
     case "user":
     case "agent":
-    case "connector":
     case "runner":
     case "job":
     case "mod":

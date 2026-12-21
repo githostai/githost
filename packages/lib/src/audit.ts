@@ -266,6 +266,8 @@ type AuditWhat =
   | "codespaces"
   /** Whether people who write to an organization's private repositories may bring their own agents there (githost#648): its setting (everyone). */
   | "writers-bring"
+  /** A person or agent blocked by an account or organization (githost#363), `who` them, `on` whoever blocked: `{blocked: true}`. */
+  | "block"
   /**
    * A person's codespace on an organization's repository, stopped by one of its owners. In the organization's log, `on` the
    * repository: `{op: "stop", codespace}`, the number they know it by. In the person's, `on` the computer: `{op: "stop", org}`.
@@ -484,10 +486,7 @@ function actorOfClaims(outer: Claims | undefined): AuditActor {
     outer?.kind === "service" && outer.acting.kind === "on"
       ? outer.acting.claims
       : outer;
-  if (
-    c === undefined ||
-    (c.kind !== "user" && c.kind !== "agent" && c.kind !== "connector")
-  )
+  if (c === undefined || (c.kind !== "user" && c.kind !== "agent"))
     return NOBODY;
   return {
     by: { kind: c.kind, id: c.id, owner: c.owner, chain: c.chain },

@@ -9037,6 +9037,15 @@ describe("an organization whose owners can't all act", () => {
     ]);
   });
 
+  it("unblocks whoever an administrator names owner, since nobody there could (githost#363)", async () => {
+    const block = "/blocks/" + String(A.stranger);
+    await ok(t(), "PUT", block, as("person"));
+    await ok(t(), "GET", block, as("person"));
+    await revoke(A.person);
+    await ok(t(), "PUT", owner(A.stranger), admin);
+    expect((await call(t(), "GET", block, as("stranger"))).status).toBe(404);
+  });
+
   it("takes web's administrator as api's, on their own seal, for naming an owner and telling the directory, and nothing else", async () => {
     const web: Caller = {
       kind: "service",
@@ -9158,11 +9167,17 @@ describe("an organization whose owners can't all act", () => {
       );
     };
     // 150 owners whose accounts the directory doesn't know, so none can act, and the two it does, revoked.
+    // Whoever is named was blocked (githost#363), which goes as they're named.
     await bothOwn();
     await runInDurableObject(
       stub(),
       (_d: unknown, state: DurableObjectState) => {
         seeded(state, () => {
+          state.storage.sql.exec(
+            "INSERT INTO blocks (blocked_id, blocked_at, by_id) VALUES (?, 1, ?)",
+            A.stranger,
+            A.person,
+          );
           for (let i = 1; i <= 150; i++)
             state.storage.sql.exec(
               "INSERT INTO members (account_id, role) VALUES (?, 'owner')",
@@ -9187,10 +9202,10 @@ describe("an organization whose owners can't all act", () => {
     );
     expect((await ownersTold()).length).toBe(100);
     // Measured with the request's own rows and the alarm's: within each route's and the message's `rows`.
-    // Measured at 246 read and 29 written to name one, 111 and 2 for the message, 112 and 1 to be told
+    // Measured at 251 read and 34 written to name someone blocked (247 and 27 otherwise), 111 and 2 for the message, 112 and 1 to be told
     // now (tenant-routes' and reach-actor's `rows`): the owners are read 100 at most, whatever there are.
-    expect(named.read).toBeLessThanOrEqual(250);
-    expect(named.written).toBeLessThanOrEqual(30);
+    expect(named.read).toBeLessThanOrEqual(270);
+    expect(named.written).toBeLessThanOrEqual(42);
     expect(queued.read).toBeLessThanOrEqual(115);
     expect(queued.written).toBeLessThanOrEqual(2);
     expect(told.read).toBeLessThanOrEqual(115);
@@ -16265,7 +16280,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       key: TEST_KEYS.authPrivate,
       sub: {
         ...principal("person"),
-        kind: "connector",
+        kind: "user",
         credential: { kind: "connector", app: "Claude (claude.ai)" },
       },
     });
@@ -21116,5 +21131,305 @@ describe("views: what a delivery and its receipt cost per item", () => {
         route.written + (route.each?.written ?? 0) * a.n,
       );
     }
+  });
+});
+
+describe("blocks (githost/githost#363)", () => {
+  const org = (): string => tenantName("org");
+  const mine = (): string => tenantName("person");
+  const blocks = (id: number): string => "/blocks/" + String(id);
+  /** A call's status, and the type its refusal names. */
+  const said = async (res: Response): Promise<readonly unknown[]> => {
+    const text = await res.text();
+    return [
+      res.status,
+      res.status < 300 ? "ok" : field(JSON.parse(text), "type"),
+    ];
+  };
+  const blockedIn = async (object: string, repoId: number, id: number) =>
+    field(
+      await ok(
+        object,
+        "GET",
+        "/reach/role?repoId=" +
+          String(repoId) +
+          "&accountId=" +
+          String(id) +
+          "&chain=",
+        repoSvc("authorize"),
+      ),
+      "blocked",
+    );
+  beforeEach(buildWorld);
+
+  it("an owner blocks someone without a standing, lists them, and unblocks them, each audited", async () => {
+    expect(
+      await said(await call(mine(), "PUT", blocks(A.stranger), as("person"))),
+    ).toEqual([204, "ok"]);
+    // Again changes nothing.
+    expect(
+      await said(await call(mine(), "PUT", blocks(A.stranger), as("person"))),
+    ).toEqual([204, "ok"]);
+    expect(await ok(mine(), "GET", "/blocks", as("person"))).toMatchObject([
+      { accountId: A.stranger, byId: A.person },
+    ]);
+    expect(
+      await ok(mine(), "GET", blocks(A.stranger), as("person")),
+    ).toMatchObject({ accountId: A.stranger });
+    expect(await blockedIn(mine(), REPOS.personRepo, A.stranger)).toBe(true);
+    expect(
+      await said(
+        await call(mine(), "DELETE", blocks(A.stranger), as("person")),
+      ),
+    ).toEqual([204, "ok"]);
+    expect(
+      await said(await call(mine(), "GET", blocks(A.stranger), as("person"))),
+    ).toEqual([404, "not-found"]);
+    expect(await blockedIn(mine(), REPOS.personRepo, A.stranger)).toBe(false);
+    const log = (await ok(mine(), "GET", "/audit", as("person"))) as Audit.Page;
+    expect(
+      log.entries
+        .filter((e) => e.entry.what === "block")
+        .map((e) => [e.entry.who?.id, e.entry.before, e.entry.after]),
+    ).toEqual([
+      [A.stranger, { blocked: true }, null],
+      [A.stranger, null, { blocked: true }],
+    ]);
+  });
+
+  it("is its owners' alone to read or change", async () => {
+    for (const who of ["stranger", "member", "agent"] as const) {
+      const res = await call(org(), "PUT", blocks(A.stranger), as(who));
+      expect([401, 403, 404], who).toContain(res.status);
+      await res.text();
+      const read = await call(org(), "GET", "/blocks", as(who));
+      expect([401, 403, 404], who).toContain(read.status);
+      await read.text();
+    }
+  });
+
+  it("refuses itself and anyone with a standing here, and withdraws a pending invitation in the block's act", async () => {
+    expect(
+      await said(await call(org(), "PUT", blocks(A.person), as("person"))),
+    ).toEqual([422, "validation"]);
+    expect(
+      await said(await call(org(), "PUT", blocks(A.org), as("person"))),
+    ).toEqual([422, "validation"]);
+    expect(
+      await said(await call(org(), "PUT", blocks(A.member), as("person"))),
+    ).toEqual([422, "has-standing"]);
+    await grantByInvitation(mine(), REPOS.personRepo, "member", {
+      role: "write",
+    });
+    expect(
+      await said(await call(mine(), "PUT", blocks(A.member), as("person"))),
+    ).toEqual([422, "has-standing"]);
+    // stranger was invited to the organization, and hasn't accepted.
+    const pending = async () =>
+      runInDurableObject(
+        env.TenantDomain.getByName(org()),
+        (_i: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec<{ n: number }>(
+              "SELECT COUNT(*) AS n FROM invitations WHERE invitee_id = ?",
+              A.stranger,
+            )
+            .one().n,
+      );
+    expect(await pending()).toBe(1);
+    expect(
+      await said(await call(org(), "PUT", blocks(A.stranger), as("person"))),
+    ).toEqual([204, "ok"]);
+    expect(await pending()).toBe(0);
+    expect(await blockedIn(org(), REPOS.orgRepo, A.stranger)).toBe(true);
+  });
+
+  it("reaches an agent through whoever it acts for", async () => {
+    await ok(mine(), "PUT", blocks(A.stranger), as("person"));
+    const role = await ok(
+      mine(),
+      "GET",
+      "/reach/role?repoId=" +
+        String(REPOS.personRepo) +
+        "&accountId=" +
+        String(A.agent) +
+        "&chain=" +
+        String(A.stranger) +
+        "&homeId=" +
+        String(A.person),
+      repoSvc("authorize"),
+    );
+    expect(field(role, "blocked")).toBe(true);
+  });
+
+  it("reaches an agent acting alone through the person it belongs to", async () => {
+    const role = async (): Promise<unknown> =>
+      field(
+        await ok(
+          org(),
+          "GET",
+          "/reach/role?repoId=" +
+            String(REPOS.orgRepo) +
+            "&accountId=" +
+            String(A.agent) +
+            "&chain=&homeId=" +
+            String(A.person),
+          repoSvc("authorize"),
+        ),
+        "blocked",
+      );
+    expect(await role()).toBe(false);
+    // Written straight in: person owns the organization, so its own route would refuse them.
+    await runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      (_i: TenantDomain, state: DurableObjectState) => {
+        seeded(state, () => {
+          state.storage.sql.exec(
+            "INSERT INTO blocks (blocked_id, blocked_at, by_id) VALUES (?, 1, ?)",
+            A.person,
+            A.member,
+          );
+        });
+      },
+    );
+    expect(await role()).toBe(true);
+  });
+
+  /** The stranger's own agent, as the directory says whose it is. */
+  const THEIRS = A.agent + 60 * BLOCK_SIZE;
+  const strangersAgent = async (): Promise<void> => {
+    await applyDirectory(env.directory);
+    await addAccount(env.directory, { id: A.stranger, login: "hubot" });
+    await env.directory
+      .prepare("INSERT OR REPLACE INTO id_blocks (b, owner_id) VALUES (?, ?)")
+      .bind(blockOf(THEIRS), A.stranger)
+      .run();
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'theirs', 'theirs')",
+      )
+      .bind(THEIRS, A.stranger)
+      .run();
+  };
+  const invite = (object: string, body: object): Promise<Response> =>
+    call(object, "POST", "/reach/invitations", as("person"), body);
+  const toMine = (inviteeId: number) => ({
+    kind: "repo",
+    repoId: REPOS.personRepo,
+    inviteeId,
+    role: "write",
+    refs: null,
+    paths: null,
+  });
+
+  it("nobody blocked is invited or given a role until they're unblocked, nor is their agent", async () => {
+    await strangersAgent();
+    await ok(mine(), "PUT", blocks(A.stranger), as("person"));
+    await ok(org(), "PUT", blocks(A.stranger), as("person"));
+    for (const id of [A.stranger, THEIRS])
+      expect([id, ...(await said(await invite(mine(), toMine(id))))]).toEqual([
+        id,
+        422,
+        "blocked",
+      ]);
+    expect(
+      await said(
+        await call(
+          org(),
+          "PUT",
+          "/reach/members/" + String(A.stranger),
+          as("person"),
+          {
+            role: "member",
+          },
+        ),
+      ),
+    ).toEqual([422, "blocked"]);
+    // One of the owner's own agents, blocked by name: given nothing new.
+    await ok(mine(), "PUT", blocks(A.agent), as("person"));
+    expect(
+      await said(
+        await call(
+          mine(),
+          "PUT",
+          "/reach/access/" + String(REPOS.personRepo) + "/" + String(A.agent),
+          as("person"),
+          { role: "read", refs: null, paths: null },
+        ),
+      ),
+    ).toEqual([422, "blocked"]);
+    await ok(mine(), "DELETE", blocks(A.stranger), as("person"));
+    expect((await invite(mine(), toMine(A.stranger))).status).toBeLessThan(300);
+  });
+
+  it("an invitation their agent had before the block can't be accepted while it lasts", async () => {
+    await strangersAgent();
+    const made = await ok(
+      mine(),
+      "POST",
+      "/reach/invitations",
+      as("person"),
+      toMine(THEIRS),
+    );
+    await ok(mine(), "PUT", blocks(A.stranger), as("person"));
+    const accept = () =>
+      call(
+        mine(),
+        "POST",
+        "/reach/invitations/" + String(field(made, "inviteId")) + "/accept",
+        as("stranger"),
+      );
+    expect(await said(await accept())).toEqual([404, "not-found"]);
+    await ok(mine(), "DELETE", blocks(A.stranger), as("person"));
+    expect((await accept()).status).toBeLessThan(300);
+  });
+
+  it("tells the blocked person's home of each invitation withdrawn, within the rows it declares", async () => {
+    const N = 100;
+    const stub = env.TenantDomain.getByName(org());
+    await runInDurableObject(
+      stub,
+      (_i: TenantDomain, state: DurableObjectState) => {
+        seeded(state, () => {
+          for (let i = 0; i < N; i++)
+            state.storage.sql.exec(
+              "INSERT INTO invitations (invite_id, kind, repo_id, invitee_id, role, invited_by, created_at, expires_at) " +
+                "VALUES (?, 'repo', ?, ?, 'read', ?, 0, ?)",
+              1_000 + i,
+              900_000 + i,
+              A.stranger,
+              A.person,
+              Date.now() + 86_400_000,
+            );
+        });
+      },
+    );
+    const used = await rowsOf(stub, () =>
+      ok(org(), "PUT", blocks(A.stranger), as("person")),
+    );
+    const told = await runInDurableObject(
+      stub,
+      (_i: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ item: string }>(
+            "SELECT item FROM views_out WHERE home = ?",
+            A.stranger,
+          )
+          .toArray()
+          .filter((r) => field(JSON.parse(r.item), "kind") === "uninvited")
+          .length,
+    );
+    const declared = TENANT_ROUTES.find(
+      (r) => r.method === "PUT" && r.path === "/blocks/:accountId",
+    )?.rows;
+    // What's declared is for MAX_INVITATIONS (1,000) of theirs: 10 rows read and 9 written for each.
+    expect(used.read).toBeLessThanOrEqual(
+      (declared?.read ?? 0) - 10 * (1_000 - told),
+    );
+    expect(used.written).toBeLessThanOrEqual(
+      (declared?.written ?? 0) - 9 * (1_000 - told),
+    );
+    // The world's own invitation to the organization, and these.
+    expect(told).toBe(N + 1);
   });
 });

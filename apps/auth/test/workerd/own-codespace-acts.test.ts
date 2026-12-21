@@ -6,6 +6,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
+import type { ImageAsked } from "@githost/lib/devcontainer";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { describe, expect, it } from "vitest";
 import {
@@ -276,6 +277,44 @@ describe("making codespaces", () => {
     expect(await lastPut(plain.id)).not.toHaveProperty("image");
   });
 
+  it("says which image its repository asked for, where it runs on the standard one", async () => {
+    await world();
+    const path = ".devcontainer/devcontainer.json";
+    const asks = (imageAsked: ImageAsked, image?: string) =>
+      set(repo(), {
+        setup: {
+          devcontainer: { path, commit: OID },
+          imageAsked,
+          ...(image === undefined ? {} : { image }),
+        },
+      });
+    // One githost hasn't built.
+    await asks({ by: "build" });
+    const built = await makeOne(ON_REPO);
+    expect(built.imageMissing).toEqual({ by: "build" });
+    expect(await read(built.id)).toMatchObject({
+      imageMissing: { by: "build" },
+    });
+    // One it has runs, unless its machine says its deploy lacked it.
+    const asked: ImageAsked = {
+      by: "image",
+      image: "mcr.microsoft.com/devcontainers/go:1",
+    };
+    await asks(asked, "devcontainers/go");
+    const c = await makeOne(ON_REPO);
+    expect(c.imageMissing).toBeNull();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      CodespaceSql.setSetup(state.storage.sql, c.id, {
+        state: "done",
+        imageMissing: true,
+      });
+    });
+    expect(await read(c.id)).toMatchObject({ imageMissing: asked });
+    // A repository that asks for none misses none.
+    await set(repo(), { setup: null });
+    expect((await makeOne(ON_REPO)).imageMissing).toBeNull();
+  });
+
   it("makes no more when the same press is sent again, at once or later", async () => {
     await world();
     const body = { ...ON_REPO, count: 2, key: "press-1" };
@@ -382,11 +421,6 @@ describe("whose they are to act on", () => {
       "someone else": await principalSeal("stranger", "full"),
       "a site administrator": await principalSeal("admin", "session"),
       "their own agent": await principalSeal("agent", "session"),
-      "a connector acting for them": await principalSeal(
-        "person",
-        "session",
-        true,
-      ),
       "a limited token of theirs": await principalSeal(
         "person",
         "fine-grained",
@@ -410,6 +444,18 @@ describe("whose they are to act on", () => {
         );
     expect(await read(c.id)).toEqual(before);
     expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(1);
+    // An app they connected is them (githost#583).
+    const chat = await principalSeal("person", "session", true);
+    expect(
+      (
+        await send(
+          "PATCH",
+          "/codespaces/" + c.name,
+          { displayName: "mine" },
+          chat,
+        )
+      ).status,
+    ).toBeLessThan(300);
   });
 
   it("answers for one that isn't theirs as for one that isn't there, beside those that are", async () => {
@@ -566,11 +612,6 @@ describe("opening its machine", () => {
       "someone else": await principalSeal("stranger", "full"),
       "a site administrator": await principalSeal("admin", "session"),
       "their own agent": await principalSeal("agent", "session"),
-      "a connector acting for them": await principalSeal(
-        "person",
-        "session",
-        true,
-      ),
       "a limited token of theirs": await principalSeal(
         "person",
         "fine-grained",
@@ -606,7 +647,9 @@ describe("opening its machine", () => {
     await sql((s) => {
       s.exec("UPDATE Codespace SET accessEndedAt = NULL WHERE id = ?", c.id);
     });
-    expect(await enter(c.name, "ls", mine)).toBe(204);
+    // In an app they connected, which is them (githost#583).
+    const chat = await principalSeal("person", "session", true);
+    expect(await enter(c.name, "ls", chat)).toBe(204);
     expect(await by(c.id)).toHaveLength(2);
     // Deleted, it's nobody's.
     await send("POST", "/codespaces/delete", { names: [c.name] });
@@ -1309,6 +1352,7 @@ describe("what a codespace's machine makes ready", () => {
   const anyName: unknown = expect.any(String);
   const noreply: unknown = expect.stringMatching(/^\d+\+[\w-]+@noreply\./);
   const git = { name: anyName, email: noreply };
+  const login: unknown = expect.stringMatching(/^[\w-]+$/);
   const setup = { devcontainer: { postCreateCommand: "pnpm install" } };
 
   it("is its repository's branch, and the setup its person said to run at the commit they saw", async () => {
@@ -1318,7 +1362,7 @@ describe("what a codespace's machine makes ready", () => {
     const on = { repoId: REPO, ref: "main" };
     expect(await asked(c.id, "person")).toEqual({
       status: 200,
-      body: { name: "harbor-1", git, on, refused: null, ...setup },
+      body: { name: "harbor-1", login, git, on, refused: null, ...setup },
     });
     expect(
       await runInDurableObject(repo(), (_i, state) =>
@@ -1333,6 +1377,7 @@ describe("what a codespace's machine makes ready", () => {
     });
     expect((await asked((await makeOne()).id, "person")).body).toEqual({
       name: "harbor-3",
+      login,
       git,
       on: null,
       refused: null,

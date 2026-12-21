@@ -902,9 +902,9 @@ pub struct Runner {
     workflows: crate::workflows::Workflows,
     /// Whether somebody is signed in to Claude here, unless this is an agent's own container.
     sign_in: Mutex<SignIn>,
-    /// In a codespace, what its person's own terminals present for their credential (`GITHOST_SESSION`), one
-    /// for each disk, kept in githostd's own folder, which no agent here reads. Empty elsewhere.
-    /// Their credential while it has time left, as githost last gave it.
+    /// In a codespace, its person's login, once githost has said it since this started.
+    persons_login: Mutex<Option<String>>,
+    /// In a codespace, its person's credential while it has time left, as githost last gave it.
     persons: Mutex<Option<(String, crate::api::Token)>>,
     /// In a codespace, whether it stands by for its person's agents (choice.rs), kept on its disk; and
     /// whether githost has said so since this started, before which nothing is taken.
@@ -1579,6 +1579,12 @@ fn claude_dir() -> PathBuf {
         .unwrap_or_else(|| crate::util::person_home().join(".claude"))
 }
 
+/// Whether Claude Code settings, as their file's text, name a model of their own to fall back to.
+fn names_fallback(settings: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(settings)
+        .is_ok_and(|v| v.get("fallbackModel").is_some())
+}
+
 /// The agents' folders, from githostd's state as it was saved. None where it can't be read.
 fn agent_folders(state: &[u8]) -> Vec<PathBuf> {
     let st: State = serde_json::from_slice(state).unwrap_or_default();
@@ -1980,7 +1986,6 @@ fn home_as_tilde(said: &str, home: &Path) -> String {
 const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't start on this \
                            computer.";
 
-
 /// A job under way, counted (`Runner::at_work`) until it's dropped.
 struct AtWork(Arc<Runner>);
 
@@ -2138,6 +2143,7 @@ impl Runner {
             behind: Mutex::default(),
             workflows,
             sign_in: Mutex::default(),
+            persons_login: Mutex::default(),
             persons: Mutex::default(),
             choice: Mutex::new(choice),
             known: AtomicBool::new(!codespace),
@@ -2736,6 +2742,11 @@ impl Runner {
             env.retain(|(n, _)| n != "GITHOST_URL");
             env.push(("GITHOST_URL".into(), self.cfg.host().to_string()));
             env.extend(self.persons_git());
+            // As Codespaces sets it, and what the shell's prompt names them by (prompt.sh).
+            if let Some(login) = &*self.persons_login.lock().unwrap() {
+                env.retain(|(n, _)| n != "GITHUB_USER");
+                env.push(("GITHUB_USER".into(), login.clone()));
+            }
         }
         Ok(env)
     }
@@ -2767,6 +2778,16 @@ impl Runner {
     fn open_visit(&self, job: &Job) -> Res<serde_json::Value> {
         *self.visit.lock().unwrap() = Some((Instant::now(), job.agent.login.clone()));
         Ok(json!({ "ok": true }))
+    }
+
+    /// Whether Claude Code brought an asleep session's process back by itself, with no turn under way
+    /// (githost#470). Its supervisor does that for one that ended without githostd stopping it, as when
+    /// its machine stops under it, once a machine started for a visit lists its sessions. Nobody resumed
+    /// it, so it's still asleep. In a turn, or with a person typing in it, it was resumed for real.
+    fn brought_back(&self, s: &Session, row: Option<&crate::harness::Row>) -> bool {
+        s.state == "asleep"
+            && row.is_some_and(|r| r.alive() && r.status.as_deref() == Some("idle"))
+            && !self.has_company(s)
     }
 
     /// Whether a person has this session open in a terminal and typed in it lately.
@@ -3290,6 +3311,24 @@ impl Runner {
             settings["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = json!(m);
             settings["env"]["ANTHROPIC_SMALL_FAST_MODEL"] = json!(m);
         }
+        // Where Claude refuses the model githost chose, Claude Code goes on with this one; without it
+        // each turn fails (2.1.354, against a stand-in's 404, 403 and 400). One set by the person,
+        // the program or the repository stands: ours would win over theirs.
+        if let Some(m) = &s.agent.fallback_model {
+            let own = |p: PathBuf| std::fs::read(p).is_ok_and(|b| names_fallback(&b));
+            let work = s.workdir.join(".claude");
+            if !s
+                .kit
+                .settings
+                .as_ref()
+                .is_some_and(|k| k.contains_key("fallbackModel"))
+                && !own(claude_dir().join("settings.json"))
+                && !own(work.join("settings.json"))
+                && !own(work.join("settings.local.json"))
+            {
+                settings["fallbackModel"] = json!([m]);
+            }
+        }
         let container = self.cfg.container.is_some();
         let settings = crate::kit::settings(settings, &s.kit, !self.cfg.walled());
         let mcp = crate::kit::mcp(
@@ -3774,6 +3813,10 @@ impl Runner {
             }
         };
         if let Some(opened) = opened {
+            self.persons_login
+                .lock()
+                .unwrap()
+                .clone_from(&opened.login);
             if let Some(git) = &opened.git {
                 self.name_commits(git);
             }
@@ -6172,21 +6215,22 @@ impl Runner {
                 format!("session {session} isn't on this runner; reported ended"),
             ));
         };
-        let alive = self
-            .claude
-            .list(&self.base_env())
-            .ok()
-            .and_then(|rows| {
-                rows.into_iter()
-                    .find(|r| r.session_id.as_deref() == Some(&s.native.session_id))
-            })
-            .map(|r| r.alive())
-            .unwrap_or(false);
-        // Claude Code restarted it after a crash before this wake came: stopped, so the wake starts it
-        // with what happened, as for one that stayed gone (githost#240).
-        if alive && s.crashed {
+        let row = self.claude.list(&self.base_env()).ok().and_then(|rows| {
+            rows.into_iter()
+                .find(|r| r.session_id.as_deref() == Some(&s.native.session_id))
+        });
+        let alive = row.as_ref().is_some_and(|r| r.alive());
+        // Claude Code restarted it before this wake came, after a crash (githost#240) or with no turn
+        // (githost#470): stopped, so the wake starts it with what it's told, as for one that stayed gone.
+        if alive && (s.crashed || self.brought_back(&s, row.as_ref())) {
             self.stop_and_wait(&s, &self.base_env())?;
         } else if alive {
+            // Resumed for real before the watch saw it: githost takes this answer as running.
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&session) {
+                    x.state = "running".into();
+                }
+            });
             return Ok(
                 json!({ "ok": true, "native_id": s.native.session_id, "already": "running" }),
             );
@@ -6201,6 +6245,7 @@ impl Runner {
         s.agent.effort = job.agent.effort.clone().or(s.agent.effort);
         // Where its small calls go, as githost says each time: the limit it's held to may differ.
         s.agent.small_model = job.agent.small_model.clone();
+        s.agent.fallback_model = job.agent.fallback_model.clone();
         let plugin = self.resumes_with_plugin(s.has_plugin());
         if job.agent.budget && !plugin {
             return Err(format!(
@@ -7132,6 +7177,20 @@ impl Runner {
                     }
                     continue;
                 }
+                // Stopped again, keeping its conversation for the next wake, and githost hears nothing.
+                if self.brought_back(&s, row) {
+                    record(
+                        &self.home,
+                        json!({ "session": s.session, "agent": s.agent.login, "stopped": "brought back by Claude Code with no turn" }),
+                    );
+                    if let Err(e) = self.stop_here(&s, &env) {
+                        record(
+                            &self.home,
+                            json!({ "warning": format!("stopping {} brought back with no turn: {e}", s.session) }),
+                        );
+                    }
+                    continue;
+                }
                 if s.state == "asleep" && alive {
                     self.untold.lock().unwrap().remove(&s.session);
                     self.with_state(|st| {
@@ -7381,6 +7440,10 @@ impl Runner {
         }
         if let Some(setup) = self.own.as_ref().and_then(|o| o.setup()) {
             said["setup"] = json!(setup);
+            // Its record says which image its repository asked for; only this machine knows it wasn't there.
+            if image_missing().is_some() {
+                said["setup"]["imageMissing"] = json!(true);
+            }
         }
         said
     }
@@ -9725,6 +9788,7 @@ mod tests {
             claude_token: false,
             login_door: String::new(),
         });
+        *r.persons_login.lock().unwrap() = Some("ada".into());
         let mine = r.door_env(None).unwrap();
         let agents = r.door_env(Some("s1")).unwrap();
         let of_agent = settings["env"].as_object().unwrap();
@@ -9754,6 +9818,9 @@ mod tests {
             assert_eq!(value(env, "DB_URL").as_deref(), Some("postgres://s3cret"));
             assert_eq!(value(env, "ANTHROPIC_API_KEY").as_deref(), Some("sk-it's"));
         }
+        // The prompt names the person in their terminal, and nobody in an agent's.
+        assert_eq!(value(&mine, "GITHUB_USER").as_deref(), Some("ada"));
+        assert_eq!(value(&agents, "GITHUB_USER"), None);
         // What the person saves in their terminal goes in their home, never an agent's folder.
         assert_eq!(value(&mine, "GITHOST_URL"), value(&agents, "GITHOST_URL"));
         assert!(value(&mine, "GITHOST_URL").is_some());
@@ -9852,6 +9919,21 @@ mod tests {
         assert!(!r.said().to_string().contains("sandbox_refused"));
         // Its program's settings, hooks included, aren't taken in here, as on a person's computer.
         assert_eq!(v["permissions"]["defaultMode"], "acceptEdits");
+        // The model to go on with is given where githost says one, and gives way to the repository's own.
+        assert!(v.get("fallbackModel").is_none(), "{v}");
+        let mut s = s;
+        s.agent.fallback_model = Some("claude-opus-5-5".into());
+        let given = || {
+            let (sp, _) = r.files(&s).unwrap();
+            let v: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
+            v.get("fallbackModel").cloned()
+        };
+        assert_eq!(given(), Some(json!(["claude-opus-5-5"])));
+        std::fs::create_dir_all(d.join("person/work/.claude")).unwrap();
+        let own = d.join("person/work/.claude/settings.json");
+        std::fs::write(&own, r#"{"fallbackModel":["claude-sonnet-5-6"]}"#).unwrap();
+        assert_eq!(given(), None);
         let _ = std::fs::remove_dir_all(&d);
     }
 

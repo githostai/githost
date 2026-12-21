@@ -124,6 +124,43 @@
   color: var(--fg-default);
 }
 
+/* What a codespace was asked to run on and isn't, until it's put away. */
+.mc-note.mc-image {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-parts);
+  padding-block: var(--space-inline);
+  color: var(--fg-default);
+}
+/* Large enough for a finger, and level with the first line. */
+.mc-image .mc-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-inline-size: 1.75rem;
+  min-block-size: 1.75rem;
+  margin-block: -0.25rem; /* spacing: takes back what the button adds to a line of text */
+}
+.mc-image p {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* It went to sleep under the open page: said in a line, with the way to have it back. */
+.mc-note.mc-down {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-inline) var(--space-parts);
+  padding-block: var(--space-inline);
+  color: var(--fg-default);
+}
+.mc-down p {
+  margin: 0;
+}
+
 /* Files: the tree beside the view. */
 .mc-body {
   flex: 1;

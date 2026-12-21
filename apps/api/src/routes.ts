@@ -959,6 +959,78 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/user/blocks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The caller's own list (a person's; an agent 403): the people it blocks, as simple users: blocks listBlocks (≤3: the org's name for an org, the Tenant's GET /blocks, the names in one directory batch).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/user/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The caller's own list (a person's; an agent 403): 204 when it blocks them, 404 when not: blocks block (≤2: one directory batch, the Tenant's GET /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/user/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The caller's own list (a person's; an agent 403): 204, blocked; 422 for an organization, the list's own account, or someone with a standing there (a member, a role on a repository): blocks block (≤2: one directory batch, the Tenant's PUT /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/user/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The caller's own list (a person's; an agent 403): 204, unblocked: blocks block (≤2: one directory batch, the Tenant's DELETE /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/blocks",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The organization's list, for its owners (anyone else 404): the people it blocks, as simple users: blocks listBlocks (≤3: the org's name for an org, the Tenant's GET /blocks, the names in one directory batch).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The organization's list, for its owners (anyone else 404): 204 when it blocks them, 404 when not: blocks block (≤2: one directory batch, the Tenant's GET /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The organization's list, for its owners (anyone else 404): 204, blocked; 422 for an organization, the list's own account, or someone with a standing there (a member, a role on a repository): blocks block (≤2: one directory batch, the Tenant's PUT /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/blocks/:username",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The organization's list, for its owners (anyone else 404): 204, unblocked: blocks block (≤2: one directory batch, the Tenant's DELETE /blocks/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/orgs/:org/audit-log",
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
@@ -1025,7 +1097,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Delete the organization (an owner themselves, signed in or on their full-access token; 403 sign-in-required for a fine-grained token, an agent or a connected app): org-v3 deleteOrg (≤2: the org from the directory, auth's PUT /deletion on the caller's seal). 202 `{}`, as GitHub's; its agents stop from auth's queue. Restorable for 90 days.",
+      "Delete the organization (an owner themselves, signed in, on their full-access token or in an app they connected; 403 sign-in-required for a fine-grained token or an agent): org-v3 deleteOrg (≤2: the org from the directory, auth's PUT /deletion on the caller's seal). 202 `{}`, as GitHub's; its agents stop from auth's queue. Restorable for 90 days.",
   },
   {
     aspect: "rest",
@@ -1910,7 +1982,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 1,
     summary:
-      "202: a deleted repository gone for good now, its storage and name freed soon after, by its owner or an owner of its organization themselves, signed in or on their full-access token (403 for an agent, a connected app or a fine-grained token): rest purgeDeletedRepo (the Repo's POST /purge 1). 409 for one that isn't deleted, 404 for someone with no reach.",
+      "202: a deleted repository gone for good now, its storage and name freed soon after, by its owner or an owner of its organization themselves, signed in, on their full-access token or in an app they connected (403 for an agent or a fine-grained token): rest purgeDeletedRepo (the Repo's POST /purge 1). 409 for one that isn't deleted, 404 for someone with no reach.",
   },
   {
     aspect: "rest",
@@ -2881,7 +2953,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "githost's own: let the mods send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (secrets:write). 201 new, 204 changed; 404 without such an Actions secret; 422 for an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (1).",
+      "githost's own: let the mods send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 without such an Actions secret; 422 for an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -4828,7 +4900,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), which takes the owner signed in, on their own full-access token or in an app they connected, never a fine-grained token or an agent's. 201 {id, code, expires_at}; the code is shown this once.",
   },
   {
     aspect: "principals",
@@ -4864,7 +4936,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), an org's id from the directory (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), an org's id from the directory (1), which takes the owner signed in, on their own full-access token or in an app they connected, never a fine-grained token or an agent's. 201 {id, code, expires_at}; the code is shown this once.",
   },
   {
     aspect: "principals",
@@ -6237,7 +6309,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 3,
     summary:
-      "What a person's own codespace is opened on, for its githostd as it comes up: verify (1), the person's Account's POST /codespaces/opened (1), the repository's name from the directory (1). {codespace: {name, git: {name, email}, repository: {name, ref} | null, refused, devcontainer}}. 404 for any other runner.",
+      "What a person's own codespace is opened on, for its githostd as it comes up: verify (1), the person's Account's POST /codespaces/opened (1), the repository's name from the directory (1). {codespace: {name, login, git: {name, email}, repository: {name, ref} | null, refused, devcontainer}}. 404 for any other runner.",
   },
   {
     aspect: "runner",

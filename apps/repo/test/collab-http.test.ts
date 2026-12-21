@@ -12,6 +12,7 @@ import type {
   DurableObjectStub,
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
+import { reads } from "@githost/directory/d1";
 import { AGENT_IDS } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
@@ -29,6 +30,7 @@ import type * as Status from "../src/tenant/status/status.ts";
 import { applyDirectory } from "./directory.ts";
 import { expectFixtureAnswer } from "./domain-replay.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
+import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import * as Rules from "./fixtures/rules.ts";
 import * as Protection from "../src/protection/protection.ts";
@@ -501,6 +503,49 @@ describe("issues over HTTP", () => {
       (await call(stub, OWNER, "POST", "/issues/versions/delete", revision))
         .status,
     ).toBe(404);
+    // What was deleted and can be restored, newest first, for triage (githost#735).
+    for (const name of ["stale", "staler"]) {
+      expect(
+        (await call(stub, OWNER, "PUT", "/labels/" + name, { color: "ededed" }))
+          .status,
+      ).toBe(200);
+      expect(
+        (await call(stub, OWNER, "DELETE", "/labels/" + name)).status,
+      ).toBe(204);
+      // Two deletes in one millisecond would have no order.
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    const made = await call(stub, OWNER, "POST", "/milestones", {
+      title: "Gone",
+    });
+    const gone = (made.body as { number: number }).number;
+    expect(
+      (await call(stub, OWNER, "DELETE", "/milestones/" + String(gone))).status,
+    ).toBe(204);
+    const labelsGone = await call(stub, OWNER, "GET", "/issues/deleted/labels");
+    expect(labelsGone.status).toBe(200);
+    expect(labelsGone.body).toMatchObject({
+      items: [{ name: "staler" }, { name: "stale" }],
+      more: false,
+    });
+    // Each says when it was deleted.
+    const [later, earlier] = (
+      labelsGone.body as { items: { deletedAt: number }[] }
+    ).items;
+    expect(later?.deletedAt).toBeGreaterThan(earlier?.deletedAt ?? Infinity);
+    expect(
+      (await call(stub, OWNER, "GET", "/issues/deleted/labels?limit=1")).body,
+    ).toMatchObject({ items: [{ name: "staler" }], more: true });
+    expect(
+      (await call(stub, OWNER, "GET", "/issues/deleted/milestones")).body,
+    ).toMatchObject({
+      items: [{ number: gone, title: "Gone" }],
+      more: false,
+    });
+    for (const what of ["labels", "milestones"])
+      expect(
+        (await call(stub, OTHER, "GET", "/issues/deleted/" + what)).status,
+      ).toBe(403);
     expect((await call(stub, OWNER, "GET", "/issues/abc")).status).toBe(404);
     expect(
       (await call(stub, OWNER, "POST", "/issues", { title: 3 })).status,
@@ -547,6 +592,60 @@ describe("issues over HTTP", () => {
 });
 
 describe("deleting an issue (githost#551)", () => {
+  it("takes it out of its owner's search and lists, and a restore puts it back with its text", async () => {
+    const base = fakes(new Map());
+    const sent: Record<string, unknown>[] = [];
+    const f: Fakes = {
+      ...base,
+      ports: {
+        ...base.ports,
+        tenant: {
+          ...base.ports.tenant,
+          deliver: (tenantId, batch) => {
+            sent.push(...batch.events.map((e) => ({ ...e })));
+            return base.ports.tenant.deliver(tenantId, batch);
+          },
+        },
+      },
+    };
+    const { stub, repoId } = await repo("public", f);
+    await call(stub, OWNER, "POST", "/issues", {
+      title: "A secret in the title",
+      body: "And a token in the body.",
+    });
+    await call(stub, OWNER, "POST", "/issues/1/comments", {
+      body: "Quoting the token.",
+    });
+    await drained(stub);
+
+    sent.length = 0;
+    await call(stub, OWNER, "DELETE", "/issues/1");
+    await drained(stub);
+    expect(sent).toContainEqual(
+      expect.objectContaining({ type: "review/removed", repoId, number: 1 }),
+    );
+    expect(sent.map((e) => e["type"])).not.toContain("review/upsert");
+    // Nothing the delete sends carries what was deleted.
+    expect(JSON.stringify(sent)).not.toMatch(/secret|token/);
+
+    sent.length = 0;
+    await call(stub, OWNER, "POST", "/issues/1/restore");
+    await drained(stub);
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        type: "review/upsert",
+        entry: expect.objectContaining({
+          number: 1,
+          title: "A secret in the title",
+        }) as unknown,
+        text: {
+          body: "And a token in the body.",
+          comments: "Quoting the token.",
+        },
+      }),
+    );
+  });
+
   it("hides it from an admin's delete, restores it as it was, and purges it for good, its number kept", async () => {
     const f = fakes(new Map([[MEMBER, "write"]]));
     const { stub } = await repo("public", f);
@@ -918,6 +1017,50 @@ describe("team mentions over HTTP", () => {
       "expandTeams " +
         Array.from({ length: 10 }, (_, i) => "t" + String(i)).join(","),
     ]);
+  });
+
+  it("lets a proposal's author apply suggestions only while they may push it again", async () => {
+    const roles = new Map<number, Reach.RoleAnswer["role"]>([
+      [MEMBER, "write"],
+    ]);
+    const f = fakes(roles);
+    let blocked = false;
+    const { stub, repoId } = await repo("public", {
+      ...f,
+      ports: {
+        ...f.ports,
+        tenant: {
+          ...f.ports.tenant,
+          role: async (t, q) => ({
+            ...(await f.ports.tenant.role(t, q)),
+            blocked,
+          }),
+        },
+      },
+    });
+    const opened = await call(stub, MEMBER, "POST", "/pulls", {
+      title: "Wrap the header",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    expect(opened.status).toBe(201);
+    // As a push to refs/for leaves it: a topic, and no branch.
+    await runInDurableObject(stub, (_i: RepoDomain, state) => {
+      state.storage.sql.exec("UPDATE pulls SET topic = 'wrap'");
+    });
+    const apply = async (): Promise<number> =>
+      (
+        await call(stub, MEMBER, "POST", "/pulls/1/suggestions", {
+          comments: [999],
+        })
+      ).status;
+    // Allowed, and there's no such comment.
+    expect(await apply()).toBe(404);
+    blocked = true;
+    expect(await apply()).toBe(403);
+    blocked = false;
+    roles.set(MEMBER, "read");
+    expect(await apply()).toBe(403);
   });
 
   it("tells a team from an edit that adds it, a pull request, a review's parts and a line comment, never from a draft", async () => {
@@ -2459,6 +2602,86 @@ describe("mods' runs over HTTP", () => {
     expect((await call(priv.stub, null, "GET", "/push-hooks")).status).toBe(
       404,
     );
+  });
+});
+
+describe("what a repository's mods may send, over HTTP", () => {
+  it("is an administrator's to grant and to widen; a writer lists it and takes it back", async () => {
+    const ADMIN = OTHER;
+    const { stub } = await repo(
+      "private",
+      fakes(
+        new Map([
+          [MEMBER, "write"],
+          [ADMIN, "admin"],
+        ]),
+      ),
+    );
+    await runInDurableObject(stub, async (instance: RepoDomain) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("not constructed");
+      await CiSecretsOps.putSecret(
+        { context, claims: undefined, iss: undefined },
+        "TOKEN",
+        await CiSecretsOps.sealedFor(context, "v"),
+        1,
+      );
+    });
+    const path = "/push-hooks/secrets/TOKEN";
+    const first = { origins: ["https://api.example.com"] };
+    const wider = {
+      origins: ["https://api.example.com", "https://elsewhere.example.com"],
+    };
+    const origins = async (): Promise<unknown> => {
+      const listed = await call(stub, MEMBER, "GET", "/push-hooks/secrets");
+      expect(listed.status).toBe(200);
+      return (listed.body as { secrets: { origins: string[] }[] }).secrets.map(
+        (s) => s.origins,
+      );
+    };
+    const onToken = async (secrets: "read" | "write"): Promise<number> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...user(ADMIN),
+          token: {
+            id: "t1",
+            scopes: { contents: "write", secrets },
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+        },
+      });
+      const res = await stub.fetch("https://repo" + path, {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(wider),
+      });
+      await res.text();
+      return res.status;
+    };
+
+    // A new grant: not a writer's, nor an administrator's on a token that can't write secrets.
+    expect((await call(stub, MEMBER, "PUT", path, first)).status).toBe(403);
+    expect(await onToken("read")).toBe(403);
+    expect(await origins()).toEqual([]);
+    expect((await call(stub, ADMIN, "PUT", path, first)).status).toBe(201);
+    // Nor are new origins for one that's granted.
+    expect((await call(stub, MEMBER, "PUT", path, wider)).status).toBe(403);
+    expect(await onToken("read")).toBe(403);
+    expect(await origins()).toEqual([first.origins]);
+    expect(await onToken("write")).toBe(204);
+    expect(await origins()).toEqual([wider.origins]);
+    // Taking it back only narrows.
+    expect((await call(stub, MEMBER, "DELETE", path)).status).toBe(204);
+    expect(await origins()).toEqual([]);
   });
 });
 
@@ -4228,6 +4451,51 @@ describe("labels and milestones in rows, beside few issues and many", () => {
     await at("DELETE /labels/:name", "DELETE", "/labels/defect");
     return out;
   }
+
+  it("reads a page of the deleted ones for its size, however many were deleted (githost#735)", async () => {
+    const { stub } = await repo("public", fakes());
+    const figures: string[] = [];
+    const seen = new Map<string, number>();
+    let made = 0;
+    for (const many of [25, 60]) {
+      for (; made < many; made++) {
+        const label = "/labels/l" + String(made);
+        await call(stub, OWNER, "PUT", label, { color: "ededed" });
+        await call(stub, OWNER, "DELETE", label);
+        const m = await call(stub, OWNER, "POST", "/milestones", {
+          title: "M" + String(made),
+        });
+        const { number } = m.body as { number: number };
+        await call(stub, OWNER, "DELETE", "/milestones/" + String(number));
+      }
+      await drained(stub);
+      for (const what of ["labels", "milestones"])
+        for (const limit of [1, 20]) {
+          const path = "/issues/deleted/" + what;
+          const used = await rowsOf(stub, async () => {
+            const r = await call(
+              stub,
+              OWNER,
+              "GET",
+              path + "?limit=" + String(limit),
+            );
+            expect(r.body).toMatchObject({ more: true });
+          });
+          const rows = OBJECT_ROUTES.RepoDomain?.find(
+            (r) => r.method === "GET" && r.path === path,
+          )?.rows;
+          if (rows === undefined) throw new Error(path + " declares no rows");
+          const key = what + " " + String(limit);
+          figures.push(key + " of " + String(many) + ": " + String(used.read));
+          expect(used.read, key).toBeLessThanOrEqual(
+            rows.read + (limit + 1) * (rows.each?.read ?? 0),
+          );
+          expect(used.read, key).toBe(seen.get(key) ?? used.read);
+          seen.set(key, used.read);
+        }
+    }
+    console.info(figures.join("\n"));
+  });
 
   it("holds each to its rows, the same at 3 issues and at 60", async () => {
     const small = await measured(3);

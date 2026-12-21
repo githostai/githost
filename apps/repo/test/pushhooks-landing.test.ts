@@ -26,15 +26,15 @@ describe("starting an agent", () => {
       why({ kind: "token", id: "t", limited: false }),
       why({ kind: "token", id: "t", limited: false, ...grant }, agent),
       why({ kind: "session", ...grant }, agent),
-    ]).toEqual([null, null, null, null]);
+      // An app a person connected is that person (githost#583).
+      why({ kind: "connector", id: "app" }),
+    ]).toEqual([null, null, null, null, null]);
     expect([
       why({ kind: "token", id: "t", limited: true, ...grant }),
-      why({ kind: "connector", id: "app" }),
       why({ kind: "job" }),
       PushHooksLanding.cannotStart(Acts.nobody),
     ]).toEqual([
       expect.stringContaining("a fine-grained token"),
-      expect.stringContaining("a connected app"),
       expect.stringContaining("no one's own credential"),
       expect.stringContaining("doesn't know who put register.ts in place"),
     ]);

@@ -9972,6 +9972,7 @@ jobs:
         "/settings/tokens",
         "/settings/tokens?new=1",
         "/settings/tokens/ending",
+        "/settings/blocked_users",
       ]) {
         const r = await b.get(path);
         expect(r.status === 200, `${path}: ${r.status}`);
@@ -11565,6 +11566,21 @@ jobs:
           x.status === 303 && x.location!.includes("done="),
           `${what}: ${x.status} ${x.location}`,
         );
+      const blocked = `${page}/blocked_users`;
+      ok(await b.post(blocked, { action: "block", login: "hale" }), "a block");
+      const list = await b.get(blocked);
+      const listed = /name="id" value="(\d+)"/.exec(list.html)?.[1] ?? "";
+      expect(listed !== "", `${blocked}: hale isn't listed`);
+      v = await audit(blocked, list.html);
+      expect(v.length === 0, v.join("\n    "));
+      ok(
+        await b.post(blocked, {
+          action: "unblock",
+          id: listed,
+          login: "hale",
+        }),
+        "an unblock",
+      );
       ok(await b.post(privileges, { role: "read" }), "base permissions");
       expect(
         /<option value="read" selected/.test((await b.get(privileges)).html),
@@ -12082,6 +12098,13 @@ jobs:
         theirs.html.includes("guild-triage") &&
           theirs.html.includes('href="/agents/stopped?mine=1"'),
         "guild's agents that aren't running don't list guild-triage, or lead back to Yours",
+      );
+      // githost never ran a session for it, which isn't to say it never worked (#675).
+      expect(
+        theirs.html.includes("No session on githost") &&
+          theirs.html.includes('aria-label="Start guild-triage"') &&
+          !theirs.html.includes("Never started"),
+        "an agent githost ran no session for doesn't say so, or offer Start",
       );
       const mine = await mb.get("/agents/stopped?mine=1");
       expect(
@@ -17062,6 +17085,17 @@ jobs:
         // Where this serve can't make one, the page still reads as for a name that isn't theirs.
         await b.get(`/codespaces/${name ?? "none-0000000000000000"}/settings`);
         await b.get("/codespaces?select=1");
+        // Every terminal on one page, at its worst: one on a repository, so its name and whether she still
+        // reads it are read too. More of them are the same reads. Then a press there.
+        const terminals = await b.get("/codespaces/terminals");
+        expect(
+          terminals.status === 200,
+          `/codespaces/terminals: ${String(terminals.status)}`,
+        );
+        await b.post("/codespaces/terminals", {
+          action: "stand-by",
+          name: name ?? "none-0000000000000000",
+        });
       });
       // Secrets and variables: each level's list and new-secret form, and one secret's
       // form with what it's selected for (the most a page reads), then a refused save.
