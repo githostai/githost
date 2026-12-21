@@ -38,7 +38,12 @@ import {
 } from "@githost/lib/agent-size";
 import { waitsForPlace, type MachineState } from "@githost/lib/machine-state";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { accountsByIds, isAgentId, repoByName } from "@githost/directory/read";
+import {
+  accountsByIds,
+  isAgentId,
+  namedByIds,
+  repoByName,
+} from "@githost/directory/read";
 import { meetEffort, meetModels } from "@githost/lib/grant";
 import * as Goal from "../goal/goal.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
@@ -554,10 +559,17 @@ function compactNow(context: Account.Context): Session.Compact {
  * a move writes the session's row alone, and its open session is read once for all of it. Call it in the
  * transaction of the change. Whether its home is told, which queues the stream's delivery.
  */
-function recompact(context: Account.Context): boolean {
+function recompact(
+  context: Account.Context,
+  /** A session of the agent as the change left it: the open one when it's live (SessionSql.isLive). */
+  known?: Session.Val,
+): boolean {
   const { sql } = context;
   const accountId = context.entity.accountId;
-  const open = SessionSql.selectOpen(sql, accountId);
+  const open =
+    known !== undefined && SessionSql.isLive(known)
+      ? known
+      : SessionSql.selectOpen(sql, accountId);
   const next = SessionSql.compactOf(sql, accountId, open);
   const before = SessionSql.takeCompactBefore(sql) ?? next;
   const row = SessionSql.ensureState(sql, accountId);
@@ -569,7 +581,12 @@ function recompact(context: Account.Context): boolean {
     before.state !== next.state ||
     before.since !== next.since ||
     before.session !== next.session;
-  const told = moved || said !== row.stopped;
+  // Why its run isn't working changes without a move when a sleeping session's wake is refused.
+  const told =
+    moved ||
+    said !== row.stopped ||
+    before.cause !== next.cause ||
+    before.last !== next.last;
   // Between turns is said of the session as it was: a move of its state is past it.
   const resting = moved ? null : row.restingSince;
   const listed =
@@ -745,7 +762,7 @@ function aboutOf(
  */
 function recordRun(
   context: Account.Context,
-  compact: Session.Compact,
+  compact: Session.Run,
   stopped: Ingest.AgentStopped | null,
   resting: number | null,
   open: Session.Val | undefined,
@@ -770,6 +787,8 @@ function recordRun(
       since: compact.since,
       session: compact.session,
       resting: compact.state === "running" ? resting : null,
+      cause: compact.cause,
+      last: compact.last,
       asks: asks?.account ?? null,
       asksAt: asks === null || rest === null ? null : rest.at,
       // What it asked on: a message, or a mention in a repository's issue or pull request.
@@ -6523,7 +6542,7 @@ async function sessionMoved(
     // Delivered to its home off this request (1, from the queue): recorded alone, a moment waited for
     // whatever else of the agent's was next delivered, and most never reached its timeline. Any move
     // sends what's still waiting. The run's own delivery (recompact) is this one too.
-    if (!recompact(context)) StreamOps.schedulePending(context, now);
+    if (!recompact(context, after)) StreamOps.schedulePending(context, now);
     if (after?.state === "asleep" && until !== null)
       QueueSql.enqueue(
         context.sql,
@@ -6840,9 +6859,7 @@ async function wakeCanceled(
   if (budget.spentAt !== null)
     return not("budget", { wake: false, why: "budget" });
   const starter = canceled.startedBy;
-  const login = (await accountsByIds(context.directory, [starter])).get(
-    starter,
-  )?.login;
+  const login = await starterLogin(context, starter);
   if (login === undefined) return not("its starter is gone");
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [
@@ -6901,6 +6918,19 @@ async function wakeCanceled(
 }
 
 /**
+ * Who started a session, by login: a person's, or an agent's (githost#279). An agent's id is never an
+ * account's, so `accountsByIds` alone reads an agent that started it as gone. One directory read.
+ */
+async function starterLogin(
+  context: Account.Context,
+  starter: number,
+): Promise<string | undefined> {
+  const named = await namedByIds(context.directory, [starter]);
+  return (isAgentId(starter) ? named.agents : named.accounts).get(starter)
+    ?.login;
+}
+
+/**
  * Started again after a stop of everyone under one above it (stop-walk-ops.ts resume): the session
  * that stop ended at work, `stopped`, goes on with its conversation, on the standing of whoever started
  * it as they stand now, as after a cancel (wakeCanceled). `ending`: that session hasn't ended yet. Why
@@ -6951,9 +6981,7 @@ async function goOnAfterStop(
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };
   const starter = last.startedBy;
-  const login = (await accountsByIds(context.directory, [starter])).get(
-    starter,
-  )?.login;
+  const login = await starterLogin(context, starter);
   const agent = isAgentId(starter);
   const [by] =
     login === undefined
@@ -7024,9 +7052,7 @@ async function startElsewhere(
 ): Promise<Session.WakeCheck | undefined> {
   const { context } = access;
   const starter = live.startedBy;
-  const login = (await accountsByIds(context.directory, [starter])).get(
-    starter,
-  )?.login;
+  const login = await starterLogin(context, starter);
   if (login === undefined) return stays("its starter is gone");
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [

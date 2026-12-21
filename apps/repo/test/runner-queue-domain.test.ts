@@ -5080,6 +5080,26 @@ describe("a container runner", () => {
       spec: { kind: "wake", agent: firstJob("c-1").spec.agent, session: "c-1" },
     });
 
+  it("tells the cause the engine named for a container it couldn't start (githost#712)", async () => {
+    const { f, said } = await asleep();
+    f.booted = {
+      kind: "refused",
+      error: "its secrets couldn't be read: githost answered 404",
+      cause: "secrets-unread",
+    };
+    await wake();
+    await later(0);
+    await later(0);
+    expect(f.sent.slice(said)).toMatchObject([
+      {
+        session: "c-1",
+        state: "asleep",
+        why: "failed: githost couldn't run it: its secrets couldn't be read: githost answered 404",
+        cause: "secrets-unread",
+      },
+    ]);
+  });
+
   it("says why an asleep session's container couldn't start to wake it, once, and it can be woken again", async () => {
     const { f, said } = await asleep();
     f.booted = { kind: "refused", error: "no containers run here" };

@@ -1,6 +1,7 @@
 // What an agent's start form says before its first start (githost#648): where it works, and any repository
 // it was named for and can't work in, so nobody gives it work it can't reach.
 import type { MayDo, MaySentence } from "./account/may-do.ts";
+import { notGivenWords } from "./new-agent.ts";
 
 export interface FirstStart {
   /** The agent, as a repository's Collaborators page is asked to add it. */
@@ -36,7 +37,7 @@ export function firstStart(q: {
   readonly made: string | null;
   readonly without: readonly string[];
   readonly part: readonly string[];
-  /** Each `owner/name:why` that couldn't be named once it was made. */
+  /** Each `owner/name:key` that couldn't be named once it was made: a NotGiven key, whose words are written here. */
   readonly refused?: readonly string[] | undefined;
   readonly has: readonly string[] | null;
   /** Whose agent it is; null for an organization's, whose grant is all the access it needs. */
@@ -82,8 +83,11 @@ export function firstStart(q: {
     takesPart,
     opensPulls: q.may?.opensPulls === true && !none,
     notNamed: (q.refused ?? []).flatMap((r) => {
-      const at = r.indexOf(":");
-      return at > 0 ? [{ name: r.slice(0, at), why: r.slice(at + 1) }] : [];
+      const at = r.lastIndexOf(":");
+      const org = q.person === null ? (q.login.split("/")[0] ?? null) : null;
+      return at > 0
+        ? [{ name: r.slice(0, at), why: notGivenWords(r.slice(at + 1), org) }]
+        : [];
     }),
     modelUnset: q.made === "no-model",
     tokens: q.tokens,

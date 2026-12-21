@@ -116,9 +116,14 @@ all.
   answer; who said not yet, when and why, kept until it's answered again or the goal is changed; and, once it's done,
   "Asked for: … It's done.", with who called it done on the line under it. "Done" never stands without who called it.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
-- **While it's in a turn, the header says "It needs nothing from you"** to whoever answers for it, when it hasn't
-  written to them and its goal isn't waiting on their Done or Not yet. Never between turns or once it's gone quiet, since an agent that's stuck without saying so looks
-  the same as one getting on.
+- **What it needs from you is the header's second line.** A goal that says it's done, to someone who may answer it,
+  puts **Waiting for you** in the badge in place of Working, timed from when it said so, and "It says it's done, and
+  waits for your Done or Not yet." under it, adding "It's still working meanwhile." if it is. The goal's words stay
+  in the goal row, not the header. While it's in a turn with nothing asked of them, the line is "It needs nothing from
+  you." Never between turns or once it's gone quiet, since an agent that's stuck without saying so looks the same as
+  one getting on. Only the goal's own words are underlined in its row; where it stands follows them.
+- **Buttons stay one line at every width,** the same height as the header's: none takes a phone's 44px minimum on
+  its own, which made them taller than everything beside them.
 - **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`). The
   section further down that lists each push, pull request, issue and review is "What it did".
   It reads the agent's newest pull request or push, whichever is later: merged and when, in an open pull request, or

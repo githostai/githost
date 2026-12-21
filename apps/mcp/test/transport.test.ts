@@ -196,6 +196,10 @@ describe("the transport", () => {
     expect([tool.status, at(tool.body, "error", "code")]).toEqual([
       200, -32602,
     ]);
+    // It may be one the client's older list still names (githost#710).
+    expect(String(at(tool.body, "error", "message"))).toContain(
+      "reconnect githost's MCP server",
+    );
     const modern = await rpc(w, { token, method: "prompts/list" });
     expect([modern.status, at(modern.body, "error", "code")]).toEqual([
       404, -32601,
