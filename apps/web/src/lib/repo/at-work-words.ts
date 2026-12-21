@@ -84,3 +84,21 @@ export function changed(
       .map((r) => r.agent),
   };
 }
+
+/**
+ * Whether the list as REST answers it (`GET …/agents/now`) has other statuses than these rows. An
+ * answer that isn't that list counts as moved: the page itself then says how things stand.
+ */
+export function listMoved(rows: readonly RowAt[], answer: unknown): boolean {
+  if (!Array.isArray(answer) || answer.length !== rows.length) return true;
+  const was = new Map(rows.map((r) => [r.agent, r.at]));
+  return answer.some((x: unknown) => {
+    const { agent, at } = Object(x) as Readonly<Record<string, unknown>>;
+    const login: unknown = Reflect.get(Object(agent), "login");
+    return (
+      typeof login !== "string" ||
+      typeof at !== "string" ||
+      was.get(login) !== Date.parse(at)
+    );
+  });
+}
