@@ -427,7 +427,8 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "may-be-dropped",
     why: "A code index build, marked by a push to HEAD's branch or a query that found the index behind: ordered against the pack jobs, one at a time. Lost, its mark stays set and the next job's end, push or query sends it again; only the index's freshness waits. Its one call starts the Container job; a failed start is recorded and marked again, never thrown.",
     cost: 1,
-    rows: { read: 50, written: 17 },
+    // The pack list when it isn't kept in memory, a row a pack, and 13 read past it (commit-removed.test.ts, 57 packs).
+    rows: { read: 20 + LISTED_MOST, written: 17 },
   },
   "packs/mirror": {
     kind: "may-be-dropped",
@@ -435,9 +436,9 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     cost: 2,
     // Its items are the refs it pushes, a row each, MAX_TAGS tags and the default branch at most.
     // Past them, 9 read and 8 written (mirror.test.ts, 2 tags and 200), and the pack list when
-    // it isn't kept in memory, a row a pack: 60 holds about 50.
+    // it isn't kept in memory, a row a pack.
     rows: {
-      read: 60,
+      read: 12 + LISTED_MOST,
       written: 15,
       each: { read: 1, written: 0, most: MirrorOps.MAX_TAGS + 1 },
     },

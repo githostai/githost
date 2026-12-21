@@ -3487,6 +3487,70 @@ export class RepoDomain {
       );
       return listed(shown, (i) => i.state, url.searchParams.get("state"));
     }
+    // Those deleted lately, for triage.
+    if (url.pathname === "/issues/deleted/labels")
+      return json({
+        items: [{ ...label(9, "wontfix", "5319e7"), deletedAt: now - 30 * H }],
+        more: false,
+      });
+    if (url.pathname === "/issues/deleted/milestones")
+      return json({
+        items: [
+          {
+            ...milestones[0],
+            number: 9,
+            title: "v0.5",
+            deletedAt: now - 30 * H,
+          },
+        ],
+        more: false,
+      });
+    // A label saved (made, or changed by its old name) or deleted; a milestone read, made, changed or deleted.
+    const labelAt = /^\/labels\/([^/]+)$/.exec(url.pathname);
+    if (labelAt !== null && request.method === "PUT") {
+      const b = (await request.json()) as {
+        newName?: string;
+        color?: string;
+        description?: string | null;
+      };
+      const was = decodeURIComponent(labelAt[1] ?? "");
+      if ((b.newName ?? was) === "docs" && was !== "docs")
+        return json(
+          {
+            type: "validation",
+            message: "a label named docs is already here",
+            status: "422",
+          },
+          422,
+        );
+      return json({
+        ...BUG,
+        name: b.newName ?? was,
+        color: b.color ?? BUG.color,
+        description: b.description ?? null,
+      });
+    }
+    if (labelAt !== null && request.method === "DELETE")
+      return new Response(null, { status: 204 });
+    const milestoneAt = /^\/milestones\/(\d+)$/.exec(url.pathname);
+    if (milestoneAt !== null) {
+      const m = milestones.find((x) => x.number === Number(milestoneAt[1]));
+      if (m === undefined)
+        return json(
+          { type: "not-found", message: "no such milestone", status: "404" },
+          404,
+        );
+      if (request.method === "DELETE")
+        return new Response(null, { status: 204 });
+      if (request.method === "PATCH")
+        return json({ ...m, ...((await request.json()) as object) });
+      return json(m);
+    }
+    if (request.method === "POST" && url.pathname === "/milestones")
+      return json(
+        { ...milestones[0], number: 3, ...((await request.json()) as object) },
+        201,
+      );
     if (url.pathname === "/labels") {
       // Searched (`q`), as a Picker with its total; else a page.
       const q = url.searchParams.get("q");
