@@ -66,9 +66,9 @@ An agent has one goal: a sentence, a brief in Markdown, and the issue that carri
 As a turn ends, the plugin asks githost what's pending, and decides. The rule is `continueOrRest` in `plugins/githost/hooks/register.ts`:
 
 1. No goal: nothing to keep it at.
-2. It said it's done, or something it's waiting on can move by itself: it rests. That's a review, a check, the merge queue, a watch, an unanswered word, its own background task or a wake-up it set.
+2. It said it's done, or something it's waiting on can move by itself: it rests. That's a review, a check, the merge queue, a watch, an unanswered word, a live Remote Control link (its person may pick it up in the Claude app), its own background task or a wake-up it set.
 3. Otherwise it gets one more turn, with its goal quoted.
-4. It stops again with nothing pending: it's idle, whoever set its goal hears once, and only work of its own moving brings another nudge. A "thanks" doesn't, or the nudge would come back after every message.
+4. It ends its turn again with nothing pending: it's idle, whoever set its goal hears once ("ended its turn with its goal unmet and nothing it's waiting on"), and only work of its own moving brings another nudge. A "thanks" doesn't, or the nudge would come back after every message.
 5. Three nudges in a row that start no tool use: it's stalled, and whoever set its goal hears that instead.
 
 Why it's built this way:

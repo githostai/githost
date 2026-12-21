@@ -660,16 +660,17 @@ async function exportOnce(
       const file = join(dir, "tables", `${t.name}.jsonl`);
       const out = createWriteStream(file);
       out.write(JSON.stringify({ columns: t.columns }) + "\n");
-      let after = 0,
+      let after = "0",
         rows = 0;
       for (;;) {
+        // `next` as it came: a row number, or a table without rowids' key as JSON.
         const page = await c.json<{
           rows: unknown[];
-          next: number | null;
+          next: string | null;
           people: [number, string | null][];
         }>(
           "GET",
-          `${api}/export/${m.id}/tables/${encodeURIComponent(t.name)}?after=${after}`,
+          `${api}/export/${m.id}/tables/${encodeURIComponent(t.name)}?after=${encodeURIComponent(after)}`,
         );
         for (const r of page.rows) out.write(JSON.stringify(r) + "\n");
         for (const [id, login] of page.people) named.set(id, login);
@@ -906,7 +907,7 @@ async function startExport(
   full: string,
 ): Promise<Manifest> {
   try {
-    return await c.json<Manifest>("POST", `${api}/export`);
+    return await ready(c, api, full, await begin(c, api));
   } catch (e) {
     if (!(e instanceof DigestMismatch)) throw e;
     // Only an id read from a body that still parses: a changed byte could spell another export's id, a
@@ -917,8 +918,45 @@ async function startExport(
     log(
       `${full}: its export's start arrived changed (${id === undefined ? "its id unreadable, left to expire" : "dropped"}); once more on a fresh one`,
     );
-    return await c.json<Manifest>("POST", `${api}/export`);
+    return await ready(c, api, full, await begin(c, api));
   }
+}
+
+/** An export started, still preparing (202) where its repository's rows take more than the start. */
+type Started = Manifest | { id: string; preparing: true };
+
+const begin = (c: Client, api: string): Promise<Started> =>
+  c.json<Started>("POST", `${api}/export`, { ok: [201, 202] });
+
+/** How often a preparing export's manifest is read: each read also holds it. */
+const PREPARING_EVERY_MS = 2_000;
+
+/**
+ * The export's manifest once it's prepared: the repository counts its rows, and whom they name, a
+ * step at a time after the start (githost#662), and answers 202 until then.
+ */
+async function ready(
+  c: Client,
+  api: string,
+  full: string,
+  started: Started,
+): Promise<Manifest> {
+  let m = started;
+  const t0 = Date.now();
+  let told = t0;
+  while ("preparing" in m) {
+    await new Promise((r) => setTimeout(r, PREPARING_EVERY_MS));
+    m = await c.json<Started>("GET", `${api}/export/${m.id}`, {
+      ok: [200, 202],
+    });
+    if ("preparing" in m && Date.now() - told > 60_000) {
+      told = Date.now();
+      log(
+        `${full}: its export is still counting its rows, ${((Date.now() - t0) / 1000).toFixed(0)} s on`,
+      );
+    }
+  }
+  return m;
 }
 
 /**

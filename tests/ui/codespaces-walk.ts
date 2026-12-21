@@ -1,5 +1,4 @@
-// Codespaces of one's own (program#474), used signed in on a served githost with them open
-// (PEOPLES_CODESPACES=open), at 390 and 1440, light and dark, on made-up people and repositories: an
+// Codespaces of one's own (program#474), used signed in on a served githost, at 390 and 1440, light and dark, on made-up people and repositories: an
 // organization's owner chooses who may use them on its private repositories; a person finds New codespace
 // in a repository's Code menu, sees what an hour costs before making two, finds them on their page, opens
 // one's settings, and deletes one after reading what goes with it; somebody chosen makes one on the
@@ -36,7 +35,6 @@ const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
     PORT: new URL(BASE).port,
     ACCEPTANCE_TOKEN: "t" + code,
     ADMIN_CLAIM: code,
-    PEOPLES_CODESPACES: "open",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
