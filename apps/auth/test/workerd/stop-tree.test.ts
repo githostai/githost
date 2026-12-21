@@ -583,6 +583,18 @@ describe("stopping an agent with everyone under it", () => {
     });
     expect(may.status, JSON.stringify(may.body)).toBeLessThan(300);
     await storeRunner("person", false);
+    // And the computer it starts them on has it on its list.
+    await within(ACCOUNTS.person, (c) => {
+      c.sql
+        .exec(
+          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, ?) RETURNING runnerId",
+          ACCOUNTS.person,
+          lead,
+          ACCOUNTS.person,
+          Date.now(),
+        )
+        .toArray();
+    });
     const started = await as("person", scout, "POST", "/session", {
       runner: null,
       goal: null,
@@ -647,6 +659,18 @@ describe("stopping an agent with everyone under it", () => {
     });
     expect(may.status, JSON.stringify(may.body)).toBeLessThan(300);
     await storeRunner("person", false);
+    // And the computer it starts them on has it on its list.
+    await within(ACCOUNTS.person, (c) => {
+      c.sql
+        .exec(
+          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, ?) RETURNING runnerId",
+          ACCOUNTS.person,
+          lead,
+          ACCOUNTS.person,
+          Date.now(),
+        )
+        .toArray();
+    });
     const started = await as("person", scout, "POST", "/session", {
       runner: null,
       goal: null,
