@@ -177,6 +177,11 @@ interface GrantAnswer {
   readonly retiredAt: number | null;
 }
 
+/** `GET /reach/grants/:accountId/backup`: when the agent's access last ended at its home; null: never. */
+interface EndAnswer {
+  readonly endedAt: number | null;
+}
+
 /** `GET /reach/key-standing`: may an agent use a repository's keys now (reach-keys-ops.ts). */
 interface KeyQuery {
   readonly repoId: number;
@@ -981,6 +986,7 @@ export type {
   GrantScope,
   AgentGrant,
   AgentStop,
+  EndAnswer,
   GrantAnswer,
   RoleGrant,
   WhichBody,

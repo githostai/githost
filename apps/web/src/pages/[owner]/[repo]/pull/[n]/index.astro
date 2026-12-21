@@ -281,8 +281,9 @@ for (const r of [...verdictReviews].sort((a, b) => ms(a.submitted_at) - ms(b.sub
 const mine = me !== null ? latest.get(me.name) : undefined;
 const standing = [...latest.values()].filter((r) => r.state === "CHANGES_REQUESTED" || r.revision === pull.revision);
 const NOT_COUNTED = "Doesn't count toward merging: only reviews from those with write access do.";
-// Whose verdict the gate leaves out: only reviews from people with write access decide a merge.
-const leftOut = new Set(data.box.notCounted);
+// Whose verdict the gate leaves out: only reviews from people with write access decide a merge. Said only
+// while a merge is still to be decided: what the gate would say now of a merged pull's isn't what let it in.
+const leftOut = new Set(pull.state === "open" ? data.box.notCounted : []);
 const uncounted = new Set(page.verdicts.items.filter((v) => leftOut.has(v.author.accountId)).map((v) => who(v.author.accountId).login));
 const counting = standing.filter((r) => !uncounted.has(r.user.login));
 const notCounting = standing.filter((r) => uncounted.has(r.user.login));
