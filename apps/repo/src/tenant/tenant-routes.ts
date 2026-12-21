@@ -1681,9 +1681,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "listing")],
     subrequests: 2, // As /agents/listing.
     summary:
-      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
-    // A row each, then what /agents/listing costs for it (listing-words.test.ts).
-    rows: { read: 10, written: 0, each: { read: 11, written: 0, most: 100 } },
+      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service. &with_me=1: each with the caller's own conversation with it, as there.",
+    // A row each, then what /agents/listing costs for it (listing-words.test.ts); with the caller's
+    // conversation, its chain and two index seeks more.
+    rows: { read: 10, written: 0, each: { read: 18, written: 0, most: 100 } },
   },
   {
     aspect: "feed",

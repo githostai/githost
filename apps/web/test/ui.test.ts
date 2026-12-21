@@ -871,10 +871,10 @@ void describe("server rendering", () => {
     // How its newest session started, in the words every page shares (lib/started.ts).
     assert.match(page, /class="ah-line"[\s\S]*?started by/);
     // What it may use: a line in the header, then under More each key with Change (its own page),
-    // and ada's Claude login with Revoke, which asks first.
+    // and Remote Control with Turn off, which asks first.
     assert.match(
       page,
-      /class="ah-uses"[^>]*>Uses TILE_CDN_TOKEN in acceptance\/atlas, and holds your Claude login for Remote Control\./,
+      /class="ah-uses"[^>]*>Uses TILE_CDN_TOKEN in acceptance\/atlas\.</,
     );
     assert.match(
       page,
@@ -891,14 +891,14 @@ void describe("server rendering", () => {
     );
     assert.match(
       page,
-      /href="\/agents\/ada\/builder-1\?confirm=release#release"[^>]*>Revoke</,
+      /href="\/agents\/ada\/builder-1\?confirm=release#release"[^>]*>Turn off</,
     );
     const release = await (
       await get("/agents/ada/builder-1?confirm=release")
     ).text();
-    assert.match(release, /Take your Claude login back from builder-1\?/);
+    assert.match(release, /Turn Remote Control off for builder-1\?/);
     assert.match(release, /name="action" value="release"/);
-    assert.match(release, /turns Remote Control off for it/);
+    assert.match(release, /it gives back your Claude login/);
     // Starting it asks for no key: with no credential kept, it says where to set the secret, in a tab of its own.
     const start = await (
       await get("/agents/ada/builder-1?tab=sessions&start")
@@ -3671,13 +3671,14 @@ void describe("server rendering", () => {
       stopped,
       /Somebody gave it to the branch main after this began/,
     );
-    // Failed: why first, then that it may still be here, and asking again offered without a promise.
+    // Failed: which commit, as while it was removing; why, in words; then which part had happened.
     const failed = await (
       await fetch(`${at}/8`, { headers: { cookie } })
     ).text();
+    assert.doesNotMatch(failed, /Removal 8/);
     assert.match(
       failed,
-      /It didn(?:'|&#39;)t finish\.[\s\S]*storage couldn(?:'|&#39;)t be read\. The commit may still be here\./,
+      /It didn(?:'|&#39;)t finish: githost couldn(?:'|&#39;)t read the repository(?:'|&#39;)s storage\.[\s\S]*2 saved copies and pull requests had already lost it, and stay that way\. The commit may still be stored here\.[\s\S]*Ask again<\/a> to finish\./,
     );
     assert.equal(
       (await fetch(`${at}/99`, { headers: { cookie } })).status,
@@ -8137,7 +8138,7 @@ void describe("docs", () => {
     assert.equal(out.status, 200);
     // Any other island, signed out, draws nothing: sent to sign in, its fetch put the sign-in page,
     // h1 and all, inside a public repository's.
-    const other = await fetch(`${base}/_server-islands/RulesHere?e=x&p=y&s=z`, {
+    const other = await fetch(`${base}/_server-islands/ModsHere?e=x&p=y&s=z`, {
       redirect: "manual",
     });
     assert.equal(other.status, 200);

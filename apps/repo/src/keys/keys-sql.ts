@@ -4,6 +4,7 @@ import type { Migration } from "@githost/lib/migrate";
 import * as KeyPlace from "@githost/lib/key-place";
 import migration0014 from "../../migrations/keys/0014-tables.sql";
 import migration0015 from "../../migrations/keys/0015-users-count.sql";
+import migration0016 from "../../migrations/keys/0016-send-failed.sql";
 import type { Shape } from "@githost/lib/known-keys";
 import type * as Keys from "./keys.ts";
 
@@ -11,6 +12,7 @@ import type * as Keys from "./keys.ts";
 const migrations: readonly Migration[] = [
   { aspect: "keys", version: 14, name: "tables", sql: migration0014 },
   { aspect: "keys", version: 15, name: "users-count", sql: migration0015 },
+  { aspect: "keys", version: 16, name: "send-failed", sql: migration0016 },
 ];
 
 type KeyRow = {
@@ -658,35 +660,6 @@ function selectLastSent(
 }
 
 /** This object's name (`r7`), which its keys' ids start with; undefined before the first key. */
-function selectScope(sql: SqlStorage): string | undefined {
-  return sql
-    .exec<{ readonly scope: string }>(
-      "SELECT scope FROM keys_home WHERE one = 1",
-    )
-    .toArray()[0]?.scope;
-}
-
-/** The tries at sending audit copies that have failed in a row. */
-function selectSendFailed(sql: SqlStorage): number {
-  return (
-    sql
-      .exec<{ readonly failed: number }>(
-        "SELECT failed FROM keys_audit_send WHERE one = 1",
-      )
-      .toArray()[0]?.failed ?? 0
-  );
-}
-
-function putSendFailed(sql: SqlStorage, failed: number): void {
-  sql
-    .exec(
-      "INSERT INTO keys_audit_send (one, failed) VALUES (1, ?) " +
-        "ON CONFLICT (one) DO UPDATE SET failed = excluded.failed RETURNING one",
-      failed,
-    )
-    .toArray();
-}
-
 /** Rows of the record of use older than the cut that one new row clears, at most: more than it adds. */
 const PRUNE_USED = 3;
 
@@ -971,9 +944,6 @@ export {
   selectUsed,
   deleteAllWorkflows,
   deleteKeys,
-  putSendFailed,
-  selectScope,
-  selectSendFailed,
   deleteJob,
   deleteJobs,
   putJob,

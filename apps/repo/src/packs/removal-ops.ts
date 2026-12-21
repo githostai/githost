@@ -462,7 +462,7 @@ function answerOf(sql: SqlStorage, jobId: string | null): Answer | undefined {
     return {
       ok: false,
       state: "failed",
-      reason: job.lastError ?? "The engine refused the job without saying why",
+      reason: job.lastError ?? "githost couldn't read the repository's storage",
     };
   let result: ReturnType<typeof JobsOps.parseResult>;
   try {
@@ -504,6 +504,9 @@ function state(sql: SqlStorage, id: number): Removal.State | undefined {
     id,
     state: "failed",
     error,
+    commit: removal.commit,
+    confirmed: removal.confirmedAt !== null,
+    letGo: removal.letGo,
   });
   switch (removal.state) {
     case "looking":

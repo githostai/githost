@@ -229,6 +229,20 @@ type AuditWhat =
   | "key"
   /** Who may use a key. */
   | "key-use"
+  /**
+   * A secret that machines or workflows get (`for`: `codespaces` or `actions`), `on` the repository or the account
+   * it's kept at: its name, its version (or `updatedAt`), and which repositories and agents get it, by rule. Its
+   * name is in the entry, not in audit_names, since it has no other id: whoever names one after something
+   * private puts that here. Never its value.
+   */
+  | "secret"
+  /** A repository, or a person's agent, a secret is selected for (`name`, `for`), given or taken away. */
+  | "secret-use"
+  /**
+   * The repository's mods, `on` it: the register.ts that landed (`file`, its blob), what they may do (and whether it
+   * `declared` that, or gets the default), the agents they start, and the commit and pull request it came by. By whoever landed it, since they answer for what its hooks do.
+   */
+  | "mods"
   | "computer-use"
   /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
   | "codespaces"
@@ -316,9 +330,16 @@ type AuditWhat =
 interface AuditWho {
   /**
    * `workflows`: a repository's CI workflows, by the repository's keys scope (`r12`), given a key. `mirror`:
-   * its mirror (githost's own push of it to GitHub), by the same scope, given a key.
+   * its mirror (githost's own push of it to GitHub), by the same scope, given a key. `repository`: one a
+   * secret is selected for.
    */
-  readonly kind: "account" | "team" | "everyone" | "workflows" | "mirror";
+  readonly kind:
+    | "account"
+    | "team"
+    | "everyone"
+    | "workflows"
+    | "mirror"
+    | "repository";
   readonly id: number | string;
 }
 
@@ -404,6 +425,7 @@ interface AuditListed {
   readonly teams: readonly AuditNamedAccount[];
   /** The Project it's `on`, by its title as now: the Tenant reads it from the directory (none when it's gone). */
   readonly projects: readonly AuditNamedAccount[];
+  /** The repository it's on, or the one a secret is selected for (`who`), by name; null when it names none, or its name isn't known. */
   readonly repository: string | null;
   /** The email of the way to sign in it's about; null when it's about none, or that's not known. */
   readonly signIn: string | null;
