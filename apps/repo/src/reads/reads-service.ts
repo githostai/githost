@@ -124,8 +124,7 @@ function readerOf(
     throw new HttpError({
       status: 401,
       type: "unauthenticated",
-      message:
-        "The merged reads are a reader's: on a person's, an agent's or a connector's seal",
+      message: "Requires authentication",
     });
   const p = acting.claims;
   return {

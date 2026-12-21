@@ -116,25 +116,31 @@ async function repository(
   started: JobRequest[],
   engine: { down: boolean } = { down: false },
 ): Promise<string[]> {
-  await runInDurableObject(stub(repoId), (instance: RepoDomain) => {
-    instance.ports = {
-      ...instance.portsOf(reads(env.directory)),
-      engine: {
-        ...noEngine,
-        async putRoots(_granted, key, roots, bytes) {
-          const text = await new Response(roots).text();
-          expect(text.length).toBe(bytes);
-          stored.set(key, text === "" ? [] : text.trimEnd().split("\n"));
+  await runInDurableObject(
+    stub(repoId),
+    (instance: RepoDomain, { storage }) => {
+      // What's due is the test's to run (step, or the object's alarm called by name). On a busy machine
+      // the runtime's own alarm ran it first, between two of the test's steps.
+      storage.setAlarm = () => Promise.resolve();
+      instance.ports = {
+        ...instance.portsOf(reads(env.directory)),
+        engine: {
+          ...noEngine,
+          async putRoots(_granted, key, roots, bytes) {
+            const text = await new Response(roots).text();
+            expect(text.length).toBe(bytes);
+            stored.set(key, text === "" ? [] : text.trimEnd().split("\n"));
+          },
+          async startJob(req) {
+            started.push(req);
+            await attest(req);
+            if (engine.down) throw new Error("engine unreachable");
+            return { job_id: req.job_id, forgotten: [] };
+          },
         },
-        async startJob(req) {
-          started.push(req);
-          await attest(req);
-          if (engine.down) throw new Error("engine unreachable");
-          return { job_id: req.job_id, forgotten: [] };
-        },
-      },
-    };
-  });
+      };
+    },
+  );
   const construct = await testSeal({
     iss: "repo",
     key: TEST_KEYS.repoPrivate,
@@ -617,7 +623,10 @@ describe("reclaim", () => {
     });
     await step(9250);
     const again = started[1];
-    if (again?.job.kind !== "scan") throw new Error("no second scan");
+    if (again?.job.kind !== "scan")
+      throw new Error(
+        "no second scan: " + started.map((r) => r.job.kind).join(", "),
+      );
     const second = again.job.reach;
     await reportAndSwap(9250, again, {
       ok: true,
@@ -633,6 +642,96 @@ describe("reclaim", () => {
       expect(PacksSql.selectReach(c.sql)?.key).toBe(reach);
       expect(garbageAll(c.sql)).toContain(second);
     });
+  });
+
+  it("keeps the hash a scan gives its reachable set, and scans once, ahead of a rewrite, when the engine finds the set changed", async () => {
+    const started: JobRequest[] = [];
+    const [p0, p1] = await repository(9281, 2, started);
+    if (p0 === undefined || p1 === undefined) throw new Error("two packs");
+    const found = (key: string, unreachable: number) => ({
+      key,
+      bytes: 1000,
+      live: 1000 - unreachable,
+      unreachable,
+      hidden: 0,
+      duplicates: 0,
+    });
+    const scanned = async (
+      at: number,
+      reachSha256: string,
+      unreachable: number,
+    ): Promise<string> => {
+      await step(9281);
+      const scan = started[at];
+      if (scan?.job.kind !== "scan")
+        throw new Error(
+          "no scan started: " + started.map((r) => r.job.kind).join(", "),
+        );
+      await reportAndSwap(9281, scan, {
+        ok: true,
+        kind: "scan",
+        value: {
+          packs: [found(p0, 0), found(p1, unreachable)],
+          reachable: 25,
+          missing: 0,
+          reach: scan.job.reach,
+          reachSha256,
+        },
+      });
+      return scan.job.reach;
+    };
+    // p1 is half unreachable, so a rewrite of it is due after the scan.
+    const reach = await scanned(0, "a".repeat(64), 600);
+    await inRepo(9281, (c) => {
+      expect(PacksSql.selectReadable(c.sql)).toEqual({
+        reach,
+        reachSha256: "a".repeat(64),
+        fresh: [],
+      });
+      expect(ReclaimOps.state(c.sql, 9281).reach_sha256).toBe("a".repeat(64));
+      // The scan ended long enough ago for another.
+      PacksSql.setScannedAt(c.sql, Date.now() - 3_600_000);
+    });
+    const tell = async (key: string): Promise<unknown> => {
+      const token = await testSeal({
+        iss: "repo",
+        key: TEST_KEYS.repoPrivate,
+        sub: { kind: "service", purpose: "pack-jobs", anonymous: true },
+      });
+      const res = await stub(9281).fetch("https://repo/packs/reach-changed", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + token,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ repo: "r9281", reach_changed: key }),
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    expect(await tell("r9281/1-older.reach")).toEqual({ scans: false });
+    expect(await tell(reach)).toEqual({ scans: true });
+    expect(await tell(reach)).toEqual({ scans: false });
+    await inRepo(9281, (c) => {
+      // Still in force: it's never read as no set at all.
+      expect(PacksSql.selectReach(c.sql)?.key).toBe(reach);
+      expect(PacksSql.selectWork(c.sql, "reclaim")).toBeLessThanOrEqual(
+        Date.now(),
+      );
+    });
+    const next = await scanned(1, "b".repeat(64), 600);
+    expect(next).not.toBe(reach);
+    await inRepo(9281, (c) => {
+      expect(PacksSql.selectReadable(c.sql)).toEqual({
+        reach: next,
+        reachSha256: "b".repeat(64),
+        fresh: [],
+      });
+      PacksSql.setScannedAt(c.sql, Date.now() - 3_600_000);
+    });
+    // Answered: what's due next is the rewrite, as before.
+    await step(9281);
+    expect(started[2]?.job.kind).toBe("rewrite");
   });
 
   it("still gives a read by id what was saved since the scan after a merge, which never takes it in with what only the set vouches for", async () => {
@@ -694,7 +793,10 @@ describe("reclaim", () => {
     started.length = 0;
     await inRepo(9272, (c) => JobsOps.repack(c));
     const req = started[0];
-    if (req?.job.kind !== "repack") throw new Error("no merge started");
+    if (req?.job.kind !== "repack")
+      throw new Error(
+        "no merge started: " + started.map((r) => r.job.kind).join(", "),
+      );
     expect(req.job.merge).toEqual([p0, p2]);
     const merged = req.job.key;
     await reportAndSwap(9272, req, {

@@ -239,6 +239,7 @@ async function repository(
                     : "res-" + String(repoId),
               };
         },
+        countImages: () => Promise.resolve(),
         chargeCi: () => Promise.resolve(),
         places: () => Promise.reject(new Error("no places here")),
         admitCi: () => Promise.resolve({ ok: true as const }),

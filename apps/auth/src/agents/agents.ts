@@ -131,14 +131,20 @@ interface AgentsCreated {
 }
 
 /**
- * POST /agents/placeholders, at an organization: a placeholder agent for an identity from before
- * githost (an import's author), made already retired, with no credential, grant or budget.
+ * POST /agents/placeholders: at an organization, a placeholder agent for an identity from before
+ * githost (an import's author), or at any owner, an agent retired before the backup a site
+ * administrator restores. Made already retired, with no credential, grant or budget.
  */
 interface AgentsPlaceholderBody {
   /** Its name within the organization, as an agent's (reserved names refused). */
   readonly name: string;
   /** The identity's own creation, shown as the agent's: not ahead of now. Null: now. */
   readonly createdAt: number | null;
+  /**
+   * A restore's alone: its ids on the instances the backup came from, so its commits' noreply
+   * addresses stay its (githost#197, githost#596). Absent or [] for none.
+   */
+  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** POST /agents/placeholders' answer: the placeholder, and whether this call made it. */

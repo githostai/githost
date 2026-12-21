@@ -212,7 +212,8 @@ const BIG = (64 << 20) + 1;
  * reach one): an agent of hal's, revoked; hal's rate limit and plan, set by an administrator; a
  * saved key on a repository of hal's; a release asset too big for one request; what an agent said
  * there, naming a repository that's public and one that's private; invitations to uporg and to that
- * repository which upid hasn't answered; and a repository one of hal's agents made.
+ * repository which upid hasn't answered; a repository one of hal's agents made; and what an agent of
+ * hal's committed and said there before it was retired.
  */
 async function seedRestoreCases(
   admin: ReturnType<typeof client>,
@@ -296,23 +297,7 @@ async function seedRestoreCases(
       },
     },
   );
-  // Its owner's repositories are its own only where it's given a role (reach-ops.ts made): its token's
-  // grant limits what it does there, and gives it nothing.
-  const added = await hal.req(
-    "PUT",
-    `/api/v3/repos/hal/${CASES}/collaborators/${encodeURIComponent(says.login)}`,
-    { body: { permission: "push" }, ok: [201, 204] },
-  );
-  await added.arrayBuffer();
-  // Its owner's Tenant lists the repository for it once it has heard of it, in a moment.
-  const t0 = Date.now();
-  for (;;) {
-    const its = await callTool(admin.base, says.token, "repos", {});
-    if (its.includes(`hal/${CASES}`)) break;
-    if (Date.now() - t0 > 15_000)
-      throw new Error(`bot-says can't read its repository after 15 s: ${its}`);
-    await new Promise((d) => setTimeout(d, 250));
-  }
+  await givenCases(admin, hal, says);
   for (const beside of Object.values(SAYS)) {
     const said = await callTool(admin.base, says.token, "status", {
       text: `On hal/${CASES}#${String(issue.number)}, beside ${beside}`,
@@ -365,7 +350,111 @@ async function seedRestoreCases(
       content: Buffer.from("made by an agent\n").toString("base64"),
     },
   });
+  const left = await hal.json<{ login: string; token: string }>(
+    "POST",
+    "/api/v3/user/agents",
+    {
+      body: {
+        name: "tr-left",
+        grant: {
+          permissions: { contents: "write", issues: "write", metadata: "read" },
+          repositories: [`hal/${CASES}`],
+        },
+      },
+    },
+  );
+  await givenCases(admin, hal, left);
+  const leftC = client(admin.base, left.token);
+  await leftC.json("PUT", `/api/v3/repos/hal/${CASES}/contents/left.md`, {
+    body: {
+      message: LEFT_SAID,
+      content: Buffer.from("by an agent retired since\n").toString("base64"),
+    },
+  });
+  await leftC.json(
+    "POST",
+    `/api/v3/repos/hal/${CASES}/issues/${String(issue.number)}/comments`,
+    { body: { body: LEFT_SAID } },
+  );
+  const retiring = await hal.req(
+    "POST",
+    `/api/v3/users/${encodeURIComponent(LEFT)}/retire`,
+    { body: {}, ok: [202] },
+  );
+  await retiring.arrayBuffer();
+  // Its retirement ends in its own time: a backup lists it as live until then.
+  const t1 = Date.now();
+  for (;;) {
+    const listed = await admin.req(
+      "GET",
+      `/api/admin/accounts/${encodeURIComponent(LEFT)}`,
+      { ok: [200, 404] },
+    );
+    await listed.arrayBuffer();
+    if (listed.status === 404) break;
+    if (Date.now() - t1 > 30_000)
+      throw new Error(`${LEFT} isn't retired after 30 s`);
+    await new Promise((d) => setTimeout(d, 250));
+  }
+  problems.push(...(await leftNamed(hal, "before the backup")));
   return problems;
+}
+
+/**
+ * hal gives `agent`, one of its own, a role on restore-cases, and it can reach it. Its owner's
+ * repositories are its own only where it's given a role (reach-ops.ts made): its token's grant limits
+ * what it does there, and gives it nothing.
+ */
+async function givenCases(
+  admin: ReturnType<typeof client>,
+  hal: ReturnType<typeof client>,
+  agent: { readonly login: string; readonly token: string },
+): Promise<void> {
+  const added = await hal.req(
+    "PUT",
+    `/api/v3/repos/hal/${CASES}/collaborators/${encodeURIComponent(agent.login)}`,
+    { body: { permission: "push" }, ok: [201, 204] },
+  );
+  await added.arrayBuffer();
+  // Its owner's Tenant lists the repository for it once it has heard of it, in a moment.
+  const t0 = Date.now();
+  for (;;) {
+    const its = await callTool(admin.base, agent.token, "repos", {});
+    if (its.includes(`hal/${CASES}`)) return;
+    if (Date.now() - t0 > 15_000)
+      throw new Error(
+        `${agent.login} can't read its repository after 15 s: ${its}`,
+      );
+    await new Promise((d) => setTimeout(d, 250));
+  }
+}
+
+/** An agent of hal's own, retired before the backup, and the words of its commit and its comment. */
+const LEFT = "hal/tr-left";
+const LEFT_SAID = "Said by an agent that has since been retired";
+
+/** Whether tr-left's commit and comment on restore-cases are still under its name (githost#596). */
+async function leftNamed(
+  hal: ReturnType<typeof client>,
+  when: string,
+): Promise<string[]> {
+  const at = `/api/v3/repos/hal/${CASES}`;
+  const commits = await hal.json<
+    { commit: { message: string }; author: { login: string } | null }[]
+  >("GET", `${at}/commits?per_page=100`);
+  const comments = await hal.json<
+    { body: string; user: { login: string } | null }[]
+  >("GET", `${at}/issues/comments?per_page=100`);
+  const commit = commits.find((c) => c.commit.message === LEFT_SAID);
+  const comment = comments.find((c) => c.body === LEFT_SAID);
+  return [
+    ["commit", commit?.author?.login],
+    ["comment", comment?.user?.login],
+  ].flatMap(([what, login]) =>
+    login === LEFT
+      ? []
+      : [`${when}: ${LEFT}'s ${String(what)} is ${String(login)}'s`],
+  );
 }
 
 /** What a backup has of who was invited to a repository and which agents made it. */
@@ -1828,6 +1917,7 @@ export async function exportRestoreCheck({
       problems.push(`restored on another instance: ${p}`);
     problems.push(...(await saysShown(halReads, "restored, published", true)));
     problems.push(...(await mentionFound(halReads, "restored")));
+    problems.push(...(await leftNamed(halReads, "restored")));
     for (const p of await putAwayBack(
       other.base,
       o,

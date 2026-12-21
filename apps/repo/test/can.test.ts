@@ -244,6 +244,7 @@ async function decideCounted(
             };
           },
           reserve: async () => ({ ok: true, reservationId: "r" }),
+          countImages: () => Promise.resolve(),
           chargeCi: () => Promise.resolve(),
           places: () => Promise.reject(new Error("no places here")),
           admitCi: () => Promise.resolve({ ok: true as const }),
@@ -1680,6 +1681,7 @@ describe("can: path grants", () => {
             roles: () => Promise.reject(new Error("no roles batch here")),
             grant: () => Promise.reject(new Error("no grant reads here")),
             reserve: async () => ({ ok: true, reservationId: "r" }),
+            countImages: () => Promise.resolve(),
             chargeCi: () => Promise.resolve(),
             places: () => Promise.reject(new Error("no places here")),
             admitCi: () => Promise.resolve({ ok: true as const }),

@@ -455,10 +455,8 @@ fn where_the_sandbox_cant_run_join_says_so_and_asks_nothing_more() {
     let plain = unwrapped(&said);
     for told in [
         "uid map",
-        "Claude Code's sandbox can't run on this computer, so agents here run without it.",
-        "they can change any file you can, and reach any host",
-        "That includes githost-runner's own credential and the other agents' tokens, so any agent here could act as any other.",
-        "Once the sandbox can start here, agents use it again",
+        "Claude Code's sandbox can't start on this computer, so agents here run without it.",
+        "Once it can, they use it",
         "work on this computer (",
         " while githost-runner runs? [y/N]",
     ] {

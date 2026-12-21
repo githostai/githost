@@ -42,7 +42,8 @@ interface PacksSettleMessage {
   readonly type: "packs/settle";
   /** The settle's id at the Tenant, which makes a repeat a no-op: `receive:<id>`, `create:<repoId>`. */
   readonly id: string;
-  readonly reservationId: string;
+  /** Absent for a change nothing was held for: then `id` alone makes a repeat a no-op. */
+  readonly reservationId?: string | undefined;
   /** What the push added to the repository; 0 releases the reservation. */
   readonly bytes: number;
   /**
@@ -75,11 +76,11 @@ type PacksMessage =
 const SETTLE_FIRST_MS = 2_000;
 const SETTLE_MAX_MS = 3_600_000;
 
-/** Settle a reservation by `id`: in the caller's transaction, beside the write that decided it. */
+/** Settle a reservation, or a change that held none, by `id`: in the caller's transaction, beside the write that decided it. */
 function enqueueSettleOf(
   sql: SqlStorage,
   id: string,
-  reservationId: string,
+  reservationId: string | undefined,
   bytes: number,
   repos?: 1,
 ): void {

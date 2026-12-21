@@ -22,6 +22,7 @@ import * as ForksSql from "../forks/forks-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as SwapHold from "../packs/swap-hold.ts";
+import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
@@ -541,6 +542,8 @@ async function restoreRepo(
     RepoSql.setState(context.sql, "live", now);
     RepoSql.deleteDeletion(context.sql);
     RepoSql.insertRestore(context.sql, held.reservationId, now);
+    // Nothing scans a deleted repository, so its last scan is from before the deletion.
+    ReclaimOps.markReclaim(context.sql, now);
     const seq = RecordEvent.event(
       context,
       {

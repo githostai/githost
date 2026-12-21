@@ -3249,6 +3249,7 @@ const RECLAIM_STATE: ReclaimState = {
   bytes_total: 1000,
   live_total: 900,
   scanned_at: "2026-12-15T00:00:00.000Z",
+  reach_sha256: null,
   due_at: null,
   job: null,
   collect: null,
