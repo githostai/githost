@@ -105,7 +105,8 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     <IdentityMark name={a.login} kind="agent" size={32} />
     <div class="sr-id">
       <a class="sr-name" href={accountPath(a.login, "agent")} title={a.login}>{shown}</a>
-      {at !== null && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={at} format="words" /></span>}
+      {/* One asking the reader that never said anything is dated by its ask, below, not by when it was made (githost#681). */}
+      {at !== null && !(asksMe && said === null) && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={at} format="words" /></span>}
       {(whose !== null || a.working || a.waiting || asksMe || asksOther || a.retired || trouble?.kind === "unavailable") && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}

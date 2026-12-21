@@ -343,6 +343,46 @@ void test("the conversation: the brief without the runner's instructions, delive
   ]);
 });
 
+void test("githost's word through a Stop hook shows as githost's, at its time; other hook output and meta stay hidden", () => {
+  const hook = (content: string, at: number) =>
+    line({
+      type: "user",
+      timestamp: iso(at),
+      isMeta: true,
+      rowSource: "hook",
+      hookText: true,
+      hookTextLead:
+        "The text below is the output of a hook that the user set up.",
+      message: { role: "user", content },
+    });
+  const text =
+    [
+      hook(
+        "Stop hook feedback:\ngithost: you stopped with your goal not yet called done.\n> acme/atlas#3 is checked.\nOtherwise, keep going.",
+        1,
+      ),
+      hook("Stop hook feedback:\nlint: 2 warnings", 2),
+      line({
+        type: "user",
+        timestamp: iso(3),
+        isMeta: true,
+        message: {
+          role: "user",
+          content: "githost: a meta line that isn't a hook's",
+        },
+      }),
+    ].join("\n") + "\n";
+  const { rows } = parse(text);
+  assert.deepEqual(rows, [
+    {
+      kind: "githost",
+      n: 1,
+      at: Date.parse(iso(1)),
+      text: "You stopped with your goal not yet called done.\n> acme/atlas#3 is checked.\nOtherwise, keep going.",
+    },
+  ]);
+});
+
 void test("a tool's answer on a later page comes back as an answer, for the page that has the tool", () => {
   const second = parse(
     line({

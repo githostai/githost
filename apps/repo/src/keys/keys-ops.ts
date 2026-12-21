@@ -170,7 +170,7 @@ function actingFor(access: Keys.ContextAccess): number {
 
 /**
  * Who writes, as Repo's claim and its actor say: an agent, with its home, or a person. Repo let in an agent
- * only on its own credential and a person only who chose to (keys-http.ts requireSaver); anyone else isn't
+ * only on its own credential and a person only as themselves (keys-http.ts requireSaver); anyone else isn't
  * either, and saves, gives and changes nothing.
  */
 type Writer =
@@ -192,12 +192,12 @@ function writerOf(access: Keys.ContextAccess, body: Keys.Write): Writer {
   throw signInNeeded("Only a person, or an agent on its own token, does this");
 }
 
-/** The refusal Repo's requireChosen answers, for what only a person, or the agent that saved the key, may do. */
+/** The refusal Repo's requirePerson answers, for what only a person, or the agent that saved the key, may do. */
 const signInNeeded = (message: string): HttpError =>
   new HttpError({ status: 403, type: "sign-in-needed", message });
 
 const PERSONS_KEY =
-  "A key a person saved is a person's to give and change: sign in to githost, or use a token you made signed in";
+  "A key a person saved is a person's to give and change: not an agent's or a connected app's";
 
 /** The act a transfer's or a purge's entries belong to: the one Repo says did it, or nobody named here. */
 function causedBy(
@@ -590,7 +590,7 @@ const changedMeanwhile = (): HttpError =>
 
 /**
  * Who may change `key` (its value, where it goes, what it's for): one rule, that its saver is the changer or
- * below it. A person's key, only a person (Repo's requireChosen let them in), never an agent. An agent's key,
+ * below it. A person's key, only a person (Repo's requirePerson let them in), never an agent. An agent's key,
  * its saver; a person who administers the repository; or, "ask", whoever its saver's home says is above it now
  * (requireAbove): its chain, its person, its organization's owners. Never a sibling, nor one below it.
  */
@@ -919,7 +919,7 @@ async function give(
 
 /**
  * PUT /keys/:number/workflows: a trusted plan's CI job may use it, from its next start. Repo lets only someone
- * who may give a key give this (requireChosen), as for an agent.
+ * who may give a key give this (requirePerson), as for an agent.
  */
 function giveWorkflows(
   access: Keys.ContextAccess,
@@ -962,7 +962,7 @@ function takeWorkflows(
 
 /**
  * PUT /keys/:number/mirror: the repository's mirror may push with it, from its next push. Repo lets only someone
- * who may give a key give this (requireChosen), as for an agent. Given again, it's the new giver's.
+ * who may give a key give this (requirePerson), as for an agent. Given again, it's the new giver's.
  */
 function giveMirror(
   access: Keys.ContextAccess,
@@ -1706,7 +1706,7 @@ async function answer(
         shape: keyShapeOf(value, where.hosts),
         savedBy: by,
         savedAt: now,
-        // A person's answer (Repo's requireChosen): their key.
+        // A person's answer (Repo's requirePerson): their key.
         saverHome: null,
       },
       despite?.service ?? null,
