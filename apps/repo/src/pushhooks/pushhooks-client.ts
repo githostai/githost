@@ -2,7 +2,7 @@
 // pushhooks-routes.ts, each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
-import type { Listing } from "./pushhooks.ts";
+import type { Listing, ModSecretGrant } from "./pushhooks.ts";
 
 /** `GET /push-hooks?per_page=&before=`: the registration, the day's count, a page of runs. */
 async function listPushHooks(
@@ -55,4 +55,50 @@ async function chargeMod(
   ).json<RateState>();
 }
 
-export { chargeMod, listPushHooks, startAnswer };
+/** `GET /push-hooks/secrets`: what the mods may send, and where; never a value. */
+async function listModSecrets(
+  access: CollabAccess,
+  repoId: number,
+): Promise<{ readonly secrets: readonly ModSecretGrant[] }> {
+  return (await callRepo(access, repoId, "GET", "/push-hooks/secrets")).json();
+}
+
+/** `PUT /push-hooks/secrets/:name`: true when it's new. */
+async function grantModSecret(
+  access: CollabAccess,
+  repoId: number,
+  name: string,
+  body: unknown,
+): Promise<boolean> {
+  const res = await callRepo(
+    access,
+    repoId,
+    "PUT",
+    "/push-hooks/secrets/" + encodeURIComponent(name),
+    body,
+  );
+  return res.status === 201;
+}
+
+/** `DELETE /push-hooks/secrets/:name`. */
+async function revokeModSecret(
+  access: CollabAccess,
+  repoId: number,
+  name: string,
+): Promise<void> {
+  await callRepo(
+    access,
+    repoId,
+    "DELETE",
+    "/push-hooks/secrets/" + encodeURIComponent(name),
+  );
+}
+
+export {
+  chargeMod,
+  grantModSecret,
+  listModSecrets,
+  listPushHooks,
+  revokeModSecret,
+  startAnswer,
+};

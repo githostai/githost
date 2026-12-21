@@ -17258,6 +17258,17 @@ jobs:
         // Where this serve can't make one, the page still reads as for a name that isn't theirs.
         await b.get(`/codespaces/${name ?? "none-0000000000000000"}/settings`);
         await b.get("/codespaces?select=1");
+        // Every terminal on one page, at its worst: one on a repository, so its name and whether she still
+        // reads it are read too. More of them are the same reads. Then a press there.
+        const terminals = await b.get("/codespaces/terminals");
+        expect(
+          terminals.status === 200,
+          `/codespaces/terminals: ${String(terminals.status)}`,
+        );
+        await b.post("/codespaces/terminals", {
+          action: "stand-by",
+          name: name ?? "none-0000000000000000",
+        });
       });
       // Secrets and variables: each level's list and new-secret form, and one secret's
       // form with what it's selected for (the most a page reads), then a refused save.

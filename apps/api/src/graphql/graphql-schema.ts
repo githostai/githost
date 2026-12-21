@@ -61,6 +61,7 @@ type Mutation {
   updateIssueIssueType(input: UpdateIssueIssueTypeInput!): UpdateIssueIssueTypePayload
   updateIssueComment(input: UpdateIssueCommentInput!): UpdateIssueCommentPayload
   deleteIssueComment(input: DeleteIssueCommentInput!): DeleteIssueCommentPayload
+  deleteIssue(input: DeleteIssueInput!): DeleteIssuePayload
   addLabelsToLabelable(input: AddLabelsToLabelableInput!): AddLabelsToLabelablePayload
   lockLockable(input: LockLockableInput!): LockLockablePayload
   unlockLockable(input: UnlockLockableInput!): UnlockLockablePayload
@@ -247,6 +248,7 @@ type Organization implements Node & Actor & RepositoryOwner & ProjectV2Owner {
   login: String!
   "Rules are each repository's here, so an organization has none of its own: an empty list."
   rulesets(first: Int, after: String, last: Int, before: String, includeParents: Boolean = true): RepositoryRulesetConnection
+  issueTypes(first: Int, after: String, last: Int, before: String, orderBy: IssueTypeOrder = {field: CREATED_AT, direction: ASC}): IssueTypeConnection
   name: String
   avatarUrl(size: Int): URI!
   url: URI!
@@ -332,6 +334,8 @@ type Repository implements Node {
   milestones(first: Int, after: String, last: Int, before: String, states: [MilestoneState!]): MilestoneConnection
   "In the order their patterns were protected. Every one is the repository's own, so includeParents changes nothing."
   rulesets(first: Int, after: String, last: Int, before: String, includeParents: Boolean = true): RepositoryRulesetConnection
+  "Its owner's issue types: an organization's, and none for a person's."
+  issueTypes(first: Int, after: String, last: Int, before: String, orderBy: IssueTypeOrder = {field: CREATED_AT, direction: ASC}): IssueTypeConnection
   "Newest first (CREATED_AT DESC): drafts only to a writer."
   releases(first: Int, after: String, last: Int, before: String, orderBy: ReleaseOrder): ReleaseConnection!
   release(tagName: String!): Release
@@ -429,6 +433,10 @@ union Assignee = User | Bot | Organization
 type AssigneeConnection { nodes: [Assignee], totalCount: Int!, pageInfo: PageInfo! }
 
 type IssueType implements Node { id: ID!, name: String!, description: String, color: String!, isEnabled: Boolean! }
+type IssueTypeEdge { cursor: String!, node: IssueType }
+type IssueTypeConnection { nodes: [IssueType], edges: [IssueTypeEdge], totalCount: Int!, pageInfo: PageInfo! }
+enum IssueTypeOrderField { CREATED_AT NAME }
+input IssueTypeOrder { field: IssueTypeOrderField!, direction: OrderDirection! }
 type IssueDependenciesSummary { blockedBy: Int!, blocking: Int!, totalBlockedBy: Int!, totalBlocking: Int! }
 enum IssueDependencyOrderField { CREATED_AT DEPENDENCY_ADDED_AT }
 input IssueDependencyOrder { direction: OrderDirection!, field: IssueDependencyOrderField! }
@@ -1014,6 +1022,8 @@ input UpdateIssueCommentInput { id: ID!, body: String!, clientMutationId: String
 type UpdateIssueCommentPayload { clientMutationId: String, issueComment: IssueComment }
 input DeleteIssueCommentInput { id: ID!, clientMutationId: String }
 type DeleteIssueCommentPayload { clientMutationId: String }
+input DeleteIssueInput { issueId: ID!, clientMutationId: String }
+type DeleteIssuePayload { clientMutationId: String, repository: Repository }
 enum LockReason { OFF_TOPIC TOO_HEATED RESOLVED SPAM }
 interface Lockable { activeLockReason: LockReason, locked: Boolean! }
 input LockLockableInput { lockableId: ID!, lockReason: LockReason, clientMutationId: String }

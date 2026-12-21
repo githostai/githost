@@ -620,6 +620,26 @@ void describe("server rendering", () => {
     assert.doesNotMatch(await home(), /Couldn't read/);
   });
 
+  void test("an admin deletes an issue from its sidebar, and a deleted issue's page says who and offers its restore (githost#551)", async () => {
+    const as = { cookie: `githost_session=${SESSION}` };
+    const issue = await (
+      await fetch(`${base}/acceptance/atlas/issues/5`, { headers: as })
+    ).text();
+    assert.match(issue, /value="delete-issue"/);
+    assert.match(issue, /Delete issue/);
+    const gone = await fetch(`${base}/acceptance/atlas/issues/77`, {
+      headers: as,
+    });
+    assert.equal(gone.status, 410);
+    const page = await gone.text();
+    assert.match(page, /Issue #77 was deleted/);
+    assert.match(page, /value="restore-issue"/);
+    // ada is a person, so may also remove it for good now rather than when its window ends.
+    assert.match(page, /value="purge-issue"/);
+    // Its title isn't shown: that's usually why it was deleted.
+    assert.doesNotMatch(page, /<h1[^>]*>[^<]*Atlas/);
+  });
+
   void test("a description's history shows what an edit replaced, and a version can be deleted from it (githost#416)", async () => {
     const as = { cookie: `githost_session=${SESSION}` };
     const issue = await (
@@ -8171,9 +8191,9 @@ void describe("server rendering", () => {
     assert.match(overview, says("Changing what an agent may reach"));
     assert.match(overview, says("Setting an agent's goal"));
     const sessions = await page("/agents/ada/builder-1?tab=sessions");
-    // Said once already on the tab, for where it runs: Budget has the short line.
-    assert.match(sessions, /Funding needs your own sign-in too\./);
-    assert.doesNotMatch(sessions, />Fund…</);
+    // Funding takes no sign-in of its own: the token's holder may.
+    assert.doesNotMatch(sessions, /Funding needs/);
+    assert.match(sessions, />Fund…</);
     assert.match(sessions, says("Choosing where an agent runs"));
     assert.doesNotMatch(sessions, /where=1/);
     // Where its button lands, signed out: the line says a sign-in method, and the token form stays for agents.
