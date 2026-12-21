@@ -894,18 +894,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/user/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 6,
+    subrequests: CALLER_CALLS + 10,
     summary:
-      "GitHub's codespaces, as the caller's agents' machines they may open (program#394): ?repository_id= (the directory, 1), the person's GET /codespaces (1), the agents' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
+      "GitHub's codespaces, as the caller's agents' machines they may open (program#394): ?repository_id= (the directory, 1), the person's organizations (1), the listing of each owner they belong to, their own first (≤ 4, at once), the owners' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 6,
+    subrequests: CALLER_CALLS + 10,
     summary:
-      "The caller's agents' machines whose latest goal is in this repository: the repository as the caller reads it (2), the person's GET /codespaces?repo= (1), names and the repositories the caller reads (3). rest listOwnCodespaces.",
+      "The caller's agents' machines whose latest goal is in this repository: the repository as the caller reads it (2), the person's organizations (1), each owner's listing for it (≤ 4), names and the repositories the caller reads (3). rest listOwnCodespaces.",
   },
   {
     aspect: "rest",
@@ -1164,6 +1164,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "The organization's repositories the caller reaches, newest first unless sorted, Link-paged: rest orgRepos (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/agents/now",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "What an organization's agents are doing, the same for anyone: the newest each said in the last day about its public repositories that show their statuses, newest first. ?page=, ?per_page= (30, at most 100), of at most 100 agents. Signed out, charged to the address's own limit for this (NowLimiter). The organization (1), the copy everyone shares, up to 5 seconds old (1), and on a miss its Tenant's GET /statuses/shown (1), the names (1) and keeping it (1).",
   },
   {
     aspect: "rest",

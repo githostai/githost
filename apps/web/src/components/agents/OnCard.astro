@@ -76,7 +76,7 @@ const unfunded = shown.next === "fund";
 const waits = shown.next === "wait";
 const closed = closedThere(live);
 // Only between turns is githost bringing it back: working, it's acting already.
-const reaching = pending !== undefined && !stopped && !unfunded && !waits && !closed && (shown.state === "done" || shown.state === "asking" || shown.state === "failed");
+const reaching = pending !== undefined && !stopped && !unfunded && !waits && !closed && (shown.state === "done" || shown.state === "asking" || shown.state === "failed" || (shown.state === "starting" && shown.waiting !== true));
 const late = reaching && now - pending.at >= REACH.worstMs;
 const pendingWords = (at: number): string => (now - at < REACH.typicalMs ? "Received" : "Received · on its way");
 // What went wrong is fixed from here, in one step: a failed or stopped one started again, an
@@ -96,7 +96,7 @@ const box = Astro.slots.has("default") ? (await Astro.slots.render("default")).t
 // card at all where it said nothing and nothing was said to it.
 const silent = gone && status === null && lines.length === 0 && box === "";
 ---
-{!silent && <section class="on" aria-labelledby="on-h" data-on data-tick={live !== undefined ? `/-/read/session?${new URLSearchParams({ agent: login, session: live.id })}` : undefined}>
+{!silent && <section class="on" aria-labelledby="on-h" data-on data-live-part="on">
   <header class="on-head">
     <h2 id="on-h">{last ? "Last status" : "Status"}</h2>
     {showState && <p class="on-state">
@@ -136,7 +136,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {reaching && <div class="on-failed" data-failed hidden={!late}>
     <p class="on-why"><strong>githost couldn't bring {short} back.</strong> What you wrote is kept, and it reads it once it's back.</p>
     {canAct && live !== undefined && (
-      <form method="post" action={sessionsPath(login)}>
+      <form method="post" action={sessionsPath(login)} data-live-key="wake">
         <input type="hidden" name="session" value={live.id} />
         <Button size="sm" type="submit" name="action" value="wake">Wake</Button>
       </form>
@@ -150,47 +150,25 @@ const silent = gone && status === null && lines.length === 0 && box === "";
     </p>
   )}
   {rcDown && <p class="on-remote">Write to {short} here: its Claude app link comes back when it does.</p>}
-  {box !== "" && <div class="on-box" set:html={box} />}
+  {box !== "" && <div class="on-box" data-live-keep="write" set:html={box} />}
 </section>}
 <script>
   // A note on its way (githost#145): "on its way" past the typical time, githost's failure past the
-  // worst; and once the agent acts, the page again, with what it did. Its session's tick says when.
-  const note = document.querySelector<HTMLElement>("[data-reaching]");
-  const card = note?.closest<HTMLElement>("[data-on]");
-  if (note !== null && note !== undefined && card !== null && card !== undefined) {
-    const at = Number(note.dataset["reaching"]);
-    const typical = Number(note.dataset["typical"]);
-    const worst = Number(note.dataset["worst"]);
-    const tick = card.dataset["tick"];
-    const failed = card.querySelector<HTMLElement>("[data-failed]");
-    const show = (): void => {
-      const age = Date.now() - at;
-      if (age >= worst) {
-        note.textContent = "Not read yet";
-        note.classList.add("is-not");
-        if (failed !== null) failed.hidden = false;
-      } else if (age >= typical) note.textContent = "Received · on its way";
-    };
-    const poll = async (): Promise<void> => {
-      if (tick === undefined || Date.now() - at > worst * 5) return;
-      try {
-        const r = await fetch(tick, { credentials: "same-origin" });
-        if (r.ok) {
-          const t = (await r.json()) as { state: string; resting: boolean; events: { at: number }[] };
-          if ((t.state === "running" && !t.resting) || t.events.some((e) => e.at > at)) {
-            location.reload();
-            return;
-          }
-        }
-      } catch {
-        // A missed tick is the next one's to catch.
-      }
-      setTimeout(() => void poll(), 5_000);
-    };
-    show();
-    setInterval(show, 1_000);
-    setTimeout(() => void poll(), 3_000);
-  }
+  // worst. Once the agent acts, the page is written again with what it did (KeepsUp), and the note may
+  // be another by then, so it's looked up each time.
+  const show = (): void => {
+    const note = document.querySelector<HTMLElement>("[data-reaching]");
+    if (note === null) return;
+    const age = Date.now() - Number(note.dataset["reaching"]);
+    if (age >= Number(note.dataset["worst"])) {
+      if (note.textContent !== "Not read yet") note.textContent = "Not read yet";
+      note.classList.add("is-not");
+      const failed = note.closest("[data-on]")?.querySelector<HTMLElement>("[data-failed]");
+      if (failed !== null && failed !== undefined) failed.hidden = false;
+    } else if (age >= Number(note.dataset["typical"]) && note.textContent !== "Received · on its way") note.textContent = "Received · on its way";
+  };
+  show();
+  setInterval(show, 1_000);
 </script>
 <style>
   .on { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); padding: var(--space-parts) var(--pad-inline) var(--gap-rows); display: flex; flex-direction: column; gap: var(--space-inline); }

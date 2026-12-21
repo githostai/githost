@@ -51,6 +51,7 @@ const OPS = new Set([
   "ports",
   "watch",
   "draft",
+  "commit",
   "health",
 ]);
 type MachineOp =
@@ -67,6 +68,7 @@ type MachineOp =
   | "ports"
   | "watch"
   | "draft"
+  | "commit"
   | "health";
 
 /**
@@ -87,6 +89,7 @@ const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
 
 /** The method each op takes: `file` and `draft` both read and write. */
 function allowed(op: MachineOp, method: string): boolean {
+  if (op === "commit") return method === "PUT";
   if (op === "file" || op === "draft")
     return method === "GET" || method === "PUT";
   return method === "GET";
@@ -130,6 +133,8 @@ const PASSED = [
   "from",
   "tab",
   "saved",
+  "author_name",
+  "author_email",
   "asked",
   // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
   "case",
@@ -173,6 +178,47 @@ class Visits {
   under(now: number): boolean {
     return this.#tunnels > 0 || now - this.#lastAt < VISIT_IDLE_MS;
   }
+}
+
+/**
+ * A commit's answer, the machine in use until its end: a hook can run a whole test suite and print nothing. A page
+ * that goes away doesn't stop git, so the rest is read all the same.
+ */
+function inUseUntilRead(
+  body: ReadableStream<Uint8Array>,
+  visits: Visits,
+  now: () => number,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let open = true;
+  visits.opened(now());
+  const ended = (): void => {
+    if (open) visits.closed(now());
+    open = false;
+  };
+  return new ReadableStream<Uint8Array>({
+    async pull(page) {
+      try {
+        const { done, value } = await reader.read();
+        if (!done) {
+          page.enqueue(value);
+          return;
+        }
+        ended();
+        page.close();
+      } catch (error) {
+        ended();
+        throw error;
+      }
+    },
+    async cancel() {
+      try {
+        while (!(await reader.read()).done);
+      } finally {
+        ended();
+      }
+    },
+  });
 }
 
 /**
@@ -251,7 +297,11 @@ async function relay(
     const value = res.headers.get(name);
     if (value !== null) out.set(name, value);
   }
-  return new Response(res.body, { status: res.status, headers: out });
+  const body =
+    op === "commit" && res.body !== null
+      ? inUseUntilRead(res.body, visits, now)
+      : res.body;
+  return new Response(body, { status: res.status, headers: out });
 }
 
 /** Where the ports Worker asks for an app: `/port` and then the path and query the browser asked for. */

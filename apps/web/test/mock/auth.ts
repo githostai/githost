@@ -964,7 +964,14 @@ async function agentRoutes(
         login: `${owner}/${name}`,
       };
       return new Response(
-        JSON.stringify({ agent, token: token(agent.accountId) }),
+        // As auth answers (githost#648): every repository named was given.
+        JSON.stringify({
+          agent,
+          token: token(agent.accountId),
+          chain: [],
+          notGiven: [],
+          takesPart: [],
+        }),
         { status: 201, headers: { "content-type": "application/json" } },
       );
     }
