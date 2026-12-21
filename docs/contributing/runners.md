@@ -142,6 +142,18 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 - **A file is checked at each hop** between the page and the machine, by its `Content-Digest`.
 - **A visit is on the agent's stream with its times,** because a shell there acts with the agent's token, and a reader has to tell the two apart.
 
+### Its terminals
+
+A terminal there belongs to the machine, not to the page showing it (`terminals.rs`). `machine_door.rs` opens with what a page and githostd say to each other.
+
+- **Leaving one ends nothing,** and joining it again draws its screen as it is. Several windows share one, at the size the last of them asked for. It ends when its shell does, when someone ends it, or when the machine sleeps, since only the disk is saved.
+- **githostd is the terminal, and pages only draw** (`screen.rs`). It keeps each screen in an emulator, not as the last bytes printed. Those start partway through something, and ask questions again whose answers would be typed into the program. A program's questions are answered once, here, and no page sees them.
+- **A person's terminals are theirs.** An agent's machine may be opened by several people, and through githost nobody lists or joins another's. That doesn't hold against a program inside the machine, the agent included: everything there runs as one user, which can read the door's key and reach any terminal. In a codespace of your own, those are your own agents. A screen may hold a sign-in link or what someone typed, so it's kept in memory only and never logged, a panic's message included.
+- **`terminal=agent` steps into the agent's own session,** with `claude attach`. What's typed is the agent's next message. Closing it, Ctrl+Z, and Ctrl+C twice while it's idle all leave the agent working. Esc, or Ctrl+C, in the middle of a turn interrupts that turn, and `/stop` puts the agent to sleep. All as Claude Code 2.1.348 does it, tried in the agents' image.
+- **A codespace's first terminal is a plain shell** under two lines that say what's there: `claude`, and `githost-runner`. They're put on its screen before the shell starts, so they're said once and come back with the screen.
+- **Someone using it keeps it awake, and an open page doesn't.** The machine keeps two times: when a person last clearly did something (typed, opened a terminal, saved a file, connected over SSH, or pressed for a file, which the page says with `asked=1`), and when there was last any sign of use (something printed, a page's own reads, bytes over SSH). `GET /used` answers both, and what puts the machine to sleep decides from them, so a forgotten `tail -f` can be told from somebody at work. A new size is neither, nor what a program prints to draw itself again. An agent isn't put to sleep while someone has its session open and typed in it lately, and its machine stays up under a person's shell when the agent sleeps. A person's shell doesn't carry the session's mark (`GITHOST_SESSION`), or the sweep at that sleep would end it.
+- **A page says how much it has drawn.** One too far behind is sent nothing more until it catches up, and then the screen as it is. Without that, a flood of output would pile up in the Workers between.
+
 ## A person's own codespace
 
 A codespace is a person's computer that githost runs (githost/program#474). The same program runs in its container, told which it is by `GITHOST_MACHINE=codespace`. **githost can't make one yet:** `tests/system/walk-own-codespace.ts` starts one by hand, with Claude Code itself on a made-up sign-in and model.
