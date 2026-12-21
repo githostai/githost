@@ -613,6 +613,8 @@ describe("opening its machine", () => {
     expect(await by(c.id)).toEqual([
       ["GET /machine/ls", String(ACCOUNTS.person)],
     ]);
+  });
+});
 
 describe("an organization's owner stopping one", () => {
   const claimFor = (stop: CodespaceStop, iss: "repo" | "auth" = "repo") =>
