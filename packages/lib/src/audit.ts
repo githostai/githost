@@ -248,6 +248,8 @@ type AuditWhat =
   | "computer-workflows"
   /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
   | "codespaces"
+  /** A person's codespace on an organization's repository, `on` the repository: `{op: "stop"}`, by one of its owners, and which, by the number they know it by. */
+  | "codespace"
   /**
    * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
    * full-access token it was added with, null when they were signed in), and removed (`before`, with

@@ -629,6 +629,17 @@ const ISSUES: Record<string, { by: string; title: string; body: string }> = {
     title: "Write down the design in one page",
     body: "Ten mechanisms on one floor, each with its budget in rows and subrequests.",
   },
+  // Two a merge closes, for Home's "what got done" (githost#218).
+  rate: {
+    by: "platform-head",
+    title: "Rate limits write rows on every request",
+    body: "Each charge against a rate bucket writes 2–7 rows. Nothing about a bucket needs to outlive the object's memory.",
+  },
+  profile: {
+    by: "lead",
+    title: "A public person's profile says Not found when signed out",
+    body: "Signed out, `/<login>` is a 404 for a person whose profile is public.",
+  },
   packs: {
     by: "pack-upkeep",
     title: "Pushes are slow on a busy repository",
@@ -670,6 +681,8 @@ interface Pr {
   checks?: "success" | "failure" | "pending";
   reviewers?: string[];
   issue?: string;
+  /** Its merge closes the issue ("Closes #n"), where it's only part of it otherwise. */
+  closes?: true;
 }
 const lines = (n: number, f: (i: number) => string) =>
   Array.from({ length: n }, (_, i) => f(i)).join("\n") + "\n";
@@ -702,7 +715,8 @@ const PRS: Pr[] = [
     m: 300,
     merge: "platform-head",
     checks: "success",
-    issue: "floor",
+    issue: "rate",
+    closes: true,
     title: "Keep rate limits in memory",
     body: "A rate-limit charge wrote 2–7 rows per request. Buckets now live in the object's memory; losing one on eviction errs generous, at most once per wake.\n\nRows written per request on /api/v3/repos: 5.1 → 0.",
     files: {
@@ -809,6 +823,8 @@ const PRS: Pr[] = [
     m: 540,
     merge: "lead",
     checks: "success",
+    issue: "profile",
+    closes: true,
     title: "Show public profiles to people who aren't signed in",
     body: "Signed out, `/<login>` answered 404 for a public person because the page asked for their private repositories first. It asks for public ones when nobody is signed in.",
     files: {
@@ -1258,7 +1274,7 @@ for (const pr of PRS) {
     push(author, pr.branch);
     const issueLine =
       pr.issue !== undefined
-        ? `\n\nPart of #${String(issueNumbers.get(pr.issue))}.`
+        ? `\n\n${pr.closes === true ? "Closes" : "Part of"} #${String(issueNumbers.get(pr.issue))}.`
         : "";
     const r = (await call("POST", `/api/v3/repos/${HOST}/pulls`, author.token, {
       title: pr.title,

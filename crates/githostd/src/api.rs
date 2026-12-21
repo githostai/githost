@@ -1,6 +1,5 @@
-//! The runner's side of githost's runner protocol (program project/runner, notebooks/server.md and
-//! local-runner.md). Every call is one request with the runner token; nothing here loops over
-//! sessions or agents on githost's side.
+//! The runner's side of githost's runner protocol (docs/api/runners.md). Every call is one
+//! request with the runner token; nothing here loops over sessions or agents on githost's side.
 
 use serde::{Deserialize, Serialize};
 use std::io::Read;
@@ -52,12 +51,21 @@ pub struct Repo {
 #[derive(Deserialize, Clone, Debug)]
 pub struct Job {
     pub id: String,
-    /// start, resume, wake, fresh, stop, retire, remove, open (a person visiting the machine),
-    /// workflow (a CI job for this computer, workflows.rs).
+    /// start, resume, wake, fresh, stop, retire, remove, open (a person visiting the machine), keep
+    /// (a closed codespace's work), workflow (a CI job for this computer, workflows.rs).
     pub kind: String,
-    /// Absent from a `workflow` job, which is no agent's.
+    /// Absent from a `keep` or a `workflow` job, which is no agent's.
     #[serde(default)]
     pub agent: Agent,
+    /// For `keep`: the whole ref its work goes to, `refs/heads/ended/<login>/<codespace>/<time>`.
+    #[serde(default, rename = "ref")]
+    pub keep_ref: Option<String>,
+    /// For `keep`: the credential for that push and no other, held only in memory.
+    #[serde(default)]
+    pub token: Option<Secret>,
+    /// For `keep`: whose work it is, for the commit.
+    #[serde(default)]
+    pub author: Option<Author>,
     /// The session the job is about (for `fresh`, the new one).
     #[serde(default)]
     pub session: Option<String>,
@@ -106,6 +114,23 @@ pub struct Job {
     /// For `workflow`: which CI job, and what this computer's person lets jobs read.
     #[serde(default)]
     pub workflow: Option<crate::workflows::Workflow>,
+}
+
+/// A credential that never prints: `{:?}` of a job shows only that one is there.
+#[derive(Deserialize, Clone)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Author {
+    pub name: String,
+    pub email: String,
 }
 
 #[derive(Deserialize)]
@@ -304,6 +329,19 @@ impl Client {
             },
         )?;
         serde_json::from_value(v).map_err(|e| format!("take: {e}"))
+    }
+
+    /// What a keep did with each clone (`{clones: [...]}`), in place of a job's ack.
+    pub fn kept(&self, job: &str, answer: &serde_json::Value) -> Res<()> {
+        if job.is_empty()
+            || !job
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(format!("a keep's id that can't go in a path: {job:?}"));
+        }
+        self.post(&format!("/api/runner/keep/{job}"), answer)
+            .map(|_| ())
     }
 
     pub fn ack(&self, job: &str, result: &serde_json::Value) -> Res<()> {
