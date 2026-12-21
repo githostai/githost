@@ -13,10 +13,9 @@ import { listedShape, namedIn } from "./agents.ts";
 import { invalid } from "./body.ts";
 import type { Deps } from "./deps.ts";
 import { signedIn } from "./names.ts";
+import { MAX_OWNERS } from "./owners.ts";
 import { cursorOf, keyOf, limitOf, type PageQuery } from "./page.ts";
 
-/** The owners one read answers for: the person and the organizations they own, in that order. */
-export const MAX_OWNERS = 4;
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {

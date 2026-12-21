@@ -487,7 +487,7 @@ is asked about again when the hook runs. The answer goes stale, so `registration
 
 You hear only about agents you could start by hand yourself, and only on a credential that could start one: signed in, an agent's session, or a full-access token. A fine-grained token or a connected app hears nothing about any agent. For any other agent, `checked` is false
 and nothing is said, the same as for an agent that doesn't exist. So whoever puts the file in place
-hears `you can't start acme/fixer by hand, if there's such an agent, …` either way. A reader who
+hears `there's no agent of that name that you can start, …` either way. A reader who
 could start the agent hears what would stop it: it's retired, it's stopped, it has no budget or none
 left, or whoever put the file in place couldn't start it. A hook whose `start` is `{assignee}` or
 `{reviewer}` names no agent until its event does, so it isn't listed. One check asks about the agents
@@ -530,7 +530,7 @@ export function register(on) {
   new or changed one is next due from then. Only the default branch's copy counts.
 - **It starts at most one agent a run,** as every hook does, within the 10 an hour. An agent still running from the
   last run isn't started again.
-- **Where to see it:** `GET …/push-hooks` lists every schedule hook under `schedules`, with when it
+- **Where to see it:** the repository's [Mods page](#see-a-repositorys-mods) says when each one next runs, in your own time zone. `GET …/push-hooks` lists every schedule hook under `schedules`, with when it
   runs next and how its last run went; its runs are in `runs`, with `event: "schedule"`.
 
 ```json
@@ -541,6 +541,20 @@ export function register(on) {
                   "outcome": "pass" } }
 ]
 ```
+
+## See a repository's mods
+
+A repository with mods has a **Mods** box beside About on its Overview: what runs on a schedule, with when
+it next runs, and which agents its mods start. It opens the repository's Mods page,
+`/<owner>/<repo>/mods`, for anyone who can read the repository. The page says who put `register.ts` in
+place and answers for it, and what its mods can do here, then lists every mod:
+
+- **What it does, in its author's words:** the comment directly above it in `register.ts`, up to its first
+  empty line. So write one for whoever has to answer for the mod. One without a comment shows only its name.
+- **What sets it off,** and the agent it starts, with what that agent spent this week if you may see its budget.
+- **When a schedule next runs,** in your own time zone.
+- **How its last run went,** among the newest 100. If one failed, or didn't start its agent, those who can write here see why.
+- **Why its start would be refused now,** if it would and you could start that agent by hand.
 
 ## What hooks judge
 

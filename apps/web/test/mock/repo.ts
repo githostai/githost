@@ -3705,6 +3705,30 @@ export class RepoDomain {
           commentsCleared: 1,
           commentsUnchecked: 0,
         });
+      if (request.method === "GET" && rest === "/8")
+        return json({
+          id: 8,
+          state: "failed",
+          error:
+            "The engine refused the job: the repository's storage couldn't be read",
+        });
+      if (request.method === "GET" && rest === "/6")
+        return json({
+          id: 6,
+          state: "removing",
+          commit: oid(0xa1),
+          letGo: 2,
+          commentsCleared: 1,
+          commentsUnchecked: 0,
+        });
+      if (request.method === "GET" && rest === "/7")
+        return json({
+          id: 7,
+          state: "stopped",
+          commit: oid(0xa1),
+          reason: "Somebody gave it to the branch main after this began",
+          letGo: 1,
+        });
       return json({ type: "not-found", message: "no such removal" }, 404);
     }
     // Its kept tips (refs-client listKept, listDeleted): ada deleted old-idea two days ago, and
@@ -5887,19 +5911,7 @@ export class RunnerQueueDomain {
         201,
       );
     }
-    // The owner sizes its queue and revokes it (a removed runner takes nothing more).
-    if (own !== null && key === "PUT /capacity") {
-      const b = (await request.json()) as { capacity: number };
-      return json({
-        ...own,
-        kind: "local",
-        capacity: b.capacity,
-        createdAt: now - 900 * H,
-        revokedAt: null,
-        seenAt: now - H,
-        diskFree: 120e9,
-      });
-    }
+    // The owner revokes it (a removed runner takes nothing more).
     if (own !== null && key === "POST /revoke")
       return new Response(null, { status: 204 });
     // Its person stops every session on it (githost#245): the rack's two.
@@ -6013,6 +6025,7 @@ function auditPage(now: number): Audit.Page {
   ): Audit.Listed => ({
     seq,
     origin: null,
+    signIn: null,
     names: [
       { id: 101, name: "ada" },
       { id: 103, name: "hopper" },

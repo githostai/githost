@@ -314,6 +314,21 @@ type StatusNewest =
       readonly open: StatusUserVal | null;
     };
 
+/** One on an organization's public list. */
+interface StatusShownVal {
+  readonly id: number;
+  readonly at: number;
+  readonly agentId: number;
+  readonly text: string;
+  /** Its repository by its name now, without its owner's. */
+  readonly issue: StatusIssue;
+}
+
+/** `GET /statuses/shown`: the newest each agent said that anyone may read, newest first. */
+interface StatusShown {
+  readonly statuses: readonly StatusShownVal[];
+}
+
 /** An issue as it's written: `owner/name#12`. */
 function formatIssue(issue: StatusNamed): string {
   return issue.repo + "#" + String(issue.number);
@@ -321,6 +336,8 @@ function formatIssue(issue: StatusNamed): string {
 
 export type {
   StatusSessionNow as SessionNow,
+  StatusShown as Shown,
+  StatusShownVal as ShownVal,
   StatusAgentNow as AgentNow,
   StatusNamed as Named,
   StatusIssue as Issue,

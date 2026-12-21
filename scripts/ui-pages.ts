@@ -221,6 +221,12 @@ export function shots(s: Seed): Shot[] {
       path: "/settings/instance/sign-in",
     },
     {
+      id: "settings-instance-version",
+      title:
+        "Instance settings: Version (what it runs, newer ones, the daily look)",
+      path: "/settings/instance/version",
+    },
+    {
       id: "settings-instance-organizations",
       title: "Instance settings: Organizations with no owner",
       path: "/settings/instance/organizations",
@@ -284,6 +290,11 @@ export function shots(s: Seed): Shot[] {
       id: "repo-settings-access",
       title: "Repository settings: Access",
       path: "/geo/atlas/settings/access",
+    },
+    {
+      id: "mods",
+      title: "A repository's mods: what runs there, and when each next runs",
+      path: "/geo/atlas/mods",
     },
     {
       id: "people",

@@ -672,7 +672,7 @@ async function commitFiles(
             at,
           );
           JobsOps.noteInsert(sql, at);
-          PacksActor.enqueueSettle(context, taken, out.pack_bytes);
+          PacksActor.enqueueSettle(context, taken);
           recordStaged(context, staged, login, at);
           onto.land(out.commit, at);
           return {
@@ -741,7 +741,7 @@ async function commitFiles(
           at,
         );
         JobsOps.noteInsert(sql, at);
-        PacksActor.enqueueSettle(context, taken, out.pack_bytes);
+        PacksActor.enqueueSettle(context, taken);
         recordStaged(context, staged, login, at);
         if (judged !== null)
           PushHooksWrite.commitWrite(
@@ -874,7 +874,7 @@ function recordStaged(
       PacksSql.UNCOUNTED,
       at,
     );
-    PacksActor.enqueueSettle(context, taken, s.bytes);
+    PacksActor.enqueueSettle(context, taken);
   }
 }
 
@@ -929,12 +929,7 @@ function release(
     if (taken !== undefined)
       PacksActor.expireReceive(context, taken, "commit refused", now);
     else if (receive === undefined)
-      PacksActor.enqueueSettleOf(
-        context.sql,
-        "commit:" + reservation,
-        reservation,
-        0,
-      );
+      PacksActor.enqueueSettleOf(context.sql, reservation);
   });
 }
 

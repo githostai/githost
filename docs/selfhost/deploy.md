@@ -311,7 +311,7 @@ changed.
 
 The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest yourself:
 
-- **The version:** `githost_version` at `/api/v3/meta`.
+- **The version:** Settings › Instance › Version, or `githost_version` at `/api/v3/meta`. The page also says [when there's a newer one](upgrading.md#hear-of-a-newer-version).
 - **A push to a new repository,** in the first five minutes and again once the objects have moved. Pushes have failed
   while the front page, clones and sign-in all worked.
 - **The site,** signed out and signed in, and a `git clone`.

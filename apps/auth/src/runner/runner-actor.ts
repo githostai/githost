@@ -10,6 +10,7 @@
 //   aren't its owner, or their account ended); what they added ends, a page a step.
 // - runner/adder-gone: at a person, their account was revoked, so each organization they own is told
 //   (POST /runners/adder-gone, which queues its runner/added-by), a page at a time.
+// - runner/adder-gone-org: one of those organizations that couldn't be told, told again by itself.
 import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as RunnerOps from "./runner-ops.ts";
@@ -45,11 +46,20 @@ interface RunnerAdderGoneMessage {
   readonly again: boolean;
 }
 
+/** Tell organization `orgId` that this person was revoked at `at`; `attempt`: failures before it. */
+interface RunnerAdderGoneOrgMessage {
+  readonly type: "runner/adder-gone-org";
+  readonly at: number;
+  readonly orgId: number;
+  readonly attempt: number;
+}
+
 type RunnerMessage =
   | RunnerRemovedMessage
   | RunnerEndsMessage
   | RunnerAddedByMessage
-  | RunnerAdderGoneMessage;
+  | RunnerAdderGoneMessage
+  | RunnerAdderGoneOrgMessage;
 
 const runnerPolicies: Queue.Policies<RunnerMessage> = {
   "runner/removed": {
@@ -77,9 +87,16 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
   },
   "runner/adder-gone": {
     kind: "must-not-be-lost",
-    why: "Queued in the transaction that revokes a person: the organizations they own hear it a page at a time, so the computers they added there end. Lost, those computers go on taking work on a machine that's theirs after they've lost their standing. A failed step queues its successor from the last organization told. The walk goes round once more an hour later, for an organization the directory's copy of owners hadn't caught up with; telling one twice is harmless, since its runner/added-by finds nothing left.",
+    why: "Queued in the transaction that revokes a person: the organizations they own hear it a page at a time, so the computers they added there end. Lost, those computers go on taking work on a machine that's theirs after they've lost their standing. An organization that can't be told is gone past and told by itself (runner/adder-gone-org), so it holds up no other; a page that can't be read is read again 30 s later, from the last organization told. The walk goes round once more an hour later, for an organization the directory's copy of owners hadn't caught up with; telling one twice is harmless, since its runner/added-by finds nothing left.",
     cost: RunnerOps.ADDER_GONE_COST,
-    // The account read; the next page queued.
+    // The account read; the next page queued, and a message for each organization that failed.
+    rows: { read: 4, written: 3 + 2 * RunnerOps.ADDER_GONE_PAGE },
+  },
+  "runner/adder-gone-org": {
+    kind: "must-not-be-lost",
+    why: "One organization runner/adder-gone couldn't tell, told by itself so the rest weren't held up. Lost, the computers the person added there go on taking work after they've lost their standing. The receiver never throws: a failure queues its own successor with backoff, up to 10 minutes apart, until the organization has it; telling it twice changes nothing.",
+    cost: 1,
+    // The account read; a failure's successor queued.
     rows: { read: 4, written: 3 },
   },
 };
@@ -101,12 +118,16 @@ async function receiveRunnerMessage(
     case "runner/adder-gone":
       await RunnerOps.adderGoneStep(access.context, message);
       return;
+    case "runner/adder-gone-org":
+      await RunnerOps.adderGoneOrgStep(access.context, message);
+      return;
   }
 }
 
 export type {
   RunnerMessage as Message,
   RunnerAdderGoneMessage as AdderGoneMessage,
+  RunnerAdderGoneOrgMessage as AdderGoneOrgMessage,
   RunnerRemovedMessage as RemovedMessage,
   RunnerEndsMessage as EndsMessage,
   RunnerAddedByMessage as AddedByMessage,

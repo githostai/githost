@@ -336,8 +336,11 @@ repository is made public, the commits copied from its forks' pull requests are 
 
 The response's `head` has `"label": "<owner>:<branch>"`,
 `"user"` the fork's owner, and `"repo": {"full_name", "fork": true, …}`, and so does the
-`pull_request` event payload (`head.repo`). To a reader who can't open the fork, `"repo"` is
-`null`, with the label and the owner as they are, and GraphQL's `headRepository` is `null`. A push to the fork's branch re-syncs the pull
+`pull_request` event payload (`head.repo`). Whoever reads a private base sees its forks there,
+private, as GitHub's private forks take on their upstream's access: the fork's owner opened the
+pull request here, and its label names them already. On a public base, a reader who
+can't open the fork gets `"repo": null`, with the label and the owner as they are, and GraphQL's
+`headRepository` is `null`. A push to the fork's branch re-syncs the pull
 request within seconds: the fork's `push` event names the branch's pull requests
 (`outgoing_pulls`, at most 3), platform's events router hands it to collab's queue, the new
 commits are copied here, and the pull request gets a new revision attributed to the pusher
@@ -376,7 +379,8 @@ one Repo DO call), never this field. Pull requests opened before it was kept rea
 "additions", "deletions", "changed_files", "created_at", "updated_at", "closed_at", …}`
 plus ours: `"review_state"` (`open`, `approved`, `rejected`, `merged` or `closed`),
 `"source"` (`refs/pull/<n>/head`: the ref git fetches the head from), `"merge_method"` (how it
-merged), `"waiting_on"` (see "Pull requests from git"), `"provenance"`
+merged: `merge`, `squash` or `rebase`, or `push` when its commits reached the base by a push and nobody
+merged it here; `merged_by` is then who pushed), `"waiting_on"` (see "Pull requests from git"), `"provenance"`
 ([Provenance](provenance.md)), `"auto_merge"`, `"merge_queue_required"`, `"merge_queue_entry"`, and
 `"merge_blockers"` while it's open: what stops you merging it now, each `{"rule", "reason", "hint",
 "scope"}`, where the hint says what would change it.

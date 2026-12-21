@@ -84,7 +84,7 @@ const SELECT =
   COLUMNS.split(", ")
     .map((c) => "s." + c)
     .join(", ") +
-  ", g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
+  ", s.momentToldAt, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
   "g.cut AS gCut, g.text AS gText, g.setAt AS gSetAt, g.setBy AS gSetBy " +
   "FROM Session s LEFT JOIN SessionGuide g ON g.accountId = s.accountId AND g.session = s.id ";
 
@@ -519,12 +519,15 @@ function insertModStart(
  * names no one.
  */
 function logUnheard(
+  ref: Session.Ref,
   unheardAt: number | null,
   until: number,
   cleared: "listen" | Session.State,
 ): void {
   if (unheardAt === null) return;
   console.info("session/unheard: cleared", {
+    agent: ref.accountId,
+    session: ref.id,
     ms: Math.max(until - unheardAt, 0),
     cleared,
   });
@@ -544,6 +547,8 @@ interface SessionMove {
   readonly kept?: readonly Inbound.KeptWork[] | null | undefined;
   /** A runner's move: what else it says. One githost makes itself says nothing more. */
   readonly said?: SessionMoveSaid | undefined;
+  /** The session as this transaction read it already, so it isn't read again. */
+  readonly before?: Session.Val | undefined;
 }
 
 /** What its runner's move says beside its state, written with it. */
@@ -570,7 +575,7 @@ function moveSession(
   now: number,
   move: SessionMove,
 ): Session.Val | undefined {
-  const before = selectSession(sql, ref);
+  const before = move.before ?? selectSession(sql, ref);
   if (before === undefined || before.state === "ended") return undefined;
   noteCompact(sql, ref.accountId);
   const to =
@@ -629,7 +634,7 @@ function moveSession(
       ref.id,
     )
     .toArray();
-  if (to !== before.state) logUnheard(before.unheardAt, now, to);
+  if (to !== before.state) logUnheard(ref, before.unheardAt, now, to);
   if (to === "ended")
     sql
       .exec(
@@ -919,19 +924,6 @@ function setWakeRefused(
       ref.id,
     )
     .toArray();
-}
-
-/** Whether the home has been told a moment of this session. */
-function isMomentTold(sql: SqlStorage, ref: Session.Ref): boolean {
-  return (
-    sql
-      .exec(
-        "SELECT 1 FROM Session WHERE accountId = ? AND id = ? AND momentToldAt IS NOT NULL",
-        ref.accountId,
-        ref.id,
-      )
-      .toArray().length > 0
-  );
 }
 
 /**
@@ -1835,7 +1827,6 @@ export {
   setStopped,
   setWakeRefused,
   compactOf,
-  isMomentTold,
   markMomentTold,
   setWaitsUntil,
   upsertGuide,

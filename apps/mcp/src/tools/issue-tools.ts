@@ -1301,6 +1301,11 @@ const comment: Tool = {
           "With in_reply_to: settle the thread too. Without text, only settle it.",
       },
       images: IMAGES_SCHEMA,
+      asks: {
+        type: "boolean",
+        description:
+          "First look for what you can find out yourself. True when you can't go on until whoever you @mention answers: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. Leave it out for a report, even one that invites a reply. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
+      },
     },
     // Text too, unless it only settles a thread.
     ["repo", "number"],
@@ -1328,6 +1333,11 @@ const comment: Tool = {
       );
     if (said === undefined && a["resolve"] !== true && images.length === 0)
       return badArguments("markdown is required");
+    const asks = a["asks"] === true;
+    if (asks && inReplyTo !== undefined)
+      return badArguments(
+        "asks goes on a comment in the conversation, not an answer in a line's thread",
+      );
     const full = r.owner + "/" + r.name;
     const names = await resolve(
       ctx,
@@ -1350,10 +1360,17 @@ const comment: Tool = {
         ...mentionsAmong(names, body, full),
       });
     if (body === undefined) return badArguments("markdown is required");
+    const mentioned = mentionsAmong(names, body, full);
+    // Whom it waits for is whom it mentions: asking nobody, its page would say it waits for no one.
+    if (asks && (mentioned.mentions ?? []).length === 0)
+      return badArguments(
+        "asks needs an @mention of whom you're asking: your page says you wait for them",
+      );
     const made = await ctx.call("repo", (token) =>
       IssuesClient.commentOn(collab(ctx, token), repoId, number, {
         body,
-        ...mentionsAmong(names, body, full),
+        ...mentioned,
+        ...(asks ? { asks } : {}),
       }),
     );
     const gone = retiredIn(names, body, full);

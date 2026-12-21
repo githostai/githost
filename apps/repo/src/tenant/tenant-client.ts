@@ -307,6 +307,7 @@ async function tenantRole(
           chain: q.chain.join(","),
           homeId: q.homeId,
           asker: q.asker ?? null,
+          deletedOwner: q.deletedOwner ?? null,
         }),
     )
   ).json<Reach.RoleAnswer>();
@@ -1258,6 +1259,16 @@ async function publicWorkOfAgent(
   ).json<Views.PublicWorked>();
 }
 
+/** `GET /statuses/shown` (api `shown`): what an organization's agents are doing, as anyone may read it. */
+async function shownTenantStatuses(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Status.Shown> {
+  return (
+    await callTenant(access, ref, "GET", "/statuses/shown")
+  ).json<Status.Shown>();
+}
+
 /** `DELETE /statuses/:id` (the agent that said it, or its owner): its words go, here and in every repository given a copy. */
 async function removeTenantStatus(
   access: Tenant.DomainAccess,
@@ -1899,18 +1910,22 @@ async function tenantStartable(
   ).json<Listing.StartableAnswer>();
 }
 
-/** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out. */
+/** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out.
+ *  `withMe`: each with the caller's own conversation with it. */
 async function tenantListingRows(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
+  withMe = false,
 ): Promise<Listing.Rows> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/agents/listing/rows?ids=" + ids.join(","),
+      "/agents/listing/rows?ids=" +
+        ids.join(",") +
+        (withMe ? "&with_me=1" : ""),
     )
   ).json<Listing.Rows>();
 }
@@ -2592,6 +2607,7 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  shownTenantStatuses as shownStatuses,
   backupAgentEnd as agentEnd,
   restoreAgentHome,
   backupTenantSettings as backupSettings,
