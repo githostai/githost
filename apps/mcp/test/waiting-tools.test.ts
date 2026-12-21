@@ -1,0 +1,162 @@
+// What's waiting for a person, said in words (waiting-tools.ts): the agents that say a goal is done and wait on
+// them, and nobody else's; then what asks for them by name.
+import type * as Inbox from "@githost/repo/inbox";
+import type { Listing } from "@githost/repo/tenant";
+import { describe, expect, it } from "vitest";
+import { PERSON, fakeWorld } from "./fakes.ts";
+import { at, callTool } from "./rpc.ts";
+
+const LEAD = 2 ** 40 + 9;
+
+/** An agent of the person's that says its goal is done, unless `more` says otherwise. */
+function agent(
+  login: string,
+  more: Partial<Listing.Listed> = {},
+  goal: Partial<NonNullable<Listing.Listed["held"]>> = {},
+): Listing.Listed {
+  return {
+    accountId: LEAD,
+    login,
+    name: "",
+    createdAt: 1,
+    path: "",
+    depth: 0,
+    creatorId: PERSON.id,
+    headId: PERSON.id,
+    created: 0,
+    revokedAt: null,
+    retiredAt: null,
+    run: { state: "asleep", since: 1, session: "s", resting: null },
+    goal: null,
+    held: {
+      state: "says_done",
+      sentence: "Every street has its old names",
+      setBy: PERSON.id,
+      setAt: 1,
+      claim: {
+        at: 5,
+        evidence: [{ kind: "pull_request", ref: "mona/kiosk#8" }],
+      },
+      lastCall: null,
+      version: 3,
+      ...goal,
+    },
+    stop: null,
+    incident: null,
+    spend: null,
+    choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
+    machine: null,
+    status: null,
+    changedAt: 5,
+    saidAt: 5,
+    readyForYou: false,
+    statusWithheld: false,
+    budgetSpentAt: null,
+    goalWithheld: false,
+    creatorLeft: false,
+    mayCall: true,
+    ...more,
+  };
+}
+
+async function ask(
+  agents: readonly Listing.Listed[],
+  ready: Inbox.ReadyAnswer = { groups: [], more: false },
+  next: string | null = null,
+) {
+  const w = fakeWorld({
+    tenant: () => ({ status: 200, body: { agents, next, total: null } }),
+    inbox: () => ({ status: 200, body: ready }),
+    reads: () => ({
+      status: 200,
+      body: {
+        asOf: 0,
+        unread: { names: [], ids: [] },
+        found: [
+          {
+            asked: "mona/kiosk",
+            repo: {
+              repoId: 8,
+              name: "kiosk",
+              ownerLogin: "mona",
+              visibility: "private",
+              archived: false,
+            },
+          },
+        ],
+      },
+    }),
+  });
+  const r = await callTool(w, w.accounts.connector.token, "waiting_for_me", {});
+  expect(at(r.body, "result", "isError")).toBeUndefined();
+  return {
+    text: String(at(r.body, "result", "content", 0, "text")),
+    data: at(r.body, "result", "structuredContent"),
+  };
+}
+
+describe("waiting_for_me", () => {
+  it("says who says a goal is done, what shows it, and the question, in words alone", async () => {
+    const { text, data } = await ask([agent("lead")]);
+    expect(text).toContain(
+      "mona/lead says its goal is done: Every street has its old names",
+    );
+    expect(text).toContain("mona/kiosk#8");
+    expect(text).toContain("Is it done, or not yet, and why?");
+    expect(text).toContain("/agents/mona/lead");
+    expect(at(data, "says_done", 0, "agent")).toBe("mona/lead");
+    expect(at(data, "says_done", 0, "version")).toBe(3);
+  });
+
+  it("leaves out what isn't theirs to answer: a goal still open, one that answers to another agent, a retired agent's", async () => {
+    const { text } = await ask([
+      agent("working", {}, { state: "working", claim: null }),
+      agent("deeper", { creatorId: LEAD }, { setBy: LEAD }),
+      agent("retired", { retiredAt: 9 }),
+      agent("not-yours", { mayCall: false }),
+      agent("none", { held: null }),
+    ]);
+    expect(text).toBe("Nothing is waiting for you.");
+  });
+
+  it("says what asks for them by name, where, with the words that do, and when it didn't look at everything", async () => {
+    const { text, data } = await ask(
+      [],
+      {
+        groups: [
+          {
+            kind: "mention",
+            repoId: 8,
+            more: true,
+            asks: [
+              {
+                kind: "mention",
+                key: "8:Issue:4",
+                repo: null,
+                subject: {
+                  type: "Issue",
+                  title: "Which spelling?",
+                  url: "/repositories/8/issues/4",
+                  number: 4,
+                },
+                reason: "mention",
+                at: 5,
+                mentions: [
+                  { by: PERSON.id, passages: ["@mona 1950 or 1900?"] },
+                ],
+              },
+            ],
+          },
+        ],
+        more: false,
+      },
+      "next",
+    );
+    expect(text).toContain("Mentions you: Which spelling? (mona/kiosk)");
+    expect(text).toContain("1950 or 1900?");
+    expect(text).toContain("/mona/kiosk/issues/4");
+    expect(text).toContain("More waits in the Inbox");
+    expect(text).toContain("Only the 100 agents that changed last");
+    expect(at(data, "all_agents")).toBe(false);
+  });
+});

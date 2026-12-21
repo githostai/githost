@@ -95,7 +95,7 @@ async function authorize(
 }
 
 /** Authorize, then the person approves: the code on the client's redirect. */
-async function approvedCode(): Promise<string> {
+async function approvedCode(acts?: readonly string[]): Promise<string> {
   const asked = await authorize();
   expect(asked.status).toBe(303);
   const req = new URL(asked.location, ORIGIN).searchParams.get("req") ?? "";
@@ -103,6 +103,7 @@ async function approvedCode(): Promise<string> {
     asPerson("POST", "/service/oauth/consent", "consent", {
       request: req,
       approve: true,
+      ...(acts === undefined ? {} : { acts }),
     }),
   );
   expect(consented.status).toBe(200);
@@ -348,6 +349,36 @@ describe("connecting an OAuth client to mcp", () => {
     expect(field(shown, "endsAt")).toBe(
       Number(field(shown, "lastUsedAt")) + 30 * 24 * 60 * 60 * 1000,
     );
+  });
+
+  it("carries what its person approved by name to the seal and the connections list, and nothing githost doesn't know", async () => {
+    const pair = await exchangeCode(await approvedCode(["stop", "goals"]));
+    const verified = await verify(String(field(pair.body, "access_token")));
+    const opened = await openedAtRepo(String(verified.seal));
+    expect(JSON.stringify(opened.claims)).toContain(
+      JSON.stringify({ acts: ["goals", "stop"] }).slice(1, -1),
+    );
+    const list = await send(
+      asPerson("GET", "/service/connections", "connections", null),
+    );
+    const [newest] = field(list.body, "connections") as readonly unknown[];
+    expect(field(newest, "acts")).toEqual(["goals", "stop"]);
+    // One approved for nothing by name has the seal every connection had before there was any.
+    const plain = await exchangeCode(await approvedCode());
+    const before = await verify(String(field(plain.body, "access_token")));
+    expect(
+      JSON.stringify((await openedAtRepo(String(before.seal))).claims),
+    ).not.toContain("acts");
+    // A name githost doesn't have is refused, not dropped: the page would have said it.
+    const asked = await authorize();
+    const wrong = await send(
+      asPerson("POST", "/service/oauth/consent", "consent", {
+        request: new URL(asked.location, ORIGIN).searchParams.get("req") ?? "",
+        approve: true,
+        acts: ["goals", "money"],
+      }),
+    );
+    expect(wrong.status).toBe(422);
   });
 
   it("makes none of its person's tokens: the seal it verifies to is a connector's", async () => {

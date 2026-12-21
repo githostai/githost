@@ -28,6 +28,7 @@ import * as Budget from "@githost/auth/budget";
 import * as AgentsClient from "@githost/auth/agents-client";
 import * as BudgetClient from "@githost/auth/budget-client";
 import * as Ending from "@githost/auth/ending";
+import * as GoalClient from "@githost/auth/goal-client";
 import * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
 import {
@@ -809,20 +810,20 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`grant: null` when it has none and reaches what its roles do; left out when you may not read it).",
+    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), and its grant as set_grant takes it, with the version to give set_grant (`grant: null` when it has none and reaches what its roles do; left out when you may not read it).",
   inputSchema: object({ agent: AGENT }, ["agent"]),
   annotations: { title: "One report", ...READ },
   purpose: "session",
   // Its grant is auth's `agents` route, as set_grant reads it.
   otherPurposes: ["agents", "tree"],
   // The directory read, its sessions, their people's names, its grant, its suspension (its tree),
-  // its repositories' names.
-  bound: 6,
+  // its repositories' names, its goal.
+  bound: 7,
   write: false,
   async handler(a, ctx) {
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
-    const [list, held, suspended] = await Promise.all([
+    const [list, held, suspended, on] = await Promise.all([
       ctx.call("auth", (token) =>
         SessionClient.listSessions(
           at(ctx, token),
@@ -832,6 +833,9 @@ const agent: Tool = {
       ),
       grantOf(ctx, report.id),
       suspensionOf(ctx, report.id),
+      ctx.call("auth", (token) =>
+        GoalClient.getGoal(at(ctx, token), { accountId: report.id }),
+      ),
     ]);
     const named = await namedByIds(
       ctx.directory,
@@ -846,6 +850,18 @@ const agent: Tool = {
       since: live === undefined ? null : iso(live.since),
       session: live?.id ?? null,
       suspended,
+      goal:
+        on.goal === null
+          ? null
+          : {
+              sentence: on.goal.sentence,
+              issue: on.goal.issue,
+              state: on.goal.state,
+              version: on.goal.version,
+              evidence: on.goal.claim?.evidence ?? [],
+              // Whether the answer is the caller's to give now.
+              may_answer: on.mayCall,
+            },
       // What its next session starts on; null where nobody chose.
       chosen: list.chosen,
       sessions: list.sessions.map((s) => sessionView(s, named)),

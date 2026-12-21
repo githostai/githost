@@ -247,6 +247,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     session: {},
     record: { repo: "mona/kiosk", read: "file", path: "README.md" },
     show_open: {},
+    waiting_for_me: {},
     commit_files: {
       repo: "mona/kiosk",
       message: "Note",
@@ -1453,6 +1454,15 @@ function tenantAnswer(s: Sent): Answer {
         refused: [],
       } satisfies Tenant.Feed.AgentsNowAnswer,
     };
+  if (s.path.startsWith("/agents/listing?"))
+    return {
+      status: 200,
+      body: {
+        agents: [],
+        next: null,
+        total: null,
+      } satisfies Tenant.Listing.Page,
+    };
   if (s.path.startsWith("/feed/agents"))
     return {
       status: 200,
@@ -1931,14 +1941,18 @@ describe("the tool table", () => {
         const [path = ""] = c.path.split("?");
         const { route } = matchRoute(ACCOUNT_ROUTES, c.method, path);
         asked.add(route.method + " " + route.path);
-        if (!ConnectorOpen.isOpen(route))
+        if (ConnectorOpen.standsFor(route, ConnectorOpen.ACTS) !== "open")
           closed.push(`${t.name}: ${route.method} ${route.path}`);
       }
     }
     expect(closed).toEqual([]);
     // And each route that's open is one a tool asks for.
     expect([...asked].toSorted()).toEqual(
-      [...ConnectorOpen.OPEN_READS, ...ConnectorOpen.OPEN_CHANGES].toSorted(),
+      [
+        ...ConnectorOpen.OPEN_READS,
+        ...ConnectorOpen.OPEN_CHANGES,
+        ...ConnectorOpen.OPEN_FOR.keys(),
+      ].toSorted(),
     );
   });
 
@@ -2096,6 +2110,10 @@ describe("the tool table", () => {
       "send",
       "receipts",
       "start_agent",
+      "waiting_for_me",
+      "set_goal",
+      "answer_goal",
+      "suspend_agent",
       "propose_program",
     ]);
     // The connector's tool set has no Inbox tools: calling one is an unknown tool.

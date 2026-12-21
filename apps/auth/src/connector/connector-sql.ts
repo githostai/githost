@@ -7,10 +7,12 @@ import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import migration0001 from "../../migrations/connector/0001-initial.sql";
+import migration0002 from "../../migrations/connector/0002-acts.sql";
 
 /** The connector aspect's migrations, spread into the Domain's list. Append only. */
 const connectorMigrations: readonly Migration[] = [
   { aspect: "connector", version: 1, name: "initial", sql: migration0001 },
+  { aspect: "connector", version: 2, name: "acts", sql: migration0002 },
 ];
 
 type GrantRow = {
@@ -20,6 +22,7 @@ type GrantRow = {
   redirectUri: string;
   resource: string;
   scope: string;
+  acts: string;
   createdAt: number;
   endsAt: number;
   lastUsedAt: number;
@@ -33,6 +36,7 @@ type CodeRow = {
   redirectUri: string;
   resource: string;
   scope: string;
+  acts: string;
   challenge: string;
   expiresAt: number;
   grantId: string | null;
@@ -52,9 +56,9 @@ type TokenRow = {
 };
 
 const GRANT_COLUMNS =
-  "id, clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, revokedAt";
+  "id, clientId, clientName, redirectUri, resource, scope, acts, createdAt, endsAt, lastUsedAt, revokedAt";
 const CODE_COLUMNS =
-  "hash, clientId, clientName, redirectUri, resource, scope, challenge, expiresAt, grantId";
+  "hash, clientId, clientName, redirectUri, resource, scope, acts, challenge, expiresAt, grantId";
 const TOKEN_COLUMNS =
   "hash, grantId, kind, pair, expiresAt, rotatedAt, successor, graceUsed, revokedAt, createdAt";
 
@@ -110,7 +114,7 @@ function insertGrant(sql: SqlStorage, grant: GrantRow): GrantRow {
     .exec<GrantRow>(
       "INSERT INTO ConnectorGrant (" +
         GRANT_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         GRANT_COLUMNS,
       grant.id,
       grant.clientId,
@@ -118,6 +122,7 @@ function insertGrant(sql: SqlStorage, grant: GrantRow): GrantRow {
       grant.redirectUri,
       grant.resource,
       grant.scope,
+      grant.acts,
       grant.createdAt,
       grant.endsAt,
       grant.lastUsedAt,
@@ -185,13 +190,14 @@ function insertCode(sql: SqlStorage, code: CodeRow, stale: number): void {
     .exec(
       "INSERT INTO ConnectorCode (" +
         CODE_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING hash",
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING hash",
       code.hash,
       code.clientId,
       code.clientName,
       code.redirectUri,
       code.resource,
       code.scope,
+      code.acts,
       code.challenge,
       code.expiresAt,
       code.grantId,
