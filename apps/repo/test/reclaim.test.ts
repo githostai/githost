@@ -469,6 +469,62 @@ describe("reclaim", () => {
     });
   });
 
+  it("merges hidden packs before visible ones once more than eight wait, and only then", async () => {
+    // Pushed to without a stop, a repository always has a visible merge due (#651).
+    const started: JobRequest[] = [];
+    const visible = await repository(9274, 9, started);
+    const hidden = Array.from(
+      { length: 9 },
+      (_, i) => `r9274/${String(1700000000100 + i)}-h${String(i)}.pack`,
+    );
+    const list = (keys: readonly string[]): Promise<void> =>
+      inRepo(9274, (c) => {
+        c.storage.transactionSync(() => {
+          for (const key of keys)
+            listPack(
+              c.sql,
+              {
+                key,
+                objects: 2,
+                bytes: 200,
+                duplicates: 0,
+                agent: "githost",
+                cut: null,
+                merged: null,
+                hidden: true,
+              },
+              1,
+            );
+        });
+      });
+    const merging = async (): Promise<{
+      req: JobRequest;
+      merge: readonly string[];
+      key: string;
+    }> => {
+      started.length = 0;
+      await inRepo(9274, (c) => JobsOps.repack(c));
+      const [req] = started;
+      if (req?.job.kind !== "repack") throw new Error("no repack started");
+      return { req, merge: req.job.merge, key: req.job.key };
+    };
+    await list(hidden.slice(0, 8));
+    const first = await merging();
+    expect(first.merge.every((k) => visible.includes(k))).toBe(true);
+    // Refused, so the visible merge is due still.
+    await reportAndSwap(9274, first.req, { ok: false, error: "again" });
+    await list(hidden.slice(8));
+    const second = await merging();
+    expect(second.merge.every((k) => hidden.includes(k))).toBe(true);
+    await reportAndSwap(9274, second.req, {
+      ok: true,
+      kind: "repack",
+      value: { key: second.key, objects: 18, bytes: 1800 },
+    });
+    const third = await merging();
+    expect(third.merge.every((k) => visible.includes(k))).toBe(true);
+  });
+
   it("logs each swap's outcome with the list it leaves", async () => {
     const started: JobRequest[] = [];
     const keys = await repository(9269, 2, started);
@@ -866,6 +922,7 @@ describe("reclaim", () => {
     const scan = started[0];
     if (scan?.job.kind !== "scan") throw new Error("no scan started");
     const reach = scan.job.reach;
+    const reachSha256 = "a".repeat(64);
     const live = (key: string, unreachable: number, duplicates: number) => ({
       key,
       bytes: 1000,
@@ -903,7 +960,13 @@ describe("reclaim", () => {
     await reportAndSwap(9273, scan, {
       ok: true,
       kind: "scan",
-      value: { packs: [live(p0, 400, 0)], reachable: 25, missing: 0, reach },
+      value: {
+        packs: [live(p0, 400, 0)],
+        reachable: 25,
+        missing: 0,
+        reach,
+        reachSha256,
+      },
     });
     await list([
       { key: landed, duplicates: 0 },
@@ -915,7 +978,8 @@ describe("reclaim", () => {
     const req = started[0];
     if (req?.job.kind !== "repack") throw new Error("no merge started");
     expect(req.job.merge).toEqual([landed, again]);
-    expect(req.job.readable).toEqual({ reach, fresh: [] });
+    // With the set's hash, so the engine judges nothing by a set that isn't the scan's.
+    expect(req.job.readable).toEqual({ reach, reachSha256, fresh: [] });
     const merged = req.job.key;
     await reportAndSwap(9273, req, {
       ok: true,
@@ -925,6 +989,7 @@ describe("reclaim", () => {
     await inRepo(9273, (c) => {
       expect(PacksSql.selectReadable(c.sql)).toEqual({
         reach,
+        reachSha256,
         fresh: [merged],
       });
       // It holds what another pack does, so no clone streams the two together.
@@ -1606,6 +1671,7 @@ describe("reclaim", () => {
           extras: [`r9202/extra-${String(i)}.pack`],
           older: keys.slice(0, keys.indexOf(pick)),
           kept: first.kept,
+          moved: i + 1,
         });
         expect(queued(c.sql, "packs/reclaim")).toBeGreaterThan(0);
         await collectDue(c, started);
@@ -2925,7 +2991,7 @@ describe("reclaim", () => {
       await finish(c, started, scanned({ [p0]: 100, [p1]: 50 }));
       expect(rewriteOf(started[1]).pack).toBe(p0);
       // As swapRepack says of a merge that took p1 in.
-      ReclaimOps.noteMerged(c.sql);
+      ReclaimOps.noteMerged(c.sql, [p1]);
       PacksSql.deletePack(c.sql, p1);
       await finish(c, started, rewritten(started));
       expect(started.map((r) => r.job.kind)).toEqual([

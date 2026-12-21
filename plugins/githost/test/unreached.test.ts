@@ -77,6 +77,7 @@ void test("a session that ends before learning its run keeps what it used, and i
   };
   const $: Host = {
     fs: {
+      exists: async () => false,
       write: async () => undefined,
       rename: async () => undefined,
       stat: async () => ({ size: 0 }),
@@ -90,7 +91,14 @@ void test("a session that ends before learning its run keeps what it used, and i
         tool: string,
         args: Record<string, unknown> = {},
       ) => {
-        if (!reached) throw new Error("no connection");
+        // As a Claude Code session is answered when githost can't be reached: a result, never a throw.
+        if (!reached)
+          return {
+            content: [
+              { type: "text", text: "Error POSTing to endpoint: unavailable" },
+            ],
+            isError: true,
+          };
         return {
           content: [],
           isError: false,

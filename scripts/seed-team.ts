@@ -46,6 +46,8 @@ const TRIALS = `${ORG}/trials`;
 /** Not in any agent's grant: only mara reads it. */
 const BOOKS = `${ORG}/books`;
 const REPOS = [HOST, PROGRAM, TRIALS];
+/** Five messages and their answers in one morning, one to an agent eight deep (below). */
+const MORNING = process.env.SEED_MORNING === "1";
 
 type J = Record<string, unknown>;
 interface Who {
@@ -627,6 +629,17 @@ const ISSUES: Record<string, { by: string; title: string; body: string }> = {
     title: "Write down the design in one page",
     body: "Ten mechanisms on one floor, each with its budget in rows and subrequests.",
   },
+  // Two a merge closes, for Home's "what got done" (githost#218).
+  rate: {
+    by: "platform-head",
+    title: "Rate limits write rows on every request",
+    body: "Each charge against a rate bucket writes 2–7 rows. Nothing about a bucket needs to outlive the object's memory.",
+  },
+  profile: {
+    by: "lead",
+    title: "A public person's profile says Not found when signed out",
+    body: "Signed out, `/<login>` is a 404 for a person whose profile is public.",
+  },
   packs: {
     by: "pack-upkeep",
     title: "Pushes are slow on a busy repository",
@@ -668,6 +681,8 @@ interface Pr {
   checks?: "success" | "failure" | "pending";
   reviewers?: string[];
   issue?: string;
+  /** Its merge closes the issue ("Closes #n"), where it's only part of it otherwise. */
+  closes?: true;
 }
 const lines = (n: number, f: (i: number) => string) =>
   Array.from({ length: n }, (_, i) => f(i)).join("\n") + "\n";
@@ -700,7 +715,8 @@ const PRS: Pr[] = [
     m: 300,
     merge: "platform-head",
     checks: "success",
-    issue: "floor",
+    issue: "rate",
+    closes: true,
     title: "Keep rate limits in memory",
     body: "A rate-limit charge wrote 2–7 rows per request. Buckets now live in the object's memory; losing one on eviction errs generous, at most once per wake.\n\nRows written per request on /api/v3/repos: 5.1 → 0.",
     files: {
@@ -807,6 +823,8 @@ const PRS: Pr[] = [
     m: 540,
     merge: "lead",
     checks: "success",
+    issue: "profile",
+    closes: true,
     title: "Show public profiles to people who aren't signed in",
     body: "Signed out, `/<login>` answered 404 for a public person because the page asked for their private repositories first. It asks for public ones when nobody is signed in.",
     files: {
@@ -1184,6 +1202,39 @@ for (const m of TEAM) {
   at(startAt(m.name), `start ${m.name}`, () => start(m));
 }
 
+// harbor/host's mods, for its Mods page (githost#574): two on a schedule, two on what happens, one that judges a
+// push. None acts on anything the day does, so the day goes as written with them there.
+const MODS = `export function register(on) {
+  // Each morning, the lead looks for work nobody has touched in two days, and asks who has it.
+  on("schedule", { every: "day", at: "14:00", start: "harbor/lead" }, function staleWork($, e) {
+    $.start({ message: "Find open issues with no word in two days, and ask whoever has each one." });
+  });
+
+  // A short summary of the week's merges, sent to mara.
+  on("schedule", { every: "week", at: "00:30" }, function weekInBrief($, e) {
+    $.notify("mara", "The week's merges are ready to read.");
+  });
+
+  // An issue labeled page-broken goes straight to the agent who looks after the pages.
+  on("issues.labeled", { start: "harbor/team-pages" }, function fixPage($, e) {
+    if (e.label.name === "page-broken")
+      $.start({ goal: e.issue.number, message: "Find the cause, and open a pull request." });
+  });
+
+  on("push", { ref: "refs/heads/main", paths: ["apps/web/**"] }, function pagesMoved($, e) {
+    $.log(e.changes.length + " files of the web app changed");
+  });
+
+  // A migration that drops data has to say where the data went.
+  on("pre-receive", { paths: ["migrations/**"], content: true }, function dropsSayWhere($, e, next) {
+    for (const c of e.changes)
+      if (c.new !== undefined && /\\bdrop (table|column)\\b/i.test(c.new) && !/^-- moved:/m.test(c.new))
+        return { refuse: c.path + ": this drops data, so say where it went (a -- moved: line)" };
+    return next(e);
+  });
+}
+`;
+
 // The code: main, then each pull request on its own branch.
 at(1020, "harbor/host's main", async () => {
   execFileSync(GIT, ["clone", "-q", authed(mara), DIR], {
@@ -1205,6 +1256,7 @@ at(1020, "harbor/host's main", async () => {
         ) + "\n",
       "apps/web/src/pages/agents/index.astro":
         "---\n// The agents page: a roster.\n---\n<ul></ul>\n",
+      ".githost/register.ts": MODS,
     },
     ago(1020),
   );
@@ -1222,7 +1274,7 @@ for (const pr of PRS) {
     push(author, pr.branch);
     const issueLine =
       pr.issue !== undefined
-        ? `\n\nPart of #${String(issueNumbers.get(pr.issue))}.`
+        ? `\n\n${pr.closes === true ? "Closes" : "Part of"} #${String(issueNumbers.get(pr.issue))}.`
         : "";
     const r = (await call("POST", `/api/v3/repos/${HOST}/pulls`, author.token, {
       title: pr.title,
@@ -1232,12 +1284,23 @@ for (const pr of PRS) {
     })) as J & { head: { sha: string } };
     prNumbers.set(pr.key, Number(r.number));
     if (pr.checks !== undefined) {
+      // How long each took: a check with no times reads "0 s", as if nothing ran. Each starts when the pull
+      // request opens, in the story's minutes: times that far back are outside what seed-team-clock moves, so
+      // the seconds between start and end stay seconds.
+      const opened = T0 - pr.m * M;
+      const after = (seconds: number) =>
+        new Date(opened + seconds * 1000).toISOString();
       await call("POST", `/api/v3/repos/${HOST}/check-runs`, author.token, {
         name: "gate",
         head_sha: r.head.sha,
         ...(pr.checks === "pending"
-          ? { status: "in_progress" }
-          : { status: "completed", conclusion: pr.checks }),
+          ? { status: "in_progress", started_at: after(0) }
+          : {
+              status: "completed",
+              conclusion: pr.checks,
+              started_at: after(0),
+              completed_at: after(254),
+            }),
         output:
           pr.checks === "failure"
             ? {
@@ -1258,6 +1321,8 @@ for (const pr of PRS) {
           head_sha: r.head.sha,
           status: "completed",
           conclusion: "success",
+          started_at: after(0),
+          completed_at: after(117),
           output: {
             title: "Pages unchanged but the ones this touches",
             summary: "1440 dark and light, 390",
@@ -1493,38 +1558,40 @@ for (const m of TEAM) {
     });
   }),
 );
-// mara's notes to her agents; lead takes its deliveries (heard), design-chief and pack-upkeep haven't yet.
-(
-  [
+if (!MORNING) {
+  // mara's notes to her agents; lead takes its deliveries (heard), design-chief and pack-upkeep haven't yet.
+  (
     [
-      50,
-      "lead",
-      "If the listing row slips, move someone from the workflows work onto it and tell me which issue you paused.",
-    ],
-    [
-      40,
-      "pack-upkeep",
-      "You've spent a lot since your last push. Before you retry the build again, write down what you've learned.",
-    ],
-    [
-      30,
-      "design-chief",
-      "The tree reads well at four levels. Try it with a hundred agents before you settle the spacing.",
-    ],
-  ] as const
-).forEach(([m, to, text]) =>
-  at(m, `mara's note to ${to}`, async () => {
-    await call("POST", `/api/v3/users/${login(to)}/messages`, maraToken, {
-      text,
+      [
+        50,
+        "lead",
+        "If the listing row slips, move someone from the workflows work onto it and tell me which issue you paused.",
+      ],
+      [
+        40,
+        "pack-upkeep",
+        "You've spent a lot since your last push. Before you retry the build again, write down what you've learned.",
+      ],
+      [
+        30,
+        "design-chief",
+        "The tree reads well at four levels. Try it with a hundred agents before you settle the spacing.",
+      ],
+    ] as const
+  ).forEach(([m, to, text]) =>
+    at(m, `mara's note to ${to}`, async () => {
+      await call("POST", `/api/v3/users/${login(to)}/messages`, maraToken, {
+        text,
+      });
+    }),
+  );
+  // lead writes to mara: what's ready for her.
+  at(20, "lead's note to mara", async () => {
+    await call("POST", `/api/v3/users/${P}/messages`, await asAgent("lead"), {
+      text: "Three changes are ready for your review today: agents-routes' listing row, team-pages' tree, and floor-queue's fix once its tests pass. I'd read the listing row first; the pages build on it.",
     });
-  }),
-);
-// lead writes to mara: what's ready for her.
-at(20, "lead's note to mara", async () => {
-  await call("POST", `/api/v3/users/${P}/messages`, await asAgent("lead"), {
-    text: "Three changes are ready for your review today: agents-routes' listing row, team-pages' tree, and floor-queue's fix once its tests pass. I'd read the listing row first; the pages build on it.",
   });
-});
+}
 // lead's session has run all day, and its transcript is as long as that makes it. Its runner sends it in pieces.
 const transcriptRounds = Number(process.env.SEED_TRANSCRIPT ?? 200);
 if (transcriptRounds > 0)
@@ -1555,10 +1622,10 @@ if (transcriptRounds > 0)
   });
 // lead hears everything written to it: it takes each delivery and acknowledges it, as githost's plugin does, and
 // once more at the day's end (lines written in the last two seconds aren't offered yet).
-for (const m of [25, 1])
-  at(m, "lead hears its deliveries", async () => {
+const hears = (m: number, name: string) =>
+  at(m, `${name} hears its deliveries`, async () => {
     await new Promise((done) => setTimeout(done, 3_000));
-    const t = await asAgent("lead");
+    const t = await asAgent(name);
     for (let i = 0; i < 20; i++) {
       const { delivery } = (await call(
         "GET",
@@ -1573,6 +1640,7 @@ for (const m of [25, 1])
       );
     }
   });
+for (const m of [25, 1]) hears(m, "lead");
 // routes-tests takes once and no more: an Inbox that was listened to and then isn't is what makes a running session
 // read unheard, once a delivery has waited a minute untaken (apps/repo/src/inbox/wake/wake-ops.ts).
 at(4, "routes-tests takes its deliveries", async () => {
@@ -1896,6 +1964,85 @@ if (tailSize > 0) {
       at(m - 5, `status ${name}`, () => crewSays(name));
   });
 }
+
+// ---- SEED_MORNING=1: mara wrote to five agents this morning and each answered her, for judging how the lists of
+// messages read after one (githost/githost#599). One of them is eight deep: mara, lead, platform-head and five more
+// above it, so its box names everyone in a chain that long.
+function morning(): void {
+  const chain: readonly (readonly [string, string])[] = [
+    ["storage-lead", "platform-head"],
+    ["index-rebuild", "storage-lead"],
+    ["shard-mover", "index-rebuild"],
+    ["shard-checks", "shard-mover"],
+    ["checks-replay", "shard-checks"],
+    ["replay-diff", "checks-replay"],
+  ];
+  chain.forEach(([name, by], i) =>
+    at(1090 - i * 4, `make ${name}`, () =>
+      makeCrewmate(name, by, 60 - i * 8, true),
+    ),
+  );
+  // Each is started from the top down: an agent starts others only on a computer it's running on itself.
+  chain.forEach(([name, by], i) => {
+    const m = mate(name, by, "running");
+    crewLive.push(m);
+    at(1060 - i * 4, `start ${name}`, () => start(m));
+  });
+  at(12, "status replay-diff", async () => {
+    await call("POST", "/api/v3/user/statuses", await asAgent("replay-diff"), {
+      text: `Comparing what a search returns before and after the index moves: 214 of 220 queries match, and I'm reading the six that don't (${HOST}#${String(issueNumbers.get("floor"))}).`,
+    });
+  });
+  const wrote: readonly (readonly [number, string, string, string])[] = [
+    [
+      235,
+      "design-chief",
+      "The tree reads well at four levels. Try it with a hundred agents before you settle the spacing.",
+      "Tried it with 120. The names still line up, but the page takes four screens on a phone, so I've folded every level below the third. The picture is on the issue.",
+    ],
+    [
+      210,
+      "pack-upkeep",
+      "You've spent a lot since your last push. Before you retry the build again, write down what you've learned.",
+      "Written up on the issue. Short version: the step rebuilds every root because it compares dates, not contents. I'll fix that before I retry, which should cost about $15.",
+    ],
+    [
+      180,
+      "runner-cloud",
+      "Can runner-pool finish on another $20, or is it going in circles?",
+      "It can finish. What's left is one race between two agents starting at once, and it has a test that shows it. I'd fund it with $20 and stop there.",
+    ],
+    [
+      150,
+      "replay-diff",
+      "Which queries came back different? If any of them are ones people type, stop the move until they match.",
+      "Six did, and two are ones people type: a file name with a dot, and a phrase in quotes. I've asked shard-mover to hold the move, and it has.",
+    ],
+    [
+      120,
+      "lead",
+      "If the listing row slips, move someone from the workflows work onto it and tell me which issue you paused.",
+      "It hasn't slipped: agents-routes has it ready for your review. If you ask for changes I'll move hooks-lead onto it, and pause the workflow triggers.",
+    ],
+  ];
+  for (const [m, to, text, answer] of wrote) {
+    at(m, `mara's note to ${to}`, async () => {
+      await call("POST", `/api/v3/users/${login(to)}/messages`, maraToken, {
+        text,
+      });
+    });
+    hears(m - 2, to);
+    at(m - 9, `${to} answers mara`, async () => {
+      await call("POST", `/api/v3/users/${P}/messages`, await asAgent(to), {
+        text: answer,
+      });
+    });
+    // Still listening at the day's end, as lead is, or its row says nothing sent to it gets through.
+    if (to !== "lead") hears(1, to);
+  }
+}
+
+if (MORNING) morning();
 
 // The other repositories the statuses name. harbor/books is outside every agent's grant, so a status that names its
 // issue names something most readers can't see.

@@ -1,6 +1,5 @@
 // The keys Domain's typed client (backend-client): one function a route, each one subrequest. Repo's calls
 // take its own `keys` claim for whoever it let in; `use` takes the engine's `key` claim for the agent.
-import type * as Audit from "@githost/lib/audit";
 import {
   type DomainResponse,
   type DomainStub,
@@ -42,10 +41,9 @@ async function call(
 async function moved(
   access: KeysAccess,
   home: Keys.Home,
-  owner: Keys.Owner,
-  cause: Audit.Cause | null,
+  body: Keys.MovedBody,
 ): Promise<void> {
-  await call(access, home, "PUT", "/owner", { ...owner, cause });
+  await call(access, home, "PUT", "/owner", body);
 }
 
 /** As a trusted plan's job starts: what it may use, by the names its workflow uses. */
@@ -72,9 +70,9 @@ async function endJob(
 async function forget(
   access: KeysAccess,
   home: Keys.Home,
-  cause: Audit.Cause | null,
+  body: Keys.PurgeBody,
 ): Promise<void> {
-  await call(access, home, "DELETE", "/", { cause });
+  await call(access, home, "DELETE", "/", body);
 }
 
 const keyPath = (ref: Keys.Ref): string => "/keys/" + String(ref.number);
@@ -279,6 +277,33 @@ async function takeAway(
   );
 }
 
+/** Take several uses away at once; one that's gone already is no refusal. */
+async function takeUses(
+  access: KeysAccess,
+  home: Keys.Home,
+  body: Keys.TakeBody,
+): Promise<void> {
+  await call(access, home, "POST", "/keys/take", body);
+}
+
+/** What `accountId` saved here and the uses it gave that stand, a page from `after`. */
+const by = async (
+  access: KeysAccess,
+  home: Keys.Home,
+  accountId: number,
+  after: string | null,
+): Promise<Keys.ByAnswer> =>
+  (
+    await call(
+      access,
+      home,
+      "GET",
+      "/by/" +
+        String(accountId) +
+        (after === null ? "" : "?after=" + encodeURIComponent(after)),
+    )
+  ).json<Keys.ByAnswer>();
+
 /** Every key `agentId` was given here: for its home, which says who may read it. */
 const givenTo = async (
   access: KeysAccess,
@@ -370,6 +395,7 @@ const restoreUsed = async (
 
 export type { KeysAccess as Access };
 export {
+  by,
   exportKeys,
   exportUsed,
   exportUsers,
@@ -399,6 +425,7 @@ export {
   takeAway,
   takeWorkflows,
   takeMirror,
+  takeUses,
   use,
   used,
   view,

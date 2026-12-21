@@ -1,0 +1,230 @@
+// GitHub's Codespaces REST over a person's own codespaces (src/rest/codespaces-ops.ts, @githost/rest/own-codespaces):
+// made, read, started, stopped and deleted at their own Account, in GitHub's shape, and refused an agent.
+import { describe, expect, it } from "vitest";
+import { REPO_VIEW, fakeWorld, type Answer, type Sent } from "./fakes.ts";
+import { call } from "./http.ts";
+
+const NAME = "harbor-abcdefgh23456789";
+
+/** One of mona's own, as her Account answers it. */
+const VAL = {
+  id: "r-harbor",
+  number: 4242,
+  name: NAME,
+  displayName: "harbor",
+  size: "standard-2",
+  idleMinutes: 30,
+  retentionMinutes: 43_200,
+  on: {
+    repoId: 501,
+    ownerId: 1,
+    ref: "main",
+    devcontainerPath: null,
+    setupCommit: null,
+  },
+  createdAt: 1000,
+  lastUsedAt: 5000,
+  expiresAt: null,
+  state: "Queued",
+  stateAt: 2000,
+  stateWhy: null,
+  git: { ref: "main", ahead: 1, behind: 0, uncommitted: true, at: 4000 },
+};
+
+/** The Account's answers to codespace calls, and the Repo's view with `inside` as given. */
+function world(inside: boolean, acted: { done: boolean } = { done: true }) {
+  const account = (s: Sent): Answer | undefined => {
+    if (s.method === "POST" && s.path === "/codespaces")
+      return { status: 200, body: [VAL] };
+    if (s.method === "GET" && s.path === "/codespaces/" + NAME)
+      return { status: 200, body: VAL };
+    if (s.method === "GET" && s.path.startsWith("/codespaces/"))
+      return { status: 404, body: { message: "Not Found" } };
+    if (
+      s.method === "POST" &&
+      /^\/codespaces\/(start|stop|delete)$/.test(s.path)
+    )
+      return {
+        status: 200,
+        body: [
+          acted.done
+            ? { name: NAME, done: true }
+            : { name: NAME, done: false, why: "not-found" },
+        ],
+      };
+    return undefined;
+  };
+  const repo = (s: Sent): Answer | undefined =>
+    s.method === "GET" && s.path === "/"
+      ? { status: 200, body: { ...REPO_VIEW, inside } }
+      : undefined;
+  return fakeWorld({ account, repo });
+}
+
+const codespaceCalls = (w: ReturnType<typeof fakeWorld>) =>
+  w.sent.filter((s) => s.to === "account" && s.path.startsWith("/codespaces"));
+
+describe("a person's own codespaces through GitHub's Codespaces API", () => {
+  it("makes one on a repository by id, as its person's Account makes it, in GitHub's shape", async () => {
+    const w = world(true);
+    const answer = await call(w, "POST", "/api/v3/user/codespaces", {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: {
+        repository_id: 501,
+        machine: "standard-2",
+        display_name: "harbor",
+        idle_timeout_minutes: 30,
+        location: "WestUs2",
+      },
+    });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+    expect(answer.body).toMatchObject({
+      id: 4242,
+      name: NAME,
+      display_name: "harbor",
+      owner: { login: "mona" },
+      billable_owner: { login: "mona" },
+      repository: { id: 501, full_name: "acceptance/pin" },
+      machine: { name: "standard-2" },
+      state: "Queued",
+      git_status: {
+        ahead: 1,
+        behind: 0,
+        has_unpushed_changes: true,
+        has_uncommitted_changes: true,
+        ref: "main",
+      },
+      retention_period_minutes: 43_200,
+    });
+    const [made] = codespaceCalls(w);
+    expect(made?.body).toEqual({
+      displayName: "harbor",
+      count: 1,
+      repoId: 501,
+      ref: null,
+      devcontainerPath: null,
+      setup: true,
+      size: "standard-2",
+      idleMinutes: 30,
+      retentionMinutes: 43_200,
+      standingBy: false,
+      key: null,
+    });
+  });
+
+  it("makes one on a repository by its path, and runs no setup where its person holds no role", async () => {
+    const w = world(false);
+    const answer = await call(
+      w,
+      "POST",
+      "/api/v3/repos/acceptance/pin/codespaces",
+      { auth: "Bearer " + w.accounts.admin.token, body: { ref: "main" } },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(201);
+    const [made] = codespaceCalls(w);
+    expect(made?.body).toMatchObject({
+      displayName: "pin",
+      ref: "main",
+      setup: false,
+      size: "standard-1",
+    });
+  });
+
+  it("refuses what GitHub's create can't say, before asking anyone", async () => {
+    const w = world(true);
+    for (const body of [
+      {},
+      { repository_id: "501" },
+      { repository_id: 501, machine: "huge" },
+      { repository_id: 501, idle_timeout_minutes: 1 },
+      { repository_id: 501, retention_period_minutes: 50_000 },
+    ]) {
+      const answer = await call(w, "POST", "/api/v3/user/codespaces", {
+        auth: "Bearer " + w.accounts.admin.token,
+        body,
+      });
+      expect(answer.status, JSON.stringify(body)).toBe(422);
+    }
+    expect(codespaceCalls(w)).toEqual([]);
+  });
+
+  it("makes none for an agent: it has no codespaces of its own", async () => {
+    const w = world(true);
+    const answer = await call(w, "POST", "/api/v3/user/codespaces", {
+      auth: "Bearer " + w.accounts.agent.token,
+      body: { repository_id: 501 },
+    });
+    expect(answer.status).toBe(404);
+    expect(codespaceCalls(w)).toEqual([]);
+  });
+
+  it("reads, starts, stops and deletes one of its person's own by name, at their own Account", async () => {
+    const w = world(true);
+    const auth = "Bearer " + w.accounts.admin.token;
+    const one = await call(w, "GET", "/api/v3/user/codespaces/" + NAME, {
+      auth,
+    });
+    expect(one.status).toBe(200);
+    expect(one.body).toMatchObject({
+      name: NAME,
+      repository: { full_name: "acceptance/pin" },
+      web_url: expect.stringContaining("/codespaces/" + NAME) as unknown,
+    });
+    for (const act of ["start", "stop"]) {
+      const acted = await call(
+        w,
+        "POST",
+        "/api/v3/user/codespaces/" + NAME + "/" + act,
+        { auth },
+      );
+      expect(acted.status, act).toBe(200);
+      expect(acted.body).toMatchObject({ name: NAME });
+    }
+    const gone = await call(w, "DELETE", "/api/v3/user/codespaces/" + NAME, {
+      auth,
+    });
+    expect(gone.status).toBe(202);
+    expect(codespaceCalls(w).map((s) => s.method + " " + s.path)).toEqual([
+      "GET /codespaces/" + NAME,
+      "POST /codespaces/start",
+      "GET /codespaces/" + NAME,
+      "POST /codespaces/stop",
+      "GET /codespaces/" + NAME,
+      "POST /codespaces/delete",
+    ]);
+    // Each at the caller's own Account.
+    expect(new Set(codespaceCalls(w).map((s) => s.name))).toEqual(
+      new Set(["a101"]),
+    );
+  });
+
+  it("answers 404 for one that isn't the caller's, and 422 for deleting an agent's machine", async () => {
+    const w = world(true, { done: false });
+    const auth = "Bearer " + w.accounts.admin.token;
+    expect(
+      (
+        await call(w, "GET", "/api/v3/user/codespaces/other-abcdefgh23456789", {
+          auth,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await call(w, "POST", "/api/v3/user/codespaces/" + NAME + "/stop", {
+          auth,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await call(w, "DELETE", "/api/v3/user/codespaces/" + NAME, { auth }))
+        .status,
+    ).toBe(404);
+    expect(
+      (
+        await call(w, "DELETE", "/api/v3/user/codespaces/mona-scout-1ab", {
+          auth,
+        })
+      ).status,
+    ).toBe(422);
+  });
+});

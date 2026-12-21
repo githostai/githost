@@ -298,13 +298,17 @@ function requestWith(token: string | undefined): Request {
   });
 }
 
-/** `seal`'s claims as getAuthClaims opens them at `self` at Date.now. */
+/** `seal`'s claims as getAuthClaims opens them at `self` at Date.now, a stopped agent's too. */
 async function open(
   seal: string,
   self: IssuerName = "repo",
 ): Promise<Claims | undefined> {
-  return (await getAuthClaims(requestWith(seal), { keys: await keys(), self }))
-    ?.claims;
+  const opened = await getAuthClaims(requestWith(seal), {
+    keys: await keys(),
+    self,
+    whileStopped: () => true,
+  });
+  return opened?.claims;
 }
 
 /** A seal's payload, decoded. */
@@ -398,7 +402,12 @@ void describe("the claims seal", () => {
       { aud: ["repo"] },
     );
     for (const bearer of [seal, nested]) {
-      const ask = async (method: string, path: string, open = false) =>
+      const ask = async (
+        method: string,
+        path: string,
+        open = false,
+        canDecidesReads = false,
+      ) =>
         await getAuthClaims(
           new Request("https://repo" + path, {
             method,
@@ -407,17 +416,22 @@ void describe("the claims seal", () => {
           {
             keys: await keys(),
             self: "repo",
+            canDecidesReads,
             ...(open
               ? { whileStopped: (m, p) => m === "POST" && p === "/git/fetch" }
               : {}),
           },
         );
-      assert.notEqual(await ask("GET", "/issues"), undefined);
+      assert.notEqual(await ask("GET", "/issues", false, true), undefined);
+      assert.notEqual(await ask("HEAD", "/issues", false, true), undefined);
       assert.notEqual(await ask("POST", "/git/fetch", true), undefined);
       for (const refused of [
         () => ask("POST", "/issues", true),
         () => ask("POST", "/git/fetch"),
         () => ask("DELETE", "/"),
+        () => ask("GET", "/issues"),
+        () => ask("HEAD", "/issues", true),
+        () => ask("POST", "/issues", false, true),
       ])
         await assert.rejects(
           refused,
@@ -1243,6 +1257,19 @@ void describe("the program a person acted through (githost#112)", () => {
   });
 });
 
+void describe("a connection's acts", () => {
+  void it("come back as they were sealed, and are absent where none were approved", async () => {
+    const auth = await principalKey();
+    for (const credential of [
+      { kind: "connector", app: "Claude" },
+      { kind: "connector", app: "Claude", acts: ["goals", "stop"] },
+    ] as const) {
+      const sub = { ...connector, token: null, credential };
+      assert.deepEqual(await open(await sign(auth, sub)), sub);
+    }
+  });
+});
+
 void describe("a principal seal carries no authority", () => {
   void it("has exactly the identity keys, at compile time and in the parser", () => {
     // Compile time: a key added to Principal fails this line until the list here changes too.
@@ -1492,6 +1519,10 @@ void describe("a principal seal carries no authority", () => {
       { ...user, credential: { kind: "keep", codespace: "" } },
       { ...user, credential: { kind: "keep", codespace: "cs-1" } },
       { ...user, credential: { kind: "keep", codespace: "cs-1", repo: 0 } },
+      ...[[], [""], [1], "goals", null, Array(17).fill("a")].map((acts) => ({
+        ...connector,
+        credential: { kind: "connector", app: "Claude", acts },
+      })),
     ])
       assert.deepEqual(
         await refusalOf(open(await signRaw(auth, payloadOf(auth, sub)))),

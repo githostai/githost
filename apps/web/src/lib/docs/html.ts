@@ -59,6 +59,9 @@ const external = (url: string): boolean =>
 /** A shot named in Markdown: a path into docs/shots/ ending in .webp/.png. */
 const SHOT = /^docs\/shots\/([a-z0-9-]+)\.(?:webp|png)$/;
 
+/** The most characters a cell holds and still isn't prose, as the engine's SHORT_CELL. */
+const SHORT_CELL = 35;
+
 export function transform(html: string, ctx: TransformContext): Transformed {
   const dir = posix.dirname(ctx.source);
   const missingShots: string[] = [];
@@ -141,6 +144,16 @@ export function transform(html: string, ctx: TransformContext): Transformed {
       ` src="${esc(ctx.repoFile(posix.normalize(posix.join(dir, decodeURI(decode(src))))) + "?raw=true")}"`,
     );
   });
+
+  // A cell that holds prose, marked as the engine marks one (crates/engine/src/markdown.rs
+  // prose_cells): styles/content.css keeps such a column readable on a phone.
+  html = html.replace(
+    /<td([^>]*)>((?:(?!<\/td>)[\s\S])*)<\/td>/g,
+    (cell, attrs: string, inner: string) =>
+      text(inner).length > SHORT_CELL && !inner.includes("<img")
+        ? `<td${attrs} class="prose">${inner}</td>`
+        : cell,
+  );
 
   // Code blocks: a frame with the language and a copy button (the button is shown by script).
   html = html.replace(

@@ -7,8 +7,8 @@
 // Bounds, in subrequests: listRunners 1 (the Account's list);
 // loadRunner 4 (the Account's runner, who may start agents on it and its RunnerQueue's view together,
 // then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
-// Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's capacity or remove, then the same on the runner's
-// RunnerQueue: constructed, sized or revoked, so the queue takes no more than
+// Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's remove, then the same on the runner's
+// RunnerQueue: constructed or revoked, so the queue takes no more than
 // the owner allows and a removed runner takes nothing).
 
 import * as RunnerClient from "@githost/auth/runner-client";
@@ -86,9 +86,6 @@ export function unsavedWork(
   return [...last.values()].flatMap(({ lost, ...u }) => (lost ? [u] : []));
 }
 
-/** Most sessions a runner runs at once (auth's MAX_CAPACITY). */
-const MAX_CAPACITY = 64;
-
 const accountAccess = async (s: Services, on: string | null) => ({
   AccountDomain: (await s.env()).AccountDomain,
   token: on ?? undefined,
@@ -117,7 +114,8 @@ function runnerOf(
     online: v.online,
     seenAt: null,
     diskFree: null,
-    conditions: [],
+    conditions: [...v.conditions],
+    claudeSignedIn: v.claudeSignedIn,
     runnerVersion: null,
     runnerInstalledVersion: null,
     claudeCodeVersion: null,
@@ -255,6 +253,7 @@ export async function loadRunner(
     seenAt: view.runner.seenAt,
     diskFree: view.runner.diskFree,
     conditions: [...view.runner.conditions],
+    claudeSignedIn: view.runner.claudeSignedIn,
     runnerVersion: view.runner.runnerVersion,
     runnerInstalledVersion: view.runner.runnerInstalledVersion,
     claudeCodeVersion: view.runner.claudeCodeVersion,
@@ -288,12 +287,6 @@ const field = (form: FormData, name: string): string => {
   const v = form.get(name);
   return typeof v === "string" ? v : "";
 };
-
-/** A capacity from a form: a whole number from 1 to MAX_CAPACITY, or null. */
-function capacityOf(v: string): number | null {
-  const n = Number(v);
-  return Number.isInteger(n) && n >= 1 && n <= MAX_CAPACITY ? n : null;
-}
 
 /**
  * Who may start agents on a computer, changed: `allow` adds a login (a person's or an agent's),
@@ -347,7 +340,7 @@ async function changeAllowed(
 }
 
 /**
- * Settings → Runners' writes: a code to add a computer (`join`), capacity, allow, disallow, remove. A redirect
+ * Settings → Runners' writes: a code to add a computer (`join`), allow, disallow, remove. A redirect
  * back with a flash, or, for a code, the code to show once in this response (never in a URL).
  * auth decides who may: a refusal comes back as the page's flash, a 5xx throws.
  */
@@ -368,34 +361,6 @@ export async function runnersPost(
       return { made: await makeJoin(s, owner.id) };
     }
     const id = field(form, "id");
-    if (action === "capacity") {
-      const capacity = capacityOf(field(form, "capacity"));
-      if (capacity === null)
-        return back(`${list}/${encodeURIComponent(id)}`, {
-          failed: "Capacity is a whole number from 1 to 64.",
-        });
-      const r = await s.withSeal(async (on) => {
-        s.budget.spend("auth runner capacity");
-        return RunnerClient.setRunnerCapacity(
-          await accountAccess(s, on),
-          ref,
-          id,
-          { capacity },
-        );
-      });
-      // The queue leases no more at once than this: lowering it bites.
-      await s.withSeal(async (on) => {
-        s.budget.spend("runner queue capacity");
-        return RunnerQueueClient.setCapacity(
-          await queueAccess(s, on),
-          { runnerId: id },
-          { capacity },
-        );
-      });
-      return back(`${list}/${encodeURIComponent(id)}`, {
-        done: `${r.name} runs up to ${capacity} ${capacity === 1 ? "session" : "sessions"} at once.`,
-      });
-    }
     if (action === "allow" || action === "disallow") {
       const r = await changeAllowed(
         s,

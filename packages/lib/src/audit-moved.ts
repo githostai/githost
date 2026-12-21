@@ -45,6 +45,9 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   },
   key: { one: { saverHome: "account" } },
   "key-use": { one: { from: "account" } },
+  secret: NONE,
+  "secret-use": NONE,
+  mods: NONE,
   "computer-use": NONE,
   codespaces: NONE,
   codespace: NONE,
@@ -70,6 +73,7 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   import: NONE,
   run: NONE,
   "sign-in": NONE,
+  "sign-in-method": NONE,
   "site-admin": NONE,
   app: NONE,
 };
@@ -181,9 +185,10 @@ function moveEntry(entry: Audit.Entry, to: MovedId): Audit.Entry {
   };
 }
 
-/** The id a kept name is under (audit_names, where ids are text), turned by `to`; a token's is its own. */
+/** The id a kept name is under (audit_names, where ids are text), turned by `to`. */
 function moveNamed(kind: Audit.Named, id: string, to: MovedId): string {
-  if (kind === "token") return id;
+  // A token's id, and an identity's digest, are the same on every instance.
+  if (kind === "token" || kind === "sign-in") return id;
   if (kind === "key") return moveScope(id, to);
   const n = Number(id);
   return isId(n) ? String(to(kind, n)) : id;

@@ -65,10 +65,6 @@ const TENANT_TABLES: OwnerTables = {
       "_audit/tables/<owner>.names.jsonl: every name the log kept, with when",
     issue_types:
       "accounts.jsonl: the organization's issue types, under the numbers its issues carry them by",
-    codespaces_access:
-      "accounts.jsonl: who the organization lets use codespaces on its private repositories, put back before anyone has a role there",
-    codespaces_users:
-      "accounts.jsonl: the people it chose for that, by login. One who isn't back isn't chosen, and the restore says so",
     usage_caps:
       "accounts.jsonl: how many repositories a site administrator let the account own, with its other caps, from its Account",
     place_limits:
@@ -105,8 +101,15 @@ const TENANT_TABLES: OwnerTables = {
       "the newest withdrawal mark's time, kept only so a mark is never stamped before a row given just ahead of it: a restore starts it again from now, past every time the backup holds",
     teams_gone:
       "work in flight: deleted teams whose members and grants the queue is still deleting. A backup reads teams through the API, which lists neither a deleted team nor what it left",
+    team_ranks:
+      "derived from team_members and team_grants (the best role someone's teams give them on each repository), so it's made again as those are restored",
+    team_ranks_due:
+      "work in flight: changes of a team that team_ranks hasn't caught up with",
     agent_keys_above:
       "derived from agent_keys and each agent's chain by triggers, so it's made again as those are restored",
+    codespaces_access:
+      "who the organization lets use codespaces on its private repositories: its owners' to set again",
+    codespaces_users: "the people it chose for that",
     tenant:
       "which account this object is: the target's is made with the account",
 
@@ -177,6 +180,8 @@ const TENANT_TABLES: OwnerTables = {
     feed_window: "where that feed starts now",
     mention_asked:
       "derived from that feed: whom an agent mentioned and hasn't heard from, for a day at most",
+    outcomes:
+      "derived from that feed: each issue a merge closed, for Home, kept 9 days",
     feed_replaced:
       "where each ref's history was last taken back, in that feed's own numbering",
     retention_state: "when the next pruning is due",
@@ -211,10 +216,12 @@ const TENANT_TABLES: OwnerTables = {
     machine_spend: "the same for each agent",
     machine_codespaces: "the same for each codespace of a person's own",
     machines: "which cloud machines are running now",
+    machine_running: "what runs now by size: with machines",
     machine_waits: "which agents wait for that limit to be lifted",
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",
     place_waits: "what is waiting to run now",
+    place_counts: "how many run and wait now: with places and place_waits",
     agent_spend_total:
       "the team's money left and what it spent over the last nine days: derived from its agents' listing rows, and started afresh on the target as they spend",
   },

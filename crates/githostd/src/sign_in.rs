@@ -1,0 +1,56 @@
+//! What a person meets as `githost-runner` starts, on their computer and in a codespace alike: Claude
+//! Code's own sign-in, opened where nobody is signed in, and the line that says agents can start.
+
+/// What githost-runner says once agents can start here.
+pub const STANDS_BY: &str = "Standing by for your agents. Ctrl-C to stop.";
+
+/// What a codespace adds to it, where closing the page is what people wonder about. Here, with what
+/// runner.rs says on every system, since `standing_by` is only built where there are Unix sockets.
+pub const GOES_ON: &str = "It goes on when you close this page or your laptop.";
+
+/// How a codespace's githost-runner tells the one in front of it that it was stopped from its page.
+pub const STOPPED_ELSEWHERE: &str = "stopped, from its page";
+
+/// Claude Code's own sign-in, at this terminal, until it ends or is skipped. Whether anybody is signed in
+/// after it is the caller's to ask. An error is that it couldn't be run.
+pub fn open(claude: &str) -> std::io::Result<()> {
+    println!(
+        "Sign in to Claude first: your agents here work on your sign-in. To sign in another way, such as \
+         with an API account, run `claude` and choose /login. Ctrl-C skips this.\n"
+    );
+    let ran = passing_over_ctrl_c(|| {
+        std::process::Command::new(claude)
+            .args(["auth", "login"])
+            .status()
+    });
+    println!();
+    ran.map(|_| ())
+}
+
+/// Run `f`, in which Ctrl-C is for the program it runs at this terminal, and not for this one.
+fn passing_over_ctrl_c<T>(f: impl FnOnce() -> T) -> T {
+    #[cfg(unix)]
+    {
+        // A handler, where ignoring the signal would have the program started ignore it too.
+        extern "C" fn pass(_: libc::c_int) {}
+        // SAFETY: the handler does nothing, and what was there is put back.
+        let was = unsafe { libc::signal(libc::SIGINT, pass as *const () as libc::sighandler_t) };
+        let done = f();
+        unsafe { libc::signal(libc::SIGINT, was) };
+        done
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Console::{
+            CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler,
+        };
+        unsafe extern "system" fn pass(event: u32) -> windows_sys::core::BOOL {
+            i32::from(event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT)
+        }
+        // SAFETY: the handler touches nothing, and is taken off again.
+        unsafe { SetConsoleCtrlHandler(Some(pass), 1) };
+        let done = f();
+        unsafe { SetConsoleCtrlHandler(Some(pass), 0) };
+        done
+    }
+}

@@ -13,7 +13,6 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, describe, it } from "node:test";
 import { promisify } from "node:util";
-import { STRANGER_TTL_S } from "../../apps/web/src/lib/stranger-pages.ts";
 import { servePort } from "../port.ts";
 import {
   claimFirstAdminSession,
@@ -79,6 +78,8 @@ void describe("a commit removed for good", () => {
   /** The clone the commits were made in, which still has the removed ones. */
   let old = "";
   let ready = 0;
+  /** How each swap of the repository's packs went, as the server logs it (Repo packs/jobs-ops.ts). */
+  const swaps: string[] = [];
   /** A visitor's address, a new one each request: strangers are limited by address. */
   let address = 0;
 
@@ -238,6 +239,8 @@ void describe("a commit removed for good", () => {
     let tail = "";
     createInterface({ input: child.stderr }).on("line", (l) => {
       tail = (tail + l + "\n").slice(-4000);
+      const swap = /packs: r\d+ swap (\w+) \S+ (\w+)/.exec(l);
+      if (swap !== null) swaps.push(`${String(swap[1])} ${String(swap[2])}`);
     });
     const up = await new Promise<boolean>((resolve) => {
       createInterface({ input: child.stdout }).on("line", (l) => {
@@ -411,8 +414,7 @@ void describe("a commit removed for good", () => {
     strictEqual(field(end, "state"), "gone", JSON.stringify(end));
     console.log(`# gone ${String(Date.now() - at)} ms after confirming`);
 
-    // Past a signed-out page's copy, read before.
-    await new Promise((r) => setTimeout(r, (STRANGER_TTL_S + 1) * 1000));
+    // A signed-out page's copy is kept for a minute on Cloudflare (stranger-pages.ts), and never here.
     for (const who of [null, bob, ada])
       for (const sha of [secret, later])
         deepStrictEqual(
@@ -454,6 +456,93 @@ void describe("a commit removed for good", () => {
       },
     );
     strictEqual(reopen.status, 422, await reopen.text());
+  });
+
+  void it("ends gone while people never stop pushing, and refuses none of their pushes", async () => {
+    // Another secret on main, then main rewritten without it.
+    const file = "key.txt";
+    await git(old, "checkout", "-q", "-B", "main", clean);
+    writeFileSync(join(old, file), SECRET + "\n");
+    await git(old, "add", file);
+    await git(old, "commit", "-q", "-m", "Add " + file);
+    const held = await git(old, "rev-parse", "HEAD");
+    const heldBlob = await git(old, "rev-parse", held + ":" + file);
+    const heldTree = await git(old, "rev-parse", held + "^{tree}");
+    await git(old, "push", "-q", "origin", "main");
+    for (const who of [null, ada])
+      deepStrictEqual(await served(who, held, file), EVERYWHERE);
+    await git(old, "push", "-q", "-f", "origin", clean + ":refs/heads/main");
+
+    // Four people, each in a clone made since: a commit pushed, then the same commit amended and
+    // forced, then a branch pushed and deleted, over and over. One of them works on main.
+    const over = new AbortController();
+    const took: number[] = [];
+    const refused: string[] = [];
+    const person = async (n: number): Promise<void> => {
+      const dir = join(tmp, "person-" + String(n));
+      await git(tmp, "clone", "-q", gitUrl(n % 2 === 0 ? ada : bob), dir);
+      const branch = n === 0 ? "main" : "work-" + String(n);
+      await git(dir, "checkout", "-q", "-B", branch);
+      const push = async (...args: string[]): Promise<void> => {
+        const from = Date.now();
+        await git(dir, "push", "-q", ...args).catch((e: unknown) => {
+          refused.push(`${args.join(" ")}: ${String(e)}`);
+        });
+        took.push(Date.now() - from);
+      };
+      for (let i = 0; !over.signal.aborted; i++) {
+        writeFileSync(join(dir, `${branch}.txt`), `${String(i)}\n`);
+        await git(dir, "add", "-A");
+        await git(dir, "commit", "-q", "-m", `Work ${String(i)}`);
+        await push("origin", branch);
+        await git(dir, "commit", "-q", "--amend", "-m", `Again ${String(i)}`);
+        await push("-f", "origin", branch);
+        const brief = `brief-${String(n)}-${String(i)}`;
+        await push("origin", "HEAD:refs/heads/" + brief);
+        await push("origin", ":refs/heads/" + brief);
+      }
+    };
+    const people = Promise.all([0, 1, 2, 3].map(person));
+    // One that fails early is this test's failure, when they're awaited below.
+    people.catch(() => undefined);
+    const before = swaps.length;
+    let end: unknown;
+    const asked = Date.now();
+    try {
+      const id = field(
+        await did(ada, "POST", removals, { commit: held }),
+        "id",
+      );
+      const counted = await settled(id, ["looking", "counting"], 120_000);
+      strictEqual(field(counted, "state"), "ready", JSON.stringify(counted));
+      await did(ada, "POST", `${removals}/${String(id)}/confirm`);
+      end = await settled(id, ["confirmed", "clearing", "removing"], 600_000);
+    } finally {
+      over.abort();
+      await people;
+    }
+    const during = swaps.slice(before);
+    console.log(
+      `# gone ${String(Date.now() - asked)} ms after asking; ${String(took.length)} pushes, the longest ${String(Math.max(...took))} ms; swaps: ${during.join(", ")}`,
+    );
+    strictEqual(field(end, "state"), "gone", JSON.stringify(end));
+    deepStrictEqual(refused, []);
+
+    // A signed-out page's copy is kept for a minute on Cloudflare (stranger-pages.ts), and never here.
+    for (const who of [null, bob, ada]) {
+      deepStrictEqual(await served(who, held, file), [], String(who));
+      deepStrictEqual(await servedById(who, heldBlob, heldTree), []);
+    }
+    // What they pushed meanwhile is whole.
+    const whole = join(tmp, "whole");
+    await git(tmp, "clone", "-q", gitUrl(null), whole);
+    await git(whole, "fsck", "--strict");
+    for (const [n, branch] of ["main", "work-1", "work-2", "work-3"].entries())
+      strictEqual(
+        await git(whole, "rev-parse", "origin/" + branch),
+        await git(join(tmp, "person-" + String(n)), "rev-parse", "HEAD"),
+        branch,
+      );
   });
 
   void it("kept every Durable Object use within its rows ceiling", async () => {

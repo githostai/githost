@@ -151,9 +151,11 @@ function parseRestBody(body: unknown): Goal.RestBody {
     ? body
     : {};
   const of = parseVersion(version);
-  if (of === null) throw invalid("version: the goal's version it rested on");
   if (as !== "waiting" && as !== "idle" && as !== "stalled")
     throw invalid("as: waiting, idle or stalled");
+  // Idle and stalled are said of a goal. With none, it can only be waiting.
+  if (of === null && as !== "waiting")
+    throw invalid("version: the goal's version it rested on");
   // Kinds as the plugin names them; one a later plugin adds is still something it waits on.
   const listed: unknown = on ?? [];
   const items: readonly unknown[] = Array.isArray(listed) ? listed : [null];
@@ -187,7 +189,7 @@ function parseWhat(what: unknown): Session.RestOn[] {
   if (!Array.isArray(items) || items.length > Session.MAX_REST_ON)
     throw invalid("what: at most " + String(Session.MAX_REST_ON));
   return items.map((w: unknown) => {
-    const { on, account, repoId, thing } = isRecord(w) ? w : {};
+    const { on, account, repoId, thing, asks } = isRecord(w) ? w : {};
     if (
       typeof on !== "string" ||
       !/^[a-z_-]{1,32}$/.test(on) ||
@@ -197,7 +199,7 @@ function parseWhat(what: unknown): Session.RestOn[] {
         (typeof thing !== "string" || !/^[a-z]{1,16}\/\w{1,64}$/.test(thing)))
     )
       throw invalid("what: {on, account, repoId, thing}");
-    return { on, account, repoId, thing };
+    return { on, account, repoId, thing, ...(asks === true ? { asks } : {}) };
   });
 }
 
@@ -308,14 +310,18 @@ function metOf(context: Account.Context): Goal.View["met"] {
     : null;
 }
 
-/** Why its live session rests, for whoever may read its sessions: null once its goal is settled. */
+/**
+ * Why its live session rests, for whoever may read its sessions. With no goal, only what it said since it
+ * had none (githost/githost#653): a goal's own rest goes when the goal is settled.
+ */
 function restFor(context: Account.Context): Session.Rest | null {
   const { sql, entity } = context;
   const goal = GoalSql.select(sql, entity.accountId);
   const live = SessionSql.selectLive(sql, entity.accountId);
-  return goal === undefined || live === undefined || !Goal.isHeld(goal.state)
-    ? null
-    : GoalSql.selectRest(sql, live);
+  if (live === undefined) return null;
+  const rest = GoalSql.selectRest(sql, live);
+  if (goal === undefined || Goal.isHeld(goal.state)) return rest;
+  return rest !== null && rest.at >= goal.stateAt ? rest : null;
 }
 
 /**
@@ -705,6 +711,10 @@ const isOwnWork = (on: string): boolean => OWN_WORK.has(on);
  * the wake it asked for. With nothing pending the goal is idle, and whoever set it hears so once, until
  * the agent waits on work of its own (OWN_WORK), which says it took the goal up again. Said of a goal
  * that has changed since, it's old news and changes nothing; the same rest again writes nothing.
+ *
+ * With no goal (`version` null), only what it waits on is kept, so its page can say it waits for its
+ * person (githost/githost#653). `on` empty says it waits on nothing now, which ends an earlier wait and
+ * is written only where there was one. There's no goal to look at again, and nobody who set one to tell.
  */
 function rest(
   access: Account.ContextAccess,
@@ -717,14 +727,29 @@ function rest(
   const agent = SessionOps.refreshAgent(context);
   context.storage.transactionSync(() => {
     const goal = GoalSql.select(sql, agent.accountId);
-    if (
-      goal === undefined ||
-      !Goal.isHeld(goal.state) ||
-      goal.version !== body.version
-    )
-      return;
+    const held = goal !== undefined && Goal.isHeld(goal.state);
     const live = SessionSql.selectLive(sql, agent.accountId);
     const { as, on, what, personOnly, wakeAt } = body;
+    if (body.version === null) {
+      if (held || live === undefined) return;
+      const before = GoalSql.selectRest(sql, live);
+      if (on.length === 0 && before === null) return;
+      const said = {
+        as,
+        on,
+        what,
+        personOnly,
+        wakeAt,
+        lookAt: null,
+        at: now,
+      };
+      // The same as its last goal's is still said anew, or it would go with that goal (restFor).
+      if (goal !== undefined && before !== null && before.at < goal.stateAt)
+        SessionOps.setRest(context, live, said);
+      else SessionOps.keepRest(context, live, said);
+      return;
+    }
+    if (!held || goal.version !== body.version) return;
     const ownWork = as === "waiting" && on.some(isOwnWork);
     // Idle already, it has had its nudge for this spell of work, so there's nothing to look again for
     // until work of its own moves.
@@ -792,7 +817,6 @@ function lookAgain(
       kind: "look",
       session: live.id,
       goal: goal.sentence,
-      by: goal.setBy,
       at: message.at,
     });
     // Asleep, it's woken as for a wake-up of its own (session/rested), which has the checks and tries.

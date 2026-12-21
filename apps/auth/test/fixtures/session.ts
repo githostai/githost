@@ -81,7 +81,12 @@ const stop = {
   body: { why: "It's pushing to the wrong branch" },
   status: 200,
   answer: {
-    stopped: { at: 0, by: "mona", why: "It's pushing to the wrong branch" },
+    stopped: {
+      at: 0,
+      by: "mona",
+      why: "It's pushing to the wrong branch",
+      top: null,
+    },
     session: null,
   },
   match: ["session"],
@@ -654,7 +659,7 @@ const budgetView = {
     ledger: [
       {
         id: "fund:1",
-        at: 0,
+        at: Date.UTC(2026, 11, 1),
         kind: "fund",
         amount: 5_000_000,
         by: ACCOUNTS.person,

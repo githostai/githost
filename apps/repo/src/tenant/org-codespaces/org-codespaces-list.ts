@@ -14,8 +14,8 @@ interface CodespaceGit {
 /** What its Account tells of one: `PUT /codespaces/list/:accountId/:codespaceId`. */
 interface CodespaceTold {
   readonly seq: number;
-  /** The organization's repository it's on; null for one elsewhere that was given its secrets. */
-  readonly repoId: number | null;
+  /** The organization's repository it's on. */
+  readonly repoId: number;
   readonly size: AgentSize;
   readonly state: MachineState;
   /** Since when: for one asleep, when it went to sleep. */
@@ -79,7 +79,7 @@ function parseTold(v: unknown): CodespaceTold | undefined {
   const { seq, repoId, size, state, stateAt, madeAt, usedAt, git, secrets } = v;
   if (
     !isCount(seq) ||
-    !(repoId === null || isCount(repoId)) ||
+    !isCount(repoId) ||
     !isAgentSize(size) ||
     !isMachineState(state) ||
     !isCount(stateAt) ||

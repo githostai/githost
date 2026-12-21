@@ -200,12 +200,14 @@ const PAGES: readonly (readonly [
   ["/settings/agents?confirm=restore&login=ada/old-bot", "Agents"],
   ["/settings/instance/sign-in?claimed=1", "Instance sign-in"],
   ["/settings/instance/organizations", "Organizations with no owner"],
+  ["/settings/instance/version", "Version"],
   // Home's heading is its answer: how the work is going (lib/home/answer.ts).
   ["/", "out of budget"],
   ["/repos", "Repositories"],
   ["/orgs", "Your organizations"],
   ["/organizations/new", "Create a new organization"],
   ["/new", "Create a new repository"],
+  ["/new/program", "Start a program"],
   ["/pulls", "Pull requests"],
   ["/agents", "Agents"],
   ["/agents/ada/builder-1", "Builder"],
@@ -216,7 +218,7 @@ const PAGES: readonly (readonly [
   ["/ada?tab=repositories", "Ada Lovelace"],
   ["/ada?tab=activity", "Ada Lovelace"],
   ["/agents/ada/builder-1/sessions/s2", "atlas#3"],
-  ["/agents/ada/builder-1/sessions/s1", "A session with no goal"],
+  ["/agents/ada/builder-1/sessions/s1", "A conversation with builder-1"],
   ["/agents/ada/builder-1/sessions/s3", "atlas#13"],
   ["/agents/ada/builder-1/sessions/s4", "atlas#14"],
   ["/agents/acceptance/scout/sessions/s5", "atlas#15"],
@@ -541,6 +543,26 @@ void describe("server rendering", () => {
       text(section("spend-h")),
       /\$12\.50 left in your agents' budgets/,
     );
+    // What a merge got done (githost#218), newest first, each issue with its repository and pull
+    // request; one in a repository the viewer doesn't read isn't there, title and all.
+    const done = section("done-h");
+    assert.match(
+      html,
+      /id="done-h"[^>]*>Done (?:since you last looked|lately)<\/h2>/,
+    );
+    assert.match(
+      text(done),
+      /Parse quoted newlines.*acceptance\/atlas.*Merged in #9, the pull request.*Read a header row.*Merged in #11, the pull request/s,
+    );
+    assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
+    // The title goes to the issue, "#9" to the pull request, and its name says so, after the words it shows.
+    assert.match(
+      done,
+      /href="\/acceptance\/atlas\/pull\/9"[^>]*>#9<span class="sr-only"[^>]*>, the pull request<\/span><\/a>/,
+    );
+    assert.doesNotMatch(html, /Rotate the signing keys/);
+    // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.
+    assert.doesNotMatch(done, /All activity/);
     // Decisions aren't a githost mechanism: none here.
     assert.doesNotMatch(html, /the secret plan|Approve the CI run/);
     // The words keep the person in charge.
@@ -655,12 +677,12 @@ void describe("server rendering", () => {
     // that earlier status under them, in gray; the note box is on the card too.
     assert.match(
       on,
-      /You<\/strong>, <time[^>]*>[^<]*<\/time>: Leave the reload retries for tomorrow\.[\s\S]*?Not heard yet\. It reads this after the step it(?:'|&#39;)s on\./,
+      /You<\/strong>, <time[^>]*>[^<]*<\/time>: Leave the reload retries for tomorrow\.[\s\S]*?Not read yet\. It reads this after the step it(?:'|&#39;)s on\./,
     );
     // One sent through a program of theirs says so, quietly after them (githost#112).
     assert.match(
       on,
-      /You<\/strong> <span class="on-via"[^>]*>via agent-programs<\/span>, <time[^>]*>[^<]*<\/time>: Is the index still slow to load\?[\s\S]*?Heard(?:<\/a>)? <time/,
+      /You<\/strong> <span class="on-via"[^>]*>via agent-programs<\/span>, <time[^>]*>[^<]*<\/time>: Is the index still slow to load\?[\s\S]*?Read(?:<\/a>)? <time/,
     );
     assert.match(
       on,
@@ -692,10 +714,7 @@ void describe("server rendering", () => {
       /Can start agents on Sonnet 5\.5 and Haiku 5\.5, up to high effort\./,
     );
     // Words to it: a message by default, or a comment on atlas#3, where its status says the work is.
-    assert.match(
-      on,
-      /role="tab"[^>]*aria-selected="true"[^>]*>Message <small[^>]*>\(private\)<\/small></,
-    );
+    assert.match(on, /role="tab"[^>]*aria-selected="true"[^>]*>Message</);
     assert.match(
       on,
       /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
@@ -723,6 +742,37 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
+    // It said it can't go on without her answer: that's its state, never "Done for now", with its words under
+    // it, and her box to answer in; whole below, drawn as it wrote them (#653).
+    assert.match(
+      ledger,
+      /id="ah-state"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Waiting for you</,
+    );
+    assert.doesNotMatch(ledger, /Done for now/);
+    assert.match(
+      ledger,
+      /<a href="#said-l2"[^>]*>Wrote to you<\/a>[\s\S]*?<q[^>]*>The ledger is balanced, but I can(?:'|&#39;)t push it: acceptance\/atlas refuses my push\. What I need from you: a role there that can write, and one that can open pull requests\.<\/q>/,
+    );
+    assert.match(
+      ledger,
+      /id="said-l2"[\s\S]*?<strong>What I need from you:<\/strong>/,
+    );
+    assert.doesNotMatch(ledger, /Waiting for an answer from/);
+    // What may have stopped it is beside what it asks. Its answer is the way on: a wake without one, by hand or as the
+    // page opens, would only spend.
+    assert.match(
+      ledger,
+      /It has no role yet in <a href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<\/a>\. Whoever administers it can give it one: its <a href="\/acceptance\/atlas\/people"[^>]*>People<\/a> page says who\./,
+    );
+    assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
+    assert.match(ledger, /id="write-text"/);
+    assert.doesNotMatch(ledger, /data-wake-on-open hidden|value="wake"/);
+    // On its other pages, the state alone: the message is on this one.
+    const itsSessions = await (
+      await get("/agents/ada/ledger-bot?tab=sessions")
+    ).text();
+    assert.match(itsSessions, /Waiting for you</);
+    assert.doesNotMatch(itsSessions, /#said-l2/);
     // Taking its budget away says what it spends from then: a person made it, so nothing limits it.
     const without = await (
       await get("/agents/ada/builder-1?tab=sessions&confirm=unbudget")
@@ -731,6 +781,61 @@ void describe("server rendering", () => {
       without,
       /id="unbudget"[\s\S]*Nothing limits what builder-1 spends from then on\.[\s\S]*value="unbudget"/,
     );
+    // Its Fund form names the funding, afresh each time it's drawn, so one form adds its money once (#650).
+    const fundForm = async () =>
+      /name="once"[^>]* value="([^"]+)"/.exec(
+        await (await get("/agents/ada/builder-1?tab=sessions&fund=1")).text(),
+      )?.[1];
+    const drawn = await fundForm();
+    assert.match(drawn ?? "", /^[0-9a-f-]{36}$/);
+    assert.notEqual(await fundForm(), drawn);
+    let flashed = "";
+    const fund = async (once: string, amount: string) => {
+      const r = await fetch(`${base}/agents/ada/builder-1?tab=sessions`, {
+        method: "POST",
+        body: new URLSearchParams({ action: "fund", amount, once }),
+        headers: {
+          ...as(SESSION),
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(r.status, 303);
+      flashed =
+        /githost_flash=[^;]*/.exec(r.headers.get("set-cookie") ?? "")?.[0] ??
+        "";
+      return new URL(r.headers.get("location") ?? "", base).searchParams;
+    };
+    assert.match(
+      (await fund("a-new-one", "5")).get("done") ?? "",
+      /^Funded \$5/,
+    );
+    assert.match(
+      (await fund("sent-before", "5")).get("done") ?? "",
+      /^\$5\.00 was added once\. That form was sent again, and that added nothing more\. It has \$10\.00 left now\.$/,
+    );
+    const other = await fund("sent-before", "7");
+    assert.match(
+      other.get("done") ?? "",
+      /^That form had added its money, so it wasn(?:'|&#39;)t added again\.$/,
+    );
+    assert.equal(other.get("fund"), "1");
+    // The refusal is in the fresh form, with what's left, once, and takes the focus.
+    const fresh = await fetch(
+      `${base}/agents/ada/builder-1?${other.toString()}`,
+      {
+        headers: { cookie: `${as(SESSION).cookie}; ${flashed}` },
+        redirect: "manual",
+      },
+    );
+    assert.equal(fresh.status, 200);
+    const again = await fresh.text();
+    assert.match(
+      again,
+      /id="fund"[\s\S]*?data-focus-on-load[\s\S]*?Already added\.[\s\S]*?it wasn(?:'|&#39;)t added again\. ada\/builder-1 has \$5\.00 left\. To add more, say how much below\./,
+    );
+    assert.equal(again.split("added again").length, 2);
     // One that has a budget isn't offered another: Fund… adds to it.
     assert.doesNotMatch(without, /Give it a budget…/);
     // What it's for, above its goal and apart from it; its form says who can read it.
@@ -759,7 +864,7 @@ void describe("server rendering", () => {
       page.indexOf('id="started-h"'),
     );
     // What it hasn't heard is on the card, beside each note: the stream doesn't count it again.
-    assert.doesNotMatch(stream, /not heard yet/);
+    assert.doesNotMatch(stream, /not read yet/);
     // It agrees with its card: s2 runs, after s1 was renewed into it.
     assert.match(stream, /Renewed: a fresh session took over/);
     assert.doesNotMatch(stream, /Stopped/);
@@ -786,10 +891,10 @@ void describe("server rendering", () => {
     // How its newest session started, in the words every page shares (lib/started.ts).
     assert.match(page, /class="ah-line"[\s\S]*?started by/);
     // What it may use: a line in the header, then under More each key with Change (its own page),
-    // and ada's Claude login with Revoke, which asks first.
+    // and Remote Control with Turn off, which asks first.
     assert.match(
       page,
-      /class="ah-uses"[^>]*>Uses TILE_CDN_TOKEN in acceptance\/atlas, and holds your Claude login for Remote Control\./,
+      /class="ah-uses"[^>]*>Uses TILE_CDN_TOKEN in acceptance\/atlas\.</,
     );
     assert.match(
       page,
@@ -806,14 +911,14 @@ void describe("server rendering", () => {
     );
     assert.match(
       page,
-      /href="\/agents\/ada\/builder-1\?confirm=release#release"[^>]*>Revoke</,
+      /href="\/agents\/ada\/builder-1\?confirm=release#release"[^>]*>Turn off</,
     );
     const release = await (
       await get("/agents/ada/builder-1?confirm=release")
     ).text();
-    assert.match(release, /Take your Claude login back from builder-1\?/);
+    assert.match(release, /Turn Remote Control off for builder-1\?/);
     assert.match(release, /name="action" value="release"/);
-    assert.match(release, /turns Remote Control off for it/);
+    assert.match(release, /it gives back your Claude login/);
     // Starting it asks for no key: with no credential kept, it says where to set the secret, in a tab of its own.
     const start = await (
       await get("/agents/ada/builder-1?tab=sessions&start")
@@ -904,6 +1009,30 @@ void describe("server rendering", () => {
       assert.match(no.text, new RegExp(`<option value="${role}" selected`));
       assert.ok(no.text.includes(`value="${program}"`), program);
     }
+    // Money is added only to the budget the form showed: from a form left open since it changed, nothing is
+    // added and nothing starts, and the form comes back with what's left now (githost#630).
+    assert.match(start, /name="was"[^>]*value="[\d.]+"/);
+    const stale = await startIn({ where: "r1" });
+    assert.equal(stale.status, 409);
+    assert.match(
+      stale.text,
+      /budget changed since you opened this, so nothing was added and it didn(?:'|&#39;)t start/,
+    );
+    assert.match(stale.text, /name="left"[^>]*value="[\d.]+"/);
+    assert.match(stale.text, />Read the new tiles<\/textarea>/);
+    assert.match(stale.text, /name="goal"[^>]*value="acceptance\/atlas#3"/);
+    // The money goes before the start: one refused after it says that it went.
+    const paid = await startIn({
+      where: "r1",
+      was: "5",
+      left: "5",
+      amount: "20",
+    });
+    assert.equal(paid.status, 422);
+    assert.match(
+      paid.text,
+      /\$15 was added to ada\/builder-1(?:'|&#39;)s budget, but it didn(?:'|&#39;)t start: /,
+    );
     // Its tokens and Revoke are under More, not a block on the overview; Revoke asks first.
     assert.doesNotMatch(page, /id="cred-h"/);
     assert.match(page, /href="\/settings\/tokens\?for=ada%2Fbuilder-1"/);
@@ -912,15 +1041,15 @@ void describe("server rendering", () => {
       /href="\/agents\/ada\/builder-1\?confirm=revoke#revoke"/,
     );
     assert.doesNotMatch(page, /name="action" value="(rotate|revoke)"/);
-    // The agents it started, whoever spoke last first: each with its words, or that they aren't
-    // ada's to read, its state, and what it spent.
+    // The agents it started, whoever spoke last first: each with its words, or that it has
+    // none, its state, and what it spent.
     const team = page.slice(page.indexOf('id="started-h"'));
     assert.ok(team.indexOf("ledger-bot") < team.indexOf("helper"));
     assert.match(team, /Adding up the month for/);
     assert.match(team, /\$4\.50<span class="muted"[^>]*> of \$20\.00/);
     assert.match(
       team,
-      /helper<\/a>[\s\S]*?You can(?:'|&#39;)t read its statuses or what it spends\.[\s\S]*?>Stopped</,
+      /helper<\/a>[\s\S]*?Hasn(?:'|&#39;)t said what it(?:'|&#39;)s on yet\.[\s\S]*?>Stopped</,
     );
     // What below it needs ada, above everything else it started: helper, stopped, in /agents' own row
     // (AgentStatus), and ledger-bot, which needs nothing, not at all.
@@ -1309,6 +1438,79 @@ void describe("server rendering", () => {
     assert.doesNotMatch((await page()).html, /id="halt-h"/);
   });
 
+  void test("a stopped agent with saved keys lists them before it starts, and takes away what's unticked (githost#422)", async (t) => {
+    const at = `${base}/agents/ada/builder-1`;
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const post = (path: string, form: Record<string, string>) =>
+      fetch(at + path, {
+        method: "POST",
+        body: new URLSearchParams(form),
+        headers: {
+          ...headers,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+    const said = (r: Response) =>
+      new URL(r.headers.get("location") ?? "", base).searchParams.get("done") ??
+      "";
+    t.after(async () => {
+      await post("", { action: "again" });
+    });
+    await post("", { action: "suspend", why: "" });
+    const list = await fetch(`${at}/again`, { headers });
+    const html = await list.text();
+    const use = `7.2.${String(2 ** 40 + 1)}`;
+    assert.match(
+      html,
+      new RegExp(`type="checkbox" name="stays" value="${use}"[^>]* checked`),
+    );
+    assert.match(html, /<label for="stay-0"[^>]*>TILE_CDN_TOKEN<\/label>/);
+    assert.match(html, /value="again"[^>]*>Start builder-1</);
+    // Unticked, it's taken away, and then the agent starts.
+    const without = await post("/again", { action: "again", shown: use });
+    assert.equal(without.status, 303);
+    assert.match(said(without), /started again.*you unticked is taken away\./);
+    // Refused by the repository, nothing starts.
+    await post("", { action: "suspend", why: "" });
+    const refused = await post("/again", { action: "again", shown: "7.9.5" });
+    assert.equal(refused.status, 422);
+    assert.match(await refused.text(), /It wasn(?:'|&#39;)t started\./);
+    assert.match(
+      await (await fetch(at, { headers })).text(),
+      /id="halt-h"[^>]*>Stopped</,
+    );
+    // Left ticked, it stays, and nothing is said of it.
+    const kept = await post("/again", {
+      action: "again",
+      shown: use,
+      stays: use,
+    });
+    assert.doesNotMatch(said(kept), /taken away/);
+    assert.doesNotMatch(
+      await (await fetch(at, { headers })).text(),
+      /id="halt-h"/,
+    );
+  });
+
+  void test("giving a key says who can have the agent use it, with their full-access tokens to end (githost#422)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const at = `${base}/acceptance/atlas/settings/keys/2?give=1&to=ada%2Fbuilder-1&until=2031-01-02`;
+    const plain = await (await fetch(at, { headers })).text();
+    assert.match(plain, /name="reach" value="1"/);
+    assert.doesNotMatch(plain, /Who can have/);
+    const html = await (await fetch(`${at}&reach=1`, { headers })).text();
+    assert.match(html, /Who can have ada\/builder-1 use this key/);
+    assert.match(html, />ada<\/a> \(you\)/);
+    assert.match(
+      html,
+      /href="\/settings\/tokens\?confirm=revoke&(?:amp;)?id=[^"]+#revoke"/,
+    );
+    // What was filled in stays.
+    assert.match(html, /name="until"[^>]*value="2031-01-02"/);
+  });
+
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
@@ -1379,7 +1581,7 @@ void describe("server rendering", () => {
     assert.match(page, /Reading\./);
     assert.match(
       page,
-      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read its statuses or what it spends/,
+      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*>not available<(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read its statuses or what it spends/,
     );
     assert.match(page, /<h1[^>]*>Who started whom</);
     // Depth first, each under the one that started it: helper and ledger-bot in a list inside
@@ -2129,6 +2331,12 @@ void describe("server rendering", () => {
       /merged[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/2"[\s\S]{0,1200}?into[\s\S]{0,600}?main/,
     );
     assert.match(page, /squash as/);
+    // A merge past its branch's rule says what it skipped, the check by its name in code, as the pull
+    // request's page says it.
+    assert.match(
+      page,
+      /bypassing the branch(?:'|&#x27;|&#39;)s rule<\/strong>:(?:<!-- -->)? ?(?:<!-- -->)?failing check <code>test<\/code>(?:<!-- -->)?, (?:<!-- -->)?merge queue required/,
+    );
     // A push to a pull request names the revision it made.
     assert.match(
       page,
@@ -3086,6 +3294,51 @@ void describe("server rendering", () => {
     assert.match(tooFar, /git diff main\.\.\.far/);
   });
 
+  void test("compare across forks says where its list stops, and takes a fork past it by its owner", async () => {
+    const get = (q: string) =>
+      fetch(`${base}/acceptance/atlas/compare?${q}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+        redirect: "manual",
+      });
+    const res = await get("forks=1");
+    const page = await res.text();
+    assert.match(
+      page,
+      /<optgroup label="The newest fork"[^>]*>\s*<option value="ada\/notes"/,
+    );
+    assert.match(page, /<label for="fork"[^>]*>or a fork by its owner</);
+    // An owner alone is their fork under this name; a full name is that one.
+    for (const [typed, head] of [
+      ["grace", "grace:topic"],
+      ["@grace", "grace:topic"],
+      ["grace/notes", "grace:notes:topic"],
+    ]) {
+      const to = await get(
+        `base=main&head=topic&head_repo=acceptance/atlas&fork=${encodeURIComponent(typed ?? "")}`,
+      );
+      assert.equal(to.status, 302, typed);
+      assert.equal(
+        new URL(to.headers.get("location") ?? "", base).searchParams.get(
+          "head",
+        ),
+        head,
+      );
+    }
+    // One that isn't there, and one that's no name, say so beside the field and keep what was typed.
+    for (const [typed, why] of [
+      ["nobody-here", /There(?:'|&#39;)s no repository nobody-here\/atlas/],
+      ["not a name", /Type a fork(?:'|&#39;)s owner/],
+    ] as const) {
+      const said = await (
+        await get(
+          `base=main&head=&head_repo=acceptance/atlas&fork=${encodeURIComponent(typed)}`,
+        )
+      ).text();
+      assert.match(said, why);
+      assert.match(said, new RegExp(`name="fork"[^>]*value="${typed}"`));
+    }
+  });
+
   void test("compare names a file the page leaves out, and Load diff draws it alone; past the engine's count it says or more", async () => {
     const get = (q: string) =>
       fetch(`${base}/acceptance/atlas/compare?${q}`, {
@@ -3373,7 +3626,7 @@ void describe("server rendering", () => {
     assert.match(readyPage, /Every commit after it goes too/);
     assert.match(
       readyPage,
-      /The kept tip of <span class="ref"[^>]*><span class="ref-t"[^>]*>old-idea</,
+      /The copy githost saved of <span class="ref"[^>]*><span class="ref-t"[^>]*>old-idea</,
     );
     assert.match(
       readyPage,
@@ -3389,7 +3642,7 @@ void describe("server rendering", () => {
     // The confirmation names what loses it, there and then.
     assert.match(
       confirming,
-      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s kept tip and pull request #1 lose it/,
+      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose it/,
     );
     assert.match(confirming, /This can(?:'|&#39;)t be undone/);
     const confirmed = await post("/acceptance/atlas/activity/removals/3", {
@@ -3413,9 +3666,40 @@ void describe("server rendering", () => {
     const gone = await (await fetch(`${at}/5`, { headers: { cookie } })).text();
     assert.match(
       gone,
-      /The 2 kept tips and pull requests that held it no longer do/,
+      /The 2 saved copies and pull requests that held it no longer do/,
     );
     assert.match(gone, /<h1[^>]*>a1a1a1a1 is removed</);
+    // A secret is changed whatever happens here: said first while it's removed, and still once it's gone.
+    assert.match(gone, /If it held a secret, make sure it(?:'|&#39;)s changed/);
+    const removing = await (
+      await fetch(`${at}/6`, { headers: { cookie } })
+    ).text();
+    assert.match(
+      removing,
+      /If it holds a secret, change it now[\s\S]*Don(?:'|&#39;)t wait for this to finish[\s\S]*Check again/,
+    );
+    assert.match(removing, /one may wait up to 30 seconds/);
+    assert.match(removing, /can still fetch it until storage is rewritten/);
+    assert.doesNotMatch(removing, /few minutes/);
+    // Stopped: why, what to do, and that what let go of it has.
+    const stopped = await (
+      await fetch(`${at}/7`, { headers: { cookie } })
+    ).text();
+    assert.match(stopped, /It stopped, and the commit is still here\./);
+    assert.match(stopped, /1 saved copy or pull request had already lost it/);
+    assert.match(
+      stopped,
+      /Somebody gave it to the branch main after this began/,
+    );
+    // Failed: which commit, as while it was removing; why, in words; then which part had happened.
+    const failed = await (
+      await fetch(`${at}/8`, { headers: { cookie } })
+    ).text();
+    assert.doesNotMatch(failed, /Removal 8/);
+    assert.match(
+      failed,
+      /It didn(?:'|&#39;)t finish: githost couldn(?:'|&#39;)t read the repository(?:'|&#39;)s storage\.[\s\S]*2 saved copies and pull requests had already lost it, and stay that way\. The commit may still be stored here\.[\s\S]*Ask again<\/a> to finish\./,
+    );
     assert.equal(
       (await fetch(`${at}/99`, { headers: { cookie } })).status,
       404,
@@ -3533,8 +3817,13 @@ void describe("server rendering", () => {
       await r.body?.cancel();
       return `${r.status} ${r.headers.get("location")}`;
     };
-    const ours = (page: string, ref: string, path: string) =>
-      `302 /acceptance/atlas/${page}?${new URLSearchParams(path === "" ? { ref } : { ref, path })}`;
+    // The default branch goes unnamed: a file there has one address (format.ts linkRef).
+    const ours = (page: string, ref: string, path: string) => {
+      const q = new URLSearchParams();
+      if (ref !== "") q.set("ref", ref);
+      if (path !== "") q.set("path", path);
+      return `302 /acceptance/atlas/${page}${q.size > 0 ? `?${q}` : ""}`;
+    };
     const sha = "a1".repeat(20);
     assert.equal(
       await at("blob/agents/builder-1/csv/src/parse.ts"),
@@ -3542,7 +3831,7 @@ void describe("server rendering", () => {
     );
     assert.equal(
       await at("blob/main/README.md?plain=1"),
-      `${ours("blob", "refs/heads/main", "README.md")}&plain=1`,
+      `${ours("blob", "", "README.md")}&plain=1`,
     );
     assert.equal(
       await at(`blob/${sha}/README.md`),
@@ -3552,18 +3841,15 @@ void describe("server rendering", () => {
       await at("tree/v0.1/src"),
       ours("tree", "refs/tags/v0.1", "src"),
     );
-    assert.equal(await at("tree/main"), ours("tree", "refs/heads/main", ""));
+    assert.equal(await at("tree/main"), ours("tree", "", ""));
     assert.equal(
       await at("commits/agents/builder-1/csv/src"),
       ours("commits", "refs/heads/agents/builder-1/csv", "src"),
     );
-    assert.equal(
-      await at("commits/main"),
-      ours("commits", "refs/heads/main", ""),
-    );
+    assert.equal(await at("commits/main"), ours("commits", "", ""));
     assert.equal(
       await at("blame/main/README.md"),
-      ours("blame", "refs/heads/main", "README.md"),
+      ours("blame", "", "README.md"),
     );
     assert.equal(
       await at("blob/HEAD/a%20b%23.md"),
@@ -3990,7 +4276,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /Pull request #2/);
     assert.match(
       page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
-      /Document the parse API #2 (?:a )?ada \d+ d ago/,
+      /Document the parse API #2 (?:a )?ada \d+ days? ago/,
     );
     assert.doesNotMatch(page, /queued by/);
     assert.equal((await get("docs")).status, 404);
@@ -4354,6 +4640,11 @@ void describe("server rendering", () => {
       });
     const runnersPage = await get("/settings/runners");
     assert.match(runnersPage, /laptop/);
+    // What githost-runner there says (Claude Code not signed in) leads to the computer's page, which has its words.
+    assert.match(
+      runnersPage,
+      /githost-runner says<\/dt><dd[^>]*><a href="\/settings\/runners\/r1"[^>]*>one thing to look at</,
+    );
     // A computer that took itself off is still said, with who removed it.
     assert.match(runnersPage, /id="removed-h"[^>]*>Removed</);
     assert.match(runnersPage, /old laptop[\s\S]*Removed itself/);
@@ -4475,7 +4766,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       joining,
-      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
+      /While githost-runner is running there, agents you allow can work on it, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -4503,18 +4794,12 @@ void describe("server rendering", () => {
     const no = await refused.text();
     assert.match(no, /You didn(?:'|&#39;)t add Sam(?:'|&#39;)s MacBook/);
     assert.match(no, /githost-runner there says the same\./);
-    // A new capacity is the queue's too, so lowering it bites.
-    const sized = await post("/settings/runners/r1", {
-      action: "capacity",
-      id: "r1",
-      capacity: "2",
-    });
-    assert.equal(sized.status, 303);
+    // How many at once is set on the computer, and the page says where.
     assert.match(
-      sized.headers.get("location") ?? "",
-      /done=laptop\+runs\+up\+to\+2/,
+      one,
+      /<dt[^>]*>Agents at once<\/dt><dd[^>]*>\d+\. To change it, edit <code[^>]*>capacity<\/code>/,
     );
-    assert.equal(sized.headers.get("x-githost-web-subrequests"), "4");
+    assert.doesNotMatch(one, /value="capacity"/);
     // Who may start agents on it: whoever registered it adds and takes off, by name and by id.
     assert.match(one, /Who can start agents on it/);
     assert.match(
@@ -4630,7 +4915,7 @@ void describe("server rendering", () => {
     assert.equal(removed.headers.get("x-githost-web-subrequests"), "4");
   });
 
-  void test("the agents pages read and write the owner's agents on auth, and show a new token once", async () => {
+  void test("the agents pages read and write the owner's agents on auth, and a restored one's new token is shown once", async () => {
     const cookie = `githost_session=${SESSION}`;
     const get = async (path: string) =>
       (await fetch(`${base}${path}`, { headers: { cookie } })).text();
@@ -4681,10 +4966,12 @@ void describe("server rendering", () => {
       login: "triage",
       name: "",
     });
-    assert.equal(orgMade.status, 200);
-    const orgPage = await orgMade.text();
-    assert.match(orgPage, /acceptance\/triage/);
-    assert.match(orgPage, /ghp_shownonce/);
+    // Made, it goes to its page to be told what to do. No token is made for it.
+    assert.equal(orgMade.status, 303);
+    assert.match(
+      orgMade.headers.get("location") ?? "",
+      /^\/agents\/acceptance\/triage\?tab=sessions&start=1&made=/,
+    );
     const orgRevoked = await post("/orgs/acceptance/settings/agents", {
       action: "revoke",
       login: "acceptance/scout",
@@ -4698,21 +4985,15 @@ void describe("server rendering", () => {
     });
     assert.equal(crafted.status, 303);
     assert.match(crafted.headers.get("location") ?? "", /failed=/);
-    // Creating shows its first token in this response, never in a URL.
     const made = await post("/settings/agents", {
       action: "create",
       login: "deployer",
       name: "",
     });
-    assert.equal(made.status, 200);
-    const page = await made.text();
-    assert.match(page, /ada\/deployer/);
-    assert.match(page, /ghp_shownonce/);
-    // What it can do, in words; its expiry, and where to change it.
-    assert.match(page, /It can do whatever ada\/deployer is granted\./);
+    assert.equal(made.status, 303);
     assert.match(
-      page,
-      /Expires <time[^>]*>[A-Z][a-z]{2} \d{1,2}(, \d{4})?<\/time> · <a[^>]*>change it in Tokens/,
+      made.headers.get("location") ?? "",
+      /^\/agents\/ada\/deployer\?tab=sessions&start=1&made=/,
     );
     // A name in use is the form's error, as auth refuses it.
     const taken = await post("/settings/agents", {
@@ -4721,7 +5002,7 @@ void describe("server rendering", () => {
       name: "",
     });
     assert.equal(taken.status, 200);
-    assert.match(await taken.text(), /That login won(&#39;|')t do/);
+    assert.match(await taken.text(), /The agent wasn(&#39;|')t created: /);
     const revoked = await post("/settings/agents", {
       action: "revoke",
       login: "ada/builder-1",
@@ -4731,7 +5012,7 @@ void describe("server rendering", () => {
       revoked.headers.get("location") ?? "",
       /done=ada%2Fbuilder-1\+is\+revoked/,
     );
-    // Restoring shows its new token once, too.
+    // Restoring shows its new token once, in this response, never in a URL.
     const restored = await post("/settings/agents", {
       action: "restore",
       login: "ada/old-bot",
@@ -4758,7 +5039,7 @@ void describe("server rendering", () => {
     const page = pathsAsText(await get("/settings/tokens/ending"));
     // One group for each day they end on: yesterday's, paused, then the rest.
     assert.match(page, /x-sync(?:'|&#39;)s token ended on/);
-    assert.match(page, /The tokens of 10 agents end on/);
+    assert.match(page, /The tokens of 11 agents end on/);
     const row = (login: string): string => {
       const of = page.split("<li").find((x) => x.includes(login));
       assert.ok(of !== undefined, login);
@@ -4773,6 +5054,11 @@ void describe("server rendering", () => {
     assert.match(
       row("ada/y-sync"),
       /Made with a token you(&#39;|')ve since replaced or revoked\. Tick it only if you know it/,
+    );
+    assert.doesNotMatch(box("acceptance/relay"), /checked|disabled/);
+    assert.match(
+      row("acceptance/relay"),
+      /Given its token with another owner(&#39;|')s, since replaced or revoked\. Tick it only if you know it/,
     );
     // Those to think about, and three of the seven that start ticked; the rest folded, still sent.
     const fold = page.slice(page.indexOf("4 more, all ticked"));
@@ -4892,8 +5178,12 @@ void describe("server rendering", () => {
       "perm-contents": "read",
     });
     assert.match(await hidden.text(), /No repository named hopper\/diary\./);
-    // A repository since deleted is said, not shown as a number.
-    assert.match(mine, /acceptance\/atlas, a deleted repository/);
+    // Those she can't open, deleted or no longer hers to read, are counted, and never named.
+    assert.match(
+      mine,
+      /acceptance\/atlas, 2 repositories you can(?:'|&#39;)t open/,
+    );
+    assert.doesNotMatch(mine, /diary/);
     const made = await post("/settings/tokens", {
       action: "create",
       name: "deploy",
@@ -5207,6 +5497,23 @@ void describe("server rendering", () => {
     assert.match(
       await removing("acceptance/scout"),
       /Take acceptance\/scout off acceptance\?[\s\S]*It loses every role it has here, and so do the 3 agents it made\. You can give roles back by hand\./,
+    );
+    // And the saved keys they gave, by repository, each to untick; what's unticked goes before they do (githost#422).
+    const use = `7.2.${String(2 ** 40 + 1)}`;
+    const keys = await removing("grace");
+    assert.match(
+      keys,
+      new RegExp(`name="stays" value="${use}"[\\s\\S]*?Used by ada/builder-1`),
+    );
+    assert.match(keys, /href="\/acceptance\/atlas\/settings\/keys\/2"/);
+    const refusedTake = await post(P, {
+      action: "remove-member",
+      login: "grace",
+      shown: "7.9.5",
+    });
+    assert.doesNotMatch(
+      refusedTake.headers.get("location") ?? "",
+      /no(?:\+| |%20)longer/,
     );
     await done(
       await post(P, { action: "member", login: "grace", role: "owner" }),
@@ -5536,7 +5843,7 @@ void describe("server rendering", () => {
       at,
       at.toSorted((x, y) => x - y),
     );
-    assert.match(page, /Not heard yet/);
+    assert.match(page, /Not read yet/);
     assert.doesNotMatch(page, /Older messages/);
     assert.match(page, /id="write-text"/);
   });
@@ -5578,6 +5885,35 @@ void describe("server rendering", () => {
       /<form method="post" action="\/agents\/ada\/builder-1\/sessions\/s2"/,
     );
     assert.match(live, /Anyone who can see [\w-]+\/atlas can read this\./);
+    // One that couldn't start: named by what it was started with, over, and its computer's words whole (#630).
+    const failed = await (
+      await get("/agents/ada/builder-1/sessions/s13")
+    ).text();
+    assert.match(failed, /<h1[^>]*><q[^>]*>Say hello, then wait\.<\/q>/);
+    assert.match(failed, /accept the trust prompt, then start it again\./);
+    // Those words lead the page, before its details, and nothing says that it ran.
+    assert.ok(
+      failed.indexOf("accept the trust prompt") <
+        failed.indexOf('class="ss-details"'),
+    );
+    assert.match(failed, /Asked for <time/);
+    assert.match(
+      failed,
+      /It didn(?:'|&#39;)t start, so there(?:'|&#39;)s no conversation\./,
+    );
+    assert.doesNotMatch(
+      failed,
+      /Still going|Nothing here yet|has ended|no goal/i,
+    );
+    // Another conversation somebody started on their own computer renewed nothing.
+    const another = await (
+      await get("/agents/ada/builder-1/sessions/s12")
+    ).text();
+    assert.match(
+      another,
+      /Came after<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1\/sessions\/s8"/,
+    );
+    assert.doesNotMatch(another, /Renewed|no goal|Still going/);
     const ended = await (await get("/agents/ada/builder-1/sessions/s1")).text();
     assert.doesNotMatch(ended, /id="write-h"/);
     assert.match(
@@ -5646,6 +5982,20 @@ void describe("server rendering", () => {
       limited,
       /Out of Claude usage\. It starts again by itself <time/,
     );
+    // On a computer that's off nothing wakes it until githost-runner runs there again.
+    for (const id of ["s10", "s11"]) {
+      const off = await (
+        await get(`/agents/ada/builder-1/sessions/${id}`)
+      ).text();
+      assert.match(
+        off,
+        /It goes on once githost-runner runs on studio again\./,
+      );
+      assert.doesNotMatch(
+        off,
+        /Nothing for it to do now|A comment, a message or an assignment/,
+      );
+    }
     // On a person's own machine nothing here wakes it, so the page doesn't offer to.
     const there = await (await get("/agents/ada/builder-1/sessions/s8")).text();
     assert.match(
@@ -5796,11 +6146,37 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
-    // However many agents (lib/account/spoke.ts).
-    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 18);
+    // However many agents (lib/account/spoke.ts), and one more where a row asked her in a comment
+    // (lib/account/asked-in.ts).
+    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 19);
     const mine = await res.text();
-    // What each agent last said, newest first; one that's never spoken where it was made.
-    const order = ["builder-1", "ledger-bot", "quiet", "new-hand"].map((n) =>
+    // One waiting for her answer first, under its own heading, and not again under its day (githost#653);
+    // then what each agent last said, newest first.
+    assert.match(
+      mine,
+      /<h2 id="day-asking"[^>]*>Waiting for you<\/h2>[\s\S]*?id="a-new-hand"[\s\S]*?class="sr-asks"[\s\S]*?Waiting for you</,
+    );
+    // What it asked leads its row, with Answer, where her own words would be; never "hasn't said anything".
+    const asking = rowOf(mine, "/agents/ada/new-hand");
+    assert.match(
+      asking,
+      /Wrote to you<\/a>[\s\S]*?<q[^>]*>I can(?:'|&#39;)t push to acceptance\/atlas: I have no role there\. Could you give me one that can write\?<\/q>/,
+    );
+    assert.match(asking, /class="sr-act"[^>]*>Answer/);
+    assert.doesNotMatch(asking, /hasn(?:'|&#39;)t said anything/);
+    // One that asked in a comment, as agents mostly do: where, linked, with Answer there; the longest waiting first.
+    const inComment = rowOf(mine, "/agents/ada/scribe");
+    assert.match(
+      inComment,
+      /Asked you on <a href="\/acceptance\/atlas\/issues\/3"[^>]*>acceptance\/atlas#3<\/a>/,
+    );
+    assert.match(
+      inComment,
+      /href="\/acceptance\/atlas\/issues\/3"[^>]*>Answer there/,
+    );
+    assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
+    assert.equal(mine.split('id="a-new-hand"').length, 2);
+    const order = ["new-hand", "builder-1", "ledger-bot", "quiet"].map((n) =>
       mine.indexOf(`id="a-${n}"`),
     );
     assert.ok(
@@ -5817,7 +6193,6 @@ void describe("server rendering", () => {
       part("builder-1"),
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>acceptance\/atlas#3</,
     );
-    assert.match(part("new-hand"), /It hasn(?:'|&#39;)t said anything yet/);
     // ledger-bot stopped by itself: the top names it, and its row says why, who has said something
     // about it since, and where to fund it.
     // Her two out of budget are one line, and what would fund one (builder-1, working) isn't named
@@ -6058,7 +6433,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       everyone,
-      />ada<[\s\S]*?>grace<[\s\S]*?In 1 repository[\s\S]*?>hopper<[\s\S]*?administrator/,
+      />ada<[\s\S]*?>grace<[\s\S]*?In 1 repository[\s\S]*?>hopper<[\s\S]*?Administrator/,
     );
   });
 
@@ -6667,18 +7042,40 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/settings/access?edit=acceptance/scout"),
       /name="paths"[^>]*>docs\/\nAGENTS\.md<\/textarea>/,
     );
-    // An agent's grant capped to nothing by its owner's own role here leads with that, as
-    // attention, naming the owner.
+    // An agent says who made it and for whom it acts. That person has no access here, so neither does
+    // it: that leads, in place of the role it was given.
     assert.match(
       page,
-      /label-attention[^>]*>no access<\/span> <a href="\/hopper"[^>]*>hopper<\/a> has none here/,
+      /label-attention[^>]*>no access<\/span><\/p>\s*<p[^>]*>Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a> for <a href="\/hopper"[^>]*>hopper<\/a>, who has no access here, so it can't use the Write it was given\./,
     );
-    assert.doesNotMatch(page, /Limited to what/);
-    // An agent scout made says so; another is shut out, to let back in.
+    // Sent here for one agent: its login is in the form, or its access is there to change if it has some.
     assert.match(
-      page,
-      /Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a>/,
+      await get("/acceptance/atlas/settings/access?add=1&login=ada%2Fscribe"),
+      /<h2 id="grant-h"[^>]*>Add users or agents<\/h2>[\s\S]*id="grant-login"[^>]*value="ada\/scribe"/,
     );
+    assert.match(
+      await get(
+        "/acceptance/atlas/settings/access?add=1&login=acceptance%2Fscout",
+      ),
+      /<h2 id="grant-h"[^>]*>Change acceptance\/scout(?:'|&#39;)s access<\/h2>/,
+    );
+    // One that works only elsewhere says so, with what was chosen still there.
+    const elsewhere = await (
+      await post({
+        action: "change",
+        login: "acceptance/scout",
+        permission: "maintain",
+        patterns: "",
+        paths: "docs/",
+      })
+    ).text();
+    assert.match(
+      elsewhere,
+      /acceptance\/scout can(?:'|&#39;)t be given access here yet\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
+    );
+    assert.doesNotMatch(elsewhere, /Couldn't save\./);
+    assert.match(elsewhere, /value="maintain" checked/);
+    // Another is shut out, to let back in.
     assert.match(page, /aria-label="Remove acceptance\/lookout's access"/);
     // The visible words lead the name (WCAG 2.5.3); whose is said to screen readers after them.
     assert.match(
@@ -6689,6 +7086,24 @@ void describe("server rendering", () => {
       "/acceptance/atlas/settings/access?confirm=remove&login=acceptance%2Flookout",
     );
     assert.match(shutting, /any agent it made lose access here at once/);
+    // The keys it gave and saved, a page at a time: what's unticked goes, and the question asks about the rest.
+    const use = `7.2.${String(2 ** 40 + 1)}`;
+    assert.match(shutting, new RegExp(`name="stays" value="${use}"`));
+    assert.match(shutting, /name="keys_next" value="2\.5"/);
+    const next = where(
+      await post({
+        action: "keys-next",
+        login: "acceptance/lookout",
+        shown: use,
+        keys_next: "2.5",
+      }),
+    );
+    assert.match(next, /confirm=remove&login=acceptance\/lookout&keys=2\.5/);
+    const rest = await get(
+      "/acceptance/atlas/settings/access?confirm=remove&login=acceptance%2Flookout&keys=2.5",
+    );
+    assert.match(rest, /name="stays" value="7\.3\.workflows"/);
+    assert.doesNotMatch(rest, /name="keys_next"/);
     assert.match(
       where(
         await post({
@@ -6994,6 +7409,16 @@ void describe("server rendering", () => {
       { asks_held: "1", agents: "selected" },
     );
     assert.equal(login.status, 303);
+    // A Claude key Anthropic refuses says so beside the value, in Anthropic's words, and leaves the form.
+    const refused = await save(
+      "/settings/codespaces/secrets/new",
+      "ANTHROPIC_API_KEY",
+    );
+    assert.equal(refused.status, 422);
+    assert.match(
+      await refused.text(),
+      /id="secret-value-why"[^>]*>Anthropic refused this key: invalid x-api-key\.</,
+    );
   });
 
   void test("a secret's form names only repositories its person reads, and saves for no other", async () => {
@@ -7040,6 +7465,51 @@ void describe("server rendering", () => {
     // One chosen that they can't open any more doesn't stop another change.
     const kept = await save("/DEPLOY_TOKEN/edit", { repos_kept: "1" });
     assert.equal(kept.status, 303);
+  });
+
+  void test("Start a program: what's missing is said with everything kept, and a press that loses its hold leaves the steps to the one that has it", async () => {
+    const id = "ab".repeat(16);
+    const press = (over: Record<string, string>) =>
+      fetch(`${base}/new/program`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie: `githost_session=${SESSION}`, origin: base },
+        body: new URLSearchParams({
+          id,
+          version: "",
+          shown: "",
+          action: "start",
+          kind: "new",
+          owner: "ada",
+          name: "valley-birds",
+          visibility: "private",
+          words: "A field guide to the birds of our valley.",
+          lead: "birds-lead",
+          amount: "20",
+          where: "r1",
+          ...over,
+        }),
+      });
+    for (const [over, why] of [
+      [{ words: "" }, /Say what you want made/],
+      [{ name: "" }, /value="field-guide-birds-valley"/],
+      [{ name: "two words" }, /letters, digits/],
+      [{ lead: "-no" }, /single hyphens/],
+      [{ amount: "none" }, /number of dollars above zero/],
+      [{ where: "githost" }, /until there(?:'|&#39;)s a Claude credential/],
+      [{ kind: "have", have: "" }, /as owner\/name/],
+    ] as const) {
+      const r = await press(over);
+      const html = await r.text();
+      assert.equal(r.status, 422, JSON.stringify(over));
+      assert.match(html, why);
+      if (!("words" in over)) assert.match(html, /birds of our valley/);
+    }
+    // Its repository was made, and writing that down is refused. Going on would commit to it, which the
+    // stand-in refuses with a 422 page: this goes to the start's own page.
+    const lost = await press({});
+    assert.equal(lost.status, 303);
+    assert.equal(lost.headers.get("location"), `/new/program/${id}`);
   });
 
   void test("Watching lists the viewer's Inbox watches by repository, and unwatches one in its repository", async () => {
@@ -7274,7 +7744,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       facts,
-      /Only with Keep them on githost\. That includes what was said before you answered, or while your answer was no\./,
+      /Only with Keep them on githost\. That includes what was said before you answered, or while your answer was no\. They(?:'|&#39;)re sent after your next message to the agent\./,
     );
     assert.match(
       facts,
@@ -7391,7 +7861,7 @@ void describe("server rendering", () => {
     // A yes for builder-1 alone, its earlier conversations too: said, and shown as chosen.
     assert.match(
       open,
-      /<input type="checkbox" name="earlier" value="1"[^>]*>\s*<span[^>]*>With that, also send its earlier conversations still on Ada(&#39;|')s laptop, including any from while your answer was no<\/span>/,
+      /<input type="checkbox" name="earlier" value="1"[^>]*>\s*<span[^>]*>With that, also send its earlier conversations still on Ada(&#39;|')s laptop, including any from while your answer was no\. They(?:'|&#39;)re sent after your next message to it\.<\/span>/,
     );
     const yes = await post({
       action: "transcripts",
@@ -7421,6 +7891,53 @@ void describe("server rendering", () => {
       transcripts: "maybe",
     });
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
+  });
+
+  void test("an administrator reads which version runs, the security fix first, and stops the daily look; Home says a fix waits", async () => {
+    const page = `${base}/settings/instance/version`;
+    const as = (path: string, session: string, init: RequestInit = {}) =>
+      fetch(path, {
+        ...init,
+        headers: { cookie: `githost_session=${session}`, origin: base },
+        redirect: "manual",
+      });
+    assert.equal((await as(page, AGENT_SESSION)).status, 404);
+    const html = await (await as(page, SESSION)).text();
+    assert.match(
+      html,
+      /githost 1\.3\.0 fixes a security fault in the version you run/,
+    );
+    assert.ok(html.indexOf(">1.3.0<") < html.indexOf(">1.4.0<"));
+    assert.match(html, /branch(?:'|&#39;)s &lt;name&gt;/);
+    assert.match(html, /Make a new R2 token first\./);
+    assert.match(html, /0123456<\/strong>, later than 1\.2\.0/);
+    assert.doesNotMatch(html, /Nothing newer/);
+    const home = await (await as(`${base}/`, SESSION)).text();
+    assert.match(home, /githost 1\.3\.0 fixes a security fault/);
+    assert.doesNotMatch(
+      await (await as(`${base}/`, AGENT_SESSION)).text(),
+      /fixes a security fault/,
+    );
+    const save = (fields: Record<string, string>) =>
+      as(page, SESSION, { method: "POST", body: new URLSearchParams(fields) });
+    // A form that lost its checkbox changes nothing.
+    assert.match((await save({})).headers.get("location") ?? "", /failed=/);
+    assert.match(
+      (await save({ look_was: "on" })).headers.get("location") ?? "",
+      /done=githost\+no\+longer\+looks/,
+    );
+    assert.match(
+      await (await as(page, SESSION)).text(),
+      /Not looking for newer versions\./,
+    );
+    // Back on after days off, nothing heard since: it says it may be missing one, never "nothing newer".
+    await save({ look_was: "off", look: "on" });
+    const stale = await (await as(page, SESSION)).text();
+    assert.match(
+      stale,
+      /hasn(?:'|&#39;)t been able to read the list of releases from GitHub since <time[^>]*>[^<]+<\/time>, so there may be a newer version\./,
+    );
+    assert.doesNotMatch(stale, /Nothing newer|Not looking for newer/);
   });
 
   void test("an administrator names an owner of an organization nobody can run", async () => {
@@ -7666,7 +8183,7 @@ void describe("docs", () => {
     assert.equal(out.status, 200);
     // Any other island, signed out, draws nothing: sent to sign in, its fetch put the sign-in page,
     // h1 and all, inside a public repository's.
-    const other = await fetch(`${base}/_server-islands/RulesHere?e=x&p=y&s=z`, {
+    const other = await fetch(`${base}/_server-islands/ModsHere?e=x&p=y&s=z`, {
       redirect: "manual",
     });
     assert.equal(other.status, 200);

@@ -54,8 +54,15 @@ function issueOf(i: NonNullable<Row["status"]>["issue"]): SpokeIssue | null {
 /** Why it isn't working. A stop someone made is theirs, whatever its session last did. */
 function troubleOf(a: Row): Trouble | null {
   const s = a.suspended;
+  if (a.stopped?.reason === "unavailable") return { kind: "unavailable" };
   if (s !== null && s.cause === "suspended")
-    return { kind: "chosen", by: s.by, why: s.reason, since: ms(s.at) };
+    return {
+      kind: "chosen",
+      by: s.by,
+      why: s.reason,
+      since: ms(s.at),
+      top: s.top,
+    };
   if (a.stopped !== null)
     return { kind: "fault", cause: "creator-left", since: null, until: null };
   if (a.stopped_by !== null)
@@ -89,6 +96,7 @@ function withMeOf(a: Row): WithMe | null {
         ? null
         : { ...messageOf(w.last), heardAt: ms(w.last.heard_at) },
     next: w.next === null ? null : messageOf(w.next),
+    asked: w.asked === null ? null : messageOf(w.asked),
   };
 }
 
@@ -130,7 +138,8 @@ export function spokeOf(a: Row): Spoke {
             issue: issueOf(a.status.issue),
           },
     withheld: a.status_withheld,
-    madeAt: ms(a.created_at) ?? 0,
+    elsewhere: a.status_elsewhere,
+    madeAt: ms(a.created_at),
     creator: a.creator?.login ?? null,
     working:
       trouble === null &&
@@ -138,6 +147,16 @@ export function spokeOf(a: Row): Spoke {
       (a.run?.status === "in_progress" || a.run?.status === "queued"),
     waiting,
     asleep: trouble === null && a.run?.status === "waiting",
+    asks:
+      trouble === null && a.waiting_for !== null
+        ? {
+            id: a.waiting_for.id,
+            since: ms(a.waiting_for.since) ?? 0,
+            on: a.waiting_for.on,
+            repoId: a.waiting_for.repository_id,
+            thing: a.waiting_for.thing,
+          }
+        : null,
     retired: a.retired_at !== null,
     trouble,
     goal: goalOf(a),
@@ -152,7 +171,7 @@ export function spokeOf(a: Row): Spoke {
 export function needsYou(a: Spoke): boolean {
   return (
     !a.retired &&
-    (a.trouble !== null ||
+    ((a.trouble !== null && a.trouble.kind !== "unavailable") ||
       (a.goal !== null && a.goal.state === "says_done" && a.goal.mayCall))
   );
 }

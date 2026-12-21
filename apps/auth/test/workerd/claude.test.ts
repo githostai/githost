@@ -166,6 +166,20 @@ describe("what the start form asks", () => {
       secret: "CLAUDE_CODE_OAUTH_TOKEN",
     });
 
+    // One not made yet is asked about too, by a page that would make it: only a secret for every agent is for it.
+    const next = async () =>
+      field(
+        (await call("person", await seal("person"), "GET", "/claude?agent=new"))
+          .body,
+        "credential",
+      );
+    expect(await next()).toEqual({
+      state: "not-chosen",
+      secret: "CLAUDE_CODE_OAUTH_TOKEN",
+    });
+    await answers({ kept: true });
+    expect(await next()).toEqual({ state: "kept" });
+
     // The keys object not answering isn't "there's none", and nobody else is told.
     await answers({ kept: true }, true);
     expect((await ask()).status).toBe(503);
@@ -196,7 +210,7 @@ describe("a start's pick", () => {
 
     await storeRunner("person", false);
     expect(await pick()).toMatchObject({ id: "r1", container: null });
-    // The container is no computer of the person's: it isn't listed, and can't be removed or sized.
+    // The container is no computer of the person's: it isn't listed, and can't be removed.
     const listed = await call(
       "person",
       await seal("person"),
@@ -204,10 +218,7 @@ describe("a start's pick", () => {
       "/runners",
     );
     expect(field(listed.body, "runners")).toMatchObject([{ id: "r1" }]);
-    for (const [method, path, body] of [
-      ["DELETE", "", null],
-      ["PUT", "/capacity", { capacity: 2 }],
-    ] as const)
+    for (const [method, path, body] of [["DELETE", "", null]] as const)
       expect(
         (
           await call(

@@ -358,6 +358,12 @@ function parseValuesSet(b: Json): Projects.ValuesSet {
       value: value(v["value"]),
       was: value(v["was"]),
       reopen: reopenOf(v["reopen"]) ?? null,
+      after:
+        v["after"] === undefined
+          ? undefined
+          : v["after"] === null
+            ? null
+            : id(v["after"], "after"),
     };
   });
   if (new Set(parsed.map((x) => x.itemId)).size !== parsed.length)
@@ -464,6 +470,7 @@ function parseFactsTold(b: Json): Projects.FactsTold {
   return {
     repoId: id(b["repoId"], "repoId"),
     repo: str(b["repo"], "repo"),
+    ownerId: id(b["ownerId"], "ownerId"),
     issue,
     extras: extrasOf(b["extras"]),
   };

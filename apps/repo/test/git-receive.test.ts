@@ -3,6 +3,7 @@
 // reserve, grant), pipes the pack to the engine's receive-pack (here a fake answering as
 // apps/engine/test/fixtures do), and has RepoDomain commit what it answered. The Tenant is a fake
 // port, so the reservation and the settle can be watched.
+import { HttpError } from "@githost/lib/http-error";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actBy, actOf } from "./fixtures/acts.ts";
 import { waitingIn } from "./fixtures/queue.ts";
@@ -21,7 +22,10 @@ import type {
 } from "@cloudflare/workers-types";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { HooksService } from "@githost/hooks/client";
-import type { SandboxEventInput } from "@githost/hooks/types";
+import {
+  MODS_DEFAULT_PERMISSIONS,
+  type SandboxEventInput,
+} from "@githost/hooks/types";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as WebhooksSql from "../src/webhooks/webhooks-sql.ts";
 import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
@@ -123,7 +127,7 @@ function user(id: number, login: string): Principal {
 
 /** The Tenant as the Repo sees it: roles by account, a reservation, and every settle. */
 interface Tenant {
-  readonly settles: { id: string; reservationId?: string; bytes: number }[];
+  readonly settles: { reservationId?: string; bytes: number }[];
   /** Each reservation's bytes, in order. */
   readonly reserved: number[];
   /** Whether a push whose bytes are counted is held no room, as under 80% of the plan. */
@@ -235,7 +239,11 @@ async function repository(
                 reservationId:
                   tenant.roomy && r.counted === true
                     ? ""
-                    : "res-" + String(repoId),
+                    : "res-" +
+                      String(repoId) +
+                      (tenant.reserved.length > 1
+                        ? "-" + String(tenant.reserved.length)
+                        : ""),
               };
         },
         countImages: () => Promise.resolve(),
@@ -244,11 +252,10 @@ async function repository(
         admitCi: () => Promise.resolve({ ok: true as const }),
         settle: async (_t, s) => {
           tenant.settles.push({
-            id: s.id,
             ...(s.reservationId === undefined
               ? {}
               : { reservationId: s.reservationId }),
-            bytes: s.bytes,
+            bytes: s.stored?.bytes ?? 0,
           });
         },
         deliver: async (_t, b) => ({
@@ -498,6 +505,7 @@ async function push(
   declared: number | null = 2048,
   hooks?: HooksService,
   pack = "PACK the pushed objects",
+  from: typeof env = env,
 ): Promise<unknown> {
   const head: ReceiveHead = {
     repo: { owner: "acme", name },
@@ -517,7 +525,7 @@ async function push(
       headers: { authorization: "Bearer " + claim },
       body: await new Response(body).arrayBuffer(),
     }),
-    env,
+    from,
     { engine, ...(hooks === undefined ? {} : { hooks }) },
   );
   expect(res.status).toBe(200);
@@ -773,6 +781,68 @@ describe("RepoService POST /git/receive", () => {
     ).toBeUndefined();
   });
 
+  it("refuses a push for another service's key, says where to end it, and lets its pusher through once allowed", async () => {
+    const r = await repository("public");
+    const spy = vi.spyOn(env.CredentialLeakedQueue, "sendBatch");
+    onTestFinished(() => spy.mockRestore());
+    const hash = "c".repeat(64);
+    const refused = fakeEngine((h) => ({
+      ...stored(h, {}),
+      error: "this push holds other services' keys (1 found)",
+      stored: false,
+      outside_found: [
+        {
+          type: "npm_access_token",
+          hash,
+          object: A,
+          commit: A,
+          path: ".npmrc",
+          line: 2,
+        },
+      ],
+    }));
+    const out = await push(
+      await pushClaim(OWNER),
+      r.name,
+      [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
+      refused.engine,
+    );
+    expect(refused.calls[0]?.head.tokens?.outside).toBe(true);
+    const words = JSON.stringify(out);
+    expect(words).toContain("GH013");
+    expect(words).toContain("—— npm Access Token ——");
+    expect(words).toContain("path: .npmrc:2");
+    expect(words).toContain("https://www.npmjs.com/settings/~/tokens");
+    expect(words).not.toContain("being revoked");
+    expect(spy).not.toHaveBeenCalled();
+    const placeholder = /unblock-secret\/([0-9A-Za-z]{27})/.exec(words)?.[1];
+    const taken = await domain(r.repoId).fetch(
+      "https://repo.local/secret-scanning/push-protection-bypasses",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${await testSeal({ iss: "auth", key: TEST_KEYS.authPrivate, sub: OWNER })}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          reason: "used_in_tests",
+          placeholder_id: placeholder,
+        }),
+      },
+    );
+    expect(await taken.json()).toMatchObject({
+      token_type: "npm_access_token",
+    });
+    const again = fakeEngine((h) => stored(h, {}));
+    await push(
+      await pushClaim(OWNER),
+      r.name,
+      [{ ref: "refs/heads/again", old: ZERO_OID, new: A }],
+      again.engine,
+    );
+    expect(again.calls[0]?.head.tokens?.allow).toEqual([hash]);
+  });
+
   it("with push protection off (security_and_analysis), lands a push holding a githost token and still has it revoked", async () => {
     const r = await repository("public");
     const sent: unknown[] = [];
@@ -816,7 +886,11 @@ describe("RepoService POST /git/receive", () => {
       [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
       engine,
     );
-    expect(calls[0]?.head.tokens).toEqual({ allow: [], report: true });
+    expect(calls[0]?.head.tokens).toEqual({
+      allow: [],
+      report: true,
+      outside: true,
+    });
     expect(JSON.stringify(answer)).not.toContain("GH013");
     expect(
       (await sql(r.repoId, (s) => RefsSql.select(s, "refs/heads/main")))?.oid,
@@ -901,7 +975,11 @@ describe("RepoService POST /git/receive", () => {
     ).toBe(200);
     down();
     const bypassed = await pushing({ tokens: [token] });
-    expect(bypassed.rule).toEqual({ allow: [token.hash], report: false });
+    expect(bypassed.rule).toEqual({
+      allow: [token.hash],
+      report: false,
+      outside: true,
+    });
     expect(bypassed.said).toContain("couldn't be sent to be revoked");
     expect(await main()).toBeUndefined();
 
@@ -1409,8 +1487,7 @@ describe("RepoService POST /git/receive", () => {
     expect(r.tenant.reserved).toEqual([UNDECLARED_PUSH_BYTES, 1000]);
     // The whole pack is charged; the second hold is released.
     await drain(r.repoId);
-    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([big, 0]);
-    expect(r.tenant.settles[1]?.id).toMatch(/^receive-more:/);
+    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([big, big]);
 
     const { engine: refusing } = fakeEngine((h) => {
       r.tenant.overLimit = true;
@@ -2054,7 +2131,6 @@ describe("RepoService POST /git/receive", () => {
     expect(r.tenant.settles.map((x) => [x.reservationId, x.bytes])).toEqual([
       ["res-" + String(r.repoId), 512],
     ]);
-    expect(r.tenant.settles[0]?.id.startsWith("receive:")).toBe(true);
   });
 
   it("counts what a push stores in its facts when no room was held, and settles it when some was", async () => {
@@ -2077,13 +2153,15 @@ describe("RepoService POST /git/receive", () => {
         .filter((p) => p.dest.startsWith("tenant:"))
         .map((p): unknown => JSON.parse(p.event))
         .filter((e) => Reflect.get(Object(e), "type") === "repo/facts")
-        .map((e): unknown => Reflect.get(Object(e), "pushedBytes"));
+        .map((e): unknown =>
+          Reflect.get(Object(Reflect.get(Object(e), "stored")), "bytes"),
+        );
     r.tenant.roomy = true;
     await push(claim, r.name, main, engine);
     expect((await heard()).at(-1)).toBe(512);
     // The same push again moves nothing, so what it stored is garbage and isn't counted.
     await push(claim, r.name, main, engine);
-    expect(await sql(r.repoId, (s) => RepoSql.selectPushedBytes(s))).toBe(512);
+    expect(await sql(r.repoId, (s) => RepoSql.selectStored(s).bytes)).toBe(512);
     // One that only opens a pull request moves no ref of its own, and is counted all the same.
     await push(
       claim,
@@ -2094,14 +2172,16 @@ describe("RepoService POST /git/receive", () => {
     expect((await heard()).at(-1)).toBe(1024);
     await drain(r.repoId);
     expect(r.tenant.settles).toEqual([]);
-    // Near the limit room is held: that push settles, and the count stays.
+    // Near the limit room is held: that push's settle releases it, and tells the total too.
     r.tenant.roomy = false;
     const topic = [{ ref: "refs/heads/topic", old: ZERO_OID, new: A }];
     await push(claim, r.name, topic, engine);
     await push(claim, r.name, topic, engine);
-    expect(await sql(r.repoId, (s) => RepoSql.selectPushedBytes(s))).toBe(1024);
+    expect(await sql(r.repoId, (s) => RepoSql.selectStored(s).bytes)).toBe(
+      1536,
+    );
     await drain(r.repoId);
-    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([512, 0]);
+    expect(r.tenant.settles.map((x) => x.bytes)).toEqual([1536, 1536]);
   });
 
   it("settles what a push to a wiki stores, which no facts bring its payer", async () => {
@@ -3236,60 +3316,269 @@ describe("RepoService POST /git/receive", () => {
     });
   });
 
-  it("refuses as stale a push checked against a pack a rewrite replaced while the engine held it", async () => {
-    // The rewrite dropped what was unreachable at its roots, and the engine may
-    // have found the push's tip only in the old pack. Its copy lists it `merged`, which a repack's
-    // would make good; a rewrite's mustn't (the gateway's reclaim_gone).
-    const r = await repository("private");
-    const old = `r${String(r.repoId)}/1-old.pack`;
-    await sql(r.repoId, (s) => {
-      listPack(
-        s,
-        {
-          key: old,
-          objects: 9,
-          bytes: 900,
-          duplicates: 0,
-          agent: "x",
-          cut: null,
-          merged: null,
-        },
-        1,
-      );
-    });
-    const { engine } = fakeEngine(async (h) => {
-      // What swapRewrite does while the push is out.
-      await sql(r.repoId, (s) => {
-        PacksSql.replaceInPlace(s, old, {
-          key: `r${String(r.repoId)}/2-copy.pack`,
-          objects: 5,
-          bytes: 500,
-          deduplicated: 0,
-        });
-        PacksSql.insertGarbage(s, old, "rewritten", Date.now());
-        PacksSql.addRewritten(s, old);
-      });
-      return stored(h, { used: [old] });
-    });
-    const out = await push(
-      await pushClaim(OWNER),
-      r.name,
-      [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
-      engine,
-    );
-    expect(out).toMatchObject({
-      report: {
-        refs: [
+  describe("a push checked against a pack a rewrite replaced meanwhile", () => {
+    // The rewrite dropped what was unreachable at its roots, and the engine may have found the
+    // push's tip only in the old pack. Its copy lists it `merged`, which a repack's would make good;
+    // a rewrite's mustn't.
+    const REFUSED =
+      "githost: the repository's storage was rewritten during this push; push again";
+    const packOf = (repoId: number, n: number): string =>
+      `r${String(repoId)}/${String(n)}-copy.pack`;
+
+    /** A repository of one pack, and what a rewrite's swap does to its `n`th. */
+    async function rewritable(): Promise<{
+      name: string;
+      repoId: number;
+      rewrite: (n: number) => Promise<void>;
+    }> {
+      const { name, repoId } = await repository("private");
+      await sql(repoId, (s) => {
+        listPack(
+          s,
           {
-            ref: "refs/heads/main",
-            error:
-              "githost: the repository's storage was rewritten during this push; push again",
+            key: packOf(repoId, 1),
+            objects: 9,
+            bytes: 900,
+            duplicates: 0,
+            agent: "x",
+            cut: null,
+            merged: null,
           },
-        ],
-      },
+          1,
+        );
+      });
+      return {
+        name,
+        repoId,
+        rewrite: (n) =>
+          sql(repoId, (s) => {
+            const old = packOf(repoId, n);
+            PacksSql.replaceInPlace(s, old, {
+              key: packOf(repoId, n + 1),
+              objects: 5,
+              bytes: 500,
+              deduplicated: 0,
+            });
+            PacksSql.insertGarbage(s, old, "rewritten", Date.now());
+            PacksSql.addRewritten(s, old);
+          }),
+      };
+    }
+    const toMain = [{ ref: "refs/heads/main", old: ZERO_OID, new: A }];
+
+    it.each([
+      ["held", "PACK the pushed objects"],
+      // Past what RepoService holds (MAX_DIRECT): in R2, where the engine reads it each time.
+      ["staged", "PACK" + "x".repeat(300 * 1024)],
+    ])("lands once checked again, its pack %s", async (way, pack) => {
+      const r = await rewritable();
+      const { engine, calls } = fakeEngine(async (h) => {
+        if (calls.length === 1) await r.rewrite(1);
+        return stored(h);
+      });
+      expect(
+        await push(
+          await pushClaim(OWNER),
+          r.name,
+          toMain,
+          engine,
+          false,
+          [],
+          null,
+          undefined,
+          pack,
+        ),
+      ).toEqual({
+        report: { unpack: "ok", refs: [{ ref: "refs/heads/main", ok: true }] },
+      });
+      const [first, second] = calls;
+      if (first === undefined || second === undefined || calls.length !== 2)
+        throw new Error(`${String(calls.length)} checks, not 2`);
+      expect(first.head.scope.keys).toEqual([packOf(r.repoId, 1)]);
+      // The same pack, against what's listed now: the engine finds an object only in a pack it's given.
+      expect(second.head.scope.keys).toEqual([packOf(r.repoId, 2)]);
+      expect(second.head).toMatchObject({
+        key: first.head.key,
+        commands: first.head.commands,
+        objects: 5,
+        bytes: 500,
+      });
+      expect([first.pack, second.pack]).toEqual(
+        way === "held" ? [pack, pack] : ["", ""],
+      );
+      await sql(r.repoId, (s) => {
+        expect(RefsSql.select(s, "refs/heads/main")?.oid).toBe(A);
+        expect(PacksSql.select(s).map((p) => p.key)).toEqual([
+          packOf(r.repoId, 2),
+          first.head.key,
+        ]);
+        expect(
+          s
+            .exec("SELECT key FROM pack_garbage WHERE key = ?", first.head.key)
+            .toArray(),
+        ).toEqual([]);
+        expect(s.exec("SELECT id FROM receives").toArray()).toEqual([]);
+      });
     });
-    await sql(r.repoId, (s) => {
-      expect(RefsSql.select(s, "refs/heads/main")).toBeUndefined();
+
+    it("is refused when only the old pack held what it needs", async () => {
+      const r = await rewritable();
+      const { engine, calls } = fakeEngine(async (h) => {
+        if (calls.length > 1)
+          return stored(h, {
+            error: `missing object ${B}`,
+            stored: false,
+            tips: [],
+            used: [],
+          });
+        await r.rewrite(1);
+        return stored(h);
+      });
+      expect(
+        await push(await pushClaim(OWNER), r.name, toMain, engine),
+      ).toEqual({
+        report: {
+          unpack: "ok",
+          refs: [{ ref: "refs/heads/main", error: REFUSED }],
+        },
+      });
+      expect(calls).toHaveLength(2);
+      await sql(r.repoId, (s) => {
+        expect(RefsSql.select(s, "refs/heads/main")).toBeUndefined();
+        // What its first check stored is collected.
+        expect(
+          s
+            .exec(
+              "SELECT key FROM pack_garbage WHERE key = ?",
+              calls[0]?.head.key,
+            )
+            .toArray(),
+        ).toHaveLength(1);
+      });
+    });
+
+    it("has changed nothing when its client leaves between the checks", async () => {
+      const r = await rewritable();
+      const { engine, calls } = fakeEngine(async (h) => {
+        if (calls.length > 1)
+          throw new HttpError({ status: 400, message: "the client left" });
+        await r.rewrite(1);
+        return stored(h);
+      });
+      await expect(
+        push(await pushClaim(OWNER), r.name, toMain, engine),
+      ).rejects.toThrow();
+      expect(calls).toHaveLength(2);
+      const key = calls[0]?.head.key;
+      await sql(r.repoId, (s) => {
+        expect(RefsSql.select(s, "refs/heads/main")).toBeUndefined();
+        expect(PacksSql.select(s).map((p) => p.key)).toEqual([
+          packOf(r.repoId, 2),
+        ]);
+        expect(
+          s.exec("SELECT key FROM pack_garbage WHERE key = ?", key).toArray(),
+        ).toEqual([]);
+        expect(
+          s
+            .exec("SELECT payload FROM actor_queue WHERE type = 'packs/settle'")
+            .toArray(),
+        ).toEqual([]);
+        // Still there, for its expiry to collect what was stored and let its reservation go.
+        expect(
+          s.exec("SELECT pack_key, listed FROM receives").toArray(),
+        ).toEqual([{ pack_key: key, listed: packOf(r.repoId, 2) }]);
+      });
+    });
+
+    it("is given another check only by the claim that opened it, before it expires", async () => {
+      const r = await rewritable();
+      await sql(r.repoId, (s) => {
+        PacksSql.insertReceive(s, {
+          id: "open",
+          packKey: packOf(r.repoId, 9),
+          reservation: "res",
+          exp: 1_000,
+          sealHash: "opener",
+          startedAt: 0,
+          listed: ["before"],
+        });
+        const again = (seal: string | undefined, now: number): boolean =>
+          PacksSql.relistReceive(s, "open", seal, ["after"], now);
+        expect([
+          again("another", 500),
+          again(undefined, 500),
+          again("opener", 1_001),
+        ]).toEqual([false, false, false]);
+        expect(s.exec("SELECT listed FROM receives").one()).toEqual({
+          listed: "before",
+        });
+        expect(again("opener", 500)).toBe(true);
+        expect(s.exec("SELECT listed FROM receives").one()).toEqual({
+          listed: "after",
+        });
+        s.exec("DELETE FROM receives");
+      });
+    });
+
+    it("is refused, never told to check again, when its RepoService is from before that", async () => {
+      // For a few minutes after a deploy, the old RepoService calls the new RepoDomain.
+      const r = await rewritable();
+      const { engine, calls } = fakeEngine(async (h) => {
+        await r.rewrite(1);
+        return stored(h);
+      });
+      const before = new Proxy(env.RepoDomain, {
+        get: (domains, name): unknown =>
+          name === "getByName"
+            ? (key: string) => ({
+                fetch: (url: string, init: RequestInit & { body: string }) => {
+                  const sent: unknown = JSON.parse(init.body);
+                  if (typeof sent === "object" && sent !== null)
+                    Reflect.deleteProperty(sent, "check");
+                  return domains
+                    .getByName(key)
+                    .fetch(url, { ...init, body: JSON.stringify(sent) });
+                },
+              })
+            : Reflect.get(domains, name),
+      });
+      expect(
+        await push(
+          await pushClaim(OWNER),
+          r.name,
+          toMain,
+          engine,
+          false,
+          [],
+          null,
+          undefined,
+          undefined,
+          { ...env, RepoDomain: before },
+        ),
+      ).toEqual({
+        report: {
+          unpack: "ok",
+          refs: [{ ref: "refs/heads/main", error: REFUSED }],
+        },
+      });
+      expect(calls).toHaveLength(1);
+    });
+
+    it("is checked three times at most, then refused", async () => {
+      const r = await rewritable();
+      const { engine, calls } = fakeEngine(async (h) => {
+        await r.rewrite(calls.length);
+        return stored(h);
+      });
+      expect(
+        await push(await pushClaim(OWNER), r.name, toMain, engine),
+      ).toMatchObject({
+        report: { refs: [{ ref: "refs/heads/main", error: REFUSED }] },
+      });
+      expect(calls).toHaveLength(3);
+      await sql(r.repoId, (s) => {
+        expect(RefsSql.select(s, "refs/heads/main")).toBeUndefined();
+      });
     });
   });
 
@@ -4183,6 +4472,55 @@ describe("push hooks on a push", () => {
       permissions: null,
     });
     expect(stored.day.count).toBe(1);
+    // In the audit log too, by whoever pushed it.
+    const logged = await sql(r.repoId, (s) =>
+      s
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'mods'",
+        )
+        .toArray()
+        .map((e): unknown => JSON.parse(e.entry)),
+    );
+    expect(logged).toMatchObject([
+      {
+        by: { id: OWNER.id },
+        on: { kind: "repository", id: r.repoId },
+        before: null,
+        after: {
+          file: REGISTER,
+          permissions: MODS_DEFAULT_PERMISSIONS,
+          declared: false,
+          starts: [],
+          commit: A,
+          pull: null,
+        },
+      },
+    ]);
+  });
+
+  it("queues no notice of the starts it names, which the push says itself", async () => {
+    const r = await repository("private");
+    r.tenant.role = "admin";
+    const start = { ...HOOK, event: "issues.opened", start: "octo/fixer" };
+    const { leaf } = fakeLeaf({ register: { hooks: [start] } });
+    const { engine } = fakeEngine((h) => registering(h));
+    await push(
+      await pushClaim(OWNER),
+      r.name,
+      [{ ref: MAIN, old: ZERO_OID, new: A }],
+      engine,
+      false,
+      [],
+      2048,
+      leaf,
+    );
+    const got = await sql(r.repoId, (s) => ({
+      starts: PushHooksSql.selectRegistration(s)?.hooks.map((h) => h.start),
+      queued: s
+        .exec("SELECT 1 FROM actor_queue WHERE type = 'pushhooks/landed'")
+        .toArray(),
+    }));
+    expect(got).toEqual({ starts: ["octo/fixer"], queued: [] });
   });
 
   it("judges a writer's push by the registration: the matchers go to the engine, a refusal refuses the ref and is recorded", async () => {
@@ -4999,8 +5337,13 @@ describe("a stopped agent's push", () => {
 
   it("pushes nowhere else, proposals included; running, it does, and that starts both", async () => {
     const r = await registered();
-    const { engine } = fakeEngine((h) => stored(h));
-    for (const ref of ["refs/heads/topic", "refs/for/main", "refs/tags/v1"])
+    const { engine, calls } = fakeEngine((h) => stored(h));
+    for (const ref of [
+      "refs/heads/topic",
+      "refs/for/main",
+      "refs/tags/v1",
+      "refs/heads/ended/other/20261215T2315Z",
+    ])
       expect(
         await push(
           await pushClaim(stopped),
@@ -5014,11 +5357,27 @@ describe("a stopped agent's push", () => {
           refs: [
             {
               ref,
-              error: expect.stringContaining("mona stopped you") as unknown,
+              error: expect.stringContaining(
+                ref.includes("ended/other/") ? "ended/" : "mona stopped you",
+              ) as unknown,
             },
           ],
         },
       });
+    // It may begin a push, but nothing of one that names such a ref is sent on, held or written.
+    expect(calls).toEqual([]);
+    expect(r.tenant.reserved).toEqual([]);
+    expect(
+      await sql(r.repoId, (q) =>
+        q
+          .exec<{ n: number }>(
+            "SELECT (SELECT count(*) FROM refs) + (SELECT count(*) FROM packs) + " +
+              "(SELECT count(*) FROM receives) + (SELECT count(*) FROM repo_events " +
+              "WHERE type = 'refs.pushed') AS n",
+          )
+          .one(),
+      ),
+    ).toEqual({ n: 0 });
     expect(await started(r.repoId)).toEqual([]);
     expect(
       await push(
@@ -5653,8 +6012,7 @@ describe("RepoService /imports", () => {
     ).toEqual([]);
     expect(r.tenant.settles).toEqual([
       {
-        id: "import:" + id,
-        reservationId: "res-" + String(r.repoId),
+        reservationId: "res-" + String(r.repoId) + "-2",
         bytes: 0,
       },
     ]);
@@ -5689,7 +6047,7 @@ describe("RepoService /imports", () => {
     // One reservation, the start's: the receive settled it, and nothing released it twice.
     expect(r.tenant.reserved).toEqual([4]);
     await drain(r.repoId);
-    expect(r.tenant.settles.map((x) => x.id)).not.toContain("import:" + id);
+    expect(r.tenant.settles).toHaveLength(1);
   });
 
   it("holds at most MAX_OPEN_IMPORTS open, and refuses more than 5,000 updates before the engine", async () => {

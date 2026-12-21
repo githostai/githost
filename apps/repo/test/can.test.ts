@@ -96,11 +96,11 @@ const person = (id: number, token: ClaimsToken | null = null): Claims => ({
 });
 
 /** Each agent seal's grant, as its home Tenant holds it: decide() answers it in RoleAnswer.grant. */
-const homeGrants = new WeakMap<Claims, Reach.AgentGrant>();
+const homeGrants = new WeakMap<Claims, Reach.ServedGrant>();
 
 /** An agent's seal: its grant version only; the grant itself is its home Tenant's (homeGrants). */
 const agent = (
-  grant: Reach.AgentGrant | null = null,
+  grant: Reach.ServedGrant | null = null,
   owner: number = AGENT_OWNER,
   grantVersion: number | null = 1,
 ): ClaimsPrincipal => {
@@ -948,8 +948,12 @@ describe("can: a stopped agent", () => {
   it("reads nothing, and saves its work to its own new ended/ branch", async () => {
     expect(await ask("contents:read")).toEqual(refused(403, "agent-stopped"));
     expect(await ask("issues:read")).toEqual(refused(403, "agent-stopped"));
-    // Asked with no ref, as receive-pack's advertisement is: the push names each ref next.
-    expect(await ask("contents:write")).toMatchObject({ ok: true });
+    // Receive-pack's advertisement and a push's start name no ref yet, and each ref is asked next.
+    expect(await ask("contents:write", { namesRefs: true })).toMatchObject({
+      ok: true,
+    });
+    // Anything else that names none isn't a save: the kept tips, a wiki, an import.
+    expect(await ask("contents:write")).toEqual(refused(403, "agent-stopped"));
     expect(
       await ask(
         "contents:write",
@@ -1640,6 +1644,88 @@ describe("can: an agent's grant", () => {
         reach: { role: "read", grantVersion: 1 },
       }),
     ).toEqual(refused(401, "grant-expired"));
+  });
+});
+
+describe("can: an organization's own agent works where it has a role (githost#609)", () => {
+  /** Its grant, as its home answers it: no list. */
+  const roles: Reach.ServedGrant = {
+    ...grant({ scopes: { contents: "write", issues: "write" } }),
+    repos: "roles",
+  };
+  const none: Partial<Reach.RoleAnswer> = { grantVersion: 1 };
+  const holds: Partial<Reach.RoleAnswer> = {
+    ...writer,
+    inside: true,
+    grantVersion: 1,
+  };
+  const act = (
+    action: Action,
+    reach: Partial<Reach.RoleAnswer>,
+    visibility: "public" | "private" | "internal",
+    by: "can" | "allows" = "can",
+  ): Promise<Counted> =>
+    decideCounted(
+      {
+        claims: agent(roles),
+        action,
+        reach,
+        ...(action === "contents:write" ? { params: push("topic") } : {}),
+      },
+      by,
+      visibility,
+    );
+
+  it("works where it has one, whatever the repository's visibility", async () => {
+    for (const visibility of ["public", "internal", "private"] as const) {
+      const { outcome } = await act("contents:write", holds, visibility);
+      expect(outcome).toMatchObject({ ok: true, role: "write" });
+    }
+  });
+
+  it("with none, reads what's public, and changes nothing there that any account may", async () => {
+    for (const by of ["can", "allows"] as const) {
+      const read = await act("contents:read", none, "public", by);
+      expect(read.outcome).toMatchObject({ ok: true });
+      const opened = await act("issues:write", none, "public", by);
+      expect(opened.outcome).toEqual(refused(403, "forbidden"));
+    }
+  });
+
+  it("with none, finds no internal or private repository", async () => {
+    for (const by of ["can", "allows"] as const)
+      for (const visibility of ["internal", "private"] as const) {
+        const { outcome } = await act("contents:read", none, visibility, by);
+        expect(outcome).toEqual(refused(404, "not-found"));
+      }
+  });
+
+  it("asks its home alone for a public read, and the owner's Tenant too for the rest", async () => {
+    expect(await act("contents:read", holds, "public", "allows")).toMatchObject(
+      { role: 0, grants: [AGENT_OWNER] },
+    );
+    expect(
+      await act("contents:read", holds, "internal", "allows"),
+    ).toMatchObject({ outcome: { ok: true }, role: 1, grants: [AGENT_OWNER] });
+  });
+
+  it("names who caps it only where it was given a role by name", async () => {
+    const cappedBy: Reach.CappedBy = {
+      accountId: 9,
+      login: "hubot",
+      role: null,
+    };
+    const by = async (named: boolean | undefined): Promise<Outcome> =>
+      (
+        await act(
+          "contents:read",
+          { ...none, cappedBy, ...(named === undefined ? {} : { named }) },
+          "private",
+        )
+      ).outcome;
+    expect(await by(true)).toEqual(refused(403, "forbidden"));
+    expect(await by(false)).toEqual(refused(404, "not-found"));
+    expect(await by(undefined)).toEqual(refused(404, "not-found"));
   });
 });
 

@@ -1,6 +1,5 @@
-//! The runner's side of githost's runner protocol (program project/runner, notebooks/server.md and
-//! local-runner.md). Every call is one request with the runner token; nothing here loops over
-//! sessions or agents on githost's side.
+//! The runner's side of githost's runner protocol (docs/api/runners.md). Every call is one
+//! request with the runner token; nothing here loops over sessions or agents on githost's side.
 
 use serde::{Deserialize, Serialize};
 use std::io::Read;
@@ -52,9 +51,21 @@ pub struct Repo {
 #[derive(Deserialize, Clone, Debug)]
 pub struct Job {
     pub id: String,
-    /// start, resume, wake, fresh, stop, retire, remove, open (a person visiting the machine).
+    /// start, resume, wake, fresh, stop, retire, remove, open (a person visiting the machine), keep
+    /// (a closed codespace's work, which is no agent's).
     pub kind: String,
+    /// Every job's but a keep's.
+    #[serde(default)]
     pub agent: Agent,
+    /// For `keep`: the whole ref its work goes to, `refs/heads/ended/<login>/<codespace>/<time>`.
+    #[serde(default, rename = "ref")]
+    pub keep_ref: Option<String>,
+    /// For `keep`: the credential for that push and no other, held only in memory.
+    #[serde(default)]
+    pub token: Option<Secret>,
+    /// For `keep`: whose work it is, for the commit.
+    #[serde(default)]
+    pub author: Option<Author>,
     /// The session the job is about (for `fresh`, the new one).
     #[serde(default)]
     pub session: Option<String>,
@@ -100,6 +111,23 @@ pub struct Job {
     /// hear, so nothing could start it again). The latest job's value holds until the next.
     #[serde(default)]
     pub idle_timeout_minutes: Option<u64>,
+}
+
+/// A credential that never prints: `{:?}` of a job shows only that one is there.
+#[derive(Deserialize, Clone)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Author {
+    pub name: String,
+    pub email: String,
 }
 
 #[derive(Deserialize)]
@@ -293,6 +321,19 @@ impl Client {
         serde_json::from_value(v).map_err(|e| format!("take: {e}"))
     }
 
+    /// What a keep did with each clone (`{clones: [...]}`), in place of a job's ack.
+    pub fn kept(&self, job: &str, answer: &serde_json::Value) -> Res<()> {
+        if job.is_empty()
+            || !job
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(format!("a keep's id that can't go in a path: {job:?}"));
+        }
+        self.post(&format!("/api/runner/keep/{job}"), answer)
+            .map(|_| ())
+    }
+
     pub fn ack(&self, job: &str, result: &serde_json::Value) -> Res<()> {
         self.post(&format!("/api/runner/jobs/{job}/ack"), result)
             .map(|_| ())
@@ -436,6 +477,27 @@ impl Client {
                     .ok_or_else(|| format!("transcript: 409 {s}")))
             }
             _ => Err(Err(format!("transcript: githost answered {status}: {s}"))),
+        }
+    }
+
+    /// What a session's agent has changed and not pushed, in place of what githost had. `Err(true)` where trying
+    /// again could go better: githost wasn't reached, or couldn't answer.
+    pub fn changes(&self, session: &str, report: &serde_json::Value) -> Result<(), (bool, String)> {
+        let r = self
+            .http
+            .put(format!(
+                "{}/api/runner/sessions/{session}/changes",
+                self.host
+            ))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .send_json(report)
+            .map_err(|e| (true, format!("changes: {e}")))?;
+        match r.status().as_u16() {
+            200..=299 => Ok(()),
+            s => Err((
+                s >= 500 || s == 429,
+                format!("changes: githost answered {s}"),
+            )),
         }
     }
 

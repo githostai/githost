@@ -48,6 +48,21 @@ void test("the h1 leaves the article and becomes the title", () => {
   assert.equal(t.html, "<p>Text.</p>");
 });
 
+void test("a table's cell is marked when it holds prose", () => {
+  const long = "Where the runner keeps its files, unless told otherwise.";
+  const row = (a: string, b: string) =>
+    `<tr>\n<td>${a}</td>\n<td align="right">${b}</td>\n</tr>`;
+  const t = transform(
+    `<table>${row(long, "3")}${row("x", long)}</table>`,
+    ctx(),
+  );
+  assert.equal(
+    t.html.match(/<td[^>]*class="prose">/g)?.join(),
+    '<td class="prose">,<td align="right" class="prose">',
+  );
+  assert.match(t.html, /<td align="right">3<\/td>/);
+});
+
 void test("relative links go to /docs routes, other files to the repository, fragments kept", () => {
   const t = transform(
     '<p><a href="../api/ci.md#jobs">a</a> <a href="agents.md">b</a> <a href="../../ARCHITECTURE.md#push">c</a> <a href="../../CHANGELOG.md">d</a> <a href="#x">e</a> <a href="https://x.org/">f</a></p>',

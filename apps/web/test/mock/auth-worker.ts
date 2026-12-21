@@ -100,6 +100,8 @@ function runner(): Runner.View {
     createdBy: 101,
     createdAt: Date.UTC(2026, 10, 2),
     lastUsedAt: Date.UTC(2026, 11, 9, 11, 0),
+    // Nobody is signed in to Claude Code there, as githost-runner last said: the list leads to its page.
+    conditions: ["Couldn't find a Claude Code sign-in on this computer"],
   };
 }
 
@@ -137,8 +139,8 @@ function tokens(): {
             accountId: 101,
             tokenId: "t2",
             name: "ci",
-            // atlas, and a repository since deleted (the directory no longer names it).
-            repositories: [7, 999],
+            // atlas, hopper's private diary, which ada can't see, and a repository since deleted.
+            repositories: [7, 9, 999],
             createdAt: at,
             // In its last two weeks: its row warns.
             expiresAt: Date.now() + 6 * 86_400_000,
@@ -354,6 +356,37 @@ function sessions(): Record<
     wakeRefused: null,
     waitsUntil: null,
   });
+  // Couldn't start, set on nothing but its first words; its computer says why, and what to do.
+  const s13 = waiting("s13", {
+    state: "ended",
+    goal: null,
+    message: "Say hello, then wait.\nNothing else.",
+    endedAt: at - 1_700_000,
+    endedWhy: `failed: claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`,
+  });
+  // Another conversation ada started on her machine, after s8's.
+  const s12 = waiting("s12", {
+    state: "asleep",
+    runner: "machine:laptop-0001",
+    goal: null,
+    message: null,
+    renews: "s8",
+    wakeRefused: null,
+    waitsUntil: null,
+  });
+  // Asleep on a computer its person stopped: before the stop, and at work as it came.
+  const s10 = waiting("s10", {
+    state: "asleep",
+    runner: "r3",
+    wakeRefused: null,
+    waitsUntil: null,
+  });
+  const s11 = waiting("s11", {
+    state: "asleep",
+    runner: "r3",
+    wakeRefused: "studio was stopped by its person",
+    waitsUntil: null,
+  });
   const s4 = waiting("s4", { unheardAt: at - 900_000 });
   // In a role from a repository ada can't read.
   const s5 = waiting("s5", {
@@ -366,7 +399,19 @@ function sessions(): Record<
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
-      byId: { s1, s2, s3, s4, s6, s7, s8 },
+      byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 },
+      budget: SESSION_FIXTURES.budgetView.answer,
+    },
+    // ledger-bot's, asleep since it wrote to ada for something it can't go on without.
+    [`a${String(AGENT + 5)}`]: {
+      byId: {
+        s14: waiting("s14", {
+          state: "asleep",
+          since: at - 300_000,
+          wakeRefused: null,
+          waitsUntil: null,
+        }),
+      },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
     // scout's one session waits for budget: its $5 spent.

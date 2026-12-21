@@ -7,8 +7,8 @@ CREATE TABLE org_codespaces (
   account_id INTEGER NOT NULL,
   -- Its id in its person's Account.
   codespace_id TEXT NOT NULL,
-  -- The organization's repository it's on; null for one elsewhere that was given a secret of its.
-  repo_id INTEGER,
+  -- The organization's repository it's on.
+  repo_id INTEGER NOT NULL,
   size TEXT NOT NULL,
   state TEXT NOT NULL CHECK (
     state IN ('Queued', 'Starting', 'Available', 'ShuttingDown', 'Shutdown', 'Failed')
@@ -36,7 +36,7 @@ CREATE TABLE org_codespaces (
 -- The list, last used first: all of them, and one person's.
 CREATE INDEX org_codespaces_used ON org_codespaces (used_at, id) WHERE seen = 1;
 CREATE INDEX org_codespaces_person ON org_codespaces (account_id, used_at, id) WHERE seen = 1;
-CREATE INDEX org_codespaces_repo ON org_codespaces (repo_id) WHERE repo_id IS NOT NULL;
+CREATE INDEX org_codespaces_repo ON org_codespaces (repo_id);
 
 -- How many are seen, kept as they come and go: the list's total_count.
 CREATE TABLE org_codespaces_count (

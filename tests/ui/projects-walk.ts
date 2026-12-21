@@ -313,7 +313,11 @@ try {
   };
   const menu = async (p: Page, ...then: string[]) => {
     await p.locator("button[popovertarget=vt-menu]").click();
-    for (const t of then) await p.locator(`button[popovertarget=${t}]`).click();
+    // Each submenu's own Back button names it too, to hide it: the one to press opens it.
+    for (const t of then)
+      await p
+        .locator(`button[popovertarget=${t}]:not([popovertargetaction=hide])`)
+        .click();
   };
   const choose = async (p: Page, pop: string, name: string) => {
     await menu(p, pop);
@@ -484,8 +488,9 @@ try {
     await four("roadmap-dated", road);
 
     // An open issue whose target has passed says so in words, beside its number and in its bar's name (#478).
+    // Days are the reader's: this machine's zone is its browser's.
     const ago = (n: number) =>
-      new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+      new Date(Date.now() - n * 864e5).toLocaleDateString("en-CA");
     const behind = items.filter((i) => i.content_type === "Issue").at(-1)!;
     await api("PATCH", `${main.rest}/items/${String(behind.id)}`, {
       fields: [
@@ -522,6 +527,26 @@ try {
       rows,
     );
     await four("roadmap-late", road + "?at=" + ago(3));
+
+    // Today is the reader's day, not UTC's: at any hour, one of these two zones is on another date.
+    for (const zone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+      await page
+        .context()
+        .addCookies([
+          { name: "tz", value: encodeURIComponent(zone), url: BASE },
+        ]);
+      const html = await (await page.request.get(BASE + road)).text();
+      const said = /aria-label="Today, ([^"]+)"/.exec(html)?.[1];
+      const there = new Date().toLocaleDateString("en-US", {
+        timeZone: zone,
+        month: "short",
+        day: "numeric",
+      });
+      check(`the roadmap's Today is the day it is in ${zone}`, said === there, {
+        said,
+        there,
+      });
+    }
   });
 
   await section("onedate", async () => {

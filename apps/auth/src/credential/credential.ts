@@ -470,6 +470,12 @@ interface CredentialVerified {
   readonly rate: Rate.State | null;
   /** What a web session's row says of it; null for every other kind. */
   readonly viewer: CredentialViewer | null;
+  /**
+   * The permissions an agent's grant gives it, whichever credential it presents; absent for anyone else, and
+   * for an agent no grant limits. Beside the seal and never in it: it's for telling the agent what it may do
+   * (api's X-Githost-Token-Permissions). What decides is the grant itself, read at its home on each call.
+   */
+  readonly grantScopes?: Readonly<Record<string, "read" | "write">> | undefined;
 }
 
 /** POST /sessions and POST /sessions/oidc: a new web session. Its text is shown once. */
@@ -588,8 +594,13 @@ interface CredentialEndingAgent {
 interface CredentialEndingBody extends CredentialEndingAgent {
   /** The agents above it, up to the person, who isn't in it. */
   readonly chain: readonly number[];
+  /** Whoever else's tokens its own came from (ending-sql's selectGivers), at most MAX_GIVERS + 1. */
+  readonly givers: readonly number[];
   readonly warning: CredentialEndingWarning;
 }
+
+/** Whether a token that made an agent, or gave one a token, still stands: revoked since, or gone. */
+type CredentialMadeWithEnded = "revoked" | "gone";
 
 /** An agent in the list: being carried on until `until`, or refused, and what its Account said. */
 interface CredentialEndingListed extends CredentialEndingAgent {
@@ -599,7 +610,19 @@ interface CredentialEndingListed extends CredentialEndingAgent {
    * A token of this person's that made it, or one above it, or gave one a token, was revoked since, or
    * is gone: it may be what a stolen token left. Null: none was.
    */
-  readonly madeWith: "revoked" | "gone" | null;
+  readonly madeWith: CredentialMadeWithEnded | null;
+  /** The same of another owner's token; `unknown` when their Account didn't say. */
+  readonly givenWith: CredentialMadeWithEnded | "unknown" | null;
+}
+
+/** POST /tokens/made-with, at an owner: each an agent's id and those above it. */
+interface CredentialMadeWithBody {
+  readonly agents: readonly (readonly number[])[];
+}
+
+/** Its answer, in the same order: whether a token of this account's that made one of them ended. */
+interface CredentialMadeWithAnswer {
+  readonly madeWith: readonly (CredentialMadeWithEnded | null)[];
 }
 
 /** GET /tokens/ending: the agents whose tokens end within a week or have, soonest first. */
@@ -611,6 +634,12 @@ interface CredentialEndingList {
 
 /** Most agents one PUT /tokens/ending carries on, and the list names. */
 const MAX_ENDING = 200;
+
+/** Other owners one GET /tokens/ending asks of their tokens. An agent given one by any past these is `unknown`. */
+const MAX_GIVERS = 10;
+
+/** Ids one agent's list holds in POST /tokens/made-with: itself and those above it (lib's MAX_CLAIMS_CHAIN). */
+const MAX_MADE_WITH_IDS = 9;
 
 /** PUT /tokens/ending: the person carries these agents of their list on until `expiresAt`. */
 interface CredentialCarryBody {
@@ -793,6 +822,9 @@ export type {
   CredentialTokenAgents as TokenAgents,
   CredentialApp as App,
   CredentialTokenAgentBody as TokenAgentBody,
+  CredentialMadeWithEnded as MadeWithEnded,
+  CredentialMadeWithBody as MadeWithBody,
+  CredentialMadeWithAnswer as MadeWithAnswer,
   CredentialCarryBody as CarryBody,
   CredentialEndBody as EndBody,
   CredentialEndingAgent as EndingAgent,
@@ -835,6 +867,8 @@ export {
   isTokenLive as isLive,
   TOKEN_VERSION as VERSION,
   MAX_ENDING,
+  MAX_GIVERS,
+  MAX_MADE_WITH_IDS,
   MAX_TOKEN_MS,
   DEFAULT_TOKEN_MS,
   SESSION_MS,

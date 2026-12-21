@@ -78,6 +78,7 @@ const CONNECTOR_TOOLS = [
   "send",
   "receipts",
   "start_agent",
+  "propose_program",
 ];
 
 /**
@@ -957,7 +958,10 @@ export async function run(t: Helpers): Promise<void> {
           raw: JSON.stringify({ jsonrpc: "2.0", id: 9, method, params }),
         });
       const listed = (await rpc("tools/list", {})).json.result?.tools ?? [];
-      for (const [name, uri] of [["show_open", "ui://githost/open"]] as const) {
+      for (const [name, uri] of [
+        ["show_open", "ui://githost/open"],
+        ["propose_program", "ui://githost/program"],
+      ] as const) {
         const t = listed.find((x) => x.name === name);
         expect(
           t !== undefined &&
@@ -965,7 +969,7 @@ export async function run(t: Helpers): Promise<void> {
           `${name} is listed with its view: ${JSON.stringify(t ?? null).slice(0, 200)}`,
         );
       }
-      for (const uri of ["ui://githost/open"]) {
+      for (const uri of ["ui://githost/open", "ui://githost/program"]) {
         const doc = (await rpc("resources/read", { uri })).json.result
           ?.contents?.[0];
         expect(
