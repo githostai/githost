@@ -21,9 +21,14 @@
 //! - `GET /file?path=&offset=&length=`: a file's bytes, at most `MAX_READ`; a negative offset
 //!   counts from the end. `x-size` and `x-mtime` say the whole file's; `Content-Digest` (RFC 9530,
 //!   `sha-256=:<base64>:`) is the bytes answered's, so the reader can check what reached it.
+//!   When the answer is the whole file, `ETag` is its sha-256 too, to send back as `If-Match`; a reader of
+//!   a longer one hashes the parts it put together.
 //! - `PUT /file?path=`: write the body there (`Content-Length` or chunked, at most `MAX_WRITE`), making the
 //!   folders above it. With `If-None-Match: *`, 412 if something is there. With `Content-Digest`,
 //!   bytes that don't match its sha-256 are never kept: 422 `damaged`, to be sent again.
+//!   With `If-Match: "<base64 sha-256>"`, saved only while the file still holds exactly those bytes: else
+//!   412, nothing written, with the `ETag` of what's there now (none when it's gone). `replace` says what
+//!   that covers. A write that's kept answers 201 with its own `ETag`.
 //! - `GET /tar?path=`: the folder as a .tar.gz, streamed, with no digest: gzip's CRC-32 is its only
 //!   check.
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
@@ -461,10 +466,14 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         ("GET", "/ls") => w.write_all(&answer(ls(&folder, rel))),
         ("GET", "/file") => match read_file(&folder, rel, h.param("offset"), h.param("length")) {
             Ok((bytes, size, mtime)) => {
+                let digest = content_digest(&bytes);
+                let etag = match sha256_of_digest(&digest) {
+                    Some(d) if bytes.len() as u64 == size => format!("ETag: \"{d}\"\r\n"),
+                    _ => String::new(),
+                };
                 let mut out = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nContent-Digest: {}\r\nx-size: {size}\r\nx-mtime: {mtime}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-                    bytes.len(),
-                    content_digest(&bytes)
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nContent-Digest: {digest}\r\n{etag}x-size: {size}\r\nx-mtime: {mtime}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                    bytes.len()
                 )
                 .into_bytes();
                 out.extend_from_slice(&bytes);
@@ -475,7 +484,18 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         ("PUT", "/file") => {
             let r = write_file(&folder, rel, &h, &mut r);
             w.write_all(&match r {
-                Ok(()) => plain(201, "written"),
+                Ok(Saved::Kept(digest)) => tagged(plain(201, "written"), Some(&digest)),
+                Ok(Saved::Changed { now, beside }) => {
+                    let mut why = match now {
+                        Some(_) => "not saved: the file has changed since you opened it",
+                        None => "not saved: the file isn't there any more",
+                    }
+                    .to_string();
+                    if let Some(name) = beside {
+                        why += &format!("; another version, written meanwhile, is kept as {name}");
+                    }
+                    tagged(plain(412, &why), now.as_deref())
+                }
                 Err((status, why)) => plain(status, &why),
             })
         }
@@ -748,7 +768,138 @@ fn place_for(folder: &Path, rel: &str) -> Result<PathBuf, Refused> {
     Ok(target)
 }
 
-fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Result<(), Refused> {
+/// What came of a write that wasn't refused for itself. Digests are sha-256, as base64.
+#[derive(Debug, PartialEq)]
+enum Saved {
+    /// It's there, and this is its digest.
+    Kept(String),
+    /// The file no longer held what the writer had opened, so it's as somebody else left it.
+    Changed {
+        now: Option<String>,
+        /// The name, beside the file, of a third version that would otherwise have been lost.
+        beside: Option<String>,
+    },
+}
+
+/// `answer` with `digest` as its `ETag`.
+fn tagged(answer: Vec<u8>, digest: Option<&str>) -> Vec<u8> {
+    let Some(digest) = digest else { return answer };
+    let Some(line) = answer.windows(2).position(|w| w == b"\r\n") else {
+        return answer;
+    };
+    let mut out = answer[..line + 2].to_vec();
+    out.extend_from_slice(format!("ETag: \"{digest}\"\r\n").as_bytes());
+    out.extend_from_slice(&answer[line + 2..]);
+    out
+}
+
+/// The sha-256 of the file at `p`, as base64; None when nothing is there.
+pub(crate) fn sha256_of_file(p: &Path) -> std::io::Result<Option<String>> {
+    let mut f = match std::fs::File::open(p) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let mut hashed = Hashed::new(std::io::sink());
+    std::io::copy(&mut f, &mut hashed)?;
+    Ok(Some(hashed.digest()))
+}
+
+/// Exchange two files' names in one step, so that no moment has either missing.
+fn swap(a: &Path, b: &Path) -> std::io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+        let (a, b) = (c(a)?, c(b)?);
+        // SAFETY: both are NUL-terminated paths that outlive the call, which keeps neither.
+        #[cfg(target_os = "linux")]
+        let done = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                a.as_ptr(),
+                libc::AT_FDCWD,
+                b.as_ptr(),
+                libc::RENAME_EXCHANGE,
+            )
+        };
+        // SAFETY: as above.
+        #[cfg(target_os = "macos")]
+        let done = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) };
+        if done == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (a, b);
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// Put `tmp`, whose digest is `ours`, in `target`'s place if `target` still holds `opened`.
+///
+/// Other programs write here without asking githostd, so one can write between the look and the change. So
+/// the two are exchanged in one step and what came out is looked at again: if it isn't what was opened, it's
+/// put back, and if somebody wrote yet again meanwhile, that version is kept beside the file. `between` runs
+/// after the first look, for the tests.
+///
+/// What's left: a program that already had the old file open, and writes to it after that second look, writes
+/// to a file that's gone. And nothing here stops one from writing over the save afterwards.
+fn replace(
+    tmp: &Path,
+    target: &Path,
+    ours: &str,
+    opened: &str,
+    between: impl Fn(),
+) -> std::io::Result<Saved> {
+    let changed = |now| Saved::Changed { now, beside: None };
+    let now = sha256_of_file(target)?;
+    if now.as_deref() != Some(opened) {
+        std::fs::remove_file(tmp)?;
+        return Ok(changed(now));
+    }
+    between();
+    if let Err(e) = swap(tmp, target) {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            std::fs::remove_file(tmp)?;
+            return Ok(changed(None));
+        }
+        return Err(e);
+    }
+    let was = sha256_of_file(tmp)?;
+    if was.as_deref() == Some(opened) {
+        std::fs::remove_file(tmp)?;
+        return Ok(Saved::Kept(ours.to_string()));
+    }
+    // Theirs goes back. If the file was deleted since, it goes back to an empty place.
+    if let Err(e) = swap(tmp, target) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(e);
+        }
+        std::fs::rename(tmp, target)?;
+        return Ok(changed(was));
+    }
+    if sha256_of_file(tmp)?.as_deref() == Some(ours) {
+        std::fs::remove_file(tmp)?;
+        return Ok(changed(was));
+    }
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let beside = format!("{name}.kept-{at}");
+    std::fs::rename(tmp, target.with_file_name(&beside))?;
+    Ok(Saved::Changed {
+        now: was,
+        beside: Some(beside),
+    })
+}
+
+fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Result<Saved, Refused> {
     // A fixed length, or chunked: workerd may send a streamed body either way, so both are taken,
     // each to at most MAX_WRITE.
     let chunked = h
@@ -779,7 +930,25 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
             "Content-Digest names no sha-256 (RFC 9530: sha-256=:<base64>:)".to_string(),
         ))?),
     };
-    let target = place_for(folder, rel)?;
+    let opened = match h.header("if-match") {
+        None => None,
+        Some(v) => Some(
+            v.trim()
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .filter(|v| sha256_of_digest(&format!("sha-256=:{v}:")).is_some())
+                .ok_or((
+                    400,
+                    "If-Match is the ETag the file was opened with: its sha-256 as base64, in quotes"
+                        .to_string(),
+                ))?,
+        ),
+    };
+    let mut target = place_for(folder, rel)?;
+    // Through a link that stays in the folder, so that the link is still one afterwards.
+    if let Ok(real) = target.canonicalize() {
+        target = real;
+    }
     let none_match = h.header("if-none-match") == Some("*");
     if none_match && target.symlink_metadata().is_ok() {
         return Err((412, "something is there already".into()));
@@ -839,15 +1008,35 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
                 .into(),
         ));
     }
-    // Asked again at the last moment, for a write that raced another.
-    if none_match && target.symlink_metadata().is_ok() {
-        let _ = std::fs::remove_file(&tmp);
-        return Err((412, "something is there already".into()));
-    }
-    std::fs::rename(&tmp, &target).map_err(|e| {
+    let ours = hashed.digest();
+    let failed = |e: std::io::Error| {
         let _ = std::fs::remove_file(&tmp);
         (500, e.to_string())
-    })
+    };
+    // The file's own permissions stay: a script saved from a page still runs.
+    if let Ok(m) = std::fs::metadata(&target) {
+        std::fs::set_permissions(&tmp, m.permissions()).map_err(failed)?;
+    }
+    if let Some(opened) = opened {
+        // Not `failed`: past its first exchange, the temporary file may be somebody's words.
+        return replace(&tmp, &target, &ours, opened, || ()).map_err(|e| (500, e.to_string()));
+    }
+    if none_match {
+        // A link is refused where anything is, in one step, so a write that raced another loses nothing.
+        return match std::fs::hard_link(&tmp, &target) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&tmp);
+                Ok(Saved::Kept(ours))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let _ = std::fs::remove_file(&tmp);
+                Err((412, "something is there already".into()))
+            }
+            Err(e) => Err(failed(e)),
+        };
+    }
+    std::fs::rename(&tmp, &target).map_err(failed)?;
+    Ok(Saved::Kept(ours))
 }
 
 /// `b`'s RFC 9530 `Content-Digest`: `sha-256=:<base64>:`. Sent with a read; a write's sender may
@@ -1714,6 +1903,133 @@ mod tests {
         assert_eq!(v["type"], "exists");
         assert!(v["message"].as_str().unwrap().contains("already"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// `If-Match`'s value for a file that holds `b`.
+    fn tag(b: &[u8]) -> String {
+        format!("\"{}\"", sha256_of_digest(&content_digest(b)).unwrap())
+    }
+
+    #[test]
+    fn a_save_is_kept_only_while_the_file_is_as_it_was_opened() {
+        let d = tmp("if-match");
+        let f = d.join("a.txt");
+        std::fs::write(&f, "one").unwrap();
+        let (_door, port) = door_on(&d);
+        let put = |path: &str, tag: &str, body: &[u8]| {
+            ask(
+                port,
+                &format!(
+                    "PUT /file?path={path} HTTP/1.1\r\nx-githost-door: k3y\r\nIf-Match: {tag}\r\nContent-Length: {}\r\n\r\n",
+                    body.len()
+                ),
+                body,
+            )
+        };
+        let (_, h, _) = get(port, "/file?path=a.txt");
+        let opened = header(&h, "etag").to_string();
+        assert_eq!(opened, tag(b"one"));
+        let (_, h, _) = get(port, "/file?path=a.txt&length=2");
+        assert!(
+            !h.iter().any(|(k, _)| k.eq_ignore_ascii_case("etag")),
+            "a part of a file has no tag to save it by"
+        );
+
+        let (s, h, _) = put("a.txt", &opened, b"two");
+        assert_eq!((s, header(&h, "etag")), (201, tag(b"two").as_str()));
+        assert_eq!(std::fs::read(&f).unwrap(), b"two");
+
+        // Somebody else's words stay, and the answer says what's there by its tag.
+        std::fs::write(&f, "theirs").unwrap();
+        let (s, h, body) = put("a.txt", &tag(b"two"), b"three");
+        assert_eq!((s, header(&h, "etag")), (412, tag(b"theirs").as_str()));
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(
+            v["message"].as_str().unwrap().contains("has changed"),
+            "{v}"
+        );
+        assert_eq!(std::fs::read(&f).unwrap(), b"theirs");
+
+        std::fs::remove_file(&f).unwrap();
+        let (s, h, _) = put("a.txt", &tag(b"theirs"), b"three");
+        assert_eq!(s, 412);
+        assert!(!h.iter().any(|(k, _)| k.eq_ignore_ascii_case("etag")));
+        assert!(!f.exists(), "a file somebody deleted isn't made again");
+
+        assert_eq!(put("a.txt", "*", b"x").0, 400);
+        assert_eq!(put("a.txt", "\"nonsense\"", b"x").0, 400);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0, "nothing is left");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_leaves_a_script_runnable_and_a_link_a_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("modes");
+        std::fs::write(d.join("run.sh"), "one").unwrap();
+        std::fs::set_permissions(d.join("run.sh"), PermissionsExt::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("run.sh", d.join("link")).unwrap();
+        let (_door, port) = door_on(&d);
+        for (extra, body) in [
+            (format!("If-Match: {}\r\n", tag(b"one")), &b"two"[..]),
+            (String::new(), b"three"),
+        ] {
+            let (s, _, _) = ask(
+                port,
+                &format!(
+                    "PUT /file?path=link HTTP/1.1\r\nx-githost-door: k3y\r\n{extra}Content-Length: {}\r\n\r\n",
+                    body.len()
+                ),
+                body,
+            );
+            assert_eq!(s, 201);
+            assert_eq!(std::fs::read(d.join("run.sh")).unwrap(), body);
+            let m = std::fs::metadata(d.join("run.sh")).unwrap();
+            assert_eq!(m.permissions().mode() & 0o777, 0o755);
+            assert!(d.join("link").symlink_metadata().unwrap().is_symlink());
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_write_between_the_look_and_the_save_is_put_back() {
+        let d = tmp("between");
+        let (f, t) = (d.join("a.txt"), d.join("tmp"));
+        let sha = |b: &[u8]| sha256_of_digest(&content_digest(b)).unwrap();
+        let start = || {
+            std::fs::write(&f, "one").unwrap();
+            std::fs::write(&t, "ours").unwrap();
+        };
+        // Written in place, and replaced by a rename, as different programs do it.
+        let in_place = || std::fs::write(&f, "theirs").unwrap();
+        let renamed = || {
+            std::fs::write(d.join("new"), "theirs").unwrap();
+            std::fs::rename(d.join("new"), &f).unwrap();
+        };
+        for write in [&in_place as &dyn Fn(), &renamed] {
+            start();
+            let got = replace(&t, &f, &sha(b"ours"), &sha(b"one"), write).unwrap();
+            assert_eq!(
+                got,
+                Saved::Changed {
+                    now: Some(sha(b"theirs")),
+                    beside: None
+                }
+            );
+            assert_eq!(std::fs::read(&f).unwrap(), b"theirs");
+            assert!(!t.exists());
+        }
+        start();
+        let gone = || std::fs::remove_file(&f).unwrap();
+        let got = replace(&t, &f, &sha(b"ours"), &sha(b"one"), gone).unwrap();
+        assert_eq!(
+            got,
+            Saved::Changed {
+                now: None,
+                beside: None
+            }
+        );
+        assert!(!f.exists() && !t.exists());
     }
 
     #[test]
