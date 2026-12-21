@@ -9629,6 +9629,7 @@ jobs:
         });
       for (const path of [
         "/settings/sign-in",
+        "/settings/security-log",
         "/settings/instance/sign-in",
         "/settings/instance/organizations",
         "/settings/instance/version",
@@ -11576,7 +11577,15 @@ jobs:
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
           refused.html.includes('value="Nowhere"'),
-        `a repository that can't be given: ${refused.status} ${pathsAsText(refused.html).split("<main").slice(1).join(" ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500)}`,
+        `a repository that can't be given: ${refused.status} ${pathsAsText(
+          refused.html,
+        )
+          .split("<main")
+          .slice(1)
+          .join(" ")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .slice(0, 1500)}`,
       );
       v = await audit(page, refused.html);
       expect(v.length === 0, v.join("\n    "));
@@ -16840,6 +16849,7 @@ jobs:
       await asked("/organizations/new", 200);
       await asked("/orgs/guild/teams", 200, [guild]);
       await asked("/settings/repositories", 200);
+      await asked("/settings/security-log?what=token", 200);
       // A computer's transcripts page reads the person's computers once, whichever it is: one that
       // isn't theirs is the same read, then a 404.
       await asked("/settings/runners/computers/not-a-computer-of-yours", 404);

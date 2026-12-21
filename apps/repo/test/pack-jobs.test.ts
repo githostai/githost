@@ -9,6 +9,7 @@ import type {
   Message,
   MessageBatch,
 } from "@cloudflare/workers-types";
+import * as Queue from "@githost/lib/queue";
 import { describe, expect, it } from "vitest";
 import {
   reportKey,
@@ -233,6 +234,28 @@ describe("pack jobs", () => {
       value: { ...value, kind: null, stored: false, holding: [] },
     };
     expect(JobsOps.parseResult(gone)).toEqual(gone);
+  });
+
+  it("queues the merge ahead of other steps once more than a merge's worth of packs is listed (#651)", async () => {
+    // A removal queues its steps in the foreground, one after another; a merge in the background
+    // found each next job running, and nothing merged while people kept pushing.
+    const priority = (c: Repo.Context): number[] =>
+      c.sql
+        .exec<{ priority: number }>(
+          "SELECT priority FROM actor_queue WHERE type = 'packs/repack'",
+        )
+        .toArray()
+        .map((r) => r.priority);
+    await repository(9140, 9, []);
+    expect(await inRepo(9140, priority)).toEqual([Queue.PRIORITY_BACKGROUND]);
+    await repository(9141, 65, []);
+    // The first merge was marked at the ninth pack; once it has run, the next is marked anew.
+    await inRepo(9141, (c) => {
+      c.sql.exec("DELETE FROM actor_queue WHERE type = 'packs/repack'");
+      PacksSql.clearWork(c.sql, "repack");
+      JobsOps.noteInsert(c.sql, 1);
+    });
+    expect(await inRepo(9141, priority)).toEqual([Queue.PRIORITY_FOREGROUND]);
   });
 
   it("marks a repack once, starts it under a job grant, and swaps the report in", async () => {

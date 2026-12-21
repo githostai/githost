@@ -18,6 +18,14 @@ const MAX_ALLOWED = 32;
 const TOKEN_TYPE = "githost_token";
 const TOKEN_TYPE_NAME = "githost Token";
 
+/** A placeholder's id, as GitHub's: 27 random base62 characters. */
+function placeholderId(): string {
+  const alphabet =
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  const bytes = crypto.getRandomValues(new Uint8Array(27));
+  return Array.from(bytes, (b) => alphabet[b % 62]).join("");
+}
+
 /** A type to a person: "npm Access Token". */
 const typeName = (type: string): string =>
   type === TOKEN_TYPE ? TOKEN_TYPE_NAME : (kindOf(type)?.name ?? type);
@@ -52,5 +60,6 @@ export {
   PLACEHOLDER_MS,
   MAX_ALLOWED,
   TOKEN_TYPE,
+  placeholderId,
   typeName,
 };

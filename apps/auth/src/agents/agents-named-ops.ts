@@ -59,6 +59,27 @@ async function ask(
   );
 }
 
+/**
+ * The seal of whoever names the repositories, which their owners' Tenants judge: the caller's own, or where a
+ * front (mcp, web) acts on it in a service claim of its own, the one it acts on. A service claim is never
+ * nested in auth's, so passing the front's on would refuse every naming that came through one. A claim only
+ * `for` an id says nothing of what its person may do: 403.
+ */
+function ownSeal(caller: Account.ContextAccess["caller"]): string {
+  if (caller.kind === "claims") {
+    const { claims } = caller.opened;
+    if (claims.kind !== "service" && caller.seal !== undefined)
+      return caller.seal;
+    if (claims.kind === "service" && claims.acting.kind === "on")
+      return claims.acting.seal;
+  }
+  throw new HttpError({
+    status: 403,
+    type: "forbidden",
+    message: "Repositories are named on their person's own credential",
+  });
+}
+
 /** One that isn't there, or isn't theirs to see: named by nothing but its id, and answered the same. */
 const missing = (repoId: number, where: string): FieldError => ({
   resource: "Repository",
@@ -220,13 +241,11 @@ async function checkNamed(
   const asked = ofOrg
     ? ids.filter((id) => repos.get(id)?.ownerId !== of.id)
     : ids;
-  if (caller.kind !== "claims" || caller.seal === undefined)
-    throw new Error("a person names repositories on their own seal");
   const byOwner = byOwnerOf(
     asked.flatMap((id) => repos.get(id) ?? []),
     owners,
   );
-  const checking = { seal: caller.seal, role };
+  const checking = { seal: ownSeal(caller), role };
   const answers = await Promise.all(
     [...byOwner].map(([ownerId, theirs]) =>
       ask(access, checking, ownerId, theirs, null),

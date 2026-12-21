@@ -10,6 +10,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as CodespaceActOps from "./codespace-act-ops.ts";
 import * as CodespaceMakeOps from "./codespace-make-ops.ts";
+import * as CodespaceOpenedOps from "./codespace-opened-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import * as Codespace from "./codespace.ts";
@@ -242,6 +243,11 @@ async function postMachine(
   );
 }
 
+/** POST /codespaces/opened. */
+async function postOpened(access: Account.ContextAccess): Promise<Response> {
+  return AccountOps.json(await CodespaceOpenedOps.opened(access));
+}
+
 /** POST /codespaces/:id/look. */
 async function postLook(
   access: Account.ContextAccess,
@@ -259,5 +265,6 @@ export {
   postCodespaces as make,
   postLook as look,
   postMachine,
+  postOpened,
   postTold,
 };
