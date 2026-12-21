@@ -179,9 +179,9 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   </div>
   <div class="set-foot sf-foot">
     {!asks && (githost || !containers) && canStart && (
-      <span class="sf-on">{state === "kept" ? <>On githost, on {whose} Claude credential. </> : null}{githost && <a href={computersPage}>Run it on your own computer instead</a>}</span>
+      <span class="sf-on">{state === "kept" ? <>On githost, on {whose} Claude credential. </> : null}{githost && <><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</>}</span>
     )}
-    {(unset || notFor !== null) && !canStart && owner.mine && <span class="sf-on"><a href={computersPage}>Run it on your own computer instead</a></span>}
+    {(unset || notFor !== null) && !canStart && owner.mine && <span class="sf-on"><><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</></span>}
     <Button href={cancel}>{first?.made === true ? "Not now" : "Cancel"}</Button>
     <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart} data-sf-go>{canStart ? label(amountNow) : "Start"}</Button>
   </div>

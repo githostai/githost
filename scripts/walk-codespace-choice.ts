@@ -37,7 +37,9 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator('button[value="create"]').click();
   await page.waitForLoadState("load");
   await says("it's made", /tern is made/);
-  const make = page.getByRole("link", { name: "make a codespace" });
+  const make = page.getByRole("link", {
+    name: /make a codespace|in a codespace/,
+  });
   check("it offers to make a codespace", (await make.count()) === 1);
   await four("no-codespace");
 
@@ -79,7 +81,9 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "no offer to make one now she has one",
-    (await page.getByRole("link", { name: "make a codespace" }).count()) === 0,
+    (await page
+      .getByRole("link", { name: /make a codespace|in a codespace/ })
+      .count()) === 0,
   );
   await four("start-form");
 
