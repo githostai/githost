@@ -149,7 +149,7 @@ export function whereChoices(of: {
             ? `Offline. It starts if ${r.name} connects within 15 minutes.`
             : "Offline now.") +
         (unsandboxed(r)
-          ? " Without Claude Code's sandbox, which can't start there: an agent can change any file the person who joined it can, and reach any host, githost-runner's own credential and the other agents' tokens among them, so any agent there could act as any other."
+          ? " Without Claude Code's sandbox, which can't start there."
           : ""),
       spend: signedIn(r.name),
     })),
