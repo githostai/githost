@@ -77,12 +77,14 @@ type CodespaceFrom =
 /**
  * What a person's own codespace starts with (githost/program#474): where githost is, its size, and the door's
  * key. No Claude key, saved key or secret of anyone's: its person signs in to Claude in it themselves.
+ * `missing` is the image it was asked for and couldn't be made on (isMissing).
  */
 function codespaceStart(
   from: CodespaceFrom,
   origin: string,
   size: AgentSize,
   door: string,
+  missing?: AgentImage | undefined,
 ): ContainerStartupOptions {
   const env = {
     GITHOST_MACHINE: "codespace",
@@ -92,6 +94,8 @@ function codespaceStart(
     GITHOSTD_TOKEN: "added-outside",
     GITHOST_SIZE: size,
     GITHOSTD_DOOR_KEY: door,
+    // githost-runner says it where its person looks, or a setup that fails for it would read as their mistake.
+    ...(missing === undefined ? {} : { GITHOST_IMAGE_MISSING: missing }),
   };
   if ("image" in from)
     return {
@@ -126,4 +130,12 @@ function imageOf(
   return images[AGENT_IMAGE_KEYS[DEFAULT_AGENT_IMAGE]];
 }
 
-export { GATEWAY_HOST, agentStart, codespaceStart, imageOf };
+/** Whether this deploy hasn't the image asked for, so that imageOf starts the standard one in its place. */
+const isMissing = (
+  images: Readonly<Record<string, string | undefined>>,
+  image: AgentImage,
+): boolean =>
+  images[AGENT_IMAGE_KEYS[image]] === undefined &&
+  images[AGENT_IMAGE_KEYS[DEFAULT_AGENT_IMAGE]] !== undefined;
+
+export { GATEWAY_HOST, agentStart, codespaceStart, imageOf, isMissing };

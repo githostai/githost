@@ -9,7 +9,12 @@ import { Miniflare } from "miniflare";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { makeKeys } from "../../../config/keys.ts";
 import { workerOptions } from "../../../scripts/workers.ts";
-import { agentStart, codespaceStart, imageOf } from "../src/agent-start.ts";
+import {
+  agentStart,
+  codespaceStart,
+  imageOf,
+  isMissing,
+} from "../src/agent-start.ts";
 import * as MachineTools from "../src/machine-tools.ts";
 import { builtWorker } from "./built-worker.ts";
 
@@ -191,6 +196,13 @@ void describe("ContainerDomain", () => {
     assert.equal(imageOf(both, "web"), "reg/agent-web@1");
     assert.equal(imageOf({ agent: "reg/agent@1" }, "web"), "reg/agent@1");
     assert.equal(imageOf({}, "standard"), undefined);
+    // A codespace is told, and only when the standard one took its place.
+    assert.equal(isMissing(both, "web"), false);
+    assert.equal(isMissing({ agent: "reg/agent@1" }, "web"), true);
+    assert.equal(isMissing({}, "web"), false);
+    const from = { image: "reg/agent@1" };
+    const told = codespaceStart(from, "https://g", "standard-1", "d", "web");
+    assert.equal(told.env?.["GITHOST_IMAGE_MISSING"], "web");
   });
 
   void it("starts a container with no secret in its environment", () => {

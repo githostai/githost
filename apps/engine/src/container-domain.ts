@@ -69,6 +69,7 @@ import {
   agentStart,
   codespaceStart,
   imageOf,
+  isMissing,
 } from "./agent-start.ts";
 import type { ContainerStartupOptions } from "@cloudflare/workers-types";
 import { StartOnce } from "./container-start.ts";
@@ -109,6 +110,8 @@ const RECORD = "container";
 const SIZE = "size";
 /** The image its next start runs, as the last boot that said one asked (lib's agent-image.ts). */
 const IMAGE = "image";
+/** The image a codespace was asked for and couldn't be made on, kept for its life: its disk stays on what it got. */
+const MISSING = "image-missing";
 /** A codespace's idle minutes before it sleeps, as the last boot said. */
 const IDLE = "idle-minutes";
 /**
@@ -331,6 +334,12 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         ? undefined
         : await this.currentTools(container);
     const disk = await this.disk?.startFrom();
+    const { kv } = this.ctx.storage;
+    if (disk === undefined) {
+      const asked = kv.get<AgentImage>(IMAGE) ?? DEFAULT_AGENT_IMAGE;
+      if (isMissing(container.images, asked)) kv.put(MISSING, asked);
+      else kv.delete(MISSING);
+    }
     return codespaceStart(
       disk === undefined
         ? { image: this.nextImage(container) }
@@ -338,6 +347,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       this.env.RUNNER_GATEWAY,
       this.nextSize(),
       this.newDoor(),
+      kv.get<AgentImage>(MISSING),
     );
   }
 
