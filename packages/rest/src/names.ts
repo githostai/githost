@@ -104,7 +104,7 @@ export interface Names {
 }
 
 /** `xs` in lists of at most MAX_LOOKUP, as each directory lookup takes them. */
-export function chunks<T>(xs: readonly T[]): T[][] {
+function chunks<T>(xs: readonly T[]): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < xs.length; i += MAX_LOOKUP)
     out.push(xs.slice(i, i + MAX_LOOKUP));

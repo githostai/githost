@@ -4,8 +4,10 @@
   "description": "What every githost Worker shares: errors, routing and route tables, Domain calls, DO SQL migrations, the actor queue, the claims credential with its caches, and the contracts several Workers speak (rate limits, the inbound queues). No Env and no wrangler config: every function takes narrow parameters.",
   "type": "module",
   "exports": {
+    "./codespace-stop": "./src/codespace-stop.ts",
     "./project-markdown": "./src/project-markdown.ts",
     "./bytes": "./src/bytes.ts",
+    "./zone-days": "./src/zone-days.ts",
     "./image-sign": "./src/image-sign.ts",
     "./chain-since": "./src/chain-since.ts",
     "./body-changed": "./src/body-changed.ts",

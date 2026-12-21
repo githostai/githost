@@ -65,10 +65,6 @@ const TENANT_TABLES: OwnerTables = {
       "_audit/tables/<owner>.names.jsonl: every name the log kept, with when",
     issue_types:
       "accounts.jsonl: the organization's issue types, under the numbers its issues carry them by",
-    codespaces_access:
-      "accounts.jsonl: who the organization lets use codespaces on its private repositories, put back before anyone has a role there",
-    codespaces_users:
-      "accounts.jsonl: the people it chose for that, by login. One who isn't back isn't chosen, and the restore says so",
     usage_caps:
       "accounts.jsonl: how many repositories a site administrator let the account own, with its other caps, from its Account",
     place_limits:
@@ -105,6 +101,9 @@ const TENANT_TABLES: OwnerTables = {
       "work in flight: deleted teams whose members and grants the queue is still deleting. A backup reads teams through the API, which lists neither a deleted team nor what it left",
     agent_keys_above:
       "derived from agent_keys and each agent's chain by triggers, so it's made again as those are restored",
+    codespaces_access:
+      "who the organization lets use codespaces on its private repositories: its owners' to set again",
+    codespaces_users: "the people it chose for that",
     tenant:
       "which account this object is: the target's is made with the account",
 
@@ -115,6 +114,11 @@ const TENANT_TABLES: OwnerTables = {
     accounts: "a copy of the directory's: made again with the accounts",
     account_chain_since:
       "since when each account above an agent reads its messages: none of those messages is restored, and whoever the agent is made under again reads what's said from then",
+    org_codespaces:
+      "a copy of what each person's Account says of the codespaces they have on the organization's repositories",
+    org_codespaces_count: "derived: how many of those there are",
+    org_codespaces_due:
+      "work in flight: which of those are to be asked about again",
     logins: "a copy of the directory's logins for its members",
     member_logins_state: "when those are next read again",
     reviews:
@@ -182,6 +186,7 @@ const TENANT_TABLES: OwnerTables = {
     received_grants:
       "a copy of the grants its accounts hold elsewhere: in those repositories' grants.json",
     actor_feed: "derived: what its accounts did elsewhere, recently",
+    acted_elsewhere: "derived: which other owners that was at",
     agent_reach_marks: "work in flight: agents whose reach is being told again",
     agent_reach_state: "whether that work is queued",
 
@@ -193,6 +198,8 @@ const TENANT_TABLES: OwnerTables = {
     usage:
       "derived: the bytes and repositories it has, counted as they're restored",
     usage_repos: "derived, with usage",
+    usage_images:
+      "the images it put in comments on the source, in any repository: a restored image counts with its repository",
     usage_periods: "the time the source spent for it each month",
     usage_applied: "which changes to usage are counted: with usage",
     reservations: "bytes held for pushes in flight",

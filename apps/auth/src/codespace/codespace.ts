@@ -1,0 +1,320 @@
+// The codespace aspect of the Account Domain, at a person's object: the codespaces they made
+// (githost/program#474). A codespace is a computer of theirs that githost runs: a runner of its own
+// kind, with no one agent, and this record beside it. Only its person opens it (codespace-ops.ts
+// requirePerson), and its name is looked up nowhere but at the caller's own object, so somebody else's
+// is answered exactly as one that doesn't exist.
+import type { AgentSize } from "@githost/lib/agent-size";
+import { isAgentSize } from "@githost/lib/agent-size";
+import { isMachineState, type MachineState } from "@githost/lib/machine-state";
+
+/** Most made in one press, and most named in one stop or delete. */
+const MAX_AT_ONCE = 20;
+/** Counts past this say so rather than read on: there's no limit on how many a person has. */
+const COUNTED = 100;
+/** Most characters of a display name, as on GitHub. */
+const MAX_DISPLAY_NAME = 48;
+/** Idle minutes before one sleeps: GitHub's default, and its least and most. */
+const IDLE_MINUTES = { default: 30, min: 5, max: 240 } as const;
+/** Minutes asleep before one is deleted: GitHub's 30 days, its default and its most; 0: as it sleeps. */
+const RETENTION_MINUTES = { default: 43_200, max: 43_200 } as const;
+
+/**
+ * The longest one is kept asleep, whatever it's set to: its saved disk goes 30 days after it was last
+ * saved or woken (Cloudflare's snapshots), so githost deletes it, and says so, half a day before that.
+ */
+const KEPT_MS = 29.5 * 24 * 60 * 60_000;
+/**
+ * The least one is kept when it failed, or when an organization's owner stopped it, whatever it's set to:
+ * its person didn't choose that moment, and may want what's on it.
+ */
+const KEPT_LEAST_MS = 7 * 24 * 60 * 60_000;
+
+/** Random characters a name ends with. An agent's machine ends with 12 at most, so neither reads as the other. */
+const NAME_RANDOM = 16;
+const NAME = /^(?:[a-z0-9]+-)+[0-9a-z]{16}$/;
+const MAX_SLUG = 40;
+/** GitHub's id for one: from here up, past any account's id, an agent's included, and exact in JSON. */
+const FIRST_NUMBER = 2 ** 52;
+
+/** What git said of its clone, and when it looked. */
+interface CodespaceGit {
+  readonly ref: string | null;
+  readonly ahead: number;
+  readonly behind: number;
+  readonly uncommitted: boolean;
+  readonly at: number;
+}
+
+/** What it was opened on. */
+interface CodespaceOn {
+  readonly repoId: number;
+  /** Whose the repository was when its access was last asked. */
+  readonly ownerId: number;
+  /** A branch by name: the default's as it was then, when they chose none. */
+  readonly ref: string;
+  readonly devcontainerPath: string | null;
+  /** The commit whose setup its person said to run when they made it; null: they said none. */
+  readonly setupCommit: string | null;
+}
+
+/** What its person chooses, and can change. */
+interface CodespaceSettings {
+  readonly displayName: string;
+  readonly size: AgentSize;
+  readonly idleMinutes: number;
+  readonly retentionMinutes: number;
+}
+
+/** A codespace, as its person reads it. */
+interface CodespaceVal extends CodespaceSettings {
+  /** Its runner's id. */
+  readonly id: string;
+  readonly number: number;
+  /** Its address, which never changes. */
+  readonly name: string;
+  /** Null: made with no repository. */
+  readonly on: CodespaceOn | null;
+  readonly createdAt: number;
+  /** When it last came up. */
+  readonly lastUsedAt: number;
+  /** When it's deleted for age; null while it's up. */
+  readonly expiresAt: number | null;
+  readonly state: MachineState;
+  readonly stateAt: number;
+  readonly stateWhy: string | null;
+  /** The organization's owner who stopped it. */
+  readonly stoppedBy: number | null;
+  /** Whether Claude Code says it's signed in there; null: not known. */
+  readonly signedIn: boolean | null;
+  readonly everSignedIn: boolean;
+  /** Whether its person last chose that their agents may work there; asleep, it still stands. */
+  readonly standingBy: boolean;
+  /** That choice's number, which its queue counts. */
+  readonly choice: number;
+  /** How many agents are placed there now. */
+  readonly agents: number;
+  /** Counts its changes, so the owner of its repository never takes an older word for a newer one. */
+  readonly seq: number;
+  /** Since when its person may not use codespaces on its repository; null while they may. */
+  readonly accessEndedAt: number | null;
+  /** The names of the repository's organization's secrets it has been given. */
+  readonly orgSecrets: readonly string[];
+  /** Null: nobody has looked, so there may be work that was never pushed. */
+  readonly git: CodespaceGit | null;
+}
+
+/** A count, or that there are more than were counted. */
+interface CodespaceCount {
+  readonly count: number;
+  readonly more: boolean;
+}
+
+/** GET /codespaces: a page of them, last used first, and counts of all of them. */
+interface CodespacePage {
+  readonly codespaces: readonly CodespaceVal[];
+  readonly next: string | null;
+  readonly all: CodespaceCount;
+  readonly waiting: CodespaceCount;
+  readonly up: CodespaceCount;
+}
+
+/** Where a page starts: past this one. */
+interface CodespaceAfter {
+  readonly lastUsedAt: number;
+  readonly number: number;
+}
+
+/** What a page of them asks: one repository's or those waiting, never both, as each has an index alone. */
+interface CodespaceQuery {
+  readonly repoId: number | null;
+  /** Only those standing by with nobody signed in to Claude there. */
+  readonly waiting: boolean;
+  readonly after: CodespaceAfter | null;
+  readonly limit: number;
+}
+
+/**
+ * What the owner of its repository asks: stop it. Whose repository it must be on is the seal's to say,
+ * never the body's.
+ */
+interface CodespaceStop {
+  /** Which of the organization's owners did it, whom its person is told of. */
+  readonly by: number;
+}
+
+type CodespaceRow = {
+  readonly id: string;
+  readonly number: number;
+  readonly name: string;
+  readonly displayName: string;
+  readonly repoId: number | null;
+  readonly repoOwnerId: number | null;
+  readonly ref: string | null;
+  readonly devcontainerPath: string | null;
+  readonly setupCommit: string | null;
+  readonly size: string;
+  readonly idleMinutes: number;
+  readonly retentionMinutes: number;
+  readonly createdAt: number;
+  readonly lastUsedAt: number;
+  readonly expiresAt: number | null;
+  readonly state: string;
+  readonly stateAt: number;
+  readonly stateWhy: string | null;
+  readonly stoppedBy: number | null;
+  readonly signedIn: number | null;
+  readonly everSignedIn: number;
+  readonly standingBy: number;
+  readonly choice: number;
+  readonly agents: number;
+  readonly gitRef: string | null;
+  readonly gitAhead: number | null;
+  readonly gitBehind: number | null;
+  readonly gitUncommitted: number | null;
+  readonly gitAt: number | null;
+  readonly seq: number;
+  readonly accessEndedAt: number | null;
+  readonly orgSecrets: string;
+};
+
+function onOfRow(row: CodespaceRow): CodespaceOn | null {
+  if (row.repoId === null) return null;
+  if (row.repoOwnerId === null || row.ref === null)
+    throw new Error("codespace row: a repository with no owner or branch");
+  return {
+    repoId: row.repoId,
+    ownerId: row.repoOwnerId,
+    ref: row.ref,
+    devcontainerPath: row.devcontainerPath,
+    setupCommit: row.setupCommit,
+  };
+}
+
+/** A row as a codespace; one that doesn't decode throws rather than pass for one. */
+function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
+  if (!isAgentSize(row.size)) throw new Error("codespace row: malformed size");
+  if (!isMachineState(row.state))
+    throw new Error("codespace row: malformed state");
+  return {
+    id: row.id,
+    number: row.number,
+    name: row.name,
+    displayName: row.displayName,
+    on: onOfRow(row),
+    size: row.size,
+    idleMinutes: row.idleMinutes,
+    retentionMinutes: row.retentionMinutes,
+    createdAt: row.createdAt,
+    lastUsedAt: row.lastUsedAt,
+    expiresAt: row.expiresAt,
+    state: row.state,
+    stateAt: row.stateAt,
+    stateWhy: row.stateWhy,
+    stoppedBy: row.stoppedBy,
+    signedIn: row.signedIn === null ? null : row.signedIn === 1,
+    everSignedIn: row.everSignedIn === 1,
+    standingBy: row.standingBy === 1,
+    choice: row.choice,
+    agents: row.agents,
+    seq: row.seq,
+    accessEndedAt: row.accessEndedAt,
+    orgSecrets: JSON.parse(row.orgSecrets) as string[],
+    git:
+      row.gitAt === null
+        ? null
+        : {
+            ref: row.gitRef,
+            ahead: row.gitAhead ?? 0,
+            behind: row.gitBehind ?? 0,
+            uncommitted: row.gitUncommitted === 1,
+            at: row.gitAt,
+          },
+  };
+}
+
+const LETTERS = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+/** Base36 characters, each as likely as any other: a byte past the last whole 36 is drawn again. */
+function randomLetters(length: number): string {
+  let out = "";
+  while (out.length < length)
+    for (const byte of crypto.getRandomValues(new Uint8Array(length)))
+      if (byte < 252 && out.length < length) out += LETTERS[byte % 36] ?? "";
+  return out;
+}
+
+/** A new codespace's name: its display name as an address would write it, then random characters. */
+function nameOf(displayName: string): string {
+  const slug = displayName
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, MAX_SLUG)
+    .replace(/^-+|-+$/g, "");
+  return (slug === "" ? "codespace" : slug) + "-" + randomLetters(NAME_RANDOM);
+}
+
+/** Whether a name could be a codespace of a person's own, so any other asks nothing. */
+function isCodespaceName(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 64 && NAME.test(value);
+}
+
+/** A new codespace's number: FIRST_NUMBER and up, from 51 random bits. */
+function newNumber(): number {
+  const [high = 0, low = 0] = crypto.getRandomValues(new Uint32Array(2));
+  return FIRST_NUMBER + (high % 2 ** 19) * 2 ** 32 + low;
+}
+
+/** The display names of `count` made at once: "harbor" alone, or "harbor-1" to "harbor-10". */
+function displayNames(base: string, count: number): readonly string[] {
+  if (count === 1) return [base];
+  return Array.from({ length: count }, (_, i) => {
+    const end = "-" + String(i + 1);
+    return base.slice(0, MAX_DISPLAY_NAME - end.length) + end;
+  });
+}
+
+/** A page's cursor: past this one. */
+const cursorOf = (last: CodespaceAfter): string =>
+  String(last.lastUsedAt) + "." + String(last.number);
+
+/** The place a cursor names; undefined for text that's none. */
+function parseCursor(text: string): CodespaceAfter | undefined {
+  const m = /^(\d{1,16})\.(\d{1,16})$/.exec(text);
+  if (m === null) return undefined;
+  const after = { lastUsedAt: Number(m[1]), number: Number(m[2]) };
+  return Number.isSafeInteger(after.lastUsedAt) &&
+    Number.isSafeInteger(after.number)
+    ? after
+    : undefined;
+}
+
+export type {
+  CodespaceAfter as After,
+  CodespaceCount as Count,
+  CodespaceGit as Git,
+  CodespaceOn as On,
+  CodespacePage as Page,
+  CodespaceQuery as Query,
+  CodespaceRow as Row,
+  CodespaceSettings as Settings,
+  CodespaceStop as Stop,
+  CodespaceVal as Val,
+};
+export {
+  COUNTED,
+  FIRST_NUMBER,
+  IDLE_MINUTES,
+  KEPT_LEAST_MS,
+  KEPT_MS,
+  MAX_AT_ONCE,
+  MAX_DISPLAY_NAME,
+  RETENTION_MINUTES,
+  cursorOf,
+  displayNames,
+  fromCodespaceRow as fromRow,
+  isCodespaceName as isName,
+  nameOf,
+  newNumber,
+  parseCursor,
+};

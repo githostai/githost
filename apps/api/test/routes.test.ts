@@ -49,6 +49,7 @@ import * as Collaborator from "../src/rest/collaborator-ops.ts";
 import * as Reach from "../src/rest/reach-ops.ts";
 import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
+import * as OrgCodespacesList from "../src/rest/org-codespaces-list-ops.ts";
 import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
@@ -2084,6 +2085,20 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/issue-types/1",
       undefined,
       OrgV3.BOUNDS.deleteIssueType,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/codespaces",
+      "/api/v3/orgs/acceptance/codespaces",
+      undefined,
+      OrgCodespacesList.BOUNDS.list,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/members/:username/codespaces",
+      "/api/v3/orgs/acceptance/members/mona/codespaces",
+      undefined,
+      OrgCodespacesList.BOUNDS.list,
     ],
     [
       "GET",
@@ -5966,7 +5981,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
       "GET /api/admin/accounts/:login/audit/names": 6 + FOUND_RETRIES,
       "POST /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:login/settings": 7 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/settings": 6 + FOUND_RETRIES,
       // The caller's, auth's site-admin, the directory three times (the agent, its owner, the repositories), its home.
       "PUT /api/admin/accounts/:login/home": 8 + FOUND_RETRIES,
       // The caller's and auth's ids-above.
@@ -6007,7 +6022,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/me": CALLER + Me.BOUNDS.viewerMe,
       "PUT /api/admin/instance": 4 + FOUND_RETRIES,
       "GET /api/events": CALLER + Events.BOUNDS.feed,
-      "GET /api/admin/accounts/:name": 12 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:name": 11 + FOUND_RETRIES,
       "GET /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "PUT /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name": CALLER + 2,

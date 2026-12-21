@@ -350,6 +350,16 @@ describe("PUT /api/admin/accounts/:name", () => {
     const made = w.sent.find((s) => s.path === "/agents/placeholders");
     if (made === undefined) throw new Error("no call");
     expect(made.body).toEqual({ name: "left", createdAt: null });
+    // The ids it had are the instance's restore's to say, not an administrator's.
+    const ids = await put(w, {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: {
+        name: "octo-org/left",
+        placeholder: true,
+        formerIds: [2 ** 40 + 3],
+      },
+    });
+    expect(ids.status).toBe(403);
     expect(await claimAt(made, "auth")).toEqual({
       iss: "api",
       purpose: "admin",
@@ -371,8 +381,8 @@ describe("PUT /api/admin/accounts/:name", () => {
     expect(other.sent.some((s) => s.path === "/agents/placeholders")).toBe(
       false,
     );
-    // A person's agents have no placeholders.
-    const persons = await put(fakeWorld(), {
+    // A person's too (githost#596).
+    const persons = await put(w, {
       auth: "Bearer " + w.accounts.admin.token,
       body: {
         name: "mona/left",
@@ -381,7 +391,7 @@ describe("PUT /api/admin/accounts/:name", () => {
         placeholder: true,
       },
     });
-    expect(persons.status).toBe(422);
+    expect(persons.status).toBe(201);
   });
 
   it('reads a backup\'s grant as main did: only null or absent is none, "empty" is empty, anything else is to come', async () => {
@@ -485,17 +495,9 @@ describe("POST /api/admin/accounts/:login/settings", () => {
     const w = running();
     const r = await call(w, "POST", PATH + "acceptance/settings", {
       auth: "Bearer " + (await restore()),
-      body: {
-        limits,
-        issueTypes,
-        codespaces: {
-          visibility: "selected_members",
-          chosen: ["Mona", "long-gone"],
-        },
-      },
+      body: { limits, issueTypes },
     });
-    // Whoever isn't here isn't chosen, and the restore hears who.
-    expect([r.status, r.body]).toEqual([200, { notChosen: ["long-gone"] }]);
+    expect(r.status).toBe(204);
     const sent = w.sent.filter((s) => s.to === "account" || s.to === "tenant");
     expect(sent.map((s) => [s.to, s.method, s.path, s.body])).toEqual([
       [
@@ -511,7 +513,6 @@ describe("POST /api/admin/accounts/:login/settings", () => {
         {
           issueTypes,
           limits: { jobs: 40, sessions: null, machineMicros: null },
-          codespaces: { visibility: "selected_members", chosen: [101] },
         },
       ],
     ]);
@@ -530,7 +531,7 @@ describe("POST /api/admin/accounts/:login/settings", () => {
     const body = { limits: { ...limits, caps: {} }, issueTypes: null };
     expect(
       (await call(w, "POST", PATH + "mona/settings", { auth, body })).status,
-    ).toBe(200);
+    ).toBe(204);
     expect(w.sent.some((s) => s.path === "/caps")).toBe(false);
     expect(
       (await call(w, "POST", PATH + "mona%2Fscout/settings", { auth, body }))

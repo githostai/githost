@@ -215,8 +215,6 @@ interface Account {
    */
   limits?: unknown;
   issueTypes?: unknown;
-  /** Who may use codespaces on an organization's private repositories, the people it chose by login; null for a person. */
-  codespaces?: unknown;
   /** When it was made, in ms. Absent: a backup from before it was put back, which can't say. */
   createdAt?: number;
   plan?: { plan: string } | null;
@@ -2035,29 +2033,17 @@ export async function restoreAccounts(
       // At once: its agents, then its repositories, are counted against its limits, and its issues
       // name its types by number (#197).
       if (ok !== null && a.limits !== undefined)
-        await step(a, "limits, issue types and codespaces", async () => {
-          const r = await c.req(
+        await step(a, "limits and issue types", () =>
+          c.req(
             "POST",
             `/api/admin/accounts/${encodeURIComponent(a.login)}/settings`,
             {
-              body: {
-                limits: a.limits,
-                issueTypes: a.issueTypes ?? null,
-                codespaces: a.codespaces ?? null,
-              },
-              ok: [200],
+              body: { limits: a.limits, issueTypes: a.issueTypes ?? null },
+              ok: [204],
               again: true,
             },
-          );
-          const { notChosen } = (await r.json()) as { notChosen: string[] };
-          for (const login of notChosen)
-            failed.push({
-              login: a.login,
-              step: `codespaces for ${login}`,
-              error:
-                "nobody here goes by that name, so they aren't among the people chosen to use codespaces on its private repositories",
-            });
-        });
+          ),
+        );
       // A backup from before stops were kept can't say whether one stood (#197): said, not guessed.
       if (ok !== null && a.type === "Bot" && !("stopped" in a))
         failed.push({
@@ -2866,12 +2852,12 @@ const interfaceOwn = (full: string): boolean =>
 
 /**
  * Give the retired agents a backup's rows name their names back. The accounts file carries only live
- * accounts, so an organization's agent retired before the backup is named in its repositories' people
- * tables and nowhere else: each is made again as a placeholder, already retired (the mechanism imports
- * use for authors from before githost), so what it did is its, not the ghost's. One a person owned
- * can't be, and shows the ghost.
+ * accounts, so an agent retired before the backup is named in its repositories' people tables, with the
+ * id it had, and nowhere else: each is made again under its owner as a placeholder, already retired (the
+ * mechanism imports use for authors from before githost), so what it did is its, not the ghost's, and so
+ * are the commits whose noreply address has that id. One whose owner isn't in the backup shows the ghost.
  */
-async function nameRetired(
+export async function nameRetired(
   c: Client,
   from: BackupReader,
   repos: readonly string[],
@@ -2883,38 +2869,38 @@ async function nameRetired(
     .slice(1)
     .map((l) => JSON.parse(l) as Account);
   const live = new Set(accounts.map((a) => a.login.toLowerCase()));
-  const orgs = new Set(
-    accounts
-      .filter((a) => a.type === "Organization")
-      .map((a) => a.login.toLowerCase()),
+  const owners = new Set(
+    accounts.filter((a) => a.type !== "Bot").map((a) => a.login.toLowerCase()),
   );
-  const missing = new Map<string, string>();
+  const missing = new Map<string, { login: string; ids: Set<number> }>();
+  const names = (login: string, id?: unknown): void => {
+    const key = login.toLowerCase();
+    if (live.has(key)) return;
+    const was = missing.get(key) ?? { login, ids: new Set<number>() };
+    if (typeof id === "number") was.ids.add(id);
+    missing.set(key, was);
+  };
   for (const full of repos) {
     const text = await from.file(full, "tables/people.jsonl");
     if (text === null) continue;
     const [h, ...rows] = text.split("\n").filter(Boolean);
-    const at = (JSON.parse(h!) as { columns: string[] }).columns.indexOf(
-      "login",
-    );
+    const { columns } = JSON.parse(h!) as { columns: string[] };
+    const [at, idAt] = [columns.indexOf("login"), columns.indexOf("id")];
     for (const r of rows) {
-      const login = (JSON.parse(r) as unknown[])[at];
-      if (typeof login === "string" && !live.has(login.toLowerCase()))
-        missing.set(login.toLowerCase(), login);
+      const row = JSON.parse(r) as unknown[];
+      const login = row[at];
+      if (typeof login === "string") names(login, row[idAt]);
     }
   }
   for (const p of projects)
-    for (const login of peopleOf(projectDir(from.root, p)))
-      if (!live.has(login.toLowerCase()))
-        missing.set(login.toLowerCase(), login);
+    for (const login of peopleOf(projectDir(from.root, p))) names(login);
   for (const owner of statusOwners(from.root))
-    for (const login of speakersOf(from.root, owner))
-      if (!live.has(login.toLowerCase()))
-        missing.set(login.toLowerCase(), login);
+    for (const login of speakersOf(from.root, owner)) names(login);
   let named = 0;
   let unnamed = 0;
-  for (const login of missing.values()) {
+  for (const { login, ids } of missing.values()) {
     const owner = login.slice(0, Math.max(0, login.indexOf("/")));
-    if (!orgs.has(owner.toLowerCase())) {
+    if (!owners.has(owner.toLowerCase())) {
       unnamed++;
       continue;
     }
@@ -2923,7 +2909,7 @@ async function nameRetired(
       "PUT",
       `/api/admin/accounts/${encodeURIComponent(login)}`,
       {
-        body: { placeholder: true },
+        body: { placeholder: true, formerIds: [...ids] },
         ok: [200, 201, 409, 422],
       },
     );

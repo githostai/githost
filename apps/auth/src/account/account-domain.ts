@@ -60,6 +60,9 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as JoinDomain from "../join/join-domain.ts";
 import * as JoinSql from "../join/join-sql.ts";
+import * as CodespaceActor from "../codespace/codespace-actor.ts";
+import * as CodespaceDomain from "../codespace/codespace-domain.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -114,6 +117,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...NoticeSql.migrations,
   ...CapsSql.migrations,
   ...PlaceSql.migrations,
+  ...CodespaceSql.migrations,
   ...JoinSql.migrations,
 ];
 
@@ -184,8 +188,10 @@ class AccountDomain extends DurableObject<Env> {
       return errorResponse(error);
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
-      if (this.context !== undefined)
+      if (this.context !== undefined) {
+        CodespaceActor.queueTell(this.context.sql, Date.now());
         await QueueOps.scheduleNextAlarm(this.context, Date.now());
+      }
     }
   }
 
@@ -222,6 +228,7 @@ class AccountDomain extends DurableObject<Env> {
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });
     } finally {
+      CodespaceActor.queueTell(context.sql, Date.now());
       await QueueOps.scheduleNextAlarm(context, Date.now());
     }
   }
@@ -555,6 +562,12 @@ class AccountDomain extends DurableObject<Env> {
           params["accountId"] ?? "",
           "removed",
         );
+      case "GET /codespaces":
+        return CodespaceDomain.list(access, new URL(request.url));
+      case "GET /codespaces/:name":
+        return CodespaceDomain.get(access, params["name"] ?? "");
+      case "POST /codespaces/:id/look":
+        return await CodespaceDomain.look(access, params["id"] ?? "");
       case "GET /places/:agentId":
         return await PlaceDomain.get(access, params["agentId"] ?? "");
       case "PUT /places/:agentId":

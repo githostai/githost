@@ -28,6 +28,8 @@
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
 //!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
+//! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
+//!   `{ports: [{port, program, since}]}`, `since` when the program started.
 //! - `GET /shell?cols=&rows=`: a WebSocket to a login shell on a pty, in the agent's folder, with
 //!   its session's environment. Binary frames are the pty's bytes both ways; a text frame
 //!   `{"resize":[cols,rows]}` resizes it. Closing the socket hangs the shell up.
@@ -305,8 +307,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if let Err(answer) = guard(door, &h) {
         return w.write_all(&answer);
     }
-    // A page left open asks this by itself, to hear of the month's limit: that's nobody in it.
-    if h.path != "/lately" {
+    // A page left open asks these by itself, to hear of the month's limit or a new port: that's nobody in it.
+    if h.path != "/lately" && h.path != "/ports" {
         door.touch();
     }
     if h.path == "/health" {
@@ -316,6 +318,10 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/tunnel") {
         return tunnel(door, &h, r, w);
+    }
+    #[cfg(unix)]
+    if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
+        return w.write_all(&json_answer(&crate::ports::json()));
     }
     let folder = match (door.folder)() {
         Ok(f) => f,

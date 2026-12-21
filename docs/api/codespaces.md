@@ -74,11 +74,29 @@ more. Each change is in the organization's audit log, as `codespaces`.
 gh api -X PUT orgs/harbor/codespaces/access -f visibility=selected_members -f 'selected_usernames[]=mara'
 ```
 
+## What an organization's owners see
+
+| Method and path                                        | What it does                                                                                                                                                                                        |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/orgs/{org}/codespaces`                    | `{total_count, codespaces}`: people's own codespaces on the organization's private and internal repositories, and any that was given one of its secrets. Last used first, by `per_page` and `Link`. |
+| `GET /api/v3/orgs/{org}/members/{username}/codespaces` | The same, for one person, a member or not.                                                                                                                                                          |
+
+For the organization's owners. Each is GitHub's codespace object, with whose it is, its repository, machine,
+state and last use, which as on GitHub is when it was last started. `git_status` says whether there's work that was never pushed, and is empty when nobody has
+looked yet. githost adds `state_at`, since when it's been in its state, so when one that's asleep went to sleep;
+`secrets`, the names of the organization's secrets it was given; and `access`,
+whether its person may use codespaces on that repository now.
+
+An owner can't open one. Its name here, `codespace-12`, is only for this list: what its person calls it, its
+branch and its address are theirs, so those fields are null.
+
 ## Connecting: `gh codespace ssh`, `cp` and `ports`
 
 ```sh
 gh codespace ssh -c mona-helper-9ix
 gh codespace cp -e -c mona-helper-9ix notes.md remote:/workspaces/notes.md
+gh codespace ports -c mona-helper-9ix
+gh codespace ports forward 5173:5173 -c mona-helper-9ix
 ```
 
 gh connects the way it does to GitHub: it reads the codespace with `?internal=true`, then asks the Dev Tunnels
@@ -95,15 +113,22 @@ service its `connection` names for the tunnel's relay, and opens an SSH session 
   | Method and path                                                                      | What it answers                                                                  |
   | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
   | `GET /tunnels/{codespace_name}`                                                      | The tunnel: its relay endpoint (`clientRelayUri`), where gh opens its WebSocket. |
-  | `GET /tunnels/{codespace_name}/ports`                                                | `{value: []}`                                                                    |
-  | `GET /tunnels/{codespace_name}/ports/{port}`                                         | 404                                                                              |
-  | `PUT /tunnels/{codespace_name}/ports/{port}`, `POST /tunnels/{codespace_name}/ports` | The port as sent.                                                                |
+  | `GET /tunnels/{codespace_name}/ports`                                                | `{value: [...]}`: what listens in the machine now, githost's own left out.       |
+  | `GET /tunnels/{codespace_name}/ports/{port}`                                         | That port, or 404 while nothing listens on it.                                   |
+  | `PUT /tunnels/{codespace_name}/ports/{port}`, `POST /tunnels/{codespace_name}/ports` | The port as sent; 403 `port-private-only` for one that lets others in.           |
   | `DELETE /tunnels/{codespace_name}/ports/{port}`                                      | `{}`                                                                             |
 
-  githost keeps no ports. gh forwards a port inside its SSH session to the machine, and these calls are
-  only gh making sure the port is listed. They don't count against the API's rate
+  githost keeps no ports: a read asks the machine. gh forwards a port inside its SSH session to the machine,
+  and creates one here only to make sure it's listed. They don't count against the API's rate
   limits: each makes at most two calls, and a call without a token makes none.
 
+- **`gh codespace ports`** lists what listens in the machine at its loopback address or at every address,
+  each `private`: only someone who may open the codespace can reach one. `ports visibility` takes `private`
+  alone, as `runtime_constraints` says. **The address gh prints is GitHub's** (`…app.github.dev`): it's
+  written into gh, whatever host it talks to, and doesn't lead here.
+- **`gh codespace ports forward <port>:<local port>`** makes an app in the codespace answer at
+  `http://localhost:<local port>` on your computer, live updates included, for as long as it runs. It can be
+  started before the app is, and carries on while the app restarts.
 - **`gh codespace cp` needs `-e`** (or `-- -O`), because of a bug in gh itself: it runs `scp` in a mode
   the server side doesn't take ([cli/cli#12775](https://github.com/cli/cli/issues/12775)). GitHub's own
   codespaces have it too.

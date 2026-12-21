@@ -4,7 +4,7 @@
 // its entry to enabled (or makes it conditional) here, in the same landing. docs/contributing/ui.md, "Adding a
 // repository tab".
 import type { Me, RepoDetail, RepoPermissions } from "./api";
-import { viewerCan } from "./can";
+import { viewerCan } from "./can.ts";
 import {
   activityPath,
   agentsPath,
@@ -33,7 +33,7 @@ import {
   reposPath,
   settingsPath,
   teamPath,
-} from "./format";
+} from "./format.ts";
 import type { IconName } from "../components/icons";
 
 /** The global sections, shown in the navigation drawer (and, wide, beside the brand). Home has no

@@ -7,7 +7,7 @@
 //
 // The producers' contract: repo's Inbox puts `WakeMessage` and `TookMessage` on `githost-wake`,
 // repo's RunnerQueue puts `SessionMovedMessage` and its machine's messages (`runner/…`) on `githost-session-moved`, and repo's Tenant puts
-// `MemberLeftMessage` and `OwnerDemotedMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
+// `MemberLeftMessage`, `OwnerDemotedMessage` and `CodespaceLookMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
 // repo's push hooks put `ModStartMessage` on `githost-mod-start`, and auth answers each on the
 // repository's `POST /push-hooks/start-answer`; repo's issues put `AssignStartMessage` there too. repo's receive puts `CredentialLeakedMessage` on
 // `githost-credential-leaked` for the githost tokens a refused push held.
@@ -490,10 +490,31 @@ interface InboundOwnerDemotedMessage {
   readonly at: number;
 }
 
+/**
+ * Whether a person may still use codespaces on a repository may have changed: their Account asks the
+ * rule again for this one (GET /codespaces/use). It says nothing of the answer, so order doesn't matter.
+ */
+interface InboundCodespaceLookMessage {
+  readonly kind: "codespace-look";
+  readonly accountId: number;
+  readonly codespaceId: string;
+}
+
+const CODESPACE_ID = /^[0-9a-z-]{1,40}$/;
+
 /** Is `v` a message auth's `githost-member-left` consumer accepts? */
 function isMemberLeftMessage(
   v: unknown,
-): v is InboundMemberLeftMessage | InboundOwnerDemotedMessage {
+): v is
+  | InboundMemberLeftMessage
+  | InboundOwnerDemotedMessage
+  | InboundCodespaceLookMessage {
+  if (isRecord(v) && v["kind"] === "codespace-look")
+    return (
+      isId(v["accountId"]) &&
+      typeof v["codespaceId"] === "string" &&
+      CODESPACE_ID.test(v["codespaceId"])
+    );
   return (
     isRecord(v) &&
     (v["kind"] === "member-left" || v["kind"] === "owner-demoted") &&
@@ -829,6 +850,7 @@ export type {
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
+  InboundCodespaceLookMessage as CodespaceLookMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
   InboundOwnerDemotedMessage as OwnerDemotedMessage,
   InboundUsageAgent as UsageAgent,

@@ -46,6 +46,7 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   "key-use": { one: { from: "account" } },
   "computer-use": NONE,
   codespaces: NONE,
+  codespace: NONE,
   rule: {
     within: { rule: { list: { bypass: "account", bypassTeams: "team" } } },
   },
@@ -68,6 +69,8 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   import: NONE,
   run: NONE,
   "sign-in": NONE,
+  "site-admin": NONE,
+  app: NONE,
 };
 
 /** The numbers from here to 0 are the same on every instance: the ghost, and githost's own bots. */

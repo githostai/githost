@@ -1786,7 +1786,6 @@ describe("an account as a backup carries it", () => {
       // What an administrator set for her: no cap, and jobs at once.
       limits: { caps: {}, jobs: 40, sessions: null, machineMicros: null },
       issueTypes: null,
-      codespaces: null,
     });
   });
 
@@ -1910,16 +1909,19 @@ describe("an account as a backup carries it", () => {
       rank: "owner",
       why: "the person it worked for left the organization",
     } as const;
-    const stoppedIn = async (stopped: Agents.Tree["stopped"]) => {
+    const readWith = async (stopped: Agents.Tree["stopped"]) => {
       const w = fakeWorld({
         account: (s) =>
           s.method === "GET" && s.path === "/tree"
             ? { status: 200, body: { ...tree, stopped } }
             : undefined,
       });
-      const r = await call(w, "GET", "/api/admin/accounts/mona%2Fscout", {
+      return await call(w, "GET", "/api/admin/accounts/mona%2Fscout", {
         auth: "Bearer " + w.accounts.admin.token,
       });
+    };
+    const stoppedIn = async (stopped: Agents.Tree["stopped"]) => {
+      const r = await readWith(stopped);
       expect(r.status).toBe(200);
       return (r.body as { stopped: unknown }).stopped;
     };
@@ -1934,6 +1936,8 @@ describe("an account as a backup carries it", () => {
       ...stop,
       at: "2026-12-19T09:00:00.000Z",
     });
+    // Stopped, and auth didn't say by whom: refused, since a restore from it would lose the stop.
+    expect((await readWith({ reason: "unavailable" })).status).toBe(500);
   });
 
   it("refuses someone not an administrator: 403, and 404 on the plan routes as GitHub's admin routes", async () => {

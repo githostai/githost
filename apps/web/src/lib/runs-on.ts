@@ -7,6 +7,7 @@ import {
   isModelName,
   modelLabel,
   type ModelChoice,
+  type RanOn,
   type RunsOnFrom,
 } from "@githost/lib/agent-model";
 
@@ -242,4 +243,71 @@ export function startsOnWords(on: StartsOn | null): string | null {
   if (on.models.length === 0) return "Can't start agents on any model.";
   const models = `on ${listed(on.models.map(modelLabel))}`;
   return `Can start agents ${models}${effort === "" ? "" : `, ${effort}`}.`;
+}
+
+/** What a session was set to run on, and what its newest answer really ran on (null until a turn has said). */
+interface SetAndRan {
+  readonly model: string | null;
+  readonly effort: string | null;
+  readonly effortFrom: RunsOnFrom | null;
+  readonly ran: RanOn | null;
+}
+
+/** Claude Code's own names for whichever model it picks: any answers to them. */
+const ANY_MODEL: ReadonlySet<string> = new Set(["default", "best", "opusplan"]);
+
+/** A model's name without its date (`-20251001`) or its context size (`[1m]`), which don't make it another. */
+const plainModel = (name: string): string =>
+  name.replace(/\[[^\]]*\]$/, "").replace(/[-@]\d{8}$/, "");
+
+/** Whether the model that answered is the one asked for, by its full name or by a family's ("opus"). */
+function answersTo(ran: string, set: string): boolean {
+  const asked = plainModel(set);
+  return (
+    plainModel(ran) === asked ||
+    ANY_MODEL.has(asked) ||
+    ran.startsWith(`claude-${asked}-`)
+  );
+}
+
+const onWords = (model: string, effort: string | null): string =>
+  `${modelLabel(plainModel(model))}, ${effort === null ? "no effort setting" : `${effort} effort`}`;
+
+/** What a session's page says of the model and effort it ran on. */
+export interface RanWords {
+  /** Its Model line: what ran; what it was set to as well, where they differ or no turn has said. */
+  readonly line: string;
+  /** Where they differ, how, to say in sight: "Ran at medium effort, not xhigh". Null where they agree. */
+  readonly differs: string | null;
+}
+
+/**
+ * What a session ran on, in words, or null where nothing is known. A harness runs an effort it doesn't
+ * know, or its model lacks, as another without a word, and another model may answer (githost#235). An
+ * effort nobody asked for, on a model with no such setting, is no difference to anyone.
+ */
+export function ranWords(s: SetAndRan): RanWords | null {
+  const { model, effort, ran } = s;
+  if (ran === null)
+    return model === null || effort === null
+      ? null
+      : { line: `set to ${onWords(model, effort)}`, differs: null };
+  const line = onWords(ran.model, ran.effort);
+  if (model === null || effort === null) return { line, differs: null };
+  const name = modelLabel(plainModel(ran.model));
+  const otherModel = !answersTo(ran.model, model);
+  const otherEffort =
+    ran.effort === null ? s.effortFrom !== "default" : ran.effort !== effort;
+  if (!otherModel && !otherEffort) return { line, differs: null };
+  const wanted = modelLabel(plainModel(model));
+  const differs = !otherEffort
+    ? `Ran on ${name}, not ${wanted}`
+    : ran.effort === null
+      ? otherModel
+        ? `Ran on ${name}, which has no effort setting, not ${wanted} at ${effort} effort`
+        : `${name} has no effort setting, so it didn't run at ${effort}`
+      : otherModel
+        ? `Ran on ${name} at ${ran.effort} effort, not ${wanted} at ${effort}`
+        : `Ran at ${ran.effort} effort, not ${effort}`;
+  return { line: `${line} (set to ${onWords(model, effort)})`, differs };
 }

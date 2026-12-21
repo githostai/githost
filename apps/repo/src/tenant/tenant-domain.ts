@@ -133,6 +133,8 @@ import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
+import * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
+import * as OrgCodespacesListOps from "./org-codespaces/org-codespaces-list-ops.ts";
 import * as OrgCodespacesOps from "./org-codespaces/org-codespaces-ops.ts";
 import * as OrgCodespacesSql from "./org-codespaces/org-codespaces-sql.ts";
 import * as WaitingBackupOps from "./reach/waiting-backup-ops.ts";
@@ -693,6 +695,18 @@ function settleOf(body: Json): Usage.SettleBody {
   };
 }
 
+function imagesOf(body: Json): Usage.ImagesBody {
+  if (!isInt(body.repoId) || !isInt(body.bytes))
+    return contract("images takes {repoId, bytes, reservationId?}");
+  if (body.reservationId !== undefined && !isStr(body.reservationId))
+    return contract("reservationId must be a string");
+  return {
+    repoId: body.repoId,
+    bytes: body.bytes,
+    reservationId: body.reservationId,
+  };
+}
+
 function ciChargeOf(body: Json): Usage.CiChargeBody {
   if (!isStr(body.chargeKey) || !isStr(body.period) || !isInt(body.seconds))
     return contract("charge takes {chargeKey, period, seconds}");
@@ -971,7 +985,7 @@ class TenantDomain extends DurableObject<Env> {
       case "issue-types":
         return this.issueTypes(access, key, params, request);
       case "org-codespaces":
-        return this.orgCodespaces(access, key, url, request);
+        return this.orgCodespaces(access, key, params, url, request);
       case "settings":
         return json(
           key === "GET /settings/backup"
@@ -2394,6 +2408,7 @@ class TenantDomain extends DurableObject<Env> {
   private async orgCodespaces(
     access: Tenant.ContextAccess,
     key: string,
+    params: Readonly<Record<string, string>>,
     url: URL,
     request: Request,
   ): Promise<Response> {
@@ -2426,6 +2441,52 @@ class TenantDomain extends DurableObject<Env> {
           chosen: chosen === undefined ? undefined : namedOf(chosen),
         });
         return noContent();
+      }
+      case "GET /codespaces/list": {
+        const cursor = cursorParam(url);
+        const after =
+          cursor === null ? null : OrgCodespacesList.parseCursor(cursor);
+        if (after === undefined)
+          return contract("cursor must be the page before's `next`");
+        return json(
+          OrgCodespacesListOps.list(access, {
+            accountId: url.searchParams.has("accountId")
+              ? requiredIntParam(url, "accountId")
+              : null,
+            after,
+            limit: limitParam(url, PAGE),
+          }),
+        );
+      }
+      case "PUT /codespaces/list/:accountId/:codespaceId": {
+        const is = OrgCodespacesList.parseTold(await readObject(request));
+        if (is === undefined) return contract("not what a codespace is");
+        OrgCodespacesListOps.told(
+          access,
+          param(params, "accountId"),
+          params["codespaceId"] ?? "",
+          is,
+        );
+        return noContent();
+      }
+      case "DELETE /codespaces/list/:accountId/:codespaceId":
+        OrgCodespacesListOps.gone(
+          access,
+          param(params, "accountId"),
+          params["codespaceId"] ?? "",
+        );
+        return noContent();
+      case "POST /codespaces/list/:id/stop": {
+        const { accountId } = await readObject(request);
+        if (typeof accountId !== "number")
+          return contract("accountId must be a person's id");
+        return json(
+          await OrgCodespacesListOps.stop(
+            access,
+            param(params, "id"),
+            accountId,
+          ),
+        );
       }
       default: {
         const { ids } = await readObject(request);
@@ -2595,6 +2656,14 @@ class TenantDomain extends DurableObject<Env> {
         // A crossing of 80% or 100% of the plan's storage is queued with the change that made it.
         storage.transactionSync(() => {
           UsageActor.enqueueCrossing(sql, UsageOps.settle(sql, body, now), now);
+        });
+        return noContent();
+      }
+      case "POST /usage/images": {
+        const body = imagesOf(await readObject(request));
+        // Its crossing is queued with it, as a settle's is.
+        storage.transactionSync(() => {
+          UsageActor.enqueueCrossing(sql, UsageOps.countImages(sql, body), now);
         });
         return noContent();
       }

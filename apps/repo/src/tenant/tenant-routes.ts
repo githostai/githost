@@ -1125,6 +1125,17 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "usage",
     method: "POST",
+    path: "/usage/images",
+    accepts: [service(["repo"], "usage")],
+    subrequests: 0,
+    summary:
+      "The bytes of images this payer or its agents have in the comments of someone else's public repository, {repoId, bytes, reservationId?}: a total, so a repeat counts nothing twice, and 0 once they're gone.",
+    // The reservation with its index, the repository's row, the totals and the limits; and a notice queued when it crosses 80% or 100%.
+    rows: { read: 12, written: 8 },
+  },
+  {
+    aspect: "usage",
+    method: "POST",
     path: "/usage/ci/admit",
     accepts: [service(["repo"], "admit")],
     subrequests: 0,
@@ -1354,6 +1365,47 @@ const TENANT_ROUTES: readonly Route[] = [
       "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
     rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
   },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/list",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The codespaces on the organization's private and internal repositories, and those given its secrets, last used first (an owner): {codespaces, total, next}, everyone's or ?accountId='s (?cursor=&limit=). Each: id, accountId, repoId, size, state, stateAt (since when), madeAt, usedAt (when it last came up), git (null: nobody has looked), secrets (names), and `access`, whether its person may use codespaces there now.",
+    // Each on the page is judged by the rule; one person's are counted, a row each.
+    rows: { read: 60, written: 0, each: { read: 20, written: 0, most: 100 } },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "PUT",
+    path: "/codespaces/list/:accountId/:codespaceId",
+    accepts: [service(["auth"], "codespace-told")],
+    subrequests: 0,
+    summary:
+      "What a person's codespace is now, told by their Account: {seq, repoId, size, state, stateAt, madeAt, usedAt, git, secrets}. 204; an older seq changes nothing, and one on a public repository with none of the organization's secrets is kept off the owners' list.",
+    rows: { read: 15, written: 10 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "DELETE",
+    path: "/codespaces/list/:accountId/:codespaceId",
+    accepts: [service(["auth"], "codespace-told")],
+    subrequests: 0,
+    summary:
+      "It's deleted, or on the organization's repository no more, told by its person's Account. 204, again too.",
+    rows: { read: 15, written: 10 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "POST",
+    path: "/codespaces/list/:id/stop",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{accountId} (an owner): {accountId, codespaceId, claim, codespace}, the claim being S(repo, codespace-stop/<organization>/<codespace>) at auth, for the owner: it stops that one and does nothing else. In the audit log. 404 for one that isn't that person's, or isn't on a repository here.",
+    rows: { read: 40, written: 12 },
+  },
   // settings: what someone set here, for the instance's backup
   {
     aspect: "settings",
@@ -1362,9 +1414,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default; and codespaces: {visibility, chosen}, who may use them on an organization's private repositories, null for a person.",
-    // And each person chosen for codespaces.
-    rows: { read: 40, written: 0, each: { read: 1, written: 0, most: 1_000 } },
+      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
+    rows: { read: 40, written: 0 },
   },
   {
     aspect: "settings",
@@ -1373,13 +1424,8 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "instance-restore")],
     subrequests: 0,
     summary:
-      "The same put back, by the instance's restore alone: the issue types in place of the ones here, under their own numbers, each limit, and who may use codespaces. Answers as GET; the same again changes nothing. 409 for other issue types than the ones here once the organization has a repository; 422 malformed.",
-    // And each person chosen for codespaces, before and after.
-    rows: {
-      read: 150,
-      written: 150,
-      each: { read: 10, written: 6, most: 2_000 },
-    },
+      "The same put back, by the instance's restore alone: the issue types in place of the ones here, under their own numbers, and each limit. Answers as GET; the same again changes nothing. 409 for other issue types than the ones here once the organization has a repository; 422 malformed.",
+    rows: { read: 150, written: 150 },
   },
   // places
   {
@@ -1609,11 +1655,12 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Ordered items from another Tenant's outbox, applied once each. Answers {applied} or {resendFrom}.",
-    // Measured at 2 and 9 for one item, 7 and 30 for five.
+    // Measured at 2 and 9 for one item, 7 and 30 for five; an agent's act also dates its owner's row
+    // (acted_elsewhere and its index), 1 read and up to 3 written.
     rows: {
       read: 4,
       written: 4,
-      each: { read: 2, written: 6, most: MAX_RECEIVE_ITEMS },
+      each: { read: 3, written: 9, most: MAX_RECEIVE_ITEMS },
     },
   },
   {
@@ -1877,8 +1924,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent homed here.",
-    rows: { read: 40, written: 0 },
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
+    // At its home, 32 at most. At another owner's, each repository named is checked once, about 5 rows and a
+    // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
+    rows: { read: 140, written: 0 },
   },
   {
     aspect: "status",
