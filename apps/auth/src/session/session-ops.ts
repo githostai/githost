@@ -918,9 +918,24 @@ function setRest(
   live: Session.Ref,
   rest: Session.Rest,
 ): void {
-  const before = asksOf(GoalSql.selectRest(context.sql, live));
-  GoalSql.setRest(context.sql, live, rest);
-  if (!sameAsk(asksOf(rest), before)) recordNow(context);
+  const prior = GoalSql.selectRest(context.sql, live);
+  const before = asksOf(prior);
+  const asks = asksOf(rest);
+  const same = sameAsk(asks, before);
+  // The same ask still standing keeps the time it was first said: its page counts "Waiting for you"
+  // from it, as its home's row does (githost#684), whatever else the rest now says beside it. Not from
+  // before its goal last moved (a "not yet", a new version), whose rest goes with it (goal-ops restFor):
+  // said again since, it's said anew. The goal is read only then, so a rest that changes costs no more rows.
+  const keeps =
+    same && asks !== null && prior !== null && goalStill(context, prior.at);
+  GoalSql.setRest(context.sql, live, keeps ? { ...rest, at: prior.at } : rest);
+  if (!same) recordNow(context);
+}
+
+// Whether the agent's goal hasn't moved since `at`: no goal, or one last moved at or before it.
+function goalStill(context: Account.Context, at: number): boolean {
+  const goal = GoalSql.select(context.sql, context.entity.accountId);
+  return goal === undefined || at >= goal.stateAt;
 }
 
 /**
@@ -4801,6 +4816,13 @@ async function portsOpen(
       type: typeof said.type === "string" ? said.type : "forbidden",
       message: said.message,
     });
+  console.error(
+    "session/ports: the machine's answer",
+    agent.accountId,
+    res.status,
+    typeof said.type === "string" ? said.type : typeof body,
+    typeof said.message === "string" ? said.message.slice(0, 200) : "",
+  );
   throw new HttpError({
     status: 502,
     type: "machine-unanswered",
