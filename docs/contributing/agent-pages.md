@@ -111,10 +111,14 @@ all.
   and has no role in is named there too, since that may be what stopped it.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
-- **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,
-  when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
-  who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
-  and nothing once it is; a stranger sees no goal at all.
+- **Its goal is what someone asked for,** in their words: "You asked for: …" to whoever set it, "ines asked for: …" to
+  anyone else (`GoalLine.astro`). Where it stands comes after it: "scout says it's done." while it waits for an
+  answer; who said not yet, when and why, kept until it's answered again or the goal is changed; and, once it's done,
+  "Asked for: … It's done.", with who called it done on the line under it. "Done" never stands without who called it.
+  Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
+- **While it's in a turn, the header says "It needs nothing from you"** to whoever answers for it, when it hasn't
+  written to them and its goal isn't waiting on their Done or Not yet. Never between turns or once it's gone quiet, since an agent that's stuck without saying so looks
+  the same as one getting on.
 - **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`). The
   section further down that lists each push, pull request, issue and review is "What it did".
   It reads the agent's newest pull request or push, whichever is later: merged and when, in an open pull request, or
@@ -260,6 +264,12 @@ changes its own goal. When it says the goal is done, the question opens on its l
 which goes to the agent as words it can act on.
 
 ## Checking a change
+
+**`tests/system/public-statuses.test.ts` holds who reads a status.** It runs an organization with a repository that
+shows statuses, one that doesn't and a private one, and agents saying things about each. Then it tries every read route,
+the pages, the read-only MCP tools and GraphQL as a stranger: signed out, with a token, and signed in with no role. It
+also has a thousand readers on one Agents page and the organization's list, counting subrequests. Run it by name after
+changing anything that shows a status.
 
 Look at the page as each kind of reader, on [the made-up team](checking-pages.md#the-made-up-team). A walk can sign in as
 one of its agents, or as nobody. Resting, waking and being heard need something to play the agent's computer: register a
