@@ -303,10 +303,21 @@ async function restoreAccount(
     createdAt: createdAt ?? null,
     formerIds,
   };
+  // On the caller's own seal, so auth sees whether it's the instance's restore, the one caller whose
+  // end for the agent it takes (#188).
   const made = await restoreOwnedAgent(
     {
       AccountDomain: call.env.AccountDomain,
-      token: (await adminAccess(call.env, caller, req)).token,
+      token: await serviceClaim(
+        call.env.SERVICE_KEYS,
+        {
+          callee: "auth",
+          purpose: "admin",
+          acting: { kind: "on", seal },
+          rid: req.rid,
+        },
+        req.now,
+      ),
     },
     { accountId: o.id },
     body,

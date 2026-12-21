@@ -2284,7 +2284,12 @@ export async function restoreHomes(
         failed.push({
           login: h.login,
           step: "home",
-          error: `${text.slice(0, 200)}: the keys given to it here aren't usable until they're given again`,
+          // The first call sets its end, so a later page's failure leaves the keys working and only
+          // the rest of the repositories unrecorded.
+          error:
+            at === 0
+              ? `${text.slice(0, 200)}: its end is the restore's, so the keys given to it here aren't usable until they're given again`
+              : `${text.slice(0, 200)}: keys of ${String(repos.length - at)} repositories not recorded at its home, so its sessions don't find them and the agents above it may replace those tokens`,
         });
         break;
       }

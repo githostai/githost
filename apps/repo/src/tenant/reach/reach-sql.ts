@@ -2444,7 +2444,7 @@ function grantRowOf(row: StoredGrantRow): GrantRow {
 }
 
 /**
- * An agent's end as its backup has it, in place of any this home took during the restore (POST
+ * An agent's end as its backup has it, in place of any this home took during the restore (PUT
  * /reach/grants/:accountId/backup). False where the home holds no grant row for it.
  */
 function setEndedAt(

@@ -2135,6 +2135,13 @@ async function restoreOwned(
   const owner = context.entity;
   if (owner.type === "Bot")
     throw invalid("An agent's agents are made by its owner");
+  // The end its backup carried is taken from the instance's restore alone (githost#188): it decides
+  // which keys the agent's home holds over, so a site administrator's own word doesn't set it.
+  if (
+    body.endedAt !== undefined &&
+    AccountOps.principalOf(access)?.credential.kind !== "instance-restore"
+  )
+    throw forbidden("An agent's end is restored by the instance's restore");
   const asked =
     body.creator === null
       ? undefined
@@ -2188,12 +2195,13 @@ async function restoreOwned(
 /** The site administrator a restore's S(api, admin) acts for (the route accepts nothing else). */
 function restoringAdmin(access: Account.ContextAccess): number {
   const { caller } = access;
-  if (
-    caller.kind === "claims" &&
-    caller.opened.claims.kind === "service" &&
-    caller.opened.claims.acting.kind === "for"
-  )
-    return caller.opened.claims.acting.id;
+  if (caller.kind === "claims" && caller.opened.claims.kind === "service") {
+    const { acting } = caller.opened.claims;
+    if (acting.kind === "for") return acting.id;
+    // api acting on the administrator's own seal, the instance's restore's or their sign-in's.
+    if (acting.kind === "on" && acting.claims.kind === "user")
+      return acting.claims.id;
+  }
   throw new HttpError({
     status: 403,
     type: "forbidden",

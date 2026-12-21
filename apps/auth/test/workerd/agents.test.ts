@@ -768,18 +768,32 @@ describe("a site administrator sets a restored agent's grant once", () => {
     version: null,
   });
 
-  it("tells its home the end the backup carried, with its first grant, and refuses one that isn't a time (#188)", async () => {
+  it("tells its home the end the backup carried, with its first grant, from the instance's restore alone, and refuses one that isn't a time (#188)", async () => {
     await makeWorld(AGENTS_FIXTURES.rebuild);
-    const firstGrant = async (name: string, endedAt?: unknown) => {
-      const made = await at(ACCOUNTS.person, "POST", "/agents/restore", {
-        name,
-        displayName: null,
-        creator: "mona",
-        grant: "pending",
-        token: false,
-        mayStart: true,
-        ...(endedAt === undefined ? {} : { endedAt }),
-      });
+    // The instance's restore, as api seals it (admin/instance-restore.ts).
+    const restoring = await serviceSeal("api", "admin", {
+      on: await principalSeal("admin", "restore"),
+    });
+    const firstGrant = async (
+      name: string,
+      endedAt?: unknown,
+      token = restoring,
+    ) => {
+      const made = await at(
+        ACCOUNTS.person,
+        "POST",
+        "/agents/restore",
+        {
+          name,
+          displayName: null,
+          creator: "mona",
+          grant: "pending",
+          token: false,
+          mayStart: true,
+          ...(endedAt === undefined ? {} : { endedAt }),
+        },
+        token,
+      );
       const id = field(made.body, "agent", "accountId");
       if (typeof id !== "number") return made.status;
       // What its home was told: the delivery to the owner's Tenant (worker.ts's fake records it).
@@ -808,6 +822,14 @@ describe("a site administrator sets a restored agent's grant once", () => {
     // A backup that can't say tells its home nothing: the empty grant is the end there.
     expect(await firstGrant("unsaid")).not.toHaveProperty("restoredEnd");
     expect(await firstGrant("garbled", "yesterday")).toBe(422);
+    // A site administrator's own seal sets no end: only the restore's does.
+    expect(
+      await firstGrant(
+        "admin-said",
+        1_500,
+        await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
+      ),
+    ).toBe(403);
   });
 
   it("sets it while it's the restore's empty grant, then refuses (409)", async () => {
