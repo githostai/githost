@@ -92,7 +92,7 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
     <meta name="twitter:card" content="summary_large_image" />
     <LocalTimes />
   </head>
-  <body>
+  <body data-answered={Astro.request.method === "POST" ? "" : undefined}>
     <a class="skip" href="#main">Skip to content</a>
     {readerHeader !== undefined ? (
       <DocsHeader server:defer path={Astro.url.pathname.replace(/\.html$/, "")} label={readerHeader}>
@@ -128,6 +128,9 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
     </footer>
     <script>
       import { landOnTab } from "../lib/tab-strip.ts";
+      import { sayTyped } from "../lib/typed-fields.ts";
+      // Every form says what was typed in it as it's sent, so a save that's refused can give it back.
+      sayTyped(document.body.dataset["answered"] !== undefined);
       // Progressive enhancement only: every menu (a popover) and the drawer (a <dialog>) work
       // without this.
       // 1. After a form post redirects back, move focus to its outcome (data-focus-on-load), so
