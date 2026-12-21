@@ -11199,6 +11199,17 @@ jobs:
           (declined.location ?? "").includes("did=declined"),
         `decline: ${declined.status}`,
       );
+      // Answered, its page sends whoever comes back to it to the keys, saying why.
+      const gone = await get(askPage);
+      expect(
+        gone.status === 303 && (gone.location ?? "").includes("did=ask-gone"),
+        `an answered ask: ${gone.status}`,
+      );
+      const told = await get(gone.location ?? page);
+      expect(
+        text(told.html).includes("That ask isn't waiting any more."),
+        "an answered ask: the keys page doesn't say why it's there",
+      );
       await audited(page, one.html);
 
       // Someone who can open the repository but not manage it: told so, and shown nothing of its
