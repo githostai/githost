@@ -3489,7 +3489,28 @@ impl Runner {
             self.stopped_elsewhere.store(true, Ordering::SeqCst);
             self.say_here(crate::standing_by::STOPPED_ELSEWHERE);
         }
+        // Pressed on a page, not typed here: githost-runner is put in front where its person can see it,
+        // in a terminal of its own beside whatever they have open, so a sign-in it needs is there.
+        if said.is_none() && !was && self.opens_on_runner(false) {
+            self.open_runner();
+        }
         more
+    }
+
+    /// githost-runner in a new terminal for whoever has one open here (machine_door.rs `open_running`).
+    fn open_runner(&self) {
+        #[cfg(unix)]
+        if let Some(door) = self.machine_door.lock().unwrap().clone() {
+            let home = self.home.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = door.open_running("githost-runner") {
+                    record(
+                        &home,
+                        json!({ "warning": format!("githost-runner's terminal: {e}") }),
+                    );
+                }
+            });
+        }
     }
 
     /// In a codespace that has just come up: ask githost whether it stands by. Its disk may be from before
