@@ -582,7 +582,7 @@ try {
     stops.html.includes("Rename your lead") && !stops.html.includes(">Go on<"),
     "it leads back to rename the lead, and offers no Go on, which would stop the same way",
   );
-  const stoppedAt = (lost === 0 ? one : two) ?? "";
+  const stoppedAt = lost === 0 ? one : two;
   await shoot("10-rename", stoppedAt);
   const renameForm = await page(
     `/new/program?proposal=${stoppedAt.split("/").at(-1) ?? ""}`,

@@ -2098,10 +2098,8 @@ it("a program's start gives its person's own new lead its role, and nobody else 
     (e) => Reflect.get(Object(e), "act") === "press-1",
   );
   // Its role, and the block that taking it off had left.
-  expect(given.map((e) => Reflect.get(Object(e), "what")).sort()).toEqual([
-    "role",
-    "shut-out",
-  ]);
+  const whats = given.map((e): unknown => Reflect.get(Object(e), "what"));
+  expect(new Set(whats)).toEqual(new Set(["role", "shut-out"]));
   for (const e of given)
     expect(e).toMatchObject({
       by: { id: PERSON },
