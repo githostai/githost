@@ -2060,6 +2060,7 @@ impl Runner {
             strict_mcp: cfg.strict_mcp,
             resume_repeats_flags: cfg.resume_repeats_flags,
             no_caps: std::sync::atomic::AtomicBool::new(false),
+            bare: cfg.codespace(),
         };
         let api = Client::new(cfg.runner_host(), runner_token);
         let exe = crate::walls::this_program(&home, &cfg.root(&home));
@@ -4700,7 +4701,7 @@ impl Runner {
         }
         let env = self.base_env();
         crate::walls::claude_ready(&self.cfg.claude, &env)?;
-        let no = crate::walls::sandbox_runs(&env).err();
+        let no = crate::walls::sandbox_runs(&env, self.claude.caps(false)).err();
         if self.cfg.codespace() {
             // No agent works here unwalled: the person's own terminal and sign-ins share this machine,
             // and nobody is here to choose otherwise. Said in the report too (`sandbox_refused`), so githost
@@ -9734,19 +9735,22 @@ mod tests {
             std::fs::create_dir_all(d.join(f)).unwrap();
         }
         std::fs::write(d.join("person/.git-credentials"), "x").unwrap();
-        let mut r = Runner::new(d.join("person/.githostd"), Config::default(), "t", None);
-        {
-            let m = Arc::get_mut(&mut r).unwrap();
-            m.person = d.join("person");
-            m.cfg.container = Some(crate::config::Container {
+        let cfg = Config {
+            container: Some(crate::config::Container {
                 codespace: true,
                 gateway: "http://gateway.internal".into(),
                 save_secs: 60,
                 claude_token: false,
                 login_door: String::new(),
-            });
-        }
+            }),
+            ..Config::default()
+        };
+        let mut r = Runner::new(d.join("person/.githostd"), cfg, "t", None);
+        Arc::get_mut(&mut r).unwrap().person = d.join("person");
         assert!(r.cfg.walled());
+        // Every claude command there, and so each session, with no capabilities and none to gain.
+        assert_eq!(r.claude.caps(false), crate::caps::Caps::None);
+        assert_eq!(r.claude.caps(true), crate::caps::Caps::None);
         *r.mcp.lock().unwrap() = Some("http://127.0.0.1:9/mcp".into());
         let s: Session = serde_json::from_value(json!({
             "session": "s1", "agent": { "login": "o/a" },
@@ -10682,7 +10686,13 @@ mod tests {
     fn a_report_says_whether_this_computer_takes_workflow_jobs() {
         let home = std::env::temp_dir().join(format!("githostd-wf-said-{}", std::process::id()));
         let r = Runner::new(home.clone(), Config::default(), "t", None);
-        assert!(r.said()["workflows"]["refused"].is_null());
+        // Windows has no job runner yet (workflows_windows.rs), so it says why it takes none.
+        let refused = &r.said()["workflows"]["refused"];
+        if cfg!(unix) {
+            assert!(refused.is_null(), "{refused}");
+        } else {
+            assert!(refused.is_string(), "{refused}");
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 

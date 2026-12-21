@@ -152,18 +152,6 @@ function instanceFile(): string {
       name: `t1-${w.role}`,
       resources: {
         ...r,
-        // Chosen per instance by selfhost; any ids do here.
-        ratelimits: r.ratelimits.map((l) => ({
-          ...l,
-          namespaceId:
-            l.binding === "AnonLimiter"
-              ? "9001"
-              : l.binding === "GitLimiter"
-                ? "9003"
-                : l.binding === "GitStartLimiter"
-                  ? "9004"
-                  : "9002",
-        })),
         containers: r.containers.map((c) => ({
           ...c,
           name: `t1-${c.name}`,

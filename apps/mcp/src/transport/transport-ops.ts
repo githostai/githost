@@ -32,6 +32,7 @@ import type { Bindings } from "../cloudflare.ts";
 import { publicOrigin, wwwAuthenticate } from "../metadata/metadata.ts";
 import * as SessionClient from "../session/session-client.ts";
 import * as Session from "../session/session.ts";
+import * as Listing from "./listing.ts";
 import { noRepository, reads as readsRepo } from "../tools/collab-kit.ts";
 import { diskImage } from "../tools/image-kit.ts";
 import { ALL_TOOLS, callableBy, describe, toolsFor } from "../tools/tools.ts";
@@ -66,6 +67,7 @@ import {
 import { leftOutNotice } from "@githost/rest/bodies";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { noteCaller } from "../request-log.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** The header a 2025 client sends its session id back in. */
 const SESSION_HEADER = "mcp-session-id";
@@ -207,9 +209,16 @@ async function initialize(call: McpCall): Promise<Response> {
     serverInfo: serverInfo(publicOrigin(call.env, call.url)),
     instructions: said(call, views),
   });
-  // A person's connection only (an agent's token never gets one, as today): what its client
-  // advertised, kept in a session whose random id it sends back on every request.
-  if (!connector) return answer;
+  // Every session id begins with a hash of the list this caller was given, so a changed list is a
+  // session githost doesn't know (listing.ts). An agent's is kept nowhere. A person's connection's
+  // also keeps what its client advertised, in a session it names on every request.
+  if (!connector) {
+    answer.headers.set(
+      SESSION_HEADER,
+      await Listing.sessionIdFor(false, undefined),
+    );
+    return answer;
+  }
   const sessionId = Session.newSessionId();
   // One call: the session's construction.
   await SessionClient.open(
@@ -220,7 +229,10 @@ async function initialize(call: McpCall): Promise<Response> {
       drawsViews: views,
     },
   );
-  answer.headers.set(SESSION_HEADER, sessionId);
+  answer.headers.set(
+    SESSION_HEADER,
+    await Listing.sessionIdFor(true, sessionId),
+  );
   return answer;
 }
 
@@ -445,7 +457,9 @@ async function callTool(call: McpCall): Promise<Response> {
       200,
       call.rpc.id,
       -32602,
-      "unknown tool: " + (name !== "" ? name : "(none)"),
+      "unknown tool: " +
+        (name !== "" ? name : "(none)") +
+        ". If your list of githost's tools names it, the list is older than this githost: reconnect githost's MCP server to read it again",
     );
   const args = named(
     tool.inputSchema,
@@ -564,11 +578,14 @@ async function sessionOf(
     -32001,
     "session not found: initialize again",
   );
-  if (!Session.isSessionId(id)) return gone;
+  // Of a list older than this caller's now: initializing again reads the new one (githost#710).
+  const named = await Listing.storedOf(isConnector(call.caller.principal), id);
+  if (named === "stale") return gone;
+  if (named.stored === undefined) return undefined;
   try {
     // One call: the session's read, which also marks it used.
     return await SessionClient.seen(await sessionAccess(call), {
-      sessionId: id,
+      sessionId: named.stored,
     });
   } catch (error) {
     if (statusOf(error) === 404) return gone;
@@ -592,7 +609,7 @@ async function postMcp(
   const credential = bearerOf(request.headers.get("authorization"));
   if (credential === undefined) {
     // No credential is one that hasn't verified: the address is charged (the limiter, one call).
-    if (!(await chargeAddress(env.AnonLimiter, ip)))
+    if (!(await chargeAddress(limitOn(env.LimitDomain, "AnonLimiter"), ip)))
       return limited(null, ANON_PERIOD_S);
     return unauthorized(
       env,

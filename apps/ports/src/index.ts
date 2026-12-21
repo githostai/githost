@@ -14,6 +14,7 @@ import { Grants, serve, type PortsDeps } from "./serve.ts";
 import { portClaim } from "./sign.ts";
 import { relay } from "./socket.ts";
 import { watched } from "./watch.ts";
+import { limitOn } from "@githost/lib/limits";
 
 const grants = new Grants();
 
@@ -35,7 +36,7 @@ function depsOf(env: PortsEnv, req: Request, rid: string): PortsDeps {
     githost: env.PUBLIC_ORIGIN,
     admit: async () =>
       await chargeVerify(
-        env.VerifyLimiter,
+        limitOn(env.LimitDomain, "VerifyLimiter"),
         req.headers.get("cf-connecting-ip"),
       ),
     takePass: async (at, code, state) => {

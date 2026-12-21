@@ -658,7 +658,7 @@ fn join(
     let env: Vec<_> = std::env::vars().collect();
     let claude = config::Config::load(home).unwrap_or_default().claude;
     let ready = githostd::walls::claude_ready(&claude, &env);
-    let no_sandbox = githostd::walls::sandbox_runs(&env)
+    let no_sandbox = githostd::walls::sandbox_runs(&env, githostd::caps::Caps::Kept)
         .err()
         .map(|n| n.why().to_string());
     // A project's own home is for the folder it was joined in, which may be above this one

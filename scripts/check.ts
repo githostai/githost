@@ -10,12 +10,14 @@
 // processor, where 20 of 22 failed checks had failed on lint or types after half an hour in line (2026-12-20).
 //
 // The source scans, the format of its files, lint over them and all that imports them, the types of
-// the packages those are in, and the tests that bear on it (scripts/bearing.ts). A change to styles, words or docs runs only the docs' own suites. Three kinds
+// the packages those are in, and the tests that bear on it (scripts/bearing.ts). A change to styles, words or docs runs only the docs' own suites. Four kinds
 // of change bring a guard of their own, since a miss reaches stored data or stops everyone's build:
 // - apps/repo's code or migrations: every Domain's alarm budget, that an export accounts for
 //   every table, and that no aspect leaves the migrations;
 // - any migration: packages/rest's suite, which runs its queries on the directory's real schema;
 // - crates/: clippy over the workspace, and the touched crates' own tests.
+// - what an image is built from (a Cargo.toml or Cargo.lock, a Dockerfile, .dockerignore, images.ts): the selfhost suite,
+//   whose image-tags test catches a crate a Dockerfile stubs.
 // What the config decides (config/check.ts) runs when config changed, when a route table did (it holds each route's
 // subrequests under the limit, which only production enforces), or when a changed file imports the directory's
 // modules, whose one-writer rule it holds (a read of directory/d1 from packages/rest reached main past every check).
@@ -357,6 +359,17 @@ if (
       ...[...crates].flatMap((c) => ["-p", c]),
     );
 }
+// What an image is built from: its tag must hash every crate a binary reaches, or the image builds from stubs and
+// fails (#463 gave githostd two crates its Dockerfile stubbed, and nothing here ran the test that says so). About 45 s.
+if (
+  !noTests &&
+  changed.some((f) =>
+    /(?:^|\/)(?:Cargo\.toml|Cargo\.lock|[^/]*Dockerfile|\.dockerignore)$|^scripts\/selfhost\/images\.ts$/.test(
+      f,
+    ),
+  )
+)
+  step("selfhost", "node", "tests/selfhost/run.ts", "--no-build");
 
 // The pages' own checker starts from nothing each time: 409 of the 509 s a look after a merge took on the shared Mac
 // (2026-12-20). The whole check has it, and main's run of every suite.

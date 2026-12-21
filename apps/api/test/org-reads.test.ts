@@ -64,7 +64,7 @@ describe("an organization's member and team reads", () => {
         // The route's own calls are exactly its rest function's bound: none grows with the data. The
         // caller's fixed calls (routes.ts CALLER_CALLS) are the limiter and auth (3), and found()'s
         // retry, which a directory with no replica never makes.
-        expect(routeCalls(inside)).toBe(boundOf(route) - 3 - FOUND_RETRIES);
+        expect(routeCalls(inside)).toBe(boundOf(route) - 2 - FOUND_RETRIES);
       },
     );
   }
