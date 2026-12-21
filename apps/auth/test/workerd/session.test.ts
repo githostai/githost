@@ -5292,8 +5292,9 @@ describe("what a move writes (#373)", () => {
     expect(first.written).toBe(4);
     // What it reads (#373): the agent, its session, its open session once for the compact state, the
     // run and what stops it, the stream's cursor and the queue. Before the open session was read once
-    // and the run's delivery queued without reading the cursor again: 28, 28 and 27.
-    expect([asleep.read, running.read, first.read]).toEqual([19, 19, 19]);
+    // and the run's delivery queued without reading the cursor again: 28, 28 and 27. Before the
+    // session was read once for the move and whether its home was told a moment with it: 19 each.
+    expect([asleep.read, running.read, first.read]).toEqual([17, 17, 17]);
   });
 });
 
