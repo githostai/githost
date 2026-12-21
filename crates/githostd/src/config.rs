@@ -274,7 +274,7 @@ impl Config {
             // on Opus with a key and on Sonnet with a sign-in token.
             // In a codespace the person's own sign-in pays, so it's as on their computer: Claude Code's
             // default for that sign-in.
-            model: (!codespace).then(|| "claude-opus-5-5".into()),
+            model: (!codespace).then(|| "claude-opus-5-6".into()),
             effort: (!codespace).then(|| "medium".into()),
             // Every container is a new githostd, which takes the session it wakes back from githost
             // and can't know what it was launched with. It launches each one with the plugin, so

@@ -18,7 +18,7 @@ import RecentPushes from "../../../../components/collab/RecentPushes.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import { kindOf, ms, ownersOf, type PageNaming, sentenceName } from "../../../../lib/collab";
 import { waitOf } from "../../../../lib/pull-row";
-import { comparePath, pageWhere, projectsPath, pullPath, queuePath, repoIssuesPath, repoParam, repoPullsPath } from "../../../../lib/format";
+import { comparePath, labelsPath, milestonesPath, pageWhere, projectsPath, pullPath, queuePath, repoIssuesPath, repoParam, repoPullsPath } from "../../../../lib/format";
 import { viewerCan } from "../../../../lib/can";
 import { cursorAt, cursorLinks, withCursor } from "../../../../lib/cursor-trail";
 import { OPEN_PULLS_LISTED } from "../../../../lib/code-home";
@@ -95,7 +95,7 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
 <Layout title={`Pull requests · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: nOpen }}>
   <div class="stack-lg">
     <PageHeader title="Pull requests" named>
-      {(canOpen || queued.length > 0) && <Fragment slot="actions">{queued.map((b) => <Button href={queuePath(name, b)} icon="git-merge"><span>View <span class="mono">{b}</span>'s queue</span></Button>)}{canOpen && <Button variant="primary" href={comparePath(name, repo.defaultBranch?.replace(/^refs\/heads\//, ""))} icon="git-pull-request">New pull request</Button>}</Fragment>}
+      <Fragment slot="actions"><Button href={labelsPath(name)} icon="tag">Labels</Button><Button href={milestonesPath(name)} icon="milestone">Milestones</Button>{queued.map((b) => <Button href={queuePath(name, b)} icon="git-merge"><span>View <span class="mono">{b}</span>'s queue</span></Button>)}{canOpen && <Button variant="primary" href={comparePath(name, repo.defaultBranch?.replace(/^refs\/heads\//, ""))} icon="git-pull-request">New pull request</Button>}</Fragment>
     </PageHeader>
     <RecentPushes repo={name} base={repo.defaultBranch} pushes={pushes} />
     <ListNote />

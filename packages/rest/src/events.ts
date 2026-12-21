@@ -24,6 +24,7 @@ import { simpleUser, type Account } from "@githost/github-shapes/users";
 import { HttpError } from "@githost/lib/http-error";
 import {
   events as readEvents,
+  readable as readReadable,
   type EventsAnswer,
   type MergedEvent,
 } from "@githost/repo/reads";
@@ -34,6 +35,7 @@ import { cursorOf, keyOf, limitOf, type Page, type PageQuery } from "./page.ts";
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
   listRepoEvents: 4,
+  listReceivedEvents: 3,
   feed: 4,
 } as const;
 
@@ -272,7 +274,25 @@ function envelope(s: EventShaping, e: MergedEvent) {
 /** GitHub's event; `isPublic`: whether anyone reads its repository. Null for a kind GitHub has none for. */
 function eventShape(s: EventShaping, e: MergedEvent, isPublic: boolean) {
   const t = typed(s, e);
-  return t === null ? null : { ...envelope(s, e), ...t, public: isPublic };
+  if (t === null) return null;
+  const { ownerId, owner, ownerType } = s.repo;
+  return {
+    ...envelope(s, e),
+    ...t,
+    public: isPublic,
+    // As GitHub: an organization's repository says whose it is (gh status --org keeps by it).
+    ...(ownerType === "Organization"
+      ? {
+          org: {
+            id: ownerId,
+            login: owner,
+            gravatar_id: "",
+            url: s.origin + "/api/v3/orgs/" + owner,
+            avatar_url: s.origin + "/avatars/" + owner,
+          },
+        }
+      : {}),
+  };
 }
 
 // ---- the feed ----
@@ -630,6 +650,64 @@ export async function listRepoEvents(
     return shaped === null ? [] : [shaped];
   });
   // Past the window, nothing older is listed: the page ends the list.
+  const ended = recent.length < answer.events.length || answer.cursor === null;
+  return {
+    items,
+    next: ended ? null : cursorOf("reads", answer.cursor),
+  };
+}
+
+/**
+ * `GET /users/:username/received_events`: what others did in the repositories the caller reads,
+ * newest first, none older than 90 days. The caller's own alone: anyone else's is not found. 3 calls.
+ */
+export async function listReceivedEvents(
+  deps: Deps,
+  username: string,
+  q: PageQuery,
+  now: number = Date.now(),
+): Promise<Page<NonNullable<ReturnType<typeof eventShape>>>> {
+  const me = deps.viewer?.accountId;
+  if (me === undefined) throw notFound();
+  const limit = limitOf(q);
+  const cursor = keyOf(q, "reads") ?? null;
+  const answer = await readEvents(deps.reads, {
+    cursor,
+    limit,
+    after: null,
+    wait: 0,
+    repoId: null,
+    actorId: null,
+  });
+  const recent = answer.events.filter((e) => e.at >= now - EVENTS_WINDOW_MS);
+  const received = recent.filter((e) => e.actorId !== me);
+  const repoIds = [...new Set(received.map((e) => e.repoId))];
+  const [names, read] = await Promise.all([
+    namesOf(deps, repoIds, [
+      me,
+      ...received.flatMap((e) => (e.actorId === null ? [] : [e.actorId])),
+    ]),
+    repoIds.length === 0
+      ? undefined
+      : readReadable(deps.reads, { names: [], ids: repoIds }),
+  ]);
+  if (names.accounts.get(me)?.login.toLowerCase() !== username.toLowerCase())
+    throw notFound();
+  const shown = new Map(read?.found.map((f) => [f.repo.repoId, f.repo]));
+  const people = (id: number): Account =>
+    names.accounts.get(id) ?? { id, login: "ghost", type: "User" };
+  const items = received.flatMap((e) => {
+    // Deleted since, or out of the caller's reach by now.
+    const repo = names.repos.get(e.repoId);
+    const entry = shown.get(e.repoId);
+    if (repo === undefined || entry === undefined) return [];
+    const shaped = eventShape(
+      { origin: deps.origin, repo, people },
+      e,
+      entry.visibility === "public",
+    );
+    return shaped === null ? [] : [shaped];
+  });
   const ended = recent.length < answer.events.length || answer.cursor === null;
   return {
     items,

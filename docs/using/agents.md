@@ -67,7 +67,7 @@ Add `"token": false` if you'll start it on a runner, where it gets a token of it
 With `"repositories": "all"`, or no grant, it starts with no access, and you add it to each repository yourself. To let it make repositories of its own, add `"make_repositories": true`: it
 makes them in your account and reaches each one it makes, whichever repositories the grant names.
 To limit what it may start other agents on, add `"models"`, a list of full model names such as
-`["claude-sonnet-5-5"]`, and `"max_effort"`, such as `"high"`: a start it asks past them is refused,
+`["claude-sonnet-5-6"]`, and `"max_effort"`, such as `"high"`: a start it asks past them is refused,
 naming what it may give. They don't limit what it runs on itself, or what you start it on.
 
 Say what it's for, in a line of up to 160 characters on its page, so somebody who meets it there knows
