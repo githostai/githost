@@ -4,6 +4,7 @@
 pub mod api;
 pub mod cause;
 pub mod changes;
+pub mod choice;
 pub mod claude_login;
 pub mod cli;
 pub mod clones;
