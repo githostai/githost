@@ -110,9 +110,10 @@ function refusedNow(
   now: number,
 ): MachineTime.Refused | null {
   const refused = refusal(context, now);
-  return refused?.planLimit === undefined
-    ? null
-    : { message: refused.message, limit: refused.planLimit };
+  if (refused?.planLimit === undefined) return null;
+  const { planLimit, message } = refused;
+  const until = planLimit.until ?? MachineTimeOps.monthEnd(now);
+  return { message, limit: { ...planLimit, until } };
 }
 
 /** As refusal(), for `runnerId`'s start: refused, it waits, and is told when the limit lifts. */
