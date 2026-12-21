@@ -342,7 +342,11 @@ import Icon from "../Icon.astro";
     if (drag === null) return;
     const hit = document.elementFromPoint(x, y);
     if (hit === null) return;
-    const zone = hit.closest<HTMLElement>("[data-pj-drop]");
+    // Under a short column is still that column: a card dragged from low in a long one lands at its end.
+    const zone =
+      hit.closest<HTMLElement>("[data-pj-drop]") ??
+      (hit.closest(".pj-cols") === null ? undefined : [...drag.board.querySelectorAll<HTMLElement>("[data-pj-drop]")].find((z) => { const r = z.getBoundingClientRect(); return x >= r.left && x <= r.right && y > r.bottom; })) ??
+      null;
     const list = hit.closest<HTMLElement>(LIST) ?? zone?.querySelector<HTMLElement>(LIST) ?? null;
     if (list === null || !allowed(drag, list)) return;
     document.querySelectorAll(".is-over").forEach((e) => e !== zone && e.classList.remove("is-over"));
@@ -808,6 +812,8 @@ import Icon from "../Icon.astro";
 </script>
 <style is:global>
   /* While dragging: no text selection, and the grabbing hand. */
+  /* A phone's columns snap: while a card is held at the edge, each small scroll would snap back. */
+  html.pj-dragging body .pj-cols.pj-cols { scroll-snap-type: none; }
   html.pj-dragging, html.pj-dragging * { user-select: none; -webkit-user-select: none; cursor: grabbing; }
   [data-pj-board] [data-pj-item] a { -webkit-touch-callout: none; }
   @media (pointer: fine) { html [data-pj-board] [data-pj-item] { cursor: grab; } }
