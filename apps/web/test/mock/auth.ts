@@ -146,6 +146,7 @@ export class AccountDomain {
           }),
           { status: 409, headers: { "content-type": "application/json" } },
         );
+      return json(JSON.stringify({ resumed: false }));
     }
     if (request.method === "PUT" && path === "/goal")
       return new Response(JSON.stringify({ message: "Not yours to set" }), {

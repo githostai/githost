@@ -915,6 +915,18 @@ void describe("server rendering", () => {
     );
     assert.match(stale.text, /name="left"[^>]*value="[\d.]+"/);
     assert.match(stale.text, />Read the new tiles<\/textarea>/);
+    // The money goes before the start: one refused after it says that it went.
+    const paid = await startIn({
+      where: "r1",
+      was: "5",
+      left: "5",
+      amount: "20",
+    });
+    assert.equal(paid.status, 422);
+    assert.match(
+      paid.text,
+      /\$15 was added to ada\/builder-1(?:'|&#39;)s budget, but it didn(?:'|&#39;)t start: /,
+    );
     // Its tokens and Revoke are under More, not a block on the overview; Revoke asks first.
     assert.doesNotMatch(page, /id="cred-h"/);
     assert.match(page, /href="\/settings\/tokens\?for=ada%2Fbuilder-1"/);

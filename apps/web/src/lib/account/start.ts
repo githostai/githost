@@ -223,31 +223,38 @@ export async function startPost(
     const wrong = roleWrong(roles, values.role);
     if (wrong !== null) return refuse({ why: wrong, at: "role" });
   }
-  const didnt = (e: HttpError): StartOutcome =>
+  // The money goes first, so whatever refuses after it says that it went.
+  let added: number | null = null;
+  const didnt = (why: string): StartOutcome =>
     refuse({
-      why: `${to.agent} didn't start: ${e.message.replace(/\.$/, "")}.`,
+      why:
+        added === null
+          ? `${to.agent} didn't start: ${why}.`
+          : `${amountWords(added)} was added to ${to.agent}'s budget, but it didn't start: ${why}.`,
       at: "form",
     });
   try {
     // A start takes no budget, and an agent with none runs unlimited: the budget first.
     const more = to.left === null ? amount : amount - centsUp(to.left);
-    if (more > 0)
+    if (more > 0) {
+      const adding = Math.round(more * 100) / 100;
       await agentAct(s, to.agent, {
         kind: "fund",
-        dollars: Math.round(more * 100) / 100,
+        dollars: adding,
         // From a form left open, or gone back to, since the budget changed (a start that failed keeps what
         // it was given), the same dollars would be added twice: auth adds nothing, and this one is asked again.
         was: to.was,
       });
+      added = adding;
+    }
     // Kept for its next starts, where the form offered a choice. Someone who may start it but not choose for
     // it has it for this one, which can name one place and no more.
     const kept =
       field("choose") !== "" && (await choosePlace(s, to.agent, choice));
     if (!kept && choice.place !== "githost" && choice.runner === null)
-      return refuse({
-        why: `Only ${to.agent}'s owner can leave open which place it runs. Choose one computer, or githost.`,
-        at: "form",
-      });
+      return didnt(
+        "only its owner can leave open which place it runs. Choose one computer, or githost",
+      );
     // Kept, the start goes by the choice. Otherwise it names the place the form showed: a computer, or
     // "githost", the agent's own container, or auth's refusal saying why (no credential, none here).
     const named = choice.place === "githost" ? ON_GITHOST : choice.runner;
@@ -274,14 +281,14 @@ export async function startPost(
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    if (e.status === 409 && e.type === "changed")
+    if (added === null && e.status === 409 && e.type === "changed")
       return refuse(
         {
-          why: `${to.agent}'s budget changed since you opened this, so nothing was added and it didn't start. What it has left is below: check the most it may spend, then start it.`,
+          why: `${to.agent}'s budget changed since you opened this, so nothing was added and it didn't start. Check the most it may spend, then start it.`,
           at: "form",
         },
         409,
       );
-    return didnt(e);
+    return didnt(e.message.replace(/\.$/, ""));
   }
 }
