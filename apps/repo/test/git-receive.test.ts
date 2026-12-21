@@ -4235,6 +4235,34 @@ describe("RepoService POST /git/receive", () => {
     expect(JSON.stringify(got)).not.toContain('"ok":true');
   });
 
+  it("tells a path-limited writer refused after a criss-cross merge what to do about it", async () => {
+    const r = await repository("private");
+    r.tenant.paths = ["docs/"];
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        paths_outside: [
+          {
+            ref: "refs/heads/main",
+            outside: ["src/main.rs"],
+            count: 1,
+            crissCross: true,
+          },
+        ],
+      }),
+    );
+    const got = await push(
+      await pushClaim(OTHER),
+      r.name,
+      [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
+      engine,
+    );
+    expect(JSON.stringify(got)).toContain("src/main.rs");
+    expect(JSON.stringify(got)).toContain(
+      "merge the default branch's latest commit into it and push again",
+    );
+    expect(JSON.stringify(got)).not.toContain('"ok":true');
+  });
+
   it("takes a path-limited writer's proposal whatever it changes, and starts its runs", async () => {
     const r = await repository("private", [["refs/heads/main", A]]);
     r.tenant.paths = ["docs/"];

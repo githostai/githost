@@ -563,7 +563,7 @@ async function requireRetirer(access: Account.ContextAccess): Promise<void> {
 async function retire(
   access: Account.ContextAccess,
   now: number,
-): Promise<void> {
+): Promise<{ readonly already: boolean }> {
   const { context } = access;
   if (context.entity.type !== "Bot")
     throw new HttpError({
@@ -605,6 +605,7 @@ async function retire(
   });
   if (bumped)
     await AgentsOps.deliverGrantChange(access, "The agent is retired");
+  return { already: already !== null };
 }
 
 /** A move's audit entry at the child (@githost/lib/audit), under the act in force: its creator, by id. */
