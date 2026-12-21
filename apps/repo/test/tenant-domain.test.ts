@@ -7363,6 +7363,11 @@ describe("a writer bringing their own agent (githost#648)", () => {
       await runInDurableObject(
         env.TenantDomain.getByName(org()),
         async (instance: TenantDomain, state: DurableObjectState) => {
+          // Only reach's own steps: the told and views messages call Tenants and repositories this world
+          // doesn't have, and one that fails holds up the rest.
+          state.storage.sql.exec(
+            "DELETE FROM actor_queue WHERE type NOT LIKE 'reach/%'",
+          );
           state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
           await instance.alarm();
         },
@@ -7517,17 +7522,21 @@ describe("a writer bringing their own agent (githost#648)", () => {
     });
 
     it("is the owners' to read and to set", async () => {
-      for (const who of ["member", "stranger"] as const) {
+      // A member is refused; anyone outside doesn't see it's there.
+      for (const [who, status] of [
+        ["member", 403],
+        ["stranger", 404],
+      ] as const) {
         expect(
           (await call(org(), "GET", "/reach/writers-bring", as(who))).status,
-        ).toBe(403);
+        ).toBe(status);
         expect(
           (
             await call(org(), "PUT", "/reach/writers-bring", as(who), {
               allowed: false,
             })
           ).status,
-        ).toBe(403);
+        ).toBe(status);
       }
       expect(
         (await call(org(), "PUT", "/reach/writers-bring", as("person"), {}))
