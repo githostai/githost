@@ -236,9 +236,8 @@ if (writing) {
         // exactly what the writer reviewed (and keeps the other edit's other lines).
         write.content = saved.draft;
         write.base = saved.current?.blob ?? "";
-        // Whose save it is: one more read, only here. Without an answer, the notice says "Someone".
-        const path = fileNow(pageName);
-        const by = path === undefined || undo !== undefined ? undefined : (await lastEdit(path).catch(() => null))?.by;
+        // Whose save it is, or whose delete: the last edit to the file, one more read, only here. Without an answer, the notice says "Someone".
+        const by = undo !== undefined ? undefined : (await lastEdit(saved.path).catch(() => null))?.by;
         write.overlap = { undo: undo !== undefined, by, mine: by !== undefined && by.name === Astro.locals.me?.name, passages: saved.passages, theirs: wikiPath(name, pageName), deleted: saved.current === null };
       } catch (e) {
         // Any failure keeps the text: an error page in its place would lose it.
