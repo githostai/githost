@@ -24,6 +24,7 @@ import { join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, describe, it } from "node:test";
 import { promisify } from "node:util";
+import { setTimeout as sleep } from "node:timers/promises";
 import { API_ROUTES } from "../../apps/api/src/routes.ts";
 import { sealValue } from "../../apps/web/src/lib/secrets/seal.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
@@ -127,24 +128,34 @@ void describe("what a credential reaches of a private repository", () => {
     more: Readonly<Record<string, string>> = {},
   ): Promise<Answer> {
     const signedOut = who.token === null && who.cookie === undefined;
-    const res = await fetch(base + path, {
-      method,
-      redirect: "manual",
-      headers: {
-        ...(who.token === null ? {} : { Authorization: "Bearer " + who.token }),
-        ...(who.cookie === undefined
-          ? {}
-          : { cookie: "githost_session=" + who.cookie }),
-        ...(signedOut
-          ? {
-              "CF-Connecting-IP": `10.7.${String((++address >> 8) & 255)}.${String(address & 255)}`,
-            }
-          : {}),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        ...more,
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    const once = (): Promise<Response> =>
+      fetch(base + path, {
+        method,
+        redirect: "manual",
+        headers: {
+          ...(who.token === null
+            ? {}
+            : { Authorization: "Bearer " + who.token }),
+          ...(who.cookie === undefined
+            ? {}
+            : { cookie: "githost_session=" + who.cookie }),
+          ...(signedOut
+            ? {
+                "CF-Connecting-IP": `10.7.${String((++address >> 8) & 255)}.${String(address & 255)}`,
+              }
+            : {}),
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          ...more,
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    let res = await once();
+    // A credential may ask only so often in ten seconds, and a fast machine does: wait as told.
+    for (let i = 0; res.status === 429 && i < 5; i++) {
+      await res.arrayBuffer();
+      await sleep(1000 * Number(res.headers.get("retry-after") ?? "10"));
+      res = await once();
+    }
     const text = await res.text();
     ok(res.status !== 429, `${who.name} was limited: ${method} ${path}`);
     return {
