@@ -24,7 +24,7 @@ Read this before you add an event, a notification, a watch or anything else that
 
 ## An event keeps no one's words
 
-An event names what it's about, and never holds a copy of what someone wrote. A copy would outlive the text: a secret pasted into a comment and then deleted would still be readable in the log. A reader that needs the words gets them from rows that follow the text (`apps/repo/src/events/words.ts`), and an edit or a deletion changes those rows. Two things stay in an event, because they can't be taken back where they're shown either: a renamed issue's old title, and the message a review is dismissed with.
+An event names what it's about, and never holds a copy of what someone wrote. A copy would outlive the text: a secret pasted into a comment and then deleted would still be readable in the log. A reader that needs the words gets them from rows that follow the text (`apps/repo/src/events/words.ts`), and an edit or a deletion changes those rows. That goes for titles too: a rename's event names the timeline row that keeps the old title, and an event about another issue gives its number. One thing stays in an event, because it can't be taken back where it's shown either: the message a review is dismissed with.
 
 If you keep someone's words anywhere new, an edit and a deletion have to reach them. `tests/system/erased-words.test.ts` checks the places they're kept.
 

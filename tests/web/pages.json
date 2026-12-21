@@ -20,16 +20,13 @@
   "-/read/activity/[...name].ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/agent.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "-/read/events.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "-/read/pick.ts": [
-    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
-  ],
-  "-/read/agent.ts": [
-    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
-  ],
-  "-/read/where.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "-/read/reach.ts": [
@@ -42,6 +39,9 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "-/read/transcript.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "-/read/where.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
@@ -720,6 +720,9 @@
   "orgs/[org]/settings/billing.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "orgs/[org]/settings/blocked_users.astro": [
+    "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean"
+  ],
   "orgs/[org]/settings/codespaces.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -783,6 +786,9 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "settings/billing.astro": [
+    "settings: create a token, see it once, use it, revoke it; profile and tokens axe-clean"
+  ],
+  "settings/blocked_users.astro": [
     "settings: create a token, see it once, use it, revoke it; profile and tokens axe-clean"
   ],
   "settings/codespaces/[...path].astro": [

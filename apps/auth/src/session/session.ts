@@ -2,6 +2,7 @@
 // runners, what they used, and what they said. A session's job queue is its runner's RunnerQueue,
 // in repo; its record is here, at the agent.
 
+import * as Started from "./started.ts";
 import {
   remoteControlLinkOf,
   type RemoteControlLink,
@@ -607,6 +608,8 @@ interface SessionUsage {
   readonly activityAt: number;
   /** Between turns, what it still has going of its own; null otherwise. */
   readonly waits: UsageWaits | null;
+  /** What it started that still runs, where its plugin counted it. */
+  readonly started: Started.Started | null;
   /** When it set itself to look again, if it did. */
   readonly wakeAt: number | null;
   readonly models: readonly UsageModelTokens[];
@@ -906,6 +909,8 @@ interface UsageTurn {
   readonly usage: readonly UsageTurnTokens[];
   /** At an idle turn's end, what it still has going of its own. */
   readonly waits?: UsageWaits | undefined;
+  /** What it started that still runs, where its plugin counted it. */
+  readonly started?: Started.Started | undefined;
   /** When it set itself to look again, if it did. */
   readonly wakeAt?: number | undefined;
 }
@@ -1145,6 +1150,7 @@ type SessionRow = {
   readonly activityAt: number | null;
   readonly activityWaits: string | null;
   readonly activityWakeAt: number | null;
+  readonly activityStarted: string | null;
   readonly metered: number;
   readonly model: string | null;
   readonly effort: string | null;
@@ -1184,6 +1190,8 @@ interface SessionDoing {
   readonly activityAt: number;
   /** Between turns, what it still has going of its own; null otherwise. */
   readonly waits: UsageWaits | null;
+  /** What it started that still runs, where its plugin counted it. */
+  readonly started: Started.Started | null;
   /** When it set itself to look again, if it did. */
   readonly wakeAt: number | null;
 }
@@ -1407,6 +1415,10 @@ function fromSessionRow(row: SessionRow): SessionVal {
             waits:
               row.activity === "idle" && row.activityWaits === "started"
                 ? "started"
+                : null,
+            started:
+              row.activity === "idle" && row.activityStarted !== null
+                ? (Started.parse(JSON.parse(row.activityStarted)) ?? null)
                 : null,
             wakeAt: row.activity === "idle" ? row.activityWakeAt : null,
           }
