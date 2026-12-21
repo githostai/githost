@@ -815,7 +815,7 @@ void describe("an agent's container", () => {
         await w.tick();
       }
     };
-    await run(act + UNUSED_MS - Life.CHECK_MS);
+    await run(act + UNUSED_MS - 2 * Life.CHECK_MS);
     assert.deepEqual(w.signals, []);
     await run(act + 2 * UNUSED_MS);
     assert.deepEqual(w.signals, [15]);

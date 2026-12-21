@@ -435,6 +435,17 @@ function selectPrunedBefore(sql: SqlStorage): number | null {
   );
 }
 
+/**
+ * How many open jobs give the runner something to do: every one, but for those its codespace holds until it
+ * stands by and somebody has signed in. They'd keep it awake for as long as nobody did.
+ */
+function countToDo(sql: SqlStorage, now: number, held: boolean): number {
+  const open = countOpen(sql);
+  return held
+    ? open - (countQueued(sql, now) - countQueued(sql, now, true))
+    : open;
+}
+
 /** How many jobs the runner could take now (for the channel's ready frame). */
 function countQueued(
   sql: SqlStorage,
@@ -515,6 +526,7 @@ export {
   busy,
   countWaiting,
   countOpen,
+  countToDo,
   countOpenFor,
   countQueued,
   inFlight,

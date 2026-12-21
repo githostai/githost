@@ -12,7 +12,8 @@
 //   (SIGTERM, on which githostd saves; a codespace goes by when it was last used, codespace-awake.ts), and one still there STOP_CHECKS later is ended. That's for a
 //   githostd that's stuck: a container is billed by the second whatever it does.
 // - one that has run for `maxMs` is stopped the same way, working or not, so that nothing stuck spends
-//   for ever. Its session is asleep then, and a message wakes it.
+//   for ever. Its session is asleep then, and a message wakes it. Not a codespace, which its person may be in:
+//   what bounds that is its account's machine time for the month.
 // - the same check says since when its agent has been revoked, retired, stopped, out of budget or past
 //   its account's machine time for the month, and one past its time is stopped whatever is running in it: a command that never ends, or something that keeps
 //   the session busy, would hold it up otherwise. Nothing inside can put this off.
@@ -141,7 +142,7 @@ interface LifePorts {
   readonly write: (record: LifeRecord) => void;
   readonly alarmAt: (ms: number | null) => Promise<void>;
   readonly now: () => number;
-  /** The longest one container runs, ms. */
+  /** The longest an agent's container runs, ms. A codespace has none: it would end under its person's hands. */
   readonly maxMs: number;
   readonly githost: AgentGithost.Githost;
   /** Whether someone is in an agent's machine now (machine-door.ts): that's work, so it isn't stopped as idle. */
@@ -788,7 +789,7 @@ class ContainerLife {
     const why =
       asked?.why ??
       overdue(view, now.at, ports.now()) ??
-      (ports.now() - now.at >= ports.maxMs
+      (own === undefined && ports.now() - now.at >= ports.maxMs
         ? "ran-its-longest"
         : sleeps.at <= ports.now()
           ? sleeps.why

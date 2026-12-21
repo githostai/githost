@@ -871,7 +871,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       sessions: SessionsSql.selectLive(sql).map(SessionsSql.view),
       folders: context.heard?.folders ?? SessionsSql.selectFolders(sql),
       jobs: JobsSql.selectRecent(sql, 20).map(JobsSql.stored),
-      openJobs: JobsSql.countOpen(sql),
+      openJobs: JobsSql.countToDo(sql, Date.now(), StandingBy.isHeld(context)),
       limitedAt: BootSql.selectLimitedAt(sql),
       jobsPrunedBefore: JobsSql.selectPrunedBefore(sql),
       askedAt: this.askedAt ?? context.entity.askedAt,
