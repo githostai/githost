@@ -291,8 +291,9 @@ set any up, and on githost, with the Claude credential you keep here, if you hav
 organization's computers. So:
 
 - Setting up a computer doesn't move an agent that has been running on githost.
-- An agent that ran on a computer doesn't go to githost and spend your credential unless you choose that. With your
-  computers off, its start waits as above. With all of them removed, it doesn't start, and asks you to choose where it runs.
+- An agent that ran on a computer doesn't go to githost and spend your credential while you have a computer. With your
+  computers off, its start waits as above. With all of them removed, it starts on githost, where it could have started
+  when it was made. Choose a computer for it on its page to keep it on one.
 - Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
 A start that resumes a stopped session goes on with its conversation on the machine that has it. While

@@ -825,7 +825,7 @@ describe("pick", () => {
       await serviceSeal("auth", "session", { for: forId }),
       "POST",
       "/runners/pick",
-      { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner },
+      { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner, asked: true },
     );
   }
 
@@ -1170,6 +1170,28 @@ describe("pick", () => {
         CodespaceSql.selectAsk(context.sql, id),
       ),
     ).toBeUndefined();
+    // githost starting it again in its person's name (a wake, going on after a stop, a move) isn't their
+    // act just now, so it asks nothing: it waits for them.
+    const again = await call(
+      "person",
+      await serviceSeal("auth", "session", { for: ACCOUNTS.agent }),
+      "POST",
+      "/runners/pick",
+      { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner: null },
+    );
+    expect(again.body).toMatchObject({ picked: true, id });
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toBeUndefined();
+    // Its person's own start on the place they chose brings it up as much as naming it: no name sent.
+    expect((await pick(null)).body).toMatchObject({ picked: true, id });
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toMatchObject({ up: true, standing: true });
   });
 
   it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {

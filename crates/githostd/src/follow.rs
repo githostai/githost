@@ -91,13 +91,17 @@ fn end_of(s: &str) -> &str {
     &s[s.ceil_char_boundary(s.len().saturating_sub(MAX_TEXT))..]
 }
 
-/// A path as one in the agent's folder, or as it is when it's somewhere else.
+/// A path as one in the agent's folder, joined with `/` as the page reads it on every system (Windows
+/// included), or as it is when it's somewhere else.
 fn in_folder(path: &str, folder: &Path) -> String {
-    let p = Path::new(path);
-    p.strip_prefix(folder)
-        .unwrap_or(p)
-        .to_string_lossy()
-        .into_owned()
+    match Path::new(path).strip_prefix(folder) {
+        Ok(inside) => inside
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+        Err(_) => path.to_owned(),
+    }
 }
 
 /// A tool call as a step, before anything has come of it.
