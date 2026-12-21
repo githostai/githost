@@ -136,6 +136,7 @@ const PAGES: readonly (readonly [
   ["/connect?req=r1", "Connect"],
   ["/connect?error=invalid_client", "Can't connect this app"],
   ["/settings/connections", "Connections"],
+  ["/settings/security-log", "Security log"],
   ["/settings/sign-in", "Sign-in methods"],
   ["/settings/profile", "Profile"],
   ["/settings/repositories", "Repositories"],
@@ -317,6 +318,7 @@ const SIGN_IN: Service.SignInInfo = {
   providers: [],
   claimOpen: false,
   machines: false,
+  codespaces: false,
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {
@@ -5712,6 +5714,23 @@ void describe("server rendering", () => {
     });
     assert.equal(described.status, 303);
     assert.match(described.headers.get("location") ?? "", /done=/);
+    // Another owner changed it since this form opened: both, and nothing saved until one is chosen.
+    // It may be chosen empty, as it may be saved empty.
+    const clashed = await post("/orgs/acceptance/settings", {
+      description: "Tests.",
+      description_was: "What it was before.",
+    });
+    const clashedPage = await clashed.text();
+    assert.equal(clashed.status, 409);
+    assert.match(clashedPage, /Edit organization description/);
+    assert.match(
+      clashedPage,
+      /id="conflict-description"(?![^>]*required)[^>]*value="Tests\."/,
+    );
+    assert.match(
+      clashedPage,
+      /name="description_was" value="Where the acceptance tests live\."/,
+    );
     // auth's period end is Stripe's, in seconds.
     // In the reader's zone (America/Chicago here, Miniflare's guess): Jan 1, 2027 00:00 UTC is the
     // evening before.
@@ -6345,6 +6364,43 @@ void describe("server rendering", () => {
       changed.headers.get("location"),
       "/agents?answered=ada%2Fledger-bot#a-ledger-bot",
     );
+    // The form sends what it showed: a goal somebody changed since is shown beside the words typed,
+    // and nothing is set until a change is sent from what it is now.
+    assert.match(
+      part("ledger-bot"),
+      /name="sentence_was" value="The March ledger balances"/,
+    );
+    const stale = await answer({
+      action: "goal-set",
+      agent: String(2 ** 40 + 5),
+      login: "ada/ledger-bot",
+      sentence: "The March and April ledgers balance",
+      sentence_was: "The February ledger balances",
+      keep: "1",
+    });
+    assert.equal(stale.status, 200);
+    const stalePage = await stale.text();
+    assert.match(
+      stalePage,
+      /Not saved\.<\/strong> builder-1 changed this goal while you were editing it\. Your words are still in the form/,
+    );
+    assert.match(
+      stalePage,
+      /<textarea[^>]*name="sentence"[^>]*>The March and April ledgers balance</,
+    );
+    assert.match(
+      stalePage,
+      /As it is now<\/p><div class="gf-now-text"[^>]*>The March ledger balances</,
+    );
+    const fresh = await answer({
+      action: "goal-set",
+      agent: String(2 ** 40 + 5),
+      login: "ada/ledger-bot",
+      sentence: "The March and April ledgers balance",
+      sentence_was: "The March ledger balances",
+      keep: "1",
+    });
+    assert.equal(fresh.status, 303);
     // A page that edits the brief (an agent's own) sends the brief written, not the one it had: the
     // mock takes ledger-bot's own brief or none, and refuses any other.
     const briefSent = (body: string) =>
@@ -6748,6 +6804,18 @@ void describe("server rendering", () => {
     const branches = await get("/acceptance/atlas/settings/branches");
     assert.match(branches, /1 rule/);
     assert.match(branches, />main<\/a><span[^>]*> default<\/span>/);
+    // A pattern longer than a rule takes comes back in its box: as an address, it would open an error.
+    const long = await fetch(`${base}/acceptance/atlas/settings/branches`, {
+      method: "POST",
+      body: new URLSearchParams({ pattern: "x".repeat(246) }),
+      headers: {
+        cookie: `githost_session=${SESSION}`,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    });
+    assert.equal(long.status, 422);
+    assert.match(await long.text(), /value="x{246}"[^>]*aria-invalid="true"/);
     // ada's own notes: visibility and delete, behind their confirmations.
     const notes = await get("/ada/notes/settings");
     assert.match(notes, /Change visibility/);
@@ -7709,6 +7777,31 @@ void describe("server rendering", () => {
     });
     assert.equal(renamed.status, 303);
     assert.match(renamed.headers.get("location") ?? "", /done=Saved/);
+    // Renamed by another administrator since the form opened (it showed "Old name", githost is stored):
+    // both names, and nothing saved until one is chosen. Left as it showed, nothing is sent.
+    const rename = (form: Record<string, string>) =>
+      fetch(`${base}/settings/instance/sign-in`, {
+        method: "POST",
+        body: new URLSearchParams({ action: "name", ...form }),
+        headers: {
+          cookie,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+    const both = await rename({ name: "Acme", name_was: "Old name" });
+    assert.equal(both.status, 409);
+    const bothPage = await both.text();
+    assert.match(bothPage, /Not saved\.<\/strong>/);
+    assert.match(bothPage, /id="conflict-name"[^>]*value="Acme"/);
+    assert.match(bothPage, /name="name_was" value="githost"/);
+    assert.match(bothPage, /As it is now<\/span>[\s\S]*?>githost</);
+    assert.match(bothPage, /name="action" value="name"/);
+    const same = await rename({ name: "githost", name_was: "githost" });
+    assert.match(same.headers.get("location") ?? "", /done=Nothing\+changed/);
+    const choseMine = await rename({ name: "Acme", name_was: "githost" });
+    assert.match(choseMine.headers.get("location") ?? "", /done=Saved/);
     // A sign-in link is shown once, in the response that makes it.
     const links = (form: Record<string, string>) =>
       fetch(`${base}/settings/instance/sign-in`, {

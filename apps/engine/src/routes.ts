@@ -427,7 +427,6 @@ const CONTAINER_EGRESS_ROUTES: readonly Route[] = CONTAINER_EGRESS_PATHS.map(
  */
 const EGRESS_METHODS: readonly (readonly [Method, number, string])[] = [
   ["GET", 1, "One R2 get, under the call's egress token."],
-  ["PUT", 1, "One R2 put, under the call's egress token."],
   [
     "POST",
     3,
