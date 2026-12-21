@@ -59,6 +59,8 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("image-box");
 
+  // From Preview, choosing an image goes back to Write, so the writer sees where it will go.
+  await form.getByRole("button", { name: "Preview" }).click();
   // The button opens the file chooser; the image waits for its sentence.
   const chooser = page.waitForEvent("filechooser");
   await form.getByRole("button", { name: "Add an image" }).click();
@@ -76,6 +78,7 @@ export default async function walk(w: Walk): Promise<void> {
     ),
   );
   check("nothing is in the text yet", !(await box.inputValue()).includes("!["));
+  check("choosing it went back to Write", await box.isVisible());
   await four("image-ask");
   // Without a sentence, it asks again.
   await form.getByRole("button", { name: "Add image", exact: true }).click();
@@ -238,4 +241,34 @@ export default async function walk(w: Walk): Promise<void> {
     await box.inputValue(),
   );
   await four("image-refused");
+
+  // On a phone, an image put in the middle of long paragraphs is where the box is scrolled to.
+  await page.setViewportSize({ width: 390, height: 900 });
+  const para =
+    "The harbor opens at six, and the tide table is on the wall by the kiosk. ".repeat(
+      6,
+    );
+  await box.fill([para, para, "short", "short", "short", para].join("\n\n"));
+  await page.evaluate(
+    `document.querySelector("#comment-body").setSelectionRange(${String(para.length)}, ${String(para.length)})`,
+  );
+  const tide = page.waitForEvent("filechooser");
+  await form.getByRole("button", { name: "Add an image" }).click();
+  await (
+    await tide
+  ).setFiles({ name: "tide.png", mimeType: "image/png", buffer: PNG });
+  await form
+    .getByRole("textbox", { name: /What does tide\.png show\?/ })
+    .fill("The tide table");
+  await form.getByRole("button", { name: "Add image", exact: true }).click();
+  await placed(1);
+  const scrolled = await page.evaluate<{ top: number; most: number }>(
+    `(() => { const t = document.querySelector("#comment-body"); return { top: t.scrollTop, most: t.scrollHeight - t.clientHeight }; })()`,
+  );
+  check(
+    "the box is scrolled to the image, not left at either end",
+    scrolled.top > 0 && scrolled.top < scrolled.most,
+    scrolled,
+  );
+  await shot("image-caret-390-light");
 }

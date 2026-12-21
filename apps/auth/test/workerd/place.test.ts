@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
+import * as Codespace from "../../src/codespace/codespace.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
@@ -214,6 +216,22 @@ describe("choosing where an agent runs", () => {
         createdBy: ACCOUNTS.person,
         createdAt: Date.now(),
       });
+      CodespaceSql.insert(
+        sql,
+        {
+          id: "rharbor",
+          number: Codespace.newNumber(),
+          name: Codespace.nameOf("harbor"),
+          displayName: "harbor",
+          on: null,
+          size: "standard-1",
+          idleMinutes: 30,
+          retentionMinutes: 60,
+          standingBy: false,
+          key: null,
+        },
+        Date.now(),
+      );
     });
     const chosen = on("computer", "rharbor");
     expect((await choose(chosen)).body).toEqual({
@@ -225,6 +243,13 @@ describe("choosing where an agent runs", () => {
     expect((await choose(on("computer"))).body).toMatchObject({
       next: "no-computer",
     });
+    // Once their access to its repository has ended it doesn't come up, so nothing goes there.
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Codespace SET accessEndedAt = 5 WHERE id = 'rharbor'",
+      );
+    });
+    expect((await choose(chosen)).body).toMatchObject({ next: "no-computer" });
   });
 });
 
