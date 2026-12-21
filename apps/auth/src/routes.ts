@@ -2964,7 +2964,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["web", "api"], "sign-in")],
     subrequests: 1,
     summary:
-      "What the sign-in page shows: the instance's name, the join mode, the providers.",
+      "What the sign-in page shows: the instance's name, the join mode, the providers; and what pages offer: machines, and codespaces of people's own (PEOPLES_CODESPACES).",
   },
   {
     aspect: "signin",

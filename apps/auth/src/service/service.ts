@@ -144,6 +144,8 @@ interface ServiceSignInInfo {
   readonly billing: boolean;
   /** Whether this githost runs agents on machines of its own, whose time each account's month counts. */
   readonly machines: boolean;
+  /** Whether people make codespaces of their own here (PEOPLES_CODESPACES): a page offers none where not. */
+  readonly codespaces: boolean;
 }
 
 /** GET /signin/settings and PUT's body: the join policy (administrators only). */
