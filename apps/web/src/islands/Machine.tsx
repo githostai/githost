@@ -330,6 +330,10 @@ export default function Machine(props: Props): ReactNode {
     );
   }
   const r = state.refusal;
+  const computerName =
+    r.kind === "offline" && r.computer !== undefined
+      ? r.computer.name
+      : "your computer";
   return (
     <section className="mc-wait" aria-labelledby="mc-refused-h">
       {mark}
@@ -344,7 +348,9 @@ export default function Machine(props: Props): ReactNode {
               : `${r.computer.name} is offline`}
           </h1>
           <p>
-            {`${short} runs on ${r.computer === undefined ? "your computer" : r.computer.name}, which isn't connected to githost now. Its machine opens here once it's back, and this page looks again by itself.`}
+            {/* Only the computer's own person is told it's offline (anyone else is refused first), so what
+                brings it back is said to the one who can. */}
+            {`${short} runs on ${computerName}, which isn't connected to githost now. It's back when ${computerName} is awake and githost-runner is running there. Then ${short}'s files and terminals open here, and this page looks again by itself.`}
           </p>
           <div className="mc-acts">
             {r.computer !== undefined && (

@@ -86,7 +86,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
 ---
 <Layout title="Your codespaces">
   <PageHeader title="Your codespaces">
-    {page.all.count > 0 && <Fragment slot="description">Computers of yours on githost, for you and your agents. Only you can open them.</Fragment>}
+    {page.all.count > 0 && <Fragment slot="description">Cloud machines running Claude Code, signed in as you, where your agents work. Only you can open them.</Fragment>}
     {page.all.count > 0 && (
       <Fragment slot="actions">
         {page.rows.length > 1 && !selecting && <Button href={`${here}?select=1`} variant="invisible">Select</Button>}
@@ -109,7 +109,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
     )}
     {page.all.count === 0 ? (
       <Blankslate icon="terminal" title="Your agents can work while your laptop is closed" level={2}>
-        A codespace is a computer of yours on githost, for you and your agents. Sign in to Claude there with the plan you already have, and they keep working after you close your laptop, each under its own name. Only you can open it.
+        A codespace is a cloud machine running Claude Code, signed in as you with the plan you already have, where your agents work. They keep working after you close your laptop, each under its own name. Only you can open it.
         <Button slot="action" variant="primary" href={newCodespacePath()}>New codespace</Button>
       </Blankslate>
     ) : (
