@@ -262,11 +262,9 @@ describe("in a session they signed in to, and on nothing a token is or opened", 
     expect((await link(await signedIn("admin", "api", "admin"))).status).toBe(
       201,
     );
-    await env.signin
-      .prepare(
-        "DELETE FROM identities WHERE subject = '583231' RETURNING subject",
-      )
-      .all();
+    await seedSignIn([
+      env.signin.prepare("DELETE FROM identities WHERE subject = '583231'"),
+    ]);
     const restore = await restoreSealOf("admin");
     expect(restore.status).toBe(200);
     expect(
