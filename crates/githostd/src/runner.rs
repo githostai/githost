@@ -2293,6 +2293,14 @@ impl Runner {
         else {
             return;
         };
+        // Nobody follows a session yet: what an earlier githostd said would keep its plugin writing for nobody.
+        for d in std::fs::read_dir(self.home.join("sessions"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            crate::follow::nobody_follows(&d.path().join(crate::follow::NOW));
+        }
         // What an earlier githostd's tunnels left (tunnel_sshd.rs): their sshds died with it.
         #[cfg(unix)]
         crate::tunnel_sshd::sweep();

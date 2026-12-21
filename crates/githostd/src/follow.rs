@@ -374,6 +374,14 @@ fn names(script: &str, name: &str) -> bool {
     })
 }
 
+/// Nobody follows the session whose `NOW` file this is, as a githostd starting knows.
+pub fn nobody_follows(now: &Path) {
+    let mut wanted = now.as_os_str().to_owned();
+    wanted.push(WANTED);
+    let _ = std::fs::remove_file(PathBuf::from(wanted));
+    let _ = std::fs::remove_file(now);
+}
+
 /// How many follow each session, by its `WANTED` file.
 static WANTED_BY: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
 
