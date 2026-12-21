@@ -452,7 +452,7 @@ const COLLECT_GRACE_MS = 15 * 60_000;
 
 /**
  * A pack a rewrite replaced stays in R2 this long: a rewrite is the one step that drops objects, and
- * judged wrong, this copy is the only one of what it dropped (docs/selfhost/backup.md, On a bad day,
+ * judged wrong, this copy is the only one of what it dropped (docs/selfhost/data.md, On a bad day,
  * says how to list it again). A repack's inputs need no such keep: a merge drops no object.
  */
 const REWRITTEN_KEEP_MS = 7 * 24 * 3_600_000;
