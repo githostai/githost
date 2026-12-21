@@ -1117,7 +1117,28 @@ interface IssueTemplates {
   readonly more: boolean;
 }
 
+/**
+ * The labels or milestones deleted and still kept (the restore window), newest deleted first, for
+ * who may restore them: `more` when there are more past `items`.
+ */
+interface Restorable<T> {
+  readonly items: readonly (T & { readonly deletedAt: Repo.Millis })[];
+  readonly more: boolean;
+}
+
+/** A deleted issue (githost#551): who deleted it, when, and until when an admin may restore it. */
+interface IssueDeleted {
+  readonly number: number;
+  readonly deletedAt: number;
+  readonly deletedBy: number;
+  /** Until when an admin may restore it; null once it's purged, or being purged. */
+  readonly restorableUntil: number | null;
+  readonly purged: boolean;
+}
+
 export type {
+  Restorable,
+  IssueDeleted as Deleted,
   IssueTexts as Texts,
   IssueTemplate as Template,
   IssueTemplates as Templates,

@@ -197,6 +197,50 @@ async function promoteItem(
 }
 
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
+/** `DELETE /issues/:n`: an admin deletes the issue; it's restorable until the window ends. */
+async function deleteIssue(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+): Promise<Issues.Deleted> {
+  return (
+    await callRepo(access, repoId, "DELETE", issuePath(number))
+  ).json<Issues.Deleted>();
+}
+
+/** `GET /issues/:n/deleted`: who deleted it, when, and until when it can come back. */
+async function readDeleted(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+): Promise<Issues.Deleted> {
+  return (
+    await callRepo(access, repoId, "GET", issuePath(number) + "/deleted")
+  ).json<Issues.Deleted>();
+}
+
+/** `POST /issues/:n/restore`: an admin brings a deleted issue back as it was. */
+async function restoreIssue(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+): Promise<Issues.Val> {
+  return (
+    await callRepo(access, repoId, "POST", issuePath(number) + "/restore")
+  ).json<Issues.Val>();
+}
+
+/** `POST /issues/:n/purge`: a person who is an admin makes a deleted issue go for good now. */
+async function purgeIssue(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+): Promise<Issues.Deleted> {
+  return (
+    await callRepo(access, repoId, "POST", issuePath(number) + "/purge")
+  ).json<Issues.Deleted>();
+}
+
 async function lockIssue(
   access: CollabAccess,
   repoId: number,
@@ -1052,6 +1096,38 @@ async function listMilestones(
   ).json<Repo.Page<Issues.MilestoneVal>>();
 }
 
+/** `GET /issues/deleted/labels`: deleted labels still restorable, newest deleted first (triage). */
+async function listDeletedLabels(
+  access: CollabAccess,
+  repoId: number,
+  page: { readonly limit?: number } = {},
+): Promise<Issues.Restorable<Issues.LabelVal>> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/issues/deleted/labels" + query({ limit: page.limit ?? null }),
+    )
+  ).json<Issues.Restorable<Issues.LabelVal>>();
+}
+
+/** `GET /issues/deleted/milestones`: deleted milestones still restorable, newest deleted first (triage). */
+async function listDeletedMilestones(
+  access: CollabAccess,
+  repoId: number,
+  page: { readonly limit?: number } = {},
+): Promise<Issues.Restorable<Issues.MilestoneVal>> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/issues/deleted/milestones" + query({ limit: page.limit ?? null }),
+    )
+  ).json<Issues.Restorable<Issues.MilestoneVal>>();
+}
+
 /** `POST /milestones` (no number) or `PATCH /milestones/:n`. */
 async function saveMilestone(
   access: CollabAccess,
@@ -1150,7 +1226,13 @@ async function deleteRevision(
 
 export type { CollabAccess, Mentions, Method };
 export {
+  deleteIssue,
+  readDeleted,
+  restoreIssue,
+  purgeIssue,
   deleteRevision,
+  listDeletedLabels,
+  listDeletedMilestones,
   subscribeIssue,
   listSubscriptions,
   callRepo,
