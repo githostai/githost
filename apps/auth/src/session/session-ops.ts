@@ -10,7 +10,7 @@
 // call). Anyone else is answered 404, as if there were no such agent.
 //
 // Interleaving: the awaits are an administrator's check, the owner's pick, a seal's signing, the
-// RunnerQueue's enqueue, the home Tenant's grant delivery and the Inbox's asleep. After each, what
+// RunnerQueue's enqueue and the home Tenant's grant delivery. After each, what
 // a write rests on is read again, and the writes run in one synchronous transaction. A start is
 // recorded before its enqueue and undone here when the enqueue fails (POST /session/undo is the
 // same undo, for a start whose request didn't live to do it).
@@ -6146,14 +6146,15 @@ async function tellRested(
 /**
  * POST /session/moved: a runner moved the session (the githost-session-moved consumer, auth
  * `runner-queue/moved` for this agent). Applied when its seq is past the last applied, by the runner
- * the session is on; anything else changes nothing. A move to asleep tells the agent's Inbox (1),
- * which ends its dead take and judges a wake at once. But not when it's a wake its runner refused
+ * the session is on; anything else changes nothing. A move to asleep tells the agent's Inbox, from its
+ * queue (session/asleep), which ends its dead take and judges a wake at once; so does an end with no
+ * session open after it, which the Inbox also hears as the session gone (githost#279). But not when it's a wake its runner refused
  * (its `why`): nothing was taken, and judging at once would wake it again as soon as it was refused,
  * for as long as the runner refused. Its Inbox already has the next try, at backoff. Instead the
  * session keeps why, and the first refusal since it last ran tells whoever made the agent (1).
  *
  * Asleep with `until` and no why: its turn met its owner's Claude limit, which resets then. It's
- * asleep as any other, so its Inbox is told (1), but nothing wakes it before `until` (wakeCheck):
+ * asleep as any other, so its Inbox is told, but nothing wakes it before `until` (wakeCheck):
  * the agent's own queue wakes it then (session/waited), and whoever made it hears it's waiting and
  * until when (1), each time a wait begins.
  */
@@ -6358,6 +6359,31 @@ async function sessionMoved(
       )
         AgentsOps.bumpGrantVersion(context, now);
     }
+    // Asleep, whyever, or ended with nothing open after it: whatever take its plugin held is dead. Its
+    // Inbox ends it and judges what waits, keeping the backoff of wakes already said, so a refused wake
+    // isn't asked again at once. Ended, it's also told the session is gone, so nothing that session
+    // still says takes a message from it (githost#279). A renew's end leaves the new one open, which
+    // goes on with the take. One whose session never began has an Inbox nobody listened to, and only
+    // this makes it judge messages at all. Queued with the move, so a lost call is tried again.
+    const ended =
+      after?.state === "ended" &&
+      SessionSql.selectOpen(context.sql, ref.accountId) === undefined;
+    if (
+      after?.state === "asleep" ||
+      (caught.notRenewed && body.state === "asleep") ||
+      caught.resaid ||
+      ended
+    )
+      QueueSql.enqueue(
+        context.sql,
+        {
+          type: "session/asleep",
+          session: ref.id,
+          at: now,
+          ...(ended ? { ended: true } : {}),
+        },
+        { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+      );
     return after;
   });
   // Back at work after a wait or a refused wake, or ended unasked: whoever made it hears (1).
@@ -6423,25 +6449,6 @@ async function sessionMoved(
   // Each time a wait begins: at most once a reset, since it must have run since the last.
   else if (until !== null && session.waitsUntil === null && !backAsleep)
     await tellWaiting(access, context.entity, until, now);
-  // Asleep, whyever: whatever take its plugin held is dead. Its Inbox ends it and judges what waits,
-  // keeping the backoff of wakes already said, so a refused wake isn't asked again at once. One whose
-  // session never began has an Inbox nobody listened to, and only this makes it judge messages at all.
-  try {
-    const token = await signService({
-      keys: context.env.SERVICE_KEYS,
-      purpose: "asleep",
-      aud: ["repo"],
-      acting: { for: ref.accountId },
-      rid: access.rid,
-    });
-    await InboxClient.asleep(
-      { InboxDomain: context.env.InboxDomain, token },
-      { accountId: ref.accountId },
-      { sessionId: ref.id, at: now },
-    );
-  } catch (error) {
-    console.error("session/moved: telling the Inbox it sleeps", error);
-  }
 }
 
 /**
@@ -6690,7 +6697,8 @@ async function wakeCanceled(
  * it couldn't, for a person to read. Undefined when it went on, or there's nothing to go on with: it
  * was stopped again, or has a newer session.
  *
- * `null`: it wasn't working, so its Inbox is asked to judge what came while it was stopped (1).
+ * `null`: it wasn't working, so its Inbox is asked to judge what came while it was stopped (queued:
+ * session/asleep).
  */
 async function goOnAfterStop(
   context: Account.Context,
@@ -6704,17 +6712,12 @@ async function goOnAfterStop(
     const last = SessionSql.selectNewest(sql, entity.accountId);
     if (last === undefined || StopOps.markOf(context) !== undefined)
       return undefined;
-    const token = await signService({
-      keys: context.env.SERVICE_KEYS,
-      purpose: "asleep",
-      aud: ["repo"],
-      acting: { for: entity.accountId },
-      rid,
-    });
-    await InboxClient.asleep(
-      { InboxDomain: context.env.InboxDomain, token },
-      { accountId: entity.accountId },
-      { sessionId: last.id, at: now, again: true },
+    context.storage.transactionSync(() =>
+      QueueSql.enqueue(
+        sql,
+        { type: "session/asleep", session: last.id, at: now, again: true },
+        { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+      ),
     );
     return undefined;
   }
@@ -7261,6 +7264,66 @@ async function tellLine(
   });
 }
 
+/**
+ * Tell the agent's Inbox its session `message.session` sleeps, ended or is started again after a stop
+ * (session/asleep): it ends the session's take and judges what waits. A send that may pass later queues
+ * its own successor with backoff; one refused for good is logged and let go.
+ */
+async function tellAsleep(
+  context: Account.Context,
+  message: {
+    readonly type: "session/asleep";
+    readonly session: string;
+    readonly at: number;
+    readonly again?: true | undefined;
+    readonly ended?: true | undefined;
+    readonly attempt?: number | undefined;
+  },
+): Promise<void> {
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const attempt = message.attempt ?? 0;
+  let done: boolean;
+  try {
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "asleep",
+      aud: ["repo"],
+      acting: { for: agent.accountId },
+      rid: crypto.randomUUID(),
+    });
+    await InboxClient.asleep(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: agent.accountId },
+      {
+        sessionId: message.session,
+        at: message.at,
+        ...(message.again === true ? { again: true } : {}),
+        ...(message.ended === true ? { ended: true } : {}),
+      },
+    );
+    done = true;
+  } catch (error) {
+    done = isFinalRefusal(error);
+    console.error(
+      done ? "session/asleep: refused" : "session/asleep: failed",
+      error,
+    );
+  }
+  if (done) return;
+  const now = Date.now();
+  context.storage.transactionSync(() => {
+    QueueSql.enqueue(
+      context.sql,
+      { ...message, attempt: attempt + 1 },
+      {
+        priority: Queue.PRIORITY_FOREGROUND,
+        scheduled: now + Session.listedRetryMs(attempt),
+      },
+    );
+  });
+}
+
 // ---- At the owner
 
 /**
@@ -7627,6 +7690,7 @@ export {
   stopEnded,
   tellRetire,
   tellLine,
+  tellAsleep,
   tellStop,
   tellCut,
   tellWaited,
