@@ -47,10 +47,11 @@ void describe("machine door", () => {
     assert.equal(
       doorUrl(
         "search",
-        new URLSearchParams("agent=o/n&q=a+b&word=1&include=*.ts&page=p1"),
+        new URLSearchParams("agent=o/n&word=1&include=*.ts&page=p1&q=never"),
       ),
-      "http://door/search?q=a+b&word=1&include=*.ts&page=p1",
+      "http://door/search?word=1&include=*.ts&page=p1",
     );
+    let sought: string | null | undefined;
     let more: ((line: string | undefined) => void) | undefined;
     const body = new ReadableStream<Uint8Array>({
       start(c) {
@@ -62,15 +63,23 @@ void describe("machine door", () => {
     });
     const visits = new Visits();
     const res = await relay(
-      { fetch: async () => new Response(body) },
+      {
+        async fetch(_url, passed) {
+          sought = new Headers(passed?.headers).get("x-githost-find");
+          return new Response(body);
+        },
+      },
       "k",
       "search",
-      new Request("https://container/machine/search?q=x"),
+      new Request("https://container/machine/search", {
+        headers: { "x-githost-find": "a%20b" },
+      }),
       visits,
       () => VISIT_IDLE_MS,
       () => new Response(null, { status: 500 }),
     );
     assert.ok(visits.under(VISIT_IDLE_MS));
+    assert.equal(sought, "a%20b");
     const reader = res.body?.getReader();
     assert.ok(reader !== undefined);
     more?.('{"path":"a"}\n');

@@ -190,21 +190,64 @@ fn names(root: &Path, q: &str, ignored: bool, max: usize) -> Value {
     json!({ "files": files, "truncated": !whole || more.load(Ordering::Relaxed) })
 }
 
-/// `GET /names`'s answer. `known` is the caller's `If-None-Match`: a list that hasn't changed since is a
-/// 304 with no body, so a page can ask again as often as agents make files.
-pub(crate) fn names_answer(root: &Path, q: &str, ignored: bool, known: Option<&str>) -> Vec<u8> {
-    let body = names(root, q, ignored, MAX_NAMES).to_string();
-    let tag = format!("\"{}\"", hex(&Sha256::digest(body.as_bytes())[..16]));
-    // A proxy on the way may have marked it weak (`W/`).
-    let same = known.is_some_and(|k| k.split(',').any(|k| k.trim().trim_start_matches("W/") == tag));
-    if same {
-        return format!("HTTP/1.1 304 Not Modified\r\nETag: {tag}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").into_bytes();
+/// A list of names as it's answered, and what it was asked for by.
+struct Listed {
+    q: String,
+    ignored: bool,
+    body: Arc<str>,
+    tag: String,
+    /// When its walk ended.
+    at: Instant,
+}
+
+/// A door's lists of names, one walk at a time: a page asks for them by itself, so several left open would
+/// otherwise walk the folder together. Holds the last one made.
+#[derive(Default)]
+pub(crate) struct Names(Mutex<Option<Listed>>);
+
+impl Names {
+    /// The list, from a walk that ended since this was asked for (one it waited for), else from its own;
+    /// None when its reader left while it waited.
+    fn list(&self, root: &Path, q: &str, ignored: bool, gone: impl Fn() -> bool) -> Option<(Arc<str>, String)> {
+        let asked = Instant::now();
+        let mut last = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(l) = last.as_ref().filter(|l| l.at >= asked && l.q == q && l.ignored == ignored) {
+            return Some((l.body.clone(), l.tag.clone()));
+        }
+        if gone() {
+            return None;
+        }
+        let body: Arc<str> = names(root, q, ignored, MAX_NAMES).to_string().into();
+        let tag = format!("\"{}\"", hex(&Sha256::digest(body.as_bytes())[..16]));
+        *last = Some(Listed { q: q.to_string(), ignored, body: body.clone(), tag: tag.clone(), at: Instant::now() });
+        Some((body, tag))
     }
-    format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: {tag}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )
-    .into_bytes()
+
+    /// `GET /names`. `known` is the caller's `If-None-Match`: a list that hasn't changed since is a 304 with
+    /// no body, so a page can ask again as often as agents make files.
+    pub(crate) fn answer(&self, root: &Path, q: &str, ignored: bool, known: Option<&str>, w: &mut TcpStream) -> std::io::Result<()> {
+        let Some((body, tag)) = self.list(root, q, ignored, || left(w)) else { return Ok(()) };
+        // A proxy on the way may have marked it weak (`W/`).
+        let same = known.is_some_and(|k| k.split(',').any(|k| k.trim().trim_start_matches("W/") == tag));
+        if same {
+            return w.write_all(format!("HTTP/1.1 304 Not Modified\r\nETag: {tag}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").as_bytes());
+        }
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: {tag}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        w.write_all(head.as_bytes())?;
+        w.write_all(body.as_bytes())
+    }
+}
+
+/// Whether the other end of `s` has closed it.
+fn left(s: &TcpStream) -> bool {
+    if s.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let gone = matches!(s.peek(&mut [0]), Ok(0));
+    s.set_nonblocking(false).is_err() || gone
 }
 
 fn hex(b: &[u8]) -> String {
@@ -538,7 +581,15 @@ mod tests {
         let f = Folder::of("limit", &[("a", ""), ("b", ""), ("c", "")]);
         let v = names(&f.0, "", false, 2);
         assert_eq!((v["files"].as_array().unwrap().len(), &v["truncated"]), (2, &json!(true)));
-        let text = |known: Option<&str>| String::from_utf8(names_answer(&f.0, "", false, known)).unwrap();
+        let all = Names::default();
+        let text = |known: Option<&str>| {
+            let (mut w, mut r) = pair();
+            all.answer(&f.0, "", false, known, &mut w).unwrap();
+            drop(w);
+            let mut out = String::new();
+            r.read_to_string(&mut out).unwrap();
+            out
+        };
         let first = text(None);
         let tag = first.lines().find_map(|l| l.strip_prefix("ETag: ")).unwrap().to_string();
         assert!(first.ends_with(r#"{"files":["a","b","c"],"truncated":false}"#), "{first}");
@@ -546,6 +597,36 @@ mod tests {
         assert!(text(Some(&format!("W/{tag}"))).starts_with("HTTP/1.1 304 "));
         f.put("d", "");
         assert!(text(Some(&tag)).starts_with("HTTP/1.1 200 "));
+    }
+
+    #[test]
+    fn one_walk_answers_everyone_who_waited_for_it_and_none_runs_for_nobody() {
+        let f = Folder::of("one-walk", &[("a", "")]);
+        let all = Names::default();
+        let ended = |l: &Names| l.0.lock().unwrap().as_ref().map(|l| l.at);
+        let last = all.0.lock().unwrap();
+        std::thread::scope(|s| {
+            // Asked while another walk is on (this lock), so whichever goes first answers all three.
+            let asking: Vec<_> = (0..3).map(|_| s.spawn(|| all.list(&f.0, "", false, || false).unwrap())).collect();
+            std::thread::sleep(Duration::from_millis(200));
+            drop(last);
+            let got: Vec<_> = asking.into_iter().map(|t| t.join().unwrap()).collect();
+            assert!(got.iter().all(|(body, _)| Arc::ptr_eq(body, &got[0].0)));
+        });
+        // Asked after it: a walk of its own, which sees what's new.
+        let before = ended(&all);
+        f.put("b", "");
+        assert!(all.list(&f.0, "", false, || false).unwrap().0.contains("\"b\""));
+        assert_ne!(ended(&all), before);
+        let before = ended(&all);
+        assert!(all.list(&f.0, "", false, || true).is_none());
+        assert_eq!(ended(&all), before);
+
+        let (w, r) = pair();
+        assert!(!left(&w));
+        drop(r);
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(left(&w));
     }
 
     #[test]

@@ -23,6 +23,8 @@
     "./goal": "./src/goal/goal.ts",
     "./goal-client": "./src/goal/goal-client.ts",
     "./stop-client": "./src/stop/stop-client.ts",
+    "./stop-walk": "./src/stop/stop-walk.ts",
+    "./stop-walk-client": "./src/stop/stop-walk-client.ts",
     "./ending": "./src/session/ending.ts",
     "./budget": "./src/budget/budget.ts",
     "./plan": "./src/plan/plan.ts",

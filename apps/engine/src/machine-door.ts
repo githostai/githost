@@ -115,8 +115,7 @@ const PASSED = [
   "cols",
   "rows",
   "auto",
-  // What `names` and `search` look for (crates/githostd/src/find.rs).
-  "q",
+  // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
   "case",
   "word",
   "regex",
@@ -205,13 +204,14 @@ async function relay(
     });
   }
   // `content-digest` both ways: the door keeps nothing damaged on its way in, and the page checks
-  // what it reads.
+  // what it reads. `x-githost-find` is what to find: never in the address, which logs keep.
   for (const name of [
     "content-type",
     "content-length",
     "content-digest",
     "if-none-match",
     "if-match",
+    "x-githost-find",
   ]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);

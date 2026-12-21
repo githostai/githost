@@ -666,6 +666,7 @@ async function machine(
     "content-digest",
     "if-none-match",
     "if-match",
+    "x-githost-find",
   ]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);

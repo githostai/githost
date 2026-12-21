@@ -1180,6 +1180,7 @@ async function sessionRoutes(
         stopped: stops.has(accountId)
           ? {
               reason: "stopped",
+              stops: [],
               by: "ada",
               rank: "person",
               ...stops.get(accountId),

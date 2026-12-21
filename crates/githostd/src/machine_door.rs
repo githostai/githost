@@ -33,9 +33,11 @@
 //!   check.
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
-//! - `GET /names?q=&ignored=`: every file's path, with an `ETag` (find.rs).
-//! - `GET /search?q=&case=&word=&regex=&include=&ignored=&page=`: the lines that match, a file at a time as
+//! - `GET /names?ignored=`: every file's path, with an `ETag` (find.rs).
+//! - `GET /search?case=&word=&regex=&include=&ignored=&page=`: the lines that match, a file at a time as
 //!   they're found (find.rs). A flag is on when it's `1`.
+//!   What either looks for is in the header `x-githost-find`, percent-encoded: a request's address is kept
+//!   in logs on its way, and people search for a key they pasted by mistake.
 //!
 //! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
 //!   branch (`changes.rs`). `GET /diff?path=<clone>&file=<path in it>`: one file's, as
@@ -45,6 +47,8 @@
 //!   Holding it is no use of the machine, and nor is a GET with `auto=1`, which a page sends by itself on news.
 //!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
+//! - `GET /machine`, `POST /machine/rest`, `POST /machine/rise`: in a person's codespace, what githost asks
+//!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
 //!   `{ports: [{port, program, since}]}`, `since` when the program started.
 //! - `GET /shell?terminal=&cols=&rows=`: a WebSocket that joins one of this person's terminals
@@ -152,6 +156,16 @@ pub struct Agent {
     pub show: Vec<String>,
 }
 
+/// What githost asks of a person's codespace itself (`Door::on_machine`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ask {
+    State,
+    Rest,
+    Rise,
+}
+
+type OnMachine = Box<dyn Fn(Ask) -> Result<serde_json::Value, String> + Send + Sync>;
+
 pub struct Door {
     key: String,
     machine: Arc<dyn Machine>,
@@ -160,7 +174,9 @@ pub struct Door {
     open: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
+    machine: std::sync::OnceLock<OnMachine>,
     searches: find::Searches,
+    names: find::Names,
 }
 
 impl Door {
@@ -182,8 +198,18 @@ impl Door {
             terminals: Arc::new(crate::terminals::Terminals::new(move || {
                 *used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
             })),
+            machine: std::sync::OnceLock::new(),
             searches: find::Searches::default(),
+            names: find::Names::default(),
         }))
+    }
+
+    /// Answer what githost asks of the machine, in a codespace. Once, before the door is served.
+    pub fn on_machine(
+        &self,
+        answer: impl Fn(Ask) -> Result<serde_json::Value, String> + Send + Sync + 'static,
+    ) {
+        let _ = self.machine.set(Box::new(answer));
     }
 
     /// When anyone last used the machine: a request, typing, or something printed in a terminal.
@@ -330,6 +356,12 @@ impl Head {
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     }
+    /// What to find: `x-githost-find`, decoded.
+    fn sought(&self) -> String {
+        self.header("x-githost-find")
+            .and_then(crate::web_door::decode)
+            .unwrap_or_default()
+    }
     /// Whether the flag `name` is on.
     fn on(&self, name: &str) -> bool {
         self.param(name) == Some("1")
@@ -415,6 +447,23 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     };
     if let Err(answer) = guard(door, &h) {
         return w.write_all(&answer);
+    }
+    // githost's own, about the machine: nobody is in it for that, so it isn't a visit.
+    let ask = match (h.method.as_str(), h.path.as_str()) {
+        ("GET", "/machine") => Some(Ask::State),
+        ("POST", "/machine/rest") => Some(Ask::Rest),
+        ("POST", "/machine/rise") => Some(Ask::Rise),
+        _ => None,
+    };
+    if let Some(ask) = ask {
+        let said = match door.machine.get() {
+            None => plain(404, "this machine isn't a codespace of someone's own"),
+            Some(answer) => match answer(ask) {
+                Ok(v) => json_answer(&v),
+                Err(why) => plain(503, &why),
+            },
+        };
+        return w.write_all(&said);
     }
     // What a page left open or githost asks by itself is nobody in it: what changed lately (to hear of the
     // month's limit), the agent's changes, a new port or a new file, a terminal joined again, whether anyone is here.
@@ -516,13 +565,13 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 None => plain(404, "no such file in a clone here"),
             })
         }
-        ("GET", "/names") => w.write_all(&match find::root(&folder) {
-            Ok(root) => find::names_answer(&root, h.param("q").unwrap_or(""), h.on("ignored"), h.header("if-none-match")),
-            Err((status, why)) => plain(status, &why),
-        }),
+        ("GET", "/names") => match find::root(&folder) {
+            Ok(root) => door.names.answer(&root, &h.sought(), h.on("ignored"), h.header("if-none-match"), &mut w),
+            Err((status, why)) => w.write_all(&plain(status, &why)),
+        },
         ("GET", "/search") => {
             let asked = find::Asked {
-                q: h.param("q").unwrap_or(""),
+                q: &h.sought(),
                 case: h.on("case"),
                 word: h.on("word"),
                 regex: h.on("regex"),
@@ -1893,6 +1942,25 @@ mod tests {
     }
 
     #[test]
+    fn a_codespace_answers_about_itself_and_no_other_machine_does() {
+        let d = tmp("machine");
+        let (door, port) = door_on(&d);
+        assert_eq!(get(port, "/machine").0, 404);
+        door.on_machine(|a| match a {
+            Ask::State => Ok(serde_json::json!({ "resting": false })),
+            Ask::Rest => Err("a job here is still under way".into()),
+            Ask::Rise => Ok(serde_json::json!({})),
+        });
+        let (status, _, body) = get(port, "/machine");
+        assert_eq!((status, &body[..]), (200, &br#"{"resting":false}"#[..]));
+        let rest = "POST /machine/rest HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nx-githost-door: k3y\r\n\r\n";
+        assert_eq!(ask(port, rest, b"").0, 503);
+        // Only through githost, which has the key.
+        assert_ne!(ask(port, &rest.replace("k3y", "no"), b"").0, 503);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn no_key_no_door() {
         assert!(Door::new("", Here(PathBuf::new())).is_none());
     }
@@ -2227,6 +2295,36 @@ mod tests {
             names.push(e.unwrap().path().unwrap().display().to_string());
         }
         assert!(names.iter().any(|n| n == "a/b/new.txt"), "{names:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn it_names_the_files_and_searches_them_for_what_the_header_says() {
+        let d = tmp("find");
+        std::fs::write(d.join("a b.txt"), "one\nsay a+b & c\n").unwrap();
+        std::fs::write(d.join("other"), "two\n").unwrap();
+        let (door, port) = door_on(&d);
+        let since = door.last_activity();
+        let asked = |target: &str, sought: &str| {
+            let head = format!("GET {target} HTTP/1.1\r\nHost: x\r\nx-githost-door: k3y\r\nx-githost-find: {sought}\r\n\r\n");
+            let (status, _, body) = ask(port, &head, b"");
+            (status, String::from_utf8(body).unwrap())
+        };
+        assert_eq!(
+            asked("/names", ""),
+            (200, r#"{"files":["a b.txt","other"],"truncated":false}"#.into())
+        );
+        assert_eq!(asked("/names", "AB").1, r#"{"files":["a b.txt"],"truncated":false}"#);
+        // A page asks for the names by itself; a search is somebody's.
+        assert_eq!(door.last_activity(), since);
+        let (status, body) = asked("/search?case=1", "a%2Bb%20%26");
+        assert_eq!(status, 200);
+        assert_eq!(
+            body.lines().next().unwrap(),
+            r#"{"path":"a b.txt","lines":[{"line":2,"text":"say a+b & c","at":0,"hits":[[4,9]]}],"more":false}"#
+        );
+        assert!(door.last_activity() > since);
+        assert_eq!(asked("/search", "").0, 400);
         let _ = std::fs::remove_dir_all(&d);
     }
 
