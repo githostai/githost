@@ -24,6 +24,7 @@
  *
  * @example <AgentTreeList nodes={nestTeam(team.agents)} owner="ada" top />
  */
+import StateLabel from "./StateLabel.astro";
 import StatusText from "./StatusText.astro";
 import { statusWords } from "../lib/status-html";
 import Time from "./Time.astro";
@@ -106,7 +107,10 @@ const foldSpent = spentIn(folded);
           <span class:list={["at-mark", "dot", `at-${l.mark}`]} aria-hidden="true"></span>
           <p class="at-who">
             <a class:list={["at-name", { "at-gone": a.revoked }]} href={accountPath(a.login, "agent")} title={a.login}>{agentShown(a.login, owner)}</a>
-            {l.word !== null ? <span class:list={["at-state", { "at-alarm": l.alarm === true, "at-attention": l.alarm === "attention" }]}>{l.word}</span> : <span class="sr-only">working</span>}
+            {/* Waiting on the reader: the pill every list and the agent's page show, in place of its idle word. */}
+            {why(a) === null && a.waits !== null && a.waits.you ? (
+              <span class="at-pill"><StateLabel kind="session" state="asking" size="sm" /></span>
+            ) : l.word !== null ? <span class:list={["at-state", { "at-alarm": l.alarm === true, "at-attention": l.alarm === "attention" }]}>{l.word}</span> : <span class="sr-only">working</span>}
           </p>
           <p class="at-fig">
             {n > 0 && <span class="at-landed">{n} merged</span>}
