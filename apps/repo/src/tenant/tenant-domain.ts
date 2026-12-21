@@ -206,6 +206,12 @@ const json = (body: unknown, status = 200): Response =>
     headers: { "Content-Type": "application/json" },
   });
 
+/** `?since=` as a time, or 0 (as far back as it's kept) where it's absent or not one. */
+function sinceOf(raw: string | null): number {
+  const n = Number(raw ?? "0");
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 const noContent = (): Response => new Response(null, { status: 204 });
 
 /** `POST /reach/access/:repoId`'s grants, read without casts; undefined when any doesn't fit. */
@@ -1057,8 +1063,8 @@ class TenantDomain extends DurableObject<Env> {
                 SpendOps.home(
                   access,
                   SpendOps.boundsOf(url.searchParams, Date.now()),
-                  // Since when what a merge got done counts: absent, as far back as it's kept.
-                  Number(url.searchParams.get("since") ?? "0") || 0,
+                  // Since when what a merge got done counts: absent or not a time, as far back as it's kept.
+                  sinceOf(url.searchParams.get("since")),
                   Date.now(),
                 ),
               )
