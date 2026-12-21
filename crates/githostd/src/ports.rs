@@ -370,13 +370,11 @@ mod tests {
         assert!(is(
             "/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
         ));
-        assert!(is("/home/agent/.local/share/claude/versions/2.1.348"));
-        assert!(is(
-            "/home/agent/.local/share/claude/versions/2.1.348 (deleted)"
-        ));
+        assert!(is("/opt/.local/share/claude/versions/2.1.348"));
+        assert!(is("/opt/.local/share/claude/versions/2.1.348 (deleted)"));
         assert!(!is("/usr/bin/node"));
         // An app that only lives near something of that name.
-        assert!(!is("/home/agent/claude/server"));
+        assert!(!is("/opt/claude/server"));
         assert!(!is("/srv/app/versions/2.1.348"));
     }
 
