@@ -1,6 +1,7 @@
 ---
 // One of an organization's runners, for its owners. Calls: the org (3), the runner and its
 // RunnerQueue (lib/account/runners.ts).
+import BackLink from "../../../../../components/BackLink.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import Flash from "../../../../../components/Flash.astro";
 import RunnerView from "../../../../../components/runners/RunnerView.astro";
@@ -31,15 +32,10 @@ try {
 const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={`${runner.name} · Runners`} current="runners">
-  <nav aria-label="Runners" class="small ro-back"><a href={runnersPath(o.login)}>← Runners</a></nav>
+  <BackLink href={runnersPath(o.login)} to="Runners" />
   <PageHeader title={runner.name} />
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <RunnerView r={runner} here={here} list={runnersPath(o.login)} confirm={Astro.url.searchParams.get("confirm")} viewer={me?.name ?? null} />
   </div>
 </SettingsLayout>
-<style>
-  .ro-back { margin-bottom: var(--space-inline); }
-  .ro-back a { color: var(--fg-muted); text-decoration: none; }
-  .ro-back a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
-</style>
