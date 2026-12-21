@@ -739,6 +739,15 @@
   white-space: pre;
   tab-size: 4;
 }
+.ws-standin-hint {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: var(--space-inline) var(--gap-rows);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-default);
+  font-size: var(--text-sm);
+}
 .ws-starting {
   cursor: default;
 }
