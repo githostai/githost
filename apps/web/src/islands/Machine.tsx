@@ -20,7 +20,6 @@ import {
   limitLookMs,
   heldInOf,
   machineUrl,
-  wentToSignIn,
   type MachineChange,
   type MachineListing,
   type HeldIn,
@@ -39,8 +38,10 @@ interface Props {
   login: string;
   /** Its name alone, as the page says it. */
   short: string;
-  /** Its page. */
+  /** Its page, or where a person came from to make their codespace. */
   back: string;
+  /** What `back` is, as "Back to …" says it, where it isn't the agent or the list of codespaces. */
+  backTo?: string | undefined;
   /** Its mark, drawn for day and night (lib/critters). */
   mark: { day: string; night: string };
   /** A commit goes out from here as this person: their own codespace, never an agent's machine. */
@@ -76,8 +77,6 @@ export default function Machine(props: Props): ReactNode {
       credentials: "same-origin",
     }).catch(() => null);
     if (res === null) return { kind: "unreachable", status: 0 };
-    // A session that ended is sent to sign in, and fetch follows it to that page.
-    if (wentToSignIn(res)) return { kind: "signed-out" };
     if (!res.ok) {
       const { type, message, held } = await refusalBody(res);
       return refusalOf(res.status, type, message, held);
@@ -114,8 +113,6 @@ export default function Machine(props: Props): ReactNode {
         kind: "refused",
         refusal: { kind: "unreachable", status: 0 },
       });
-    else if (wentToSignIn(res))
-      setState({ kind: "refused", refusal: { kind: "signed-out" } });
     else if (!res.ok) {
       const { type, message, held } = await refusalBody(res);
       setState({
@@ -188,6 +185,9 @@ export default function Machine(props: Props): ReactNode {
   }, [starting, arrive]);
 
   if (state.kind === "open") return <Open {...props} {...state.opened} />;
+  // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
+  const own = whose.agent === undefined;
+  const backTo = props.backTo ?? (own ? "your codespaces" : short);
   const mark = (
     <span
       className="mark critter square mc-bigmark"
@@ -210,13 +210,14 @@ export default function Machine(props: Props): ReactNode {
         {mark}
         <h1 id="mc-wake-h">Waking {placeOf(whose, short)}</h1>
         <p>
-          This takes about a minute, and {short} itself stays asleep: you get
-          its folder and a shell, and {short} doesn't start working.
+          {own
+            ? "This takes about a minute."
+            : `This takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
         </p>
         <div
           className="mc-wbar"
           role="progressbar"
-          aria-label="Waking its machine"
+          aria-label={own ? `Waking ${short}` : "Waking its machine"}
           aria-valuemin={0}
           aria-valuemax={60}
           aria-valuenow={Math.min(secs, 60)}
@@ -228,7 +229,7 @@ export default function Machine(props: Props): ReactNode {
         </div>
         <p className="mc-meta">
           {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")} so far.{" "}
-          <a href={back}>Back to {short}</a>
+          <a href={back}>Back to {backTo}</a>
         </p>
       </section>
     );
@@ -242,11 +243,15 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "asleep" && (
         <>
-          <h1 id="mc-refused-h">{short} is asleep, and its machine with it</h1>
+          <h1 id="mc-refused-h">
+            {own
+              ? `${short} is asleep`
+              : `${short} is asleep, and its machine with it`}
+          </h1>
           <p>
-            Waking its machine takes about a minute, and {short} itself stays
-            asleep: you get its folder and a shell, and {short} doesn't start
-            working.
+            {own
+              ? "Waking it takes about a minute, and its files are as you left them."
+              : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
             <button
@@ -254,10 +259,10 @@ export default function Machine(props: Props): ReactNode {
               className="btn btn-primary"
               onClick={() => void wake()}
             >
-              Wake its machine
+              {own ? `Wake ${short}` : "Wake its machine"}
             </button>
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -271,7 +276,7 @@ export default function Machine(props: Props): ReactNode {
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -288,7 +293,7 @@ export default function Machine(props: Props): ReactNode {
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -310,7 +315,7 @@ export default function Machine(props: Props): ReactNode {
               </a>
             )}
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -323,7 +328,7 @@ export default function Machine(props: Props): ReactNode {
           <p>{r.line} Its work is saved.</p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -337,7 +342,7 @@ export default function Machine(props: Props): ReactNode {
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -351,7 +356,7 @@ export default function Machine(props: Props): ReactNode {
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -365,7 +370,7 @@ export default function Machine(props: Props): ReactNode {
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -409,7 +414,7 @@ export default function Machine(props: Props): ReactNode {
               Try again
             </button>
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -540,6 +545,7 @@ function Open({
   whose,
   short,
   back,
+  backTo,
   login,
   mark,
   folder,
@@ -568,7 +574,11 @@ function Open({
   return (
     <div className="mc" ref={root} data-doing={following.doing}>
       <div className="mc-strip">
-        <a className="mc-back" href={back} aria-label={`Back to ${short}`}>
+        <a
+          className="mc-back"
+          href={back}
+          aria-label={`Back to ${backTo ?? (whose.agent === undefined ? "your codespaces" : short)}`}
+        >
           <span
             className="mark critter square"
             style={{ "--size": "28px" } as React.CSSProperties}
