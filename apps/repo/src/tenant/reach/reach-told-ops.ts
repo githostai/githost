@@ -14,6 +14,7 @@ import * as RepoClient from "../../repo/repo-client.ts";
 import type * as Repo from "../../repo/repo.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
+import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import { within } from "./within.ts";
 
 /** `told/role`: a direct grant on `repoId` changed. */
@@ -30,7 +31,10 @@ function actorOf(access: Tenant.ContextAccess): Repo.Actor | null {
   return { accountId: p.id, ownerId: p.owner };
 }
 
-/** Queue the telling, in the change's transaction. A change of limits alone leaves the role: nothing. */
+/**
+ * Queue the telling, in the change's transaction, and an agent's own (reach-agent-told-ops.ts). A change of
+ * limits alone leaves the role: nothing.
+ */
 function queue(
   access: Tenant.ContextAccess,
   repoId: number,
@@ -38,11 +42,21 @@ function queue(
   now: number,
 ): void {
   if (change.from === change.to) return;
+  const by = actorOf(access);
   const message: ToldMessage = {
     type: "told/role",
     repoId,
-    change: { ...change, by: actorOf(access), at: now },
+    change: { ...change, by, at: now },
   };
+  // An agent hears it too, and its person where somebody else did it (githost#674).
+  ReachAgentToldOps.queue(access.context, {
+    repoId,
+    accountId: change.accountId,
+    from: change.from,
+    to: change.to,
+    by: by?.accountId ?? null,
+    at: now,
+  });
   QueueSql.enqueue(access.context.sql, message, {
     priority: Queue.PRIORITY_IDLE,
     scheduled: now,

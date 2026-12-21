@@ -688,7 +688,7 @@ export interface StartedAgent {
   /** Stopped by someone, or its creator left the organization. */
   readonly stopped: boolean;
   readonly said: StreamStatus | null;
-  /** The viewer may not read its statuses, nor what it spends: `said` and `spent` null say nothing. */
+  /** The viewer may not read its newest status, so `said` null says nothing; `spent` null alike, where they don't answer for it. */
   readonly saidWithheld: boolean;
   /** Its budget ran out. */
   readonly exhausted: boolean;

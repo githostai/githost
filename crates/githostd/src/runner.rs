@@ -2489,8 +2489,8 @@ impl Runner {
                 env.push((k, v));
             }
         }
-        // A person's own terminal in their codespace, where gh.sh may use a sign-in they saved. A mark that
-        // has to be there, so any shell this misses is refused one.
+        // A person's own terminal in their codespace, where gh.sh tells them why it can't sign in yet. It
+        // chooses words only: gh.sh never uses a saved sign-in, marked or not, and an agent can set it too.
         env.retain(|(n, _)| n != OWN_TERMINAL);
         if self.cfg.codespace() && asked.is_none() {
             env.retain(|(n, _)| n != "GITHOST_URL");
