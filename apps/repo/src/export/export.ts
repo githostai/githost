@@ -6,7 +6,9 @@
 // The snapshot: at the start, each exported table's
 // highest rowid is its moment, and triggers save a row's first change since into `_x_o_<table>`, so
 // a page is the live rows up to the moment with each changed one's saved copy in its place. Writes
-// never wait for an export. A table without rowids is copied whole at the start instead.
+// never wait for an export. A table without rowids keeps its moment by key instead (export-sql.ts).
+// The rows each held at the moment, and whom they name, are counted after the start, a step at a time.
+import { PAGE_ROWS, PEOPLE_PAGE, PREPARE_ROWS } from "./export-table.ts";
 import {
   requireService,
   type Accept,
@@ -43,10 +45,11 @@ const isBackup = (opened: OpenedClaims | undefined): boolean =>
 const EXPORT_FORMAT = 2;
 /** Most bytes of rows one page carries. */
 const PAGE_BYTES = 4 << 20;
-/** Most rows one page reads, whatever their size. */
-const PAGE_ROWS = 5000;
-/** Most people one page of `people` names: their logins are one directory query. */
-const PEOPLE_PAGE = 500;
+/**
+ * The most rows counted in a table a repository admin's export leaves out (`unlisted`): one that
+ * holds more says UNLISTED_COUNTED + 1. Its rows aren't read, so the start costs the same however many.
+ */
+const UNLISTED_COUNTED = 1000;
 /** Most objects one listing names (R2's list limit). */
 const OBJECTS_PAGE = 1000;
 /**
@@ -107,7 +110,10 @@ interface ExportManifest {
    */
   readonly prefixes: readonly string[];
   readonly not_exported: Readonly<Record<string, string>>;
-  /** The tables export-tables.ts names neither way that this export left out, each with its rows. */
+  /**
+   * The tables export-tables.ts names neither way that this export left out, each with its rows, up
+   * to UNLISTED_COUNTED + 1.
+   */
   readonly unlisted: Readonly<Record<string, number>>;
   /** The repository as exported: its id tells its own references from another repository's. */
   readonly repo: {
@@ -134,7 +140,8 @@ interface ExportDeleted {
 }
 
 /**
- * A page of a table: `next` is the `after` of the next page, or null at the end. `people` are those
+ * A page of a table: `next` is the `after` of the next page, or null at the end: a row number, or
+ * in a table without rowids, its key as a JSON array; either way a string to pass back as it is. `people` are those
  * its rows' JSON names (export-named.ts's shapes) that the export's `people` doesn't list, as rows
  * of `people` ([id, login], a login of null for one the directory no longer has): whoever
  * keeps the export adds them to it, so every account its rows name has its login there.
@@ -142,8 +149,17 @@ interface ExportDeleted {
 interface ExportPage {
   readonly columns: readonly string[];
   readonly rows: readonly (readonly unknown[])[];
-  readonly next: number | null;
+  readonly next: string | null;
   readonly people: readonly (readonly [number, string | null])[];
+}
+
+/**
+ * An export whose start has fixed its moment, still counting its rows and whom they name
+ * (export/prepare): its manifest, and its pages, are there once it's done. Answered 202.
+ */
+interface ExportPreparing {
+  readonly id: string;
+  readonly preparing: true;
 }
 
 /** A page of objects under a prefix, in the manifest's placeholder form. */
@@ -183,6 +199,7 @@ export type {
   ExportManifest as Manifest,
   ExportPack as Pack,
   ExportPage as Page,
+  ExportPreparing as Preparing,
   ExportTable as Table,
   IdKind,
   ObjectsPage,
@@ -198,7 +215,9 @@ export {
   PAGE_ROWS,
   PEOPLE,
   PEOPLE_PAGE,
+  PREPARE_ROWS,
   SEQUENCES,
+  UNLISTED_COUNTED,
   fillPath,
   isBackup,
   objectKey,

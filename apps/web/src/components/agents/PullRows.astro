@@ -26,10 +26,10 @@ const n = (x: number) => x.toLocaleString("en-US");
 // Whose move an open one is, the viewer said as "you".
 const move = (p: AgentPull): string | null =>
   p.draft ? "draft"
-  : p.move === "reviewers" && p.forViewer ? "your review asked for"
+  : p.move === "reviewers" && p.forViewer ? "waits for your review"
   : p.move === "merger" && p.forViewer ? "yours to merge"
   : p.moveBy.length === 0 ? null
-  : p.move === "reviewers" ? `review asked of ${p.moveBy.join(", ")}`
+  : p.move === "reviewers" ? `waits for a review from ${p.moveBy.join(", ")}`
   : p.move === "merger" ? `${p.moveBy.join(", ")} to merge`
   : null;
 import LineCounts from "../LineCounts.astro";
