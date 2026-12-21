@@ -55,7 +55,7 @@ The form has the title filled in, this Project already ticked and the column or 
 **Change repository** lets you pick again.
 **Open issue** opens it there, as you, and brings you back to the Project with the issue added and
 given the column's or group's value it was made from. With **Create more** ticked, the form comes back
-empty instead, for the next issue in the same place.
+instead, its title and description empty and its other choices kept, for the next issue in the same place.
 
 In a filtered view, whatever you add takes the values the filter names, so it shows where you added it:
 under `status:Todo iteration:@current` a new item starts in Todo and the current iteration. Only a
