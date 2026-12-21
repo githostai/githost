@@ -61,6 +61,7 @@ import {
   recordRate,
   refuseRate,
 } from "./rate-http.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** What a REST call needs: the bindings, the request and its URL. */
 interface RestCall {
@@ -153,7 +154,7 @@ async function strangerWatching(call: RestCall): Promise<boolean> {
   if (request.headers.has("authorization")) return false;
   const now = Date.now();
   const ok = await chargeNow(
-    env.NowLimiter,
+    limitOn(env.LimitDomain, "NowLimiter"),
     request.headers.get("cf-connecting-ip"),
   );
   enforceRate(
@@ -207,7 +208,7 @@ async function resolveCaller(
   if (malformedAuthorization(authorization)) throw badCredentials();
   const credential = bearerOf(authorization);
   if (credential === undefined) {
-    const ok = await chargeAddress(env.AnonLimiter, ip);
+    const ok = await chargeAddress(limitOn(env.LimitDomain, "AnonLimiter"), ip);
     enforceRate(request, { kind: "anonymous" }, anonymousRate(ok, now));
     return { seal: undefined, principal: undefined, rid, now };
   }

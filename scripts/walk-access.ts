@@ -349,7 +349,7 @@ export default async function walk(w: Walk): Promise<void> {
   const elsewhere = await addHere("delta", "ines/scribe");
   check(
     "the page says it works only elsewhere, and offers to add delta",
-    elsewhere.includes("ines/scribe can't be given access here yet.") &&
+    elsewhere.includes("ines/scribe can't be given access here.") &&
       elsewhere.includes(
         "Add harbor/delta to them, and it gets what you chose here.",
       ),
@@ -418,7 +418,10 @@ export default async function walk(w: Walk): Promise<void> {
     "the page invites ines's agent, saying ines accepts for it",
     invited.includes(
       "ines/scribe is invited as Write. It can reach the repository once ines accepts for it.",
-    ),
+    ) &&
+      invited.includes(
+        "Once ines accepts for it, it can do no more here than ines can, whatever its role.",
+      ),
     invited.slice(0, 500),
   );
   await shots("access-invited");
@@ -436,7 +439,8 @@ export default async function walk(w: Walk): Promise<void> {
   const theirs = await page.locator("main").innerText();
   check(
     "ines can accept for scribe",
-    theirs.includes("You can accept for scribe"),
+    theirs.includes("You can accept for scribe") &&
+      theirs.includes("Once it is, scribe can do no more here than you can."),
     theirs.slice(0, 400),
   );
   await shots("access-accept");
