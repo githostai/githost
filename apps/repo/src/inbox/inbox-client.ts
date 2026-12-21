@@ -357,6 +357,15 @@ async function inboxAsleep(
   await callInbox(access, ref, "POST", "/asleep", body);
 }
 
+/** `POST /waits` (auth `waits`): why a message to the agent would wait now (githost#200). */
+async function inboxWaits(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.WaitsBody,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/waits", body);
+}
+
 /** `POST /lost` (repo `wake-lost`): a wake for the agent was lost in the queue (githost#668). */
 async function inboxWakeLost(
   access: Inbox.DomainAccess,
@@ -730,6 +739,7 @@ export {
   getInboxMute as getMute,
   getInboxThread as thread,
   inboxAsleep as asleep,
+  inboxWaits as waits,
   inboxLetIn as letIn,
   inboxWakeLost as wakeLost,
   inboxStats as stats,

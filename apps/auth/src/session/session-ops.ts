@@ -20,7 +20,7 @@
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
 import * as Ending from "./ending.ts";
-import { causeOfWire, isCause } from "@githost/lib/causes";
+import { causeOfWire, causeRow, isCause } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
@@ -585,8 +585,14 @@ function recompact(
   const before = Session.toldOf(row) ?? NOTHING_TOLD;
   // Held by a spent budget only while it's asleep: anything else it does is past that.
   const heldAt = next.state === "asleep" ? row.heldAt : null;
-  const stopped = stoppedOf(context, heldAt, open);
+  // Stopped by someone: read once, for what its home is told and why a message would wait.
+  const marked =
+    context.entity.type === "Bot" &&
+    context.entity.retiredAt === null &&
+    StopSql.selectMark(sql, accountId) !== undefined;
+  const stopped = stoppedOf(context, heldAt, open, marked);
   const said = stopped === null ? null : JSON.stringify(stopped);
+  tellWaitsIfChanged(context, row, stopped, marked);
   const moved =
     before.state !== next.state ||
     before.since !== next.since ||
@@ -620,6 +626,48 @@ function recompact(
   if (moved && next.state === "none") BudgetToldOps.ended(context);
   recordRun(context, next, stopped, resting, open);
   return true;
+}
+
+/**
+ * Why a message to the agent would wait now (githost#200): stopped by someone (a stop mark on it or
+ * a tree above it), or what keeps its session from working as its home is told it (`stopped`: a
+ * spent budget, its provider's limit, a lost machine...). Null while what's sent to it is taken up,
+ * and for a retired agent, whose messages go to who stands in for it. A cause key throughout.
+ */
+function waitsOf(
+  context: Account.Context,
+  stopped: Ingest.AgentStopped | null,
+  marked: boolean,
+): string | null {
+  const { entity } = context;
+  if (entity.type !== "Bot" || entity.retiredAt !== null) return null;
+  if (marked) return "stopped";
+  const cause = stopped?.cause;
+  if (cause === undefined) return null;
+  return isCause(cause) && causeRow(cause).messageWakes === true ? null : cause;
+}
+
+/**
+ * In recompact's transaction: when why a message would wait changed from what the agent's Inbox was
+ * last told, it's kept and the Inbox told (session/waits). A run that moves with no cause either
+ * way (running, asleep, running) costs nothing past the row recompact read.
+ */
+function tellWaitsIfChanged(
+  context: Account.Context,
+  row: Session.StateRow,
+  stopped: Ingest.AgentStopped | null,
+  marked: boolean,
+): void {
+  if (context.entity.type !== "Bot") return;
+  const waits = waitsOf(context, stopped, marked);
+  if (waits === row.toldWaits) return;
+  const now = Date.now();
+  SessionSql.setToldWaits(context.sql, context.entity.accountId, waits);
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/waits", waits, at: now },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+  );
 }
 
 /** The run its home knows of before it's told one: none, on no computer. */
@@ -695,11 +743,13 @@ function stoppedOf(
   heldAt: number | null,
   /** Its newest session not ended (SessionSql.selectOpen). */
   open: Session.Val | undefined,
+  /** A stop mark is on it or a tree above it (StopSql.selectMark), read by the caller. */
+  marked: boolean,
 ): Ingest.AgentStopped | null {
   const { sql, entity } = context;
   const { accountId } = entity;
   if (entity.type !== "Bot" || entity.retiredAt !== null) return null;
-  if (StopSql.selectMark(sql, accountId) !== undefined) return null;
+  if (marked) return null;
   const session = open ?? SessionSql.selectNewest(sql, accountId);
   // Its person closed it on their own machine: that's how such a run is over, not a stop.
   if (session?.state === "ended" && session.endedWhy === ENDED_THERE)
@@ -7870,6 +7920,55 @@ async function tellAsleep(
   });
 }
 
+/** session/waits: tell the agent's Inbox why a message to it would wait now (githost#200). */
+async function tellWaits(
+  context: Account.Context,
+  message: {
+    readonly type: "session/waits";
+    readonly waits: string | null;
+    readonly at: number;
+    readonly attempt?: number | undefined;
+  },
+): Promise<void> {
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const attempt = message.attempt ?? 0;
+  let done: boolean;
+  try {
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "waits",
+      aud: ["repo"],
+      acting: { for: agent.accountId },
+      rid: crypto.randomUUID(),
+    });
+    await InboxClient.waits(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: agent.accountId },
+      { waits: message.waits, at: message.at },
+    );
+    done = true;
+  } catch (error) {
+    done = isFinalRefusal(error);
+    console.error(
+      done ? "session/waits: refused" : "session/waits: failed",
+      error,
+    );
+  }
+  if (done) return;
+  const now = Date.now();
+  context.storage.transactionSync(() => {
+    QueueSql.enqueue(
+      context.sql,
+      { ...message, attempt: attempt + 1 },
+      {
+        priority: Queue.PRIORITY_FOREGROUND,
+        scheduled: now + Session.listedRetryMs(attempt),
+      },
+    );
+  });
+}
+
 // ---- At the owner
 
 /**
@@ -8246,6 +8345,7 @@ export {
   tellRetire,
   tellLine,
   tellAsleep,
+  tellWaits,
   tellStop,
   tellCut,
   tellWaited,
