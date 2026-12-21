@@ -3711,8 +3711,10 @@ export class RepoDomain {
         return json({
           id: 8,
           state: "failed",
-          error:
-            "The engine refused the job: the repository's storage couldn't be read",
+          error: "githost couldn't read the repository's storage",
+          commit: oid(0xa1),
+          confirmed: true,
+          letGo: 2,
         });
       if (request.method === "GET" && rest === "/6")
         return json({

@@ -47,6 +47,7 @@ import * as TimelineSql from "../timeline/timeline-sql.ts";
 import type * as Listing from "../listing/listing.ts";
 import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
+import * as OrgCodespacesActor from "../org-codespaces/org-codespaces-actor.ts";
 import * as RecoveredOps from "./recovered-ops.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
 import * as SpendOps from "../listing/spend-ops.ts";
@@ -1544,7 +1545,12 @@ function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
   const batch = parseDeliver(body);
   countItems(batch.events.length);
   try {
-    return applyBatch(context, batch);
+    return context.storage.transactionSync(() => {
+      const done = applyBatch(context, batch);
+      // A repository deleted or made public is no audited act of this Tenant's.
+      OrgCodespacesActor.queueLook(context.sql);
+      return done;
+    });
   } catch (error) {
     // The whole batch failed: its sender retries it, so say here what it met, in words a log keeps.
     console.error(

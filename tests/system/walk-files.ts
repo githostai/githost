@@ -385,6 +385,64 @@ try {
   );
 
   await step(
+    "a commit is the person's, of the file named and no other",
+    async () => {
+      // A hook that prints shows git runs as in a terminal; what's staged beside it is somebody else's.
+      shell.type(
+        "git init -q walk/c && cd walk/c && printf '#!/bin/sh\\necho checked\\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit && echo a > a && echo b > b && git add b && cd ../.. && touch walk/c-ready\r",
+      );
+      const until = Date.now() + 20_000;
+      while (!(await call("file", { path: "walk/c-ready", auto: "1" })).ok) {
+        must(Date.now() < until, "its clone was never ready");
+        await sleep(200);
+      }
+      const res = await call(
+        "commit",
+        { path: "walk/c", author_name: "nobody", author_email: "no@body" },
+        {
+          method: "PUT",
+          body: JSON.stringify({ files: ["a"], message: "First", push: true }),
+        },
+      );
+      const text = await res.text();
+      must(res.status === 200, `${String(res.status)} ${text}`);
+      const lines = text
+        .trimEnd()
+        .split("\n")
+        .map((l): unknown => JSON.parse(l));
+      must(
+        lines.some((l) => field(l, "said") === "checked\n"),
+        "its hook was heard: " + text,
+      );
+      const done = field(lines.at(-1), "done");
+      must(typeof field(done, "commit") === "string", "made: " + text);
+      must(
+        field(done, "pushed") === false &&
+          field(done, "why") === "agents-machine",
+        "and not pushed: " + text,
+      );
+      shell.type(
+        "(cd walk/c && git log -1 --format='%an %ae' --name-only && git diff --cached --name-only) > walk/c-log.t; mv walk/c-log.t walk/c-log\r",
+      );
+      let log = "";
+      while (log === "") {
+        must(Date.now() < until + 20_000, "its log was never written");
+        await sleep(200);
+        const read = await call("file", { path: "walk/c-log", auto: "1" });
+        if (read.ok) log = await read.text();
+        else await read.arrayBuffer();
+      }
+      const [by, , file, staged, ...more] = log.trimEnd().split("\n");
+      must(by?.startsWith(PERSON + " ") === true, "by: " + log);
+      must(
+        file === "a" && staged === "b" && more.length === 0,
+        "only what was named: " + log,
+      );
+      return `by ${by ?? ""}, its hook heard, and what else was staged left staged`;
+    },
+  );
+
+  await step(
     "many saves against a command that writes as fast as it can",
     async () => {
       // Every line the command wrote that a save replaced would be a line nobody was told of. It appends by reading and
