@@ -15,6 +15,7 @@ import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
+import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { addAccount, addRepo, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -265,18 +266,39 @@ const counted = (tenantId: number, repoId: number): Promise<Counted> =>
     };
   });
 
-const transfer = (
+async function transfer(
   repoId: number,
   from: number,
   to: number,
+  organization: number,
   by = from,
-): Promise<unknown> =>
-  call(repoId, by, "POST", "/transfer", {
+): Promise<void> {
+  // Known at its new owner's, as the directory tells it: an organization's owner has no role on a
+  // repository its Tenant doesn't list, or while it doesn't know itself as an organization. First,
+  // since a repository holds a role it was answered.
+  await runInDurableObject(tenantOf(to), (_i: TenantDomain, state) => {
+    DirectorySql.putAccount(state.storage.sql, {
+      accountId: to,
+      login: "u" + String(to),
+      kind: to === organization ? "Organization" : "User",
+      name: null,
+      ownerId: null,
+    });
+    DirectorySql.putRepo(state.storage.sql, {
+      repoId,
+      name: "moves-" + String(repoId),
+      ownerId: to,
+      visibility: "public",
+      createdAt: 1,
+    });
+  });
+  await call(repoId, by, "POST", "/transfer", {
     from,
     to,
     toTenant: to,
     reason: "user",
   });
+}
 
 /** The rule the total keeps after every step: the sum of what the repository's rows say it stores. */
 const summed = (repoId: number): Promise<void> =>
@@ -302,7 +324,7 @@ describe("whose storage a repository counts against", () => {
     const before = await counted(from, repoId);
     expect(before.here).toBe(1_320);
 
-    await transfer(repoId, from, to);
+    await transfer(repoId, from, to, to);
     await drain(repoId, from, to);
     expect(await counted(from, repoId)).toEqual({
       storage: before.storage - 1_320,
@@ -331,8 +353,8 @@ describe("whose storage a repository counts against", () => {
     await push(repoId, 1_000);
     await drain(repoId, from, to);
     // Neither move's settling has run when the second is made, so the first's is late.
-    await transfer(repoId, from, to);
-    await transfer(repoId, to, from, from);
+    await transfer(repoId, from, to, to);
+    await transfer(repoId, to, from, to, from);
     await drain(repoId, from, to);
     expect(await counted(from, repoId)).toEqual({
       storage: 1_000,

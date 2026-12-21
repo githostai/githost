@@ -268,7 +268,8 @@ describe("usage", () => {
       store(sql, 1, 700_000_000);
       expect(push(200_000_000)).toBeUndefined();
       expect(push(0)).toBeUndefined();
-      store(sql, 1, 820_000_000);
+      const stored = { bytes: 820_000_000, at: at++ };
+      UsageOps.settle(sql, { repoId: 1, stored }, NOW);
       expect(push(0)).toBe(
         "storage 820 MB of 1 GB (82%) on the Free plan. Over 1.1 GB, pushes and uploads are " +
           "refused. Free space or upgrade: https://githost.test/settings/billing",

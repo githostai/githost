@@ -1738,7 +1738,8 @@ describe("restore", () => {
           name: dst.name,
           description: "restored",
           default_branch: "trunk",
-          stored_bytes: 0,
+          // Its one pack's, summed again from what came.
+          stored_bytes: 4,
           // Its dates are the backup's, not the restore's.
           created_at: 1000,
           updated_at: 3000,

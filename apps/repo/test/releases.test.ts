@@ -1187,7 +1187,7 @@ describe("releases", () => {
     );
     expect(left).toEqual(["a.txt"]);
     // Its bytes are off the total: what's left is the other's.
-    expect(f.calls.at(-1)).toMatch(/^settle \d+ -$/);
+    expect(f.calls.at(-1)).toMatch(/^settle 10 /);
     expect(await storedIs(stub)).toBe(true);
   });
 

@@ -5589,7 +5589,7 @@ describe("RepoService /imports", () => {
     ).toEqual([]);
     expect(r.tenant.settles).toEqual([
       {
-        reservationId: "res-" + String(r.repoId),
+        reservationId: "res-" + String(r.repoId) + "-2",
         bytes: 0,
       },
     ]);
