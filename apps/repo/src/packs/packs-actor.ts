@@ -34,6 +34,7 @@ import * as StoredSql from "../stored/stored-sql.ts";
 import * as SearchOps from "../search/search-ops.ts";
 import type * as Mirror from "../mirror/mirror.ts";
 import * as MirrorOps from "../mirror/mirror-ops.ts";
+import { LISTED_MOST } from "./jobs-table.ts";
 
 interface PacksReceiveExpireMessage {
   readonly type: "packs/receive-expire";
@@ -403,8 +404,9 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     // (selectMergeSides), its row in the list, and while a removal waits its last scan's row (what
     // reclaim owes, ReclaimOps.owed); at most JobsOps.MAX_MERGE (64). Measured with 5, 15 and 41
     // packs and nobody waiting: 31, 81 and 211 rows read; 225 merging 34 while a removal waited.
+    // And the list itself, read to plan the merge.
     rows: {
-      read: 50,
+      read: 50 + LISTED_MOST,
       written: 16,
       each: { read: 6, written: 0, most: JobsOps.MAX_MERGE },
     },
@@ -416,7 +418,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     // Its items are the roots its sync takes and stores (ReclaimOps.SYNC_ROW): none on most
     // steps, a seed's on the first and after a deploy that changes the root queries.
     rows: {
-      read: 100 + ReclaimOps.SYNC_CURSORS,
+      read: 100 + LISTED_MOST + ReclaimOps.SYNC_CURSORS,
       written: 27 + ReclaimOps.SYNC_CURSORS,
       each: ReclaimOps.SYNC_ROW,
     },
@@ -483,7 +485,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     // Its items are the roots it copies, at most a page a message (ReclaimOps.COPY_PAGE): a full page
     // of 4,096 read 8,204 rows and wrote 12,301 (removal.test.ts).
     rows: {
-      read: 120,
+      read: 120 + LISTED_MOST,
       written: 27,
       each: { read: 2, written: 3, most: ReclaimOps.COPY_PAGE },
     },
@@ -541,11 +543,14 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     // Its items are the packs the job may retire (its inputs): each kept a week, then deleted
     // through its pack_garbage row. A merge takes at most MAX_MERGE. Each input reads about 6: 4 to
     // tell which side of a scan it's on (selectMergeJudged), its row out of the list, and its last
-    // scan, for whether reclaim owed it (ReclaimOps.noteMerged). A merge of 33 read 348 in all.
+    // scan, for whether reclaim owed it (ReclaimOps.noteMerged). A merge of 33 read 348 in all. And
+    // the list, read again after each write to it: for its log line, and to plan the next merge and
+    // the next reclaim step, up to five times (723 read beside 85 listed). Each input wrote 4.4 in a merge of 64 (commit-removed's system test).
+    // A scan's swap writes each listed pack's row of what it found (pack_live), whatever its inputs.
     rows: {
-      read: 170,
-      written: 21,
-      each: { read: 6, written: 3, most: JobsOps.MAX_MERGE },
+      read: 170 + 5 * LISTED_MOST,
+      written: 21 + LISTED_MOST,
+      each: { read: 6, written: 5, most: JobsOps.MAX_MERGE },
     },
   },
 };

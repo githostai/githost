@@ -3,6 +3,7 @@
 import * as Queue from "@githost/lib/queue";
 import type * as Tenant from "../tenant.ts";
 import * as AgentReachOps from "./agent-reach-ops.ts";
+import { MAX_RECEIVE_ITEMS } from "../tenant-routes.ts";
 import * as ViewsOps from "./views-ops.ts";
 
 /** Deliver what `home` hasn't acked; `attempt` counts the failures before it. */
@@ -34,7 +35,14 @@ const viewsPolicies: Queue.Policies<ViewsMessage> = {
     kind: "must-not-be-lost",
     why: "The items wait in views_out until acked, and nothing else delivers them if this is lost: a home would keep reading an org its account left. The receiver never throws: a failed call queues its own successor with backoff.",
     cost: 1,
-    rows: { read: 40, written: 12 },
+    // Its own queue row and the retry's look (the queue's), then each item it sends read once and
+    // deleted once its home acks it: measured 4 and 1 for one item, 22 and 10 for ten, 201 and 100
+    // for a full page.
+    rows: {
+      read: 12,
+      written: 6,
+      each: { read: 2, written: 1, most: MAX_RECEIVE_ITEMS },
+    },
   },
   "views/deletion": {
     kind: "must-not-be-lost",

@@ -985,7 +985,44 @@ describe("jobs", () => {
       session: "s-1",
       state: "ended",
       why: "stopped, not confirmed: claude stop failed",
+      cause: "stop-unconfirmed",
     });
+  });
+
+  it("tells the cause its runner names with a failed start, and its kind's own for one this table doesn't have (#209)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-2", 902, "bob"),
+    );
+    const first = await take();
+    await ok(RN1, "POST", "/jobs/" + (first?.id ?? "") + "/ack", runnerSeal, {
+      ok: false,
+      error: "no space left on device",
+      cause: "disk-full",
+    });
+    const second = await take();
+    await ok(RN1, "POST", "/jobs/" + (second?.id ?? "") + "/ack", runnerSeal, {
+      ok: false,
+      error: "it broke",
+      cause: "a-cause-from-a-newer-runner",
+    });
+    await drain();
+    expect(f.sent).toMatchObject([
+      { session: first?.session, state: "ended", cause: "disk-full" },
+      { session: second?.session, state: "ended", cause: "start-failed" },
+    ]);
   });
 
   it("fails a job whose lease lapsed MAX_TRIES times, and ends its session", async () => {
@@ -1119,8 +1156,13 @@ describe("jobs", () => {
     await drain();
     expect(f.sent).toMatchObject([
       { session: "a-1", state: "running" },
-      { session: "a-1", state: "ended", why: "renewed" },
-      { session: "a-2", state: "ended", why: "failed: claude didn't start" },
+      { session: "a-1", state: "ended", why: "renewed", cause: "renewed" },
+      {
+        session: "a-2",
+        state: "ended",
+        why: "failed: claude didn't start",
+        cause: "start-failed",
+      },
     ]);
   });
 
@@ -1451,6 +1493,7 @@ describe("the outbox", () => {
             agentId: 901,
             state: "ended",
             why: null,
+            cause: null,
             nativeId: null,
             workdir: null,
             remoteControlUrl: null,
@@ -3933,7 +3976,7 @@ describe("a person's own codespace", () => {
     expect(f.boots).toEqual([]);
     await putOk({ start: true });
     await later(0);
-    expect(f.boots).toEqual([ASKED]);
+    expect(f.boots).toEqual([{ ...ASKED, pressed: true }]);
     expect(f.machineAsked).toMatchObject(MACHINE);
     expect(states(f)).toEqual(["Starting"]);
     // Its githostd asks for work: it's up, so nothing asks again.
@@ -4022,7 +4065,7 @@ describe("a person's own codespace", () => {
     });
     await later(0);
     expect(f.boots).toEqual([
-      { ...ASKED, size: "standard-4", idleMinutes: 60 },
+      { ...ASKED, size: "standard-4", idleMinutes: 60, pressed: true },
     ]);
     expect(await ok(CS, "GET", "/", seal)).toMatchObject({
       runner: { capacity: 4 },
@@ -4071,6 +4114,35 @@ describe("a person's own codespace", () => {
       state: "Shutdown",
       signedIn: true,
     });
+  });
+
+  it("tells how its setup stands when that changes, whatever it was before", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const failed = { state: "failed", why: "no such branch", log: "/log" };
+    const running = { state: "running", step: "postCreateCommand" };
+    for (const setup of [
+      { state: "cloning" },
+      { state: "cloning" },
+      failed,
+      running,
+      { state: "done" },
+      // Its disk was never saved, so it's set up again.
+      { state: "cloning" },
+      "nonsense",
+    ])
+      await report({ setup });
+    await report();
+    expect(f.machines.map((m): unknown => Reflect.get(m, "setup"))).toEqual([
+      null,
+      { state: "cloning" },
+      failed,
+      running,
+      { state: "done" },
+      { state: "cloning" },
+    ]);
   });
 
   const enqueue = (id: string, agentId: number) =>
@@ -4264,6 +4336,20 @@ describe("a person's own codespace", () => {
     const asleep = { ...running, state: "asleep" };
     await report({ claude_signed_in: true, sessions: [asleep] });
     expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+  });
+
+  it("a start that waits for a sign-in isn't work that keeps it awake", async () => {
+    await fresh(CS);
+    await ready();
+    const open = async (): Promise<unknown> =>
+      Reflect.get(Object(await ok(CS, "GET", "", seal)), "openJobs");
+    await putOk({ start: true });
+    await enqueue("a-1", 901);
+    expect(await open()).toBe(1);
+    await report({ claude_signed_in: false });
+    expect(await open()).toBe(0);
+    await report({ claude_signed_in: true });
+    expect(await open()).toBe(1);
   });
 
   it("a githostd waiting for work hears a press at once", async () => {

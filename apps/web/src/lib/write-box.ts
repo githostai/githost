@@ -1,11 +1,13 @@
 // The box that writes to an agent (components/agents/WriteBox.astro), made to work in place: its tabs
-// switch without a load, ⌘ or Ctrl + Enter sends, and what's typed is kept in the browser tab. A list
-// that opens a box in a row calls it for the one it put there (components/agents/AgentsSaid.astro).
+// switch without a load, ⌘ or Ctrl + Enter sends, and what's typed is kept in the browser tab
+// (lib/write-draft.ts). A list that opens a box in a row calls it for the one it put there
+// (components/agents/AgentsSaid.astro).
+import * as Draft from "./write-draft";
 
 /** Forget what was typed to `login` in a list: it was sent. */
 export const forgetRow = (login: string): void => {
   try {
-    sessionStorage.removeItem(`githost:write:row:${login}`);
+    Draft.drop(sessionStorage, `row:${login}`);
   } catch {
     // Storage refused: nothing was kept.
   }
@@ -73,38 +75,32 @@ export function bindWriteBox(box: HTMLElement): void {
   });
   // What was typed stays in this browser tab until it's sent: a refusal (?failed=) fills the box
   // again, on the tab it was written in; a send (?done=) forgets it.
-  const keyed = box.dataset["writeKey"] ?? location.pathname;
+  const key = box.dataset["writeKey"] ?? location.pathname;
   const inRow = box.dataset["writeKey"] !== undefined;
-  const key = `githost:write:${keyed}`;
+  // Who's writing: the account this page's header is signed in as (components/AppHeader.astro).
+  const login =
+    document.querySelector<HTMLElement>("[data-signout]")?.dataset["signout"];
+  if (login === undefined) return;
   const title = form.querySelector<HTMLInputElement>("input[name=title]");
   const q = new URLSearchParams(location.search);
   try {
-    if (!inRow && q.has("done")) sessionStorage.removeItem(key);
+    if (!inRow && q.has("done")) Draft.drop(sessionStorage, key);
     else if ((inRow || q.has("failed")) && text.value === "") {
-      const kept = JSON.parse(sessionStorage.getItem(key) ?? "null") as {
-        text?: string;
-        title?: string;
-        tab?: string;
-      } | null;
-      if (kept !== null) {
-        if (
-          kept.tab !== undefined &&
-          tabs.some((t) => t.dataset["writeTab"] === kept.tab)
-        )
+      const kept = Draft.kept(sessionStorage, key, login);
+      if (kept !== undefined) {
+        if (tabs.some((t) => t.dataset["writeTab"] === kept.tab))
           show(kept.tab);
-        text.value = kept.text ?? "";
-        if (title !== null) title.value = kept.title ?? "";
+        text.value = kept.text;
+        if (title !== null) title.value = kept.title;
       }
     }
     const keep = () => {
-      sessionStorage.setItem(
-        key,
-        JSON.stringify({
-          text: text.value,
-          title: title?.value ?? "",
-          tab: current(),
-        }),
-      );
+      Draft.keep(sessionStorage, key, {
+        login,
+        text: text.value,
+        title: title?.value ?? "",
+        tab: current(),
+      });
     };
     form.addEventListener("submit", keep);
     // In a list, what's typed outlasts closing the box, or opening another's, until it's sent.
