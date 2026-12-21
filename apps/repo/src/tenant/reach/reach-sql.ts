@@ -16,6 +16,7 @@ import migration0025 from "../../../migrations/reach/0025-makers-by-repository.s
 import migration0024 from "../../../migrations/reach/0024-invitations-live.sql";
 import migration0026 from "../../../migrations/reach/0026-own-logins-apart.sql";
 import accessSet0003 from "../../../migrations/access-set/0003-places-stand.sql";
+import accessSet0004 from "../../../migrations/access-set/0004-audit-quiet.sql";
 import migration0027 from "../../../migrations/reach/0027-team-places-paged.sql";
 import migration0028 from "../../../migrations/reach/0028-agent-keys-above.sql";
 import migration0029 from "../../../migrations/reach/0029-members-public.sql";
@@ -113,6 +114,13 @@ const reachMigrations: readonly Migration[] = [
     version: 36,
     name: "team-ranks-refreshing",
     sql: migration0036,
+  },
+  // After reach 0034's: it redefines the audit triggers that one made last.
+  {
+    aspect: "access-set",
+    version: 4,
+    name: "audit-quiet",
+    sql: accessSet0004,
   },
 ];
 
