@@ -29,6 +29,8 @@ export interface StoppedRow {
   readonly session: ShownCompact;
   /** Its newest session moment: why it isn't running, with the runner's words. Null: none known. */
   readonly now: SessionNow | null;
+  /** When its last session ended, where it had one; null: it never started. */
+  readonly endedAt: number | null;
   /** The goal it had, where the viewer may read its repository. */
   readonly on: Goal | null;
   /** The viewer may start it again (auth's judgment for this page). */
@@ -97,6 +99,7 @@ export async function stoppedPage(
       login: a.key.login,
       session: compactOf(a),
       now: moments.get(a.key.accountId) ?? null,
+      endedAt: a.session.state === "ended" ? a.session.since : null,
       on: shownGoal(a.goal, reads, a.mayStart),
       mayStart: a.mayStart,
       creatorLeft: a.creatorLeft,
@@ -145,6 +148,9 @@ export function whyWords(now: SessionNow | null, row: StoppedRow): string {
   if (row.creatorLeft) return "Stopped: the person it worked for left";
   if (row.session.state === "unavailable") return "Not available";
   if (row.session.state === "exhausted") return "Ran out of budget";
-  if (now === null || now.cause === null) return "Not running";
+  if (now === null || now.cause === null)
+    return now !== null || row.endedAt !== null
+      ? "Its session ended"
+      : "Never started";
   return Ending.causeWords(now.cause, null);
 }
