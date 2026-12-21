@@ -65,7 +65,7 @@ const focusOn = (k: keyof HookProblems) => (first === k ? { "data-focus-on-load"
       <label class="hook-opt"><input type="radio" name="ssl" value="on" checked={!typed.insecureSsl} /> On</label>
       <label class="hook-opt"><input type="radio" name="ssl" value="off" checked={typed.insecureSsl} /> Off: anyone between here and there could read or change a delivery</label>
     </fieldset>
-    <label class="hook-opt"><input type="checkbox" name="active" value="1" checked={typed.active} /> On: send events to this address</label>
+    <label class="hook-opt"><input type="checkbox" name="active" value="1" checked={typed.active} /> Active: send events to this address</label>
     {problems.form !== undefined && <p class="hook-why" {...focusOn("form")} tabindex="-1">{problems.form}</p>}
   </div>
   <div class="set-foot">

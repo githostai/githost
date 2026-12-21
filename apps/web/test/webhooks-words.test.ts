@@ -40,11 +40,13 @@ void test("events are GitHub's names, and * is every event", () => {
 void test("a delivery is ok on a 2xx, and one that got no answer says so, with why", () => {
   assert.deepEqual(outcomeOf({ statusCode: 200, status: "OK" }), {
     ok: true,
+    answered: true,
     code: "200",
     why: undefined,
   });
   assert.deepEqual(outcomeOf({ statusCode: 204, status: "" }), {
     ok: true,
+    answered: true,
     code: "204",
     why: undefined,
   });
@@ -52,12 +54,14 @@ void test("a delivery is ok on a 2xx, and one that got no answer says so, with w
     outcomeOf({ statusCode: 500, status: "Internal Server Error" }),
     {
       ok: false,
+      answered: true,
       code: "500",
       why: "Internal Server Error",
     },
   );
   assert.deepEqual(outcomeOf({ statusCode: 302, status: "Found" }), {
     ok: false,
+    answered: true,
     code: "302",
     why: "Found",
   });
@@ -65,12 +69,14 @@ void test("a delivery is ok on a 2xx, and one that got no answer says so, with w
     outcomeOf({ statusCode: 0, status: "timed out after 10 s" }),
     {
       ok: false,
+      answered: false,
       code: "No answer",
       why: "timed out after 10 s",
     },
   );
   assert.deepEqual(outcomeOf({ statusCode: 0, status: " " }), {
     ok: false,
+    answered: false,
     code: "No answer",
     why: undefined,
   });
@@ -89,6 +95,7 @@ void test("a hook's last delivery: nothing sent yet, answered, or failed with it
     }),
     {
       ok: true,
+      answered: true,
       code: "200",
       why: undefined,
     },
@@ -99,6 +106,7 @@ void test("a hook's last delivery: nothing sent yet, answered, or failed with it
     }),
     {
       ok: false,
+      answered: true,
       code: "404",
       why: "Not Found",
     },
@@ -113,6 +121,7 @@ void test("a hook's last delivery: nothing sent yet, answered, or failed with it
     }),
     {
       ok: false,
+      answered: false,
       code: "No answer",
       why: "connection refused",
     },

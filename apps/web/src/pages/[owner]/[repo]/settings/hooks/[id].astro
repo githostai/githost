@@ -146,9 +146,10 @@ const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${St
                               <a class="hook-d-event" href={isOpen ? closeOf(d.deliveryId) : openOf(d.deliveryId)}>{eventOf(d)}</a>
                             </span>
                             {d.redelivery && <span class="hook-d-tag">redelivery</span>}
+                            {d.attempt > 1 && <span class="hook-d-tag">try {d.attempt}</span>}
                           </p>
                           <p class="hook-meta">
-                            <span class="mono">{o.code}</span>{o.why !== undefined && ` ${o.why}`}
+                            {o.answered ? <span class="mono">{o.code}</span> : o.code}{o.why !== undefined && `: ${o.why}`}
                             {" · "}<Time at={d.deliveredAt} />
                             {" · "}{String(d.durationMs)} ms
                             {" · "}<span class="mono hook-guid">{d.guid}</span>
@@ -161,7 +162,7 @@ const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${St
                                 <DeliveryBody half={opened.request} label="Request body" />
                               </section>
                               <section aria-label="Response">
-                                <h3 class="hook-d-h">Response <span class="mono">{o.code}</span></h3>
+                                <h3 class="hook-d-h">Response {o.answered ? <span class="mono">{o.code}</span> : <span class="hook-d-none">{o.code}</span>}</h3>
                                 {Object.keys(opened.response.headers).length > 0 && <dl class="hook-headers">{Object.entries(opened.response.headers).map(([k, v]) => <><dt>{k}</dt><dd>{v}</dd></>)}</dl>}
                                 <DeliveryBody half={opened.response} label="Response body" />
                               </section>
@@ -196,13 +197,16 @@ const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${St
   .hook-d-event { font-family: var(--font-mono); font-weight: var(--fw-medium); color: var(--fg-default); overflow-wrap: anywhere; }
   .hook-d-tag { font-size: var(--text-sm); color: var(--fg-muted); border: 1px solid var(--border-default); border-radius: var(--radius-full); padding: 0 var(--space-parts); }
   .hook-guid { overflow-wrap: anywhere; }
+  .hook-d-top > div { display: flex; flex-direction: column; gap: var(--space-pair); }
+  .hook-d-top h2 { margin: 0; }
+  .hook-d-none { font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hook-d-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-parts); }
   .hook-d-top form { margin: 0; }
   .hook-d-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); }
   .hook-d-acts form { margin: 0; }
   .hook-d-open { margin-block-start: var(--space-parts); padding-block-start: var(--space-parts); border-block-start: 1px solid var(--border-muted); min-width: 0; }
   .hook-d-h { margin: 0 0 var(--space-pair); font-size: var(--text-body); font-weight: var(--fw-semibold); }
-  .hook-headers { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: var(--space-inline) var(--space-parts); margin: 0 0 var(--space-parts); font-family: var(--font-mono); font-size: var(--text-sm); }
+  .hook-headers { display: grid; grid-template-columns: fit-content(18rem) 1fr; gap: var(--space-inline) var(--space-parts); margin: 0 0 var(--space-parts); font-family: var(--font-mono); font-size: var(--text-sm); }
   .hook-headers dt { color: var(--fg-muted); overflow-wrap: anywhere; }
   .hook-headers dd { margin: 0; overflow-wrap: anywhere; }
   @media (max-width: 543px) {

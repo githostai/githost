@@ -5121,7 +5121,7 @@ jobs:
             events: ["push", "issues"],
             active: true,
             config: {
-              url: "http://127.0.0.1:9/in?token=hush-1234",
+              url: "https://ci.hooked.invalid/in?token=hush-1234",
               content_type: "json",
             },
           },
@@ -5132,7 +5132,7 @@ jobs:
       expect(
         listed.status === 200 &&
           listed.html.includes(`href="${page}"`) &&
-          text(listed.html).includes("http://127.0.0.1:9/in") &&
+          text(listed.html).includes("ci.hooked.invalid/in") &&
           text(listed.html).includes("push, issues") &&
           !listed.html.includes("hush-1234") &&
           listed.html.includes(`href="${R}/mods"`),
@@ -5197,7 +5197,7 @@ jobs:
       );
       const added = await b.post(`${list}/new`, {
         action: "add",
-        url: "http://127.0.0.1:9/two",
+        url: "https://two.hooked.invalid/in",
         content_type: "json",
         which: "pick",
         events: "issues",
@@ -5217,7 +5217,7 @@ jobs:
       );
       const changed = await b.post(`${at}/edit`, {
         action: "change",
-        url: "http://127.0.0.1:9/two",
+        url: "https://two.hooked.invalid/in",
         content_type: "form",
         which: "everything",
         ssl: "on",
@@ -5243,7 +5243,7 @@ jobs:
       expect(
         deleted.status === 303 &&
           (deleted.location ?? "").includes("did=deleted") &&
-          !(await b.get(list)).html.includes("127.0.0.1:9/two"),
+          !(await b.get(list)).html.includes("two.hooked.invalid"),
         `deleting: ${String(deleted.status)}`,
       );
       for (const [where, html] of [
@@ -5266,7 +5266,7 @@ jobs:
         ["a stranger", await browser().get(list)],
       ] as const)
         expect(
-          r.status === 403 && !r.html.includes("127.0.0.1:9"),
+          r.status === 403 && !r.html.includes("hooked.invalid"),
           `${who}: ${String(r.status)}`,
         );
       const gone = await b.get(`${list}/999999`);

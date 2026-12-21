@@ -23,6 +23,8 @@ export function eventsText(events: readonly string[]): string {
 /** How a delivery went, in the page's words. */
 export interface Outcome {
   readonly ok: boolean;
+  /** Whether the address answered at all: `code` is then its status, set as code. */
+  readonly answered: boolean;
   /** "200", or "No answer" where the receiver never answered. */
   readonly code: string;
   /** Said beside a failure: the status line, or what stopped it. */
@@ -38,11 +40,13 @@ export function outcomeOf(
   if (d.statusCode === 0)
     return {
       ok: false,
+      answered: false,
       code: "No answer",
       why: status === "" ? undefined : status,
     };
   return {
     ok,
+    answered: true,
     code: String(d.statusCode),
     why: ok || status === "" ? undefined : status,
   };
@@ -57,13 +61,16 @@ export function lastDelivery(
   if (r.status === "active")
     return {
       ok: true,
+      answered: r.code !== null,
       code: r.code === null ? "OK" : String(r.code),
       why: undefined,
     };
   const message = r.message?.trim() ?? "";
+  const answered = r.code !== null && r.code !== 0;
   return {
     ok: false,
-    code: r.code === null || r.code === 0 ? "No answer" : String(r.code),
+    answered,
+    code: answered ? String(r.code) : "No answer",
     why: message === "" ? undefined : message,
   };
 }
