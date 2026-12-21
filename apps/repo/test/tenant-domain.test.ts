@@ -3300,23 +3300,44 @@ describe("agents' grants", () => {
       await restored(7, {});
       expect((await state(t)).held?.endedAt).toBeGreaterThan(1_500);
 
-      // The restore's last step puts the backup's end back in place of any its own steps made.
+      // The restore's last step puts the backup's end back in place of any its own steps made, and the
+      // repositories whose keys it was given, which a session asks.
       const backupPath = `/reach/grants/${String(A.agent)}/backup`;
+      const keyRepos = () =>
+        runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (_d: TenantDomain, s: DurableObjectState) =>
+            ReachSql.selectAgentKeys(s.storage.sql, A.agent, 0, 10),
+        );
       expect(
-        await ok(t, "PUT", backupPath, RESTORE, { endedAt: 1_500 }),
+        await ok(t, "PUT", backupPath, RESTORE, {
+          endedAt: 1_500,
+          keyRepos: [REPOS.personRepo],
+        }),
       ).toEqual({ endedAt: 1_500 });
       expect((await state(t)).held?.endedAt).toBe(1_500);
+      expect(await keyRepos()).toEqual([REPOS.personRepo]);
+      // Absent: the end stays as it is.
       expect(
-        await ok(t, "PUT", backupPath, RESTORE, { endedAt: null }),
-      ).toEqual({
-        endedAt: null,
-      });
+        await ok(t, "PUT", backupPath, RESTORE, { keyRepos: [repoId] }),
+      ).toEqual({ endedAt: 1_500 });
+      expect(await keyRepos()).toEqual(
+        [REPOS.personRepo, repoId].sort((x, y) => x - y),
+      );
+      expect(
+        await ok(t, "PUT", backupPath, RESTORE, {
+          endedAt: null,
+          keyRepos: [],
+        }),
+      ).toEqual({ endedAt: null });
       expect((await state(t)).held?.endedAt).toBeNull();
       // The instance's restore alone moves it, and only to a time or none.
       for (const [caller, body, status] of [
-        [ADMIN, { endedAt: 1_500 }, 403],
-        [RESTORE, { endedAt: "yesterday" }, 422],
+        // A claim this route doesn't take: refused as unauthenticated.
+        [ADMIN, { endedAt: 1_500, keyRepos: [] }, 401],
+        [RESTORE, { endedAt: "yesterday", keyRepos: [] }, 422],
         [RESTORE, {}, 422],
+        [RESTORE, { keyRepos: ["shop"] }, 422],
       ] as const) {
         const res = await call(t, "PUT", backupPath, caller, body);
         expect(res.status, JSON.stringify(body)).toBe(status);
@@ -3327,7 +3348,7 @@ describe("agents' grants", () => {
         "PUT",
         `/reach/grants/${String(A.person)}/backup`,
         RESTORE,
-        { endedAt: null },
+        { endedAt: null, keyRepos: [] },
       );
       expect(nobody.status).toBe(404);
       await nobody.text();
@@ -3339,7 +3360,7 @@ describe("agents' grants", () => {
         `/reach/grants/${String(A.agent)}/backup`,
         auth("replication"),
       );
-      expect(refused.status).toBe(403);
+      expect(refused.status).toBe(401);
       await refused.text();
     });
 

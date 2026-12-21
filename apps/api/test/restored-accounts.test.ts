@@ -583,20 +583,22 @@ describe("the invitations and makers a restore puts back (#197)", () => {
     ]);
   });
 
-  it("sets a restored agent's end at its home as the backup has it, the restore's alone (#188)", async () => {
+  it("sets what a restored agent's home keeps of it, its end and the repositories that gave it keys, the restore's alone (#188)", async () => {
     const w = running();
-    const path = "/api/admin/accounts/mona%2Fscout/ended";
+    const path = "/api/admin/accounts/mona%2Fscout/home";
     const ended = "2026-12-01T10:00:00.000Z";
     const r = await call(w, "PUT", path, {
       auth: await asRestore(),
-      body: { endedAt: ended },
+      body: { endedAt: ended, keyRepos: ["acceptance/pin"] },
     });
     expect(r.status).toBe(204);
     const sent = w.sent.filter((s) => s.to === "tenant");
-    expect(sent.map((s) => [s.method, s.name, s.body])).toEqual([
-      ["PUT", "t101", { endedAt: Date.parse(ended) }],
-    ]);
+    expect(sent.map((s) => [s.method, s.name])).toEqual([["PUT", "t101"]]);
     expect(sent[0]?.path).toMatch(/^\/reach\/grants\/\d+\/backup$/);
+    expect(sent[0]?.body).toMatchObject({
+      endedAt: Date.parse(ended),
+      keyRepos: [expect.any(Number)],
+    });
     const [tenant] = sent;
     if (tenant === undefined) throw new Error("no call to the Tenant");
     expect(await claimAt(tenant, "repo")).toEqual({
@@ -604,33 +606,41 @@ describe("the invitations and makers a restore puts back (#197)", () => {
       purpose: "instance-restore",
       acting: "for",
     });
-    // Never ended there: none here.
-    expect(
-      (
-        await call(w, "PUT", path, {
-          auth: await asRestore(),
-          body: { endedAt: null },
-        })
-      ).status,
-    ).toBe(204);
-    expect(w.sent.at(-1)?.body).toEqual({ endedAt: null });
+    // Never ended there: none here. Absent: the end there stays as it is.
+    for (const [body, told] of [
+      [
+        { endedAt: null, keyRepos: [] },
+        { endedAt: null, keyRepos: [] },
+      ],
+      [{ keyRepos: [] }, { keyRepos: [] }],
+    ] as const) {
+      expect(
+        (await call(w, "PUT", path, { auth: await asRestore(), body })).status,
+      ).toBe(204);
+      expect(w.sent.at(-1)?.body).toEqual(told);
+    }
     // An earlier end gives back what was given since: a site administrator's token doesn't move it.
     const before = w.sent.length;
     const admin = await call(w, "PUT", path, {
       auth: "Bearer " + w.accounts.admin.token,
-      body: { endedAt: null },
+      body: { endedAt: null, keyRepos: [] },
     });
     expect(admin.status).toBe(403);
-    for (const body of [{ endedAt: "yesterday" }, { endedAt: 1_500 }, {}])
+    for (const body of [
+      { endedAt: "yesterday", keyRepos: [] },
+      { endedAt: 1_500, keyRepos: [] },
+      {},
+      { keyRepos: ["pin"] },
+    ])
       expect(
         (await call(w, "PUT", path, { auth: await asRestore(), body })).status,
         JSON.stringify(body),
       ).toBe(422);
     expect(
       (
-        await call(w, "PUT", "/api/admin/accounts/mona/ended", {
+        await call(w, "PUT", "/api/admin/accounts/mona/home", {
           auth: await asRestore(),
-          body: { endedAt: null },
+          body: { keyRepos: [] },
         })
       ).status,
     ).toBe(422);

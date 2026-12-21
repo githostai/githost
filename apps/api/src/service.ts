@@ -344,10 +344,10 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     s.length === 3 &&
     s[0] === "accounts" &&
     s[1] !== undefined &&
-    s[2] === "ended"
+    s[2] === "home"
   )
     return routing.request.method === "PUT"
-      ? await AdminSettings.putAdminAgentEnd(call, s[1])
+      ? await AdminSettings.putAdminAgentHome(call, s[1])
       : notAllowed();
   // One account as a backup carries it (an agent's `owner/name` as one segment, `owner%2Fname`).
   // One account as a backup carries it, and put back from one (an agent's `owner/name` as one

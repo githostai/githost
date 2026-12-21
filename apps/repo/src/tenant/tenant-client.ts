@@ -1274,12 +1274,18 @@ async function backupAgentEnd(
   ).json<Reach.EndAnswer>();
 }
 
-/** `PUT /reach/grants/:accountId/backup` (api `instance-restore`): an agent's end as its backup has it. */
-async function restoreAgentEnd(
+/**
+ * `PUT /reach/grants/:accountId/backup` (api `instance-restore`): an agent's end as its backup has it
+ * (undefined: as it is here), and the repositories whose restored keys were given to it.
+ */
+async function restoreAgentHome(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   accountId: number,
-  endedAt: number | null,
+  body: {
+    readonly endedAt?: number | null;
+    readonly keyRepos: readonly number[];
+  },
 ): Promise<Reach.EndAnswer> {
   return (
     await callTenant(
@@ -1287,7 +1293,7 @@ async function restoreAgentEnd(
       ref,
       "PUT",
       "/reach/grants/" + seg(accountId) + "/backup",
-      { endedAt },
+      body,
     )
   ).json<Reach.EndAnswer>();
 }
@@ -2424,7 +2430,7 @@ export {
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
   backupAgentEnd as agentEnd,
-  restoreAgentEnd,
+  restoreAgentHome,
   backupTenantSettings as backupSettings,
   restoreTenantSettings as restoreSettings,
   backupTenantStatuses as backupStatuses,

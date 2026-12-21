@@ -12,7 +12,7 @@
 // the Tenant (1).
 import type * as Caps from "@githost/auth/caps";
 import * as CapsClient from "@githost/auth/caps-client";
-import { isAgentId } from "@githost/directory/read";
+import { isAgentId, primary, repoByNameQuery } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { INSTANCE_RESTORE } from "@githost/lib/restore-run";
 import * as TenantClient from "@githost/repo/tenant";
@@ -91,36 +91,71 @@ async function postAdminSettings(
   return new Response(null, { status: 204 });
 }
 
+/** The most repositories a restore names as having given one agent keys (the home's own cap). */
+const MAX_KEY_REPOS = 100;
+
 /**
- * @route PUT /api/admin/accounts/:login/ended
+ * @route PUT /api/admin/accounts/:login/home
  *
- * {endedAt: ISO | null}: when a restored agent's access last ended where it was backed up (GET
- * /api/admin/accounts/:name's `endedAt`), set at its home once its grants are back, in place of any end the
- * restore's own steps made there. The instance's own restore alone, since an earlier end gives back what
- * was given between the two: nobody else moves it.
+ * {endedAt?: ISO | null, keyRepos: ["owner/name"]}: what a restored agent's home keeps of it that the backup
+ * has elsewhere, set once its grants and repositories are back. `endedAt`, when its access last ended
+ * where it was backed up (GET /api/admin/accounts/:name's), in place of any end the restore's own steps
+ * made there; absent, as it is. `keyRepos`, the repositories whose restored keys were given to it (their
+ * keys.json), which its sessions ask for them. The instance's own restore alone, since an earlier end
+ * gives back what was given between the two: nobody else moves it.
  */
-async function putAdminAgentEnd(
+async function putAdminAgentHome(
   call: AdminCall,
   login: string,
 ): Promise<Response> {
   const { caller, req } = await restoreCaller(call);
-  const { endedAt } = await bodyOf(call.request);
+  const body = await bodyOf(call.request);
+  const { endedAt, keyRepos } = body;
   const ms =
-    endedAt === null
-      ? null
-      : typeof endedAt === "string"
-        ? Date.parse(endedAt)
-        : Number.NaN;
-  if (ms !== null && !(ms > 0))
-    return invalid("endedAt: null or an ISO 8601 time");
+    !("endedAt" in body) || endedAt === undefined
+      ? undefined
+      : endedAt === null
+        ? null
+        : typeof endedAt === "string"
+          ? Date.parse(endedAt)
+          : Number.NaN;
+  if (ms !== undefined && ms !== null && !(ms > 0))
+    return invalid("endedAt: absent, null or an ISO 8601 time");
+  if (
+    !Array.isArray(keyRepos) ||
+    keyRepos.length > MAX_KEY_REPOS ||
+    !keyRepos.every(
+      (n): n is string =>
+        typeof n === "string" && n.indexOf("/") > 0 && n.length <= 201,
+    )
+  )
+    return invalid(
+      `keyRepos: at most ${String(MAX_KEY_REPOS)} repositories, as owner/name`,
+    );
+  const names: readonly string[] = [...new Set(keyRepos)];
   const slash = login.indexOf("/");
   if (slash <= 0) return invalid("an agent, as owner/name");
-  const [accountId, homeId] = await Promise.all([
+  const [accountId, homeId, found] = await Promise.all([
     idOf(call, login),
     idOf(call, login.slice(0, slash)),
+    names.length === 0
+      ? Promise.resolve([])
+      : primary(
+          call.directory,
+          names.map((n) => {
+            const i = n.indexOf("/");
+            return repoByNameQuery(n.slice(0, i), n.slice(i + 1));
+          }),
+        ),
   ]);
   if (!isAgentId(accountId)) return invalid("an agent, as owner/name");
-  await TenantClient.restoreAgentEnd(
+  const repoIds: number[] = [];
+  for (const [i, n] of names.entries()) {
+    const repo = found[i]?.[0];
+    if (repo === undefined) return invalid(`keyRepos: no repository ${n}`);
+    repoIds.push(repo.id);
+  }
+  await TenantClient.restoreAgentHome(
     {
       TenantDomain: call.env.TenantDomain,
       token: await serviceClaim(
@@ -136,9 +171,9 @@ async function putAdminAgentEnd(
     },
     { tenantId: homeId },
     accountId,
-    ms,
+    { ...(ms === undefined ? {} : { endedAt: ms }), keyRepos: repoIds },
   );
   return new Response(null, { status: 204 });
 }
 
-export { postAdminSettings, putAdminAgentEnd, restoreCaller };
+export { postAdminSettings, putAdminAgentHome, restoreCaller };

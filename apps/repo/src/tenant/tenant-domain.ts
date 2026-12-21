@@ -1329,7 +1329,7 @@ class TenantDomain extends DurableObject<Env> {
         return json(ReachOps.endOf(context, param(params, "accountId")));
       case "PUT /reach/grants/:accountId/backup":
         return json(
-          ReachOps.restoreEnd(
+          ReachOps.restoreHome(
             context,
             param(params, "accountId"),
             await readObject(request),

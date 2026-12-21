@@ -74,7 +74,7 @@ import type {
   JoinWas,
   RestoreCounts,
   RestoreFailure,
-  RestoreEnd,
+  RestoreHome,
   RestoreLater,
   RestoreProgressBody,
   RestoreRepoState,
@@ -286,8 +286,8 @@ export interface AccountsRestored {
   grants: AgentGrant[];
   /** Each made owner's agents' "all of" rows, given back once the agents' repositories are. */
   agentsAll: (AllOf & { owner: string })[];
-  /** Each made agent's end as its line has it, set once its grants are back (restoreEnds). */
-  ends: RestoreEnd[];
+  /** Each agent made here, with its end as its line has it, set at its home last (restoreHomes). */
+  homes: RestoreHome[];
 }
 
 /**
@@ -2155,14 +2155,16 @@ export async function restoreAccounts(
       for (const held of a.agentsAll ?? [])
         agentsAll.push({ owner: a.login, ...held });
   // Each agent made here, with the end its line says: one that can't say keeps the restore as its end.
-  const ends: RestoreEnd[] = all.flatMap((a) =>
-    a.type === "Bot" &&
-    fresh.has(a.login) &&
-    (a.endedAt === null || typeof a.endedAt === "string")
-      ? [{ login: a.login, endedAt: a.endedAt }]
+  const homes: RestoreHome[] = all.flatMap((a) =>
+    a.type === "Bot" && fresh.has(a.login)
+      ? [
+          a.endedAt === null || typeof a.endedAt === "string"
+            ? { login: a.login, endedAt: a.endedAt }
+            : { login: a.login },
+        ]
       : [],
   );
-  return { made, existing, leftOut, failed, grants, agentsAll, ends };
+  return { made, existing, leftOut, failed, grants, agentsAll, homes };
 }
 
 /**
@@ -2203,28 +2205,63 @@ export async function regrantAgents(
 }
 
 /**
- * Set each restored agent's end at its home as its backup has it (#188), once its grants are back: the
- * restore's own steps (its empty first grant, a revocation, a grant given before its creator's) each
- * read as an end there, and what the agent was given before an end stays unusable. One that fails keeps
- * the restore as its end, which takes nothing it wasn't given here, and is listed.
+ * The repositories, of those restored, whose keys.json gives each agent a key, by the agent's login: one
+ * file each, read from the backup.
  */
-export async function restoreEnds(
+export async function keyReposOf(
+  from: Pick<BackupReader, "file">,
+  restored: readonly string[],
+): Promise<Map<string, string[]>> {
+  const of = new Map<string, string[]>();
+  for (const repo of restored) {
+    const text = await from.file(repo, "keys.json");
+    if (text === null) continue;
+    const saved = JSON.parse(text) as Partial<SavedKeys>;
+    const agents = new Set(
+      (saved.users ?? []).flatMap((u) => {
+        const agent: unknown =
+          typeof u === "object" && u !== null ? Reflect.get(u, "agent") : null;
+        return typeof agent === "string" ? [agent.toLowerCase()] : [];
+      }),
+    );
+    for (const agent of agents) of.set(agent, [...(of.get(agent) ?? []), repo]);
+  }
+  return of;
+}
+
+/**
+ * Set what each agent this restore made keeps at its home (#188), once its grants and repositories are
+ * back: its end as its backup has it, in place of the ones the restore's own steps made there (its empty
+ * first grant, a revocation, a grant given before its creator's), so what it was given before an end
+ * stays unusable and what it was given after works; and the repositories whose keys it was given, which
+ * its sessions ask for them. One that fails keeps the restore as its end and its keys unused, and is listed.
+ */
+export async function restoreHomes(
   c: Client,
-  ends: readonly RestoreEnd[],
+  homes: readonly RestoreHome[],
+  keyRepos: ReadonlyMap<string, readonly string[]>,
 ): Promise<AccountFailure[]> {
   const failed: AccountFailure[] = [];
-  for (const e of ends) {
+  for (const h of homes) {
+    const repos = keyRepos.get(h.login.toLowerCase()) ?? [];
     const r = await c.req(
       "PUT",
-      `/api/admin/accounts/${encodeURIComponent(e.login)}/ended`,
-      { body: { endedAt: e.endedAt }, ok: [204, 404, 422] },
+      `/api/admin/accounts/${encodeURIComponent(h.login)}/home`,
+      {
+        body: {
+          ...(h.endedAt === undefined ? {} : { endedAt: h.endedAt }),
+          // The home's cap: past it, a session asks the first hundred (keys-ops's MAX_AGENT_KEYS).
+          keyRepos: repos.slice(0, 100),
+        },
+        ok: [204, 404, 422],
+      },
     );
     const text = await r.text();
     if (!r.ok)
       failed.push({
-        login: e.login,
-        step: "ended",
-        error: `${text.slice(0, 200)}: its end is the restore's, so a key given to it before isn't usable until it's given again`,
+        login: h.login,
+        step: "home",
+        error: `${text.slice(0, 200)}: the keys given to it here aren't usable until they're given again`,
       });
   }
   return failed;
@@ -2977,7 +3014,7 @@ export async function restoreAll(
       })),
       leftOut: a.leftOut,
       agentsAll: a.agentsAll,
-      ends: a.ends,
+      homes: a.homes,
     };
     later = kept;
     await say({
@@ -3215,8 +3252,15 @@ export async function restoreAll(
     await regrantAgents(c, (later?.grants ?? []) as AgentGrant[])
   )
     .concat(await restoreAgentsAll(c, later?.agentsAll ?? []))
-    // Last, each agent's end as its backup has it, in place of any the steps before made (#188).
-    .concat(await restoreEnds(c, later?.ends ?? []))
+    // Last, what each agent's home keeps of it: its end as its backup has it, in place of any the steps
+    // before made, and the repositories that gave it keys (#188).
+    .concat(
+      await restoreHomes(
+        c,
+        later?.homes ?? [],
+        await keyReposOf(from, [...back]),
+      ),
+    )
     .map((f) => fail(`${f.login}: ${f.step}`, f.error));
   // Then each one the backup has as deleted is deleted again, with the time it had left: who may read it
   // and what names it are all back, so whoever undeletes it finds it as it was. Its restore's id is kept

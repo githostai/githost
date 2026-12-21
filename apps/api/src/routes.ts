@@ -315,11 +315,11 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "PUT",
-    path: "/api/admin/accounts/:login/ended",
+    path: "/api/admin/accounts/:login/home",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "{endedAt: ISO | null}: when a restored agent's access last ended where it was backed up (GET /api/admin/accounts/:name's `endedAt`), set at its home once its grants are back, in place of any end the restore's own steps made there, by the instance's restore alone (403 for anyone else, a site administrator's token included). After auth's site-admin (1): the agent and its owner on the directory's primary (2, at once), its home's PUT /reach/grants/:accountId/backup on S(api, instance-restore) (1). 204; 404 no such agent, or none homed there with a grant; 422 malformed, or not an agent.",
+      "{endedAt?: ISO | null, keyRepos: [\"owner/name\"] (≤100)}: what a restored agent's home keeps of it that the backup has elsewhere, set once its grants and repositories are back, by the instance's restore alone (403 for anyone else, a site administrator's token included): when its access last ended where it was backed up (GET /api/admin/accounts/:name's `endedAt`), in place of any end the restore's own steps made there (absent: as it is), and the repositories whose restored keys were given to it. After auth's site-admin (1): the agent, its owner and the repositories on the directory's primary (3, at once), its home's PUT /reach/grants/:accountId/backup on S(api, instance-restore) (1). 204; 404 no such agent, or none homed there with a grant; 422 malformed, not an agent, or a repository not here.",
   },
   {
     aspect: "admin",

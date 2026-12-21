@@ -343,22 +343,29 @@ function endOf(context: Tenant.Context, accountId: number): EndAnswer {
   return { endedAt: row.endedAt };
 }
 
+/** The most repositories a restore names as having given an agent keys: reach-keys-ops.ts's MAX_AGENT_KEYS. */
+const MAX_HOME_KEY_REPOS = 100;
+
 /**
- * `PUT /reach/grants/:accountId/backup`, by the instance's restore alone: the agent's end as its backup
- * has it, once its grants are back, in place of any this home took from the restore's own steps (an
- * empty grant, a revocation, a grant given before its creator's). Nothing given here since the restore
- * began is older than the restore, so only what the backup gave it, and gave after that end, is its own.
+ * `PUT /reach/grants/:accountId/backup`, by the instance's restore alone, once the agent's grants and
+ * repositories are back: what its home keeps of it that the backup has elsewhere. `endedAt`, when its
+ * access last ended where it was backed up, in place of any end the restore's own steps made here (an
+ * empty grant, a revocation, a grant given before its creator's); absent, the end stays as it is.
+ * `keyRepos`, the repositories here whose restored keys were given to it, which a session asks for them.
  */
-function restoreEnd(
+function restoreHome(
   context: Tenant.Context,
   accountId: number,
   body: unknown,
 ): EndAnswer {
-  const endedAt: unknown =
+  const field = (name: string): unknown =>
     typeof body === "object" && body !== null
-      ? Reflect.get(body, "endedAt")
+      ? Reflect.get(body, name)
       : undefined;
+  const endedAt = field("endedAt");
+  const keyRepos = field("keyRepos");
   if (
+    endedAt !== undefined &&
     endedAt !== null &&
     !(
       typeof endedAt === "number" &&
@@ -366,19 +373,36 @@ function restoreEnd(
       endedAt > 0
     )
   )
-    return refuse(422, "invalid", "endedAt: null or a time in ms");
-  const a = DirectorySql.selectAccount(context.sql, accountId);
+    return refuse(422, "invalid", "endedAt: absent, null or a time in ms");
   if (
-    a === undefined ||
-    a.kind !== "Bot" ||
-    !ReachSql.setEndedAt(context.sql, accountId, endedAt)
+    !Array.isArray(keyRepos) ||
+    keyRepos.length > MAX_HOME_KEY_REPOS ||
+    !keyRepos.every(
+      (r): r is number =>
+        typeof r === "number" && Number.isSafeInteger(r) && r > 0,
+    )
   )
+    return refuse(
+      422,
+      "invalid",
+      `keyRepos: at most ${String(MAX_HOME_KEY_REPOS)} repository ids`,
+    );
+  const { sql } = context;
+  const a = DirectorySql.selectAccount(sql, accountId);
+  const row =
+    a === undefined || a.kind !== "Bot"
+      ? undefined
+      : ReachSql.selectGrant(sql, accountId);
+  if (row === undefined)
     return refuse(
       404,
       "not-found",
       "No such agent here, or no grant for it yet",
     );
-  return { endedAt };
+  if (endedAt !== undefined) ReachSql.setEndedAt(sql, accountId, endedAt);
+  for (const repoId of keyRepos)
+    ReachSql.insertAgentKeys(sql, accountId, repoId);
+  return { endedAt: endedAt === undefined ? row.endedAt : endedAt };
 }
 
 /**
@@ -3783,7 +3807,7 @@ export { agentAll, agentsAll, putAgentAll, removeAgentAll, restoreAgentAll };
 export type { MembersPage };
 export {
   endOf,
-  restoreEnd,
+  restoreHome,
   judgedRank,
   narrowTo,
   overtaken,

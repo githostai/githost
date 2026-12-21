@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   restoreAccounts,
-  restoreEnds,
+  keyReposOf,
+  restoreHomes,
   restoreSignin,
   type Client,
 } from "../../scripts/backup.ts";
@@ -172,16 +173,37 @@ void test("an agent's end comes back as the backup has it, and a line that can't
     writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
     const { c, calls } = recording();
     const out = await restoreAccounts(c, file);
-    // Set again last, once grants are back: the restore's own steps each read as an end at the home.
-    assert.deepEqual(out.ends, [
+    // Set at each agent's home last, once grants and repositories are back: the restore's own steps each
+    // read as an end there, and nothing else tells it which repositories gave the agent keys.
+    assert.deepEqual(out.homes, [
       { login: "bob/ended", endedAt: ended },
       { login: "bob/never", endedAt: null },
+      { login: "bob/unsaid" },
     ]);
+    const keyRepos = await keyReposOf(
+      {
+        file: (repo: string, path: string) =>
+          Promise.resolve(
+            path !== "keys.json" || repo === "bob/none"
+              ? null
+              : JSON.stringify({
+                  keys: [],
+                  users: [{ agent: "Bob/Ended" }, { agent: "bob/ended" }],
+                  used: [],
+                  secrets: [],
+                }),
+          ),
+      },
+      ["bob/shop", "bob/none", "bob/tools"],
+    );
+    assert.deepEqual([...keyRepos], [["bob/ended", ["bob/shop", "bob/tools"]]]);
     const last = recording();
-    assert.deepEqual(await restoreEnds(last.c, out.ends), []);
+    assert.deepEqual(await restoreHomes(last.c, out.homes, keyRepos), []);
     assert.deepEqual(last.calls, [
-      `PUT /api/admin/accounts/bob%2Fended/ended ${JSON.stringify({ endedAt: ended })}`,
-      `PUT /api/admin/accounts/bob%2Fnever/ended ${JSON.stringify({ endedAt: null })}`,
+      `PUT /api/admin/accounts/bob%2Fended/home ${JSON.stringify({ endedAt: ended, keyRepos: ["bob/shop", "bob/tools"] })}`,
+      `PUT /api/admin/accounts/bob%2Fnever/home ${JSON.stringify({ endedAt: null, keyRepos: [] })}`,
+      // Absent, not null: null would say it never ended, and bring back what it was given before an end.
+      `PUT /api/admin/accounts/bob%2Funsaid/home ${JSON.stringify({ keyRepos: [] })}`,
     ]);
     const restoreOf = (name: string): Record<string, unknown> => {
       const line = calls.find((l) =>

@@ -296,8 +296,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "instance-restore")],
     subrequests: 0,
     summary:
-      "{endedAt: ms | null}, by the instance's restore alone, once the agent's grants are back: when its access last ended where it was backed up, in place of any end this home took from the restore's own steps. Answers as GET. 404 for any other account, and for an agent whose grant hasn't arrived; 422 malformed.",
-    rows: { read: 5, written: 2 },
+      "{endedAt?: ms | null, keyRepos: [repoId] (≤100)}, by the instance's restore alone, once the agent's grants and repositories are back: when its access last ended where it was backed up, in place of any end this home took from the restore's own steps (absent: as it is), and the repositories whose restored keys were given to it, which a session asks for them. Answers {endedAt} as it now is. 404 for any other account, and for an agent whose grant hasn't arrived; 422 malformed.",
+    // Each repository an agent_keys row, and agent_keys_above's trigger a row for each agent above it (≤8).
+    rows: { read: 1_000, written: 1_000 },
   },
   {
     aspect: "reach",
