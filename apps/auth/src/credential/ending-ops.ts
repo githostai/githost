@@ -332,7 +332,7 @@ async function list(context: Account.Context): Promise<Credential.EndingList> {
     Credential.MAX_ENDING + 1,
   );
   const rows = read.slice(0, Credential.MAX_ENDING);
-  const givers = [...new Set(rows.flatMap((row) => row.givers))].slice(
+  const givers = [...new Set(rows.flatMap((row) => row.givers ?? []))].slice(
     0,
     Credential.MAX_GIVERS,
   );
@@ -345,7 +345,7 @@ async function list(context: Account.Context): Promise<Credential.EndingList> {
             await askGiver(
               context,
               giver,
-              rows.filter((row) => row.givers.includes(giver)),
+              rows.filter((row) => row.givers?.includes(giver) === true),
             ),
           ] as const,
       ),
@@ -354,12 +354,16 @@ async function list(context: Account.Context): Promise<Credential.EndingList> {
   const agents = rows.map(
     ({ chain: _chain, givers: from, ...row }): Credential.EndingListed => ({
       ...row,
-      givenWith: from
-        .map((giver) => {
-          const said = answers.get(giver)?.get(row.agentId);
-          return said === undefined ? "unknown" : said;
-        })
-        .reduce(worse, null),
+      // Not known yet: told of before its givers were kept, so unchecked until its next warning.
+      givenWith:
+        from === null
+          ? "unknown"
+          : from
+              .map((giver) => {
+                const said = answers.get(giver)?.get(row.agentId);
+                return said === undefined ? "unknown" : said;
+              })
+              .reduce(worse, null),
     }),
   );
   // Those to think about first, among those whose tokens end together; the rest keep their order.

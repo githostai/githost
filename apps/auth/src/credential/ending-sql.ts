@@ -150,7 +150,7 @@ type EndingAgentRow = {
   readonly agentId: number;
   readonly login: string;
   readonly chain: string;
-  readonly givers: string;
+  readonly givers: string | null;
   readonly endsAt: number;
   readonly madeAt: number;
   readonly usedAt: number | null;
@@ -162,7 +162,8 @@ type EndingAgentRow = {
 /** An agent of the list as it's kept: `givenWith` is asked of its givers (ending-ops.ts). */
 type EndingRow = Omit<Credential.EndingListed, "givenWith"> & {
   readonly chain: readonly number[];
-  readonly givers: readonly number[];
+  /** Null: not known yet, for an agent told of before githost#618 (0015-ending-givers). */
+  readonly givers: readonly number[] | null;
 };
 
 /**
@@ -222,7 +223,7 @@ function selectEnding(
     .map(({ chain, givers, ...row }) => ({
       ...row,
       chain: idsOf(chain),
-      givers: idsOf(givers),
+      givers: givers === null ? null : idsOf(givers),
     }));
 }
 

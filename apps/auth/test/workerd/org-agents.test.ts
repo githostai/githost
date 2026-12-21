@@ -904,6 +904,23 @@ describe("carrying an agent on", () => {
     ]);
   });
 
+  it("leaves an agent told of before its givers were kept unchecked, until it says them", async () => {
+    const at = Date.now() + 2 * DAY;
+    const { seal } = await makeToken("person", { expires: { kind: "at", at } });
+    const { id } = await makeAgent(seal, "older");
+    await wakes(id, Date.now());
+    // As a row written before 0015-ending-givers.
+    await runInDurableObject(stubOfId(ACCOUNTS.person), (_instance, state) => {
+      state.storage.sql.exec("UPDATE EndingAgent SET givers = NULL");
+    });
+    expect(await listed()).toMatchObject([
+      { agentId: id, givenWith: "unknown" },
+    ]);
+    // Its next warning says them: none here.
+    await wakes(id, at - DAY);
+    expect(await listed()).toMatchObject([{ agentId: id, givenWith: null }]);
+  });
+
   it("marks what another owner's token gave, once they revoke it, and what those agents made", async () => {
     const at = Date.now() + 2 * DAY;
     const ends = { expires: { kind: "at", at } };
