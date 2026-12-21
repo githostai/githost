@@ -1,0 +1,192 @@
+// A window the agent was moved from begins again by itself at a turn's end once nothing else holds it
+// (githost#725), stays left while something does (#315), and the model hears both, once. A file of its
+// own, as the plugin keeps one session's state in its module.
+//
+//   node --test plugins/githost/test/left.test.ts
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { backText, type Host, leftText, register } from "../hooks/register.ts";
+
+const ONE = "11111111-1111-4111-8111-111111111111";
+
+type Hook = (
+  $: Host,
+  e: unknown,
+  next: (e: unknown) => Promise<unknown>,
+) => Promise<unknown>;
+
+void test("a left window asks once a turn whether anything else holds the agent, begins again when nothing does, and tells the model both", async () => {
+  const hooks = new Map<string, Hook>();
+  register((event: string, a: unknown, b?: unknown): void => {
+    if (event !== "turn.step") hooks.set(event, (b ?? a) as Hook);
+  });
+  const calls: { tool: string; args: Record<string, unknown> }[] = [];
+  const loops: (() => unknown)[] = [];
+  // What githost holds: this window's generation, and whether another session holds the agent.
+  let live = 3;
+  let elsewhere = false;
+  let knowsComeBack = true;
+  const answer = (tool: string): unknown => {
+    if (tool === "begin_session" || tool === "come_back") {
+      if (tool === "come_back" && elsewhere) return { back: false };
+      live += 2;
+      return {
+        ...(tool === "come_back" ? { back: true } : {}),
+        session: "run-1",
+        transcripts: "machine",
+        agent_id: 7,
+        login: "acme/builder-7",
+        origin: "http://localhost",
+        live,
+      };
+    }
+    if (tool === "session")
+      return {
+        agent: true,
+        session: {
+          id: "run-1",
+          started_at: "2026-12-21T10:00:00Z",
+          goal: null,
+        },
+      };
+    if (tool === "take_delivery")
+      return elsewhere ? { delivery: null, moved: true } : { delivery: null };
+    return {};
+  };
+  const $: Host = {
+    fs: {
+      exists: async () => false,
+      write: async () => undefined,
+      rename: async () => undefined,
+      stat: async () => ({ size: 0 }),
+      read: async () => ({ base64: "" }),
+    },
+    process: { run: async () => ({ exitCode: 0, stdout: "laptop\n" }) },
+    mcp: {
+      connect: async () => ({ isConnected: true }),
+      call: async (
+        _s: string,
+        tool: string,
+        args: Record<string, unknown> = {},
+      ) => {
+        calls.push({ tool, args: structuredClone(args) });
+        // A githost from before this: the tool isn't there.
+        if (tool === "come_back" && !knowsComeBack)
+          return {
+            content: [{ type: "text", text: "unknown tool: come_back" }],
+            isError: true,
+          };
+        return {
+          content: [],
+          isError: false,
+          structuredContent: answer(tool),
+        };
+      },
+    },
+    prompt: { submit: async () => ({}) },
+    session: {
+      id: async () => ONE,
+      info: async () => ({ transcriptPath: `/${ONE}.jsonl`, dataRules: [] }),
+      messages: async () => [],
+      redact: async (t: string) => t,
+      waitUntil: () => undefined,
+    },
+    env: { get: async () => undefined },
+    clock: {
+      every: (_ms: number, f: () => unknown) => void loops.push(f),
+      sleep: (ms: number) => new Promise((ok) => setTimeout(ok, ms).unref()),
+    },
+    ui: {
+      log: () => undefined,
+      invalidate: () => undefined,
+      resolve: () => ({ Text: "Text" }),
+    },
+    store: {
+      get: async () => undefined,
+      set: async () => undefined,
+      delete: async () => undefined,
+      keys: async () => [],
+    },
+  };
+  const settle = (): Promise<void> => new Promise((ok) => setTimeout(ok, 30));
+  const fire = async (event: string, e: unknown = {}): Promise<unknown> =>
+    await hooks.get(event)?.($, e, (x) => Promise.resolve(x));
+  const tick = async (): Promise<void> => {
+    for (const f of loops) await f();
+    await settle();
+  };
+  const count = (tool: string): number =>
+    calls.filter((c) => c.tool === tool).length;
+  const takes = (): unknown[] =>
+    calls.filter((c) => c.tool === "take_delivery").map((c) => c.args.live);
+  /** A turn, as a program's message starts one: what the model was handed beside it. */
+  const turn = async (): Promise<string[]> => {
+    const sent = await fire("prompt.submit", {
+      text: "go on",
+      origin: { kind: "sdk" },
+    });
+    await fire("turn.start");
+    await fire("turn.complete");
+    await settle();
+    const context =
+      typeof sent === "object" && sent !== null && "context" in sent
+        ? sent.context
+        : [];
+    return (Array.isArray(context) ? context : []).map((c) =>
+      JSON.stringify(c),
+    );
+  };
+
+  await fire("session.start");
+  await settle();
+  await tick();
+  assert.equal(takes().at(-1), 5, "it takes at the generation it began at");
+  // Held here, a turn asks nothing more of it.
+  await turn();
+  assert.equal(count("come_back"), 0, "a window that wasn't left never asks");
+
+  // A start elsewhere ends this window's run: its next take hears it moved.
+  elsewhere = true;
+  await tick();
+  const left = await turn();
+  assert.ok(
+    left.some((c) =>
+      c.includes(JSON.stringify(leftText("builder-7")).slice(1, -1)),
+    ),
+    "the model hears it was left",
+  );
+  assert.equal(count("come_back"), 1, "once at the turn's end");
+  // Still held elsewhere: it stays left, takes nothing, and the model isn't told again.
+  const again = await turn();
+  assert.equal(count("come_back"), 2, "one call a turn");
+  assert.ok(!again.some((c) => c.includes("live session")), "said once");
+  const before = takes().length;
+  await tick();
+  assert.equal(takes().length, before, "a left window takes nothing");
+  assert.equal(count("begin_session"), 1, "nor takes the agent back");
+
+  // A githost without the call: it stays left, quietly, and asks again next turn.
+  knowsComeBack = false;
+  elsewhere = false;
+  await turn();
+  assert.equal(count("come_back"), 3);
+  await tick();
+  assert.equal(takes().length, before, "still left");
+
+  // Nothing holds the agent now: it begins here again, as the same run, at the next generation.
+  knowsComeBack = true;
+  await turn();
+  assert.equal(count("come_back"), 4);
+  assert.equal(count("begin_session"), 1, "come_back's answer begins it");
+  await tick();
+  assert.equal(takes().at(-1), 7, "it takes again, at the new generation");
+  const back = await turn();
+  assert.ok(
+    back.some((c) =>
+      c.includes(JSON.stringify(backText("builder-7")).slice(1, -1)),
+    ),
+    "the model hears it's back",
+  );
+  assert.equal(count("come_back"), 4, "held here again, it asks nothing more");
+});

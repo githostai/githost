@@ -34,7 +34,12 @@ import { createRepository, repos } from "./repos-tool.ts";
 import { timeline } from "./timeline-tool.ts";
 import { answerGoal, goalDone, setBio, setGoal } from "./goal-tools.ts";
 import { reportUsage, session, whoami } from "./session-tools.ts";
-import { appendTranscript, beginSession, endSession } from "./machine-tools.ts";
+import {
+  appendTranscript,
+  beginSession,
+  comeBack,
+  endSession,
+} from "./machine-tools.ts";
 import {
   agent,
   agents,
@@ -146,6 +151,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   reportUsage,
   statusSince,
   beginSession,
+  comeBack,
   endSession,
   appendTranscript,
   turnEnd,
@@ -188,6 +194,7 @@ const AGENT_ONLY: ReadonlySet<Tool> = new Set([
   reportUsage,
   statusSince,
   beginSession,
+  comeBack,
   endSession,
   appendTranscript,
   turnEnd,

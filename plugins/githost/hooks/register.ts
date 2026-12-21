@@ -42,6 +42,7 @@ export const HIDDEN = [
   USAGE,
   SINCE,
   "begin_session",
+  "come_back",
   "append_transcript",
   "end_session",
   TURN_END,
@@ -2328,6 +2329,20 @@ export function movedText(name: string): string {
   return `githost: ${name} is in another window now. Type here to bring it back.`;
 }
 
+/**
+ * What the model hears, once, beside its next prompt, when githost says its run went on elsewhere
+ * (githost#725): an agent with nobody at its window would otherwise work on unaware that what's
+ * addressed to it now goes to that other session.
+ */
+export function leftText(name: string): string {
+  return `githost: ${name}'s live session is no longer this window. Another window or session holds you now, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, and you'll be told.`;
+}
+
+/** What the model hears, once, when this window holds its run again. */
+export function backText(name: string): string {
+  return `githost: ${name}'s live session is this window again: messages, deliveries and goal changes for you come here once more.`;
+}
+
 /** take_delivery's answer when the agent has gone on in another window. */
 export function isMoved(x: unknown): boolean {
   return isObj(x) && x.moved === true;
@@ -2396,6 +2411,8 @@ export class Courier {
   moved = false;
   /** The agent's name, as the person knows it, for saying it moved. */
   name = "This agent";
+  /** Said to the model beside its next prompt, once: that this window was left, or holds the run again. */
+  private notice: string | undefined;
 
   private readonly port: Port;
   private readonly now: () => number;
@@ -2695,7 +2712,16 @@ export class Courier {
     await this.takeKept();
     const p = this.pile();
     if (p !== undefined) this.counts.beside++;
-    return p;
+    const said = this.notice;
+    if (said === undefined) return p;
+    return {
+      text: p === undefined ? said : `${said}\n\n${p.text}`,
+      commit: async () => {
+        if (this.notice === said) this.notice = undefined;
+        await p?.commit();
+      },
+      release: () => p?.release(),
+    };
   }
 
   /** What githost kept for a turn that's starting, into the pile. Late or failed, it's kept for the next. */
@@ -2806,11 +2832,18 @@ export class Courier {
     this.more = 0;
     this.refused = false;
     this.port.log(movedText(this.name));
+    this.notice = leftText(this.name);
   }
 
-  /** The agent is live in this window again, at `live` (its person typed here). */
+  /**
+   * The agent is live in this window again, at `live`: its person typed here, or nothing else held it
+   * at a turn's end. Where it had been left, the model hears it's back, unless it never heard it left.
+   */
   back(live: number | undefined): void {
     this.live = live;
+    if (this.moved)
+      this.notice =
+        this.notice === leftText(this.name) ? undefined : backText(this.name);
     this.moved = false;
   }
 
@@ -5737,19 +5770,16 @@ export async function beginHere(
   $: Host,
   start: Start | undefined,
   again = false,
+  given?: unknown,
 ): Promise<Shipping | undefined> {
   if (start === undefined) return undefined;
   const { nativeId } = start;
   const shipper = new Shipper(dock($));
-  const machine = await machineOf($);
   let begun: Begun | undefined;
   try {
     begun = parseBegun(
-      await callWithin($, ANSWER_MS, BEGIN, {
-        native_id: nativeId,
-        machine_id: machine.id,
-        machine_name: machine.name,
-      }),
+      given ??
+        (await callWithin($, ANSWER_MS, BEGIN, await beginArgs($, nativeId))),
     );
   } catch (error) {
     if (error instanceof Refused) {
@@ -5767,6 +5797,16 @@ export async function beginHere(
     session: begun.session,
     live: begun.live,
     name: begun.name,
+  };
+}
+
+/** begin_session's and come_back's arguments: this conversation, on this machine. */
+async function beginArgs($: Host, nativeId: string): Promise<Obj> {
+  const machine = await machineOf($);
+  return {
+    native_id: nativeId,
+    machine_id: machine.id,
+    machine_name: machine.name,
   };
 }
 
@@ -5794,6 +5834,7 @@ function shipFrom(
   $: Host,
   start: Start | undefined,
   again = false,
+  given?: unknown,
 ): Promise<void> {
   open = start;
   shipping = undefined;
@@ -5801,7 +5842,7 @@ function shipFrom(
   unreached = false;
   refusedBegin = undefined;
   beginning = (async () => {
-    const s = await beginHere($, start, again);
+    const s = await beginHere($, start, again, given);
     if (open !== start) return;
     shipping = s;
     ran = s?.session ?? null;
@@ -6045,6 +6086,37 @@ async function comeBack($: Host): Promise<void> {
     $.ui.log(
       `githost: ${courier.name} can't come back to this window: ${why.replace(/^begin_session: /, "")}`,
     );
+}
+
+/** A left window's one question at a turn's end, whether nothing else holds the agent now (githost#725). */
+const BACK = "come_back";
+let returning = false;
+
+/**
+ * At a turn's end in a window the agent was moved from: its run begins here again where nothing else
+ * holds it (githost#725), as a program's session, which nobody types in, would otherwise stay left for
+ * good. Another window still heard, or a runner's session, keeps it left (#315), and it asks again at
+ * the next turn's end: one call a turn, only here. githost out of reach, a githost without the call, or
+ * a stop: it stays left, quietly, and asks again.
+ */
+async function returnIfFree($: Host): Promise<void> {
+  const start = open;
+  if (start === undefined || courier?.moved !== true || returning) return;
+  returning = true;
+  try {
+    const answer = await callWithin(
+      $,
+      ANSWER_MS,
+      BACK,
+      await beginArgs($, start.nativeId),
+    );
+    if (!isObj(answer) || answer.back !== true || open !== start) return;
+    await shipFrom($, start, true, answer);
+  } catch {
+    // Left, as it was.
+  } finally {
+    returning = false;
+  }
 }
 
 /** githost's tools that take `images`: each may name a file on this disk as `path` (githost#482). */
@@ -6448,6 +6520,7 @@ export function register(on: On): void {
       void purse?.meter.completed();
       goalCheck?.turn(false);
       if (courier?.moved !== true) void nudge?.check();
+      else void returnIfFree($);
       if (courier !== undefined) void courier.retry();
       if (desk !== undefined) void desk.settle();
     }

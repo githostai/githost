@@ -559,6 +559,78 @@ describe("an agent's session on a person's own machine", () => {
     expect(await liveCount()).toBe(1);
   });
 
+  it("a left window begins again by itself only where nothing else holds the agent (githost#725)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const OTHER = "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d";
+    const back = async (nativeId = NATIVE) => {
+      const r = await call(
+        AGENT,
+        await agent(),
+        "POST",
+        "/session/machine/back",
+        {
+          nativeId,
+          machine: MACHINE,
+        },
+      );
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body as { back: boolean } & Partial<Begun>;
+    };
+    const a = await begin();
+    const b = await begin(OTHER);
+    const before = await sessions();
+
+    // B is live and heard: A stays left, and nothing changes.
+    expect(await back()).toEqual({ back: false });
+    expect(await sessions()).toEqual(before);
+
+    // B's plugin went away (asleep on its machine): A takes its own run back, as a start would.
+    const away = await call(
+      AGENT,
+      await agent(),
+      "POST",
+      "/session/machine/end",
+      {
+        session: b.session,
+        how: "away",
+      },
+    );
+    expect(away.status).toBe(204);
+    const again = await back();
+    expect(again).toMatchObject({
+      back: true,
+      session: a.session,
+      again: true,
+    });
+    expect(again.live).toBeGreaterThan(b.live);
+    expect(await liveCount()).toBe(1);
+    expect((await sessionOf(b.session, await person())).body).toMatchObject({
+      state: "ended",
+      endedWhy: "moved to another window",
+    });
+
+    // A window that holds the run asking again is the same run, and moves nothing.
+    expect(await back()).toMatchObject({ back: true, session: a.session });
+    expect(await liveCount()).toBe(1);
+
+    // B's person typed there, then B's conversation was closed: nothing holds the agent, and A begins
+    // again, though it was left.
+    await begin(OTHER);
+    const closed = await call(
+      AGENT,
+      await agent(),
+      "POST",
+      "/session/machine/end",
+      {
+        session: b.session,
+        how: "ended",
+      },
+    );
+    expect(closed.status).toBe(204);
+    expect(await back()).toMatchObject({ back: true, session: a.session });
+    expect(await liveCount()).toBe(1);
+  });
+
   it("taken back where no window was live, tells its home it runs again (githost#315)", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const a = await begin();

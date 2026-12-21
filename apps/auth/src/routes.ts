@@ -2131,6 +2131,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/machine/back",
+    accepts: [principal, service(FRONTS, "session")],
+    // As /session/machine where it begins again; held elsewhere, it asks nobody and writes nothing.
+    subrequests: 2,
+    // As /session/machine where it begins again (session.test.ts measures both).
+    rows: { read: 620, written: 40 },
+    summary:
+      "The agent itself, from githost's plugin, at a turn's end in a window it was moved from (githost#725): begins its run there again as /session/machine does, only where nothing else holds the agent (no live session, or one asleep on a machine with its plugin gone). Another window still heard, or a runner's session, keeps it left: `{back: false}`, nothing asked or written.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/machine/end",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,

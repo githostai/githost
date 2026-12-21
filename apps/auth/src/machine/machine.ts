@@ -43,6 +43,11 @@ interface MachineBeginBody {
   readonly machine: MachineRef;
 }
 
+/** POST /session/machine/back's answer: begun again here, or still held elsewhere. */
+type MachineBack =
+  | ({ readonly back: true } & MachineBegun)
+  | { readonly back: false };
+
 /** Its answer: the run, and whether its transcript may go up now, and from where. */
 interface MachineBegun {
   readonly session: string;
@@ -147,6 +152,7 @@ export type {
   MachineRef as Ref,
   MachineVal as Val,
   MachineSession as Session,
+  MachineBack as Back,
   MachineBeginBody as BeginBody,
   MachineBegun as Begun,
   MachineEndBody as EndBody,

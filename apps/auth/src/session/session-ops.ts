@@ -7952,6 +7952,41 @@ async function beginOnMachine(
   body: Machine.BeginBody,
   now: number,
 ): Promise<Machine.Begun> {
+  const begun = await beginOrLeave(access, body, now, false);
+  if (begun === undefined) throw busy();
+  return begun;
+}
+
+/**
+ * POST /session/machine/back: the agent itself, from githost's plugin, at a turn's end in a window it
+ * was moved from (githost#725). Its run there begins again, as beginOnMachine begins it, only where
+ * nothing else holds the agent: no session is live, or the live one is asleep on a machine with its
+ * plugin gone, which any start takes over. Another window still heard, or a runner's session, running
+ * or asleep, keeps it where it is: answered `{back: false}`, with nothing written or asked. A window
+ * the agent has left asks once a turn, so that answer costs a read of the live session and the budget.
+ */
+async function backOnMachine(
+  access: Account.ContextAccess,
+  body: Machine.BeginBody,
+  now: number,
+): Promise<Machine.Back> {
+  const begun = await beginOrLeave(access, body, now, true);
+  return begun === undefined ? { back: false } : { back: true, ...begun };
+}
+
+/** Whether another session holds the agent, so a window it left stays left (backOnMachine). */
+const holdsElsewhere = (
+  live: Session.Val | undefined,
+  same: (s: Session.Val) => boolean,
+): boolean => live !== undefined && !same(live) && !asleepOnMachine(live);
+
+/** beginOnMachine's work; with `ifFree`, undefined where another session holds the agent. */
+async function beginOrLeave(
+  access: Account.ContextAccess,
+  body: Machine.BeginBody,
+  now: number,
+  ifFree: boolean,
+): Promise<Machine.Begun | undefined> {
   const { context } = access;
   if (context.entity.type !== "Bot" || !AccountOps.isSelf(access))
     throw forbidden("Only the agent itself starts its session on a machine");
@@ -7963,6 +7998,8 @@ async function beginOnMachine(
   const same = (s: Session.Val): boolean =>
     s.nativeId === body.nativeId && s.runner === runner;
   const open = SessionSql.selectLive(context.sql, asked.accountId);
+  // Held elsewhere: nobody is asked about this machine, and nothing is written.
+  if (ifFree && holdsElsewhere(open, same)) return undefined;
   const ownBefore =
     open !== undefined && same(open)
       ? open
@@ -7995,6 +8032,8 @@ async function beginOnMachine(
   const accountId = agent.accountId;
   const begun = context.storage.transactionSync(() => {
     const live = SessionSql.selectLive(sql, accountId);
+    // What the record holds now decides: one may have begun elsewhere while the person was asked.
+    if (ifFree && holdsElsewhere(live, same)) return undefined;
     if (live !== undefined && !Machine.onMachine(live.runner)) throw busy();
     const keep = (session: string): void => {
       MachineSql.upsertSessionMachine(sql, accountId, {
@@ -8087,7 +8126,7 @@ async function beginOnMachine(
     recompact(context);
     return { session: ref.id, again: false, live: gen };
   });
-  return { ...begun, transcripts, earlier };
+  return begun === undefined ? undefined : { ...begun, transcripts, earlier };
 }
 
 /**
@@ -8125,6 +8164,7 @@ export {
   enqueueLine,
   enqueueRestedWake,
   chosen,
+  backOnMachine,
   beginOnMachine,
   endOnMachine,
   restop,
