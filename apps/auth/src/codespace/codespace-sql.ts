@@ -257,14 +257,18 @@ function setStandingBy(
   );
 }
 
-/** What git said of its clone when its machine last looked. */
+/**
+ * What git said of its clone when its machine last looked. A look that found the same work as the last
+ * is no change to tell the owner of its repository of.
+ */
 function setGit(sql: SqlStorage, id: string, git: Codespace.Git): void {
   sql.exec(
-    "UPDATE Codespace SET seq = seq + 1, gitRef = ?, gitAhead = ?, gitBehind = ?, gitUncommitted = ?, gitAt = ? WHERE id = ?",
-    git.ref,
+    "UPDATE Codespace SET seq = seq + (gitAhead IS NOT ?1 OR gitUncommitted IS NOT ?2), gitAhead = ?1, " +
+      "gitUncommitted = ?2, gitRef = ?3, gitBehind = ?4, gitAt = ?5 WHERE id = ?6",
     git.ahead,
-    git.behind,
     git.uncommitted ? 1 : 0,
+    git.ref,
+    git.behind,
     git.at,
     id,
   );

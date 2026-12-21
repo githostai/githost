@@ -8,7 +8,7 @@ type StoredRow = {
   readonly id: number;
   readonly accountId: number;
   readonly codespaceId: string;
-  readonly repoId: number | null;
+  readonly repoId: number;
   readonly size: string;
   readonly state: string;
   readonly stateAt: number;

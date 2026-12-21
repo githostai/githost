@@ -532,6 +532,18 @@ describe("what the owner of its repository is told of it", () => {
         }),
       ],
     ]);
+    // A look that finds the same work says nothing new.
+    await inPerson(({ sql }) => {
+      CodespaceSql.setGit(sql, id, {
+        ref: "secret-plan",
+        ahead: 2,
+        behind: 1,
+        uncommitted: true,
+        at: 6000,
+      });
+    });
+    await get(await principalSeal("person", "session"), "/codespaces");
+    expect(await heard(ACCOUNTS.org)).toEqual([]);
     expect(JSON.stringify([first, second])).not.toMatch(/harbor|secret-plan/);
 
     await inPerson(({ sql }) => {
