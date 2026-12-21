@@ -80,7 +80,7 @@ const stands = standsAfter(sentence);
     : <details class="goal-line">
         <summary>
           <span class="goal-label">{asked}</span>
-          <span class="goal-sentence">{cut}<span class="goal-says">{standsAfter(cut ?? "")}</span></span>
+          <span class="goal-text"><span class="goal-sentence">{cut}</span><span class="goal-says">{standsAfter(cut ?? "")}</span></span>
         </summary>
         <div class="goal-whole">
           <p class="goal-full">{sentence}</p>
@@ -90,7 +90,7 @@ const stands = standsAfter(sentence);
 ) : plain ? <p class="goal-line goal-plain"><span class="goal-label">{asked}</span> <span>{sentence}<span class="goal-says">{stands}</span></span></p> : <details class="goal-line">
   <summary>
     <span class="goal-label">{asked}</span>
-    <span class="goal-sentence">{cut ?? sentence}<span class="goal-says">{standsAfter(cut ?? sentence)}</span></span>
+    <span class="goal-text"><span class="goal-sentence">{cut ?? sentence}</span><span class="goal-says">{standsAfter(cut ?? sentence)}</span></span>
   </summary>
   <div class="goal-whole">
     {cut !== null && <p class="goal-full">{sentence}</p>}
@@ -119,7 +119,9 @@ const stands = standsAfter(sentence);
   /* Under its goal, not a section of its own: it takes back the column's gap, as the goal's buttons do. */
   .goal-call { margin: calc(var(--space-inline) - var(--gap-section)) 0 0; }
   .goal-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
-  .goal-sentence { min-width: 0; text-decoration: underline dotted; text-underline-offset: 0.2em; }
+  /* Only the goal's words are underlined as what opens it: where it stands is after them, not part of them. */
+  .goal-text { min-width: 0; }
+  .goal-sentence { text-decoration: underline dotted; text-underline-offset: 0.2em; }
   .goal-line[open] .goal-sentence { text-decoration: none; }
   .goal-whole { display: flex; flex-direction: column; gap: var(--space-inline); margin-top: var(--space-inline); }
   .goal-whole p { margin: 0; }

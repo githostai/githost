@@ -2157,6 +2157,116 @@ function morning(): void {
 
 if (MORNING) morning();
 
+// runner-cloud asks mara whether to fund runner-pool and ends its turn on it, as githost's plugin ends one: so the
+// lists and its page say it waits for an answer from her (githost/githost#684). Asked through MCP, as an agent's
+// session asks: `send` with `asks`, then `turn_end` until what it waits on is kept (tests/system/walk-asks.ts).
+/** A tool's answer: its structured content. */
+async function mcpTool(token: string, name: string, args: J): Promise<J> {
+  const r = await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  const t = await r.text();
+  if (!r.ok || t.includes('"isError":true') || t.includes('"error":'))
+    throw new Error(`${name} -> ${String(r.status)} ${t.slice(0, 300)}`);
+  const answer: unknown = JSON.parse(t);
+  const result =
+    typeof answer === "object" && answer !== null && "result" in answer
+      ? answer.result
+      : undefined;
+  return typeof result === "object" &&
+    result !== null &&
+    "structuredContent" in result &&
+    typeof result.structuredContent === "object" &&
+    result.structuredContent !== null
+    ? { ...result.structuredContent }
+    : {};
+}
+at(6, "runner-cloud asks mara", async () => {
+  const t = await asAgent("runner-cloud");
+  await mcpTool(t, "send", {
+    to: P,
+    text: "runner-pool can finish on another $20: what's left is one race, with a test that shows it. Shall I fund it?",
+    asks: true,
+  });
+  const session = String(sessions.get("runner-cloud"));
+  const until = Date.now() + 60_000;
+  for (let turn = 0; ; turn++) {
+    // A turn's end, as the plugin has it: idle now, then what it waits on.
+    await mcpTool(t, "report_usage", {
+      session,
+      turns: [
+        {
+          turn: `runner-cloud-asks-${String(turn)}`,
+          state: "idle",
+          at: new Date().toISOString(),
+          usage: [],
+        },
+      ],
+    });
+    // With a goal, turn_end says what it waits on and the plugin rests it there (turn_rest), as here.
+    const ended = await mcpTool(t, "turn_end", {});
+    const goal = ended.goal;
+    const waiting: unknown[] = Array.isArray(ended.waiting)
+      ? ended.waiting
+      : [];
+    const what = waiting.filter(
+      (w: unknown): w is J & { on: string } =>
+        typeof w === "object" &&
+        w !== null &&
+        "on" in w &&
+        typeof w.on === "string",
+    );
+    if (
+      typeof goal === "object" &&
+      goal !== null &&
+      "version" in goal &&
+      typeof goal.version === "number" &&
+      what.length > 0
+    )
+      await mcpTool(t, "turn_rest", {
+        version: goal.version,
+        as: "waiting",
+        on: [...new Set(what.map((w) => w.on))],
+        what: what.map(({ person: _person, until: _until, ...w }) => w),
+        person_only: what.every((w) => w.person === true),
+      });
+    // The listing answers an array, which call's J holds by its indices.
+    const rows: unknown[] = Object.values(
+      await call(
+        "GET",
+        `/api/v3/orgs/${ORG}/agents?sort=status&per_page=100`,
+        maraToken,
+      ),
+    );
+    const waits = rows.some(
+      (a) =>
+        typeof a === "object" &&
+        a !== null &&
+        "login" in a &&
+        a.login === login("runner-cloud") &&
+        "waiting_for" in a &&
+        a.waiting_for !== null,
+    );
+    if (waits) {
+      console.error("seed-team: runner-cloud waits for mara's answer");
+      return;
+    }
+    if (Date.now() > until) throw new Error("runner-cloud waits on nobody");
+    await new Promise((done) => setTimeout(done, 2_000));
+  }
+});
+
 // The other repositories the statuses name. harbor/books is outside every agent's grant, so a status that names its
 // issue names something most readers can't see.
 at(1100, "issues in harbor/program and harbor/books", async () => {
