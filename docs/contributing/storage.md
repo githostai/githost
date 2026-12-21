@@ -63,6 +63,12 @@ SQLite can't make a column `NOT NULL`, or drop one that's `UNIQUE`. A migration 
 
 Tests usually start from an empty object, or from old rows written by hand, which hold only what their author thinks the old version stored. So run the live version and use it: open issues, push, merge, run CI. Stop it, start yours on the same storage, read everything, and carry on working, since some faults show only on the next write.
 
+`node tests/upgrade/run.ts --from <commit>` does this, from the version an instance runs (`/api/v3/meta` says which) to your checkout. It fills an instance on the older one, and yours has to answer the same on what it stored and take new work, both once the deploy is done and while it's partway. Every object used since has to have the tables and columns of a new one.
+
+**It gives each object the migration records of an old one first.** An object made by the test is as new as the version that made it, but one that has lived since githost began holds records of migrations that a fold has since replaced. A number free in today's list may be taken there. A migration that reused one, first in its aspect, was skipped on every older account without a word, and every read of their sessions failed on the missing column, while the same reads passed on an account made new. So a new aspect takes a name that was never used, and `tests/upgrade/recorded.json` lists the ones githost.ai's objects hold.
+
+What the test stores is made up and small. It shows nothing about how long a migration takes on a large repository, or about a kind of data it doesn't make, so when you add one, add it to `tests/upgrade/seed-more.ts`.
+
 Ask someone else to read a migration that drops or rebuilds a table. Can a row be lost? Does a trigger or a reference go? What happens to a message waiting in the queue, or to an object that slept through ten releases?
 
 ### Checked once per wake
