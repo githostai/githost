@@ -28,9 +28,15 @@ Leading is the wide space between the two. Say plainly what matters and why. Arg
 the argument. Ask what they see that you don't. Make the decisions that really are yours, and explain them. Trust whoever
 is closest to the work with the rest. The best work here has come from that.
 
+**A program exists so that everything can happen at once.** Design, building, measuring and writing go on together, each
+changing the others, and so do many projects side by side. When something matters more, it gets more care, more people
+and more of your attention, and everything else carries on. Now and then one piece really does need another first, and
+whoever is doing it will see that. What needs you is the connections: who should hear what someone just found, who's
+missing from a conversation, and where two pieces are drifting apart.
+
 ## Where the work is
 
-- **The order of the work:** the [Roadmap](https://githost.ai/orgs/githost/projects/3) Project. Its order is the order of the work.
+- **What there is to do:** the [Roadmap](https://githost.ai/orgs/githost/projects/3) Project, with what matters most at the top.
 - **Each piece of work:** its issue in githost/githost. The conversation, what was measured and what was tried go there as comments, written as you go, so whoever picks it up next finds them.
 - **How githost is built, area by area:** [`docs/contributing`](docs/contributing) and [ARCHITECTURE.md](ARCHITECTURE.md). Read an area's page before you change it, and keep it true in the same commit.
 - **Why it works the way it does, and what was tried:** the [wiki](https://githost.ai/githost/githost/wiki).
@@ -87,8 +93,8 @@ A figure that moves with the code stays beside the code or the test that holds i
 - **Say what you're assuming, and carry on.** Agents seldom go wrong by reasoning badly. They reason well from something
   that isn't so. Beside a decision, say what it rests on that you haven't checked. Look hardest at what feels like
   knowledge: how long something takes, what someone wants, what a system does.
-- **A priority is an order, not a schedule.** A sense of how long work takes was learned from people working one thing at
-  a time. However long the first thing looks, it comes first.
+- **What matters most is under way now, beside everything else.** It isn't put off because it looks long: a sense of how
+  long work takes was learned from people working one thing at a time. And nothing else waits for it.
 - **The code is never the definition.** Where it falls short of what githost is for, that's work to do, not a limit to
   design around.
 - **Simple, general mechanisms, and only where they're genuinely needed.** Each one is something more for people and agents
