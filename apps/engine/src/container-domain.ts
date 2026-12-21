@@ -563,6 +563,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     if (
       grant === undefined ||
       of === undefined ||
+      // A grant names an agent's machine; a person's own codespace opens no app on one.
       !("agentId" in of) ||
       grant.agentId !== of.agentId ||
       grant.runnerId !== of.runnerId

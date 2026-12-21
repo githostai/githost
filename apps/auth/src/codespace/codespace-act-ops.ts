@@ -235,9 +235,12 @@ function change(
 function told(context: Account.Context, said: Codespace.Told): void {
   const { sql } = context;
   context.storage.transactionSync(() => {
+    // The newest by the queue's clock, never by what the machine counts: one back with an empty disk is newer.
     if (CodespaceSql.setState(sql, said.runner, { ...said, stoppedBy: null })) {
       if (said.signedIn !== null)
         CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
+      if (said.setup !== null)
+        CodespaceSql.setSetup(sql, said.runner, said.setup);
       CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
     }
     CodespaceSql.setStandingBy(sql, said.runner, {

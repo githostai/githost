@@ -41,15 +41,25 @@ function queue(
   change: Pick<Members.Change, "accountId" | "from" | "to">,
   now: number,
 ): void {
+  queueBy(access.context, repoId, change, actorOf(access), now);
+}
+
+/** The same, from a queued step with no caller: `by` is whose act it follows from, null for githost's own. */
+function queueBy(
+  context: Tenant.Context,
+  repoId: number,
+  change: Pick<Members.Change, "accountId" | "from" | "to">,
+  by: Repo.Actor | null,
+  now: number,
+): void {
   if (change.from === change.to) return;
-  const by = actorOf(access);
   const message: ToldMessage = {
     type: "told/role",
     repoId,
     change: { ...change, by, at: now },
   };
   // An agent hears it too, and its person where somebody else did it (githost#674).
-  ReachAgentToldOps.queue(access.context, {
+  ReachAgentToldOps.queue(context, {
     repoId,
     accountId: change.accountId,
     from: change.from,
@@ -57,7 +67,7 @@ function queue(
     by: by?.accountId ?? null,
     at: now,
   });
-  QueueSql.enqueue(access.context.sql, message, {
+  QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_IDLE,
     scheduled: now,
   });
@@ -87,4 +97,4 @@ async function tell(
 }
 
 export type { ToldMessage };
-export { queue, tell };
+export { queue, queueBy, tell };

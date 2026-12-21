@@ -2281,8 +2281,9 @@ describe("who may call", () => {
     await ok(RN1, "POST", "/revoke", runnerSeal);
     const taken = await call(RN1, "POST", "/jobs/take", runnerSeal);
     expect(taken.status).toBe(403);
+    // auth's removal may reach the queue before githostd's own leave does: the same 204.
     const again = await call(RN1, "POST", "/revoke", runnerSeal);
-    expect(again.status).toBe(403);
+    expect(again.status).toBe(204);
   });
 
   it("is constructed by auth for the owner it names, and lets the owner and an owner of the owning org in, never an agent", async () => {
@@ -3202,26 +3203,27 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     await settle();
   });
 
-  it("a computer that shuts down before it was told online is told offline, once", async () => {
+  it("a computer is told online as it connects, and offline once when it shuts down", async () => {
     const f = await fresh(RN1);
     await register(RN1, 2);
     let { ws } = await connect();
-    await pass(ToldActor.TELL_MS);
+    await pass(0);
+    expect(f.links.map((l) => l.online)).toEqual([true]);
     ws.close(1000, "shutdown");
     await settle();
     await pass(ToldActor.TELL_MS);
     expect(f.links.map((l) => l.online)).toEqual([true, false]);
-    // Its first call marked it used at the Account, whose list may say online already.
+    // Back and gone again at once: online is told as it connects, so its going is told too.
     ({ ws } = await connect());
     ws.close(1000, "shutdown");
     await settle();
     await pass(ToldActor.TELL_MS);
-    expect(f.links.map((l) => l.online)).toEqual([true, false, false]);
-    expect(f.links[2]?.at).toBeGreaterThan(f.links[1]?.at ?? Infinity);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, true, false]);
+    expect(f.links[3]?.at).toBeGreaterThanOrEqual(f.links[2]?.at ?? Infinity);
     await leftLongAgo();
     await pass(0);
     await pass(ToldActor.TELL_MS);
-    expect(f.links).toHaveLength(3);
+    expect(f.links).toHaveLength(4);
   });
 
   it("an idle computer that goes silent, with nobody asking, is told offline", async () => {
@@ -4069,6 +4071,35 @@ describe("a person's own codespace", () => {
       state: "Shutdown",
       signedIn: true,
     });
+  });
+
+  it("tells how its setup stands when that changes, whatever it was before", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const failed = { state: "failed", why: "no such branch", log: "/log" };
+    const running = { state: "running", step: "postCreateCommand" };
+    for (const setup of [
+      { state: "cloning" },
+      { state: "cloning" },
+      failed,
+      running,
+      { state: "done" },
+      // Its disk was never saved, so it's set up again.
+      { state: "cloning" },
+      "nonsense",
+    ])
+      await report({ setup });
+    await report();
+    expect(f.machines.map((m): unknown => Reflect.get(m, "setup"))).toEqual([
+      null,
+      { state: "cloning" },
+      failed,
+      running,
+      { state: "done" },
+      { state: "cloning" },
+    ]);
   });
 
   const enqueue = (id: string, agentId: number) =>
