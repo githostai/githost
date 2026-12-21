@@ -713,12 +713,17 @@ async function unlink(
   ]);
 }
 
-/** Nobody signs in as `accountId` again: what did so is gone. Again, it changes nothing. One subrequest. */
-async function forget(reads: Reads, accountId: number): Promise<void> {
-  await SignInD1.write(
-    SignInD1.writer(reads),
-    SignInD1.forgetQueries(accountId),
-  );
+/** Nobody signs in as `accountId` again, by `act`: what did so is gone. Again, it changes nothing. One subrequest. */
+async function forget(
+  reads: Reads,
+  accountId: number,
+  act: SignInActs.SignInAct,
+): Promise<void> {
+  await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(act),
+    ...SignInD1.forgetQueries(accountId),
+    SignInD1.endActQuery(),
+  ]);
 }
 
 export type { Admission, External, LinkRefusal, LinkUsed, Refusal, Settings };

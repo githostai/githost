@@ -93,15 +93,17 @@ const stateOf = (c: SignInChange): Audit.State =>
 const whatOf = (c: SignInChange): Audit.What =>
   c.what === "link" ? "sign-in" : "sign-in-method";
 
-/** Whether the change is in the log: one act makes at most one of each kind, and ends at most one. */
+/** Whether the change is in the log: by its act and which way in it was. One act makes or ends one link at most. */
 const isKept = (sql: SqlStorage, c: SignInChange): boolean =>
   sql
     .exec(
       "SELECT 1 FROM audit_log WHERE json_extract(entry, '$.act') = ? AND json_extract(entry, '$.what') = ? " +
-        "AND (json_type(entry, '$.before') = 'null') = ? AND origin IS NULL LIMIT 1",
+        "AND (json_type(entry, '$.before') = 'null') = ? AND origin IS NULL " +
+        "AND coalesce(json_extract(entry, '$.after.identity'), json_extract(entry, '$.before.identity')) IS ? LIMIT 1",
       c.act.act,
       whatOf(c),
       c.made ? 1 : 0,
+      c.what === "method" ? c.identity : null,
     )
     .toArray().length > 0;
 
