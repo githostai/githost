@@ -10,6 +10,7 @@ import {
   anonymous,
   FRONTS,
   job,
+  mod,
   principal,
   service,
   type Route,
@@ -104,7 +105,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "repo",
     method: "GET",
     path: "/",
-    accepts: [anonymous, principal, job, COLLAB],
+    accepts: [anonymous, principal, job, mod, COLLAB],
     subrequests: 2,
     summary:
       "The repository and the caller's permission, whether they're inside, whether they watch it, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index), how many watch it (one row), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
@@ -117,7 +118,7 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 6,
     summary:
-      "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Hidden from some who could read it (a narrower visibility, or its wiki off), the owner's Tenant is told before the answer (1), so no listing or search shows them what it hid. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/register.ts is registered as a push of it would be (the engine and the hooks leaf): 422 when it doesn't load.",
+      "Edit the name, description, homepage, default branch, visibility or settings (admin). A rename claims the name in D1's directory first: 422 when the owner already has a repository by it. Hidden from some who could read it (a narrower visibility, its wiki off, or its statuses for its people again), the owner's Tenant is told before the answer (1), so no listing or search shows them what it hid. Made private or internal, its wiki is told before the answer: 503 with Retry-After if it couldn't be (the edit holds, and the wiki hears within seconds). A new default branch's .githost/register.ts is registered as a push of it would be (the engine and the hooks leaf): 422 when it doesn't load.",
     // Most 33 R and 23 W past its request's floor (2026-12-19), and a fifth: an administrator's rare
     // change, none of it growing. 9 W are the repository's row and its audit entries; the rest its
     // event, its act, and the steps it queues.

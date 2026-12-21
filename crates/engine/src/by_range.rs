@@ -61,7 +61,7 @@ pub(crate) fn read(cfg: &Cfg, repo: &str, action: &str, o: &Value, keys: &[Strin
         None => None,
     };
     if let Some((j, r)) = &judge
-        && let Some(id) = j.refused(&r.ids)
+        && let Some(id) = j.refused(&r.ids)?
     {
         let holder = ObjectId::from_hex(id.as_bytes()).ok().and_then(|id| packs.iter().find(|p| p.idx.lookup(id).is_some())).map(|p| p.key());
         eprintln!("code {action} {repo}: {id} refused, {}", r.says(holder));
@@ -247,7 +247,7 @@ fn prefix(store: &Store, o: &Value, judge: Option<&Judge>) -> Res<Out> {
         // A failed read fails the answer (the fill answers then): a candidate left out could
         // make an ambiguous prefix look unique.
         |id| Ok(gix::objs::FindHeader::try_header(store, id)?.map(|h| h.kind)),
-        |id| judge.is_none_or(|j| j.holds(id)),
+        |id| Ok(judge.map_or(Ok(true), |j| j.holds(id))?),
     )
 }
 

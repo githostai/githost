@@ -7,6 +7,12 @@
       "light.390": "2de81da4284080d410ca89b53e311720",
       "dark.390": "bc7ac0c604d12d20d7c0bee4417e0923"
     },
+    "agents": {
+      "light.1440": "b7fff425dd57dc9caa6c63fb10bdb914",
+      "dark.1440": "468f0f5c5c02b82dcb76aa6cc0b4fc0b",
+      "light.390": "3f020275c17a3d38e7b570e01c64e569",
+      "dark.390": "aab2139c50be7afeca035fcde65c23be"
+    },
     "commit": {
       "light.1440": "6d57e906800933ee2dd1a25883d2d07b",
       "dark.1440": "ac73f1411d999d229e0b35f0ecdada92",
