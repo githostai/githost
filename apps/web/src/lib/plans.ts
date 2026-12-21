@@ -65,8 +65,13 @@ export function limitsPhrase(p: Pick<Plan, "limits">): string {
   const parts: string[] = [];
   if (unlimited.length > 0) parts.push(`unlimited ${unlimited.join(" and ")}`);
   if (l.repositories !== null)
-    parts.push(`${count(l.repositories)} repositories`);
-  if (l.agents !== null) parts.push(`${count(l.agents)} agents`);
+    parts.push(
+      l.repositories === 0
+        ? "no repositories"
+        : `${count(l.repositories)} repositories`,
+    );
+  if (l.agents !== null)
+    parts.push(l.agents === 0 ? "no agents" : `${count(l.agents)} agents`);
   parts.push(
     l.ciMinutes === null
       ? "unlimited CI minutes"

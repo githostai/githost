@@ -27,6 +27,7 @@ import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import {
   construct,
   makeWorld,
+  ownsRepos,
   principalSeal,
   runnerSeal,
   sentTo,
@@ -144,6 +145,7 @@ const body = (
   budget,
   grant,
   mayStart: true,
+  secrets: [],
 });
 
 /** The person makes an agent. */
@@ -852,6 +854,65 @@ describe("narrowing an agent that made agents", () => {
     expect(
       field((await send(d.id, person, "GET", "/grant")).body, "chosen"),
     ).toEqual(theirs);
+  });
+
+  it("one repository more reaches the agent and its person's choice, and nothing below it (#648)", async () => {
+    await world();
+    const person = await principalSeal("person", "session");
+    const add = (id: number, seal: string, repoId: unknown) =>
+      send(id, seal, "POST", "/grant/repositories", { repoId });
+    const maker = await lead();
+    const worker = madeOf(await makes(maker, body("worker", GRANT)));
+    const wider = { ...GRANT, repos: [501, 502, 601] };
+    // Twice: the second finds it there, and changes nothing.
+    for (const _ of [1, 2]) {
+      const added = await add(maker.id, person, 601);
+      expect([added.status, added.body]).toMatchObject([
+        200,
+        { version: 1, grant: wider },
+      ]);
+    }
+    expect(await chosenAt(maker.id)).toMatchObject({
+      by: ACCOUNTS.person,
+      grant: wider,
+    });
+    for (const { id } of [maker, worker]) await runDurableObjectAlarm(stub(id));
+    // The one it made keeps what it had: nothing taken, and nothing given.
+    expect(await grantOf(worker.id)).toEqual({ version: 0, grant: GRANT });
+    expect((await chosenAt(worker.id))?.grant).toEqual(GRANT);
+    // Never by an agent, itself or the one above it, nor for anything but a repository's id.
+    for (const [on, by] of [
+      [maker, maker],
+      [worker, maker],
+    ] as const)
+      expect(
+        (await add(on.id, await verified(by.id, by.token), 602)).status,
+      ).toBe(403);
+    for (const wrong of [0, 1.5, "601", null])
+      expect((await add(maker.id, person, wrong)).status).toBe(422);
+    // No list to add to: no grant at all, or one for every repository.
+    for (const grant of [null, { ...GRANT, repos: "all" } as const]) {
+      const at = (await grantOf(maker.id))?.version ?? 0;
+      const set = await send(maker.id, person, "PUT", "/grant", {
+        grant,
+        version: at,
+      });
+      expect(set.status).toBe(200);
+      const same = await add(maker.id, person, 601);
+      expect([same.status, same.body]).toMatchObject([
+        200,
+        { version: at + 1, grant },
+      ]);
+    }
+    // As many as a grant may name.
+    const many = Array.from({ length: 100 }, (_, i) => 1000 + i);
+    const full = await send(maker.id, person, "PUT", "/grant", {
+      grant: { ...GRANT, repos: many },
+      version: (await grantOf(maker.id))?.version,
+    });
+    expect(full.status).toBe(200);
+    expect((await add(maker.id, person, 601)).status).toBe(422);
+    expect((await add(maker.id, person, 1000)).status).toBe(200);
   });
 
   it("an agent's change of a grant leaves the children's as they were (#105)", async () => {
@@ -1806,6 +1867,7 @@ describe("handing an agent on", () => {
   it("a report reassigned to an organization's agent with no grant keeps its own: grants don't nest (#105)", async () => {
     await world();
     expect((await construct("org")).status).toBe(201);
+    await ownsRepos("org", [501, 502]);
     await setMembers("org", ["person"], []);
     const lead = madeOf(
       await send(
@@ -2296,5 +2358,124 @@ describe("a subtree's move, a page at a time (agents/repath)", () => {
           .one(),
       ),
     ).toEqual({ n: 120 });
+  });
+});
+
+describe("the secrets an agent is given as it's made", () => {
+  const keys = () => env.KeysDomain.getByName("a" + String(ACCOUNTS.person));
+  /** What the person's keys object was asked to give, and to whom. */
+  const given = async (): Promise<unknown[]> =>
+    (await sentTo(env.KeysDomain, "a" + String(ACCOUNTS.person)))
+      .filter((s) => s.path.endsWith("/select"))
+      .map((s) => ({ path: s.path, body: s.body }));
+  const refuse = (): Promise<void> =>
+    runInDurableObject(keys(), (_, state) =>
+      state.storage.put("refuseSecrets", true),
+    );
+  const selectOf = (id: number): string =>
+    "/codespaces/agents/" + String(id) + "/select";
+
+  it("are those a person names, by the person", async () => {
+    await world();
+    const seal = await principalSeal("person", "session");
+    const made = madeOf(
+      await send(ACCOUNTS.person, seal, "POST", "/agents", {
+        ...body("lead", GRANT),
+        secrets: ["DEPLOY"],
+      }),
+    );
+    expect(await given()).toEqual([
+      { path: selectOf(made.id), body: { names: ["DEPLOY"], makerId: null } },
+    ]);
+  });
+
+  it("are asked for in the making agent's name, and one refused leaves no agent", async () => {
+    await world();
+    const maker = await lead();
+    const asked = { ...body("worker", READ), secrets: ["DEPLOY"] };
+    const worker = madeOf(await makes(maker, asked));
+    expect(await given()).toEqual([
+      {
+        path: selectOf(worker.id),
+        body: { names: ["DEPLOY"], makerId: maker.id },
+      },
+    ]);
+    await refuse();
+    const second = { ...body("second", READ), secrets: ["PRIVATE"] };
+    const refused = await makes(maker, second);
+    expect([refused.status, field(refused.body, "type")]).toEqual([
+      403,
+      "secret-not-yours",
+    ]);
+    // Its name is free, and its maker has only the one below it.
+    expect(
+      await within(maker.id, (c) =>
+        c.sql.exec("SELECT COUNT(*) AS n FROM TreeChild").toArray(),
+      ),
+    ).toEqual([{ n: 1 }]);
+    madeOf(await makes(maker, body("second", READ)));
+  });
+
+  it("are what the try that finishes making it names, and nothing an earlier one did", async () => {
+    await world();
+    const seal = await principalSeal("person", "session");
+    const maker = await lead();
+    for (const [name, by] of [
+      ["mine", null],
+      ["worker", maker.id],
+    ] as const) {
+      const tries = async (secrets: readonly string[]) => {
+        const asked = { ...body(name, READ), secrets };
+        return madeOf(
+          by === null
+            ? await send(ACCOUNTS.person, seal, "POST", "/agents", asked)
+            : await makes(maker, asked),
+        );
+      };
+      const before = (await given()).length;
+      const made = await tries(["DEPLOY", "NPM"]);
+      // Fewer, then none: each try is given to the keys object whole, and it replaces what was there.
+      for (const secrets of [["DEPLOY"], []]) {
+        await runInDurableObject(stubOf("person"), (_, state) => {
+          state.storage.sql.exec(
+            "UPDATE OwnedAgent SET made = 0 WHERE accountId = ?",
+            made.id,
+          );
+        });
+        expect((await tries(secrets)).id).toBe(made.id);
+      }
+      expect((await given()).slice(before)).toEqual(
+        [["DEPLOY", "NPM"], ["DEPLOY"], []].map((names) => ({
+          path: selectOf(made.id),
+          body: { names, makerId: by },
+        })),
+      );
+    }
+  });
+
+  it("are none at an organization, and a list of names", async () => {
+    await world();
+    const seal = await principalSeal("person", "session");
+    for (const secrets of ["DEPLOY", [1], Array(101).fill("A")])
+      expect(
+        (
+          await send(ACCOUNTS.person, seal, "POST", "/agents", {
+            ...body("lead", GRANT),
+            secrets,
+          })
+        ).status,
+      ).toBe(422);
+    expect(await given()).toEqual([]);
+    expect((await construct("org")).status).toBe(201);
+    await setMembers("org", ["person"], []);
+    await ownsRepos("org", [501, 502]);
+    const refused = await send(ACCOUNTS.org, seal, "POST", "/agents", {
+      ...body("lead", GRANT),
+      secrets: ["DEPLOY"],
+    });
+    expect(refused.status).toBe(422);
+    expect(String(field(refused.body, "message"))).toContain(
+      "an organization's agent uses the secrets of the organization",
+    );
   });
 });

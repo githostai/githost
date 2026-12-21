@@ -31,9 +31,27 @@ function putLimit(sql: SqlStorage, set: Places.Set): void {
     );
 }
 
-/** Places nobody renewed in time go. */
-function dropLapsed(sql: SqlStorage, kind: Places.Kind, now: number): void {
-  sql.exec("DELETE FROM places WHERE kind = ? AND until <= ?", kind, now);
+/**
+ * Up to `limit` of the places nobody renewed in time go, the longest run out first: the holders whose
+ * places they were. Bounded, so however many ran out together one call removes a fixed number.
+ */
+function dropLapsed(
+  sql: SqlStorage,
+  kind: Places.Kind,
+  now: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ holder: string }>(
+      "DELETE FROM places WHERE (kind, holder, name) IN " +
+        "(SELECT kind, holder, name FROM places WHERE kind = ? AND until <= ? ORDER BY until LIMIT ?) " +
+        "RETURNING holder",
+      kind,
+      now,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.holder);
 }
 
 /** The names `holder` has places for. */
@@ -77,35 +95,21 @@ function putHeld(
   );
 }
 
-/** How many have a place, `except` holder's left out. */
+/** How many have a place that hasn't run out, `except` holder's left out. */
 function countTaken(
   sql: SqlStorage,
   kind: Places.Kind,
   except: string | null,
+  now: number,
 ): number {
   return sql
     .exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM places WHERE kind = ? AND holder IS NOT ?",
+      "SELECT COUNT(*) AS n FROM places WHERE kind = ? AND until > ? AND holder IS NOT ?",
       kind,
+      now,
       except,
     )
     .one().n;
-}
-
-/** Who holds a place of `kind` that hasn't run out. */
-function selectHolders(
-  sql: SqlStorage,
-  kind: Places.Kind,
-  now: number,
-): string[] {
-  return sql
-    .exec<{ holder: string }>(
-      "SELECT DISTINCT holder FROM places WHERE kind = ? AND until > ?",
-      kind,
-      now,
-    )
-    .toArray()
-    .map((r) => r.holder);
 }
 
 function selectWait(
@@ -229,7 +233,6 @@ export {
   putLimit,
   putWait,
   selectHeld,
-  selectHolders,
   selectLimit,
   selectWait,
   takeUntold,

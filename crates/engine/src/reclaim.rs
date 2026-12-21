@@ -311,9 +311,7 @@ pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value>
         })
         .collect();
     eprintln!("scan {repo}: {} packs, {} reachable objects ({} only kept), {missing} roots missing, in {:?}", packs.len(), reach.len(), kept.len(), t.elapsed());
-    // `split`: read by a Repo from before it was always so, for a deploy's few minutes. Every scan
-    // keeps apart what only kept roots reach.
-    Ok(serde_json::json!({"packs": out, "reachable": reach.len(), "missing": missing, "split": true, "reach": r.reach, "reachSha256": sha256}))
+    Ok(serde_json::json!({"packs": out, "reachable": reach.len(), "missing": missing, "reach": r.reach, "reachSha256": sha256}))
 }
 
 /// A rewrite's job, kept beside its output key (`rewrites/` in the repository's data): what the

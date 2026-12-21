@@ -56,6 +56,7 @@ interface Fakes {
   readonly batches: number[];
   readonly disks: Inbound.RunnerDiskMessage[];
   readonly links: Inbound.RunnerLinkMessage[];
+  readonly said: Inbound.RunnerSaidMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
   readonly backs: Inbound.RunnerBackMessage[];
   readonly machines: Inbound.RunnerMachineMessage[];
@@ -91,6 +92,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     batches: [],
     disks: [],
     links: [],
+    said: [],
     removed: [],
     backs: [],
     machines: [],
@@ -189,6 +191,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async sendLink(message) {
         if (f.failSends) throw new Error("queue unavailable");
         f.links.push(message);
+      },
+      async sendSaid(message) {
+        if (f.failSends) throw new Error("queue unavailable");
+        f.said.push(message);
       },
       async sendRemoved(message) {
         if (f.failSends) throw new Error("queue unavailable");
@@ -2033,6 +2039,80 @@ describe("sessions", () => {
     });
   });
 
+  it("tells its owner's Account whether Claude Code is signed in on a computer and what stands on it, once each time either changes", async () => {
+    const f = await buildWorld();
+    const report = async (
+      said: Pick<RunnerQueue.Report, "conditions" | "claude_signed_in">,
+    ): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        ...said,
+      });
+      await drain();
+    };
+    const OUT = "Couldn't find a Claude Code sign-in on this computer";
+    await report({ claude_signed_in: false, conditions: [OUT] });
+    await report({ claude_signed_in: false, conditions: [OUT] });
+    expect(f.said).toMatchObject([
+      {
+        kind: "runner/said",
+        ownerId: 101,
+        runner: "rn1",
+        claudeSignedIn: false,
+        conditions: [OUT],
+      },
+    ]);
+    // Its queue couldn't be reached: told once it can, as things stand then.
+    f.failSends = true;
+    await report({ claude_signed_in: false, conditions: [] });
+    f.failSends = false;
+    await report({ claude_signed_in: true, conditions: [] });
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName(RN1),
+      (_instance: RunnerQueueDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+      },
+    );
+    await drain();
+    expect(f.said.slice(1)).toMatchObject([
+      { claudeSignedIn: true, conditions: [] },
+    ]);
+    // An older githostd that doesn't say: not known.
+    await report({ conditions: [] });
+    expect(f.said.at(-1)).toMatchObject({ claudeSignedIn: null });
+    expect(f.said).toHaveLength(3);
+  });
+
+  it("takes a computer's capacity from what its config file says, telling its owner once, and a number out of range changes nothing", async () => {
+    const f = await buildWorld();
+    const report = async (capacity: unknown): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        claude_signed_in: true,
+        capacity,
+      });
+      await drain();
+    };
+    const capacity = async (): Promise<unknown> =>
+      ok(RN1, "GET", "/", runnerSeal);
+    await report(7);
+    await report(7);
+    expect(await capacity()).toMatchObject({ runner: { capacity: 7 } });
+    expect(f.said).toMatchObject([{ capacity: 7 }]);
+    for (const no of [0, 65, 2.5, "8", null]) await report(no);
+    expect(await capacity()).toMatchObject({ runner: { capacity: 7 } });
+    expect(f.said).toHaveLength(1);
+    await report(2);
+    expect(await capacity()).toMatchObject({ runner: { capacity: 2 } });
+    expect(f.said.at(-1)).toMatchObject({ capacity: 2 });
+    expect(f.said).toHaveLength(2);
+  });
+
   it("drops a version that isn't one from a report, and keeps the rest of it", async () => {
     await buildWorld();
     const answer = await ok(RN1, "POST", "/report", runnerSeal, {
@@ -2208,24 +2288,24 @@ describe("who may call", () => {
     });
     // auth asked who owns the organization as the computer collected: the queue asks nobody.
     expect(f.reads).toEqual([]);
-    // The org's own agent, and a person's agent: neither sizes, revokes or stops through it.
-    for (const path of ["/capacity", "/revoke", "/jobs"]) {
+    // The org's own agent, and a person's agent: neither revokes or stops through it.
+    for (const path of ["/revoke", "/jobs"]) {
       const agent = await call(
         RN1,
-        path === "/capacity" ? "PUT" : "POST",
+        "POST",
         path,
         agentClaims(A.orgAgent, A.org, 1),
-        path === "/capacity" ? { capacity: 2 } : start("a-9", 902, "org"),
+        start("a-9", 902, "org"),
       );
       expect(agent.status).toBe(404);
     }
     expect(f.reads).toHaveLength(0);
     const elsewhere = await call(
       RN1,
-      "PUT",
-      "/capacity",
+      "POST",
+      "/revoke",
       agentClaims(A.agent, A.person, 0),
-      { capacity: 3 },
+      {},
     );
     expect(elsewhere.status).toBe(404);
   });
@@ -5947,9 +6027,6 @@ describe("a computer's routes, within their declared rows, beside little and at 
     rows["POST /jobs/:jobId/ack"] = await rowsOf(stub(), () =>
       ok(RN1, "POST", "/jobs/j-0/ack", runnerSeal, { ok: true }),
     );
-    rows["PUT /capacity"] = await rowsOf(stub(), () =>
-      ok(RN1, "PUT", "/capacity", person, { capacity: 64 }),
-    );
     // With its socket open: each of these offers it what's ready, up to PUSH_BURST jobs.
     const open = await call(RN1, "GET", "/socket", runnerSeal, null, upgrade);
     open.webSocket?.accept();
@@ -5964,11 +6041,13 @@ describe("a computer's routes, within their declared rows, beside little and at 
     rows["PUT /sessions/:sessionId/state"] = await rowsOf(stub(), () =>
       ok(RN1, "PUT", "/sessions/s-0/state", runnerSeal, { state: "asleep" }),
     );
+    // Its computer's own number raised to the most: what's ready is offered to its socket too.
     rows["POST /report"] = await rowsOf(stub(), () =>
       ok(RN1, "POST", "/report", runnerSeal, {
         sessions: [],
         folders: [],
         budgets: true,
+        capacity: 64,
       }),
     );
     rows["POST /jobs/:jobId/ack (socket open)"] = await rowsOf(stub(), () =>

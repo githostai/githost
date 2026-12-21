@@ -85,7 +85,13 @@ function whatOf(x: unknown): Goal.RestBody["what"] | null {
       (account === null || typeof account === "number") &&
       (repoId === null || typeof repoId === "number") &&
       (thing === null || typeof thing === "string")
-      ? { on, account, repoId, thing }
+      ? {
+          on,
+          account,
+          repoId,
+          thing,
+          ...(of("asks") === true ? { asks: true as const } : {}),
+        }
       : null;
   });
   const what = all.filter((i) => i !== null);
@@ -169,6 +175,56 @@ const waitsElsewhere = async (
   }
 };
 
+/** Whether it waits on this for certain: its last word to someone may only have been a report. */
+const counts = (w: Waits["waiting"][number]): boolean =>
+  (w.on !== "message" && w.on !== "mention") || w.asks === true;
+
+/**
+ * With no goal there's nothing for the plugin to decide, but its person still wants to know that it
+ * waits for them (githost/githost#653). So what it waits on is kept here, as `turn_rest` keeps it with a
+ * goal: 2 calls, and at most 2 more where other owners are asked, as with a goal. Its last word to someone
+ * counts only where it said it was asking, at home and at another owner alike: with no goal, that's usually a
+ * report that it's done. Failing, its page says less for this turn, and the turn ends as it would.
+ */
+async function restWithNoGoal(
+  ctx: ToolContext,
+  tenantId: number,
+): Promise<void> {
+  try {
+    const home = await waitsAt(ctx, tenantId);
+    const here = home.waiting.filter(counts);
+    const others =
+      here.length > 0
+        ? []
+        : await Promise.all(
+            home.elsewhere.map((id) => waitsElsewhere(ctx, id)),
+          );
+    const waiting = [
+      ...here,
+      ...TenantClient.Waiting.oneOfEach(
+        others.flatMap((o) => o.waiting).filter(counts),
+      ),
+    ];
+    await ctx.call("auth", (token) =>
+      GoalClient.restOnGoal(...ownAccount(ctx, token), {
+        version: null,
+        as: "waiting",
+        on: waiting.map((w) => w.on),
+        what: waiting.map((w) => ({
+          on: w.on,
+          ...w.what,
+          ...(w.asks === true ? { asks: true } : {}),
+        })),
+        personOnly: waiting.length > 0 && waiting.every((w) => w.person),
+        wakeAt: null,
+        lookAt: null,
+      }),
+    );
+  } catch (error) {
+    console.error("turn_end: what it waits on couldn't be kept", error);
+  }
+}
+
 const turnEnd: Tool = {
   name: "turn_end",
   title: "Your goal, at a turn's end",
@@ -209,12 +265,14 @@ const turnEnd: Tool = {
       GoalClient.endTurn(...ownAccount(ctx, token), { nudged }),
     );
     const goal = turn.goal;
-    if (goal === null)
-      return toolResult(false, { goal: null, waiting: [], ready: [] });
-    // Failed here, the call fails: an empty list would read as nothing pending, and nudge it.
     const tenantId =
       ctx.principal.kind === "agent" ? ctx.principal.owner : null;
     if (tenantId === null) return badArguments("turn_end is for an agent");
+    if (goal === null) {
+      await restWithNoGoal(ctx, tenantId);
+      return toolResult(false, { goal: null, waiting: [], ready: [] });
+    }
+    // Failed here, the call fails: an empty list would read as nothing pending, and nudge it.
     const [home, watch, owed] = await Promise.all([
       waitsAt(ctx, tenantId),
       ctx.call(
@@ -243,6 +301,7 @@ const turnEnd: Tool = {
         : [
             {
               on: "watch",
+              asks: undefined,
               person: false,
               until: watch.waiting.until,
               what: {
@@ -278,13 +337,14 @@ const turnEnd: Tool = {
         version: goal.version,
         state: goal.state,
       },
-      waiting: waiting.map(({ on, person, until, what }) => ({
+      waiting: waiting.map(({ on, person, until, what, asks }) => ({
         on,
         person,
         ...(until === null ? {} : { until: new Date(until).toISOString() }),
         ...(what.account === null ? {} : { account: what.account }),
         ...(what.repoId === null ? {} : { repo_id: what.repoId }),
         ...(what.thing === null ? {} : { thing: what.thing }),
+        ...(asks === true ? { asks } : {}),
       })),
       // One whose repository couldn't be checked just then has no words to say: left for the next end.
       ready: owed.groups.flatMap((g) =>
@@ -329,6 +389,7 @@ const turnRest: Tool = {
             account: { type: "integer" },
             repo_id: { type: "integer" },
             thing: { type: "string" },
+            asks: { type: "boolean" },
           },
           required: ["on"],
         },

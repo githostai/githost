@@ -35,6 +35,7 @@ import {
   teamPath,
 } from "./format.ts";
 import type { IconName } from "../components/icons";
+import { startProgramPath } from "./start-program.ts";
 
 /** The global sections, shown in the navigation drawer (and, wide, beside the brand). Home has no
  *  item: the brand is its link ("githost, Home"), as GitHub's mark is, and a repository's first tab
@@ -71,6 +72,12 @@ export interface MenuLink {
 /** The "+" menu. Empty until a create page exists; the header hides the button while it is. */
 export function createMenu(me: Me): MenuLink[] {
   const all: MenuLink[] = [
+    {
+      label: "Start a program",
+      href: startProgramPath(),
+      icon: "rocket",
+      enabled: me.kind === "user",
+    },
     {
       label: "New repository",
       href: newRepoPath(),
@@ -528,6 +535,14 @@ export function userSettingsNav(
       label: "Sign-in",
       icon: "shield-check",
       href: "/settings/instance/sign-in",
+      enabled: viewer.admin === true,
+      group: "Instance",
+    },
+    {
+      key: "instance-version",
+      label: "Version",
+      icon: "tag",
+      href: "/settings/instance/version",
       enabled: viewer.admin === true,
       group: "Instance",
     },

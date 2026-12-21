@@ -39,21 +39,32 @@ async function getRunner(
   return response.json<Runner.Detail>();
 }
 
-/** `PUT /runners/:id/capacity`: size a runner. */
-async function setRunnerCapacity(
+/**
+ * `POST /runners/ended`: the token a person added computer `runnerId` with ends at `endsAt` (their own
+ * object's runners-end, `S(auth, runners-end)` acting for them).
+ */
+async function ended(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  id: string,
-  body: Runner.Capacity,
-): Promise<Runner.View> {
-  const response = await Client.callAccount(
-    access,
-    ref,
-    "PUT",
-    "/runners/" + segment(id) + "/capacity",
-    { json: body },
-  );
-  return response.json<Runner.View>();
+  body: Runner.EndBody,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/runners/ended", {
+    json: body,
+  });
+}
+
+/**
+ * `POST /runners/adder-gone`, at an organization: the person auth acts for (`S(auth,
+ * runners-adder-gone)`) may no longer add a computer there, so those they added end.
+ */
+async function adderGone(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Runner.AdderGoneBody,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/runners/adder-gone", {
+    json: body,
+  });
 }
 
 /** `DELETE /runners/:id`: remove a runner. */
@@ -137,6 +148,15 @@ async function linkRunner(
   await Client.callAccount(access, ref, "POST", "/runner/link", { json: body });
 }
 
+/** `POST /runner/said`: what a computer says of itself changed (auth `runner-queue/moved`). */
+async function runnerSaid(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.RunnerSaidMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/runner/said", { json: body });
+}
+
 /** `POST /runner/container`: the engine's claim for a container (`access.token`) to runner claims. */
 async function verifyContainer(
   access: Client.AccountAccess,
@@ -184,13 +204,15 @@ async function pickRunner(
 }
 
 export {
+  ended,
+  adderGone,
   changeAllowed,
   listAllowed,
   listRunners,
   getRunner,
-  setRunnerCapacity,
   removeRunner,
   linkRunner,
+  runnerSaid,
   verifyRunner,
   leaveRunner,
   verifyContainer,

@@ -2,10 +2,11 @@
 // a page of the owner's agents' rows in tree order (or a subtree), newest change first (or only
 // those ready for their owner), or by when each last spoke (or only those one agent
 // made), for whoever reads the Tenant's people (an org's members too, as /feed/agents). Each row's
-// status is answered only to a reader of that agent's statuses (the agent, its chain, the Tenant's
-// owners), and what it's on only to a reader of its repository; for anyone else each is withheld and
+// status is answered to a reader of that agent's statuses (the agent, its chain, the Tenant's
+// owners) and to whoever the issue it's about would show it to (words-ops.ts); who stopped it and what went wrong only to the first (anyone else reads that it's unavailable), and what it's on only to a reader of its repository; for anyone else each is withheld and
 // says so. Asked `with_me`, each row also has the reader's own conversation with the agent: their
-// newest message, when it was heard, the first it sent them after, and who's above it. No calls.
+// newest message, when it was heard, the first it sent them after, and who's above it. One call at most, for
+// what a page's words name.
 import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
@@ -23,6 +24,7 @@ import * as Listing from "./listing.ts";
 import * as IncidentSql from "./incident-sql.ts";
 import * as ListingSql from "./listing-sql.ts";
 import * as RetiredSql from "./retired-sql.ts";
+import * as WordsOps from "./words-ops.ts";
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
@@ -241,15 +243,15 @@ function withMeOf(
 }
 
 /**
- * A page's rows as their reader sees them: what each is on (goalReader), each status and the goal it was
- * given withheld unless they read the agent's, and for an organization, whether the person each chain starts from left it (one members
+ * A page's rows as their reader sees them: what each is on (goalReader), each status
+ * where they may read it (words-ops.ts), what it spends and the goal it was given only where they read the agent's, and for an organization, whether the person each chain starts from left it (one members
  * read per distinct person on the page, never per row).
  */
-function listedOf(
+async function listedOf(
   access: Tenant.ContextAccess,
   rows: readonly Listing.Row[],
   withMe: boolean,
-): Listing.Listed[] {
+): Promise<Listing.Listed[]> {
   const { sql, entity } = access.context;
   const heads =
     entity.kind === "Organization"
@@ -262,27 +264,53 @@ function listedOf(
   const reader = TenantAuth.isPrincipal(access)
     ? TenantAuth.principalOf(access).id
     : null;
+  const answers = new Set(
+    rows.flatMap(({ accountId }) =>
+      readsStatus(access, accountId) ? [accountId] : [],
+    ),
+  );
+  const others =
+    reader === null
+      ? new Map<number, WordsOps.Words>()
+      : await WordsOps.wordsOf(
+          access,
+          rows.filter((r) => !answers.has(r.accountId)),
+        );
   return rows.map((row) => {
-    const reads = readsStatus(access, row.accountId);
+    const reads = answers.has(row.accountId);
+    // One that never said anything has no words to withhold; it says so only to who reads the agent's.
+    const words = reads ? "shown" : (others.get(row.accountId) ?? "withheld");
     const knows = row.goal === null || readsGoal(row.goal, reads);
+    // auth's lists (a service) read it all, and judge their own readers.
+    const told = reads || reader === null;
+    const creatorLeft =
+      row.retiredAt === null &&
+      row.headId !== null &&
+      heads.length > 0 &&
+      !members.has(row.headId);
+    const unavailable =
+      !told &&
+      row.retiredAt === null &&
+      Listing.isHeld({ ...row, creatorLeft });
     return {
       ...row,
+      run: unavailable ? Listing.RUN_WITHHELD : row.run,
+      // Who stopped it, their words, and what went wrong are for whoever reads its words.
+      stop: told ? row.stop : null,
+      incident: told ? row.incident : null,
+      readyForYou: told && row.readyForYou,
+      unavailable,
       machine: machineListed(row.machine, reads, reader),
-      status: reads ? row.status : null,
-      // What it spends goes with its words: auth's lists (a service) judge their own readers.
-      spend: reads || reader === null ? row.spend : null,
-      // That it ran out is why it stopped, as its stop says to the same readers; no figure.
-      budgetSpentAt: row.spend?.exhaustedAt ?? null,
+      status: words === "shown" ? row.status : null,
+      spend: told ? row.spend : null,
       held: reads ? row.held : null,
       mayCall: reads && mayCallOf(row, reader),
-      statusWithheld: !reads,
+      statusWithheld: words !== "shown",
+      statusElsewhere: words === "elsewhere",
+      spendWithheld: !reads,
       goal: knows ? row.goal : null,
       goalWithheld: !knows,
-      creatorLeft:
-        row.retiredAt === null &&
-        row.headId !== null &&
-        heads.length > 0 &&
-        !members.has(row.headId),
+      creatorLeft: told && creatorLeft,
       ...(withMe && reader !== null
         ? { withMe: withMeOf(access, row.accountId) }
         : {}),
@@ -317,7 +345,10 @@ function ownOnly(
  * GET /agents/listing: a page of rows, one index range of at most `limit` + 1. The whole team by when
  * each last spoke is two, the live and the retired, each in that order already.
  */
-function list(access: Tenant.ContextAccess, q: Listing.Query): Listing.Page {
+async function list(
+  access: Tenant.ContextAccess,
+  q: Listing.Query,
+): Promise<Listing.Page> {
   const { sql, entity } = access.context;
   const named = (agent: number | string | null) =>
     agent === null
@@ -328,6 +359,8 @@ function list(access: Tenant.ContextAccess, q: Listing.Query): Listing.Page {
   const root = named(q.below);
   const creator = named(q.creator);
   if (!ownOnly(access, root, creator)) TenantAuth.requireInside(access);
+  // Its agents are those one thing went wrong for, which only the owner reads of every agent.
+  if (q.sort === "incident") StatusOps.requireAll(access);
   if (root === undefined || creator === undefined)
     return { agents: [], next: null, total: q.creator === null ? null : 0 };
   const live = ListingSql.page(sql, {
@@ -359,7 +392,7 @@ function list(access: Tenant.ContextAccess, q: Listing.Query): Listing.Page {
   const shown = rows.slice(0, q.limit);
   const last = shown.at(-1);
   return {
-    agents: listedOf(access, shown, q.withMe),
+    agents: await listedOf(access, shown, q.withMe),
     next:
       rows.length > q.limit && last !== undefined
         ? q.sort === "tree"
@@ -379,12 +412,12 @@ function list(access: Tenant.ContextAccess, q: Listing.Query): Listing.Page {
  * answer to the caller directly, at most `led` of them, each as the listing has it. Whom an agent answers
  * to is the first in its chain, which a handoff moves. A row each, by its key, past the directory's range.
  */
-function said(
+async function said(
   access: Tenant.ContextAccess,
   q: Status.LatestQuery,
   led: number,
   now: number,
-): Listing.Said {
+): Promise<Listing.Said> {
   const page = StatusOps.latest(access, q, now);
   const { sql, entity } = access.context;
   const places = DirectorySql.selectAgentIds(
@@ -397,7 +430,7 @@ function said(
   return {
     said: page,
     led: {
-      agents: listedOf(
+      agents: await listedOf(
         access,
         places.slice(0, led).flatMap(({ id }) => {
           const row = ListingSql.select(sql, id);
@@ -412,11 +445,11 @@ function said(
 
 /**
  * GET /agents/incidents: what stopped the owner's agents that nobody chose, by cause, most agents
- * first, for whoever reads the Tenant's people. At most MAX_INCIDENTS, their total, and the name of
+ * first, for the Tenant's owners, who read every agent's state. At most MAX_INCIDENTS, their total, and the name of
  * the account each is about.
  */
 function incidents(access: Tenant.ContextAccess): Listing.Incidents {
-  TenantAuth.requireInside(access);
+  StatusOps.requireAll(access);
   return incidentsOf(access.context.sql);
 }
 
@@ -440,15 +473,15 @@ function incidentsOf(sql: SqlStorage): Listing.Incidents {
  * Tenant's people, and for auth's own lists of agents (S(auth, listing)), whose structure auth keeps
  * and whose state is here.
  */
-function rows(
+async function rows(
   access: Tenant.ContextAccess,
   ids: readonly number[],
-): Listing.Rows {
+): Promise<Listing.Rows> {
   if (TenantAuth.isPrincipal(access)) TenantAuth.requireInside(access);
   countItems(ids.length);
   const { sql } = access.context;
   return {
-    agents: listedOf(
+    agents: await listedOf(
       access,
       ids.flatMap((id) => {
         const row = ListingSql.select(sql, id);
@@ -459,4 +492,13 @@ function rows(
   };
 }
 
-export { idsOf, incidents, incidentsOf, list, queryOf, rows, said };
+export {
+  idsOf,
+  incidents,
+  incidentsOf,
+  list,
+  queryOf,
+  readsStatus,
+  rows,
+  said,
+};

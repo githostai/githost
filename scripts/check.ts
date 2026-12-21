@@ -24,9 +24,9 @@
 // serve githost. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
 // --list says what would run. --no-tests runs no test at all, guards included: whoever asks chose their own, and
 // main's run has the rest. For a migration it says which guards to run by hand. --types checks the types and
-// nothing else: what a merge of main into a checked change can break. --quick is the steps that take seconds.
+// nothing else, .astro files aside: what a merge of main into a checked change can break. --quick is the steps that take seconds.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bearing, importersOf, pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
@@ -206,6 +206,35 @@ const repo = changed.some((f) =>
 if (repo && !noTests)
   for (const t of ["alarms", "export"])
     chosen.add(`apps/repo/test/${t}.test.ts`);
+// A new migration's key goes in recorded-migrations.json with it: twice on 2026-12-20, one landed without and stopped
+// every branch that merged main.
+if (
+  !noTests &&
+  changed.some((f) => /^apps\/repo\/(?:migrations\/|src\/.*migrations)/.test(f))
+)
+  chosen.add("apps/repo/test/recorded-migrations.test.ts");
+// The tests that read a Worker's whole route table: its clients, contract, declared rows, and lists of routes. A route table is near
+// so many tests that bearing keeps only those named for it: auth's stop routes landed with no client case, and the
+// next to touch the table met the failure (2026-12-20).
+if (!noTests)
+  for (const f of changed) {
+    const app = /^(apps\/[^/]+)\/src\/routes\.ts$/.exec(f)?.[1];
+    if (app === undefined) continue;
+    // Whatever its name: api's admin.test.ts lists the admin routes GitHub has (6c353c2c0a5 added one, unlisted).
+    for (const t of globSync(`${app}/test/**/*.test.ts`, { cwd: root })) {
+      const text = readFileSync(join(root, t), "utf8");
+      const named = /(?:client|contract|rows-declared|routes)\.test\.ts$/.test(
+        t,
+      );
+      if (
+        (named && /\w_ROUTES\b|\bRoutes\./.test(text)) ||
+        /\b[A-Z]+_ROUTES\b[\s\S]{0,200}?\.(?:map|filter|length)\b|\[\s*\.\.\.Routes\./.test(
+          text,
+        )
+      )
+        chosen.add(t);
+    }
+  }
 // The docs name routes, tools and shots that code serves, so either side can break them: a doc naming a route,
 // or api dropping one the docs name (157f1d3365 did, and main went red past every check). The web's docs suite
 // takes a few seconds, so it runs whatever changed; mcp's, which reads the tool list against the docs, runs when
@@ -329,14 +358,14 @@ if (
     );
 }
 
+// The pages' own checker starts from nothing each time: 409 of the 509 s a look after a merge took on the shared Mac
+// (2026-12-20). The whole check has it, and main's run of every suite.
+const soon = steps.filter((s) => s.name !== "types-pages");
 const wanted = args.includes("--types")
-  ? steps.filter((s) => /^(?:astro-)?types/.test(s.name))
+  ? soon.filter((s) => /^(?:astro-)?types/.test(s.name))
   : args.includes("--quick")
-    ? // The pages' own checker takes minutes.
-      steps.filter(
-        (s) =>
-          /^(?:scans|format|lint|astro-types|types)/.test(s.name) &&
-          s.name !== "types-pages",
+    ? soon.filter((s) =>
+        /^(?:scans|format|lint|astro-types|types)/.test(s.name),
       )
     : steps;
 console.log(

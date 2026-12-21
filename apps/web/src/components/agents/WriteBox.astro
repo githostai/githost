@@ -4,7 +4,8 @@
  * the agent directly; "Comment on #12" is a comment that @-mentions it on the issue or pull request
  * its work is on, or, with none named, "Open an issue for builder-7", a new issue assigned to it.
  * The difference a person needs is who can read it, so that's the one line under the box, and the
- * button says the act. Neither is preferred: the page never nudges one toward the other.
+ * button says the act. The message tab says nothing of privacy: beside a line naming nine readers,
+ * "private" read as a contradiction (githost#599). Neither is preferred: the page never nudges one toward the other.
  *
  * Without JavaScript each tab is a link (`?write=message|comment#write`) and the page renders the
  * chosen one; with it, the tabs switch in place and what's typed stays. What's typed is kept in the
@@ -48,6 +49,8 @@ interface Props {
   all?: string | undefined;
   /** Inside the "On" card: no sheet of its own. */
   inCard?: boolean;
+  /** The page has a louder act of its own, so Send is drawn as an ordinary button. */
+  quiet?: boolean;
   /**
    * Under the agent's line in a list (components/agents/Steer.astro): its own border, no keys told. The
    * form says whose row it is (`to`), and what's typed is kept as it's typed, till it's sent.
@@ -56,7 +59,7 @@ interface Props {
   /** Why the last send didn't go, said in the box. */
   failed?: string | null;
 }
-const { to, title, login, short, action, tab = "message", draft = "", chain = null, viewer = "", writerAgent = false, waits = null, all, inCard = false, inRow = false, failed = null } = Astro.props;
+const { to, title, login, short, action, tab = "message", draft = "", chain = null, viewer = "", writerAgent = false, waits = null, all, inCard = false, quiet = false, inRow = false, failed = null } = Astro.props;
 const thread = to?.kind === "thread" ? to : null;
 const repos = to?.kind === "open" ? to.repos : [];
 const canComment = to !== null && (thread !== null || repos.length > 0);
@@ -80,7 +83,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   <h2 id="write-h" class="sr-only">Write to {short}</h2>
   {canComment && (
     <div class="write-tabs" role="tablist" aria-label={`Write to ${short}`}>
-      <a role="tab" id="write-tab-message" href={tabHref("message")} aria-selected={isMessage ? "true" : "false"} aria-controls="write-form" data-write-tab="message" class="write-tab">Message <small>(private)</small></a>
+      <a role="tab" id="write-tab-message" href={tabHref("message")} aria-selected={isMessage ? "true" : "false"} aria-controls="write-form" data-write-tab="message" class="write-tab">Message</a>
       <a role="tab" id="write-tab-comment" href={tabHref("comment")} aria-selected={isMessage ? "false" : "true"} aria-controls="write-form" data-write-tab="comment" class="write-tab">{commentTab} <small>{anyone ? "(anyone can read it)" : "(not private)"}</small></a>
     </div>
   )}
@@ -134,8 +137,8 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
       <p class="write-when">{waits}{!inRow && <span class="write-keys"> ⌘ or Ctrl + Enter sends.</span>}</p>
       {inRow && <button type="button" class="write-cancel" data-write-cancel hidden>Cancel</button>}
       {all !== undefined && <a class="write-all" href={`${all}#write`}>All your messages with {short}</a>}
-      <span data-for="message" hidden={!isMessage}><Button type="submit" name="action" value="message" variant="primary">Send</Button></span>
-      {canComment && <span data-for="comment" hidden={isMessage}><Button type="submit" name="action" value={thread === null ? "open-issue" : "comment"} variant="primary">{thread === null ? "Open issue" : "Comment"}</Button></span>}
+      <span data-for="message" hidden={!isMessage}><Button type="submit" name="action" value="message" variant={quiet ? "default" : "primary"}>Send</Button></span>
+      {canComment && <span data-for="comment" hidden={isMessage}><Button type="submit" name="action" value={thread === null ? "open-issue" : "comment"} variant={quiet ? "default" : "primary"}>{thread === null ? "Open issue" : "Comment"}</Button></span>}
     </div>
   </form>
   </div>

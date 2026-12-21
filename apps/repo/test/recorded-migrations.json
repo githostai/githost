@@ -6,6 +6,7 @@
     "repo/4",
     "repo/5",
     "repo/6",
+    "repo/7",
     "repo-topics/1",
     "wiki-index/3",
     "acts/1",
@@ -21,6 +22,7 @@
     "issues/26",
     "issues/27",
     "issues/28",
+    "issues/29",
     "issue-dependencies/2",
     "issue-links/2",
     "project-items/5",
@@ -52,6 +54,7 @@
     "ci/34",
     "ci/35",
     "stored/1",
+    "stored/2",
     "replication/4",
     "packs/20",
     "packs/21",
@@ -96,12 +99,14 @@
     "pushhooks/11",
     "pushhooks/12",
     "pushhooks/13",
+    "pushhooks/14",
     "costs/2",
     "costs/3",
     "objects/1",
     "objects/2",
     "repo-retention/1",
     "mirror/1",
-    "secret-scanning/1"
+    "secret-scanning/1",
+    "secret-scanning/2"
   ]
 }

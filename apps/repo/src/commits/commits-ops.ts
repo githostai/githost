@@ -28,7 +28,7 @@
 // has none, and the tries' ≤ TRY_CALLS (10): each the engine's dirs 1, putPack 1, and the hooks' ≤ 3
 // (judgeWrite: the engine's push-hooks 1, the leaf's /register 1 and /push 1), none when nothing could
 // match. So commitFiles makes ≤ 12 (COMMIT_CALLS), and with can() a route ≤ 13; a commit id in `from` is
-// looked for first, the engine's reach 1: ≤ 14.
+// looked for first, the engine's reach ≤ 2: ≤ 15.
 //
 // Not here yet, plainly: a tree mirror (each try reads its directories from the engine).
 import * as ActsSql from "../acts/acts-sql.ts";
@@ -672,7 +672,7 @@ async function commitFiles(
             at,
           );
           JobsOps.noteInsert(sql, at);
-          PacksActor.enqueueSettle(context, taken, out.pack_bytes);
+          PacksActor.enqueueSettle(context, taken);
           recordStaged(context, staged, login, at);
           onto.land(out.commit, at);
           return {
@@ -741,7 +741,7 @@ async function commitFiles(
           at,
         );
         JobsOps.noteInsert(sql, at);
-        PacksActor.enqueueSettle(context, taken, out.pack_bytes);
+        PacksActor.enqueueSettle(context, taken);
         recordStaged(context, staged, login, at);
         if (judged !== null)
           PushHooksWrite.commitWrite(
@@ -874,7 +874,7 @@ function recordStaged(
       PacksSql.UNCOUNTED,
       at,
     );
-    PacksActor.enqueueSettle(context, taken, s.bytes);
+    PacksActor.enqueueSettle(context, taken);
   }
 }
 
@@ -929,12 +929,7 @@ function release(
     if (taken !== undefined)
       PacksActor.expireReceive(context, taken, "commit refused", now);
     else if (receive === undefined)
-      PacksActor.enqueueSettleOf(
-        context.sql,
-        "commit:" + reservation,
-        reservation,
-        0,
-      );
+      PacksActor.enqueueSettleOf(context.sql, reservation);
   });
 }
 

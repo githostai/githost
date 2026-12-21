@@ -111,6 +111,10 @@ fn start_program(
     std::fs::write(home.join("runner-token"), &fake.runner_token).unwrap();
     std::fs::create_dir_all(home.join("claude/fake")).unwrap();
     std::fs::write(home.join("claude/fake/knobs.json"), knobs.to_string()).unwrap();
+    // `"signed_out": true` among the knobs is a computer nobody has signed in to Claude Code on yet.
+    if knobs["signed_out"] == true {
+        std::fs::write(home.join("claude/fake/signed-out"), "").unwrap();
+    }
     // A Claude Code login that has run once; `githostd trust` marks the agents' folder trusted,
     // as join does (the fake refuses an untrusted folder, as `claude --bg` does).
     std::fs::write(home.join("claude/.claude.json"), r#"{"numStartups": 1}"#).unwrap();
@@ -450,7 +454,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     let nonce = settings["env"]["GITHOST_SESSION"].as_str().unwrap();
     // GitHub's machines set CI, and there it has to have looked.
     if lines.is_empty() && std::env::var_os("CI").is_none() {
-        eprintln!("command lines not checked: `ps` isn't allowed here, as in an agent's sandbox");
+        eprintln!("command lines not checked: they can't be read here, as in an agent's sandbox");
     } else {
         assert!(lines.iter().any(|l| l.contains("githost-runner")));
     }
@@ -943,6 +947,11 @@ fn a_wake_that_loses_the_mcp_is_reported_and_a_copy_is_followed() {
         fake.calls("/api/runner/sessions/s-bob-1/transcript")
             .is_empty(),
         "a transcript went up for a session whose program said off"
+    );
+    assert!(
+        fake.calls("/api/runner/sessions/s-bob-1/changes")
+            .is_empty(),
+        "nor what it hadn't pushed"
     );
 }
 
@@ -2013,6 +2022,53 @@ fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
     assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
 }
 
+/// What an agent hasn't pushed reaches githost as its turn ends, by name and not by what it says; the same again isn't
+/// sent, and what changed since is said as it's ended.
+#[test]
+fn what_an_agent_hasnt_pushed_reaches_githost_when_it_changes() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    let app = r.home.join("agents/finn/app");
+    std::fs::create_dir_all(&app).unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "-q", "-b", "fix"])
+        .current_dir(&app)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    std::fs::write(app.join("draft.txt"), "one line\nand its words\n").unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    let a = ack_of(&fake, "f1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let said = |f: &Fake| -> Vec<serde_json::Value> {
+        f.calls("/api/runner/sessions/s-finn-1/changes")
+            .into_iter()
+            .map(|c| c.2)
+            .collect()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    while said(&fake).is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let file = |name: &str, added: u32| json!({ "path": name, "was": null, "added": added, "deleted": 0, "gone": false, "new": true });
+    let clone = |files: Vec<serde_json::Value>| json!({ "clones": [{ "path": "app", "branch": "fix", "commits": 0, "total": files.len(), "unsure": false, "files": files }] });
+    // Several ticks on, it has still been said once.
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    assert_eq!(said(&fake), [clone(vec![file("draft.txt", 2)])]);
+    std::fs::remove_file(app.join("draft.txt")).unwrap();
+    std::fs::write(app.join("later.txt"), "x\n").unwrap();
+    fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+    assert_eq!(said(&fake).last(), Some(&clone(vec![file("later.txt", 1)])));
+}
+
 /// A turn that writes as it goes, in a session that stays up after it: what the turn wrote last
 /// reaches githost when the turn ends, though an upload went while it ran.
 #[test]
@@ -2762,6 +2818,40 @@ fn a_session_on_a_persons_computer_runs_in_accept_edits_whatever_the_mode_says()
             && prompt.contains("with your shell"),
         "{prompt}"
     );
+}
+
+/// Nobody signed in to Claude Code is said in every report, so githost can say it wherever the computer is
+/// picked, and once someone signs in, a later report says that, with no restart.
+#[test]
+fn nobody_signed_in_is_said_until_someone_signs_in() {
+    let fake = Fake::start();
+    let r = start_runner(&fake, json!({}), json!({ "signed_out": true }));
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report"
+            && c.2["claude_signed_in"] == false
+            && c.2["conditions"].as_array().is_some_and(|a| {
+                a.iter().any(|w| {
+                    w.as_str().is_some_and(|w| {
+                        w.starts_with("Couldn't find a Claude Code sign-in on this computer")
+                    })
+                })
+            })
+    });
+    std::fs::remove_file(r.home.join("claude/fake/signed-out")).unwrap();
+    // Signing in changes Claude Code's own file, which is what has it asked again.
+    let state = r.home.join("claude/.claude.json");
+    let mut kept: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    kept["oauthAccount"] = json!({});
+    std::fs::write(&state, kept.to_string()).unwrap();
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report"
+            && c.2["claude_signed_in"] == true
+            && c.2["conditions"].as_array().is_some_and(|a| {
+                !a.iter()
+                    .any(|w| w.as_str().is_some_and(|w| w.starts_with("Couldn't find")))
+            })
+    });
 }
 
 /// A folder nobody has trusted is said in every report, without the person's home folder's name,

@@ -1821,7 +1821,7 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
 /** Whose or what a pending thing is, as `turn_rest` takes it; undefined where githost didn't say. */
 function whatOf(w: Obj): Obj | undefined {
   const of = Object.fromEntries(
-    ["account", "repo_id", "thing"].flatMap((k) =>
+    ["account", "repo_id", "thing", "asks"].flatMap((k) =>
       w[k] === undefined ? [] : [[k, w[k]]],
     ),
   );
@@ -2558,8 +2558,13 @@ export class Courier {
     return kept;
   }
 
-  /** Into the inbox, to go in with what piled up. */
+  /**
+   * Into the inbox, to go in with what piled up. One held already (waiting here, on its way in, or
+   * in and not yet acknowledged) is a re-offer of the same lines: merged again, it would outlast the
+   * pile that carries its id, and go in a second time under none.
+   */
   private keep(d: Delivery, lines: readonly Line[]): void {
+    if (this.ids.has(d.id) || this.unacked.has(d.id)) return;
     for (const l of lines) {
       const w = this.inbox.get(l.thread);
       this.inbox.set(
@@ -2981,6 +2986,7 @@ export interface Host {
       options: { as: "bytes"; offset?: number; length?: number },
     ): Promise<string | { base64: string }>;
     stat(path: string): Promise<{ size: number }>;
+    exists(path: string): Promise<boolean>;
   };
   process: {
     run(
@@ -3035,17 +3041,41 @@ export class Refused extends Error {
 const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
 
+/**
+ * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude
+ * Code hands a plugin both alike, an outage, a rate limit and a cut connection included, with only the
+ * text to go by: it leaves out an error's structured content. githost's own no ends in a line of JSON
+ * that says what and why (apps/mcp toolResult), or is that this connection has no such tool.
+ */
+export function errorOf(
+  tool: string,
+  text: string,
+  structured: unknown,
+): Error {
+  const said = `${tool}: ${text}`;
+  let no: unknown = structured;
+  if (!isObj(no))
+    try {
+      no = JSON.parse(text.slice(text.lastIndexOf("\n") + 1));
+    } catch {
+      no = undefined;
+    }
+  if (!isObj(no) || typeof no.error !== "string")
+    return /unknown tool/i.test(text) ? new Refused(said) : new Error(said);
+  const status = typeof no.status === "number" ? no.status : undefined;
+  if (status !== undefined && (status === 429 || status >= 500))
+    return new Error(said);
+  return new Refused(
+    said,
+    status,
+    typeof no.type === "string" ? no.type : undefined,
+  );
+}
+
 async function call($: Host, tool: string, args: Obj): Promise<unknown> {
   const r = await $.mcp.call(SERVER, tool, args);
   const text = r.content.find((c) => c.type === "text")?.text ?? "";
-  if (r.isError) {
-    const sc = isObj(r.structuredContent) ? r.structuredContent : {};
-    throw new Refused(
-      `${tool}: ${text}`,
-      typeof sc.status === "number" ? sc.status : undefined,
-      typeof sc.type === "string" ? sc.type : undefined,
-    );
-  }
+  if (r.isError) throw errorOf(tool, text, r.structuredContent);
   // githost's tools answer with structured content, and the same JSON as
   // text, after a lead line when there is one.
   if (isObj(r.structuredContent)) return r.structuredContent;
@@ -3084,7 +3114,7 @@ export function port($: Host): Port {
     },
     // wait: false enters a running turn at its next step; an idle session
     // starts a turn of its own.
-    submit: async (text) => (await $.prompt.submit({ text, wait: false })).drop,
+    submit: async (text) => (await submitOwn($, text)).drop,
     holds: async (text) =>
       (await $.session.messages()).some((m) => m.text.includes(text)),
     log: (text) => void $.ui.log(logged(text)),
@@ -3251,6 +3281,8 @@ export interface Running {
   cut?: true;
   /** When it began, in this computer's milliseconds. */
   at: number;
+  /** It went on in the background: its result is in, and it runs until this entry goes. */
+  background?: true;
   /** The subagent that made it, absent for the main conversation's. */
   helper?: string;
 }
@@ -3267,7 +3299,127 @@ export interface Doing {
   waiting_since?: number;
   /** The model is thinking: a piece of it has come, and no word or call yet. That it is, never what. */
   thinking_since?: number;
+  /** The call whose arguments the model is writing: not made yet, and it may never be. */
+  writing?: Writing;
   running: Running[];
+}
+
+/** A call being written, as the runner reads it (Doing). */
+export interface Writing {
+  /** The `tool_use_id` it will have. */
+  id: string;
+  tool: string;
+  /** The file it's for, once that's written whole; models write it first. */
+  path?: string;
+  /**
+   * What's been written so far of its command, or of the text an edit puts in: the script being
+   * written. Only while somebody follows, and from its first letter.
+   */
+  text?: string;
+  since: number;
+}
+
+/** The arguments whose text is what there is to watch: a command, and what an edit writes. */
+const WATCHED_TEXT = new Set([
+  "command",
+  "new_string",
+  "content",
+  "new_source",
+]);
+
+/** The letter a JSON escape stands for, but \u's. */
+const ESCAPED: Readonly<Record<string, string>> = {
+  n: "\n",
+  t: "\t",
+  r: "\r",
+  b: "\b",
+  f: "\f",
+};
+
+/**
+ * Follows a call's arguments as they come: the file they name, the text of the one worth watching as
+ * it's written, and when they're whole.
+ */
+class Arguments {
+  /** What came until the file was named, and nothing after. */
+  #head: string | undefined = "";
+  #depth = 0;
+  #isInString = false;
+  #isEscaped = false;
+  /** The hex digits of a \u escape so far, while in one. */
+  #hex: string | undefined;
+  /** At the top level, after a key's colon: the next string is a value. */
+  #isValueNext = false;
+  /** The top-level key being read, while in it. */
+  #key: string | undefined;
+  /** The last top-level key read. */
+  #lastKey = "";
+  #isInText = false;
+  /** What's been written of the watched argument's text. */
+  text: string | undefined;
+
+  #letter(c: string): void {
+    if (this.#key !== undefined) this.#key += c;
+    else if (this.#isInText) this.text += c;
+  }
+
+  /** The next piece of their JSON: the file, where this piece ends its name, and whether it's all. */
+  add(json: string): { path?: string; isWhole: boolean } {
+    let isWhole = false;
+    for (const c of json) {
+      if (this.#hex !== undefined) {
+        this.#hex += c;
+        if (this.#hex.length === 4) {
+          this.#letter(String.fromCharCode(Number.parseInt(this.#hex, 16)));
+          this.#hex = undefined;
+        }
+      } else if (this.#isEscaped) {
+        this.#isEscaped = false;
+        if (c === "u") this.#hex = "";
+        else this.#letter(ESCAPED[c] ?? c);
+      } else if (this.#isInString) {
+        if (c === "\\") this.#isEscaped = true;
+        else if (c === '"') {
+          this.#isInString = false;
+          this.#isInText = false;
+          if (this.#key !== undefined) {
+            this.#lastKey = this.#key;
+            this.#key = undefined;
+          }
+        } else this.#letter(c);
+      } else if (c === '"') {
+        this.#isInString = true;
+        if (this.#depth === 1 && !this.#isValueNext) this.#key = "";
+        else if (this.#depth === 1 && WATCHED_TEXT.has(this.#lastKey)) {
+          this.#isInText = true;
+          this.text = "";
+        }
+        this.#isValueNext = false;
+      } else if (c === ":" && this.#depth === 1) this.#isValueNext = true;
+      else if (c === "," && this.#depth === 1) this.#isValueNext = false;
+      else if (c === "{" || c === "[") {
+        this.#depth++;
+        this.#isValueNext = false;
+      } else if (c === "}" || c === "]") isWhole = --this.#depth === 0;
+    }
+    if (this.#head === undefined) return { isWhole };
+    this.#head += json;
+    // Inside another argument's text these quotes would be escaped, and match nothing.
+    const named =
+      /"(?:file_path|notebook_path)"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(
+        this.#head,
+      )?.[1];
+    if (named === undefined) {
+      if (this.#head.length > MAX_CUT_ARGUMENT_CHARS) this.#head = undefined;
+      return { isWhole };
+    }
+    this.#head = undefined;
+    try {
+      return { path: String(JSON.parse(named)), isWhole };
+    } catch {
+      return { isWhole };
+    }
+  }
 }
 
 /** An input whose JSON is longer than this goes without its long arguments, to stay a small file. */
@@ -3275,100 +3427,238 @@ export const MAX_INPUT_CHARS = 64 * 1024;
 /** What an argument of a cut input may take: a path fits, a file's text doesn't. */
 const MAX_CUT_ARGUMENT_CHARS = 4096;
 
+/** How often the text being written is said again, at most: about as often as a person can see. */
+export const TEXT_EVERY_MS = 100;
+
 /** The tools whose start and end are told: commands and edits, which take time or change files. */
 export const FOLLOWED_TOOLS = ["Bash", "Edit", "Write", "NotebookEdit"];
 
-/** Keeps what the agent is doing now, saying it whole each time it changes. */
+/**
+ * Keeps what the agent is doing now, saying it whole each time it changes, while somebody follows it.
+ * With nobody following, it says nothing and reads no call's arguments: whether anybody is (`wanted`)
+ * is looked at once as each request goes to the model and once as each call begins, never between.
+ */
 export class Now {
   readonly #say: (doing: Doing) => unknown;
   readonly #clock: () => number;
+  readonly #wanted: (() => Promise<boolean>) | undefined;
+  #isWanted: boolean;
   readonly #running = new Map<string, Running>();
+  /** Calls kept as they came while nobody followed, put in the file's shape when somebody does. */
+  readonly #unshaped = new Set<string>();
+  #textAt = Number.NEGATIVE_INFINITY;
+  /** The calls that went on in the background, by the id Claude Code gave each. */
+  readonly #background = new Map<string, string>();
+  #writing: { call: Writing; index: unknown; input: Arguments } | undefined;
   #turn: number | undefined;
   #waiting: number | undefined;
   #thinking: number | undefined;
 
+  /** With no `wanted`, somebody always follows. */
   constructor(
     say: (doing: Doing) => unknown,
     clock: () => number = () => Date.now(),
+    wanted?: () => Promise<boolean>,
   ) {
     this.#say = say;
     this.#clock = clock;
+    this.#wanted = wanted;
+    this.#isWanted = wanted === undefined;
     // What a process that died here left in the file isn't so any more.
     this.#tell();
+    this.#look();
+  }
+
+  /** Whether somebody follows now; never waited for. Somebody who's just come is told all of it. */
+  #look(): void {
+    if (this.#wanted === undefined) return;
+    void this.#wanted().then(
+      (isWanted) => {
+        if (isWanted === this.#isWanted) return;
+        this.#isWanted = isWanted;
+        if (isWanted) this.#tell();
+      },
+      () => undefined,
+    );
   }
 
   turn(isOn: boolean): void {
     this.#turn = isOn ? this.#clock() : undefined;
     this.#waiting = undefined;
     this.#thinking = undefined;
-    // A helper in the background can outlive the turn; the main conversation's calls can't.
+    this.#writing = undefined;
+    // A helper and a command in the background can outlive the turn; the main conversation's own
+    // calls can't.
     for (const [id, call] of this.#running)
-      if (call.helper === undefined) this.#running.delete(id);
+      if (call.helper === undefined && call.background !== true)
+        this.#running.delete(id);
     this.#tell();
   }
 
   /** The main conversation's request is going to the model. */
   asked(): void {
+    this.#look();
     this.#waiting = this.#clock();
     this.#thinking = undefined;
     this.#tell();
   }
 
-  /** A piece of its answer came, of this kind (Claude Code's `turn.step`). */
-  piece(kind: unknown): void {
-    if (kind === "thinking") {
+  /** A piece of its answer came (Claude Code's `turn.step`). */
+  piece(e: unknown): void {
+    if (!isObj(e)) return;
+    if (e.kind === "thinking") {
       if (this.#waiting === undefined) return;
       this.#waiting = undefined;
       this.#thinking = this.#clock();
       this.#tell();
-    } else if (kind === "text" || kind === "tool" || kind === "stop")
-      this.answered();
+    } else if (e.kind === "tool") {
+      this.#waiting = undefined;
+      this.#thinking = undefined;
+      // Nobody following: its arguments go unread.
+      this.#writing = this.#isWanted
+        ? {
+            call: {
+              id: String(e.id),
+              tool: String(e.name),
+              since: this.#clock(),
+            },
+            index: e.index,
+            input: new Arguments(),
+          }
+        : undefined;
+      this.#tell();
+    } else if (e.kind === "input") {
+      const w = this.#writing;
+      if (w === undefined || w.index !== e.index || typeof e.json !== "string")
+        return;
+      const { input } = w;
+      const before = input.text;
+      const { path, isWhole } = input.add(e.json);
+      if (path !== undefined) w.call.path = path;
+      if (input.text !== undefined) w.call.text = input.text;
+      // Written, it waits its turn to run: neither being written nor running.
+      if (isWhole) this.#writing = undefined;
+      const isMore = input.text !== before;
+      const at = isMore ? this.#clock() : 0;
+      if (isWhole || path !== undefined) this.#tell();
+      else if (isMore && at - this.#textAt >= TEXT_EVERY_MS) {
+        this.#textAt = at;
+        this.#tell();
+      }
+    } else if (e.kind === "text" || e.kind === "stop") this.answered();
   }
 
-  /** Its answer is being written, or is over. */
+  /** It says something, or its answer is over: nothing is awaited, thought or being written. */
   answered(): void {
-    if (this.#waiting === undefined && this.#thinking === undefined) return;
+    if (
+      this.#waiting === undefined &&
+      this.#thinking === undefined &&
+      this.#writing === undefined
+    )
+      return;
     this.#waiting = undefined;
     this.#thinking = undefined;
+    this.#writing = undefined;
     this.#tell();
   }
 
-  /** A call (`tool.run`'s event) begins; what it answers is called at its end. */
-  began(e: unknown): () => void {
+  /** A call (`tool.run`'s event) begins; what it answers is called at its end, with its result. */
+  began(e: unknown): (result?: unknown) => void {
     if (!isObj(e) || typeof e.tool_use_id !== "string") return () => undefined;
+    this.#look();
     const { tool, tool_use_id: id, agentId, requestMeta: _, ...input } = e;
-    const isCut = JSON.stringify(input).length > MAX_INPUT_CHARS;
     const call: Running = {
       id,
       tool: String(tool),
-      input: isCut
-        ? Object.fromEntries(
-            Object.entries(input).filter(
-              ([, value]) =>
-                (JSON.stringify(value) ?? "").length <= MAX_CUT_ARGUMENT_CHARS,
-            ),
-          )
-        : input,
-      ...(isCut ? { cut: true } : {}),
+      input,
       at: this.#clock(),
       ...(typeof agentId === "string" ? { helper: agentId } : {}),
     };
     this.#running.set(id, call);
+    this.#unshaped.add(id);
     this.#tell();
-    return () => {
-      if (this.#running.get(id) !== call) return;
-      this.#running.delete(id);
+    return (result) => {
+      const made = isObj(result) ? result.result : undefined;
+      const task = isObj(made) ? made.backgroundTaskId : undefined;
+      if (typeof task === "string") {
+        // Put back where its turn ended first, as at a stop.
+        this.#running.set(id, {
+          ...(this.#running.get(id) ?? call),
+          background: true,
+        });
+        this.#background.set(task, id);
+      } else if (this.#running.get(id) === call) this.#running.delete(id);
+      else return;
       this.#tell();
     };
   }
 
+  /** Claude Code told the session that work in the background ended (its notification's text). */
+  notified(text: string): void {
+    // One without a status says how it's going, not that it ended.
+    if (!text.includes("<status>")) return;
+    this.#over(
+      (task, id) => text.includes(`>${task}<`) || text.includes(`>${id}<`),
+    );
+  }
+
+  /** What still runs in the background as a turn ends (Stop's `background_tasks`), where it says. */
+  inBackground(tasks: unknown): void {
+    if (!Array.isArray(tasks)) return;
+    const going = new Set(
+      tasks.flatMap((t) =>
+        isObj(t) && (t.status === "running" || t.status === "pending")
+          ? [t.id]
+          : [],
+      ),
+    );
+    this.#over((task) => !going.has(task));
+  }
+
+  #over(isOver: (task: string, id: string) => boolean): void {
+    let some = false;
+    for (const [task, id] of this.#background) {
+      if (!isOver(task, id)) continue;
+      this.#background.delete(task);
+      this.#running.delete(id);
+      some = true;
+    }
+    if (some) this.#tell();
+  }
+
+  /** A call's input as the file has it: one over 64 KB without its long arguments. */
+  #shape(): void {
+    for (const id of this.#unshaped) {
+      this.#unshaped.delete(id);
+      const call = this.#running.get(id);
+      if (call === undefined) continue;
+      if (JSON.stringify(call.input).length <= MAX_INPUT_CHARS) continue;
+      this.#running.set(id, {
+        ...call,
+        input: Object.fromEntries(
+          Object.entries(call.input).filter(
+            ([, value]) =>
+              value === undefined ||
+              JSON.stringify(value).length <= MAX_CUT_ARGUMENT_CHARS,
+          ),
+        ),
+        cut: true,
+      });
+    }
+  }
+
   #tell(): void {
+    if (!this.#isWanted) return;
+    this.#shape();
     void this.#say({
       ...(this.#turn === undefined ? {} : { turn_since: this.#turn }),
       ...(this.#waiting === undefined ? {} : { waiting_since: this.#waiting }),
       ...(this.#thinking === undefined
         ? {}
         : { thinking_since: this.#thinking }),
+      ...(this.#writing === undefined
+        ? {}
+        : { writing: { ...this.#writing.call } }),
       running: [...this.#running.values()],
     });
   }
@@ -3579,6 +3869,11 @@ const REDACT_CHARS = 100_000;
 const SHIP = "transcript/";
 /** How far its transcript has gone (Sent), by the same id: whoever sends it writes it. */
 const SENT = "transcript-sent/";
+/**
+ * By agent: a mark of the yes its transcripts have, as last heard by any session on this machine. Each
+ * yes heard after a no has its own; none while the last heard is a no.
+ */
+const YES = "transcript-yes/";
 /** A transcript here: Claude Code's conversation, and whose run it was (the same one can be two agents'). */
 export const shipId = (nativeId: string, who: string): string =>
   nativeId + " " + who;
@@ -3626,7 +3921,7 @@ export interface Own {
  * How far a session's transcript has gone. Two senders may both write it: githost checks offsets.
  *
  * A yes sends what's said from then on (githost/githost#479): what the file held when this plugin
- * first heard it, at a session's start or a turn's end, stays here, unless the person also chose to
+ * first heard it, at a session's start or as a prompt starts a turn, stays here, unless the person also chose to
  * send what came before. That span is a skip: githost's copy has KEPT_BEFORE in its place, so its
  * page says the rest stayed here. A no heard later, then another yes, skips again. Once they choose
  * to send earlier conversations too, the skips go after all, in a Late block at the end of githost's
@@ -3688,6 +3983,8 @@ export interface Start {
   at: number;
   /** The conversations /clear began it from, in this process. */
   from?: string[];
+  /** The mark of each agent's yes that stood then, by agent (YES). */
+  stood?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -4342,15 +4639,24 @@ export class Shipper {
    * here before. Another agent's record of it is that agent's: what was said as one is never sent as
    * another, whose chain would read it, so here it's text from before, and the other's stays as it was.
    * What its file already held past what was vouched for then holds it for good.
+   *
+   * Begun `again` after its start (githost couldn't be reached then, or the agent came back to this
+   * window), its file has more than `start` says, maybe said under a no. So a first yes isn't taken
+   * here, but at the next prompt (hear). Where it never had a run and the yes that stood as
+   * it started is still the one, as far as this machine has heard, it goes from its start.
    */
   async begun(
     start: Start,
     run: Pick<Own, "session" | "who">,
     answer: Heard,
+    again = false,
   ): Promise<string> {
     const { nativeId, path, size, at } = start;
     const id = shipId(nativeId, run.who);
+    const mark = await this.dock.store.get(YES + run.who);
+    const stood = typeof mark === "string" && start.stood?.[run.who] === mark;
     this.hearEarlier(run.who, answer);
+    await this.keepAnswer(run.who, answer.transcripts === "githost");
     this.native = nativeId;
     this.own = id;
     this.mine = undefined;
@@ -4397,10 +4703,21 @@ export class Shipper {
           };
     await this.keepSent(id, from, {
       done: false,
-      ...(await this.heard(own.path, from, answer, size)),
+      ...(again &&
+      answer.transcripts === "githost" &&
+      !answer.earlier &&
+      !(stood && was === undefined)
+        ? {}
+        : await this.heard(own.path, from, answer, size)),
     });
     await this.note(id, {});
     return id;
+  }
+
+  private async keepAnswer(who: string, yes: boolean): Promise<void> {
+    const had = typeof (await this.dock.store.get(YES + who)) === "string";
+    if (yes && !had) await this.dock.store.set(YES + who, crypto.randomUUID());
+    else if (!yes && had) await this.dock.store.delete(YES + who);
   }
 
   /** Whether `who`'s person now sends earlier conversations too: true, as news. */
@@ -4619,6 +4936,62 @@ export class Shipper {
     );
   }
 
+  /**
+   * As a prompt is sent, before any of it is written: githost is asked, with no text, what the person's
+   * answer is now.
+   * - **A yes given since the last turn takes this prompt in,** where it `starts` a turn. What the file
+   *   holds once githost has answered was written before, and stays. No clock is compared: the yes is
+   *   timed by githost and the prompt by this computer. A prompt entering a running turn takes nothing
+   *   in: the rest of that turn may answer what was said under the no.
+   * - **A no given since is kept,** so what's said under it stays, though they say yes again before the
+   *   turn ends.
+   * Waited for only while no yes has been heard, and until `until` at most: past that the prompt goes
+   * on, a yes is too late to take it in, and the next prompt asks again. The file's size is read once
+   * `settled`, when the turn before has had time to write its last lines, which come a moment after it
+   * ends; not settled by `until`, the yes waits for the next prompt.
+   */
+  async hear(
+    id: string,
+    starts: boolean,
+    until: Promise<unknown>,
+    settled: Promise<unknown> = Promise.resolve(),
+  ): Promise<void> {
+    let late = false;
+    const over = until.then(() => {
+      late = true;
+    });
+    // Read afresh after each await: `until` may have come meanwhile.
+    const tooLate = (): boolean => late;
+    const own = await this.kept(id);
+    if (own === undefined || own.rules === "held") return;
+    const { yes, done } = await this.sent(id, own);
+    if (done || (!yes && !starts)) return;
+    const asked = this.running.then(async () => {
+      if (!yes && tooLate()) return;
+      const s = await this.sent(id, own);
+      const r = await this.dock.append(own.session, s.remote, "", false);
+      if (r === undefined) return;
+      if ("refused" in r) {
+        if (r.refused !== "not-chosen") return;
+        await this.keepAnswer(own.who, false);
+        if (s.yes) await this.keepSent(id, s, { yes: false });
+        return;
+      }
+      if (!("bytes" in r)) return;
+      await this.keepAnswer(own.who, true);
+      if (s.yes) return;
+      await Promise.race([settled, over]);
+      if (tooLate()) return;
+      const size = await this.dock.size(own.path);
+      // Read once the prompt had gone on, the size may take in some of it, or of what answers it.
+      if (tooLate()) return;
+      const answer: Heard = { transcripts: "githost", earlier: r.earlier };
+      await this.keepSent(id, s, await this.heard(own.path, s, answer, size));
+    });
+    this.running = asked.catch(() => undefined);
+    if (!yes) await Promise.race([this.running, over]);
+  }
+
   /** Send what's new of one session's transcript, after whatever is already being sent. */
   ship(id: string): Promise<void> {
     // Read now, not after what's being sent: the turn that just ended is vouched for at its end.
@@ -4678,8 +5051,12 @@ export class Shipper {
       // What it kept goes however old it is, once earlier conversations are chosen.
       const owed = this.owed(sent, who);
       if ((sent.done || !(idle < SHIP_DAYS * 86_400_000)) && !owed) continue;
-      // Another live session here may be sending it now.
-      if (idle < BUSY_MS || this.dock.now() - Date.parse(sent.at) < BUSY_MS)
+      // Another live session here may be sending it now. One that ended isn't, and if its last piece
+      // is still on its way, githost's offsets keep the two apart.
+      if (
+        !own.ended &&
+        (idle < BUSY_MS || this.dock.now() - Date.parse(sent.at) < BUSY_MS)
+      )
         continue;
       await this.ship(id);
     }
@@ -4767,6 +5144,11 @@ export class Shipper {
       if (r === undefined) return;
       if ("bytes" in r) {
         if (!welcome) {
+          await this.keepAnswer(own.who, true);
+          // A first yes isn't taken here while the conversation may go on: a prompt typed over a running
+          // turn, under the no, may be written only once that's over, and would then go. The next
+          // prompt that starts a turn takes it (hear). An ended one's file has all it will.
+          if (!s.yes && !r.earlier && !own.ended) return;
           welcome = true;
           earlier = r.earlier;
           const answer: Heard = { transcripts: "githost", earlier };
@@ -4799,6 +5181,7 @@ export class Shipper {
       if (r.refused === "not-chosen") {
         // A no, or not asked yet: a later yes sends from where it's heard.
         this.earlier.delete(own.who);
+        await this.keepAnswer(own.who, false);
         if (s.yes) await this.keepSent(id, s, { yes: false });
         this.once(
           "not-chosen",
@@ -5240,7 +5623,13 @@ export async function startHere($: Host): Promise<Start | undefined> {
     (f) => f.size,
     () => 0,
   );
-  return { nativeId, path, size, at };
+  const stood: Record<string, string> = {};
+  for (const key of await $.store.keys()) {
+    if (!key.startsWith(YES)) continue;
+    const mark: unknown = await $.store.get(key);
+    if (typeof mark === "string") stood[key.slice(YES.length)] = mark;
+  }
+  return { nativeId, path, size, at, stood };
 }
 
 /**
@@ -5252,6 +5641,7 @@ export async function startHere($: Host): Promise<Start | undefined> {
 export async function beginHere(
   $: Host,
   start: Start | undefined,
+  again = false,
 ): Promise<Shipping | undefined> {
   if (start === undefined) return undefined;
   const { nativeId } = start;
@@ -5274,7 +5664,7 @@ export async function beginHere(
     throw error;
   }
   if (begun === undefined) return undefined;
-  const id = await shipper.begun(start, begun, begun.heard);
+  const id = await shipper.begun(start, begun, begun.heard, again);
   return {
     shipper,
     id,
@@ -5301,15 +5691,22 @@ export function spentIn(
   return c.session === undefined ? undefined : (c.session?.id ?? null);
 }
 
-/** Begin a conversation's run, and send its transcript from here on, unless another is open by then. */
-function shipFrom($: Host, start: Start | undefined): Promise<void> {
+/**
+ * Begin a conversation's run, and send its transcript from here on, unless another is open by then.
+ * `again`: it's been open a while, so its file has more than `start` says.
+ */
+function shipFrom(
+  $: Host,
+  start: Start | undefined,
+  again = false,
+): Promise<void> {
   open = start;
   shipping = undefined;
   ran = undefined;
   unreached = false;
   refusedBegin = undefined;
   beginning = (async () => {
-    const s = await beginHere($, start);
+    const s = await beginHere($, start, again);
     if (open !== start) return;
     shipping = s;
     ran = s?.session ?? null;
@@ -5363,8 +5760,58 @@ async function follow($: Host): Promise<void> {
 async function shipTurn($: Host): Promise<void> {
   await beginning;
   // Only where githost couldn't be reached: what it refused, it would refuse again.
-  if (unreached) await shipFrom($, open);
+  if (unreached) await shipFrom($, open, true);
   await shipping?.shipper.ship(shipping.id);
+}
+
+/** The main conversation's turn is running: a prompt now enters it, and starts none. */
+let turning = false;
+/**
+ * The person typed over a running turn, and hasn't started one themself since: Claude Code may still
+ * hold that prompt, and write it after one that this plugin or a background task sends.
+ */
+let typedOver = false;
+/**
+ * When the main conversation's last turn ended. Claude Code writes that turn's last lines a moment
+ * after its turn.complete hooks (0.1 to 0.2 s, measured on 2.1.353 in githost/githost#479): a prompt sent
+ * sooner, as the plugin's own can be from those hooks, would read the file's size without them.
+ */
+let endedAt = 0;
+/** How long after a turn's end its last lines are taken to be written, with room to spare. */
+const SETTLE_MS = 1_000;
+
+/**
+ * As a prompt is sent, before any of it is written: the person's answer about its transcript is asked
+ * again (Shipper.hear). One that enters a running turn takes no first yes, nor does one the person
+ * didn't send while a prompt of theirs may be waiting, as that was typed before the yes was heard.
+ */
+async function hearAnswer(
+  $: Host,
+  prompt: { readonly byPerson: boolean; readonly enters: boolean },
+): Promise<void> {
+  const enters = turning || prompt.enters;
+  if (prompt.byPerson) typedOver = enters;
+  const settling = endedAt + SETTLE_MS - Date.now();
+  await shipping?.shipper
+    .hear(
+      shipping.id,
+      !enters && !typedOver,
+      $.clock.sleep(HEAR_MS),
+      settling > 0 ? $.clock.sleep(settling) : Promise.resolve(),
+    )
+    .catch(() => undefined);
+}
+
+/**
+ * A prompt of the plugin's own: what githost has for the agent. It asks here, as its own prompt.submit
+ * hook may not see one it sends itself; where it does, asking again changes nothing.
+ */
+async function submitOwn(
+  $: Host,
+  text: string,
+): Promise<{ drop?: string | undefined }> {
+  await hearAnswer($, { byPerson: false, enters: false });
+  return await $.prompt.submit({ text, wait: false });
 }
 
 let courier: Courier | undefined;
@@ -5426,6 +5873,8 @@ const CONNECT_MS = 4_000;
 
 /** The longest the system prompt waits for the session, where the start didn't settle it. */
 const COMPOSE_MS = 3_000;
+/** How long a prompt waits, until its person has said yes to sharing, to hear whether they have. */
+const HEAR_MS = 2_000;
 
 /** What piled up, beside a prompt: framed as the plugin's, since the engine doesn't frame context. */
 export const besideText = (text: string): string =>
@@ -5494,7 +5943,7 @@ export function typedHere(e: Obj): boolean {
  */
 async function comeBack($: Host): Promise<void> {
   if (open === undefined) return;
-  const begun = shipFrom($, open);
+  const begun = shipFrom($, open, true);
   await Promise.race([begun, $.clock.sleep(BEGIN_MS)]);
   const why = refusedBegin;
   if (why !== undefined && courier?.moved === true)
@@ -5551,8 +6000,12 @@ export async function withImageFiles(
   $: { fs: Pick<Host["fs"], "read" | "stat"> },
   input: unknown,
 ): Promise<{ input: unknown } | { deny: string }> {
-  if (!isObj(input) || !Array.isArray(input.images)) return { input };
-  const images: unknown[] = input.images;
+  if (!isObj(input)) return { input };
+  // A session that began before `images` did sends the list as text.
+  const given =
+    typeof input.images === "string" ? parsedLine(input.images) : input.images;
+  if (!Array.isArray(given)) return { input };
+  const images: unknown[] = given;
   if (!images.some((i) => isObj(i) && typeof i.path === "string"))
     return { input };
   const bytesOf = (r: string | { base64: string }) =>
@@ -5638,7 +6091,11 @@ export function register(on: On): void {
         uncounted === "" ? undefined : journaler($, uncounted).journal;
       // Where a runner whose session can be followed live reads what the agent is doing now.
       const doing = (await $.env.get("GITHOST_NOW")) ?? "";
-      if (doing !== "") now = new Now(newestIn<Doing>($, doing).say);
+      // Its runner keeps `.wanted` beside it while somebody follows; until then nothing is written.
+      if (doing !== "")
+        now = new Now(newestIn<Doing>($, doing).say, undefined, () =>
+          $.fs.exists(`${doing}.wanted`),
+        );
       // Whose this session's use is, and on which githost, for what it keeps on disk: its run's, once
       // begun here; a runner's session begins none, and its runner names both.
       const runnerWho = runnersWho(
@@ -5650,8 +6107,7 @@ export function register(on: On): void {
       const p = new Purse(
         settler($),
         () => spentIn(ran, c),
-        (text) =>
-          void $.prompt.submit({ text, wait: false }).catch(() => undefined),
+        (text) => void submitOwn($, text).catch(() => undefined),
         () => Date.now(),
         keeper($, who),
         journal,
@@ -5707,7 +6163,7 @@ export function register(on: On): void {
       if (asks(await $.env.get("GITHOST_STATUS_REMINDER"), session)) {
         const n = new Nudge(
           () => callWithin($, ANSWER_MS, SINCE, {}),
-          (text) => $.prompt.submit({ text, wait: false }),
+          (text) => submitOwn($, text),
         );
         nudge = n;
         c.goalSaid = () => n.goalSet();
@@ -5718,9 +6174,7 @@ export function register(on: On): void {
       );
       const check = goalCheck;
       c.lookAgain = () =>
-        check.look(
-          async (text) => (await $.prompt.submit({ text, wait: false })).drop,
-        );
+        check.look(async (text) => (await submitOwn($, text)).drop);
       c.dropMachinery = (await $.env.get("GITHOST_MACHINERY")) !== "keep";
       $.clock.every(TICK_MS, () => {
         // Held until githost answers: ask here, as the long-poll may itself still be waiting.
@@ -5777,11 +6231,30 @@ export function register(on: On): void {
   // A prompt starting a turn anyway (the person's, an agent's message, a task returning, a schedule),
   // or entering the running one: what piled up goes in beside it, as one summary the model reads.
   on("prompt.submit", async ($, e, next) => {
+    if (
+      isObj(e) &&
+      isObj(e.origin) &&
+      e.origin.kind === "task-notification" &&
+      typeof e.text === "string"
+    )
+      now?.notified(e.text);
     await follow($).catch(() => undefined);
     // Its person typed in a window the agent had left: it comes back here first, before anything
     // of the prompt is taken or written.
     if (courier?.moved === true && isObj(e) && typedHere(e))
       await comeBack($).catch(() => undefined);
+    // Asked beside the rest, and waited for before any of the prompt is written. A prompt into a
+    // running turn has its `turnId`; a Claude Code that doesn't say so is told by `turning`. One that
+    // doesn't say who sent it is the person's where it enters a turn, and nobody's where it starts one.
+    const enters = turning || (isObj(e) && e.turnId !== undefined);
+    const heard = hearAnswer($, {
+      byPerson: isObj(e) && isObj(e.origin) ? byThePerson(e) : enters,
+      enters,
+    });
+    const go = async (x: unknown): Promise<unknown> => {
+      await heard;
+      return await next(x);
+    };
     // A person's own prompt, in their own session: their agents' words go beside it.
     if (courier?.forPerson === true && isObj(e) && byThePerson(e)) {
       desk ??= new Desk(
@@ -5790,13 +6263,13 @@ export function register(on: On): void {
         }),
       );
       const words = await desk.beside();
-      if (words === undefined) return next(e);
+      if (words === undefined) return go(e);
       const context: readonly unknown[] = Array.isArray(e.context)
         ? e.context
         : [];
       let r: unknown;
       try {
-        r = await next({ ...e, context: [...context, besideText(words)] });
+        r = await go({ ...e, context: [...context, besideText(words)] });
       } catch (err) {
         desk.drop();
         throw err;
@@ -5805,13 +6278,13 @@ export function register(on: On): void {
       return r;
     }
     const p = await courier?.beside();
-    if (p === undefined || !isObj(e)) return next(e);
+    if (p === undefined || !isObj(e)) return go(e);
     const context: readonly unknown[] = Array.isArray(e.context)
       ? e.context
       : [];
     let r: unknown;
     try {
-      r = await next({ ...e, context: [...context, besideText(p.text)] });
+      r = await go({ ...e, context: [...context, besideText(p.text)] });
     } catch (err) {
       p.release();
       throw err;
@@ -5830,6 +6303,7 @@ export function register(on: On): void {
 
   on("turn.start", async (_$, e, next) => {
     if (isMain(e)) {
+      turning = true;
       void purse?.meter.started();
       goalCheck?.turn(true);
       now?.turn(true);
@@ -5839,6 +6313,7 @@ export function register(on: On): void {
 
   // Before the turn is over: an agent stopping with its goal unmet and nothing pending goes on once.
   on("classic.Stop", async (_$, e, next) => {
+    if (isObj(e)) now?.inBackground(e.background_tasks);
     const below = await next(e);
     // Another hook already keeps it going, or ends it; a subagent's end isn't the session's.
     if (
@@ -5863,6 +6338,8 @@ export function register(on: On): void {
 
   on("turn.complete", async ($, e, next) => {
     if (isMain(e)) {
+      turning = false;
+      endedAt = Date.now();
       now?.turn(false);
       // What's new of the transcript, in the background; a headless run waits for it at its exit.
       if (open !== undefined) {
@@ -5956,7 +6433,7 @@ export function register(on: On): void {
     try {
       for (;;) {
         const r = await stream.next();
-        if (!helper && isObj(r.value)) now?.piece(r.value.kind);
+        if (!helper && r.done !== true) now?.piece(r.value);
         if (r.done === true) {
           const uses: unknown = isObj(r.value) ? r.value.toolUses : undefined;
           if (!helper && Array.isArray(uses) && uses.length > 0)
@@ -5982,10 +6459,12 @@ export function register(on: On): void {
   // call is allowed. Only these tools: for some others, a hook here changes how Claude Code runs them.
   on("tool.run", { tool: FOLLOWED_TOOLS }, async (_$, e, next) => {
     const ended = now?.began(e);
+    let result: unknown;
     try {
-      return await next(e);
+      result = await next(e);
+      return result;
     } finally {
-      ended?.();
+      ended?.(result);
     }
   });
 

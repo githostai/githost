@@ -22,6 +22,7 @@ import { batch, primaryReads, reads, type Reads } from "@githost/directory/d1";
 import {
   MAX_LOOKUP,
   namedByIds,
+  peopleQueries,
   reposByIdsQuery,
 } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
@@ -194,7 +195,8 @@ function rememberedFor(
  * only by a `round` (Projects.OwnersAsk: `check`, or a `whole` read with owners left), MAX_OWNERS_ASKED. Any other read remembers nothing, so a role given
  * or taken shows on the next page unless the caller checked that owner in the last OWNER_ANSWER_MS. A Tenant's answer counts only for
  * its own repositories. The rest are `unasked`, and `left` counts their owners; one the directory
- * doesn't have (gone) is neither.
+ * doesn't have (gone) is neither. The same directory batch names `people` as they are now: the
+ * items' people by id, and a filter's logins, an old one resolving.
  */
 async function standingOf(
   env: Env,
@@ -205,6 +207,7 @@ async function standingOf(
   repos: readonly number[],
   how: Projects.OwnersAsk,
   teams: readonly number[],
+  people: Projects.PeopleAsk = { ids: [], logins: [] },
 ): Promise<Projects.StandingAnswer & Projects.OwnersAsked> {
   // The Project's teams go only to its owner's Tenant, whose teams they are.
   const ask = (tenantId: number, ids: readonly number[]) =>
@@ -215,17 +218,39 @@ async function standingOf(
       tenantId === ownerId ? teams : [],
     );
   const unique = [...new Set(repos)];
-  if (unique.length === 0)
-    return { ...(await ask(ownerId, [])), left: 0, owners: 0 };
+  // The people on the items, and those a filter names, in the same batch (githost#679).
+  const asking = peopleQueries(
+    [...new Set(people.ids)].slice(0, Projects.MAX_PEOPLE_NAMED),
+    [...new Set(people.logins)].slice(0, Projects.MAX_FILTER_LOGINS),
+  );
   const chunks: number[][] = [];
   for (let i = 0; i < unique.length; i += MAX_LOOKUP)
     chunks.push(unique.slice(i, i + MAX_LOOKUP));
-  const found = (
-    await batch(
-      directory,
-      chunks.map((c) => reposByIdsQuery(c)),
-    )
-  ).flat();
+  const named =
+    chunks.length === 0 && people.ids.length === 0 && people.logins.length === 0
+      ? undefined
+      : await batch(directory, [
+          ...asking.queries,
+          ...chunks.map((c) => reposByIdsQuery(c)),
+        ]);
+  const [a, g, byLogin, agentsByLogin, ...repoRows] = named ?? [[], [], [], []];
+  const names = asking.read([a, g, byLogin, agentsByLogin]);
+  const said = {
+    named: new Map([
+      ...[...names.accounts].map(([id, x]): [number, string] => [id, x.login]),
+      ...[...names.agents].map(([id, x]): [number, string] => [id, x.login]),
+    ]),
+    logins: names.logins,
+  };
+  if (unique.length === 0)
+    return {
+      ...(await ask(ownerId, [])),
+      left: 0,
+      owners: 0,
+      addresses: new Map(),
+      ...said,
+    };
+  const found = repoRows.flat();
   const byOwner = new Map<number, number[]>();
   for (const x of found)
     byOwner.set(x.owner_id, [...(byOwner.get(x.owner_id) ?? []), x.id]);
@@ -294,6 +319,10 @@ async function standingOf(
     ],
     left: rest.length,
     owners: others.length,
+    addresses: new Map(
+      found.map((x) => [x.id, { owner: x.owner, repo: x.name }]),
+    ),
+    ...said,
   };
 }
 
@@ -310,8 +339,18 @@ function portsOf(
   const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS };
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
-    standing: (ownerId, repos, how, teams) =>
-      standingOf(env, seal, directory, remembered, ownerId, repos, how, teams),
+    standing: (ownerId, repos, how, teams, people) =>
+      standingOf(
+        env,
+        seal,
+        directory,
+        remembered,
+        ownerId,
+        repos,
+        how,
+        teams,
+        people,
+      ),
     checkOwners: async (ownerId, repos) => {
       const { left } = await standingOf(
         env,
@@ -381,6 +420,10 @@ function portsOf(
         if (a.retiredAt !== undefined) gone.set(id, "retired");
         else if (a.revoked) gone.set(id, "revoked");
       return gone;
+    },
+    accounts: async (logins) => {
+      const asking = peopleQueries([], logins);
+      return asking.read(await batch(directory, asking.queries)).logins;
     },
     people: async (ids) => {
       const named = await namedByIds(directory, ids);
@@ -480,7 +523,7 @@ class ProjectDomain extends DurableObject<Env> {
    * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, a page of
    * open_values' filling (projects-sql.ts fillOpenValues), then the end of an export or a restore left
    * open, each of which sets the alarm again for its own time.
-   * At most 3 subrequests (routes.ts ALARM_BUDGETS).
+   * At most 4 subrequests (routes.ts ALARM_BUDGETS).
    */
   override async alarm(): Promise<void> {
     const { env } = this;
@@ -498,7 +541,7 @@ class ProjectDomain extends DurableObject<Env> {
             directory,
             undefined,
             rememberedFor(new Map(), "visitor"),
-          ).indexCounts,
+          ),
           Date.now(),
         );
       } catch (error) {
@@ -531,7 +574,10 @@ class ProjectDomain extends DurableObject<Env> {
       this.env.PRINCIPAL_PUBLIC_KEYS,
       this.env.SERVICE_PUBLIC_KEYS,
     );
-    const opened = await getAuthClaims(request, { keys, self: "repo" });
+    const opened = await getAuthClaims(request, {
+      keys,
+      self: "repo",
+    });
     const matched = matchRoute(PROJECTS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
     if (matched.route.path.startsWith("/restore")) {

@@ -21,8 +21,10 @@ import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
+import * as SwapHold from "../packs/swap-hold.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
+import * as IssuesListSql from "../issues/issues-list-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -30,7 +32,6 @@ import * as ProjectItemsSql from "../project-items/project-items-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
-import * as StoredSql from "../stored/stored-sql.ts";
 import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as WatchesOps from "../watches/watches-ops.ts";
 import type * as Audit from "@githost/lib/audit";
@@ -170,13 +171,7 @@ function constructRepo(
       CiDefaultOps.forked(context.sql, now);
     }
     if (reservationId !== null)
-      PacksActor.enqueueSettleOf(
-        context.sql,
-        "create:" + String(def.repoId),
-        reservationId,
-        0,
-        1,
-      );
+      PacksActor.enqueueSettleOf(context.sql, reservationId, 1);
     return made;
   });
 }
@@ -199,7 +194,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     // Bounded: at most Protection.MAX_RULES rows.
     protectedRefs: ProtectionSql.list(sql).map((r) => r.pattern),
     openPulls: IssuesSql.countOpenPulls(sql),
-    openIssues: IssuesSql.selectStateCounts(sql, "issues").open,
+    openIssues: IssuesListSql.selectStateCounts(sql, "issues").open,
     // The forks this reader's list shows: the public ones, and their own private ones (≤ 100, by index).
     forksCount:
       ForksSql.selectForkCount(sql) +
@@ -355,6 +350,8 @@ async function editRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    if (current.visibility !== after.visibility)
+      SwapHold.giveWay(context.sql, now);
     // Public no longer: the beacon's kept "public" purged once this commits (repo-actor.ts), its
     // wiki's too. A public one's wiki turned off: the wiki's alone.
     if (current.visibility === "public") {
@@ -411,6 +408,7 @@ async function removeRepo(
       now,
       { act: ActsSql.put(context.sql, act) },
     );
+    SwapHold.giveWay(context.sql, now);
     if (current.visibility === "public") enqueueBeaconPurge(context, now);
     // Its pulls into other repositories show their head as deleted (forks/head-gone).
     ForksOps.tellBases(context, actorOf(subject), lastSeq, false);
@@ -736,7 +734,7 @@ async function transferRepo(
   // epoch at the new owner, whose versions are epoch * 2^32 + seq, so it stays small.
   const generation = before.generation + 1;
   // A person's move counts what's stored at the new payer; a hand-back stays within one, uncounted.
-  const bytes = person ? StoredSql.select(context.sql).bytes : 0;
+  const bytes = person ? RepoSql.selectStored(context.sql).bytes : 0;
   let reservationId: string | null = null;
   if (t.toTenant !== before.tenantId) {
     const held = await context.ports.tenant.reserve(t.toTenant, {
@@ -814,7 +812,6 @@ async function transferRepo(
             toId: current.ownerId,
             toTenant: current.tenantId,
             reservationId: null,
-            bytes: 0,
           },
           now,
         );
@@ -824,6 +821,7 @@ async function transferRepo(
         RepoSql.update(context.sql, current, { name: renamed }, now);
       if (person) leaveBehind(context.sql, now);
       const after = RepoSql.updateOwner(context.sql, t, generation, now);
+      SwapHold.giveWay(context.sql, now);
       RecordEvent.event(
         context,
         {
@@ -855,7 +853,6 @@ async function transferRepo(
           toId: t.to,
           toTenant: t.toTenant,
           reservationId,
-          bytes,
         },
         now,
       );

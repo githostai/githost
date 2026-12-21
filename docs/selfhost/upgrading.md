@@ -6,6 +6,18 @@ order: 4
 
 # Upgrading
 
+## Hear of a newer version
+
+Settings › Instance › Version says which version you run and when it was deployed. When there's a newer
+one it says so there, with what it changes and anything to do before you update. If a newer version fixes a
+security fault in yours, each site administrator is also notified once, and Home says so until you've updated.
+
+To know this, githost reads its public list of releases,
+[`releases.json`](https://github.com/githostai/githost/blob/main/releases.json), from GitHub about once a day. Your
+Worker's requests carry your site's domain, which Cloudflare adds, so GitHub can see it. The people who make
+githost can't. The first read is a day after you claim the instance, and the same page turns it off. Then the page can't
+tell you about a security fix, so watch the [changelog](../../CHANGELOG.md) yourself.
+
 ## Upgrade an instance
 
 Rerunning [`pnpm selfhost`](deploy.md) from a newer checkout deploys it over your instance, and each
@@ -19,7 +31,7 @@ each repository, account or database that was damaged [back to the time you note
 
 ## When an upgrade needs you
 
-Two things can:
+Three things can:
 
 - **Cloudflare refuses an upload.** It means the new version stops using a
   [Durable Object class](../contributing/storage.md#durable-object-classes) that the one you run
@@ -27,5 +39,7 @@ Two things can:
   the old. Deploy the versions between them in order.
 - **An account's home refused an event** the version before couldn't apply. Nothing is lost: once a
   deploy has fixed what refused it, [apply it again](../api/accounts.md#events-an-accounts-home-refused).
+- **Search learned a new field.** It's empty for an issue until the issue next changes, or until you
+  [make the search index again](data.md#make-the-search-index-again).
 
 **Next:** [Your data](data.md): what keeps it safe, taking a copy, and what to do on a bad day.

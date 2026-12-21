@@ -19,10 +19,44 @@ const VIEW = {
   online: false,
   revokedAt: null,
   revokedBy: null,
+  claudeSignedIn: null,
+  conditions: [],
+};
+
+const JOIN = "101-" + "ab".repeat(16);
+const JOIN_VIEW = {
+  id: JOIN,
+  state: "ready",
+  expiresAt: 900_000,
+  computer: {
+    name: "laptop",
+    system: "macOS 26.1",
+    ip: "192.0.2.1",
+    place: "Lisbon, PT",
+    // auth gives a token none; REST shows none whatever it's given.
+    words: ["apple", "river", "stone"],
+    answeredAt: 1000,
+  },
+  runnerId: null,
+  others: 0,
 };
 
 /** auth's runner routes at an owner, answering VIEW. */
 function account(s: Sent): Answer | undefined {
+  if (s.path === "/joins" && s.method === "POST")
+    return {
+      status: 201,
+      body: { id: JOIN, code: "ABCD-EFGH-JKLM", expiresAt: 900_000 },
+    };
+  if (s.path === "/joins/" + JOIN && s.method === "GET")
+    return { status: 200, body: JOIN_VIEW };
+  if (s.path === "/joins/" + JOIN + "/add")
+    return {
+      status: 200,
+      body: { ...JOIN_VIEW, state: "adding", runnerId: ID },
+    };
+  if (s.path === "/joins/" + JOIN + "/refuse")
+    return { status: 204, body: null };
   if (s.path === "/runners" && s.method === "POST")
     return { status: 201, body: { runner: VIEW, token: "ghn_secret" } };
   if (s.path === "/runners" && s.method === "GET")
@@ -37,8 +71,6 @@ function account(s: Sent): Answer | undefined {
     };
   if (s.path === "/runners/" + ID && s.method === "GET")
     return { status: 200, body: VIEW };
-  if (s.path === "/runners/" + ID + "/capacity")
-    return { status: 200, body: { ...VIEW, capacity: 2 } };
   if (s.path === "/runners/" + ID && s.method === "DELETE")
     return { status: 204, body: null };
   if (s.path.startsWith("/runners/" + ID + "/allowed"))
@@ -78,8 +110,7 @@ function queue(s: Sent): Answer | undefined {
         jobsPrunedBefore: null,
       },
     };
-  if (s.path === "/capacity" || s.path === "/revoke")
-    return { status: 200, body: {} };
+  if (s.path === "/revoke") return { status: 200, body: {} };
   return undefined;
 }
 
@@ -101,7 +132,7 @@ describe("REST v3 runners", () => {
     expect(outside(w)).toEqual([]);
   });
 
-  it("lists the live runners, shows one with its queue's view, sizes and removes it on both", async () => {
+  it("lists the live runners, shows one with its queue's view, and removes it on both, with no way to size it", async () => {
     const w = world();
     const auth = "Bearer " + w.accounts.person.token;
     const list = await call(w, "GET", "/api/v3/user/runners", { auth });
@@ -127,11 +158,12 @@ describe("REST v3 runners", () => {
       jobs: [],
     });
     const n = w.sent.length;
+    // How many it runs at once is set on the computer: there's nothing here to change it with.
     const sized = await call(w, "PATCH", "/api/v3/user/runners/" + ID, {
       auth,
       body: { capacity: 2 },
     });
-    expect(sized.body).toMatchObject({ capacity: 2 });
+    expect(sized.status).toBe(405);
     const gone = await call(w, "DELETE", "/api/v3/user/runners/" + ID, {
       auth,
     });
@@ -143,8 +175,6 @@ describe("REST v3 runners", () => {
         .filter((s) => s.path !== "/rate/charge")
         .map((s) => [s.to, s.method, s.path]),
     ).toEqual([
-      ["account", "PUT", "/runners/" + ID + "/capacity"],
-      ["runner-queue", "PUT", "/capacity"],
       ["account", "DELETE", "/runners/" + ID],
       ["runner-queue", "POST", "/revoke"],
     ]);
@@ -188,6 +218,68 @@ describe("REST v3 runners", () => {
       404,
     );
     expect((await call(w, "POST", base + "/mona", { auth })).status).toBe(405);
+  });
+
+  it("makes a code, shows a join without its words, and says yes with the words from the computer", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const base = "/api/v3/user/runners/joins";
+    const made = await call(w, "POST", base, { auth });
+    expect(made.status).toBe(201);
+    expect(made.body).toEqual({
+      id: JOIN,
+      code: "ABCD-EFGH-JKLM",
+      expires_at: "1970-01-01T00:15:00Z",
+    });
+    const seen = await call(w, "GET", base + "/" + JOIN, { auth });
+    expect(seen.body).toEqual({
+      id: JOIN,
+      state: "ready",
+      expires_at: "1970-01-01T00:15:00Z",
+      computer: {
+        name: "laptop",
+        system: "macOS 26.1",
+        ip: "192.0.2.1",
+        place: "Lisbon, PT",
+        answered_at: "1970-01-01T00:00:01Z",
+      },
+      runner_id: null,
+    });
+    for (const words of ["apple river stone", ["apple", "river", "stone"]]) {
+      const n = w.sent.length;
+      const yes = await call(w, "POST", base + "/" + JOIN + "/add", {
+        auth,
+        body: { words },
+      });
+      expect(yes.body).toMatchObject({ state: "adding", runner_id: ID });
+      expect(
+        w.sent
+          .slice(n)
+          .filter((s) => s.to === "account" && s.path !== "/rate/charge")
+          .map((s) => s.body),
+      ).toEqual([{ words: "apple river stone", others: [] }]);
+    }
+    for (const body of [{}, { words: "" }, { words: [1, 2, 3] }])
+      expect(
+        (await call(w, "POST", base + "/" + JOIN + "/add", { auth, body }))
+          .status,
+      ).toBe(422);
+    expect(
+      (await call(w, "POST", base + "/" + JOIN + "/refuse", { auth })).status,
+    ).toBe(204);
+    const org = await call(w, "POST", "/api/v3/orgs/acceptance/runners/joins", {
+      auth,
+    });
+    expect(org.status).toBe(201);
+    const n = w.sent.length;
+    for (const path of [base + "/nope", base + "/" + JOIN + "/other"])
+      expect((await call(w, "GET", path, { auth })).status, path).toBe(404);
+    expect((await call(w, "DELETE", base, { auth })).status).toBe(405);
+    expect(
+      w.sent
+        .slice(n)
+        .filter((s) => s.to === "account" && s.path !== "/rate/charge"),
+    ).toEqual([]);
   });
 
   it("refuses the anonymous, a malformed id and a missing org before auth", async () => {

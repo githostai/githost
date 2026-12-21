@@ -137,6 +137,19 @@ describe("a transcript append holding githost credentials", () => {
     expect(await verifies("person", person)).toBe(200);
   });
 
+  it("stars out another service's key, whole in one append or its end in the next", async () => {
+    await world();
+    // Made up, and put together here, so no scanner takes this file for a leak.
+    const key = `sk_live_${"aB3dE5fG7hJ9kLmNpQrStUvW"}`;
+    const claude = `sk-ant-api03-${"aB3dE5fG7hJ9kLmNpQrStUvWxYz01_-".repeat(3)}AA`;
+    const first = `{"out":"STRIPE=${key}"}\n${claude.slice(0, 60)}`;
+    await append(0, first);
+    await append(first.length, `${claude.slice(60)} done\n`);
+    expect(await stored()).toBe(
+      `{"out":"STRIPE=sk_live_${"*".repeat(24)}"}\n${claude.slice(0, 60)}${"*".repeat(claude.length - 60)} done\n`,
+    );
+  });
+
   it("hides a computer's key and tells the agent's person, whose key it is, leaving it working", async () => {
     await world();
     // Another of the person's computers: `world` made r1, whose key its runner holds.

@@ -21,7 +21,7 @@ import { backupAll, client, told } from "../../scripts/backup.ts";
 import { statusesDir } from "../../scripts/backup-statuses.ts";
 import { signInByLink } from "../signin/claim.ts";
 import { restoreLocally } from "./restore-local.ts";
-import { instances, since } from "./serve.ts";
+import { instances, since } from "../upgrade/serve.ts";
 
 const work = mkdtempSync(join(tmpdir(), "githost-plain-"));
 const log = (s: string): void => {
