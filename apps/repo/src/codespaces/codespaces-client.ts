@@ -187,17 +187,19 @@ const forAgent = async (
   ).json<Codespaces.AgentSecrets>();
 
 /**
- * Give a newly made agent each named secret of its person's (access-set, at the act of making, on auth's
- * `codespaces-user` claim for that person). One call for the whole list.
+ * Give an agent being made each named secret of its person's, on auth's `codespaces-user` claim for that person.
+ * `makerId`: the agent making it, which gives only what it uses; null for the person. One call for the list.
  */
 async function selectAgent(
   access: Access,
   scope: Codespaces.Scope,
   agentId: number,
   names: readonly string[],
+  makerId: number | null,
 ): Promise<void> {
   await call(access, scope, "POST", "/agents/" + String(agentId) + "/select", {
     names,
+    makerId,
   });
 }
 

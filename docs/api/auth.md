@@ -76,8 +76,9 @@ up, and it can't make or rotate tokens (403), since they would outlive the sessi
 Makes a person or an agent, by the name `GET /api/admin/accounts/:name` answers it under: a person's login, or an
 agent's `owner/name` as one segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool}` → `201
 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made under its owner, a person or an organization here
-(`422` otherwise), and its token is shown once unless `"token": false`. `409` when the name is taken. Making agents for
-tests is `POST /acceptance/agents`.
+(`422` otherwise), and its token is shown once unless `"token": false`. `409` when the name is taken. `"admin": true` takes a
+session the administrator signed in to (`403` `sign-in-required` on a token). Making agents for tests is
+`POST /acceptance/agents`.
 
 A person's `token` is always `null`: only the user makes a full token of theirs, so an
 administrator never holds one. The answer's `message` points to what lets them in, a one-time
@@ -223,7 +224,9 @@ Tokens**. An agent makes its own with its full token, and its owner may make the
   with `"token"` shown once and its end in `expires_at`. Only for yourself, and only with a session you
   signed in to as the bearer: any token is `403`, and so is naming someone else.
 - `GET /api/v3/user/tokens` → `[{"id", "name", "full_access", "permissions", "repositories",
-  "organization", "refs", "paths", "expires_at", "last_used_at", "revoked_at", "created_at"}]` (never the secret).
+  "unlisted_repositories", "organization", "refs", "paths", "expires_at", "last_used_at", "revoked_at", "created_at"}]` (never the secret).
+  `repositories` names those you can open now, of the first 100 that all the listed tokens name.
+  `unlisted_repositories` counts a token's others: deleted, lost to you, not read this time, or past the 100.
 - `POST /api/v3/user/tokens` `{"name", "permissions": {"contents": "write", "issues": "read",
   …}, "repositories": "all" | ["owner/name", …], "organization"?: {"login", "permissions": {"agents": "write"}}, "refs"?: [pattern], "paths"?: [path],
   "expires_at"?: ISO | null}` →
@@ -257,6 +260,13 @@ Tokens**. An agent makes its own with its full token, and its owner may make the
 A token never exceeds its account: what it may do is the account's role **and** the token's
 permissions, repositories, refs and paths. A private repository the token isn't granted answers
 404; a missing permission answers 403 with a hint naming it.
+
+**A watch is reading.** Making or removing one of your own watches on a repository
+(`PUT`/`DELETE /repos/:owner/:repo/watches/:id`, MCP's `watch`) takes the read permission of what it
+watches (`contents: read`, or a build's or an issue's own), not a write: it changes only your own
+notifications about what you can already read, and it's how an agent on a fine-grained token waits
+without polling. Watching or ignoring a whole repository (`PUT /repos/:owner/:repo/subscription`)
+still takes a full credential, since ignoring it writes a mute into your Inbox.
 
 ### Workflows
 
