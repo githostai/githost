@@ -382,10 +382,10 @@ function revokeTokensMadeWith(
   return sql
     .exec<{ tokenId: string }>(
       "WITH RECURSIVE below(tokenId) AS (SELECT ?2 UNION " +
-        "SELECT t.tokenId FROM below JOIN Token t ON t.accountId = ?1 AND t.madeWithToken = below.tokenId " +
+        "SELECT t.tokenId FROM below CROSS JOIN Token t INDEXED BY TokenMadeWithToken ON t.accountId = ?1 AND t.madeWithToken = below.tokenId " +
         "WHERE t.kind = 'p' AND (t.revokedAt = ?3 OR (t.revokedAt IS NULL AND (t.expiresAt IS NULL OR t.expiresAt > ?4)))) " +
         "UPDATE Token SET revokedAt = ?3 WHERE accountId = ?1 AND tokenId IN (" +
-        "SELECT b.tokenId FROM below b JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.tokenId " +
+        "SELECT b.tokenId FROM below b CROSS JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.tokenId " +
         "WHERE x.revokedAt IS NULL LIMIT ?5) RETURNING tokenId",
       accountId,
       root,
@@ -408,7 +408,7 @@ function moveTokensMadeWith(
   to: string,
 ): void {
   sql.exec(
-    "UPDATE Token SET madeWithToken = ? WHERE accountId = ? AND madeWithToken = ? AND revokedAt IS NULL",
+    "UPDATE Token INDEXED BY TokenMadeWithToken SET madeWithToken = ? WHERE accountId = ? AND madeWithToken = ? AND revokedAt IS NULL",
     to,
     accountId,
     from,
