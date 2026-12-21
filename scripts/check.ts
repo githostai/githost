@@ -206,19 +206,27 @@ const repo = changed.some((f) =>
 if (repo && !noTests)
   for (const t of ["alarms", "export"])
     chosen.add(`apps/repo/test/${t}.test.ts`);
-// The tests that hold a Worker's whole route table to its clients, contract and declared rows. A route table is near
+// The tests that read a Worker's whole route table: its clients, contract, declared rows, and lists of routes. A route table is near
 // so many tests that bearing keeps only those named for it: auth's stop routes landed with no client case, and the
 // next to touch the table met the failure (2026-12-20).
 if (!noTests)
   for (const f of changed) {
     const app = /^(apps\/[^/]+)\/src\/routes\.ts$/.exec(f)?.[1];
     if (app === undefined) continue;
-    for (const t of globSync(
-      `${app}/test/**/*{client,contract,rows-declared,routes}.test.ts`,
-      { cwd: root },
-    ))
-      if (/\w_ROUTES\b|\bRoutes\./.test(readFileSync(join(root, t), "utf8")))
+    // Whatever its name: api's admin.test.ts lists the admin routes GitHub has (6c353c2c0a5 added one, unlisted).
+    for (const t of globSync(`${app}/test/**/*.test.ts`, { cwd: root })) {
+      const text = readFileSync(join(root, t), "utf8");
+      const named = /(?:client|contract|rows-declared|routes)\.test\.ts$/.test(
+        t,
+      );
+      if (
+        (named && /\w_ROUTES\b|\bRoutes\./.test(text)) ||
+        /\b[A-Z]+_ROUTES\b[\s\S]{0,200}?\.(?:map|filter|length)\b|\[\s*\.\.\.Routes\./.test(
+          text,
+        )
+      )
         chosen.add(t);
+    }
   }
 // The docs name routes, tools and shots that code serves, so either side can break them: a doc naming a route,
 // or api dropping one the docs name (157f1d3365 did, and main went red past every check). The web's docs suite
