@@ -2282,6 +2282,12 @@ void describe("server rendering", () => {
       /merged[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/2"[\s\S]{0,1200}?into[\s\S]{0,600}?main/,
     );
     assert.match(page, /squash as/);
+    // A merge past its branch's rule says what it skipped, the check by its name in code, as the pull
+    // request's page says it.
+    assert.match(
+      page,
+      /bypassing the branch(?:'|&#x27;|&#39;)s rule<\/strong>:(?:<!-- -->)? ?(?:<!-- -->)?failing check <code>test<\/code>(?:<!-- -->)?, (?:<!-- -->)?merge queue required/,
+    );
     // A push to a pull request names the revision it made.
     assert.match(
       page,
