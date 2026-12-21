@@ -137,9 +137,9 @@ async function mayUse(
 }
 
 /**
- * What they're opened on, where it's a repository this person may use codespaces on now (3 calls, and the
- * setup a fourth): the branch by name, the commit whose setup they said to run, and the devcontainer.json
- * found there, with the image it names, as GitHub's Codespaces read it at the ref they chose.
+ * What they're opened on, where it's a repository this person may use codespaces on now (4 calls): the branch
+ * by name, the commit whose setup they said to run, and the devcontainer.json found at the ref they chose, with
+ * the image it names, as GitHub's Codespaces read it.
  */
 async function openedOn(
   context: Account.Context,
@@ -155,9 +155,9 @@ async function openedOn(
   // An empty repository has a default branch by name with no commit yet: it opens as an empty clone.
   if (commit === null && ref !== repo.defaultBranch)
     throw refused(422, "no-branch", "The repository has no branch " + ref);
-  const setupCommit = body.setup ? commit : null;
+  // Read whether or not its setup runs: the image is one githost built, so choosing it runs none of their code.
   const setup =
-    setupCommit === null
+    commit === null
       ? null
       : await StartsClient.readSetup(
           {
@@ -165,14 +165,14 @@ async function openedOn(
             token: await CodespaceOps.personSeal(context, rid),
           },
           repoId,
-          { commit: setupCommit, path: body.devcontainerPath },
+          { commit, path: body.devcontainerPath },
         );
   return {
     repoId,
     ownerId: repo.tenantId,
     ref,
     devcontainerPath: setup?.devcontainer.path ?? body.devcontainerPath,
-    setupCommit,
+    setupCommit: body.setup ? commit : null,
     image: setup?.image ?? null,
   };
 }

@@ -262,11 +262,18 @@ describe("making codespaces", () => {
     expect(await lastPut(c.id)).toMatchObject({
       image: "devcontainers/typescript-node",
     });
-    // Setup left out: nothing is read, and it starts githost's standard image.
+    // Setup left out, as on a stranger's repository: none of it runs, and the image githost built is still its.
     const bare = await makeOne({ ...ON_REPO, setup: false });
-    expect(bare.on).toMatchObject({ devcontainerPath: null, image: null });
+    expect(bare.on).toMatchObject({
+      setupCommit: null,
+      image: "devcontainers/typescript-node",
+    });
+    // One that names none starts githost's standard image.
+    await set(repo(), { setup: null });
+    const plain = await makeOne(ON_REPO);
+    expect(plain.on).toMatchObject({ devcontainerPath: null, image: null });
     await settle();
-    expect(await lastPut(bare.id)).not.toHaveProperty("image");
+    expect(await lastPut(plain.id)).not.toHaveProperty("image");
   });
 
   it("makes no more when the same press is sent again, at once or later", async () => {
