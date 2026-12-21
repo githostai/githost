@@ -20,6 +20,7 @@
 // - await ports.boot: requests run meanwhile; the container may take the job, or another may be
 //   queued. After it, what waits is read afresh.
 import * as Queue from "@githost/lib/queue";
+import type { Cause } from "@githost/lib/causes";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as JobsOps from "../jobs/jobs-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
@@ -74,6 +75,8 @@ async function giveUp(
   now: number,
   /** Its wakes wait: what refused them says when to ask again (limit/limit-ops.ts). */
   wakesWait = false,
+  /** Why, as a key of lib's causes table, where what refused it named one. */
+  cause?: Cause,
 ): Promise<void> {
   console.error(
     JSON.stringify({
@@ -89,6 +92,7 @@ async function giveUp(
       nothingRuns,
       now,
       wakesWait,
+      cause,
     );
     BootSql.settle(context.sql);
     unwant(context);
@@ -152,7 +156,7 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   const after = Date.now();
   if (answer.kind === "refused") {
     // The engine refuses only what isn't running (container-life.ts boot).
-    await giveUp(context, answer.error, true, after);
+    await giveUp(context, answer.error, true, after, false, answer.cause);
     return;
   }
   if (answer.kind === "up") await MachineOps.noteAsked(context, after);

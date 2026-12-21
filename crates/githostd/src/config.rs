@@ -322,6 +322,13 @@ impl Config {
         self.container.as_ref().filter(|c| !c.codespace)
     }
 
+    /// Whether its agents are walled (walls.rs), from each other and from its person: on a person's
+    /// computer and in their codespace, where several sessions and the person share one user. Not in an
+    /// agent's own machine, where it's alone and the container is its wall.
+    pub fn walled(&self) -> bool {
+        self.agents_machine().is_none()
+    }
+
     /// Whether this is a person's codespace.
     pub fn codespace(&self) -> bool {
         self.container.as_ref().is_some_and(|c| c.codespace)

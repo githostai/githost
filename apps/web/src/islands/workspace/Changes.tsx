@@ -170,6 +170,13 @@ export function Changes({
             {waiting.length > 0 && (
               <>
                 <h2>{many(waiting.length, "commit")} not pushed</h2>
+                {!pushes && whose.agent !== undefined && (
+                  // A person's own codespace pushes from here once its agents are walled off, and opens to them only
+                  // then (program#474, 1283), so it needs no line meanwhile.
+                  <p className="ws-ch-note">
+                    It pushes its own commits; this page doesn't push them.
+                  </p>
+                )}
                 <ul className="ws-ch-commits">
                   {waiting.map((x) => (
                     <li key={x.id}>{x.subject}</li>

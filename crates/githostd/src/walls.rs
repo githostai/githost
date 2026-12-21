@@ -52,6 +52,12 @@ pub struct Places<'a> {
     pub home: &'a Path,
     /// The agents' folders of the other computers here, where they're set to be outside it.
     pub others: &'a [PathBuf],
+    /// In the person's codespace, their home: hidden whole, and only the session's own given back. An
+    /// agent there could otherwise read whatever they keep in it, their sign-ins (`gh`'s, git's, SSH
+    /// keys) among it, and act as them. Not on their own computer, where they were told the rest of it
+    /// isn't hidden, "such as your files and your keys", and where the sandbox can't start nothing
+    /// could be.
+    pub person: Option<&'a Path>,
     /// The agents' folders, which may be elsewhere.
     pub root: &'a Path,
     /// Claude Code's folder, where every session's conversation is.
@@ -97,6 +103,11 @@ impl Walls {
         let mut hidden = vec![everyones, real(p.root), real(&projects)];
         hidden.extend(others.iter().map(|n| real(&p.claude.join(n))));
         hidden.extend(p.others.iter().map(|r| real(r)));
+        if let Some(person) = p.person {
+            hidden.push(real(person));
+            // A session's shell starts from a snapshot Claude Code keeps there.
+            read.push(real(&p.claude.join("shell-snapshots")));
+        }
         let exe = real(p.exe);
         if hidden.iter().any(|h| under(&exe, h)) {
             read.push(exe);
@@ -129,7 +140,13 @@ impl Walls {
             return Vec::new();
         };
         let at = |p: &Path| literal(&rule_path(p));
-        let mut out: Vec<String> = claudes.iter().map(|p| at(p)).collect();
+        // Not one that holds the session's own, as the person's home in their codespace does: a rule
+        // refuses whatever is under it, whatever else allows. The guard and the sandbox hold that one.
+        let mut out: Vec<String> = claudes
+            .iter()
+            .filter(|h| !self.read.iter().any(|r| under(r, h)))
+            .map(|p| at(p))
+            .collect();
         // The session's own, as `new` has them: its folder, its temporary one, its files, and the
         // folder of its conversation.
         let [workdir, tmp, files, conversation, ..] = &self.read[..] else {
@@ -244,7 +261,7 @@ impl Walls {
         }
         if within(&self.hidden) {
             return Some(
-                "githost-runner's own files, and other agents', aren't this session's to read",
+                "githost-runner's own files, other agents' and the person's own here aren't this session's to read",
             );
         }
         if at.is_dir() && self.hidden.iter().any(|h| under(h, &at)) {
@@ -422,7 +439,7 @@ impl NoSandbox {
 /// its sandbox runs in `env`. If not, why.
 pub fn agents_can_start(claude: &str, env: &[(String, String)]) -> Result<(), String> {
     claude_ready(claude, env)?;
-    sandbox_runs(env).map_err(|n| n.why().to_string())
+    sandbox_runs(env, crate::caps::Caps::Kept).map_err(|n| n.why().to_string())
 }
 
 /// Whether `claude` is here and new enough for the walls to hold. If not, what to do about it.
@@ -475,7 +492,9 @@ pub fn signed_out(claude: &str, env: &[(String, String)]) -> bool {
 pub fn signed_in(claude: &str, env: &[(String, String)]) -> Option<bool> {
     let args = ["auth", "status"].map(str::to_string);
     let wait = std::time::Duration::from_secs(20);
-    let Ok((code, out, _)) = crate::harness::run_as(claude, &args, None, env, wait, false) else {
+    let Ok((code, out, _)) =
+        crate::harness::run_as(claude, &args, None, env, wait, crate::caps::Caps::Kept)
+    else {
         return None;
     };
     let said: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
@@ -515,14 +534,16 @@ fn new_enough(version: &str) -> Result<(), String> {
 /// takes those capabilities away, so making it alone passes where every command then fails
 /// (@anthropic-ai/sandbox-runtime 0.0.84, linux-sandbox-utils.ts and its README).
 #[cfg(target_os = "linux")]
-pub fn sandbox_runs(env: &[(String, String)]) -> Result<(), NoSandbox> {
+pub fn sandbox_runs(env: &[(String, String)], caps: crate::caps::Caps) -> Result<(), NoSandbox> {
+    // With what a session's Claude Code will have: bubblewrap refuses capabilities it didn't expect.
     let run = |program: &str, args: &[&str]| {
-        std::process::Command::new(program)
-            .args(args)
+        let mut c = std::process::Command::new(program);
+        c.args(args)
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
-            .stdin(std::process::Stdio::null())
-            .output()
+            .stdin(std::process::Stdio::null());
+        crate::caps::limit(&mut c, caps);
+        c.output()
     };
     // Claude Code names no bubblewrap: each command line says `bwrap`, found by the agent's shell on a
     // PATH of its own, which the person's shell files may order differently from the session's, and the
@@ -652,14 +673,14 @@ fn bwraps(env: &[(String, String)]) -> Vec<PathBuf> {
 
 /// On a Mac the sandbox is the system's own, always there.
 #[cfg(target_os = "macos")]
-pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
+pub fn sandbox_runs(_env: &[(String, String)], _caps: crate::caps::Caps) -> Result<(), NoSandbox> {
     Ok(())
 }
 
 /// Claude Code has no sandbox on Windows: asked for one, it runs every command without it, and says
 /// nothing (tried with 2.1.348, githost#542).
 #[cfg(windows)]
-pub fn sandbox_runs(_env: &[(String, String)]) -> Result<(), NoSandbox> {
+pub fn sandbox_runs(_env: &[(String, String)], _caps: crate::caps::Caps) -> Result<(), NoSandbox> {
     Err(NoSandbox::Fails(
         "Claude Code has no sandbox on Windows, so an agent's commands can reach everything you can"
             .into(),
@@ -903,6 +924,7 @@ mod tests {
         let walls = Walls::new(&Places {
             home: &g,
             others: &[],
+            person: None,
             root: &g.join("agents"),
             claude: &d.join("claude"),
             workdir: &g.join("agents/o/me"),
@@ -1147,6 +1169,7 @@ mod tests {
         let walls = Walls::new(&Places {
             home: &home,
             others: std::slice::from_ref(&elsewhere),
+            person: None,
             root: &home.join("agents"),
             claude: &c.d.join("claude"),
             workdir: &mine[0],

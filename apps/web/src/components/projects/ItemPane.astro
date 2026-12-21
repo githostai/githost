@@ -11,7 +11,7 @@
  */
 import type { Pane } from "../../lib/projects/item-pane";
 import type { ProjectCan } from "../../lib/projects/project-page";
-import { draftMark, type PaneRefused } from "../../lib/projects/item-pane";
+import { draftMark, draftOffered, WHO_Q, type PaneRefused } from "../../lib/projects/item-pane";
 import Body from "../collab/Body.astro";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
@@ -22,6 +22,9 @@ import { ownOf } from "../../lib/projects/item-fields";
 import { keyName, keyOn } from "../../lib/projects/moves";
 import { issuePath, profilePath, pullPath } from "../../lib/format";
 import IdentityMark from "../IdentityMark.astro";
+import DraftAssignees from "./DraftAssignees.astro";
+import MenuFilter from "../MenuFilter.astro";
+import Who from "../Who.astro";
 import Time from "../Time.astro";
 // A draft has no repository to render it, so it's rendered as the Project's README is, here.
 import { readmeHtml } from "@githost/lib/project-markdown";
@@ -62,6 +65,11 @@ const unposted = commenting && refused?.op === "comment" ? refused.typed.body : 
 const editable = commenting && framed.text !== undefined;
 const reediting = editable && refused?.op === "edit" ? refused.typed : undefined;
 const unsaved = draft !== undefined && typed !== undefined && (typed.title !== draft.title || typed.body !== draft.body);
+// Its Assignees, as an issue's sidebar picks them: whom the writer may assign, ticked for whoever is.
+const whoQ = (Astro.url.searchParams.get(WHO_Q) ?? "").slice(0, 100);
+const offered = draft !== undefined && can.write ? await draftOffered(Astro.locals.services, framed.project.id, whoQ) : undefined;
+const assigned = new Set(draft?.assignees.map((p) => p.login.toLowerCase()) ?? []);
+const choices = offered === undefined || draft === undefined ? [] : [...draft.assignees.filter((p) => !offered.people.some((o) => o.login.toLowerCase() === p.login.toLowerCase())), ...offered.people];
 ---
 <aside class="pj-pane" id="pj-pane" aria-labelledby="pj-pane-h" data-pj-pane tabindex="-1" data-focus-on-load>
   <header class="pj-pane-head">
@@ -76,6 +84,23 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
   {editing && draft !== undefined ? (
     <>
       <Body text={draft.body} html={readmeHtml(draft.body)} empty="No description." />
+      <DraftAssignees people={draft.assignees} none={offered !== undefined} />
+      {offered !== undefined && (
+        <details class="pj-pane-edit pj-pane-who" id="pj-pane-who" open={whoQ !== "" ? true : undefined}>
+          <summary class="small">Edit assignees</summary>
+          {(offered.more || whoQ !== "") && <MenuFilter name={WHO_Q} value={whoQ} label="Filter people" shown={offered.people.length} total={{ n: offered.people.length, exact: !offered.more }} noun={["person or agent", "people and agents"]} hash="pj-pane-who" focus={whoQ !== ""} />}
+          <form method="post" action={action} class="pj-pane-form stack-sm">
+            <input type="hidden" name="back" value={back} />
+            <input type="hidden" name="op" value="assignees" />
+            <fieldset class="pj-pane-choices" aria-describedby="pj-pane-who-hint">
+              <legend class="sr-only">Assignees</legend>
+              {choices.length === 0 ? <p class="small muted">Nobody here matches.</p> : choices.map((p) => <label class="choice"><input type="checkbox" name="assignee" value={p.login} checked={assigned.has(p.login.toLowerCase())} /><Who name={p.login} kind={p.type} link={false} showKind /></label>)}
+            </fieldset>
+            <p class="hint" id="pj-pane-who-hint">At most 10. Nobody is told: a draft is the Project's alone.</p>
+            <div><Button type="submit" size="sm">Apply assignees</Button></div>
+          </form>
+        </details>
+      )}
       <form method="post" action={action} class="pj-pane-form stack" data-pj-draft data-unsaved={unsaved ? "" : undefined}>
         <input type="hidden" name="back" value={back} />
         <input type="hidden" name="was" value={was} />
@@ -118,7 +143,10 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
       </form>
     </>
   ) : draft !== undefined ? (
-    <Body text={draft.body} html={readmeHtml(draft.body)} empty="No description." />
+    <>
+      <Body text={draft.body} html={readmeHtml(draft.body)} empty="No description." />
+      <DraftAssignees people={draft.assignees} />
+    </>
   ) : facts !== undefined ? (
     <>
       <p class="small"><span class:list={["pj-pane-state", facts.state]}>{facts.merged ? "Merged" : facts.state === "open" ? "Open" : "Closed"}</span>{facts.author !== null && <span class="muted"> · opened by {facts.author.login}</span>}</p>
@@ -260,6 +288,7 @@ const unsaved = draft !== undefined && typed !== undefined && (typed.title !== d
   .pj-pane-acts > a { color: var(--fg-accent); }
   .pj-pane-edit > summary { color: var(--fg-accent); cursor: pointer; }
   .pj-pane-edit[open] > summary { margin-bottom: var(--space-parts); }
+  .pj-pane-choices { display: flex; flex-direction: column; gap: var(--space-pair); max-height: 16rem; overflow-y: auto; margin: 0; padding: 0; border: 0; }
   .pj-pane-comments { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--gap-rows); }
   .pj-pane-comment { display: grid; gap: var(--space-inline); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
   .pj-pane-by { margin: 0; display: flex; align-items: center; gap: var(--space-pair); flex-wrap: wrap; }
