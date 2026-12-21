@@ -130,6 +130,8 @@ export type MachineRefusal =
   | { readonly kind: "not-yours" }
   /** Signed out since the page opened. */
   | { readonly kind: "signed-out" }
+  /** One's own codespace, whose person's access to its repository ended: it doesn't start or open again. */
+  | { readonly kind: "access-ended" }
   | { readonly kind: "unreachable"; readonly status: number };
 
 /**
@@ -143,6 +145,7 @@ export function refusalOf(
   body?: unknown,
 ): MachineRefusal {
   if (type === "no-machine") return { kind: "no-machine" };
+  if (type === "access-ended") return { kind: "access-ended" };
   if (type === "own-computer") return { kind: "own-computer" };
   if (type === "over-limit") {
     const why = message ?? "its account reached a limit for the month";
