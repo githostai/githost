@@ -42,7 +42,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/agents/harbor/wren`);
   await says(
     "what write lets it do is said",
-    /Works where it has a role\. Can change any file, workflow files and hooks included\./,
+    /Works in the repositories below\. Can change any file, workflow files and hooks included\./,
   );
   const open = page.getByRole("link", {
     name: "Add a repository… to where wren works",

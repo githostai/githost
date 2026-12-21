@@ -1,7 +1,9 @@
 // What an agent's start form says before its first start (githost#648): where it works, and any repository
 // it was named for and can't work in, so nobody gives it work it can't reach.
 import {
+  ADDED_TO,
   everyWords,
+  NO_REPO,
   said,
   writes,
   type MaySentence,
@@ -39,7 +41,7 @@ function worksIn(
 ): MaySentence | null {
   if (roles.every !== null) return said(everyWords(roles.every, owner));
   // Others it has a role in aren't in this list, so one list isn't said to be all of them.
-  if (roles.more) return said("Works where it has a role");
+  if (roles.more) return said(ADDED_TO);
   const own = roles.rows.filter((r) => writes(r.role)).map((r) => r.name);
   if (own.length > 0) return said("Writes in", own);
   if (roles.rows.length > 0)
@@ -48,7 +50,7 @@ function worksIn(
       roles.rows.map((r) => r.name),
     );
   // Another owner's repository joins its list a moment after it's given, so just made it isn't said to have none.
-  return made ? null : said("Has no role in a repository yet");
+  return made ? null : said(NO_REPO);
 }
 
 /**

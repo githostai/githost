@@ -965,7 +965,7 @@ void describe("server rendering", () => {
     );
     // What it may do: its role in each repository, taken away in place, and whether it starts agents.
     const may = page.split('id="may-h"')[1]?.split("</section>")[0] ?? "";
-    assert.match(may, /Works where it has a role\./);
+    assert.match(may, /Works in the repositories below\./);
     assert.match(
       may,
       />acceptance\/atlas<\/a>[\s\S]*?Reads<[\s\S]*?aria-label="Take away… acceptance\/atlas from builder-1"/,

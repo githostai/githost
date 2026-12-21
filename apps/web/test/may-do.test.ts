@@ -30,7 +30,7 @@ void test("what the viewer isn't shown is left out, and with neither there's no 
 
 void test("with no role anywhere it reads what's public, and nothing says it can change a file", () => {
   assert.deepEqual(works({}), {
-    says: "Has no role in a repository yet",
+    says: "Has no repository to work in yet",
     limits: [PUBLIC],
   });
 });
@@ -39,7 +39,7 @@ void test("where it writes, it can change any file, workflow files and hooks inc
   const site = { name: "ada/site", role: "write" } as const;
   const docs = { name: "ada/docs", role: "read" } as const;
   assert.deepEqual(works({ rows: [site] }), {
-    says: "Works where it has a role",
+    says: "Works in the repositories below",
     limits: [ANY_FILE, PUBLIC],
   });
   // Not everywhere, or not known to be: only where it writes.
@@ -51,7 +51,10 @@ void test("where it writes, it can change any file, workflow files and hooks inc
 });
 
 void test("roles the viewer can't see aren't said to be none", () => {
-  assert.equal(works({ more: true }).says, "Works where it has a role");
+  assert.equal(
+    works({ more: true }).says,
+    "Works in the repositories it was added to",
+  );
 });
 
 void test("a role on every repository is said as one, and from write up it can make more", () => {
