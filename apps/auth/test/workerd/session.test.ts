@@ -1812,7 +1812,15 @@ describe("starting", () => {
     // The gone computer's queue asked, and the owner's pick (with the starter's login from the
     // directory, not counted here); no wake. A starter in an organization, or an agent, adds their
     // standing (1 or 2), and one that may run on githost its container (1): within the route's ceiling.
-    expect(calls).toEqual(["rr1", "a" + String(ACCOUNTS.person)]);
+    // Then its person told where it went, and why (1).
+    expect(calls).toEqual([
+      "rr1",
+      "a" + String(ACCOUNTS.person),
+      "i" + String(ACCOUNTS.person),
+    ]);
+    expect(await makerHeard()).toContain(
+      "mona/scout runs on another of your computers now, since laptop went offline, in a new conversation. What it hadn't pushed is saved when laptop is back with githost-runner running.",
+    );
     expect(await newest()).toMatchObject({
       runner: "r3",
       overflowed: "offline",

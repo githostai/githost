@@ -446,7 +446,7 @@ whoever added it, as below. Its row under **Removed** says which.
    **An agent asleep on a computer that's gone starts somewhere else** when you start it or something wakes
    it: on another computer that whoever started it may use, or on githost where you chose that. It
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
-   its goal and role, and its session says why. Its old session stops on the first computer once that's
+   its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
    a start says so.
 
