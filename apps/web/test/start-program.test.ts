@@ -3,7 +3,6 @@
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
 import {
-  leadGrant,
   leadIsThisStart,
   repositoryIsThisStart,
 } from "../src/lib/account/this-start.ts";
@@ -118,12 +117,12 @@ void test("a repository is this start's only if it's new, empty and as visible a
   ok(!repositoryIsThisStart({ ...held, empty: false }, "private", SINCE));
 });
 
-void test("a lead is this start's only if it's new, theirs, has exactly this access and budget, and never ran", () => {
-  const start = { since: SINCE, makerId: 7, repoId: 3, budget: 20_000_000 };
+void test("a lead is this start's only if it's new, theirs, has exactly this budget, starts agents on anything, and never ran", () => {
+  const start = { since: SINCE, makerId: 7, budget: 20_000_000 };
   const held = {
     createdAt: SINCE,
     creatorId: 7,
-    grant: leadGrant(3),
+    limited: false,
     budget: 20_000_000,
     sessions: 0,
   };
@@ -132,8 +131,7 @@ void test("a lead is this start's only if it's new, theirs, has exactly this acc
     { createdAt: SINCE - 1 },
     { creatorId: 8 },
     { creatorId: null },
-    { grant: null },
-    { grant: leadGrant(4) },
+    { limited: true },
     { budget: null },
     { budget: 21_000_000 },
     { sessions: 1 },

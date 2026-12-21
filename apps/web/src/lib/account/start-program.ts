@@ -53,7 +53,7 @@ import { listRunners } from "./runners";
 import { agentNamed, onAccount } from "./sessions";
 import { amountWords, claudeHere } from "./start";
 import {
-  leadGrant,
+  leadGiven,
   leadIsThisStart,
   repositoryIsThisStart,
 } from "./this-start";
@@ -578,7 +578,9 @@ async function makeLead(
         name: plan.lead,
         displayName: null,
         budget: plan.budget,
-        grant: leadGrant(repoId),
+        given: leadGiven(repoId),
+        models: null,
+        effort: null,
         mayStart: true,
         // None chosen here: it has those for all its person's agents, and more are given on its page.
         secrets: [],
@@ -590,8 +592,8 @@ async function makeLead(
       // unannounced: the press gives it now, as for one the making refused.
       given:
         plan.repository.ownerId === makerId &&
-        !made.notGiven.includes(repoId) &&
-        !made.takesPart.includes(repoId),
+        made.notGiven !== "all" &&
+        !made.notGiven.includes(repoId),
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -625,9 +627,9 @@ async function leadMade(
   });
   if (agent === null || (agent.createdAt ?? 0) < since) return null;
   const ref = { accountId: agent.id };
-  const [tree, grant, budget, sessions] = await Promise.all([
+  const [tree, starts, budget, sessions] = await Promise.all([
     onAccount(s, "auth agent tree", (a) => AgentsClient.getTree(a, ref)),
-    onAccount(s, "auth grant", (a) => AgentsClient.getGrant(a, ref)),
+    onAccount(s, "auth starts", (a) => AgentsClient.getStarts(a, ref)),
     onAccount(s, "auth budget", (a) =>
       BudgetClient.getBudget(a, ref, { before: null, limit: 0 }),
     ),
@@ -639,11 +641,12 @@ async function leadMade(
     {
       createdAt: agent.createdAt ?? 0,
       creatorId: tree.creatorId,
-      grant: grant.grant,
+      limited:
+        !starts.mayStart || starts.models !== null || starts.effort !== null,
       budget: budget.state.budget,
       sessions: sessions.sessions.length,
     },
-    { since, makerId, repoId, budget: plan.budget },
+    { since, makerId, budget: plan.budget },
   )
     ? agent.id
     : null;

@@ -65,10 +65,10 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
         </ul>
         <datalist id="agent-repos"></datalist>
         <button type="button" class="btn btn-sm" data-na-add hidden>Add another repository</button>
-        <p class="hint" id="agent-where-can">It can change code, issues and pull requests there, and works only in the repositories you name here.{org === null && " You can add more later."}</p>
+        <p class="hint" id="agent-where-can">It writes there: it can change any file, workflow files and hooks included, and work on issues and pull requests. You can add more later.</p>
         <p class="hint" id="agent-where-none">{org === null
-          ? "Leave this empty if it isn't working in a repository yet. It can read what's public, and you can add it to one from that repository's settings."
-          : `Leave this empty and it can only read, and only what ${org}'s members can.`}</p>
+          ? "Leave this empty if it isn't working in a repository yet. It can read what's public, and you can add one later on its page."
+          : `Leave this empty if it isn't working in a repository yet. It can read what's public, and an owner of ${org} can add one later on its page.`}</p>
       </fieldset>
 
       <RunsOnFields id="agent" next={NEW_RUNS_ON} unpicked="This is what your agents get unless you choose." sent={sent?.runsOn ?? null} />

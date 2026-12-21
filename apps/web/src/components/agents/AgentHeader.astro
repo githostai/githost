@@ -92,8 +92,6 @@ interface Props {
   goalWaits?: { readonly at: number | null } | null | undefined;
   /** Its open pull requests that ask for this viewer's review, not drafts: a wait on them as much as a goal's is. */
   reviews?: readonly { readonly href: string; readonly title: string }[] | undefined;
-  /** Repositories it's meant to work in and has no role in yet: said while it waits, since that may be what stopped it. */
-  noRole?: readonly string[] | undefined;
   /** Opening this page reaches for it, so an agent done for now is started; not on a past conversation, which is read. */
   reaches?: boolean | undefined;
   /** Revoked with its person, whose account an administrator revoked: said to those who may revoke it. */
@@ -103,7 +101,7 @@ interface Props {
   /** What it spent since its work last showed, where that has outrun the work (spend-since.ts): said under its spend. */
   outran?: Outran | null | undefined;
 }
-const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, noRole = [], reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
+const { login, short, name = null, state, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, reaches = true, personRevoked = false, level = 1, outran = null } = Astro.props;
 const here = agentPath(login);
 // The state says whose answer it waits for; with its words under it, the rest needn't say that again.
 const waits: RestShown | null = (() => {
@@ -161,12 +159,6 @@ const goal = state.label === "Working" && live !== undefined && !waitsOnGoal && 
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
 // It waits for the viewer's words, which start it as they're sent: waking it without them would only spend.
 const answers = state.state === "asking" && state.label === "Waiting for you" && answerAt !== null;
-// Who can give it the role it lacks, from the repository's name alone: the reader, in their own, by the Access page's form
-// with it filled in; else whoever administers it, whom its People page names. The Access page is only for who may change
-// settings, so a link there would be a 404 to anyone else.
-const owners = [...new Set(noRole.map((r) => r.split("/")[0] ?? ""))];
-const ownOnly = owners.length === 1 && owners[0] === viewer;
-const giveHere = noRole.length === 1 && ownOnly ? `${repoSettingsPath(noRole[0]!, "access")}?${new URLSearchParams({ add: "1", login }).toString()}` : null;
 const ending = live !== undefined && live.state === "stopping";
 // Starting again with no session yet, there's nothing to steer and nothing to press.
 const running = state.live && live !== undefined && !ending;
@@ -228,9 +220,6 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || state.state === "done") && (
         <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
-      )}
-      {state.state === "asking" && noRole.length > 0 && (
-        <p class="ah-wrote ink-links">It has no role yet in {noRole.map((r, i) => <>{i > 0 && (i === noRole.length - 1 ? " or " : ", ")}<a href={repoPath(r)}>{r}</a></>)}. {giveHere !== null ? <a href={giveHere}>Give it one</a> : ownOnly ? "You can give it one in each repository's Access settings." : noRole.length === 1 ? <>Whoever administers it can give it one: its <a href={peoplePath(noRole[0]!)}>People</a> page says who.</> : "Whoever administers each can give it one, as its People page says."}</p>
       )}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line facts-line">

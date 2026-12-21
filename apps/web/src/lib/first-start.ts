@@ -1,6 +1,12 @@
 // What an agent's start form says before its first start (githost#648): where it works, and any repository
 // it was named for and can't work in, so nobody gives it work it can't reach.
-import type { MayDo, MaySentence } from "./account/may-do.ts";
+import {
+  everyWords,
+  said,
+  writes,
+  type MaySentence,
+  type RolesRead,
+} from "./account/may-do.ts";
 import { isNotGiven, MOST_NAMED, notGivenWords } from "./new-agent.ts";
 
 /** A repository's name as an owner and a name can be written: no spaces, no punctuation a sentence needs. */
@@ -11,12 +17,10 @@ export interface FirstStart {
   readonly login: string;
   /** Straight after New agent. */
   readonly made: boolean;
-  /** Where it works and what it can do there; null where nothing's known of it, or it can work in none of them. */
+  /** Where it works; null where that can't be said yet. */
   readonly works: MaySentence | null;
-  /** The repositories it was named for and has no access to, as `owner/name`. */
+  /** The repositories it was named for and has no role in, as `owner/name`. */
   readonly shutOut: readonly string[];
-  /** The public ones it was named for with no role there: it reads them, opens issues and comments, as anyone can. */
-  readonly takesPart: readonly string[];
   /** Whether it can open pull requests with changes of its own. */
   readonly opensPulls: boolean;
   /** What couldn't be named for it once it was made (an owner after the first ones), with why. */
@@ -27,72 +31,68 @@ export interface FirstStart {
   readonly tokens: string;
 }
 
+/** Where it works, said only as far as its roles show it. */
+function worksIn(
+  roles: RolesRead,
+  owner: string,
+  made: boolean,
+): MaySentence | null {
+  if (roles.every !== null) return said(everyWords(roles.every, owner));
+  // Others it has a role in aren't in this list, so one list isn't said to be all of them.
+  if (roles.more) return said("Works where it has a role");
+  const own = roles.rows.filter((r) => writes(r.role)).map((r) => r.name);
+  if (own.length > 0) return said("Writes in", own);
+  if (roles.rows.length > 0)
+    return said(
+      "Only reads or triages in",
+      roles.rows.map((r) => r.name),
+    );
+  // Another owner's repository joins its list a moment after it's given, so just made it isn't said to have none.
+  return made ? null : said("Has no role in a repository yet");
+}
+
 /**
- * `has` is every repository it has a role in, by name, as its owner's account lists them; null where that
- * isn't all of them. A team's aren't there, and another owner's reach the list a moment after they're
- * given. So one is said to be shut out only when it isn't listed and either its own owner has it, whose
- * list is exact, or making the agent just said it wasn't given (`without`).
- * `part` is what making it said it only takes part in.
+ * `roles` is what its home lists it has a role in; null where that isn't shown. Another owner's reach the list a moment
+ * after they're given, so one is said to be shut out only when making the agent just said it wasn't given (`without`)
+ * and it still isn't listed.
  */
 export function firstStart(q: {
   readonly login: string;
-  readonly may: MayDo;
+  readonly roles: RolesRead | null;
   readonly made: string | null;
   readonly without: readonly string[];
-  readonly part: readonly string[];
   /** Each `owner/name:key` that couldn't be named once it was made: a NotGiven key, whose words are written here. */
   readonly refused?: readonly string[] | undefined;
-  readonly has: readonly string[] | null;
-  /** Whose agent it is; null for an organization's, whose grant is all the access it needs. */
+  /** Whose agent it is; null for an organization's, which is given only the organization's own repositories. */
   readonly person: string | null;
   readonly tokens: string;
 }): FirstStart {
-  const lower = (s: string) => s.toLowerCase();
-  const has = q.has === null ? null : new Set(q.has.map(lower));
-  const said = new Set(q.without.map(lower));
-  const own = q.person === null ? null : `${lower(q.person)}/`;
-  const works = q.may?.works.says ?? null;
-  // Only what its grant names is said: an address can name anything. The whole list, since an organization's agent's
-  // sentence names none ("works everywhere it has a role").
-  const named = q.may?.named ?? [];
+  const { roles } = q;
+  const owner = q.login.split("/")[0] ?? "";
+  const has = new Set(roles?.rows.map((r) => r.name.toLowerCase()));
+  // An address can name anything, so a name is said only when it could be a repository's, and no more than a form
+  // could name. With more roles than are listed here, it isn't known to lack one.
   const shutOut =
-    has === null
+    roles === null || roles.more
       ? []
-      : named.filter(
-          (r) =>
-            !has.has(lower(r)) &&
-            ((own !== null && lower(r).startsWith(own)) || said.has(lower(r))),
-        );
-  const joins = new Set(q.part.map(lower));
-  const takesPart = named.filter(
-    (r) =>
-      joins.has(lower(r)) &&
-      has?.has(lower(r)) !== true &&
-      !shutOut.includes(r),
-  );
-  const left = (works?.repos ?? []).filter(
-    (r) => !shutOut.includes(r) && !takesPart.includes(r),
-  );
-  // Every repository its sentence named is said below instead; one that names none ("everywhere it has a role") stays.
-  const none =
-    (works?.repos.length ?? 0) > 0 &&
-    shutOut.length + takesPart.length > 0 &&
-    left.length + (works?.more ?? 0) === 0;
+      : q.without
+          .slice(0, MOST_NAMED)
+          .filter((r) => REPO_NAME.test(r) && !has.has(r.toLowerCase()));
   return {
     login: q.login,
     made: q.made !== null,
-    works: works === null || none ? null : { ...works, repos: left },
+    works: roles === null ? null : worksIn(roles, owner, q.made !== null),
     shutOut,
-    takesPart,
-    opensPulls: q.may?.opensPulls === true && !none,
-    // Not filtered by the grant, as the lists above are: what couldn't be added is just what the grant doesn't name. So
-    // an entry is said only when its name could be a repository's and its key is one of ours, and anything else from
-    // the address is dropped: neither half can carry a sentence. No more than a form could name, however many it lists.
+    opensPulls:
+      roles !== null &&
+      ((roles.every !== null && writes(roles.every)) ||
+        roles.rows.some((r) => writes(r.role))),
+    // The same of these: only a name and one of our own keys, so neither half can carry a sentence.
     notNamed: (q.refused ?? []).slice(0, MOST_NAMED).flatMap((r) => {
       const at = r.lastIndexOf(":");
       const name = r.slice(0, at);
       const key = r.slice(at + 1);
-      const org = q.person === null ? (q.login.split("/")[0] ?? null) : null;
+      const org = q.person === null ? owner : null;
       return at > 0 && REPO_NAME.test(name) && isNotGiven(key)
         ? [{ name, why: notGivenWords(key, org) }]
         : [];
