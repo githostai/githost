@@ -251,6 +251,7 @@ async function machineCall(
     "content-length",
     "content-digest",
     "if-none-match",
+    "if-match",
   ]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);

@@ -41,4 +41,5 @@ pub mod tunnel_grpc;
 pub mod tunnel_sshd;
 pub mod util;
 pub mod walls;
+pub mod watch;
 pub mod web_door;

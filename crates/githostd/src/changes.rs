@@ -32,27 +32,14 @@ const MAX_UNPUSHED: usize = 1_000;
 const MAX_NEW: usize = 5_000;
 /// A file bigger than this is listed with no count of its lines, and has no diff.
 const MAX_READ: u64 = 4 << 20;
+/// Changed files' bytes read to tell what they hold, in one look. The rest are listed as changed, and the look says it was cut.
+const MAX_LOOK: u64 = 64 << 20;
 /// One file's diff, at most.
 const MAX_DIFF: usize = 512 << 10;
 
-/// What a path holds: a blob git has, or what's in the folder now.
-#[derive(Clone, PartialEq)]
-enum Held {
-    Blob(ObjectId),
-    /// Changed on disk since git last looked: its content's own id, read already.
-    Read(ObjectId, Vec<u8>),
-    /// Too big to read, so it counts as changed.
-    Big,
-}
-
-impl Held {
-    fn id(&self) -> Option<ObjectId> {
-        match self {
-            Held::Blob(i) | Held::Read(i, _) => Some(*i),
-            Held::Big => None,
-        }
-    }
-}
+/// The id of what a path holds, and never its bytes: a folder of data nobody ignored is more than there's memory for.
+/// None for one too big to read, which counts as changed.
+type Held = Option<ObjectId>;
 
 /// A clone as the look needs it.
 struct Clone {
@@ -115,39 +102,77 @@ fn opened(root: &Path, dir: &Path) -> Res<Clone> {
     })
 }
 
-/// A file as it is on disk now; none when it isn't one, or isn't there. Never through a link.
-fn read(path: &Path) -> Option<Held> {
+/// A file's bytes on disk now; none when it isn't one, or isn't there. Never through a link: a link's own are where
+/// it points. `Err` for one bigger than `most`.
+fn read(path: &Path, most: u64) -> Option<Result<Vec<u8>, ()>> {
     use std::io::Read;
     let md = std::fs::symlink_metadata(path).ok()?;
-    let data = if md.file_type().is_symlink() {
-        std::fs::read_link(path)
-            .ok()?
-            .as_os_str()
-            .as_encoded_bytes()
-            .to_vec()
-    } else if !md.is_file() {
+    if md.file_type().is_symlink() {
+        let to = std::fs::read_link(path).ok()?;
+        return Some(Ok(to.as_os_str().as_encoded_bytes().to_vec()));
+    }
+    if !md.is_file() {
         return None;
-    } else if md.len() > MAX_READ {
-        return Some(Held::Big);
-    } else {
-        let mut o = std::fs::OpenOptions::new();
-        o.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            o.custom_flags(libc::O_NOFOLLOW);
+    }
+    if md.len() > most {
+        return Some(Err(()));
+    }
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut b = Vec::new();
+    o.open(path).ok()?.take(most).read_to_end(&mut b).ok()?;
+    Some(Ok(b))
+}
+
+/// Tells what files on disk hold, one at a time, until the look has read all it may.
+struct Reader {
+    left: u64,
+    cut: bool,
+}
+
+impl Reader {
+    fn held(&mut self, path: &Path) -> Option<Held> {
+        match read(path, MAX_READ.min(self.left))? {
+            Ok(b) => {
+                self.left -= (b.len() as u64).min(self.left);
+                Some(gix::objs::compute_hash(gix::hash::Kind::Sha1, Kind::Blob, &b).ok())
+            }
+            Err(()) => {
+                self.cut |= self.left < MAX_READ;
+                Some(None)
+            }
         }
-        let mut b = Vec::new();
-        o.open(path).ok()?.take(MAX_READ).read_to_end(&mut b).ok()?;
-        b
+    }
+}
+
+/// Whether every folder on the way to `path` is one of the clone's own, and no link put in its place. `seen` keeps
+/// what's known of each.
+fn within(dir: &Path, path: &str, seen: &mut HashMap<String, bool>) -> bool {
+    let Some((at, _)) = path.rsplit_once('/') else {
+        return true;
     };
-    let id = gix::objs::compute_hash(gix::hash::Kind::Sha1, Kind::Blob, &data).ok()?;
-    Some(Held::Read(id, data))
+    if let Some(known) = seen.get(at) {
+        return *known;
+    }
+    let is =
+        within(dir, at, seen) && std::fs::symlink_metadata(dir.join(at)).is_ok_and(|m| m.is_dir());
+    seen.insert(at.to_owned(), is);
+    is
 }
 
 /// The clone's files now: what the index holds, read again only where the disk isn't as the index last saw it, and
 /// the files git doesn't know and wasn't told to ignore.
-fn now(c: &Clone, dir: &Path, new: &mut HashSet<String>) -> Res<BTreeMap<String, Held>> {
+fn now(
+    c: &Clone,
+    dir: &Path,
+    new: &mut HashSet<String>,
+    reader: &mut Reader,
+) -> Res<BTreeMap<String, Held>> {
     let index = c.repo.index_or_empty().map_err(e)?;
     // A file written in the same moment as the index may have changed without its time saying so.
     let written = std::fs::metadata(dir.join(".git/index"))
@@ -156,6 +181,7 @@ fn now(c: &Clone, dir: &Path, new: &mut HashSet<String>) -> Res<BTreeMap<String,
     let mut out = BTreeMap::new();
     let mut known = HashSet::new();
     let mut links = HashSet::new();
+    let mut folders = HashMap::new();
     for en in index.entries() {
         let path = en.path(&index).to_str_lossy().into_owned();
         if en.mode == gix::index::entry::Mode::COMMIT {
@@ -164,6 +190,9 @@ fn now(c: &Clone, dir: &Path, new: &mut HashSet<String>) -> Res<BTreeMap<String,
         }
         let at = dir.join(&path);
         known.insert(path.clone());
+        if !within(dir, &path, &mut folders) {
+            continue;
+        }
         let Ok(md) = gix::index::fs::Metadata::from_path_no_follow(&at) else {
             continue;
         };
@@ -173,8 +202,8 @@ fn now(c: &Clone, dir: &Path, new: &mut HashSet<String>) -> Res<BTreeMap<String,
                 && md.modified().zip(written).is_some_and(|(m, w)| m < w)
         });
         if same {
-            out.insert(path, Held::Blob(en.id));
-        } else if let Some(h) = read(&at) {
+            out.insert(path, Some(en.id));
+        } else if let Some(h) = reader.held(&at) {
             out.insert(path, h);
         }
     }
@@ -215,7 +244,7 @@ fn now(c: &Clone, dir: &Path, new: &mut HashSet<String>) -> Res<BTreeMap<String,
                     stack.push(format!("{path}/"));
                 }
             } else if new.len() < MAX_NEW
-                && let Some(h) = read(&x.path())
+                && let Some(h) = reader.held(&x.path())
             {
                 new.insert(path.clone());
                 out.insert(path, h);
@@ -225,28 +254,23 @@ fn now(c: &Clone, dir: &Path, new: &mut HashSet<String>) -> Res<BTreeMap<String,
     Ok(out)
 }
 
-/// A path's bytes; none for one too big, or not here.
-fn bytes(c: &Clone, h: &Held) -> Option<Vec<u8>> {
-    match h {
-        Held::Read(_, b) => Some(b.clone()),
-        Held::Big => None,
-        Held::Blob(id) => {
-            let size = c.repo.find_header(*id).ok()?.size();
-            (size <= MAX_READ).then(|| c.repo.find_object(*id).ok().map(|o| o.data.clone()))?
-        }
-    }
-}
-
-/// Both sides as text, for a diff: none where either is too big or isn't text.
-fn texts(c: &Clone, was: Option<ObjectId>, is: Option<&Held>) -> Option<(String, String)> {
-    let text = |h: Option<&Held>| -> Option<String> {
-        let Some(h) = h else {
-            return Some(String::new());
-        };
-        let b = bytes(c, h)?;
+/// Both sides as text, for a diff: what git has, and what's on disk now. None where either is too big or isn't text.
+fn texts(c: &Clone, was: Option<ObjectId>, is: Option<&Path>) -> Option<(String, String)> {
+    let text = |b: Vec<u8>| {
         (!b.iter().take(8000).any(|x| *x == 0)).then(|| String::from_utf8_lossy(&b).into_owned())
     };
-    Some((text(was.map(Held::Blob).as_ref())?, text(is)?))
+    let was = match was {
+        None => vec![],
+        Some(id) if c.repo.find_header(id).ok()?.size() <= MAX_READ => {
+            c.repo.find_object(id).ok()?.data.clone()
+        }
+        Some(_) => return None,
+    };
+    let is = match is.and_then(|p| read(p, MAX_READ)) {
+        None => vec![],
+        Some(b) => b.ok()?,
+    };
+    Some((text(was)?, text(is)?))
 }
 
 /// When a file last changed, in milliseconds; null once it's gone.
@@ -326,10 +350,28 @@ fn commits(c: &Clone, here: &[ObjectId]) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// A file changed, before its lines are counted.
+struct Changed {
+    path: String,
+    /// What it held where the branch left the default one.
+    base: Option<ObjectId>,
+    /// Its old name, where it only moved.
+    was: Option<String>,
+    gone: bool,
+    new: bool,
+    committed: bool,
+    pushed: bool,
+    mtime: serde_json::Value,
+}
+
 fn one(root: &Path, dir: &Path) -> Res<serde_json::Value> {
     let c = opened(root, dir)?;
     let mut new = HashSet::new();
-    let now = now(&c, dir, &mut new)?;
+    let mut reader = Reader {
+        left: MAX_LOOK,
+        cut: false,
+    };
+    let now = now(&c, dir, &mut new, &mut reader)?;
     let head = match c.repo.head_id() {
         Ok(h) => files_of(&c.repo, h.detach())?,
         Err(_) => HashMap::new(),
@@ -352,58 +394,72 @@ fn one(root: &Path, dir: &Path) -> Res<serde_json::Value> {
     let mut moved = HashSet::new();
     let mut files = Vec::new();
     for (path, h) in &now {
-        let was = c.base.get(path);
-        if was.is_some() && was.copied() == h.id() {
+        let base = c.base.get(path).copied();
+        if base.is_some() && base == *h {
             continue;
         }
-        let from = if was.is_none() {
-            h.id().and_then(|i| left.remove(&i))
+        let was = if base.is_none() {
+            h.and_then(|i| left.remove(&i))
         } else {
             None
         };
-        moved.extend(from.cloned());
-        let count = if from.is_some() {
-            Some((0, 0))
-        } else {
-            lines(&c, was.copied(), Some(h))
-        };
-        files.push(serde_json::json!({
-            "path": path, "was": from, "added": count.map(|n| n.0), "deleted": count.map(|n| n.1),
-            "gone": false, "new": new.contains(path),
-            "committed": h.id().is_some() && head.get(path).copied() == h.id(),
-            "pushed": h.id().is_some() && pushed(path, h.id()),
-            "mtime": mtime(&dir.join(path)),
-        }));
+        moved.extend(was.cloned());
+        files.push(Changed {
+            base,
+            was: was.cloned(),
+            gone: false,
+            new: new.contains(path),
+            committed: h.is_some() && head.get(path).copied() == *h,
+            pushed: h.is_some() && pushed(path, *h),
+            mtime: mtime(&dir.join(path)),
+            path: path.clone(),
+        });
     }
-    for (path, was) in &c.base {
+    for (path, base) in &c.base {
         if !now.contains_key(path) && !moved.contains(path) {
-            let count = lines(&c, Some(*was), None);
-            files.push(serde_json::json!({
-                "path": path, "was": null, "added": count.map(|n| n.0), "deleted": count.map(|n| n.1),
-                "gone": true, "new": false, "committed": !head.contains_key(path),
-                "pushed": pushed(path, None), "mtime": null,
-            }));
+            files.push(Changed {
+                base: Some(*base),
+                was: None,
+                gone: true,
+                new: false,
+                committed: !head.contains_key(path),
+                pushed: pushed(path, None),
+                mtime: serde_json::Value::Null,
+                path: path.clone(),
+            });
         }
     }
-    let truncated = files.len() > MAX_FILES || new.len() >= MAX_NEW;
-    let unpushed_files = files.iter().filter(|f| f["pushed"] == false).count();
+    let truncated = files.len() > MAX_FILES || new.len() >= MAX_NEW || reader.cut;
+    let unpushed_files = files.iter().filter(|f| !f.pushed).count();
     // Newest first: what it's on now is what someone looking in wants.
-    let newest = |a: &serde_json::Value, b: &serde_json::Value| {
-        b["mtime"]
+    let newest = |a: &Changed, b: &Changed| {
+        b.mtime
             .as_u64()
-            .cmp(&a["mtime"].as_u64())
-            .then_with(|| a["path"].as_str().cmp(&b["path"].as_str()))
+            .cmp(&a.mtime.as_u64())
+            .then_with(|| a.path.cmp(&b.path))
     };
     if files.len() > MAX_FILES {
         // What's only here is what a cut mustn't lose.
-        files.sort_by(|a, b| {
-            (a["pushed"] == true)
-                .cmp(&(b["pushed"] == true))
-                .then_with(|| newest(a, b))
-        });
+        files.sort_by(|a, b| a.pushed.cmp(&b.pushed).then_with(|| newest(a, b)));
         files.truncate(MAX_FILES);
     }
     files.sort_by(newest);
+    // Only what's answered has its lines counted, one file in memory at a time.
+    let files: Vec<_> = files
+        .into_iter()
+        .map(|f| {
+            let at = dir.join(&f.path);
+            let count = if f.was.is_some() {
+                Some((0, 0))
+            } else {
+                lines(&c, f.base, (!f.gone).then_some(at.as_path()))
+            };
+            serde_json::json!({
+                "path": f.path, "was": f.was, "added": count.map(|n| n.0), "deleted": count.map(|n| n.1),
+                "gone": f.gone, "new": f.new, "committed": f.committed, "pushed": f.pushed, "mtime": f.mtime,
+            })
+        })
+        .collect();
     let rel = dir.strip_prefix(root).unwrap_or(dir);
     Ok(serde_json::json!({
         "path": rel.to_string_lossy(),
@@ -419,7 +475,7 @@ fn one(root: &Path, dir: &Path) -> Res<serde_json::Value> {
 }
 
 /// How many lines a file gained and lost.
-fn lines(c: &Clone, was: Option<ObjectId>, is: Option<&Held>) -> Option<(u32, u32)> {
+fn lines(c: &Clone, was: Option<ObjectId>, is: Option<&Path>) -> Option<(u32, u32)> {
     let (a, b) = texts(c, was, is)?;
     let input = InternedInput::new(a.as_str(), b.as_str());
     let d = Diff::compute(Algorithm::Histogram, &input);
@@ -458,13 +514,8 @@ pub fn diff(folder: &Path, clone: &str, file: &str) -> Option<(Vec<u8>, bool)> {
     let c = opened(&root, &dir).ok()?;
     // A folder on the way that's a link would read somewhere else.
     let at = dir.join(file);
-    let is = at
-        .parent()
-        .and_then(|p| p.canonicalize().ok())
-        .is_some_and(|p| p.starts_with(&dir))
-        .then(|| read(&at))
-        .flatten();
-    let Some((a, b)) = texts(&c, c.base.get(file).copied(), is.as_ref()) else {
+    let is = within(&dir, file, &mut HashMap::new()).then_some(at.as_path());
+    let Some((a, b)) = texts(&c, c.base.get(file).copied(), is) else {
         return Some((vec![], false));
     };
     let input = InternedInput::new(a.as_str(), b.as_str());
@@ -688,5 +739,45 @@ mod tests {
         run(&app, &["remote", "remove", "origin"]);
         let (a, _) = of("a.txt");
         assert_eq!(a, Some(false.into()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_replaced_with_a_link_isnt_read_through() {
+        let t = made("link");
+        let app = t.join("acme/app");
+        std::fs::create_dir_all(app.join("in")).unwrap();
+        std::fs::write(app.join("in/x.txt"), "x\n").unwrap();
+        run(&app, &["add", "in"]);
+        run(&app, &["commit", "-qm", "Add in"]);
+        // As if it had been on the default branch all along.
+        run(&app, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        let out = t.with_file_name("elsewhere");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("x.txt"), "not its own\n").unwrap();
+        std::fs::remove_dir_all(app.join("in")).unwrap();
+        std::os::unix::fs::symlink(&out, app.join("in")).unwrap();
+        let v = changes(&t);
+        let files = v["clones"][0]["files"].as_array().unwrap();
+        let x = files.iter().find(|f| f["path"] == "in/x.txt").unwrap();
+        assert_eq!((&x["gone"], &x["added"]), (&true.into(), &0.into()));
+        let (d, _) = diff(&t, "acme/app", "in/x.txt").unwrap();
+        assert!(!String::from_utf8(d).unwrap().contains("not its own"));
+    }
+
+    #[test]
+    fn a_look_stops_reading_at_its_limit_and_says_so() {
+        let t = made("limit");
+        let app = t.join("acme/app");
+        let mut r = Reader {
+            left: 9,
+            cut: false,
+        };
+        assert!(r.held(&app.join("a.txt")).unwrap().is_some());
+        assert!(!r.cut);
+        // One byte left, and this one has more.
+        assert_eq!(r.held(&app.join("héllo.txt")), Some(None));
+        assert!(r.cut);
+        assert_eq!(r.held(&app.join("none.txt")), None);
     }
 }
