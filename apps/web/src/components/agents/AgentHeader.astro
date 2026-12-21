@@ -21,7 +21,7 @@ import type { Outran } from "../../lib/account/spend-since";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
-import { agentPath, orgPath, profilePath, repoPath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, orgPath, peoplePath, profilePath, repoPath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
 import { closedThere, goalHref, goalWords, usd, type AgentSession, type Budget } from "../../lib/sessions";
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
@@ -131,6 +131,12 @@ const goal = state.label === "Working" && live !== undefined ? live.goal : null;
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
 // It waits for the viewer's words, which start it as they're sent: waking it without them would only spend.
 const answers = state.state === "asking" && state.label === "Waiting for you" && answerAt !== null;
+// Who can give it the role it lacks, from the repository's name alone: the reader, in their own, by the Access page's form
+// with it filled in; else whoever administers it, whom its People page names. The Access page is only for who may change
+// settings, so a link there would be a 404 to anyone else.
+const owners = [...new Set(noRole.map((r) => r.split("/")[0] ?? ""))];
+const ownOnly = owners.length === 1 && owners[0] === viewer;
+const giveHere = noRole.length === 1 && ownOnly ? `${repoSettingsPath(noRole[0]!, "access")}?${new URLSearchParams({ add: "1", login }).toString()}` : null;
 const ending = live !== undefined && live.state === "stopping";
 const running = state.live && !ending;
 // What it may use: its keys (null: not the viewer's to see) and whether it holds the viewer's Claude login now.
@@ -190,7 +196,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
         <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
       )}
       {state.state === "asking" && noRole.length > 0 && (
-        <p class="ah-wrote ink-links">It has no role yet in {noRole.map((r, i) => <>{i > 0 && (i === noRole.length - 1 ? " or " : ", ")}<a href={repoPath(r)}>{r}</a></>)}. {noRole.length === 1 && noRole[0]!.split("/")[0] === viewer ? <a href={repoSettingsPath(noRole[0]!, "access")}>Give it one</a> : "Someone who administers it can give it one."}</p>
+        <p class="ah-wrote ink-links">It has no role yet in {noRole.map((r, i) => <>{i > 0 && (i === noRole.length - 1 ? " or " : ", ")}<a href={repoPath(r)}>{r}</a></>)}. {giveHere !== null ? <a href={giveHere}>Give it one</a> : ownOnly ? "You can give it one in each repository's Access settings." : noRole.length === 1 ? <>Whoever administers it can give it one: its <a href={peoplePath(noRole[0]!)}>People</a> page says who.</> : "Whoever administers each can give it one, as its People page says."}</p>
       )}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       <p class="ah-line facts-line">
