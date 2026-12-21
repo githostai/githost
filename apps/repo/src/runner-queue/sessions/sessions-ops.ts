@@ -139,15 +139,18 @@ function moveSession(
   return SessionsSql.view(after);
 }
 
-/** A session asleep already sleeps for `why`: said to its agent's Account, unless it was already. */
+/**
+ * A session asleep already sleeps for `why`: said to its agent's Account, unless it was already. The
+ * session as it now is, or undefined when nothing changed.
+ */
 function saySleepsWhy(
   context: Ctx.Context,
   id: string,
   why: string,
   now: number,
-): void {
+): RunnerQueue.QueueSession | undefined {
   const s = SessionsSql.selectSession(context.sql, id);
-  if (s?.state !== "asleep" || s.why === why) return;
+  if (s?.state !== "asleep" || s.why === why) return undefined;
   const after = SessionsSql.updateState(
     context.sql,
     id,
@@ -156,7 +159,9 @@ function saySleepsWhy(
     null,
     why,
   );
-  if (after !== undefined) tellOf(context, after, { why }, now);
+  if (after === undefined) return undefined;
+  tellOf(context, after, { why }, now);
+  return SessionsSql.view(after);
 }
 
 /**

@@ -557,14 +557,22 @@ function finish(
       break;
     case "wake":
       // A wake that failed leaves the session asleep, to be woken again. Its why tells that from a
-      // session that just went to sleep, whose Inbox wakes it at once for what waits.
+      // session that just went to sleep, whose Inbox wakes it at once for what waits. One that failed
+      // before any runner took it (its container couldn't start, or never asked for it) left the
+      // session asleep all along, which a move doesn't tell: it's said to sleep for that why instead.
       moved.push(
         result.ok
           ? move(context, j.session, "running", now, opts)
-          : move(context, j.session, "asleep", now, {
+          : (move(context, j.session, "asleep", now, {
               ...opts,
               why: failed(result),
-            }),
+            }) ??
+              SessionsOps.saySleepsWhy(
+                context,
+                j.session,
+                failed(result),
+                now,
+              )),
       );
       break;
     case "fresh":
