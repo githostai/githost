@@ -910,6 +910,75 @@ function selectFamily(
   };
 }
 
+// ---- closing references (issues-closing.ts) ----
+
+/** The issues among `numbers` here, no pull requests, in the order given. */
+function selectHeads(
+  sql: SqlStorage,
+  numbers: readonly number[],
+): Issues.Head[] {
+  return sql
+    .exec<{
+      readonly number: number;
+      readonly title: string;
+      readonly state: string;
+      readonly stateReason: string | null;
+    }>(
+      "SELECT i.number, i.title, i.state, i.state_reason AS stateReason " +
+        "FROM json_each(?) n CROSS JOIN issues i ON i.number = n.value WHERE i.is_pull = 0 ORDER BY n.key",
+      JSON.stringify(numbers),
+    )
+    .toArray()
+    .map((r) => ({
+      number: r.number,
+      title: r.title,
+      state: oneOf(STATES, r.state, "open"),
+      stateReason: orNull(STATE_REASONS, r.stateReason),
+    }));
+}
+
+/**
+ * The pulls here into `base` among the latest `limit` references to issue `number`, the latest
+ * first, each with its description: a seek on issue_events_xref, whose expressions this repeats.
+ */
+function selectNamingPulls(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  base: string,
+  limit: number,
+): (Issues.ClosingPull & { readonly body: string })[] {
+  return sql
+    .exec<{
+      readonly number: number;
+      readonly title: string;
+      readonly state: string;
+      readonly mergedAt: number | null;
+      readonly draft: number;
+      readonly body: string;
+    }>(
+      "SELECT p.number, p.title, p.state, p.merged_at AS mergedAt, d.draft, p.body " +
+        "FROM (SELECT event_id, json_extract(data, '$.sourceNumber') AS source FROM issue_events " +
+        "WHERE event = 'cross-referenced' AND number = ? AND json_extract(data, '$.sourceRepoId') = ? " +
+        "ORDER BY event_id DESC LIMIT ?) e " +
+        "CROSS JOIN issues p ON p.number = e.source CROSS JOIN pulls d ON d.number = p.number " +
+        "WHERE p.is_pull = 1 AND d.base_ref = ? ORDER BY e.event_id DESC",
+      number,
+      repoId,
+      limit,
+      base,
+    )
+    .toArray()
+    .map((r) => ({
+      number: r.number,
+      title: r.title,
+      state: oneOf(STATES, r.state, "open"),
+      merged: r.mergedAt !== null,
+      draft: r.draft !== 0,
+      body: r.body,
+    }));
+}
+
 // ---- dependencies ----
 
 /** An issue a close counted down, as the count's update returns it. */
@@ -1950,6 +2019,52 @@ function selectLabels(
           ? last.name
           : String(last.labelId)
         : null,
+  };
+}
+
+/** Deleted labels still kept, newest deleted first, through labels_deleted: `limit` and whether more. */
+function selectDeletedLabels(
+  sql: SqlStorage,
+  repoId: number,
+  limit: number,
+): Issues.Restorable<Issues.LabelVal> {
+  const rows = sql
+    .exec<LabelRow>(
+      "SELECT " +
+        LABEL_COLUMNS +
+        " FROM labels l WHERE l.deleted_at IS NOT NULL ORDER BY l.deleted_at DESC LIMIT ?",
+      limit + 1,
+    )
+    .toArray();
+  return {
+    items: rows.slice(0, limit).map((row) => ({
+      ...fromLabelRow(repoId, row),
+      deletedAt: row.deletedAt ?? 0,
+    })),
+    more: rows.length > limit,
+  };
+}
+
+/** Deleted milestones still kept, newest deleted first, through milestones_deleted. */
+function selectDeletedMilestones(
+  sql: SqlStorage,
+  repoId: number,
+  limit: number,
+): Issues.Restorable<Issues.MilestoneVal> {
+  const rows = sql
+    .exec<MilestoneRow>(
+      "SELECT " +
+        MILESTONE_COLUMNS +
+        " FROM milestones m WHERE m.deleted_at IS NOT NULL ORDER BY m.deleted_at DESC LIMIT ?",
+      limit + 1,
+    )
+    .toArray();
+  return {
+    items: rows.slice(0, limit).map((row) => ({
+      ...fromMilestoneRow(repoId, row),
+      deletedAt: row.deletedAt ?? 0,
+    })),
+    more: rows.length > limit,
   };
 }
 
@@ -4498,6 +4613,8 @@ export {
   crossesBelow,
   selectBelow,
   selectFamily,
+  selectHeads,
+  selectNamingPulls,
   hasDependency,
   blocksThrough,
   insertDependency,
@@ -4525,6 +4642,8 @@ export {
   selectLabelByName,
   selectLabelRow,
   selectLabels,
+  selectDeletedLabels,
+  selectDeletedMilestones,
   insertLabel,
   updateLabel,
   markLabelDeleted,

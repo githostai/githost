@@ -2280,7 +2280,7 @@ function framedWorkflows(
           open.toLocaleString("en-US") +
           " open items, and auto-archive works on at most " +
           Projects.MAX_COPIED_ITEMS.toLocaleString("en-US") +
-          " for now."
+          ". It carries on once you've archived some."
         : null)(ProjectsSql.countOpenItems(ctx.sql)),
     // A repository's name is its readers' to see.
     autoAdds: ProjectsSql.selectAutoAdds(ctx.sql)
@@ -4431,8 +4431,8 @@ async function page(
  * page holds those that match: it may hold fewer than `first`, even none, with a cursor to go on from,
  * and `counted` is false, since what matches past it isn't known. So a page reads no more than an
  * unfiltered one, however large the Project (githost#715). A sorted view is cut from the open items
- * the object keeps (selectLiveItems), read whole on the first such read of a wake, until a stored
- * index serves a sort (githost#616); a whole one answers once every owner has (stillChecking).
+ * the object keeps (selectLiveItems), read whole on the first such read of a wake: a stored order
+ * would cost more than it saves (githost#715). A whole one answers once every owner has (stillChecking).
  */
 async function viewItems(
   ctx: ProjectContext,

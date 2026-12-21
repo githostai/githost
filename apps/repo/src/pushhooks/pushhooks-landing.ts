@@ -30,14 +30,18 @@ const UNKNOWN_LANDER =
 /**
  * Why a file landed with this credential couldn't have its hooks start an agent, whoever it was; null:
  * it could. As auth's requireFullCredential judges one: a person's or an agent's own, with no limits of
- * a token's, and never a connector's. An agent's grant is auth's to ask about, as it stands then.
+ * a token's, an app they connected included. An agent's grant is auth's to ask about, as it stands then.
  */
 function cannotStart(act: Acts.Def): string | null {
   const { kind, limited } = act.credential;
   if (act.accountId === null) return UNKNOWN_LANDER;
-  if (kind === "connector")
-    return "register.ts was put in place through a connected app, which can't start an agent: push or merge it again signed in, or with a full-access token";
-  if (kind === "signed-in" || kind === "session" || kind === "browser")
+  // A connected app is its person (githost#583).
+  if (
+    kind === "signed-in" ||
+    kind === "session" ||
+    kind === "browser" ||
+    kind === "connector"
+  )
     return null;
   if (kind !== "token")
     return "register.ts was put in place with no one's own credential, so its hooks can't start an agent: push or merge it again signed in, or with a full-access token";

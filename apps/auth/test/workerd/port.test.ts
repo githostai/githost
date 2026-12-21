@@ -166,16 +166,17 @@ describe("a browser let into a port of an agent's machine", () => {
 
   it("gives a code only to the person's own browser", async () => {
     const session = await world();
-    // Their full-access token is them.
-    expect(
-      (await code(session, {}, "person", await principalSeal("person", "full")))
-        .status,
-    ).toBeLessThan(300);
+    // Their full-access token is them, and so is an app they connected (githost#583): either still
+    // has to bring that browser's own session, which only githost's web Worker has.
     for (const seal of [
-      await principalSeal("person", "fine-grained"),
+      await principalSeal("person", "full"),
       await principalSeal("person", "session", true),
     ])
-      expect((await code(session, {}, "person", seal)).status).toBe(403);
+      expect((await code(session, {}, "person", seal)).status).toBeLessThan(
+        300,
+      );
+    const narrow = await principalSeal("person", "fine-grained");
+    expect((await code(session, {}, "person", narrow)).status).toBe(403);
     // An agent's own credential, at its own Account and at its owner's.
     const agent = await principalSeal("agent", "full");
     expect((await code(session, {}, "agent", agent)).status).toBe(403);

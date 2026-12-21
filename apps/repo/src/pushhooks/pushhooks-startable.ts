@@ -224,8 +224,8 @@ async function landingLines(
 
 /**
  * The reader of a request: who it's signed in as, on a credential that could start an agent by hand
- * (signed in, an agent's session, a full-access token). Else null, for whom nothing is said: a
- * fine-grained token or a connected app reaches what it was given, and an agent's state isn't the
+ * (signed in, an agent's session, a full-access token, an app a person connected). Else null, for whom
+ * nothing is said: a fine-grained token reaches what it was given, and an agent's state isn't the
  * repository's (requireFullCredential draws the same line).
  */
 function readerOf(access: Pick<Repo.ContextAccess, "claims">): Reader {
@@ -236,7 +236,8 @@ function readerOf(access: Pick<Repo.ContextAccess, "claims">): Reader {
     (c.credential.kind === "signed-in" ||
       c.credential.kind === "session" ||
       c.credential.kind === "browser" ||
-      c.credential.kind === "token");
+      c.credential.kind === "token" ||
+      c.credential.kind === "connector");
   return full && c.id > 0
     ? { id: c.id, kind: c.kind === "agent" ? "agent" : "user" }
     : null;

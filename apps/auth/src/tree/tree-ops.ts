@@ -781,9 +781,8 @@ async function adopt(
         "An agent doesn't adopt agents: its owner, or an owner of the org that owns it, does",
       );
   } else if (
-    principal.kind !== "user" ||
-    (!AccountOps.isPersonOwner(access) &&
-      !(await AccountOps.isOrgOwner(access)))
+    !AccountOps.isPersonOwner(access) &&
+    !(await AccountOps.isOrgOwner(access))
   )
     throw forbidden(
       "Only its owner, or an owner of the org that owns it, adopts an agent",

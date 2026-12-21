@@ -238,12 +238,6 @@ function keep(
  */
 function requireHome(access: Tenant.ContextAccess): Principal {
   const p = TenantAuth.principalOf(access);
-  if (p.kind === "connector")
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message: "A user status is a person's or an agent's own",
-    });
   // An expired grant is 401 here, as everywhere the agent acts.
   TenantAuth.reposWithin(access, p);
   const home = p.kind === "agent" ? p.owner : p.id;
