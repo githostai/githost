@@ -13,6 +13,7 @@ import {
 } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { isInt, isObject, isStr } from "../tenant-parse.ts";
+import type * as Tenant from "../tenant.ts";
 import type * as Reach from "./reach.ts";
 
 const PERMISSIONS: readonly string[] = GRANT_PERMISSIONS;
@@ -105,10 +106,27 @@ function stopOf(v: unknown): Reach.AgentStop | null | undefined {
 }
 
 /** What auth tells the home of an agent revoked or retired: a grant of nothing. */
-const isNoGrant = (grant: Reach.AgentGrant): boolean =>
-  grant.repos !== "all" &&
+const isNoGrant = (grant: Reach.ServedGrant): boolean =>
+  Array.isArray(grant.repos) &&
   grant.repos.length === 0 &&
   Object.keys(grant.scopes).length === 0;
+
+/**
+ * A stored grant as its home answers it (Reach.ServedGrant): an organization's own agent works where it holds a
+ * role, whatever its list says. One that names nothing stays so: it's what a revoked or retired agent has
+ * (isCutOff), and its roles wait for a restore. One heard before its turn (`early`) keeps its list, a cap
+ * until its rows follow it (ReachOps.narrowTo).
+ */
+function served(
+  kind: Tenant.Kind,
+  grant: Reach.AgentGrant | null,
+  early: boolean,
+): Reach.ServedGrant | null {
+  if (grant === null || kind !== "Organization") return grant;
+  if (grant.repos !== "all" && (early || grant.repos.length === 0))
+    return grant;
+  return { ...grant, repos: "roles" };
+}
 
 /** The patterns both lists allow for sure: those named in both, or none where one excludes. */
 function patternsInBoth(
@@ -170,6 +188,35 @@ function narrowerOf(
 const lastInTurn = (text: string): Reach.AgentGrant | null | undefined =>
   text === "null" ? null : storedGrant(text);
 
+/**
+ * What a home keeps of the last grant that allowed something, as its agent is told of `next`, one that
+ * allows nothing (ended, or unreadable): what comes after takes away only what that one named and it doesn't
+ * (AccessSetOps.regranted), so a restore keeps a role a person gave beyond the list. The first of a run of
+ * them keeps it, with what the agent made until then, and one that allows something ends the run, in its
+ * turn (`early`: it isn't yet).
+ */
+function beforeOf(
+  old:
+    | { readonly limits: string | null; readonly before: string | null }
+    | undefined,
+  inTurn: string | undefined,
+  next: Reach.AgentGrant | null | "unreadable",
+  early: boolean,
+): string | null {
+  const kept = old?.before ?? null;
+  if (next !== "unreadable" && (next === null || !isNoGrant(next)))
+    return early ? kept : null;
+  // Its first, as a restore makes an agent: no grant has given it anything yet.
+  if (old === undefined)
+    return next === "unreadable" ? null : JSON.stringify(next);
+  if (kept !== null) return kept;
+  const was =
+    inTurn === undefined ? storedGrant(old.limits) : lastInTurn(inTurn);
+  return was === undefined || (was !== null && isNoGrant(was))
+    ? null
+    : JSON.stringify(was);
+}
+
 /** A stored row's `limits` column: its JSON, or NULL for unrestricted. */
 function storedGrant(
   limits: string | null,
@@ -189,14 +236,14 @@ function storedGrant(
  * what its home is told while it's revoked or retired. One that doesn't read allows nothing either.
  */
 function isCutOff(held: {
-  readonly grant: Reach.AgentGrant | null | undefined;
+  readonly grant: Reach.ServedGrant | null | undefined;
   readonly stopped: Reach.AgentStop | null;
 }): boolean {
   const { grant, stopped } = held;
   return (
     stopped !== null ||
     grant === undefined ||
-    (grant !== null && grant.repos !== "all" && grant.repos.length === 0)
+    (grant !== null && Array.isArray(grant.repos) && grant.repos.length === 0)
   );
 }
 
@@ -215,12 +262,14 @@ function noGrant(): never {
 }
 
 export {
+  beforeOf,
   grantOf,
   isCutOff,
   isNoGrant,
   lastInTurn,
   narrowerOf,
   noGrant,
+  served,
   stopOf,
   storedGrant,
 };

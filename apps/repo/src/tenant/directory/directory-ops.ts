@@ -49,7 +49,11 @@ function grantedIds(
   const grant = reader.grant;
   if (grant !== null && grant.expiresAt !== null && grant.expiresAt <= now)
     return [];
-  const byGrant = grant === null || grant.repos === "all" ? null : grant.repos;
+  // An organization's own agent's list is its roles: each read ranks it.
+  const byGrant =
+    grant === null || grant.repos === "all" || grant.repos === "roles"
+      ? null
+      : grant.repos;
   const byToken = reader.tokenRepos;
   if (byGrant === null) return byToken;
   if (byToken === null) return byGrant;

@@ -18491,6 +18491,7 @@ describe("the record of who was given access", () => {
             resumedAt: null,
             endedAt: null,
             inTurn: null,
+            before: null,
           });
         }
       },

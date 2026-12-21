@@ -357,8 +357,8 @@ async function signature(
     grant:
       reader.grant === null
         ? null
-        : reader.grant.repos === "all"
-          ? "all"
+        : reader.grant.repos === "all" || reader.grant.repos === "roles"
+          ? reader.grant.repos
           : sorted(reader.grant.repos),
     token: reader.tokenRepos === null ? null : sorted(reader.tokenRepos),
     // Which events a narrowed reader is shown; the same for two who lack the same.

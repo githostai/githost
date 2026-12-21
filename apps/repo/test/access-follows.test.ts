@@ -494,7 +494,7 @@ describe("an organization's agent's grant, heard before its turn", () => {
               ? 3
               : 1,
     );
-  /** The same for the grant held here, whatever the agent's rows say. */
+  /** The same for what it may do here now: a grant heard early by its list, one in its turn by its roles. */
   const caps = async (
     id: number,
     base: Reach.Role | null,
@@ -507,8 +507,18 @@ describe("an organization's agent's grant, heard before its turn", () => {
         },
       },
     );
-    const body: { readonly grant?: Reach.AgentGrant | null } = await res.json();
-    return levels(res.status === 200 ? body.grant : undefined, base);
+    const body: { readonly grant?: Reach.ServedGrant | null } =
+      await res.json();
+    const grant = res.status === 200 ? body.grant : undefined;
+    if (grant === undefined || grant === null) return levels(grant, base);
+    const { repos } = grant;
+    if (repos !== "roles") return levels({ ...grant, repos }, base);
+    // Not held early: its roles say where it works.
+    const most = levels({ ...grant, repos: "all" }, base);
+    const held = await answers(id);
+    return most.map((level, i) =>
+      Math.min(level, { read: 1, write: 3 }[String(held[i])] ?? 0),
+    );
   };
   const within = (
     held: readonly number[],
@@ -988,17 +998,16 @@ describe("an organization's agent's grant, cleared or first set", () => {
 });
 
 describe("a role given by hand to an organization's agent", () => {
-  it("is refused where its grant would leave it without effect, and holds once the grant takes it", async () => {
+  it("holds beyond its grant's list, and is refused above what the grant's permissions give", async () => {
     const gives = async (repoId: number, to: Reach.Role): Promise<unknown> =>
       give(MAKER, repoId, to).then(
         () => "given",
         (error: unknown) => String(error),
       );
     await made(MAKER, grantOf([R1, R2]));
-    expect(await gives(R3, "read")).toMatch(
-      /422 .*outside-grant.*the grant gives it write here/,
-    );
-    expect(await role(MAKER, R3)).toBe(null);
+    // Beyond its list, which only says what its grant gave it: the role is what it has (githost#609).
+    expect(await gives(R3, "read")).toBe("given");
+    expect(await role(MAKER, R3)).toBe("read");
     expect(await gives(R1, "admin")).toMatch(
       /422 .*above-grant.*at most write/,
     );
@@ -1009,6 +1018,90 @@ describe("a role given by hand to an organization's agent", () => {
     await granted(MAKER, grantOf([R1, R2, R3]));
     expect(await role(MAKER, R3)).toBe("read");
     expect(await role(MAKER, R1)).toBe("write");
+  });
+
+  it("beyond the list, outlasts a grant sent again, heard twice, widened or narrowed", async () => {
+    await made(MAKER, grantOf([R1]));
+    await give(MAKER, R3, "write");
+    const seq = (at.get(MAKER) ?? 0) + 1;
+    await granted(MAKER, grantOf([R1]));
+    await deliver({ kind: "account", id: MAKER }, [
+      {
+        type: "account/grant",
+        seq,
+        at: 0,
+        accountId: MAKER,
+        version: seq,
+        grant: grantOf([R1]),
+        stopped: null,
+      },
+    ]);
+    await drain();
+    expect(await role(MAKER, R3)).toBe("write");
+    await granted(MAKER, grantOf([R1, R2]));
+    await granted(MAKER, grantOf([R2]));
+    await drain();
+    expect(await role(MAKER, R1)).toBe(null);
+    expect(await role(MAKER, R2)).toBe("write");
+    expect(await role(MAKER, R3)).toBe("write");
+    // Its permissions still bound every role it has.
+    await granted(MAKER, grantOf([R2], "read"));
+    await drain();
+    expect(await role(MAKER, R3)).toBe("read");
+    // One the grant didn't give isn't raised with it.
+    await granted(MAKER, grantOf([R2]));
+    await drain();
+    expect(await role(MAKER, R2)).toBe("write");
+    expect(await role(MAKER, R3)).toBe("read");
+  });
+
+  it("beyond the list, is taken once its grant has named the repository and no longer does", async () => {
+    await made(MAKER, grantOf([R1]));
+    await give(MAKER, R3, "read");
+    await granted(MAKER, grantOf([R1, R3]));
+    await granted(MAKER, grantOf([R1]));
+    await drain();
+    expect(await role(MAKER, R3)).toBe(null);
+  });
+
+  it("beyond the list, is there again after a revoke and a restore, and one taken by hand isn't", async () => {
+    await made(MAKER, grantOf([R1, R2]));
+    await give(MAKER, R3, "write");
+    await takeOff(MAKER, R2);
+    await granted(MAKER, NOTHING);
+    // Told of its end twice, as a retired agent that's then revoked is.
+    await granted(MAKER, NOTHING);
+    await granted(MAKER, grantOf([R1, R2]));
+    await drain();
+    expect(await role(MAKER, R1)).toBe("write");
+    expect(await role(MAKER, R2)).toBe(null);
+    expect(await role(MAKER, R3)).toBe("write");
+    // Narrowed while it's revoked: only what the list named goes.
+    await granted(MAKER, NOTHING);
+    await granted(MAKER, grantOf([R2]));
+    await drain();
+    expect(await role(MAKER, R1)).toBe(null);
+    expect(await role(MAKER, R3)).toBe("write");
+  });
+
+  it("before the grant a backup's restore gives it last, stays", async () => {
+    await made(MAKER, NOTHING);
+    await give(MAKER, R1, "write");
+    await give(MAKER, R3, "write");
+    await granted(MAKER, grantOf([R1]));
+    await drain();
+    expect(await role(MAKER, R1)).toBe("write");
+    expect(await role(MAKER, R3)).toBe("write");
+  });
+
+  it("on every repository, outlasts a grant that names some", async () => {
+    await made(MAKER, grantOf([R1]));
+    await all("PUT", MAKER, "read");
+    await granted(MAKER, grantOf([R1]));
+    await granted(MAKER, grantOf([R1, R2]));
+    await drain();
+    expect(await role(MAKER, R2)).toBe("write");
+    expect(await role(MAKER, R3)).toBe("read");
   });
 
   it("holds below what its maker has, and keeps its branch limit", async () => {

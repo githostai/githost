@@ -4780,7 +4780,11 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
     grant:
       grant === undefined || grant === null
         ? null
-        : { repos: grant.repos, refs: grant.refs, paths: grant.paths },
+        : {
+            repos: AgentsOps.isOrgAgent(context) ? "roles" : grant.repos,
+            refs: grant.refs,
+            paths: grant.paths,
+          },
     session:
       live === undefined
         ? null
