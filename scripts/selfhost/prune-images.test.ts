@@ -7,6 +7,8 @@ import {
   isOurs,
   KEEP_DAYS,
   prunable,
+  tagged,
+  untagged,
 } from "./prune-images.ts";
 
 const sha = (c: string) => `sha256:${c.repeat(64)}`;
@@ -74,12 +76,13 @@ function account(over: Record<string, CfResult> = {}) {
   };
 }
 
+const atOnce = () => Promise.resolve();
+
 void describe("imagesInUse", () => {
   void it("reads every Worker, running container and saved disk, every page", async () => {
-    assert.deepEqual(
-      [...(await imagesInUse(account()))].sort(),
-      ["1", "2", "3", "4", "5", "6", "7"].map(sha),
-    );
+    const used = await imagesInUse(account(), atOnce);
+    assert.deepEqual([...used.refs].sort(), ["1", "2", "3", "4", "5"].map(ref));
+    assert.deepEqual([...used.disks].sort(), ["6", "7"].map(sha));
   });
 
   const failed: CfResult = { code: 1, stdout: "", stderr: "[10000] no" };
@@ -109,8 +112,43 @@ void describe("imagesInUse", () => {
     },
   }))
     void it(`stops when it can't read ${what}`, async () => {
-      await assert.rejects(imagesInUse(account(over)));
+      await assert.rejects(imagesInUse(account(over), atOnce));
     });
+
+  void it("counts a disk saved as its container stopped, listed only a while later", async () => {
+    const none = ok([], {});
+    const over: Record<string, CfResult> = {
+      "containers applications instances list --application-id app --state active --per-page 100":
+        none,
+      "containers snapshots list --per-page 100": none,
+    };
+    const run = account(over);
+    let listed = false;
+    const used = await imagesInUse(
+      (args) =>
+        listed && args[1] === "snapshots"
+          ? Promise.resolve(ok([{ image_digest: sha("8") }], {}))
+          : run(args),
+      () => {
+        listed = true;
+        return Promise.resolve();
+      },
+    );
+    assert.equal(used.disks.has(sha("8")), true);
+  });
+
+  void it("stops when no Worker names an image", async () => {
+    await assert.rejects(
+      imagesInUse(
+        account({
+          "workers versions list --worker a --per-page 10": ok([version("a2")]),
+          "workers versions get old --worker b": ok(version("old")),
+        }),
+        atOnce,
+      ),
+      /no Worker in the account names an image/,
+    );
+  });
 });
 
 void describe("prunable", () => {
@@ -136,11 +174,16 @@ void describe("prunable", () => {
     tag: t,
   }));
 
+  const inUse = (refs: string[], disks: string[] = []) => ({
+    refs: new Set(refs.map(ref)),
+    disks: new Set(disks.map(sha)),
+  });
+  const old1 = [{ repo: "githost-agent", tag: tag("a"), digest: sha("a") }];
+
   void it("takes only what's old and unused", async () => {
-    assert.deepEqual(
-      await prunable(reg, "acc", all, new Set([sha("b")]), now),
-      [{ repo: "githost-agent", tag: tag("a"), digest: sha("a") }],
-    );
+    const ours = await tagged(reg, "acc", all);
+    for (const used of [inUse(["b"]), inUse([], ["b"])])
+      assert.deepEqual(await prunable(reg, "acc", ours, used, now), old1);
   });
 
   void it("leaves tags that aren't githost's", async () => {
@@ -148,15 +191,25 @@ void describe("prunable", () => {
       { repo: "cs-trial", tag: tag("a") },
       { repo: "githost-agent", tag: "latest" },
     ];
-    assert.deepEqual(await prunable(reg, "acc", others, new Set(), now), []);
+    assert.deepEqual(await tagged(reg, "acc", others), []);
   });
 
   void it("stops when an image can't be read", async () => {
-    const broken = {
-      ...reg,
-      manifest: () => Promise.reject(new Error("503")),
-    };
-    await assert.rejects(prunable(broken, "acc", all, new Set(), now));
+    const no = () => Promise.reject(new Error("503"));
+    await assert.rejects(tagged({ manifest: no }, "acc", all));
+    const ours = await tagged(reg, "acc", all);
+    await assert.rejects(
+      prunable({ created: no }, "acc", ours, inUse([]), now),
+    );
+  });
+
+  void it("names what's in use that no tag names, and not another program's", async () => {
+    const used = inUse(["b", "f"], ["a", "9"]);
+    used.refs.add(`registry.cloudflare.com/acc/githost-probe@${sha("8")}`);
+    assert.deepEqual(untagged(used, await tagged(reg, "acc", all)), {
+      refs: [`githost-agent@${sha("f")}`],
+      disks: [sha("9")],
+    });
   });
 });
 
