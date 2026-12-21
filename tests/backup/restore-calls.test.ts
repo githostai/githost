@@ -1,9 +1,11 @@
 // `node --test tests/backup/restore-calls.test.ts`: the restore's claim reaches the requests a restore
 // makes (apps/api/src/admin/instance-restore.ts RESTORE_CALLS) and nothing else, whatever the claim.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { importIssuerKeys, openClaims } from "../../packages/lib/src/claims.ts";
 import { HttpError } from "../../packages/lib/src/http-error.ts";
+import { limitsOf } from "../../packages/lib/src/limits.ts";
 import { INSTANCE_RESTORE } from "../../packages/lib/src/restore-run.ts";
 import {
   isRestoreCall,
@@ -117,7 +119,8 @@ async function engineClaim(path: string, method = "GET"): Promise<RestoreCall> {
       SERVICE_KEYS: TEST_KEYS.apiPrivate,
       EngineService: unreachable,
       AuthService: unreachable,
-      CredentialLimiter: unreachable,
+      // Every limit admits: what's asked past the claim is the engine.
+      LimitDomain: limitsOf({}, { limit: async () => ({ success: true }) }),
     } as RestoreCall["env"],
     request: new Request(`https://api.test${path}`, {
       method,

@@ -437,6 +437,13 @@ function parseEvent(v: unknown): StreamEvent | null {
         (v.asksThing === undefined ||
           v.asksThing === null ||
           (isStr(v.asksThing) && v.asksThing.length <= MAX_ASK_PART)) &&
+        (v.asksMachine === undefined ||
+          v.asksMachine === null ||
+          (isStr(v.asksMachine) && v.asksMachine.length <= MAX_ASK_PART)) &&
+        (v.asksMachineName === undefined ||
+          v.asksMachineName === null ||
+          (isStr(v.asksMachineName) &&
+            v.asksMachineName.length <= MAX_ASK_PART)) &&
         (v.goal === null || (isStr(v.goal) && v.goal.length <= MAX_GOAL))
         ? {
             ...base,
@@ -466,6 +473,14 @@ function parseEvent(v: unknown): StreamEvent | null {
               v.asks === undefined || v.asks === null
                 ? null
                 : (v.asksThing ?? null),
+            asksMachine:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksMachine ?? null),
+            asksMachineName:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksMachineName ?? null),
             goal: v.goal,
             stopped,
           }
@@ -1016,6 +1031,8 @@ function applyEvent(
           on: e.asksOn,
           repoId: e.asksRepo,
           thing: e.asksThing,
+          machine: e.asksMachine,
+          machineName: e.asksMachineName,
         },
         e.stopped,
         e.at,

@@ -81,8 +81,8 @@ import { ADMIN_AUTH, ORIGIN, call, lastStatus } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
 
-/** An authenticated caller's fixed calls (routes.ts CALLER_CALLS): the limiter and auth (3), and found()'s retry. */
-const CALLER = 3 + FOUND_RETRIES;
+/** An authenticated caller's fixed calls (routes.ts CALLER_CALLS): a limiter or auth's charge, and auth's verify (2), and found()'s retry. */
+const CALLER = 2 + FOUND_RETRIES;
 
 function boundOf(method: string, path: string): number {
   const route = API_ROUTES.find((r) => r.method === method && r.path === path);
@@ -5532,7 +5532,7 @@ describe("each route's subrequest bound", () => {
       expect(covered.has(r.method + " " + r.path), r.path).toBe(true);
   });
 
-  it("the notifications area's bounds are the caller's 3 and rest's own BOUNDS", () => {
+  it("the notifications area's bounds are the caller's 2 and rest's own BOUNDS", () => {
     const B = NotificationsRest.BOUNDS;
     expect(
       Object.fromEntries(
@@ -5563,7 +5563,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("deleted repositories: the caller's 3 and rest's deleted BOUNDS", () => {
+  it("deleted repositories: the caller's 2 and rest's deleted BOUNDS", () => {
     const B = DeletedRest.BOUNDS;
     expect(
       Object.fromEntries(
@@ -5581,7 +5581,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("the caller's own agents: the caller's 3 and rest's agents BOUNDS", () => {
+  it("the caller's own agents: the caller's 2 and rest's agents BOUNDS", () => {
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => userAgentsRoute(r.method + " " + r.path)).map(
@@ -5607,7 +5607,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("codespaces: the caller's 3 and rest's codespaces BOUNDS", () => {
+  it("codespaces: the caller's 2 and rest's codespaces BOUNDS", () => {
     const B = CodespacesRest.BOUNDS;
     expect(
       Object.fromEntries(
@@ -5631,7 +5631,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("the caller's own Inbox: the caller's 3 and rest's push and watches BOUNDS", () => {
+  it("the caller's own Inbox: the caller's 2 and rest's push and watches BOUNDS", () => {
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => userInboxRoute(r.path)).map((r) => [
@@ -5656,12 +5656,12 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("GitHub's org writes are the caller's 3 and org-v3's own BOUNDS", () => {
+  it("GitHub's org writes are the caller's 2 and org-v3's own BOUNDS", () => {
     for (const [method, route, , , bound] of ORG_V3)
       expect(boundOf(method, route), method + " " + route).toBe(CALLER + bound);
   });
 
-  it("Projects' bounds are the caller's 3 and projects-ops' BOUNDS", () => {
+  it("Projects' bounds are the caller's 2 and projects-ops' BOUNDS", () => {
     const B = ProjectsOps.BOUNDS;
     for (const r of REST_ROUTES.filter((x) => projectsRoute(x.path)))
       expect(r.subrequests, r.method + " " + r.path).toBe(
@@ -5682,7 +5682,7 @@ describe("each route's subrequest bound", () => {
       );
   });
 
-  it("REST's bounds are the caller's 3 and rest's own BOUNDS", () => {
+  it("REST's bounds are the caller's 2 and rest's own BOUNDS", () => {
     expect(
       Object.fromEntries(
         REST_ROUTES.filter(
@@ -5708,8 +5708,9 @@ describe("each route's subrequest bound", () => {
     ).toEqual({
       "/api/v3": CALLER,
       "/api/v3/orgs/:org/audit-log": CALLER + OrgPeople.ROUTE_CALLS.auditLog,
-      // The organization, the shared copy, and on a miss its Tenant, the names and keeping it.
-      "/api/v3/orgs/:org/agents/now": CALLER + 5,
+      // The organization, the shared copy, and on a miss its Tenant, the names and keeping it; and a
+      // stranger's NowLimiter, past the caller's.
+      "/api/v3/orgs/:org/agents/now": CALLER + 6,
       "/api/v3/user": CALLER + Users.BOUNDS.getViewer,
       "/api/v3/user/plan": CALLER + Plans.BOUNDS.viewerPlan,
       "/api/v3/users/:username": CALLER + Users.BOUNDS.getUser,
@@ -6260,34 +6261,34 @@ describe("each route's subrequest bound", () => {
       "PUT /tunnels/:tunnel_id/ports/:port": 1,
       "DELETE /tunnels/:tunnel_id/ports/:port": 1,
       "GET /acceptance/repos/:name/log": 2,
-      "GET /api/admin/repos": 5 + FOUND_RETRIES,
-      "POST /api/admin/repos": 6 + FOUND_RETRIES,
-      "GET /api/admin/export/accounts": 6 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/kept/expire": 6 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/retell": 6 + FOUND_RETRIES,
-      "GET /api/admin/repos/:repo/retell": 6 + FOUND_RETRIES,
-      "GET /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
-      "GET /api/admin/repos/:repo/check": 6 + FOUND_RETRIES,
-      "PUT /api/admin/repos/:repo/grants/:login": 7 + FOUND_RETRIES,
+      "GET /api/admin/repos": 4 + FOUND_RETRIES,
+      "POST /api/admin/repos": 5 + FOUND_RETRIES,
+      "GET /api/admin/export/accounts": 5 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/kept/expire": 5 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/retell": 5 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/retell": 5 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/reclaim": 5 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/reclaim": 5 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/check": 5 + FOUND_RETRIES,
+      "PUT /api/admin/repos/:repo/grants/:login": 6 + FOUND_RETRIES,
       // The owner, its Tenant, the names and the givers' trees.
       "GET /api/admin/accounts/:login/agents-all": CALLER + 5,
-      "PUT /api/admin/accounts/:login/agents/:agent/all": 7 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/statuses/names": 6 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/agents/:agent/all": 6 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/statuses/names": 5 + FOUND_RETRIES,
       // An account's administration: the caller, the site-admin check, the directory and one call,
       // the places' PUT once for each number it sets.
-      "GET /api/admin/accounts/:login/refused": 6 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:login/refused/replay": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/caps": 6 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/caps": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/plan": 6 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/plan": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/places": 6 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/places": 7 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/machines": 6 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/machines": 6 + FOUND_RETRIES,
-      "PATCH /api/admin/users/:login/rate_limit": 6 + FOUND_RETRIES,
-      "GET /api/admin/users/:login/notification-stats": 6 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/refused": 5 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/refused/replay": 5 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/caps": 5 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/caps": 5 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/plan": 5 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/plan": 5 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/places": 5 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/places": 6 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/machines": 5 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/machines": 5 + FOUND_RETRIES,
+      "PATCH /api/admin/users/:login/rate_limit": 5 + FOUND_RETRIES,
+      "GET /api/admin/users/:login/notification-stats": 5 + FOUND_RETRIES,
       "POST /api/admin/orgs": CALLER + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members":
         CALLER + AdminOrgs.ROUTE_CALLS.members,
@@ -6302,60 +6303,60 @@ describe("each route's subrequest bound", () => {
         CALLER + AdminOrgs.ROUTE_CALLS.grantTeam,
       "PUT /api/admin/orgs/:org/members/:login":
         CALLER + AdminOrgs.ROUTE_CALLS.restoreMember,
-      "POST /api/admin/accounts/:login/identities": 4 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:name/revoke": 6 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/identities": 3 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:name/revoke": 5 + FOUND_RETRIES,
       "GET /api/admin/orgs/without-owner":
-        4 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
+        3 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
       "GET /api/admin/accounts/:login/owns-alone":
-        5 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
+        4 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
       // The caller's, auth's site-admin, the directory, the Tenant.
-      "GET /api/admin/accounts/:login/statuses": 6 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:login/statuses": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/audit/names": 6 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:login/settings": 6 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/statuses": 5 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/statuses": 5 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/audit": 5 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/audit/names": 5 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/audit": 5 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/settings": 5 + FOUND_RETRIES,
       // The caller's, auth's site-admin, the directory three times (the agent, its owner, the repositories), its home.
-      "PUT /api/admin/accounts/:login/home": 8 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/home": 7 + FOUND_RETRIES,
       // The caller's and auth's ids-above.
-      "POST /api/admin/ids-above": 4 + FOUND_RETRIES,
-      "GET /api/admin/orgs/:org/invitations": 7 + FOUND_RETRIES,
-      "POST /api/admin/orgs/:org/invitations": 6 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/invitations": 7 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/makers": 6 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/grant": 8 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:name": 6 + FOUND_RETRIES,
-      "POST /api/admin/pitr": 12 + FOUND_RETRIES,
-      "GET /api/admin/backup": 5 + FOUND_RETRIES,
-      "GET /api/admin/projects": 5 + FOUND_RETRIES,
-      "POST /api/admin/projects/:id/export": 6 + FOUND_RETRIES,
-      "GET /api/admin/projects/:id/export/:export": 5 + FOUND_RETRIES,
+      "POST /api/admin/ids-above": 3 + FOUND_RETRIES,
+      "GET /api/admin/orgs/:org/invitations": 6 + FOUND_RETRIES,
+      "POST /api/admin/orgs/:org/invitations": 5 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/invitations": 6 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/makers": 5 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/grant": 7 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:name": 5 + FOUND_RETRIES,
+      "POST /api/admin/pitr": 11 + FOUND_RETRIES,
+      "GET /api/admin/backup": 4 + FOUND_RETRIES,
+      "GET /api/admin/projects": 4 + FOUND_RETRIES,
+      "POST /api/admin/projects/:id/export": 5 + FOUND_RETRIES,
+      "GET /api/admin/projects/:id/export/:export": 4 + FOUND_RETRIES,
       "GET /api/admin/projects/:id/export/:export/tables/:table":
-        5 + FOUND_RETRIES,
-      "DELETE /api/admin/projects/:id/export/:export": 5 + FOUND_RETRIES,
-      "POST /api/admin/projects/restore": 5 + FOUND_RETRIES,
+        4 + FOUND_RETRIES,
+      "DELETE /api/admin/projects/:id/export/:export": 4 + FOUND_RETRIES,
+      "POST /api/admin/projects/restore": 4 + FOUND_RETRIES,
       "POST /api/admin/projects/:id/restore/:restore/tables/:table":
-        5 + FOUND_RETRIES,
-      "POST /api/admin/projects/:id/restore/:restore/commit": 5 + FOUND_RETRIES,
+        4 + FOUND_RETRIES,
+      "POST /api/admin/projects/:id/restore/:restore/commit": 4 + FOUND_RETRIES,
       "POST /api/admin/projects/:id/restore/:restore/repositories/:repo":
-        5 + FOUND_RETRIES,
-      "DELETE /api/admin/projects/:id/restore/:restore": 5 + FOUND_RETRIES,
-      "POST /api/admin/backup": 5 + FOUND_RETRIES,
-      "GET /api/admin/restore": 5 + FOUND_RETRIES,
-      "POST /api/admin/restore": 5 + FOUND_RETRIES,
-      "GET /api/admin/instance": 5 + FOUND_RETRIES,
-      "POST /api/admin/signin/links": 4 + FOUND_RETRIES,
-      "DELETE /api/admin/signin/links/:login": 4 + FOUND_RETRIES,
-      "GET /api/admin/signin": 5 + FOUND_RETRIES,
-      "PUT /api/admin/signin": 4 + FOUND_RETRIES,
-      "POST /api/admin/signin/invites": 5 + FOUND_RETRIES,
+        4 + FOUND_RETRIES,
+      "DELETE /api/admin/projects/:id/restore/:restore": 4 + FOUND_RETRIES,
+      "POST /api/admin/backup": 4 + FOUND_RETRIES,
+      "GET /api/admin/restore": 4 + FOUND_RETRIES,
+      "POST /api/admin/restore": 4 + FOUND_RETRIES,
+      "GET /api/admin/instance": 4 + FOUND_RETRIES,
+      "POST /api/admin/signin/links": 3 + FOUND_RETRIES,
+      "DELETE /api/admin/signin/links/:login": 3 + FOUND_RETRIES,
+      "GET /api/admin/signin": 4 + FOUND_RETRIES,
+      "PUT /api/admin/signin": 3 + FOUND_RETRIES,
+      "POST /api/admin/signin/invites": 4 + FOUND_RETRIES,
       "GET /api/instance": 2,
       "GET /api/instance/backup": 2,
       "GET /api/v3": CALLER,
       "GET /api/me": CALLER + Me.BOUNDS.viewerMe,
-      "PUT /api/admin/instance": 4 + FOUND_RETRIES,
+      "PUT /api/admin/instance": 3 + FOUND_RETRIES,
       "GET /api/events": CALLER + Events.BOUNDS.feed,
-      "GET /api/admin/accounts/:name": 11 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:name": 10 + FOUND_RETRIES,
       "GET /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "PUT /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name": CALLER + 2,
