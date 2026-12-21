@@ -3,7 +3,7 @@
 // encoded (`staging%2Feu`).
 //
 // Bounds: each route makes can()'s one Tenant call; a create naming a commit by an id no branch is at
-// one more, the engine's reach of it.
+// the engine's reach of it besides, at most 2.
 import {
   anonymous,
   job,
@@ -13,6 +13,7 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 import { MAX_SKIP } from "@githost/lib/page-skip";
+import { TIP_ROWS } from "../objects/objects.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -55,12 +56,12 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/deployments",
     accepts: callers,
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "Deployments.Create → 201 Deployments.Val (deployments:write): the commit its ref names (a commit's id no branch is at, the engine's reach, 1), to its environment, made when new. 422 a ref naming no commit here; 409 a required context not passing.",
+      "Deployments.Create → 201 Deployments.Val (deployments:write): the commit its ref names (a commit's id no branch is at, the engine's reach, ≤2), to its environment, made when new. 422 a ref naming no commit here; 409 a required context not passing.",
     // Measured at 13 read and 4 written. Its required contexts are read from the commit's own
     // statuses and checks (tests/system/rows.json).
-    rows: { read: 17, written: 5 },
+    rows: { read: 17, written: 5, each: TIP_ROWS },
   },
   {
     aspect: "deployments",
