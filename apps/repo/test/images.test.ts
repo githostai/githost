@@ -137,9 +137,7 @@ function fakes(
         settle: async (_t, b) => {
           calls.push(
             "settle " +
-              b.id +
-              " " +
-              String(b.bytes) +
+              String(b.stored?.bytes ?? "-") +
               " " +
               (b.reservationId ?? "-"),
           );
@@ -389,15 +387,7 @@ describe("images", () => {
 
     // Its settle, queued in the reserve's transaction, reaches the owner's Tenant.
     await runDurableObjectAlarm(stub);
-    expect(f.calls).toContain(
-      "settle image:" +
-        String(repoId) +
-        ":" +
-        image.imageId +
-        " " +
-        String(PNG.length) +
-        " res-1",
-    );
+    expect(f.calls).toContain("settle " + String(PNG.length) + " res-1");
   });
 
   it("refuses what isn't a PNG, JPEG, GIF or WebP by its bytes, before anything is reserved", async () => {
@@ -734,7 +724,7 @@ describe("images", () => {
       line,
     ]);
     for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
-    expect(f.calls.some((c) => c.startsWith("settle image:"))).toBe(true);
+    expect(f.calls.some((c) => c.startsWith("settle "))).toBe(true);
     expect(f.calls.filter((c) => c.startsWith("count"))).toEqual([]);
   });
 
@@ -876,16 +866,14 @@ describe("images", () => {
       sql.exec("UPDATE images SET payer_id = NULL");
     });
     expect(await remove(stub, OWNER, imageId)).toBe(204);
+    // Told with the hour's other changes, not at once.
+    await sqlOf(stub, (sql) => {
+      sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'stored/settle'",
+      );
+    });
     for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
-    expect(f.calls).toContain(
-      "settle image-gone:" +
-        String(repoId) +
-        ":" +
-        imageId +
-        " -" +
-        String(PNG.length) +
-        " -",
-    );
+    expect(f.calls).toContain("settle 0 -");
   });
 
   it("takes the reserve and the complete from RepoService's own claim only", async () => {

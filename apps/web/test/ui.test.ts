@@ -200,6 +200,7 @@ const PAGES: readonly (readonly [
   ["/settings/agents?confirm=restore&login=ada/old-bot", "Agents"],
   ["/settings/instance/sign-in?claimed=1", "Instance sign-in"],
   ["/settings/instance/organizations", "Organizations with no owner"],
+  ["/settings/instance/version", "Version"],
   // Home's heading is its answer: how the work is going (lib/home/answer.ts).
   ["/", "out of budget"],
   ["/repos", "Repositories"],
@@ -3605,7 +3606,7 @@ void describe("server rendering", () => {
     assert.match(readyPage, /Every commit after it goes too/);
     assert.match(
       readyPage,
-      /The kept tip of <span class="ref"[^>]*><span class="ref-t"[^>]*>old-idea</,
+      /The copy githost saved of <span class="ref"[^>]*><span class="ref-t"[^>]*>old-idea</,
     );
     assert.match(
       readyPage,
@@ -3621,7 +3622,7 @@ void describe("server rendering", () => {
     // The confirmation names what loses it, there and then.
     assert.match(
       confirming,
-      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s kept tip and pull request #1 lose it/,
+      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose it/,
     );
     assert.match(confirming, /This can(?:'|&#39;)t be undone/);
     const confirmed = await post("/acceptance/atlas/activity/removals/3", {
@@ -3645,9 +3646,39 @@ void describe("server rendering", () => {
     const gone = await (await fetch(`${at}/5`, { headers: { cookie } })).text();
     assert.match(
       gone,
-      /The 2 kept tips and pull requests that held it no longer do/,
+      /The 2 saved copies and pull requests that held it no longer do/,
     );
     assert.match(gone, /<h1[^>]*>a1a1a1a1 is removed</);
+    // A secret is changed whatever happens here: said first while it's removed, and still once it's gone.
+    assert.match(gone, /If it held a secret, make sure it(?:'|&#39;)s changed/);
+    const removing = await (
+      await fetch(`${at}/6`, { headers: { cookie } })
+    ).text();
+    assert.match(
+      removing,
+      /If it holds a secret, change it now[\s\S]*Don(?:'|&#39;)t wait for this to finish[\s\S]*Check again/,
+    );
+    assert.match(removing, /one may wait up to 30 seconds/);
+    assert.match(removing, /can still fetch it until storage is rewritten/);
+    assert.doesNotMatch(removing, /few minutes/);
+    // Stopped: why, what to do, and that what let go of it has.
+    const stopped = await (
+      await fetch(`${at}/7`, { headers: { cookie } })
+    ).text();
+    assert.match(stopped, /It stopped, and the commit is still here\./);
+    assert.match(stopped, /1 saved copy or pull request had already lost it/);
+    assert.match(
+      stopped,
+      /Somebody gave it to the branch main after this began/,
+    );
+    // Failed: why first, then that it may still be here, and asking again offered without a promise.
+    const failed = await (
+      await fetch(`${at}/8`, { headers: { cookie } })
+    ).text();
+    assert.match(
+      failed,
+      /It didn(?:'|&#39;)t finish\.[\s\S]*storage couldn(?:'|&#39;)t be read\. The commit may still be here\./,
+    );
     assert.equal(
       (await fetch(`${at}/99`, { headers: { cookie } })).status,
       404,
@@ -4869,7 +4900,7 @@ void describe("server rendering", () => {
     assert.equal(removed.headers.get("x-githost-web-subrequests"), "4");
   });
 
-  void test("the agents pages read and write the owner's agents on auth, and show a new token once", async () => {
+  void test("the agents pages read and write the owner's agents on auth, and a restored one's new token is shown once", async () => {
     const cookie = `githost_session=${SESSION}`;
     const get = async (path: string) =>
       (await fetch(`${base}${path}`, { headers: { cookie } })).text();
@@ -4920,10 +4951,12 @@ void describe("server rendering", () => {
       login: "triage",
       name: "",
     });
-    assert.equal(orgMade.status, 200);
-    const orgPage = await orgMade.text();
-    assert.match(orgPage, /acceptance\/triage/);
-    assert.match(orgPage, /ghp_shownonce/);
+    // Made, it goes to its page to be told what to do. No token is made for it.
+    assert.equal(orgMade.status, 303);
+    assert.match(
+      orgMade.headers.get("location") ?? "",
+      /^\/agents\/acceptance\/triage\?tab=sessions&start=1&made=/,
+    );
     const orgRevoked = await post("/orgs/acceptance/settings/agents", {
       action: "revoke",
       login: "acceptance/scout",
@@ -4937,21 +4970,15 @@ void describe("server rendering", () => {
     });
     assert.equal(crafted.status, 303);
     assert.match(crafted.headers.get("location") ?? "", /failed=/);
-    // Creating shows its first token in this response, never in a URL.
     const made = await post("/settings/agents", {
       action: "create",
       login: "deployer",
       name: "",
     });
-    assert.equal(made.status, 200);
-    const page = await made.text();
-    assert.match(page, /ada\/deployer/);
-    assert.match(page, /ghp_shownonce/);
-    // What it can do, in words; its expiry, and where to change it.
-    assert.match(page, /It can do whatever ada\/deployer is granted\./);
+    assert.equal(made.status, 303);
     assert.match(
-      page,
-      /Expires <time[^>]*>[A-Z][a-z]{2} \d{1,2}(, \d{4})?<\/time> · <a[^>]*>change it in Tokens/,
+      made.headers.get("location") ?? "",
+      /^\/agents\/ada\/deployer\?tab=sessions&start=1&made=/,
     );
     // A name in use is the form's error, as auth refuses it.
     const taken = await post("/settings/agents", {
@@ -4970,7 +4997,7 @@ void describe("server rendering", () => {
       revoked.headers.get("location") ?? "",
       /done=ada%2Fbuilder-1\+is\+revoked/,
     );
-    // Restoring shows its new token once, too.
+    // Restoring shows its new token once, in this response, never in a URL.
     const restored = await post("/settings/agents", {
       action: "restore",
       login: "ada/old-bot",
@@ -7824,6 +7851,46 @@ void describe("server rendering", () => {
       transcripts: "maybe",
     });
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
+  });
+
+  void test("an administrator reads which version runs, the security fix first, and stops the daily look; Home says a fix waits", async () => {
+    const page = `${base}/settings/instance/version`;
+    const as = (path: string, session: string, init: RequestInit = {}) =>
+      fetch(path, {
+        ...init,
+        headers: { cookie: `githost_session=${session}`, origin: base },
+        redirect: "manual",
+      });
+    assert.equal((await as(page, AGENT_SESSION)).status, 404);
+    const html = await (await as(page, SESSION)).text();
+    assert.match(
+      html,
+      /githost 1\.3\.0 fixes a security fault in the version you run/,
+    );
+    assert.ok(html.indexOf(">1.3.0<") < html.indexOf(">1.4.0<"));
+    assert.match(html, /branch(?:'|&#39;)s &lt;name&gt;/);
+    assert.match(html, /Make a new R2 token first\./);
+    assert.match(html, /0123456<\/strong>, later than 1\.2\.0/);
+    assert.doesNotMatch(html, /Nothing newer/);
+    const home = await (await as(`${base}/`, SESSION)).text();
+    assert.match(home, /githost 1\.3\.0 fixes a security fault/);
+    assert.doesNotMatch(
+      await (await as(`${base}/`, AGENT_SESSION)).text(),
+      /fixes a security fault/,
+    );
+    const save = (fields: Record<string, string>) =>
+      as(page, SESSION, { method: "POST", body: new URLSearchParams(fields) });
+    // A form that lost its checkbox changes nothing.
+    assert.match((await save({})).headers.get("location") ?? "", /failed=/);
+    assert.match(
+      (await save({ look_was: "on" })).headers.get("location") ?? "",
+      /done=githost\+no\+longer\+looks/,
+    );
+    assert.match(
+      await (await as(page, SESSION)).text(),
+      /Not looking for newer versions\./,
+    );
+    await save({ look_was: "off", look: "on" });
   });
 
   void test("an administrator names an owner of an organization nobody can run", async () => {

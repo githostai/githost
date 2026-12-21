@@ -14,6 +14,7 @@ import { AccountDomain } from "./account/account-domain.ts";
 import type { ExportedHandler } from "@cloudflare/workers-types";
 import type { Env } from "./cloudflare.ts";
 import { fetchPublic } from "./public.ts";
+import { followReleases } from "./release/release-ops.ts";
 import { fetchService } from "./service.ts";
 import { sweepJoins } from "./signin/signin-sweep.ts";
 import { reads, write } from "@githost/directory/d1";
@@ -62,8 +63,8 @@ export default {
         batch.retryAll();
     }
   },
-  // resources.ts `crons`: the sweep of abandoned joins, a page each of expired device grants and codes for a computer, and the next
-  // pages of the role rules' comparison, last, so nothing waits on it.
+  // resources.ts `crons`: the sweep of abandoned joins, a page each of expired device grants and codes for a computer, and
+  // a newer githost heard of or told, last, so nothing waits on GitHub.
   async scheduled(_controller, env): Promise<void> {
     const now = Date.now();
     // The run is a unit of work: one Reads per database for all of it (packages/directory d1.ts).
@@ -76,5 +77,16 @@ export default {
       DeviceD1.sweepQuery(now),
       JoinD1.sweepQuery(now),
     ]);
+    const told = await followReleases(
+      {
+        signin,
+        directory,
+        InboxDomain: env.InboxDomain,
+        SERVICE_KEYS: env.SERVICE_KEYS,
+      },
+      now,
+    );
+    if (told > 0)
+      console.log("releases: told " + String(told) + " administrators");
   },
 } satisfies ExportedHandler<Env>;
