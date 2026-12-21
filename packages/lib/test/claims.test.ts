@@ -1374,6 +1374,14 @@ void describe("a principal seal carries no authority", () => {
     assert.deepEqual(Reflect.get(Object(read), "credential"), opened);
   });
 
+  void it("reads a codespace's keep as what it is, naming its codespace", async () => {
+    at(T0);
+    const auth = await principalKey();
+    const keep = { kind: "keep", codespace: "cs-1", repo: 33 } as const;
+    const read = await open(await sign(auth, { ...user, credential: keep }));
+    assert.deepEqual(Reflect.get(Object(read), "credential"), keep);
+  });
+
   void it("knows every key a principal's parsers read: a wrong value at any of them is refused outright, never a later release's", async () => {
     at(T0);
     const auth = await principalKey();
@@ -1504,6 +1512,12 @@ void describe("a principal seal carries no authority", () => {
       { ...user, credential: { kind: "password" } },
       { ...connector, credential: { kind: "connector" } },
       { ...connector, credential: { kind: "connector", app: "" } },
+      // A keep names its codespace: without one it's refused, as a release that doesn't know the kind
+      // refuses it (as "password" above).
+      { ...user, credential: { kind: "keep" } },
+      { ...user, credential: { kind: "keep", codespace: "" } },
+      { ...user, credential: { kind: "keep", codespace: "cs-1" } },
+      { ...user, credential: { kind: "keep", codespace: "cs-1", repo: 0 } },
       ...[[], [""], [1], "goals", null, Array(17).fill("a")].map((acts) => ({
         ...connector,
         credential: { kind: "connector", app: "Claude", acts },

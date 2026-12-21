@@ -1,6 +1,6 @@
 // A trial githost beside a real one: `pnpm selfhost`, with a sign-in provider of its own (./signin), so
-// nothing has to be registered with GitHub or Google, and its administrator claimed. For trying a deploy,
-// a restore (docs/selfhost/backup.md) or a load (./load.ts) on Cloudflare without touching an instance
+// nothing has to be registered with GitHub or Google, and its administrator claimed. For trying a deploy
+// or a load (./load.ts) on Cloudflare without touching an instance
 // people use.
 //
 //   node scripts/trial/up.ts --host trial.example.com --prefix trial [--acceptance]
@@ -17,9 +17,8 @@
 // --also-at is another address its sign-in works at, for rehearsing a move to it (`pnpm selfhost
 // --take-address-from`). --saved-keys-from is `pnpm selfhost`'s, for a trial that a restore goes onto.
 //
-// A trial backs itself up every six hours like any instance, under its own hostname in the account's
-// backups bucket, and --remove leaves those. `cf` has no command that stops it. Cloudflare's API does, after
-// each deploy: PUT /accounts/<account>/workers/scripts/<prefix>-engine/schedules with the body [].
+// --namespace is the first of eight rate limiters' ids, which are the account's: take ones no other
+// instance has (githost's default is 3001 on).
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import {

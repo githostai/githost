@@ -31,7 +31,7 @@ import * as WikiIndexSql from "./wiki-index-sql.ts";
 import { noteShare } from "./wiki-index-note.ts";
 import * as Wiki from "./wiki.ts";
 import { files, headOf } from "./wiki-files.ts";
-import { nameOfTitle, WikiIndex } from "./wiki-links.ts";
+import { bareName, isPageFile, nameOfTitle, WikiIndex } from "./wiki-links.ts";
 
 /** wiki/sync: tell the wiki what changed in its parent's row, after the change commits. */
 interface WikiSyncMessage {
@@ -77,9 +77,8 @@ function constructBody(
  * `POST /wiki` in a repository: its wiki, made now if it has none, by a writer. ≤6 subrequests: can()
  * ≤2, then for a make the directory's claim 1 (2 when it finds one held), construct 1, settle 1.
  *
- * A site administrator restoring a backup (S(api, admin), as the restore's own routes take) makes it
- * too, with no role here, for the wiki's export to be restored into: also where the repository is
- * archived or has its wiki turned off, as it was when the backup was taken.
+ * A site administrator (S(api, admin)) makes it too, with no role here: also where the repository is
+ * archived or has its wiki turned off.
  */
 async function make(access: Repo.ContextAccess): Promise<Wiki.Made> {
   const claims = opened(access)?.claims;
@@ -272,14 +271,14 @@ async function follow(context: Repo.Context): Promise<void> {
 
 /**
  * A page's path: Markdown, relative, with no empty, `.` or `..` segment, at most 1024 bytes, and a
- * name before its `.md` (a file called `.md` is no page). How long each name may be is the commit's
+ * name before its ending (a file called `.md` is no page). How long each name may be is the commit's
  * to say (commits-ops.ts).
  */
 function checkPath(path: string): void {
   const segments = path.split("/");
   if (
-    !path.endsWith(".md") ||
-    segments.at(-1) === ".md" ||
+    !isPageFile(path) ||
+    bareName(path) === "" ||
     enc.encode(path).length > 1024 ||
     segments.some((s) => s === "" || s === "." || s === "..") ||
     path.includes("\0")
@@ -287,7 +286,7 @@ function checkPath(path: string): void {
     refuse(
       422,
       "validation",
-      "path: a page is a `.md` file, as `product/Status.md`",
+      "path: a page is a Markdown file, as `product/Status.md`",
     );
 }
 
@@ -329,7 +328,7 @@ async function pages(access: Repo.ContextAccess): Promise<Wiki.Pages> {
 }
 
 /**
- * The file a save's `page` means: a path ending `.md` as given; a name, its page's file wherever it
+ * The file a save's `page` means: a Markdown file's path as given; a name, its page's file wherever it
  * is (wiki-links.ts), else `<Name>.md` at the root. One call for a name in a wiki with commits.
  */
 async function fileOfPage(
@@ -338,13 +337,13 @@ async function fileOfPage(
   tip: string | undefined,
   page: string,
 ): Promise<string> {
-  if (/\.md$/i.test(page)) return page;
+  if (isPageFile(page)) return page;
   const name = nameOfTitle(page);
   if (page.includes("/") || name === "" || name.startsWith("_"))
     return refuse(
       422,
       "validation",
-      "page: a page's name has no `/` and doesn't start with `_`; give its file's path, ending .md, for a page in a folder or the wiki's own files",
+      "page: a page's name has no `/` and doesn't start with `_`; give its file's path, as `product/Status.md`, for a page in a folder or the wiki's own files",
     );
   if (tip === undefined) return name + ".md";
   const listed = await files(context, await grant(), tip);
@@ -425,7 +424,7 @@ async function savePage(
     (granted ??= await codeGrant(context, answer.subject.accountId));
   const path = await fileOfPage(context, grant, before, save.page);
   checkPath(path);
-  const page = (path.split("/").at(-1) ?? path).slice(0, -".md".length);
+  const page = bareName(path);
   const message =
     save.message ?? (save.base === null ? "Create " : "Update ") + page;
   // Two tries: as given, then once merged with the edit that landed since `base`. A page that moves

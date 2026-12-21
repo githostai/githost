@@ -20,9 +20,13 @@ import {
   READ_METER,
   WRITE_METER,
   bodyOf,
+  callerOf,
+  depsFor,
   depsOf,
   type RestCall,
 } from "./rest-ops.ts";
+import type { Deps } from "@githost/rest/deps";
+import type { Meter } from "@githost/lib/ratelimit";
 import { json, linkedResponse, pageQueryOf } from "./rest-http.ts";
 
 const notAllowed = (): HttpError =>
@@ -46,14 +50,30 @@ function repositoryIdOf(url: URL): number | null {
   return id;
 }
 
+/**
+ * The call's deps, and whether its caller holds a fine-grained token, which a person's own codespaces are
+ * narrowed to the repositories of (a full-access token's or a signed-in caller's `token` is null).
+ */
+async function narrowedDeps(
+  call: RestCall,
+  meter: Meter,
+): Promise<{ readonly deps: Deps; readonly narrowed: boolean }> {
+  const caller = await callerOf(call, meter);
+  return {
+    deps: await depsFor(call, caller),
+    narrowed: (caller.principal?.token ?? null) !== null,
+  };
+}
+
 /** @route GET /api/v3/user/codespaces */
 async function getUserCodespaces(call: RestCall): Promise<Response> {
-  const deps = await depsOf(call, READ_METER);
+  const { deps, narrowed } = await narrowedDeps(call, READ_METER);
   const id = repositoryIdOf(call.url);
   const page = await Codespaces.listOwnCodespaces(
     deps,
     pageQueryOf(call.url),
     id === null ? null : { id },
+    narrowed,
   );
   return linkedResponse(deps.origin, call.url, page.body, page.next);
 }
@@ -64,11 +84,13 @@ async function getRepoCodespaces(
   owner: string,
   repo: string,
 ): Promise<Response> {
-  const deps = await depsOf(call, READ_METER);
-  const page = await Codespaces.listOwnCodespaces(deps, pageQueryOf(call.url), {
-    owner,
-    name: repo,
-  });
+  const { deps, narrowed } = await narrowedDeps(call, READ_METER);
+  const page = await Codespaces.listOwnCodespaces(
+    deps,
+    pageQueryOf(call.url),
+    { owner, name: repo },
+    narrowed,
+  );
   return linkedResponse(deps.origin, call.url, page.body, page.next);
 }
 
@@ -119,13 +141,10 @@ async function deleteCodespace(
 
 /** @route GET /api/v3/user/codespaces/:name */
 async function getCodespace(call: RestCall, name: string): Promise<Response> {
-  if (OwnCodespaces.isOwnName(name))
-    return json(
-      await OwnCodespaces.getOwnCodespaceOf(
-        await depsOf(call, READ_METER),
-        name,
-      ),
-    );
+  if (OwnCodespaces.isOwnName(name)) {
+    const { deps, narrowed } = await narrowedDeps(call, READ_METER);
+    return json(await OwnCodespaces.getOwnCodespaceOf(deps, name, narrowed));
+  }
   // gh's `?internal=true`: with `connection`, the tunnel tokens minted for this reader.
   const internal = call.url.searchParams.get("internal") === "true";
   const res = json(
@@ -141,14 +160,12 @@ async function getCodespace(call: RestCall, name: string): Promise<Response> {
 
 /** @route POST /api/v3/user/codespaces/:name/start */
 async function postStart(call: RestCall, name: string): Promise<Response> {
-  if (OwnCodespaces.isOwnName(name))
+  if (OwnCodespaces.isOwnName(name)) {
+    const { deps, narrowed } = await narrowedDeps(call, WRITE_METER);
     return json(
-      await OwnCodespaces.actOnOwnCodespace(
-        await depsOf(call, WRITE_METER),
-        name,
-        "start",
-      ),
+      await OwnCodespaces.actOnOwnCodespace(deps, name, "start", narrowed),
     );
+  }
   return json(
     await Codespaces.actOnCodespace(
       await depsOf(call, WRITE_METER),
@@ -160,14 +177,12 @@ async function postStart(call: RestCall, name: string): Promise<Response> {
 
 /** @route POST /api/v3/user/codespaces/:name/stop */
 async function postStop(call: RestCall, name: string): Promise<Response> {
-  if (OwnCodespaces.isOwnName(name))
+  if (OwnCodespaces.isOwnName(name)) {
+    const { deps, narrowed } = await narrowedDeps(call, WRITE_METER);
     return json(
-      await OwnCodespaces.actOnOwnCodespace(
-        await depsOf(call, WRITE_METER),
-        name,
-        "stop",
-      ),
+      await OwnCodespaces.actOnOwnCodespace(deps, name, "stop", narrowed),
     );
+  }
   return json(
     await Codespaces.actOnCodespace(
       await depsOf(call, WRITE_METER),

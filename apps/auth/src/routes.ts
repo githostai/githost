@@ -94,15 +94,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "account",
     method: "GET",
     path: "/",
-    accepts: [
-      anonymous,
-      principal,
-      service(FRONTS, "profile"),
-      service(["api"], "instance-export"),
-    ],
+    accepts: [anonymous, principal, service(FRONTS, "profile")],
     subrequests: 1,
     summary:
-      "The profile: everything to the account itself, its person owner or an administrator (another principal's Account is asked, 1), or api's S(api, instance-export) acting for one (the scheduled backup's read: that id's Account is asked, 1); the public view to anyone else.",
+      "The profile: everything to the account itself, its person owner or an administrator (another principal's Account is asked, 1); the public view to anyone else.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -380,17 +375,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "credential",
     method: "POST",
-    path: "/tokens/:tokenId/exported",
-    // The token and the audit entry: 15 R, 10 W.
-    rows: { read: 20, written: 12 },
-    accepts: [service(["api"], "instance-export")],
-    subrequests: 0,
-    summary:
-      "api's S(api, instance-export) acting for this account: an export its backup token (instance_export, program#375) started, `{repository}` (an id, or null for the accounts) or `{project}` (an id), is written to the audit log as this account's, through that token. 204; 403 acting for anyone else; 404 for a token that isn't a live backup token here.",
-  },
-  {
-    aspect: "credential",
-    method: "POST",
     path: "/tokens/:tokenId/rotate",
     // As DELETE /tokens/:tokenId, with the new token: 321 R, 59 W beside 20 sessions it opened, as many as it opened within a session's life (tests/system/rows.json).
     rows: { read: 400, written: 75 },
@@ -437,10 +421,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "ratelimit",
     method: "GET",
     path: "/rate",
-    accepts: [principal, service(["api"], "instance-export")],
+    accepts: [principal],
     subrequests: 1,
     summary:
-      "The caps and buckets: an administrator (the caller's Account says it is one, 1), or api's S(api, instance-export) acting for one (the scheduled backup's read: that id's Account says, 1).",
+      "The caps and buckets: an administrator (the caller's Account says it is one, 1).",
     // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
     rows: { read: 10, written: 0 },
   },
@@ -459,14 +443,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "caps",
     method: "GET",
     path: "/caps",
-    accepts: [
-      principal,
-      service(["auth"], "caps"),
-      service(["api"], "instance-export"),
-    ],
+    accepts: [principal, service(["auth"], "caps")],
     subrequests: 1,
     summary:
-      "The caps on what this account makes (docs/using/limits.md): each in force, its default, and the change that set it, with the latest changes. The account itself, auth's own service (an organization's creation reads its creator's), or a site administrator (the caller's Account says it is one, 1), or api's S(api, instance-export) acting for one (the scheduled backup's read).",
+      "The caps on what this account makes (docs/using/limits.md): each in force, its default, and the change that set it, with the latest changes. The account itself, auth's own service (an organization's creation reads its creator's), or a site administrator (the caller's Account says it is one, 1).",
     rows: { read: 10, written: 0 },
   },
   {
@@ -548,7 +528,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "{caps: {organizations?, agents?, tokens?, runners?, repositories?}, reason?}, each a whole number up to its ceiling or null for the default: a site administrator in a web session they signed in to, or the instance's restore for the one who started it (the caller's Account says it is one, 1). Each change is kept with who made it. A repository cap goes to the Tenant as `account/caps`, acked (1), before this answers; 503 when it hasn't, with the change kept and its delivery queued. 422 for an agent.",
+      "{caps: {organizations?, agents?, tokens?, runners?, repositories?}, reason?}, each a whole number up to its ceiling or null for the default: a site administrator in a web session they signed in to (the caller's Account says it is one, 1). Each change is kept with who made it. A repository cap goes to the Tenant as `account/caps`, acked (1), before this answers; 503 when it hasn't, with the change kept and its delivery queued. 422 for an agent.",
     // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
     rows: { read: 40, written: 14 },
   },
@@ -780,36 +760,30 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       service(FRONTS, "tree"),
       // A mod's start: whether the agent that picked the one it starts is below it.
       service(["auth"], "mod-start"),
-      service(["api"], "instance-export"),
     ],
     subrequests: 4,
     summary:
-      "The agent's place in its tree, by id: its creator, its chain, its owner, retirement, a cascade under way, and a stop (an organization's agent whose chain starts from someone who left: its Tenant, 1). Its grant and the roles its chain narrowed only to the near (itself, its chain, 1 for an organization's, its person owner, a site administrator, 1, or api's S(api, instance-export) acting for one: the scheduled backup's read). Who stopped it, when and why to the near and to an owner of its organization (its Tenant, 1); whoever sees it in its owner's list reads `{reason: unavailable}` whatever holds it (its row there, 1), and for anyone else `stopped` is left out.",
+      "The agent's place in its tree, by id: its creator, its chain, its owner, retirement, a cascade under way, and a stop (an organization's agent whose chain starts from someone who left: its Tenant, 1). Its grant and the roles its chain narrowed only to the near (itself, its chain, 1 for an organization's, its person owner, a site administrator, 1). Who stopped it, when and why to the near and to an owner of its organization (its Tenant, 1); whoever sees it in its owner's list reads `{reason: unavailable}` whatever holds it (its row there, 1), and for anyone else `stopped` is left out.",
     rows: { read: 10, written: 0 },
   },
   {
     aspect: "agents",
     method: "GET",
     path: "/grant",
-    accepts: [
-      principal,
-      service(FRONTS, "agents"),
-      service(["auth"], "grant"),
-      service(["api"], "instance-export"),
-    ],
+    accepts: [principal, service(FRONTS, "agents"), service(["auth"], "grant")],
     subrequests: 3,
     summary:
-      "The agent's grant and its version: the agent itself or its person owner; an owner of its organization, on a full credential or their token with agents: write for it (its Tenant, 1); its chain (the same, 1); a site administrator (their Account, 1), or api's S(api, instance-export) acting for one (the scheduled backup's read; that id's Account, 1). Or auth reading a setter's grant and the choice it holds (`grant`). With `chosen`: the grant a person chose for it (#105), or null.",
+      "The agent's grant and its version: the agent itself or its person owner; an owner of its organization, on a full credential or their token with agents: write for it (its Tenant, 1); its chain (the same, 1); a site administrator (their Account, 1). Or auth reading a setter's grant and the choice it holds (`grant`). With `chosen`: the grant a person chose for it (#105), or null.",
     rows: { read: 10, written: 0 },
   },
   {
     aspect: "agents",
     method: "PUT",
     path: "/grant",
-    accepts: [principal, service(["mcp"], "agents"), service(["api"], "admin")],
+    accepts: [principal, service(["mcp"], "agents")],
     subrequests: 3,
     summary:
-      "Set the agent's grant, wider or narrower, on the version read (409 once it has changed): its person owner, or an owner of its organization (its Tenant, 1), on a full credential or their token that manages its organization's agents, which the old grant and the new both fit inside; a person's grant is their choice (#105), recorded with it, which holds against every agent's write after it and reaches the agents it made (tree/narrow). Or an agent above it in its chain (its Account, 1), never a peer outside it (githost#530), on its full credential or a session's: grants don't nest, so it narrows or widens past its own, adding only what lies within the choice a person made for this agent and for itself, if any (403 `chosen`). Never the agent itself, a person's session token or a connector. Recorded under the caller's token (their Account, 1). Or S(api, admin), a site administrator's restore: set once while it has the restore's empty grant (409 after), with `chosen`, the person's choice the backup kept, put back as it was; `chosen` from anyone else is 422. The new version reaches its home Tenant (1) before this answers.",
+      "Set the agent's grant, wider or narrower, on the version read (409 once it has changed): its person owner, or an owner of its organization (its Tenant, 1), on a full credential or their token that manages its organization's agents, which the old grant and the new both fit inside; a person's grant is their choice (#105), recorded with it, which holds against every agent's write after it and reaches the agents it made (tree/narrow). Or an agent above it in its chain (its Account, 1), never a peer outside it (githost#530), on its full credential or a session's: grants don't nest, so it narrows or widens past its own, adding only what lies within the choice a person made for this agent and for itself, if any (403 `chosen`). Never the agent itself, a person's session token or a connector. Recorded under the caller's token (their Account, 1). The new version reaches its home Tenant (1) before this answers.",
     rows: { read: 18, written: 10 },
   },
   {
@@ -868,21 +842,21 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "agents",
     method: "POST",
     path: "/agents/placeholders",
-    accepts: [principal, service(FRONTS, "agents"), service(["api"], "admin")],
+    accepts: [principal, service(FRONTS, "agents")],
     subrequests: 7,
     // Measured in auth's own tests (rows-from-units.ts): at most 4 read and 5 written past the floor.
     rows: { read: 20, written: 9 },
     summary:
-      "At an organization, {name, createdAt}: a placeholder agent for an identity from before githost (an import's author), made already retired, with the empty grant and no credential, session or budget; every path that revives or empowers an agent refuses it. By an owner (its Tenant, 1) on a full credential or a token that manages its agents, or one of its agents that may start agents whose person is an owner (its Tenant, 1; its grant, 1), or, at a person too, a site administrator's restore (api asked auth first), for a retired agent a backup's history names, with the ids it had (`formerIds`, 403 from anyone else). A reserved name is 422; a real agent's name, live or retired, 409 naming it; a placeholder there already 200. Then, at an organization, a name no team has (1), takeIdBlock (≤1), its POST / (1), and the directory's index and its retirement there (2): 201.",
+      "At an organization, {name, createdAt}: a placeholder agent for an identity from before githost (an import's author), made already retired, with the empty grant and no credential, session or budget; every path that revives or empowers an agent refuses it. By an owner (its Tenant, 1) on a full credential or a token that manages its agents, or one of its agents that may start agents whose person is an owner (its Tenant, 1; its grant, 1). A reserved name is 422; a real agent's name, live or retired, 409 naming it; a placeholder there already 200. Then, at an organization, a name no team has (1), takeIdBlock (≤1), its POST / (1), and the directory's index and its retirement there (2): 201.",
   },
   {
     aspect: "agents",
     method: "POST",
-    path: "/agents/restore",
+    path: "/agents/by-admin",
     accepts: [service(["api"], "admin")],
     subrequests: 8,
     summary:
-      "At the owner, a site administrator's restore of an agent from a backup (api asked auth first), no wider than it was: its creator by login, the owner itself, a person here (an organization's: the directory, 1) or another of the owner's agents, whose chain this owner's list gives; else the person owner, or the organization as its root. An unresolved creator, or a grant pending or empty, leaves it no access until a site administrator sets its grant once. A stop it had (`stopped`) is made with it, in its construction, as it was: its stopper's login, when, as what and why; the id behind the login is one of this owner's agents by that name for an agent's stop, else the restoring administrator's. Then as POST /agents: a name no team has (1), takeIdBlock (≤1), its POST / (1), the directory's index (1), its first token only when asked (≤1), the child record at a creator who isn't the owner (≤1), and a half-made agent's GET /grant when a retry finishes it (≤1).",
+      "{name, displayName, token}: at the owner, a person or an organization, an agent a site administrator makes for them (api asked auth first): no grant, the owner its maker and its chain's root, and past the most agents the owner may have. Its first token when asked, shown once. The team names of an organization (1), an id block (≤1), its construction (1), the directory's index (1), its token (1). 422 for a name taken or invalid.",
     rows: { read: 20, written: 16 },
   },
   {
@@ -1322,6 +1296,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 40, written: 14 },
     summary:
       "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, limited to its one repository, an hour. Asked first, and kept: the repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-repository`, `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/keep/:id",
+    accepts: [runner],
+    subrequests: 0,
+    // Read from the code: the keep, its codespace, the person, and the notice; its expiry and savedAs.
+    rows: { read: 20, written: 10 },
+    summary:
+      "A codespace's githostd's answer to its `keep` job, for that codespace's own runner alone (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, failed}]}, each kept ref the keep's or beginning with it and `-`. Every clone kept or with nothing to keep: its credential is good no more, where it was kept is its `savedAs`, it may be deleted 7 days after its person's access ended, and they're told once. One failed: it's asked again later, its disk kept. 204; 404 for any other runner or keep; 422 for a body that isn't one.",
   },
   {
     aspect: "codespace",
@@ -2141,11 +2126,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "machine")],
     subrequests: 0,
     summary:
-      "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked, which makes it ready for them (1 W). An organization's object answers unasked: no one person to ask.",
+      "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). An organization's object answers unasked: no one person to ask.",
     // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
-    // about 2 R a machine: 202 R, 3 W beside 100 (runner-rows.test.ts); 10 R, 4 W over auth's tests
-    // otherwise.
-    rows: { read: 270, written: 5 },
+    // about 2 R a machine: 202 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
+    // back for the machine let go: at most 4 W past the floor over auth's tests (githost#481).
+    rows: { read: 270, written: 7 },
   },
   {
     aspect: "machine",
@@ -2166,9 +2151,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "machines")],
     subrequests: 0,
     summary:
-      "{answer: githost|machine}: the person's answer for a machine's transcripts, which later agents on it follow (1 W when it changed). The person themselves only (404 to anyone else).",
-    // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts).
-    rows: { read: 10, written: 3 },
+      "{answer: githost|machine}: the person's answer for a machine's transcripts, which later agents on it follow (1 W when it changed; a first answer takes its Inbox question back, machine/ask queued). The person themselves only (404 to anyone else).",
+    // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts); its question taken
+    // back, queued: at most 3 W past the floor over auth's tests (githost#481).
+    rows: { read: 10, written: 6 },
   },
   {
     aspect: "machine",
@@ -2508,15 +2494,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "plan",
     method: "GET",
     path: "/plan/usage",
-    accepts: [
-      principal,
-      service(FRONTS, "plan"),
-      service(["auth"], "plan"),
-      service(["api"], "instance-export"),
-    ],
+    accepts: [principal, service(FRONTS, "plan"), service(["auth"], "plan")],
     subrequests: 3,
     summary:
-      "Usage against the plan, with plans on (404 off): the payer's Tenant's GET /usage (1), after its reader rule: itself, an org's member (whichMembers, 1), one of its agents' Accounts (auth `plan`), or an administrator (1), on their credential or api's S(api, instance-export) acting for them (the scheduled backup's read). At an agent: itself, its person owner, an owner of its organization (1) or an administrator (1), then its payer's Account (1).",
+      "Usage against the plan, with plans on (404 off): the payer's Tenant's GET /usage (1), after its reader rule: itself, an org's member (whichMembers, 1), one of its agents' Accounts (auth `plan`), or an administrator (1), on their credential. At an agent: itself, its person owner, an owner of its organization (1) or an administrator (1), then its payer's Account (1).",
     // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
     rows: { read: 10, written: 0 },
   },
@@ -2607,6 +2588,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 20, written: 9 },
     summary:
       "At the payer: it crossed 80% or 100% of its plan's CI minutes (the githost-usage-notice consumer). Recorded once per metric, level and period; its queue delivers it to the account's people.",
+  },
+  {
+    aspect: "notice",
+    method: "POST",
+    path: "/notices/codespace-save",
+    accepts: [service(["auth"], "codespace-save")],
+    subrequests: 0,
+    rows: { read: 20, written: 9 },
+    summary:
+      "At a repository's owner, from a person's Account: a codespace on one of its repositories, whose person's access ended, couldn't have its unpushed work saved there (codespace/save-notice). {kind: failed | soon | deleted, login, ref, why, at}. Recorded once per save and kind; its queue delivers it to the account's people.",
   },
   {
     aspect: "agents",
@@ -3131,15 +3122,6 @@ const SERVICE_ROUTES: readonly Route[] = [
   {
     aspect: "signin",
     method: "POST",
-    path: "/service/restore-seal",
-    accepts: [service(["api"], "instance-restore")],
-    subrequests: 2,
-    summary:
-      "{restore}: the principal seal a site administrator's restore from a backup writes on (api's admin/instance-restore.ts, which has checked with the engine that the run is going and theirs): the account the claim acts for is a site administrator (1), and its login from the directory (1); signed for api, auth and repo, its credential `{kind: instance-restore, restore}`, so what it writes is recorded as theirs, through the restore. 200 {seal}; 403 not an administrator.",
-  },
-  {
-    aspect: "signin",
-    method: "POST",
     path: "/service/signin/links",
     accepts: [service(["web", "api"], "admin")],
     subrequests: 3,
@@ -3157,15 +3139,6 @@ const SERVICE_ROUTES: readonly Route[] = [
   },
   {
     aspect: "signin",
-    method: "POST",
-    path: "/service/signin/accounts/:login/identities",
-    accepts: [service(["api"], "admin")],
-    subrequests: 3,
-    summary:
-      "A person's sign-in identity restored from a backup, as it was linked (`{provider, issuer, subject, email, createdAt?, lastUsedAt?}`; api's POST /api/admin/accounts/:login/identities), on the administrator's seal: one signed in, or the instance's own restore (403 sign-in-required for a token): administrators (1), the person in the directory (1), the identity in signin (1). 201 linked, 200 already theirs; 404 for no such person; 409 when it's another account's, or they have as many as they may.",
-  },
-  {
-    aspect: "signin",
     method: "GET",
     path: "/service/signin/identities",
     accepts: [service(["web", "api"], "identities")],
@@ -3179,7 +3152,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["web", "api"], "admin")],
     subrequests: 2,
     summary:
-      "A person's linked identities, as a backup carries them: administrators (1), the person by login in the directory (1), signin (1).",
+      "A person's linked identities: administrators (1), the person by login in the directory (1), signin (1).",
   },
   {
     aspect: "signin",
@@ -3206,16 +3179,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["web", "api", "mcp"], "create")],
     subrequests: 3,
     summary:
-      "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`, a restore's): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations.",
-  },
-  {
-    aspect: "accounts",
-    method: "POST",
-    path: "/service/accounts/ids-above",
-    accepts: [service(["api"], "create")],
-    subrequests: 1,
-    summary:
-      "An instance restore's alone (its seal), before it makes any account: {account, agent}, the backup's highest ids. Every id given after is above them (githost#197), so a former id a restored account keeps is never someone new's own: the directory's write (D1, 1). Asked again, or for less, it changes nothing. 204; 403 for any other caller.",
+      "A new organization, its creator (the claim's `for`, or the seal it's `on`) its first owner; or, for a site administrator (their Account, 1), a person or an organization with no owner (`ownerless`): the directory claim (D1, 1), then the account's POST / (1), with the bio given from the start. An organization with an owner reads its creator's cap on organizations made first (their Account's GET /caps, 1), and the claim refuses it, in the same statement that counts them, past it: 422 too_many_organizations.",
   },
   {
     aspect: "oauth",

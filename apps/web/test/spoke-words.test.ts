@@ -6,6 +6,7 @@ import {
   actOf,
   asksYou,
   heldAsk,
+  waitsOnYou,
   byDay,
   mentionOf,
   spokeAt,
@@ -295,6 +296,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   });
   assert.deepEqual(heldAsk(held("codespace", "sign-in")), {
     head: "Waiting for you to sign in to Claude in garden",
+    line: "Waiting for you to sign in to Claude in garden. Type githost-runner in its terminal, which opens the sign-in. It starts by itself then.",
     href: "/codespaces/fuzzy-garden-7x9",
     place: "garden",
   });
@@ -308,9 +310,14 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   );
   assert.deepEqual(heldAsk(held("computer", "offline")), {
     head: "Waiting for you to start garden",
+    line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes.",
     href: "/settings/runners",
     place: "garden",
   });
+  assert.equal(
+    heldAsk(held("codespace", "sandbox"))?.line,
+    "Waiting: Claude Code's sandbox can't start in garden. It starts by itself once it can.",
+  );
   // Words it said aren't a held start.
   assert.equal(
     heldAsk({
@@ -321,6 +328,31 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
       thing: null,
       machine: null,
     }),
+    null,
+  );
+});
+
+void test("waitsOnYou: what it asked the viewer, or a goal it says is met that they may answer (githost#681)", () => {
+  const a = spoke(1, "harbor/maps", 1, "On it.");
+  const goal = (state: "working" | "says_done", mayCall: boolean): Spoke => ({
+    ...a,
+    goal: {
+      state,
+      sentence: "Ship the maps",
+      setBy: "mara",
+      setAt: 3,
+      version: 1,
+      claimedAt: state === "says_done" ? 9 : null,
+      lastCall: null,
+      mayCall,
+    },
+  });
+  assert.equal(waitsOnYou(goal("says_done", true), 7), 9);
+  // Not theirs to answer, or not said done: it doesn't wait on them.
+  assert.equal(waitsOnYou(goal("says_done", false), 7), null);
+  assert.equal(waitsOnYou(goal("working", true), 7), null);
+  assert.equal(
+    waitsOnYou({ ...goal("says_done", true), retired: true }, 7),
     null,
   );
 });

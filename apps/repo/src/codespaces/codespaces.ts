@@ -16,8 +16,6 @@ import type * as Keys from "../keys/keys.ts";
 const MAX_SECRETS = 100;
 /** Most bytes of one value (GitHub's 48 KB). */
 const MAX_SECRET_BYTES = 48 * 1024;
-/** Secrets a page of an export or a restore: with the largest values, about 2.6 MB, under an export's 4 MB page. */
-const EXPORT_PAGE = 40;
 /** Most repositories one account-level secret is selected for. */
 const MAX_SELECTED = 1000;
 /** Most agents one person's secret is selected for: as many as repositories. */
@@ -211,45 +209,11 @@ type StartSecret = {
     }
 );
 
-/** A repository's secret as its export carries it, its box still sealed. `Who`: an account's id, or its login. */
-interface ExportedSecret<Who> {
-  readonly name: string;
-  readonly box: string;
-  readonly version: number;
-  readonly place: KeyPlace.Place | null;
-  readonly shape: StandInShape;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-  readonly updatedBy: Who;
-  /** The level its box was sealed for (scopeName), when a restore brought it from another; null: the exported one. */
-  readonly sealedAs: string | null;
-}
-
-/** GET /codespaces/export: a page, and where the next starts; null after the last. */
-interface ExportedSecrets<Who> {
-  readonly rows: readonly ExportedSecret<Who>[];
-  readonly next: string | null;
-}
-
-/** POST /codespaces/restore: secrets of the export of repository `source`, which the restore's manifest names. */
-interface RestoreSecretsBody {
-  readonly source: number;
-  readonly secrets: readonly ExportedSecret<number>[];
-}
-
-interface RestoredSecrets {
-  readonly restored: number;
-}
-
 interface StartAnswer {
   readonly secrets: readonly StartSecret[];
 }
 
 export type {
-  ExportedSecret,
-  ExportedSecrets,
-  RestoreSecretsBody,
-  RestoredSecrets,
   AgentSecret,
   AgentSecrets,
   Agents,
@@ -272,7 +236,6 @@ export type {
   Write,
 };
 export {
-  EXPORT_PAGE,
   ACTIONS_USE,
   LOGIN_NAME,
   MAX_SECRETS,

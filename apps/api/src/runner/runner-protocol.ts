@@ -22,6 +22,8 @@
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for its one
 //        repository; or {token: null, why: no-repository | no-access | not-allowed, by: login or null}; 503 when it can't be asked
+//   POST /api/runner/keep/:id {clones: [{path, repository?|url?, own?, kept: {ref, sha}} | {…, nothing} | {…, failed} | {…, unkept}], failed?}
+//        a codespace's answer to its keep, once its person's access ended → 204 (program#474)
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
@@ -1231,6 +1233,45 @@ async function credential(
   return answer({ token: null, why: given.why, by });
 }
 
+/**
+ * POST /api/runner/keep/:id: a codespace's githostd's answer to its keep (program#474, 1307), passed to its
+ * person's Account as it came, which reads it. 404 for a runner that isn't that codespace, or another keep.
+ */
+async function kept(
+  call: ProtocolCall,
+  who: Verified,
+  id: string,
+): Promise<Response> {
+  const body = await bodyOf(call.request);
+  const clones = body["clones"];
+  const failed = body["failed"];
+  if (
+    !Array.isArray(clones) ||
+    (failed !== undefined && typeof failed !== "string")
+  )
+    throw refuse(422, "the answer is {clones, failed?}");
+  await CodespaceClient.kept(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: who.ownerId },
+    id,
+    // auth reads each clone, and refuses what isn't one (422), which is answered as it came.
+    {
+      clones: clones.filter(isCloneShaped),
+      ...(failed === undefined ? {} : { failed }),
+    },
+  );
+  return new Response(null, { status: 204 });
+}
+
+/** Whether `v` has a clone's shape, for auth to read: an object with a path. */
+function isCloneShaped(v: unknown): v is Codespace.KeepClone {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    typeof Reflect.get(v, "path") === "string"
+  );
+}
+
 /** The request's bytes, at most MAX_PIECE: 413 past it, by Content-Length or as they arrive. */
 async function bytesOf(request: Request): Promise<Uint8Array> {
   const declared = request.headers.get("content-length");
@@ -1426,6 +1467,8 @@ async function dispatch(
   if (parts.length === 1 && p0 === "report") return await report(call, who);
   if (parts.length === 1 && p0 === "credential")
     return await credential(call, who);
+  if (parts.length === 2 && p0 === "keep" && p1 !== undefined)
+    return await kept(call, who, p1);
   if (parts.length === 1 && p0 === "devcontainer")
     return await devcontainer(call);
   if (parts.length === 2 && p0 === "ci" && p1 === "take")

@@ -37,7 +37,7 @@ interface Making {
    * new repository's Tenant makes the maker its admin when it's its own agent, and records them all.
    */
   readonly makers: readonly number[];
-  /** The site administrator restoring a backup under its owner: who `repo.created` says made it. */
+  /** The site administrator making it under its owner: who `repo.created` says made it. */
   readonly restorer?: number | undefined;
 }
 

@@ -38,8 +38,9 @@ before the directory forgets which wiki it was.
 `wiki-links.ts` is the one statement of these rules, and the web, saves and the agents' tools all read it:
 
 - **A page is its file's name, whatever folder it's in:** `product/Status.md` is at `…/wiki/Status`, and a folder in a
-  link is ignored. An exact name wins, then any case.
-- **Two files with one name:** the one nearer the top of the wiki is the page, then the first by path.
+  link is ignored. An exact name wins, then any case. The file can end in any of GitHub's Markdown endings
+  (`PAGE_FILE`), and a new page's is `.md`.
+- **Two files with one name:** the one nearer the top of the wiki is the page, then a `.md`, then the first by path.
 - **An image's path** is read from the page's own folder, then from the top of the wiki, where GitHub reads it
   (`imageFile` in `lib/wiki.ts`).
 - **An old name leads to the page.** Renaming one on the web adds a line to `_Renamed.md` in the same commit. History

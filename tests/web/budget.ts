@@ -204,8 +204,9 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/runners/join/[id].astro": 10, // the org, the join, or a press's one write and who it names (2), plus the shell's
   "settings/runners/computers/[id].astro": 4, // the person's computers, plus the shell's (an answer redirects after its one write)
   "settings/runners/[id].astro": 8, // the runner, who may start agents on it, the repositories whose workflows it runs, plus the shell's (a write redirects before it)
-  // Home's rows: its calls declare at most 1,039 read, within a budget of 1,100 (the wiki's "What the main
-  // pages read"; what a merge got done, githost#218, is 44 of them). Measured on a program-sized team: 671.
+  // Home's rows: its calls declare at most 1,099 read, within a budget of 1,100 (the wiki's "What the main
+  // pages read"; what a merge got done, githost#218, is 44 of them, and picking who leads among 20 an owner,
+  // githost#157, 60). Measured on a program-sized team: 671.
   // Its calls are web's 21 for a site administrator, 20 for anyone else: whatever Home reads next takes a
   // call away first.
   "index.astro": 21, // a site administrator's security fix waiting (1); the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
@@ -317,9 +318,9 @@ export const CEILINGS: Record<string, number> = {
   "codespaces/index.astro": 5,
   // The shell's 2, the month's machine time (1), and the viewer's repositories to offer (2).
   "codespaces/new.astro": 9, // the month's machine time (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
-  // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
   // A codespace of the viewer's own: the codespace (lib/own-codespace.ts, 1), plus the shell's 2; its island reads the rest through -/machine/[op].ts.
   "codespaces/[name].astro": 3,
+  // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
   "codespaces/[name]/settings.astro": 6,
   "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
   "settings/codespaces/[...path].astro": 12, // a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
