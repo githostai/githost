@@ -121,16 +121,6 @@ class AgentContainerStandIn {
     return { id, size };
   }
 
-  /** Remove a disk the host saved: what Cloudflare's API does for the platform's (saved-disk.ts). */
-  async removeSnapshot(id: string): Promise<"gone" | "held"> {
-    const res = await this.#call(
-      "POST",
-      "/undisk?id=" + encodeURIComponent(id),
-    );
-    const body: unknown = await res.json();
-    return Reflect.get(Object(body), "gone") === true ? "gone" : "held";
-  }
-
   signal(signo: number): void {
     void this.#call("POST", "/signal?n=" + String(signo)).catch(
       (error: unknown) => {

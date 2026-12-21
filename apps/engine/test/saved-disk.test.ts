@@ -3,12 +3,8 @@
 // started from, and none removed while another stands on it.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  REMOVE_AGAIN_MS,
-  removeSnapshot,
-  SavedDisk,
-  type Removed,
-} from "../src/saved-disk.ts";
+import * as ForgottenDisks from "../src/forgotten-disks.ts";
+import { LISTED_AT_ONCE, SavedDisk } from "../src/saved-disk.ts";
 
 const tick = (): Promise<void> => new Promise((ok) => setTimeout(ok, 1));
 
@@ -19,7 +15,9 @@ class Platform {
   /** The running container's disk, and what it started from. */
   disk = "";
   from: string | null = null;
-  asked = 0;
+  /** The instance's list of disks to remove. */
+  readonly listed: string[] = [];
+  away = false;
   busy = false;
   failNext = false;
   made = 0;
@@ -37,10 +35,13 @@ class Platform {
         delete: (key: string) => stored.delete(key),
       },
       now: () => 1_000 + this.made,
-      remove: (id) => Promise.resolve(this.remove(id)),
-      removeSoon: () => {
-        this.asked++;
+      list: (ids) => {
+        if (this.away) return Promise.reject(new Error("not now"));
+        assert.ok(ids.length <= LISTED_AT_ONCE);
+        this.listed.push(...ids);
+        return Promise.resolve();
       },
+      listSoon: () => undefined,
     });
   }
 
@@ -59,10 +60,11 @@ class Platform {
     return { id, size: disk.length };
   }
 
-  remove(id: string): Removed {
-    if ([...this.kept.values()].some((s) => s.on === id)) return "held";
-    this.kept.delete(id);
-    return "gone";
+  /** What the operator's command does: only what's on the list, and only what nothing stands on. */
+  removeListed(): void {
+    for (const id of this.listed.toReversed())
+      if (![...this.kept.values()].some((k) => k.on === id))
+        this.kept.delete(id);
   }
 
   /** Stop the container and start it again, as ContainerDomain does. */
@@ -79,11 +81,8 @@ class Platform {
     this.from = from.containerSnapshot.id;
   }
 
-  async removeAll(disk: SavedDisk): Promise<number | null> {
-    for (;;) {
-      const again = await disk.removeNext();
-      if (again !== 0) return again;
-    }
+  async listAll(disk: SavedDisk): Promise<void> {
+    while (await disk.listNext());
   }
 }
 
@@ -150,12 +149,28 @@ void describe("a codespace's saved disk", () => {
     for (let start = 0; start < 4; start++) {
       await p.restart(disk);
       for (let i = 0; i < 3; i++) await disk.save();
-      assert.equal(await p.removeAll(disk), null);
+      await p.listAll(disk);
+      p.removeListed();
       assert.equal(p.kept.size, start + 1);
     }
   });
 
-  void it("a deleted one starts from nothing saved at once, and every copy goes, newest first", async () => {
+  void it("never lists one that could still be started, or that the running container started from", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    for (let start = 0; start < 3; start++) {
+      await p.restart(disk);
+      await disk.save();
+      await disk.save();
+      await p.listAll(disk);
+      const from = p.from;
+      await p.restart(disk);
+      assert.ok(!p.listed.includes(p.from ?? ""));
+      assert.ok(from === null || !p.listed.includes(from));
+    }
+  });
+
+  void it("a deleted one is started from nothing at once, and all of it goes on the list", async () => {
     const p = new Platform();
     const disk = p.open();
     for (let start = 0; start < 3; start++) {
@@ -164,64 +179,56 @@ void describe("a codespace's saved disk", () => {
       await disk.save();
     }
     disk.forget();
-    assert.equal(await disk.startFrom(), undefined);
+    await assert.rejects(disk.startFrom(), /deleted/);
+    await assert.rejects(p.open().startFrom(), /deleted/);
     assert.equal(disk.newest(), undefined);
-    assert.doesNotMatch(JSON.stringify(p.stored.get("disk") ?? null), /s\d/);
-    assert.equal(await p.removeAll(p.open()), null);
+    assert.equal(p.stored.get("disk"), undefined);
+    await p.listAll(p.open());
+    p.removeListed();
     assert.equal(p.kept.size, 0);
   });
 
-  void it("a save that ends after the delete is removed, never kept", async () => {
+  void it("a save that ends after the delete goes on the list, and is never started", async () => {
     const p = new Platform();
     const disk = p.open();
     p.disk = "signed in";
     const saving = disk.save();
     disk.forget();
     await assert.rejects(saving, /deleted/);
-    assert.equal(await disk.startFrom(), undefined);
-    await p.removeAll(disk);
-    assert.equal(p.kept.size, 0);
+    await assert.rejects(disk.startFrom(), /deleted/);
+    await p.listAll(disk);
+    assert.deepEqual(p.listed, ["s1"]);
   });
 
-  void it("one held by a save nobody heard of is tried again later, and the rest still go", async () => {
+  void it("owes the list what it couldn't be told, a few at a time", async () => {
     const p = new Platform();
     const disk = p.open();
-    await disk.save();
-    await p.restart(disk);
-    // Its object was gone before the platform answered.
-    p.kept.set("lost", { disk: "", on: p.from });
-    await disk.save();
+    const starts = LISTED_AT_ONCE * 2 + 1;
+    for (let start = 0; start < starts; start++) {
+      await p.restart(disk);
+      await disk.save();
+    }
     disk.forget();
-    assert.equal(await p.removeAll(disk), REMOVE_AGAIN_MS);
-    assert.deepEqual([...p.kept.keys()], ["s1", "lost"]);
-    p.kept.delete("lost");
-    assert.equal(await p.removeAll(disk), null);
-    assert.equal(p.kept.size, 0);
+    p.away = true;
+    await assert.rejects(disk.listNext());
+    p.away = false;
+    assert.equal(await p.open().listNext(), true);
+    assert.equal(p.listed.length, LISTED_AT_ONCE);
+    await p.listAll(p.open());
+    assert.deepEqual([...p.listed].sort(), [...p.kept.keys()].sort());
+    assert.equal(await disk.listNext(), false);
   });
 
-  void it("asks Cloudflare to remove one by its id, and says what its answer means", async () => {
-    const asked: string[] = [];
-    const answering = (status: number) =>
-      removeSnapshot(
-        {
-          accountId: "acc",
-          token: "made-up",
-          send: (request) => {
-            asked.push(
-              `${request.method} ${request.url} ${request.headers.get("authorization") ?? ""}`,
-            );
-            return Promise.resolve(new Response(null, { status }));
-          },
-        },
-        "snap",
-      );
-    assert.equal(await answering(200), "gone");
-    assert.equal(await answering(404), "gone");
-    assert.equal(await answering(409), "held");
-    await assert.rejects(answering(403), /403/);
-    assert.equal(
-      asked[0],
-      "DELETE https://api.cloudflare.com/client/v4/accounts/acc/containers/snapshots/snap Bearer made-up",
-    );
+  void it("lists each by its id alone, and nothing that isn't one", async () => {
+    const keys: string[] = [];
+    const folders = {
+      put: (key: string) => {
+        keys.push(key);
+        return Promise.resolve(null);
+      },
+    };
+    const id = "148b8771-3a9a-46b1-a253-46961c0ad477";
+    await ForgottenDisks.add(folders, [id, "../runner-a/manifest", ""]);
+    assert.deepEqual(keys, ["forgotten-disks/" + id]);
   });
 });

@@ -4,12 +4,13 @@
 //
 // Who may reach it: the handle is kept in this container's own object and nowhere else. Never in an answer,
 // a log, an export or a page: whoever has it could start the disk. A deleted codespace's is dropped here
-// first (`forget`), so nothing in githost can start it, and Cloudflare's copies are removed after, one a step.
+// first (`forget`), so nothing in githost can start it. Its id then goes on the instance's list of disks to
+// remove (forgotten-disks.ts), as a Worker can't remove one: whoever runs the instance does, from that list.
+// Forgetting it and noting that the list is owed it are one write, so none is lost between them.
 //
 // What was measured on Cloudflare (program#474, comment 904), and what follows from it:
 // - A save stores what changed since the container *started*, not since the last save. So a session's saves
 //   stand side by side, each replacing the one before, and each start puts one more under the next.
-// - One can be removed only once nothing stands on it, so they go newest first.
 // - The disk saved is that of the save's first moment. A call that comes while one is under way is about
 //   something written since, so it gets a save of its own, shared by everyone who asked meanwhile.
 // - A second save at once is refused by the platform, so they take turns.
@@ -36,9 +37,6 @@ interface DiskRecord {
   readonly under: readonly string[];
 }
 
-/** Cloudflare's answer to a removal: gone, or held by one that stands on it. */
-type Removed = "gone" | "held";
-
 interface DiskPorts {
   readonly container: {
     snapshotContainer(options?: {
@@ -47,18 +45,18 @@ interface DiskPorts {
   };
   readonly kv: Pick<SyncKvStorage, "get" | "put" | "delete">;
   readonly now: () => number;
-  /** Undefined on an instance with no token for it: Cloudflare drops each 30 days after its last start. */
-  readonly remove: ((id: string) => Promise<Removed>) | undefined;
-  /** There's something to remove: have `removeNext` called soon. */
-  readonly removeSoon: () => void;
+  /** Put these on the instance's list of disks to remove (LISTED_AT_ONCE at most). */
+  readonly list: (ids: readonly string[]) => Promise<void>;
+  /** The list is owed some: have `listNext` called soon. */
+  readonly listSoon: () => void;
 }
 
 const DISK = "disk";
-/** Handles to remove, in the order they can go. */
-const REMOVE = "disk-remove";
+/** Disks nothing starts any more, which the list hasn't been told of. */
+const OWED = "disk-owed";
 const FORGOTTEN = "disk-forgotten";
-/** One that couldn't be removed is tried again after this long. */
-const REMOVE_AGAIN_MS = 60 * 60_000;
+/** How many ids one step puts on the list: a write each. */
+const LISTED_AT_ONCE = 20;
 
 class SavedDisk {
   readonly #ports: DiskPorts;
@@ -97,7 +95,7 @@ class SavedDisk {
     const at = now();
     const { id, size } = await container.snapshotContainer();
     if (kv.get(FORGOTTEN) === true) {
-      this.#removeLater([id]);
+      this.#owe([id]);
       throw new Error("the codespace was deleted while its disk was saved");
     }
     const before = kv.get<DiskRecord>(DISK);
@@ -105,7 +103,7 @@ class SavedDisk {
     kv.put(DISK, { newest: { id, size, at }, under } satisfies DiskRecord);
     // One nothing was started from has nothing standing on it, and nobody needs it any more.
     if (before !== undefined && !under.includes(before.newest.id))
-      this.#removeLater([before.newest.id]);
+      this.#owe([before.newest.id]);
     return { size, at };
   }
 
@@ -119,7 +117,7 @@ class SavedDisk {
 
   /**
    * What the container's next start is from: its saved disk, or undefined where none was ever saved, and
-   * then it's from its image. Waits for a save under way, which is newer. Asked as the container starts: from
+   * then it's from its image. Throws for a deleted codespace, which is started from neither. Waits for a save under way, which is newer. Asked as the container starts: from
    * then on this disk has another standing on it.
    */
   async startFrom(): Promise<
@@ -127,6 +125,7 @@ class SavedDisk {
   > {
     await (this.#next ?? this.#saving)?.catch(() => undefined);
     const { kv } = this.#ports;
+    if (kv.get(FORGOTTEN) === true) throw new Error("the codespace is deleted");
     const disk = kv.get<DiskRecord>(DISK);
     if (disk === undefined) return undefined;
     const { id } = disk.newest;
@@ -138,7 +137,7 @@ class SavedDisk {
     return { containerSnapshot: { id } };
   }
 
-  /** The codespace is deleted: nothing starts its disk from here on, and Cloudflare's copies go after. */
+  /** The codespace is deleted: nothing starts its disk from here on. */
   forget(): void {
     const { kv } = this.#ports;
     const disk = kv.get<DiskRecord>(DISK);
@@ -146,70 +145,30 @@ class SavedDisk {
     kv.delete(DISK);
     if (disk === undefined) return;
     const { newest, under } = disk;
-    this.#removeLater([
-      ...(under.includes(newest.id) ? [] : [newest.id]),
-      ...under.toReversed(),
-    ]);
+    this.#owe([...under, ...(under.includes(newest.id) ? [] : [newest.id])]);
   }
 
-  #removeLater(ids: readonly string[]): void {
-    const { kv, remove, removeSoon } = this.#ports;
-    if (remove === undefined) return;
-    kv.put(REMOVE, [...(kv.get<string[]>(REMOVE) ?? []), ...ids]);
-    removeSoon();
+  #owe(ids: readonly string[]): void {
+    const { kv, listSoon } = this.#ports;
+    kv.put(OWED, [...(kv.get<string[]>(OWED) ?? []), ...ids]);
+    listSoon();
   }
 
-  /** Remove one: one call to Cloudflare. In how long to call again, ms; null when there's nothing left. */
-  async removeNext(): Promise<number | null> {
-    const { kv, remove } = this.#ports;
-    const id = kv.get<string[]>(REMOVE)?.[0];
-    if (id === undefined || remove === undefined) return null;
-    const removed = await remove(id).catch((error: unknown) => {
-      // Cloudflare's words, never the handle.
-      console.error("saved disk: not removed", String(error));
-      return "held" as const;
-    });
-    // Read afresh: more may have been added meanwhile.
-    const rest = (kv.get<string[]>(REMOVE) ?? []).filter((r) => r !== id);
-    // One held goes last. What holds it may be a save this object didn't live to hear of: Cloudflare drops
-    // that one after 30 days, and this one can go then.
-    const left = removed === "gone" ? rest : [...rest, id];
-    if (left.length === 0) kv.delete(REMOVE);
-    else kv.put(REMOVE, left);
-    if (removed === "held") return REMOVE_AGAIN_MS;
-    return left.length === 0 ? null : 0;
+  /** Put the next few on the list, and whether there are more. Throws when it couldn't: they stay owed. */
+  async listNext(): Promise<boolean> {
+    const { kv, list } = this.#ports;
+    const next = (kv.get<string[]>(OWED) ?? []).slice(0, LISTED_AT_ONCE);
+    if (next.length === 0) return false;
+    await list(next);
+    // Read afresh: more may be owed since.
+    const left = (kv.get<string[]>(OWED) ?? []).slice(next.length);
+    if (left.length > 0) {
+      kv.put(OWED, left);
+      return true;
+    }
+    kv.delete(OWED);
+    return false;
   }
 }
 
-/** What removes a snapshot: Cloudflare's API, as no binding can. */
-interface SnapshotsApi {
-  readonly accountId: string;
-  /** Containers Write, for the whole account: this Worker's alone. */
-  readonly token: string;
-  readonly send: (request: Request) => Promise<Response>;
-}
-
-/** Remove one snapshot (one call). One that's gone already is gone. Throws on anything else unexpected. */
-async function removeSnapshot(api: SnapshotsApi, id: string): Promise<Removed> {
-  const response = await api.send(
-    new Request(
-      `https://api.cloudflare.com/client/v4/accounts/${api.accountId}/containers/snapshots/${id}`,
-      {
-        method: "DELETE",
-        headers: { authorization: "Bearer " + api.token },
-      },
-    ),
-  );
-  await response.body?.cancel();
-  if (response.ok || response.status === 404) return "gone";
-  if (response.status === 409) return "held";
-  throw new Error("Cloudflare answered " + String(response.status));
-}
-
-export {
-  REMOVE_AGAIN_MS,
-  removeSnapshot,
-  SavedDisk,
-  type Removed,
-  type SavedAt,
-};
+export { LISTED_AT_ONCE, SavedDisk, type SavedAt };

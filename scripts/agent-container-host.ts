@@ -28,7 +28,6 @@
 //   POST /start    {env, instance, internet, disk}: `docker run` with that environment, its calls to githost's
 //                  own hosts sent back here (below); `disk`, a saved one's id, instead of the image
 //   POST /disk     saves its disk as it is (`docker commit`): {id, size}. Its environment isn't part of it.
-//   POST /undisk?id=  removes a saved one: {gone}, false while another stands on it
 //   POST /wait     answers {exitCode} when it exits, then removes it
 //   POST /destroy  `docker rm -f`;  POST /signal?n=  `docker kill -s`
 //   ANY  /port/<port>/<path>  its port, WebSockets included (the machine door, the tunnel)
@@ -402,27 +401,6 @@ async function saveDisk(name: string): Promise<{ id: string; size: number }> {
   return { id, size: Number(size) };
 }
 
-/** Remove a saved disk; false while another stands on it. One that's gone already is gone. */
-async function removeDisk(id: string): Promise<boolean> {
-  const children = await docker(
-    "images",
-    "-q",
-    "--filter",
-    `since=${DISKS}:${id}`,
-    DISKS,
-  ).catch(() => "");
-  const layers = async (ref: string): Promise<string> =>
-    await docker("inspect", "-f", '{{join .RootFS.Layers ","}}', ref).catch(
-      () => "",
-    );
-  const own = await layers(`${DISKS}:${id}`);
-  if (own === "") return true;
-  for (const child of children.split("\n").filter((c) => c !== ""))
-    if ((await layers(child)).startsWith(own + ",")) return false;
-  await docker("rmi", `${DISKS}:${id}`);
-  return true;
-}
-
 /** Answers when the container exits, with its code, and removes it and its volumes. */
 async function wait(name: string): Promise<number> {
   let code: number;
@@ -577,11 +555,6 @@ const server = createServer((req, res) => {
           return;
         case "POST /disk":
           reply(res, 200, await saveDisk(name));
-          return;
-        case "POST /undisk":
-          reply(res, 200, {
-            gone: await removeDisk(url.searchParams.get("id") ?? ""),
-          });
           return;
         case "POST /signal":
           await docker(
