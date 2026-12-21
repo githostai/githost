@@ -1,5 +1,7 @@
 // The push hooks' tables (migrations/pushhooks): the registration a push judges by, its runs, and
 // the day's registrations. Synchronous, called inside RepoDomain's transactions.
+import * as AuditActs from "../audit/audit-acts.ts";
+import * as AuditStart from "../audit/audit-start.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -16,6 +18,7 @@ import migration0010 from "../../migrations/pushhooks/0010-tables.sql";
 import migration0011 from "../../migrations/pushhooks/0011-no-commits.sql";
 import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import migration0013 from "../../migrations/pushhooks/0013-calls.sql";
+import migration0014 from "../../migrations/pushhooks/0014-audit.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -36,6 +39,13 @@ const pushhooksMigrations: readonly Migration[] = [
     sql: migration0012,
   },
   { aspect: "pushhooks", version: 13, name: "calls", sql: migration0013 },
+  { aspect: "pushhooks", version: 14, name: "audit", sql: migration0014 },
+  {
+    aspect: "pushhooks",
+    version: 15,
+    name: "audit-start",
+    run: (storage) => AuditStart.mods(storage),
+  },
 ];
 
 const DAY_MS = 86_400_000;
@@ -105,9 +115,17 @@ function selectLanding(
 /**
  * Write (or, for `.githost/` removed, delete) the registration, in the update's transaction. A
  * register.ts the update didn't change keeps how it landed: whoever changed only the config answers
- * for none of it.
+ * for none of it. One it did change is in the audit log, by whoever landed it (migrations/pushhooks 0014).
  */
-function writeRegistration(
+const writeRegistration = (
+  sql: SqlStorage,
+  w: RegistrationWrite,
+  landing: Landing,
+  now: number,
+): void =>
+  AuditActs.byAct(sql, landing.act, now, () => put(sql, w, landing, now));
+
+function put(
   sql: SqlStorage,
   w: RegistrationWrite,
   landing: Landing,

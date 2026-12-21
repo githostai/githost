@@ -7,10 +7,14 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type * as KeyPlace from "@githost/lib/key-place";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import { openBox } from "@githost/lib/sealed-box";
 import { b64, sealTo, sealValue, unb64 } from "../src/ci/secret-seal.ts";
 import * as Codespaces from "../src/codespaces/codespaces.ts";
+import * as CodespacesSql from "../src/codespaces/codespaces-sql.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -24,6 +28,15 @@ const WHERE: KeyPlace.Place = {
   headers: [{ header: "authorization", how: "bearer" }],
   calls: null,
 };
+
+/** Who makes every write here. */
+const ACTOR = {
+  by: { kind: "user", id: 7, owner: null, chain: [] },
+  through: { kind: "signed-in", id: null, session: null },
+  login: "ines",
+};
+const isWrite = (method: string, path: string): boolean =>
+  method !== "GET" && path !== "/start" && path !== "/use";
 
 interface Answered<T> {
   readonly status: number;
@@ -53,6 +66,13 @@ async function call<T>(
     body = {
       ...(body as Record<string, unknown>),
       value: await sealedAt(name, token, clear),
+    };
+  // Every write says who makes it, and a repository's whose it is, as auth and Repo do.
+  if (isWrite(method, path))
+    body = {
+      actor: ACTOR,
+      ...(name.startsWith("r") ? { home: { tenantId: 7, generation: 0 } } : {}),
+      ...(body as Record<string, unknown> | undefined),
     };
   const stub = env.KeysDomain.getByName(name);
   const res = await stub.fetch("https://keys.local/codespaces" + path, {
@@ -129,7 +149,7 @@ describe("an account's codespace secrets", () => {
       user,
       "PUT",
       "/secrets/MINE",
-      { by: id, value: await sealedAt(name, user, VALUE) },
+      { value: await sealedAt(name, user, VALUE) },
     );
     expect(put.status, JSON.stringify(put.body)).toBe(201);
     expect(put.body.secret).toMatchObject({
@@ -139,7 +159,6 @@ describe("an account's codespace secrets", () => {
       expect(
         (
           await call(name, user, "PUT", "/secrets/MINE", {
-            by: id,
             visibility,
           })
         ).status,
@@ -150,7 +169,7 @@ describe("an account's codespace secrets", () => {
       user,
       "PUT",
       "/secrets/MINE",
-      { by: id, visibility: "selected", selected: [501] },
+      { visibility: "selected", selected: [501] },
     );
     expect(again.body.secret).toMatchObject({
       visibility: "selected",
@@ -188,7 +207,6 @@ describe("an account's codespace secrets", () => {
       "PUT",
       "/secrets/my_token",
       {
-        by: 7,
         value: await sealedAt(a.name, a.token, VALUE),
       },
     );
@@ -242,7 +260,6 @@ describe("an account's codespace secrets", () => {
       "PUT",
       "/secrets/MY_TOKEN",
       {
-        by: 7,
         value: await sealedAt(a.name, a.token, VALUE + "2"),
       },
     );
@@ -254,7 +271,6 @@ describe("an account's codespace secrets", () => {
     const id = fresh();
     const a = await account(id);
     const put = await call(a.name, a.token, "PUT", "/secrets/KEPT", {
-      by: id,
       value: { value: VALUE },
     });
     expect(put.status).toBe(201);
@@ -293,7 +309,6 @@ describe("an account's codespace secrets", () => {
     if (pk === undefined) throw new Error("no key");
     const encrypted = b64(sealTo(encoder.encode(VALUE), pk));
     const put = await call(a.name, a.token, "PUT", "/secrets/SEALED", {
-      by: 7,
       value: { encrypted, keyId: key.body.keyId },
     });
     expect(put.status).toBe(201);
@@ -317,7 +332,6 @@ describe("an account's codespace secrets", () => {
     );
     expect(bKey.body.key).not.toBe(key.body.key);
     const wrong = await call(b.name, b.token, "PUT", "/secrets/SEALED", {
-      by: 7,
       value: { encrypted, keyId: bKey.body.keyId },
     });
     expect(wrong.status).toBe(422);
@@ -356,7 +370,6 @@ describe("an account's codespace secrets", () => {
     const a = await account(fresh());
     const put = async (name: string, body: Record<string, unknown>) =>
       call(a.name, a.token, "PUT", "/secrets/" + name, {
-        by: 7,
         value: await sealedAt(a.name, a.token, VALUE),
         ...body,
       });
@@ -449,7 +462,6 @@ describe("an account's codespace secrets", () => {
       expect(
         (
           await call(a.name, a.token, "PUT", "/secrets/" + bad, {
-            by: 7,
             value: await sealedAt(a.name, a.token, "x"),
           })
         ).status,
@@ -457,7 +469,6 @@ describe("an account's codespace secrets", () => {
     expect(
       (
         await call(a.name, a.token, "PUT", "/secrets/BIG", {
-          by: 7,
           value: await sealedAt(
             a.name,
             a.token,
@@ -470,7 +481,6 @@ describe("an account's codespace secrets", () => {
     expect(
       (
         await call(a.name, a.token, "PUT", "/secrets/NOPE", {
-          by: 7,
           visibility: "all",
         })
       ).status,
@@ -489,7 +499,6 @@ describe("a repository's codespace secrets", () => {
       "PUT",
       "/secrets/DEPLOY",
       {
-        by: 7,
         value: await sealedAt(name, token, VALUE),
         visibility: "selected",
         selected: [1],
@@ -538,7 +547,6 @@ describe("a held-back secret goes somewhere new, or into machines, only with its
     const path = "/secrets/CLOUDFLARE_API_TOKEN";
     const put = (body: Record<string, unknown>) =>
       call<Codespaces.PutAnswer>(prefix + String(id), token, "PUT", path, {
-        by: id,
         ...body,
       });
     const value = { value: VALUE };
@@ -586,7 +594,6 @@ describe("a new model login is held back to Anthropic's API unless its setter sa
     const path = "/secrets/ANTHROPIC_API_KEY";
     const put = (body: Record<string, unknown>) =>
       call<Codespaces.PutAnswer>(prefix + String(id), token, "PUT", path, {
-        by: id,
         value: { value: VALUE },
         ...body,
       });
@@ -627,7 +634,6 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     const token = await claim("auth", "codespaces-user", id);
     const put = (secret: string, body: Record<string, unknown>) =>
       call<Codespaces.PutAnswer>(name, token, "PUT", "/secrets/" + secret, {
-        by: id,
         ...body,
       });
     const start = async (agentId: number | null, repoId: number | null = 501) =>
@@ -825,7 +831,6 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
   it("keeps agents a person's own: an organization's secret takes no agent selection", async () => {
     const a = await account(fresh());
     const refused = await call(a.name, a.token, "PUT", "/secrets/ORG_TOKEN", {
-      by: 7,
       value: { value: VALUE },
       selectedAgents: [AGENT],
     });
@@ -836,7 +841,6 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
       "PUT",
       "/secrets/ORG_TOKEN",
       {
-        by: 7,
         value: { value: VALUE },
       },
     );
@@ -844,5 +848,185 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     expect([401, 403]).toContain(
       (await call(a.name, a.token, "GET", "/secrets/ORG_TOKEN/agents")).status,
     );
+  });
+});
+
+describe("the audit log of a level's secrets", () => {
+  const OTHER = 2 ** 40 + 12;
+  /** What object `name`'s own log says, oldest first, and the Tenants its copies wait for. */
+  const logOf = (
+    name: string,
+  ): Promise<{ entries: readonly Audit.Entry[]; homes: readonly number[] }> =>
+    runInDurableObject(
+      env.KeysDomain.getByName(name),
+      (_i: unknown, state: DurableObjectState) => ({
+        entries: AuditSql.selectAfter(state.storage.sql, 0, 200).map(
+          (r) => r.entry,
+        ),
+        homes: [
+          ...new Set(
+            AuditSql.selectOut(state.storage.sql, 100).map((c) => c.home),
+          ),
+        ],
+      }),
+    );
+  const shown = (entries: readonly Audit.Entry[]) =>
+    entries.map((e) => [e.what, e.who?.id ?? null, e.before, e.after]);
+  const user = async (id: number) => ({
+    name: "a" + String(id),
+    token: await claim("auth", "codespaces-user", id),
+  });
+
+  it("says who set a person's secret, each repository and agent given or taken away, and nothing for what stayed", async () => {
+    const id = fresh();
+    const { name, token } = await user(id);
+    const at = "/secrets/MINE";
+    await call(name, token, "PUT", at, {
+      value: { value: VALUE },
+      selected: [501, 502],
+    });
+    await call(name, token, "PUT", at + "/repositories", {
+      repoIds: [502, 503],
+    });
+    // The same list, and the same secret with no new value: nothing changed.
+    await call(name, token, "PUT", at + "/repositories", {
+      repoIds: [502, 503],
+    });
+    await call(name, token, "PUT", at, {});
+    await call(name, token, "PUT", at, { value: { value: VALUE + "2" } });
+    await call(name, token, "PUT", at + "/agents/" + String(OTHER));
+    await call(name, token, "DELETE", at + "/agents/" + String(OTHER));
+    // Its selections go with it, and its own entry stands for them.
+    await call(name, token, "DELETE", at);
+    const { entries, homes } = await logOf(name);
+    const secret = (version: number) => ({
+      name: "MINE",
+      for: "codespaces",
+      version,
+      visibility: "selected",
+      agents: "selected",
+      where: null,
+    });
+    const use = { name: "MINE", for: "codespaces" };
+    expect(shown(entries)).toEqual([
+      ["secret", null, null, secret(1)],
+      ["secret-use", 501, null, use],
+      ["secret-use", 502, null, use],
+      ["secret-use", 501, use, null],
+      ["secret-use", 503, null, use],
+      ["secret", null, secret(1), secret(2)],
+      ["secret-use", OTHER, null, use],
+      ["secret-use", OTHER, use, null],
+      ["secret", null, secret(2), null],
+    ]);
+    for (const e of entries)
+      expect(e).toMatchObject({
+        by: { id: 7 },
+        through: { kind: "signed-in" },
+        on: { kind: "account", id },
+      });
+    expect(JSON.stringify(entries)).not.toContain(VALUE);
+    // The person's own Tenant.
+    expect(homes).toEqual([id]);
+  });
+
+  it("refuses a change nobody is said to have made, and keeps what stood", async () => {
+    const id = fresh();
+    const { name, token } = await user(id);
+    await call(name, token, "PUT", "/secrets/MINE", {
+      value: { value: VALUE },
+    });
+    const nobody = await call(name, token, "DELETE", "/secrets/MINE", {
+      actor: null,
+    });
+    expect(nobody.status).toBe(400);
+    await runInDurableObject(
+      env.KeysDomain.getByName(name),
+      (_i: unknown, state: DurableObjectState) => {
+        expect(() =>
+          state.storage.sql.exec("DELETE FROM codespaces_secrets"),
+        ).toThrow(/NOT NULL/);
+      },
+    );
+    expect((await call(name, token, "GET", "/secrets/MINE")).status).toBe(200);
+  });
+
+  it("writes nothing when a login's holder writes back the login it refreshed", async () => {
+    const id = fresh();
+    const { name, token } = await user(id);
+    await call(name, token, "PUT", "/secrets/MINE", {
+      value: { value: VALUE },
+    });
+    await runInDurableObject(
+      env.KeysDomain.getByName(name),
+      (_i: unknown, state: DurableObjectState) => {
+        expect(
+          CodespacesSql.writeBack(state.storage.sql, "MINE", 1, "b1.x", 9),
+        ).toBe(true);
+      },
+    );
+    expect((await logOf(name)).entries).toHaveLength(1);
+  });
+
+  it("starts with what stood before it was recorded: a person's at once, a repository's when Repo says whose it is", async () => {
+    const id = fresh();
+    const scope: Codespaces.Scope = { kind: "account", accountId: id };
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(id)),
+      (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        applyAspectMigrations(state.storage, [
+          ...AuditSql.migrations,
+          ...CodespacesSql.migrations(() => scope).slice(0, 1),
+        ]);
+        sql.exec(
+          "INSERT INTO codespaces_secrets (name, box, version, visibility, created_at, updated_at, updated_by, agents, shape) " +
+            "VALUES ('OLD', 'b1.x', 3, 'selected', 1, 2, 7, 'selected', '{}')",
+        );
+        sql.exec("INSERT INTO codespaces_selected VALUES ('OLD', 501)");
+        applyAspectMigrations(state.storage, [
+          ...AuditSql.migrations,
+          ...CodespacesSql.migrations(() => scope),
+        ]);
+      },
+    );
+    const person = await logOf("a" + String(id));
+    expect(person.entries).toMatchObject([
+      {
+        what: "secret",
+        by: null,
+        from: { why: "already-there" },
+        after: { name: "OLD", version: 3 },
+      },
+      { what: "secret-use", who: { kind: "repository", id: 501 } },
+    ]);
+    expect(person.homes).toEqual([id]);
+
+    const repoId = fresh();
+    const repo = "r" + String(repoId);
+    const token = await claim("repo", "codespaces", repoId);
+    // One set while no owner had been said, as every one was before this.
+    await call(repo, token, "GET", "/secrets");
+    await runInDurableObject(
+      env.KeysDomain.getByName(repo),
+      (_i: unknown, state: DurableObjectState) => {
+        AuditSql.act(
+          state.storage,
+          { actor: Audit.NOBODY, now: 1, homes: [] },
+          () =>
+            state.storage.sql.exec(
+              "INSERT INTO codespaces_secrets (name, box, version, visibility, created_at, updated_at, updated_by, agents, shape) " +
+                "VALUES ('OLD', 'b1.x', 3, 'all', 1, 2, 7, 'all', '{}')",
+            ),
+        );
+      },
+    );
+    await call(repo, token, "DELETE", "/secrets/OLD");
+    const { entries, homes } = await logOf(repo);
+    expect(entries.slice(1)).toMatchObject([
+      { by: null, from: { why: "already-there" }, before: null },
+      { by: { id: 7 }, on: { kind: "repository", id: repoId }, after: null },
+    ]);
+    expect(homes).toEqual([7]);
   });
 });

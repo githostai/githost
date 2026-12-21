@@ -1782,9 +1782,7 @@ describe("what's written down", () => {
       stub,
       async (_: KeysDomain, state: DurableObjectState) =>
         [
-          state.storage.sql
-            .exec<{ failed: number }>("SELECT failed FROM keys_audit_send")
-            .one().failed,
+          state.storage.kv.get<number>("audit-failed"),
           await state.storage.getAlarm(),
         ] as const,
     );

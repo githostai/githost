@@ -22,6 +22,13 @@ const KEYS_BY_ISS = {
   api: TEST_KEYS.apiPrivate,
 } as const;
 
+/** Who makes every write here. */
+const ACTOR = {
+  by: { kind: "user", id: 7, owner: null, chain: [] },
+  through: { kind: "signed-in", id: null, session: null },
+  login: "ines",
+};
+
 const claim = (
   iss: keyof typeof KEYS_BY_ISS,
   purpose: string,
@@ -43,6 +50,13 @@ async function call(
   path: string,
   body?: unknown,
 ): Promise<{ status: number; body: unknown }> {
+  // Every write of a secret says who makes it, and a repository's whose it is, as auth and Repo do.
+  if (method !== "GET" && !/^\/(start|use|claude\/)/.test(path))
+    body = {
+      actor: ACTOR,
+      ...(name.startsWith("r") ? { home: { tenantId: 7, generation: 0 } } : {}),
+      ...(body as Record<string, unknown> | undefined),
+    };
   const res = await env.KeysDomain.getByName(name).fetch(
     "https://keys.local/codespaces" + path,
     {
@@ -104,12 +118,10 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
   const value = await sealedAt(name, user, "made-up-" + "v".repeat(24));
   for (let i = 0; i < secrets; i++)
     await call(name, user, "PUT", "/secrets/S" + String(i).padStart(3, "0"), {
-      by: id,
       value,
       agents: "all",
     });
   const put = await call(name, user, "PUT", "/secrets/T", {
-    by: id,
     value,
     selected: ids(selected, 1),
     selectedAgents: [AGENT, ...ids(agents - 1, 2 ** 40 + 100)],
@@ -120,7 +132,6 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     [LOGIN, '{"made":"up"}'],
   ] as const)
     await call(name, user, "PUT", "/secrets/" + secret, {
-      by: id,
       value: await sealedAt(name, user, v),
     });
   // Starts the login was given: many gone silent past BOOTS_KEPT_MS, and many still remembered.
@@ -249,13 +260,12 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     user,
     "PUT",
     "/secrets/T",
-    { by: id, value, ...both },
+    { value, ...both },
     both.selected.length + both.selectedAgents.length,
   );
   // Every secret given to a new agent: those for selected agents take it, those for all need nothing.
   for (let i = 0; i < secrets; i += 2)
     await call(name, user, "PUT", "/secrets/S" + String(i).padStart(3, "0"), {
-      by: id,
       agents: "selected",
     });
   const names = [
@@ -343,7 +353,6 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
       "PUT",
       "/secrets/R" + String(i).padStart(3, "0"),
       {
-        by: 11,
         value: srcValue,
       },
     );
@@ -379,7 +388,6 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
       "PUT",
       "/secrets/D" + String(i).padStart(3, "0"),
       {
-        by: 11,
         value: dstValue,
       },
     );

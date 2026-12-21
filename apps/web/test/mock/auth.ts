@@ -70,7 +70,16 @@ export class AccountDomain {
       );
     // ada decides on her own secrets and the acceptance org's.
     if (request.method === "POST" && path === "/codespaces/claim")
-      return json(JSON.stringify({ token: "codespaces-claim", by: 101 }));
+      return json(
+        JSON.stringify({
+          token: "codespaces-claim",
+          actor: {
+            by: { kind: "user", id: 101, owner: null, chain: [] },
+            through: null,
+            login: null,
+          },
+        }),
+      );
     if (request.method === "POST" && path === "/verify")
       return json(
         this.name === `a${2 ** 40 + 1}`

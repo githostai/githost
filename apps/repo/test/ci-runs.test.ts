@@ -79,12 +79,12 @@ const conclusions = async (w: World) =>
   );
 /** The repository keeps these secrets. */
 const keeps = (w: World, secrets: { readonly [name: string]: string }) =>
-  withAccess(w, async ({ context }) => {
+  withAccess(w, async (access) => {
     for (const [name, value] of Object.entries(secrets))
       await CiSecretsOps.putSecret(
-        context,
+        access,
         name,
-        await CiSecretsOps.sealedFor(context, value),
+        await CiSecretsOps.sealedFor(access.context, value),
         1,
       );
   });

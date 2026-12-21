@@ -4183,6 +4183,23 @@ describe("push hooks on a push", () => {
       permissions: null,
     });
     expect(stored.day.count).toBe(1);
+    // In the audit log too, by whoever pushed it.
+    const logged = await sql(r.repoId, (s) =>
+      s
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'mods'",
+        )
+        .toArray()
+        .map((e): unknown => JSON.parse(e.entry)),
+    );
+    expect(logged).toEqual([
+      expect.objectContaining({
+        by: expect.objectContaining({ id: OWNER }),
+        on: { kind: "repository", id: r.repoId },
+        before: null,
+        after: { file: REGISTER, permissions: null, commit: A, pull: null },
+      }),
+    ]);
   });
 
   it("judges a writer's push by the registration: the matchers go to the engine, a refusal refuses the ref and is recorded", async () => {

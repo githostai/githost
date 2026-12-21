@@ -289,6 +289,40 @@ describe("Actions secrets (/ci/secrets)", () => {
     ).toBe(404);
   });
 
+  it("is in the audit log each time it's set or removed, by whoever did it, never with its value", async () => {
+    const r = await repository();
+    for (const value of ["first-plaintext", "second-plaintext"])
+      await call(r, "PUT", "/ci/secrets/NPM", OWNER, await sealed(r, value));
+    await call(r, "DELETE", "/ci/secrets/NPM", OWNER);
+    // One that wasn't there changes nothing.
+    await call(r, "DELETE", "/ci/secrets/NPM", OWNER);
+    const log = await inRepo(r, (c) =>
+      c.sql
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'secret' ORDER BY seq",
+        )
+        .toArray()
+        .map((e) => e.entry),
+    );
+    const secret = expect.objectContaining({ name: "NPM", for: "actions" });
+    const by = expect.objectContaining({ id: OWNER });
+    const on = { kind: "repository", id: r };
+    expect(log.map((e): unknown => JSON.parse(e))).toEqual([
+      expect.objectContaining({ by, on, before: null, after: secret }),
+      expect.objectContaining({ by, on, before: secret, after: secret }),
+      expect.objectContaining({ by, on, before: secret, after: null }),
+    ]);
+    expect(log.join()).not.toMatch(/plaintext|s1\./);
+    // Nothing writes one without saying who.
+    await inRepo(r, (c) => {
+      expect(() =>
+        c.sql.exec(
+          "INSERT INTO ci_secrets (name, value, created_at, updated_at) VALUES ('X', 's1.x', 1, 1)",
+        ),
+      ).toThrow("NOT NULL");
+    });
+  });
+
   it("opens a value sealed to the repository's public key, and refuses another key's", async () => {
     const r = await repository();
     const key = await call<{ keyId: string; key: string }>(
@@ -333,7 +367,7 @@ describe("Actions secrets (/ci/secrets)", () => {
     ).toBe(422);
     await inRepo(r, async (c) => {
       await CiSecretsOps.putSecret(
-        c,
+        { context: c, claims: undefined, iss: undefined },
         "OTHER",
         await CiSecretsOps.sealedFor(c, "x"),
         1,
@@ -355,7 +389,7 @@ describe("Actions secrets (/ci/secrets)", () => {
     await inRepo(r, async (c) => {
       for (let i = 0; i < 100; i++)
         await CiSecretsOps.putSecret(
-          c,
+          { context: c, claims: undefined, iss: undefined },
           "S" + String(i),
           await CiSecretsOps.sealedFor(c, "v"),
           1,

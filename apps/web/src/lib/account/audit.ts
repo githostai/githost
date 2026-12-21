@@ -73,6 +73,9 @@ const WHAT: Readonly<Record<string, string>> = {
   token: "token",
   key: "key",
   "key-use": "who may use a key",
+  secret: "secret",
+  "secret-use": "who gets a secret",
+  mods: "mods",
   "computer-use": "who may use a computer",
   rule: "branch rule",
   bypass: "branch rule skipped",
@@ -148,6 +151,30 @@ const FIELD: Readonly<Record<string, string>> = {
   givenAt: "Given",
   savedBy: "Saved by",
   savedAt: "Saved",
+  where: "Sent to",
+  agents: "Agents that get it",
+};
+/** What a mod's own fields are called: a permission it holds is a mod's, not a token's. */
+const MODS_FIELD: Readonly<Record<string, string>> = {
+  file: "register.ts",
+  permissions: "Its mods may",
+  commit: "Commit",
+  pull: "Pull request",
+};
+/** Where a secret goes, as a sentence says it (`for`). */
+const secretFor = (st: Audit.State | null): string =>
+  st?.["for"] === "actions" ? "Actions secret" : "Codespaces secret";
+/** Which repositories or agents get a secret, in words. */
+const SECRET_REACH: Readonly<Record<string, string>> = {
+  all: "all repositories",
+  private: "private repositories",
+  selected: "selected repositories",
+  none: "none",
+};
+const SECRET_AGENTS: Readonly<Record<string, string>> = {
+  all: "all of them",
+  selected: "selected agents",
+  none: "none",
 };
 /** A goal's states in words (auth's goal.ts); one not listed reads as its own word. */
 const GOAL_STATE: Readonly<Record<string, string>> = {
@@ -163,7 +190,11 @@ const GRANT_FIELD: Readonly<Record<string, string>> = {
   effort: "Starts agents at most at",
 };
 const fieldName = (k: string, what = ""): string => {
-  const known = (what === "grant" ? GRANT_FIELD[k] : undefined) ?? FIELD[k];
+  const own =
+    what === "grant" ? GRANT_FIELD : what === "mods" ? MODS_FIELD : {};
+  const known =
+    own[k] ??
+    (what === "secret" && k === "visibility" ? "Repositories" : FIELD[k]);
   if (known !== undefined) return known;
   const spaced = k.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
@@ -223,6 +254,23 @@ function valueWords(
         : v.map((m) => modelLabel(String(m))).join(", ");
   }
   if (v === undefined) return "—";
+  if (what === "secret" && typeof v === "string") {
+    if (k === "visibility") return SECRET_REACH[v] ?? v;
+    if (k === "agents") return SECRET_AGENTS[v] ?? v;
+  }
+  // Where a held-back secret goes: the hosts. None: the machine or the job gets the value itself.
+  if (what === "secret" && k === "where")
+    return v !== null && typeof v === "object" && "hosts" in v
+      ? valueWords("hosts", v.hosts, named)
+      : "wherever its machines send it";
+  if (what === "mods") {
+    if (k === "permissions")
+      return typeof v === "object" && v !== null
+        ? scopeWords(v)
+        : "what mods may by default";
+    if (k === "commit" && typeof v === "string") return v.slice(0, 7);
+    if (k === "pull") return typeof v === "number" ? `#${String(v)}` : "none";
+  }
   if (k === "rule") return ruleWords(v);
   if ((k === "pattern" || k === "refs") && typeof v === "string")
     return branch(v);
@@ -283,6 +331,8 @@ function changesOf(
 ): AuditChange[] {
   // A stop's sentence says it all: its mark is who and when, which the entry has.
   if (what === "stop") return [];
+  // Who gets a secret, given or taken: all in its sentence.
+  if (what === "secret-use") return [];
   const before = grantOpened(was);
   const after = grantOpened(is);
   // Taken away whole, or a repository made (its sentence says it and how visible): nothing below.
@@ -303,6 +353,16 @@ function changesOf(
       .filter((k) => what !== "agent" || !ENDINGS.some((e) => e.field === k))
       // A team membership's sentence says it was given or taken: "member" adds nothing.
       .filter((k) => what !== "team-member" || k !== "member")
+      // A secret's name and use are in its sentence, and so is a new value.
+      .filter(
+        (k) =>
+          what !== "secret" ||
+          k === "visibility" ||
+          k === "agents" ||
+          k === "where",
+      )
+      // The commit says which register.ts it is.
+      .filter((k) => what !== "mods" || k !== "file")
       // A rule's branches are in its sentence.
       .filter((k) => what !== "rule" || (k !== "pattern" && k !== "refs"))
       .map((k) => ({
@@ -401,6 +461,32 @@ function sentenceOf(
       const on = typeof p === "string" ? ` for ${branch(p)}` : "";
       return `${by} ${made ? "added" : gone ? "removed" : "changed"} a branch rule on ${r.on}${on}`;
     }
+    case "secret": {
+      const st = after ?? before;
+      const secret = `the ${secretFor(st)} ${String(st?.["name"])}`;
+      if (made)
+        return after?.["restoredFrom"] === undefined
+          ? `${by} added ${secret} to ${r.on}`
+          : `${by} put ${secret} back in ${r.on}`;
+      if (gone) return `${by} removed ${secret} from ${r.on}`;
+      return before["version"] !== after["version"] ||
+        before["updatedAt"] !== after["updatedAt"]
+        ? `${by} gave ${secret} in ${r.on} a new value`
+        : `${by} changed who gets ${secret} in ${r.on}`;
+    }
+    case "secret-use": {
+      const st = after ?? before;
+      const secret = `the ${secretFor(st)} ${String(st?.["name"])} in ${r.on}`;
+      return made
+        ? `${by} let ${whom} have ${secret}`
+        : `${by} stopped ${whom} having ${secret}`;
+    }
+    case "mods":
+      return made
+        ? `${by} added mods to ${r.on}`
+        : gone
+          ? `${by} removed the mods from ${r.on}`
+          : `${by} changed the mods in ${r.on}`;
     case "bypass":
       return `${by} went past a branch rule on ${r.on}`;
     case "run": {
@@ -522,7 +608,9 @@ export function rowOf(
             ? team(e.who.id)
             : e.who.kind === "everyone"
               ? `everyone in ${org}`
-              : `${e.who.kind} ${String(e.who.id)}`,
+              : e.who.kind === "repository" && l.repository !== null
+                ? `${org}/${l.repository}`
+                : `${e.who.kind} ${String(e.who.id)}`,
   };
   return {
     ...row,

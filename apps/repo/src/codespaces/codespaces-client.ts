@@ -85,17 +85,19 @@ const put = async (
   scope: Codespaces.Scope,
   name: string,
   body: Codespaces.PutBody,
+  write: Codespaces.Write,
 ): Promise<Codespaces.PutAnswer> =>
   (
-    await call(access, scope, "PUT", secretPath(name), body)
+    await call(access, scope, "PUT", secretPath(name), { ...body, ...write })
   ).json<Codespaces.PutAnswer>();
 
 async function remove(
   access: Access,
   scope: Codespaces.Scope,
   name: string,
+  write: Codespaces.Write,
 ): Promise<void> {
-  await call(access, scope, "DELETE", secretPath(name));
+  await call(access, scope, "DELETE", secretPath(name), write);
 }
 
 const selected = async (
@@ -119,8 +121,10 @@ async function setSelected(
   scope: Codespaces.Scope,
   name: string,
   repoIds: readonly number[],
+  write: Codespaces.Write,
 ): Promise<void> {
   await call(access, scope, "PUT", secretPath(name) + "/repositories", {
+    ...write,
     repoIds,
   });
 }
@@ -130,12 +134,14 @@ async function addSelected(
   scope: Codespaces.Scope,
   name: string,
   repoId: number,
+  write: Codespaces.Write,
 ): Promise<void> {
   await call(
     access,
     scope,
     "PUT",
     secretPath(name) + "/repositories/" + String(repoId),
+    write,
   );
 }
 
@@ -144,12 +150,14 @@ async function removeSelected(
   scope: Codespaces.Scope,
   name: string,
   repoId: number,
+  write: Codespaces.Write,
 ): Promise<void> {
   await call(
     access,
     scope,
     "DELETE",
     secretPath(name) + "/repositories/" + String(repoId),
+    write,
   );
 }
 
@@ -195,8 +203,10 @@ async function selectAgent(
   scope: Codespaces.Scope,
   agentId: number,
   names: readonly string[],
+  write: Codespaces.Write,
 ): Promise<void> {
   await call(access, scope, "POST", "/agents/" + String(agentId) + "/select", {
+    ...write,
     names,
   });
 }
@@ -222,8 +232,12 @@ async function setSelectedAgents(
   scope: Codespaces.Scope,
   name: string,
   agentIds: readonly number[],
+  write: Codespaces.Write,
 ): Promise<void> {
-  await call(access, scope, "PUT", secretPath(name) + "/agents", { agentIds });
+  await call(access, scope, "PUT", secretPath(name) + "/agents", {
+    ...write,
+    agentIds,
+  });
 }
 
 async function addSelectedAgent(
@@ -231,12 +245,14 @@ async function addSelectedAgent(
   scope: Codespaces.Scope,
   name: string,
   agentId: number,
+  write: Codespaces.Write,
 ): Promise<void> {
   await call(
     access,
     scope,
     "PUT",
     secretPath(name) + "/agents/" + String(agentId),
+    write,
   );
 }
 
@@ -245,12 +261,14 @@ async function removeSelectedAgent(
   scope: Codespaces.Scope,
   name: string,
   agentId: number,
+  write: Codespaces.Write,
 ): Promise<void> {
   await call(
     access,
     scope,
     "DELETE",
     secretPath(name) + "/agents/" + String(agentId),
+    write,
   );
 }
 
@@ -283,7 +301,7 @@ const restoreSecrets = async (
   body: {
     readonly source: number;
     readonly secrets: readonly Readonly<Record<string, unknown>>[];
-  },
+  } & Codespaces.Write,
 ): Promise<Codespaces.RestoredSecrets> =>
   (
     await call(access, scope, "POST", "/restore", body)

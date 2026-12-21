@@ -219,6 +219,18 @@ function causedBy(
   };
 }
 
+/** What says whose a repository is here: all that settling reads. */
+type Home = Pick<Keys.Context, "sql" | "storage" | "ref">;
+
+/**
+ * Keep `owner` as whose the repository is, the first time this object hears of one. Its secrets may be from
+ * before that, so what stands is in the owner's log from here (codespaces-sql.ts startAudit).
+ */
+function meet(context: Home, owner: Keys.Owner, now: number): void {
+  KeysSql.putOwner(context.sql, owner, Keys.keysName(context.ref));
+  CodespacesSql.startAudit(context.storage, owner.tenantId, now);
+}
+
 /**
  * Whose the repository is, as Repo just said it. When it has changed hands since, every use here ends:
  * whoever has it now chose none of the agents given its keys, and that holds if it comes back too.
@@ -227,51 +239,53 @@ function causedBy(
  * act, when Repo says it; a write that gets here first can't.
  */
 function settled(
-  context: Keys.Context,
+  context: Home,
   owner: Keys.Owner,
   now: number,
   cause: Audit.Cause | null,
 ): boolean {
   const { sql, storage } = context;
   const held = KeysSql.selectOwner(sql);
-  if (held !== undefined && owner.generation <= held.generation)
+  if (held === undefined) {
+    meet(context, owner, now);
+    return true;
+  }
+  if (owner.generation <= held.generation)
     return owner.generation === held.generation;
   // Both owners get a copy of what the transfer ended, each key named by its whole id: an object
   // from before the log has no scope until it's written here.
-  if (held !== undefined) {
-    KeysSql.putOwner(sql, held, Keys.keysName(context.ref));
-    AuditSql.act(
-      storage,
-      causedBy(cause, now, "repository-transferred", [
-        held.tenantId,
-        owner.tenantId,
-      ]),
-      () => {
-        KeysSql.deleteUsers(sql);
-        // Given to the last owner's workflows, by its people.
-        KeysSql.deleteAllWorkflows(sql);
-        // Given to the last owner's mirror, by its people: whoever has it now sets up their own.
-        KeysSql.deleteAllMirror(sql);
-        // A job started under the last owner was given what that owner chose.
-        KeysSql.deleteJobs(sql);
-        // Asked of the last owner, by agents whoever has it now didn't choose.
-        KeysSql.deleteAsks(sql);
-        // Saved by the last owner's people, for their own use: they stay with them, and whoever
-        // has it now saves their own. A retired agent's hand-back stays with one payer, so keeps them.
-        if (held.tenantId !== owner.tenantId) {
-          KeysSql.deleteSaved(sql);
-          // A repository's Codespaces secrets live here too (`r<repoId>`), set by the same people.
-          CodespacesSql.deleteAll(sql);
-        }
-      },
-    );
-  }
+  KeysSql.putOwner(sql, held, Keys.keysName(context.ref));
+  AuditSql.act(
+    storage,
+    causedBy(cause, now, "repository-transferred", [
+      held.tenantId,
+      owner.tenantId,
+    ]),
+    () => {
+      KeysSql.deleteUsers(sql);
+      // Given to the last owner's workflows, by its people.
+      KeysSql.deleteAllWorkflows(sql);
+      // Given to the last owner's mirror, by its people: whoever has it now sets up their own.
+      KeysSql.deleteAllMirror(sql);
+      // A job started under the last owner was given what that owner chose.
+      KeysSql.deleteJobs(sql);
+      // Asked of the last owner, by agents whoever has it now didn't choose.
+      KeysSql.deleteAsks(sql);
+      // Saved by the last owner's people, for their own use: they stay with them, and whoever
+      // has it now saves their own. A retired agent's hand-back stays with one payer, so keeps them.
+      if (held.tenantId !== owner.tenantId) {
+        KeysSql.deleteSaved(sql);
+        // A repository's Codespaces secrets live here too (`r<repoId>`), set by the same people.
+        CodespacesSql.deleteAll(sql);
+      }
+    },
+  );
   KeysSql.putOwner(sql, owner, Keys.keysName(context.ref));
   return true;
 }
 
 /** Before any write: one sent before the repository changed hands is the last owner's, so it's refused. */
-function settle(context: Keys.Context, owner: Keys.Owner, now: number): void {
+function settle(context: Home, owner: Keys.Owner, now: number): void {
   if (!settled(context, owner, now, null))
     throw refusal(
       409,
@@ -322,8 +336,8 @@ function moved(
 }
 
 /**
- * DELETE /, from Repo's purge: every key and use goes, each with its entry, and those entries' copies go to
- * the owner's Tenant before the object empties. False: some haven't arrived yet, so Repo asks again. Said
+ * DELETE /, from Repo's purge: every key, use and Codespaces secret goes, each with its entry, and those entries'
+ * copies go to the owner's Tenant before the object empties. False: some haven't arrived yet, so Repo asks again. Said
  * again, it removes nothing more and writes no entry.
  */
 function purged(
@@ -334,12 +348,15 @@ function purged(
   const { context } = access;
   const { sql, storage } = context;
   return storage.transactionSync(() => {
-    const owner = KeysSql.selectOwner(sql);
-    if (owner === undefined) return true;
+    if (KeysSql.selectOwner(sql) === undefined)
+      meet(context, { tenantId: body.tenantId, generation: 0 }, now);
     AuditSql.act(
       storage,
-      causedBy(body.cause, now, "repository-purged", [owner.tenantId]),
+      causedBy(body.cause, now, "repository-purged", [
+        KeysSql.selectOwner(sql)?.tenantId ?? body.tenantId,
+      ]),
       () => {
+        CodespacesSql.deleteAll(sql);
         KeysSql.deleteKeys(sql);
         KeysSql.deleteJobs(sql);
       },
@@ -1638,6 +1655,7 @@ async function answer(
 }
 
 export {
+  settle,
   actingFor,
   answer,
   ask,
