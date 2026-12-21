@@ -8,7 +8,7 @@
 // words falls back to the tiers. repo doesn't send scores, so each item's score is 1, as GitHub's
 // are under a sort.
 //
-// Bounds, in subrequests: searchRepos 1 (the merged reads' root; its sources are its own); ownerNamed 1;
+// Bounds, in subrequests: searchRepos and searchWikis 1 (the merged reads' root; its sources are its own); ownerNamed 1;
 // searchIssues 3 (the merged reviews, the people they name, their repositories), 1 when none match,
 // 1 more when the query names logins or a repository (one directory batch for them all), and 1
 // more when a signed-in viewer's repo: names one the directory knows (the readable read).
@@ -18,7 +18,14 @@ import type { SearchIssue, SearchPage, SearchRepo } from "../api";
 import { repoPath } from "../format";
 import { repoAndLogins } from "@githost/directory/read";
 import { reviewsPage } from "../reviews/read";
-import { readOrder, type IssueQuery, type RepoQuery } from "./issue-query";
+import {
+  readOrder,
+  type IssueQuery,
+  type RepoQuery,
+  type WikiQuery,
+} from "./issue-query";
+import { wikisFound, type WikiResults } from "../wiki-search";
+import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 
 /** Results a page lists. */
@@ -92,6 +99,43 @@ export async function searchRepos(
   };
 }
 
+/** Wiki pages a page of results lists, and how many pages of results there are: the best 100 in all. */
+export const WIKIS_LISTED = 10;
+export const WIKI_PAGES = ReadsClient.MAX_WIKI_PAGES / WIKIS_LISTED;
+
+/**
+ * Page `page` of the wiki pages matching `q` in every wiki the viewer reads, best first, and whether
+ * another follows; null when `q` has no word to look for. One call.
+ */
+export async function searchWikis(
+  s: Services,
+  q: WikiQuery,
+  page: number,
+): Promise<{ readonly pages: WikiResults; readonly more: boolean } | null> {
+  if (q.words === "") return null;
+  try {
+    const answer = await s.withSeal(async (on) => {
+      const { reads } = await s.rest(on);
+      s.budget.spend("repo reads wikis");
+      return ReadsClient.searchWikis(reads, {
+        q: q.words,
+        in: q.in,
+        owner: q.owner ?? undefined,
+        page,
+        perPage: WIKIS_LISTED,
+      });
+    });
+    return {
+      pages: wikisFound(answer),
+      more: answer.more && page < WIKI_PAGES,
+    };
+  } catch (e) {
+    // Only what NOT leaves out, or only punctuation.
+    if (e instanceof HttpError && e.status === 422) return null;
+    throw e;
+  }
+}
+
 /**
  * The person or organization a search's one word names, as they spell it, or null: the ranked
  * search reads names and descriptions, never owners, so the page offers theirs. One call. Beside
@@ -135,8 +179,10 @@ export {
   issueQuery,
   leftOut,
   repoQuery,
+  wikiQuery,
   type IssueQuery,
   type RepoQuery,
+  type WikiQuery,
 } from "./issue-query";
 
 /**

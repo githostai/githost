@@ -183,8 +183,11 @@ export async function projectActions({
   // A use can find the Project just woken, whose first request reads its fields, options, kept
   // iterations and views whole once (rows.json grows, ProjectDomain GET /): in this world, about 26
   // fields by the last round, with Priority's and Status's options, and two views, 40 read measured
-  // (views-work's rows run, 2026-12-20). Each action may pay it once, beside its warm figure.
-  const COLD = 40;
+  // (views-work's rows run, 2026-12-20). The person's Tenant (the standing) and Account (the rate
+  // charge) may have just woken too, and their first request reads its own rows again: 5 and 4 more
+  // than warm (graphql-gh's run of REST PATCH a view: 9 and 7, against 4 and 3 warm). Each action may
+  // pay all three once, beside its warm figure.
+  const COLD = 40 + 10;
   // Grown through GraphQL, several mutations a document: MCP's own rate limit stops a person adding
   // hundreds of items one call at a time, and a document's subrequests are bounded, so MUTATIONS a
   // document.
@@ -415,7 +418,7 @@ export async function projectActions({
     },
     {
       name: "projects: REST PATCH a view (slice cleared, moved after view 1)",
-      rows: { read: 30, written: 8 },
+      rows: { read: 27, written: 8 },
       design: SAVE_VIEW,
       act: () =>
         rest("PATCH", views + "/2", me.token, { slice_by: null, after: 1 }),
