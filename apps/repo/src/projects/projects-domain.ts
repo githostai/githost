@@ -70,8 +70,7 @@ function callerOf(
 ): Projects.ProjectPerson | undefined {
   const c = underMcp(opened)?.claims ?? opened?.claims;
   if (c === undefined) return undefined;
-  if (c.kind === "user" || c.kind === "connector")
-    return { id: c.id, login: c.login, type: "User" };
+  if (c.kind === "user") return { id: c.id, login: c.login, type: "User" };
   if (c.kind === "agent") return { id: c.id, login: c.login, type: "Bot" };
   return undefined;
 }
