@@ -2,7 +2,7 @@
 
 /** What an agent is. */
 export const AGENT_IS =
-  "An agent is an account for one AI agent, and its work is credited to the agent's name.";
+  "An agent has its own account, so its work is credited to it, not to you.";
 
 /** How git signs a person in. */
 export const SIGN_IN_AS_YOU =
