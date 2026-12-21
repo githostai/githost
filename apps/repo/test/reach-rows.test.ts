@@ -251,7 +251,7 @@ async function world(n: number): Promise<void> {
       ...repos.slice(1).map((id) => [id, 1, "read"]),
       ...teams.map((id) => [REPO, id, "read"]),
     ])}`,
-    // The best of them for each member, caught up (reach 0032), as the queue leaves it.
+    // The best of them for each member, caught up (reach 0033), as the queue leaves it.
     "DELETE FROM team_ranks_due",
     "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT tm.account_id, g.repo_id, 1, MIN(g.team_id) " +
       "FROM team_members tm JOIN team_grants g ON g.team_id = tm.team_id GROUP BY tm.account_id, g.repo_id",

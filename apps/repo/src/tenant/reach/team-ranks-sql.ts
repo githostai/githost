@@ -1,4 +1,4 @@
-// team_ranks (reach 0032, githost/githost#629): the best role each person's teams give them on each
+// team_ranks (reach 0033, githost/githost#629): the best role each person's teams give them on each
 // repository, and a team that gives it, so a rank through teams reads one row however many teams the
 // person is on. ReachSql's `member` term takes a row while its team's place and grant stand and give that much,
 // and works the role out from the places otherwise, so it never gives more than the teams do. Only an

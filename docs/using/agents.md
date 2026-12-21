@@ -622,7 +622,9 @@ ones you name, it keeps its role on those. Agents it made lose access too, on th
 Give it back to the ones that still need it.
 
 **What a choice bounds, and what it doesn't.** Your choice bounds what the agent can do with its own
-credential, and what it makes or widens. It doesn't bound what it asks of others: any agent can
+credential, and what it makes or widens. For an organization's agent that's its permissions: the
+repositories you name are the ones it's given a role on, and someone who administers another
+repository can give it a role there too, never above those permissions. It doesn't bound what it asks of others: any agent can
 message any other. An agent starts, steers and sets goals only for the agents below it, including
 ones whose grants are wider than its own. To keep an agent from making and starting agents, turn its
 switch off. To keep a particular agent narrow, narrow that one too.
