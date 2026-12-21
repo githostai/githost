@@ -214,6 +214,46 @@ const PERSON_VERSION: ReadonlyMap<Tool, Tool> = new Map([
   [suspendAgent, personStop],
 ]);
 
+/** What's written for a person already, and listed to a chat as it is. */
+const WRITTEN_FOR_A_PERSON: ReadonlySet<Tool> = new Set([personSend]);
+
+/** A tool's own words cut to what a chat needs: its first sentence, within `most` characters. */
+function firstSentence(said: string, most: number): string {
+  const end = said.search(/[.!?](\s|$)/);
+  const one = end === -1 ? said : said.slice(0, end + 1);
+  return one.length <= most ? one : one.slice(0, most - 1).trimEnd() + "…";
+}
+
+/** A schema with each description cut to its first sentence, all the way down. */
+function briefSchema(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(briefSchema);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [
+      k,
+      k === "description" && typeof v === "string"
+        ? firstSentence(v, 160)
+        : briefSchema(v),
+    ]),
+  );
+}
+
+/**
+ * An agent's tool as a chat lists it (githost#583): what it does and what it takes, without the
+ * guidance written for an agent at work, which costs a chat its context before a word is said.
+ */
+function briefly(t: Tool): Tool {
+  const schema = briefSchema(t.inputSchema);
+  return {
+    ...t,
+    description: firstSentence(t.description, 300),
+    inputSchema:
+      typeof schema === "object" && schema !== null && !Array.isArray(schema)
+        ? Object.fromEntries(Object.entries(schema))
+        : t.inputSchema,
+  };
+}
+
 /**
  * What a person's own connection sees: it is its person (githost#583), so what lets them do their
  * work signed in, as them: the agents' tools and a supervisor's for their own agents, in a person's
@@ -224,7 +264,8 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
   recordReads,
   ...[...AGENT_TOOLS, ...SUPERVISOR_TOOLS]
     .filter((t) => !AGENT_ONLY.has(t) && !GROUPED_READS.has(t))
-    .map((t) => PERSON_VERSION.get(t) ?? t),
+    .map((t) => PERSON_VERSION.get(t) ?? t)
+    .map((t) => (WRITTEN_FOR_A_PERSON.has(t) ? t : briefly(t))),
   waitingForMe,
   proposeProgram,
 ];
