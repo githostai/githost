@@ -264,12 +264,24 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
   },
 };
 
+/**
+ * The repository's routes that move a root, which a removal's hold has wait (packs/swap-hold.ts): those
+ * that write, in the request, a table whose triggers log roots (migrations, *-roots-log.sql). Those that
+ * only queue such a write aren't marked, since the queue waits too: every kept tip's expiry, auto-merge,
+ * and what a fork tells its base. Nor are a removal's own, refused while one is under way. One missed
+ * costs a swap refused and tried again, never a wrong one.
+ */
+const ROOT_MOVERS: readonly Route[] = (OBJECT_ROUTES.RepoDomain ?? []).filter(
+  (r) => r.movesRoots === true,
+);
+
 export {
   ALARM_BUDGETS,
   BEACON_SUBREQUESTS,
   CONSUMERS,
   OBJECT_ROUTES,
   OBJECT_ROWS,
+  ROOT_MOVERS,
   SERVICE_ROUTES,
   SUBREQUEST_CEILING,
   maxSubrequests,

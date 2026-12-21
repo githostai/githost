@@ -4,7 +4,7 @@
 //
 //   seed({ base, admin, adminSession, acceptance, work }) → manifest
 //     base:  "http://127.0.0.1:PORT"; admin: the administrator's token; adminSession: their signed-in
-//     session, which a sign-in link takes; acceptance: the ACCEPTANCE_TOKEN; work: a scratch dir for clones.
+//     session, which a sign-in link and another administrator take; acceptance: the ACCEPTANCE_TOKEN; work: a scratch dir for clones.
 //
 // CLI (debugging): node tests/upgrade/seed.ts <base> <admin> <admin session> <acceptance> <work>  → the manifest on stdout.
 //
@@ -131,7 +131,7 @@ export interface Manifest {
 export interface SeedOptions {
   base: string;
   admin: string;
-  /** The administrator's signed-in session: sign-in links are made in one, never on a token. */
+  /** The administrator's signed-in session: sign-in links and administrators are made in one, never on a token. */
   adminSession: string;
   /** The instance's ACCEPTANCE_TOKEN, for /acceptance/*. */
   acceptance: string;
@@ -313,10 +313,12 @@ export async function seed({
     name: string,
     isAdmin: boolean,
   ): Promise<SeedPrincipal> => {
-    await api("PUT", `/api/admin/accounts/${encodeURIComponent(name)}`, {
-      admin: isAdmin,
-      token: false,
-    });
+    await api(
+      "PUT",
+      `/api/admin/accounts/${encodeURIComponent(name)}`,
+      { admin: isAdmin, token: false },
+      adminSession,
+    );
     const { url } = await api<{ url: string }>(
       "POST",
       "/api/admin/signin/links",
