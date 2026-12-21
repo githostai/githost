@@ -11582,6 +11582,101 @@ describe("the feed and reviews, as a reader sees them", () => {
     await bad.text();
   });
 
+  it("reads an organization's public list within its route's rows, however much is said there", async () => {
+    const home = tenantName("org");
+    const stub = env.TenantDomain.getByName(home);
+    const REPO_IDS = [90_201, 90_202, 90_203];
+    const agents = Array.from({ length: 110 }, (_, i) => 2 ** 40 + 5000 + i);
+    for (const id of agents)
+      await deliver(home, { kind: "account", id }, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 0,
+          accountId: id,
+          login: "octo-" + String(id),
+          kind: "Bot",
+          ownerId: A.org,
+          name: "octo-" + String(id),
+        },
+        grantEvent(2, id, 0, ORG_AGENT_GRANT),
+        {
+          type: "account/chain",
+          seq: 3,
+          at: 0,
+          accountId: id,
+          chain: [A.person],
+        },
+      ]);
+    for (const repoId of REPO_IDS)
+      await deliver(home, { kind: "repo", id: repoId }, [
+        {
+          type: "repo/created",
+          seq: 1,
+          at: 0,
+          repoId,
+          name: "r" + String(repoId),
+          ownerId: A.org,
+          visibility: "public",
+        },
+      ]);
+    // A busy day: each agent says 4 things anyone may read and 6 nobody may, taking turns.
+    await runInDurableObject(
+      stub,
+      (_i: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec("UPDATE repos SET public_statuses = 1");
+        // Half have all of the organization's repositories, and half a role in each.
+        seeded(state, () => {
+          for (const [i, id] of agents.entries())
+            if (i % 2 === 0)
+              sql.exec(
+                "INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (?, 'write', ?, 0)",
+                id,
+                creatorPath(A.org, [A.person], id, isAgentId),
+              );
+            else
+              for (const repoId of REPO_IDS)
+                sql.exec(
+                  "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write')",
+                  repoId,
+                  id,
+                );
+        });
+        for (let turn = 0; turn < 10; turn++)
+          for (const [i, agentId] of agents.entries()) {
+            const repoId = REPO_IDS[(i + turn) % 3] ?? 0;
+            StatusSql.insert(sql, {
+              text: "Step " + String(turn),
+              issue: { repoId, repo: "octo-org/r" + String(repoId), number: 1 },
+              copies: [],
+              shownRepos: turn < 4 ? REPO_IDS : null,
+              at: Date.now(),
+              agentId,
+              creatorId: A.person,
+              session: null,
+            });
+          }
+      },
+    );
+    const shown: Caller = {
+      kind: "service",
+      iss: "api",
+      purpose: "shown",
+      for: null,
+    };
+    let list: unknown;
+    const used = await rowsOf(stub, async () => {
+      list = Reflect.get(
+        Object(await ok(home, "GET", "/statuses/shown", shown)),
+        "statuses",
+      );
+    });
+    expect(Array.isArray(list) ? list.length : list).toBe(100);
+    expect(used.read).toBeGreaterThan(300);
+    expect(used.read).toBeLessThanOrEqual(1500);
+  });
+
   // The statuses' reads, measured at a few and at more than a page (each page ≤ 100): what each
   // reads is its page, not every status said (#220).
   for (const said of [5, 150])
