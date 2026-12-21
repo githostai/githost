@@ -298,6 +298,7 @@ describe("keeping its work once its person's access ended", () => {
     expect(await row(id)).toEqual({ keptAt: null, hash: null });
     expect((await verifyFor(token, "git")).status).toBe(401);
     expect((await read())?.expiresAt).toBe(ended + Codespace.KEPT_MS);
+    expect((await read())?.save).toEqual({ failed: "refused", unkept: [] });
     // Its person hears it couldn't be kept yet, once, and so does the repository's owner.
     expect(await noticed("person", "codespace-unsaved:" + id)).toHaveLength(1);
     await settle();
@@ -347,6 +348,7 @@ describe("keeping its work once its person's access ended", () => {
     expect((await row(id))?.keptAt).toBeGreaterThan(0);
     const after = await read();
     expect(after?.savedAs).toBe(ref);
+    expect(after?.save?.unkept).toEqual(["https://example.test/other.git"]);
     // Whatever its person keeps it for (an hour here): they didn't choose this.
     expect(after?.expiresAt).toBe(ended + 7 * DAY);
     // Told once.

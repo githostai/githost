@@ -202,13 +202,7 @@ const isRepository = (v: unknown): v is string =>
   typeof v === "string" &&
   /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(v);
 
-/** A clone's remote, for its person: "owner/name", or its URL; "a clone at <path>" with neither. */
-const nameOf = (one: Clone): string =>
-  "repository" in one
-    ? one.repository
-    : "url" in one
-      ? one.url
-      : "a clone at " + one.path;
+const nameOf = Codespace.keepCloneName;
 
 /** "a", "a and b", "a, b and c". */
 function listed(names: readonly string[]): string {

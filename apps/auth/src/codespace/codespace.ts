@@ -58,6 +58,47 @@ interface CodespaceKeepAnswer {
   readonly failed?: string | undefined;
 }
 
+/** How keeping a codespace's work stands (CodespaceVal's `save`). */
+interface CodespaceSave {
+  readonly failed: string | null;
+  readonly unkept: readonly string[];
+}
+
+/** A clone's remote, for its person: "owner/name", or its URL; "a clone at <path>" with neither. */
+function keepCloneName(one: CodespaceKeepClone): string {
+  return "repository" in one
+    ? one.repository
+    : "url" in one
+      ? one.url
+      : "a clone at " + one.path;
+}
+
+/** The unkept clones' names in a keep's last answer as stored (CodespaceKeep's clones), each once. */
+function unkeptOf(stored: string | null): readonly string[] {
+  if (stored === null) return [];
+  const answer: unknown = JSON.parse(stored);
+  const clones: unknown =
+    typeof answer === "object" && answer !== null
+      ? Reflect.get(answer, "clones")
+      : undefined;
+  if (!Array.isArray(clones)) return [];
+  const names = clones.flatMap((one: unknown): string[] => {
+    if (typeof one !== "object" || one === null) return [];
+    if (typeof Reflect.get(one, "unkept") !== "string") return [];
+    const repository: unknown = Reflect.get(one, "repository");
+    const url: unknown = Reflect.get(one, "url");
+    const path: unknown = Reflect.get(one, "path");
+    return [
+      typeof repository === "string"
+        ? repository
+        : typeof url === "string"
+          ? url
+          : "a clone at " + String(path),
+    ];
+  });
+  return [...new Set(names)];
+}
+
 /** What its repository's owners are told of a codespace whose work couldn't be kept: as it first couldn't, soon before it goes, as it goes. */
 type CodespaceSaveKind = "failed" | "soon" | "deleted";
 
@@ -215,6 +256,12 @@ interface CodespaceVal extends CodespaceSettings {
   readonly accessEndedAt: number | null;
   /** Where its unpushed work was kept once its person's access ended (CodespaceKeep); null: nowhere, or not yet. */
   readonly savedAs: string | null;
+  /**
+   * How keeping its unpushed work stands once its person's access ended; null: it isn't being kept. `failed`:
+   * why the last try didn't keep it, while it's tried again; `unkept`: each clone with work githost can't take,
+   * from the last answer (keepCloneName).
+   */
+  readonly save: CodespaceSave | null;
   /** The names of the repository's organization's secrets it has been given. */
   readonly orgSecrets: readonly string[];
   /** How its setup stands; null: its machine hasn't said. */
@@ -373,6 +420,9 @@ type CodespaceRow = {
   readonly seq: number;
   readonly accessEndedAt: number | null;
   readonly savedAs: string | null;
+  readonly keepId: string | null;
+  readonly keepFailed: string | null;
+  readonly keepClones: string | null;
   readonly orgSecrets: string;
   readonly setup: string | null;
 };
@@ -420,6 +470,10 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     seq: row.seq,
     accessEndedAt: row.accessEndedAt,
     savedAs: row.savedAs,
+    save:
+      row.keepId === null
+        ? null
+        : { failed: row.keepFailed, unkept: unkeptOf(row.keepClones) },
     orgSecrets: JSON.parse(row.orgSecrets) as string[],
     setup:
       row.setup === null
@@ -510,6 +564,7 @@ export type {
   CodespaceKeepAnswer as KeepAnswer,
   CodespaceKeepClone as KeepClone,
   CodespaceKeepWhere as KeepWhere,
+  CodespaceSave as Save,
   CodespaceSaveKind as SaveKind,
   CodespaceSaveNotice as SaveNotice,
   CodespacePage as Page,
@@ -521,6 +576,7 @@ export type {
 };
 export {
   SAVE_WHY_MAX,
+  keepCloneName,
   saveNoticeOf,
   COUNTED,
   ENDED_KEPT_MS,
