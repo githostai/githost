@@ -1,10 +1,12 @@
-// A person's browser let into a port of an agent's machine (src/port/): the code, the pass and the grant, each
-// refused to everything but the one browser, port and person it was made for, and ended with the session
-// it came from (program#474).
+// A person's browser let into a port of a machine, an agent's or a codespace of their own (src/port/): the code,
+// the pass and the grant, each refused to everything but the one browser, port and person it was made for, and
+// ended with the session it came from (program#474).
 import { openPortGrant } from "@githost/lib/port-grant";
 import { importIssuerKeys } from "@githost/lib/claims";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
+import * as Codespace from "../../src/codespace/codespace.ts";
 import * as Credential from "../../src/credential/credential.ts";
 import * as Port from "../../src/port/port.ts";
 import * as PortSql from "../../src/port/port-sql.ts";
@@ -198,7 +200,10 @@ describe("a browser let into a port of an agent's machine", () => {
     expect((await grant(pass)).status).toBe(200);
     expect((await grant(pass, 3000)).status).toBe(404);
     await runInDurableObject(stubOf("person"), (_i, { storage }) => {
-      storage.sql.exec("UPDATE PortPass SET agentId = ?", AGENT + 1);
+      storage.sql.exec(
+        "UPDATE PortPass SET machine = ?",
+        "m" + (AGENT + 1).toString(36),
+      );
     });
     expect((await grant(pass)).status).toBe(404);
   });
@@ -234,7 +239,7 @@ describe("a browser let into a port of an agent's machine", () => {
   it("costs what its routes declare with as many kept as there may be, ended together", async () => {
     await world();
     const now = Date.now();
-    const at = { tokenId: "t-session", ...AT };
+    const at = { tokenId: "t-session", machine: "m1", port: AT.port };
     const spent = await runInDurableObject(
       stubOf("person"),
       async (_i, { storage: { sql } }) => {
@@ -303,5 +308,161 @@ describe("a browser let into a port of an agent's machine", () => {
         403,
       );
     }
+  });
+});
+
+/** A codespace of `person`'s own, up unless `state` says otherwise: its name, and its runner's id. */
+async function ownCodespace(
+  state: Codespace.Val["state"] = "Available",
+): Promise<{ readonly codespace: string; readonly runnerId: string }> {
+  const codespace = Codespace.nameOf("harbor");
+  const runnerId = "r" + codespace.slice(-15);
+  await runInDurableObject(stubOf("person"), (_i, { storage: { sql } }) => {
+    CodespaceSql.insert(
+      sql,
+      {
+        id: runnerId,
+        number: Codespace.newNumber(),
+        name: codespace,
+        displayName: "harbor",
+        on: null,
+        size: "standard-1",
+        idleMinutes: 30,
+        retentionMinutes: 60,
+        standingBy: false,
+        key: null,
+      },
+      Date.now(),
+    );
+    sql.exec("UPDATE Codespace SET state = ? WHERE id = ?", state, runnerId);
+  });
+  return { codespace, runnerId };
+}
+
+describe("a browser let into a port of a codespace of its person's own", () => {
+  /** A pass of `as`'s to port 3000 of `codespace`, from their own session. */
+  async function ownPass(
+    session: string,
+    codespace: string,
+    as: Named = "person",
+  ): Promise<string> {
+    const at = { agentId: undefined, codespace, port: 3000 };
+    const minted = await code(session, at, as);
+    expect(minted.status, JSON.stringify(minted.body)).toBe(200);
+    const passed = await post(as, "/ports/pass", await ports(), {
+      codespace,
+      port: 3000,
+      code: field(minted.body, "code"),
+      state: STATE,
+    });
+    expect(passed.status, JSON.stringify(passed.body)).toBe(200);
+    return field(passed.body, "pass");
+  }
+
+  const ownGrant = async (
+    pass: string,
+    codespace: string,
+    at: Named = "person",
+    port = 3000,
+  ): Promise<Answer> =>
+    await post(at, "/ports/grant", await ports(), { pass, port, codespace });
+
+  it("grants its person a minute on that port, at their own Account, naming the codespace", async () => {
+    const session = await world();
+    const { codespace, runnerId } = await ownCodespace();
+    const granted = await ownGrant(
+      await ownPass(session, codespace),
+      codespace,
+    );
+    expect(granted.status, JSON.stringify(granted.body)).toBe(200);
+    expect(granted.body).toMatchObject({ runnerId });
+    const keys = await importIssuerKeys(
+      env.PRINCIPAL_PUBLIC_KEYS,
+      env.SERVICE_PUBLIC_KEYS,
+    );
+    expect(
+      await openPortGrant(
+        keys.service.get("auth") ?? new Map(),
+        field(granted.body, "grant"),
+        Date.now(),
+      ),
+    ).toEqual({
+      codespace,
+      runnerId,
+      by: ACCOUNTS.person,
+      port: 3000,
+      exp: expect.any(Number),
+    });
+  });
+
+  it("grants nothing on a pass to another port, another codespace, or an agent's machine", async () => {
+    const session = await world();
+    await running("running");
+    const { codespace } = await ownCodespace();
+    const other = await ownCodespace();
+    const pass = await ownPass(session, codespace);
+    expect((await ownGrant(pass, codespace, "person", 3001)).status).toBe(404);
+    expect((await ownGrant(pass, other.codespace)).status).toBe(404);
+    // The same pass at the agent's address, and the agent's pass at the codespace's.
+    expect(
+      (await post("agent", "/ports/grant", await ports(), { pass, port: 3000 }))
+        .status,
+    ).toBe(404);
+    const agents = await passOf(session);
+    expect((await grant(agents)).status).toBe(200);
+    expect((await ownGrant(agents, codespace, "person", AT.port)).status).toBe(
+      404,
+    );
+  });
+
+  it("grants nothing to anyone else, at their Account or at its person's", async () => {
+    const session = await world();
+    const { codespace } = await ownCodespace();
+    const theirs = await rawToken("stranger", "session", "stranger");
+    const pass = await ownPass(theirs, codespace, "stranger");
+    expect((await ownGrant(pass, codespace, "stranger")).status).toBe(404);
+    expect((await ownGrant(pass, codespace)).status).toBe(404);
+    expect(
+      (await ownGrant(await ownPass(session, codespace), codespace)).status,
+    ).toBe(200);
+  });
+
+  it("stops granting once its person's access to its repository ends, or they sign out", async () => {
+    const session = await world();
+    const { codespace, runnerId } = await ownCodespace();
+    const pass = await ownPass(session, codespace);
+    expect((await ownGrant(pass, codespace)).status).toBe(200);
+    await runInDurableObject(stubOf("person"), (_i, { storage }) => {
+      storage.sql.exec(
+        "UPDATE Codespace SET accessEndedAt = ? WHERE id = ?",
+        Date.now(),
+        runnerId,
+      );
+    });
+    expect((await ownGrant(pass, codespace)).status).toBe(404);
+    await runInDurableObject(stubOf("person"), (_i, { storage }) => {
+      storage.sql.exec("UPDATE Codespace SET accessEndedAt = NULL");
+    });
+    expect((await ownGrant(pass, codespace)).status).toBe(200);
+    await runInDurableObject(stubOf("person"), (_i, { storage }) => {
+      storage.sql.exec("DELETE FROM Token WHERE tokenId = 't-session'");
+    });
+    expect((await ownGrant(pass, codespace)).status).toBe(404);
+  });
+
+  it("says one that isn't up isn't, to its person alone", async () => {
+    const session = await world();
+    const { codespace } = await ownCodespace("Shutdown");
+    expect(
+      await ownGrant(await ownPass(session, codespace), codespace),
+    ).toMatchObject({
+      status: 409,
+      body: { type: "not-running" },
+    });
+    const theirs = await rawToken("stranger", "session", "stranger");
+    expect(
+      (await ownGrant(await ownPass(theirs, codespace, "stranger"), codespace))
+        .status,
+    ).toBe(404);
   });
 });

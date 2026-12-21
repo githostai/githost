@@ -10,7 +10,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
-import type * as Codespace from "./codespace.ts";
+import * as Codespace from "./codespace.ts";
 
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -46,6 +46,25 @@ function stillOpens(context: Account.Context, id: string): boolean {
     CodespaceSql.selectById(context.sql, id)?.accessEndedAt === null &&
     CodespaceOps.livePerson(context) !== undefined
   );
+}
+
+/**
+ * Codespace `name`, where it's still its person's to be in, as requireOpener decides, and `by` is that person:
+ * for a call that carries their word some other way than their own credential (a port's pass, port-ops.ts
+ * grant). Undefined otherwise, as for one that isn't there.
+ */
+function opensFor(
+  context: Account.Context,
+  name: string,
+  by: number,
+): Codespace.Val | undefined {
+  if (by !== context.entity.accountId || !Codespace.isName(name))
+    return undefined;
+  const codespace = CodespaceSql.select(context.sql, name);
+  return codespace?.accessEndedAt === null &&
+    CodespaceOps.livePerson(context) !== undefined
+    ? codespace
+    : undefined;
 }
 
 /**
@@ -94,4 +113,4 @@ async function open(
   );
 }
 
-export { open, requireOpener, stillOpens };
+export { open, opensFor, requireOpener, stillOpens };

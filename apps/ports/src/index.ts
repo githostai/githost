@@ -1,5 +1,5 @@
-// The ports Worker: an app running in an agent's machine, at an address of its own, for a person who may
-// open that machine (program#474; docs/contributing/ports.md). It serves the apps domain and nothing of
+// The ports Worker: an app running in a machine (an agent's, or a person's own codespace), at an address of
+// its own, for a person who may open that machine (program#474; docs/contributing/ports.md). It serves the apps domain and nothing of
 // githost's, holds no storage, and its one secret signs its calls to auth.
 import type {
   ExportedHandler,
@@ -45,16 +45,25 @@ function depsOf(env: PortsEnv, req: Request, rid: string): PortsDeps {
       return await PortClient.takePass(
         await auth(),
         { accountId },
-        { agentId: at.agentId, port: at.port, code, state },
+        { ...at, code, state },
       );
     },
+    // An agent's machine at the agent's Account; a person's own codespace at the pass's holder's, the one
+    // Account it could be theirs at, so anyone else's pass finds no codespace there.
     grant: async (at, pass) => {
-      if (PortClient.holderOf("pass", pass) === undefined) throw notFound();
-      return await PortClient.grant(
-        await auth(),
-        { accountId: at.agentId },
-        { pass, port: at.port },
-      );
+      const by = PortClient.holderOf("pass", pass);
+      if (by === undefined) throw notFound();
+      return "agentId" in at
+        ? await PortClient.grant(
+            await auth(),
+            { accountId: at.agentId },
+            { pass, port: at.port },
+          )
+        : await PortClient.grant(
+            await auth(),
+            { accountId: by },
+            { pass, port: at.port, codespace: at.codespace },
+          );
     },
     machine: async (runnerId, request) =>
       await env.ContainerDomain.getByName(runnerId).fetch(request),

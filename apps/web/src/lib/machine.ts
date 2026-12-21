@@ -142,19 +142,18 @@ export async function portsCall(
   );
 }
 
-/**
- * The viewer's own codespace's `ports`, in the same shape. No address yet: a person's own codespace's ports
- * open in the browser later (program#474), and until then `gh` forwards them.
- */
+/** The viewer's own codespace's `ports`, in the same shape: each at the codespace's own name (lib's app-address.ts). */
 export async function codespacePortsCall(
   s: Services,
   name: string,
   request: Request,
 ): Promise<Response> {
+  const env = await s.env();
+  const apps = appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN);
   return await withAddresses(
     await codespaceCall(s, name, "ports", request),
     name,
-    () => null,
+    (port) => (apps === "" ? null : appOrigin({ codespace: name, port }, apps)),
   );
 }
 
