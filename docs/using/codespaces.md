@@ -34,6 +34,22 @@ The form asks for:
 - **Let agents work here.** It opens at Claude's sign-in, and once you've signed in, it stands by for your
   agents. You can do this later too.
 
+### Images githost has
+
+A codespace runs the image its repository's `devcontainer.json` names, when it's one of these, at any tag:
+
+- `mcr.microsoft.com/devcontainers/base`
+- `mcr.microsoft.com/devcontainers/typescript-node`
+- `mcr.microsoft.com/devcontainers/python`
+- `mcr.microsoft.com/devcontainers/rust`
+- `mcr.microsoft.com/devcontainers/go`
+- `mcr.microsoft.com/devcontainers/universal`, which githost's standard image stands for
+
+Each has Claude Code, `git` and `gh` added. A repository that names none gets the standard image, with Node, Python,
+Rust, pnpm and a headless Chrome. So does one that names another image, a Dockerfile (`build`) or a
+`dockerComposeFile`, with the rest of its file applied, and the codespace's page says which image it asked for. A
+codespace keeps the image it was made on.
+
 One codespace opens as soon as it's made. Several made for agents open on the page of all their terminals,
 where you sign in to each. Otherwise they're on your codespaces page.
 

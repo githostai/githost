@@ -7391,6 +7391,10 @@ impl Runner {
         }
         if let Some(setup) = self.own.as_ref().and_then(|o| o.setup()) {
             said["setup"] = json!(setup);
+            // Its record says which image its repository asked for; only this machine knows it wasn't there.
+            if image_missing().is_some() {
+                said["setup"]["imageMissing"] = json!(true);
+            }
         }
         said
     }
