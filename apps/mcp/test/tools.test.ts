@@ -3394,9 +3394,10 @@ describe("the issue tools", () => {
       .find((c) => c.path.startsWith("/issues/similar"));
     const q = new URL("https://x" + String(asked?.path)).searchParams;
     expect([q.get("title"), q.get("except")]).toEqual([args.title, "8"]);
-    // Its most calls: the directory, the issue, its parent, its blockers, the issues like it.
+    // The directory, the issue, its parent, its blockers, the issues like it: a Project adds the
+    // other two of its bound (the open_issue into a Project test counts them all).
     expect(w.repoCalls()).toHaveLength(
-      ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 2,
     );
 
     const down = fakeWorld({
@@ -8470,10 +8471,16 @@ describe("the Projects tools", () => {
     const r = await callTool(w, w.accounts.person.token, "open_issue", {
       repo: "mona/kiosk",
       title: "Fence the fuel pumps",
+      parent: 4,
+      blocked_by: [5],
       project: "mona/1",
       project_values: { Status: "Todo" },
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
+    // Its most calls, each once: no Project read grows with anything.
+    expect(w.repoCalls()).toHaveLength(
+      ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0,
+    );
     const posted = w.sent.filter((c) => c.to === "project");
     expect(posted.map((c) => [c.method, c.path])).toEqual([
       ["POST", "/items/batch"],
