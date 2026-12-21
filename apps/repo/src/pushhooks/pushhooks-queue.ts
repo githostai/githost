@@ -1,7 +1,9 @@
 // repo's githost-mod-runs consumer (backend-queue): one hook that may call out, run by itself. Per
 // message, the repository's RepoDomain begins the run, the hooks Worker runs it under a seal made here
 // for that try, and the RepoDomain records how it went: 3 subrequests, and one more when the last has
-// to be asked twice. What the hook calls is the hooks Worker's to bound (its door.ts).
+// to be asked twice. What the hook calls is the hooks Worker's to bound (its door.ts). Each message
+// logs one line with what it cost here, by binding, and the api Worker's line for each of the hook's
+// calls says what that call cost, so a run's whole chain can be read from the logs.
 //
 // One message an invocation: Cloudflare allows 32 Worker invocations in one request, and a run's calls
 // use many of them. When githost couldn't run it, the message comes again after BACKOFF, and past that
@@ -13,9 +15,10 @@ import {
   react,
   type HooksService,
 } from "@githost/hooks/client";
+import { Budget, budgeted } from "@githost/lib/subrequest-budget";
 import type { Env } from "../cloudflare.ts";
 import { mintModClaims, mintRepoSeal } from "../repo/mint.ts";
-import { MOD_RUNS } from "./pushhooks-routes.ts";
+import { MOD_RUNS, MOD_RUNS_SUBREQUESTS } from "./pushhooks-routes.ts";
 import * as PushHooksRuns from "./pushhooks-runs.ts";
 
 /** Seconds before each retry: the first past a try's life (ALIVE_MS), all of them about three hours. */
@@ -73,17 +76,26 @@ class RepoRefused extends Error {
   }
 }
 
+/** What a message's log line says of the try it began, once it has. */
+interface Tried {
+  hook?: string | undefined;
+  attempt?: number | undefined;
+}
+
 /** Run it, if it's to run now. */
 async function run(
   env: Env,
   ports: RunPorts,
   m: PushHooksRuns.RunMessage,
+  tried: Tried,
 ): Promise<"done" | "later"> {
   const began = await (
     await domainCall(env, ports, m.repoId, "/begin", m)
   ).json<PushHooksRuns.Began>();
   if (began.state !== "run") return began.state;
   const { attempt, hook, after } = began;
+  tried.hook = hook.name;
+  tried.attempt = attempt;
   const answer = began.calls
     ? await call(ports.hooks, {
         ...began.request,
@@ -124,6 +136,7 @@ class Unrecorded extends Error {
 async function one(
   env: Env,
   ports: RunPorts,
+  budget: Budget,
   message: Message<unknown>,
 ): Promise<void> {
   const { body } = message;
@@ -132,15 +145,36 @@ async function one(
     message.ack();
     return;
   }
+  const tried: Tried = {};
+  const start = Date.now();
+  // One line a message: which run, how this try went, and what it cost here, by binding.
+  const said = (outcome: string): void => {
+    console.log(
+      JSON.stringify({
+        queue: "githost-mod-runs",
+        repo: body.repoId,
+        run: body.run,
+        hook: tried.hook ?? null,
+        attempt: tried.attempt ?? null,
+        tries: message.attempts,
+        outcome,
+        ms: Date.now() - start,
+        subrequests: budget.spent(),
+      }),
+    );
+  };
   // attempts counts from 1, so it indexes this retry's delay.
   const delay = BACKOFF[message.attempts - 1];
   let why = "other runs here were still going";
   try {
-    if ((await run(env, ports, body)) === "done") {
+    const state = await run(env, ports, body, tried);
+    said(state);
+    if (state === "done") {
       message.ack();
       return;
     }
   } catch (error) {
+    said(error instanceof Unrecorded ? "unrecorded" : "failed");
     // The repository is gone: there's nothing to run, nor anywhere to say so.
     if (error instanceof RepoRefused && error.status === 404) {
       message.ack();
@@ -165,14 +199,24 @@ async function one(
   message.ack();
 }
 
-/** One batch: one message, and a larger one's rest comes back. */
+/**
+ * One batch: one message, and a larger one's rest comes back. Its calls are counted, and the one
+ * past what the consumer declares throws instead of being made (@githost/lib/subrequest-budget).
+ */
 async function processBatch(
   env: Env,
   batch: MessageBatch<unknown>,
-  ports: RunPorts = portsFromEnv(env),
+  ports?: RunPorts,
 ): Promise<void> {
+  const budget = new Budget(MOD_RUNS_SUBREQUESTS);
   const [message, ...rest] = batch.messages;
-  if (message !== undefined) await one(env, ports, message);
+  if (message !== undefined)
+    await one(
+      env,
+      ports ?? portsFromEnv(budgeted(env, budget)),
+      budget,
+      message,
+    );
   for (const m of rest) m.retry();
 }
 

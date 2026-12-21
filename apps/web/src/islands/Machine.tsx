@@ -13,12 +13,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { sessionsPath } from "../lib/format";
+import { runnersPath, sessionsPath } from "../lib/format";
 import { heldWords } from "../lib/where";
 import {
   limitedAtOf,
   limitLookMs,
-  heldInOf,
   machineUrl,
   type MachineChange,
   type MachineListing,
@@ -82,8 +81,8 @@ export default function Machine(props: Props): ReactNode {
     }).catch(() => null);
     if (res === null) return { kind: "unreachable", status: 0 };
     if (!res.ok) {
-      const { type, message, held } = await refusalBody(res);
-      return refusalOf(res.status, type, message, held);
+      const { type, message, body } = await refusalBody(res);
+      return refusalOf(res.status, type, message, body);
     }
     const folder = (await res
       .json()
@@ -118,10 +117,10 @@ export default function Machine(props: Props): ReactNode {
         refusal: { kind: "unreachable", status: 0 },
       });
     else if (!res.ok) {
-      const { type, message, held } = await refusalBody(res);
+      const { type, message, body } = await refusalBody(res);
       setState({
         kind: "refused",
-        refusal: refusalOf(res.status, type, message, held),
+        refusal: refusalOf(res.status, type, message, body),
       });
     }
   }, [whose]);
@@ -181,23 +180,25 @@ export default function Machine(props: Props): ReactNode {
     return () => window.clearTimeout(t);
   }, [state, tick, arrive]);
 
-  // Starting, or held until it may stand by: asked again now and then, while the page is seen, and opened
-  // once it runs. Nothing to press, and nothing that would start a second machine.
-  const starting =
-    state.kind === "refused" && state.refusal.kind === "starting";
+  // Starting, held until it may stand by, or on a computer that's offline: asked again now and then, while
+  // the page is seen, and opened once it runs. Nothing to press, and nothing that would start a second machine.
+  const waits =
+    state.kind === "refused" &&
+    (state.refusal.kind === "starting" || state.refusal.kind === "offline")
+      ? state.refusal.kind
+      : undefined;
   useEffect(() => {
-    if (!starting) return;
+    if (waits === undefined) return;
     const t = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       void (async () => {
         const r = await arrive();
         if ("folder" in r) setState({ kind: "open", opened: r });
-        else if (r.kind !== "starting")
-          setState({ kind: "refused", refusal: r });
+        else if (r.kind !== waits) setState({ kind: "refused", refusal: r });
       })();
     }, 10_000);
     return () => window.clearInterval(t);
-  }, [starting, arrive]);
+  }, [waits, arrive]);
 
   if (state.kind === "open") return <Open {...props} {...state.opened} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
@@ -324,6 +325,28 @@ export default function Machine(props: Props): ReactNode {
       {mark}
       {r.kind === "starting" && (
         <Starting short={short} back={back} held={r.in} />
+      )}
+      {r.kind === "offline" && (
+        <>
+          <h1 id="mc-refused-h">
+            {r.computer === undefined
+              ? `${short}'s computer is offline`
+              : `${r.computer.name} is offline`}
+          </h1>
+          <p>
+            {`${short} runs on ${r.computer === undefined ? "your computer" : r.computer.name}, which isn't connected to githost now. Its machine opens here once it's back, and this page looks again by itself.`}
+          </p>
+          <div className="mc-acts">
+            {r.computer !== undefined && (
+              <a className="btn" href={runnersPath(null, r.computer.id)}>
+                {r.computer.name} in Settings
+              </a>
+            )}
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
       )}
       {r.kind === "asleep" && (
         <>
@@ -564,15 +587,13 @@ function Starting({
     standingBy: held.held !== "not-standing-by",
     signedIn: held.held !== "sign-in",
   });
-  // Signing in and githost-runner are both done in its terminal, on its page.
-  const yours = held.held !== "sandbox";
   return (
     <>
       <h1 id="mc-refused-h">{words.head}</h1>
       <p>{words.line} This page looks again by itself.</p>
       <div className="mc-acts">
         <a
-          className={yours ? "btn btn-primary" : "btn"}
+          className="btn btn-primary"
           href={`/codespaces/${encodeURIComponent(held.name)}`}
         >
           Open {held.displayName}
@@ -583,13 +604,13 @@ function Starting({
   );
 }
 
-/** A refusal's body: `{message, type}`, with the codespace a held start waits in; or nothing readable. */
+/** A refusal's body: `{message, type}`, and the body itself for what else it names; or nothing readable. */
 async function refusalBody(res: Response): Promise<{
   type: string | undefined;
   message: string | undefined;
-  held: HeldIn | undefined;
+  body: unknown;
 }> {
-  const none = { type: undefined, message: undefined, held: undefined };
+  const none = { type: undefined, message: undefined, body: undefined };
   try {
     const body: unknown = await res.json();
     if (typeof body !== "object" || body === null) return none;
@@ -598,7 +619,7 @@ async function refusalBody(res: Response): Promise<{
     return {
       type: typeof type === "string" ? type : undefined,
       message: typeof message === "string" ? message : undefined,
-      held: heldInOf(body),
+      body,
     };
   } catch {
     return none;
