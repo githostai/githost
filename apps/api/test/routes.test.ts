@@ -4002,14 +4002,14 @@ const CASES: readonly Case[] = [
   },
   ...(
     [
-      ["GET", "", undefined],
-      ["GET", "/:runner_id", undefined],
-      ["DELETE", "/:runner_id", undefined],
-      ["GET", "/:runner_id/allowed", undefined],
-      ["PUT", "/:runner_id/allowed/:login", undefined],
-      ["DELETE", "/:runner_id/allowed/:login", undefined],
+      ["GET", ""],
+      ["GET", "/:runner_id"],
+      ["DELETE", "/:runner_id"],
+      ["GET", "/:runner_id/allowed"],
+      ["PUT", "/:runner_id/allowed/:login"],
+      ["DELETE", "/:runner_id/allowed/:login"],
     ] as const
-  ).flatMap(([method, suffix, body]) =>
+  ).flatMap(([method, suffix]) =>
     (
       [
         ["/api/v3/user/runners", "/api/v3/user/runners"],
@@ -4032,10 +4032,7 @@ const CASES: readonly Case[] = [
                 suffix
                   .replace("/:runner_id", "")
                   .replace(":login", "mona/scout")),
-          {
-            auth: "Bearer " + w.accounts.person.token,
-            ...(body === undefined ? {} : { body }),
-          },
+          { auth: "Bearer " + w.accounts.person.token },
         );
         return w;
       },
