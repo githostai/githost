@@ -50,3 +50,23 @@ void test("a commit it names opens it, shortened; not where it's cut away or ins
   ])
     assert.deepEqual(shown(not), [{ text: not }]);
 });
+
+void test("cut at the end of the last whole sentence that fits, never a sentence and a half (githost#446)", () => {
+  assert.deepEqual(
+    shown(
+      "The deploy keeps its log link now. A replaced deploy says which one replaced it, and when.",
+      60,
+    ),
+    [{ text: "The deploy keeps its log link now." }],
+  );
+  // A first sentence too short to stand for the rest isn't one to stop at: the cut is at a word.
+  assert.deepEqual(
+    shown("Done. The list pages now, quickly and in order", 30),
+    [{ text: "Done. The list pages now…" }],
+  );
+  // A stop inside a word or a number isn't a sentence's end.
+  assert.deepEqual(
+    shown("Version 1.2 of the reader is live everywhere now", 30),
+    [{ text: "Version 1.2 of the reader is…" }],
+  );
+});
