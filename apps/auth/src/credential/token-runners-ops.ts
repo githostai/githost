@@ -23,7 +23,7 @@ import * as Credential from "./credential.ts";
 /** Computers a step tells: each one call. */
 const RUNNERS_END_PAGE = 5;
 
-/** After a call that failed, the step is tried again this much later: 30 s. */
+/** After a pass in which an owner didn't answer, the next one starts this much later: 30 s. */
 const RUNNERS_END_RETRY_MS = 30_000;
 
 const noSuchToken = (): HttpError =>
@@ -81,6 +81,7 @@ function queueRunnersEnd(
     tokenId,
     endsAt,
     after: null,
+    missed: false,
   };
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_FOREGROUND,
@@ -90,8 +91,8 @@ function queueRunnersEnd(
 /**
  * The credential/runners-end message: a page of the token's computers past the cursor, each one's owner
  * told (1 each), the person's own told here. Once a token has ended, a computer's row goes as its owner
- * has heard. A call that fails stops the step there and tries again later; a full page queues the next.
- * Never throws.
+ * has heard. An owner that doesn't answer holds up nobody else: the pass goes on, and a new one starts
+ * later, which meets only those left once the token has ended. A full page queues the next. Never throws.
  */
 async function runnersEndStep(
   context: Account.Context,
@@ -106,8 +107,9 @@ async function runnersEndStep(
     RUNNERS_END_PAGE,
   );
   const ended = message.endsAt <= now;
-  let after = message.after;
+  let { after, missed } = message;
   for (const row of rows) {
+    after = { tokenId: row.tokenId, runnerId: row.runnerId };
     const end = {
       runnerId: row.runnerId,
       tokenId: row.tokenId,
@@ -139,24 +141,28 @@ async function runnersEndStep(
           row.ownerId,
           error,
         );
-        queueNext(context, message, after, Date.now() + RUNNERS_END_RETRY_MS);
-        return;
+        missed = true;
+        continue;
       }
     }
     if (ended) CredentialSql.deleteTokenRunner(sql, row);
-    after = { tokenId: row.tokenId, runnerId: row.runnerId };
   }
-  if (rows.length === RUNNERS_END_PAGE) queueNext(context, message, after, now);
+  if (rows.length === RUNNERS_END_PAGE)
+    queueNext(context, { ...message, after, missed }, now);
+  else if (missed)
+    queueNext(
+      context,
+      { ...message, after: null, missed: false },
+      Date.now() + RUNNERS_END_RETRY_MS,
+    );
 }
 
 function queueNext(
   context: Account.Context,
   message: CredentialActor.RunnersEndMessage,
-  after: CredentialActor.RunnersEndMessage["after"],
   scheduled: number,
 ): void {
-  const next: CredentialActor.RunnersEndMessage = { ...message, after };
-  QueueSql.enqueue(context.sql, next, {
+  QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_FOREGROUND,
     scheduled,
   });
