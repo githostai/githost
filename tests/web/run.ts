@@ -2149,7 +2149,7 @@ jobs:
       expect(
         back.status === 303 &&
           back.location === `${wiki}/Trail-Notes?back=Trail-Notes` &&
-          again.html.includes("Trail Notes is back.") &&
+          again.html.includes("Trail Notes is back,") &&
           again.html.includes("Kept words."),
         `brought back: ${back.status} ${back.location ?? ""}, ${again.status}`,
       );
