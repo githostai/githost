@@ -204,12 +204,140 @@ describe("places", () => {
                 .length === 1,
           ),
       ).toEqual(ids.slice(100, 110));
-      const asked = sql.exec(
-        "SELECT COUNT(*) AS n FROM places WHERE kind = 'session' AND holder IS NOT 's50'",
+      // How many are held is a row, however many run.
+      const counted = sql.exec(
+        "SELECT taken FROM place_counts WHERE kind = 'session'",
       );
-      asked.one();
-      // What an ask costs grows with what runs, never faster.
-      expect(asked.rowsRead).toBeLessThanOrEqual(210);
+      expect(counted.one().taken).toBe(100);
+      expect(counted.rowsRead).toBe(1);
+      expectCounts(sql);
+    });
+  });
+
+  it("keeps its counts true however places are taken, given back, run out and waited for", async () => {
+    await withPlaces((sql) => {
+      ask(sql, "1", [], names("j", 25), T0);
+      ask(sql, "2", [], names("k", 7), T0 + 1);
+      expectCounts(sql);
+      ask(sql, "1", names("j", 12), [], T0 + MIN);
+      expectCounts(sql);
+      // More run out than one ask takes out: the rest go as asks and the queue's lapse come.
+      for (let i = 0; i < 3; i++)
+        PlacesOps.lapse(sql, "job", T0 + MIN + PlacesOps.LEASE_MS + i);
+      expectCounts(sql);
+      ask(sql, "3", [], names("m", 4), T0 + 2 * MIN + PlacesOps.QUIET_MS * 2);
+      expectCounts(sql);
+      expect(
+        PlacesOps.state(sql, T0 + 2 * MIN + PlacesOps.QUIET_MS * 2).job,
+      ).toEqual({ places: 20, taken: 4, waiting: 0 });
+    });
+  });
+
+  it("counts the places and waits a Tenant from before the counts already has", async () => {
+    next += 1;
+    const stub = env.RepoDomain.getByName(
+      "places-" + String(next),
+    ) as DurableObjectStub<RepoDomain>;
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        applyAspectMigrations(
+          state.storage,
+          PlacesSql.migrations.filter((m) => m.version < 2),
+        );
+        const { sql } = state.storage;
+        for (const [kind, holder, name] of [
+          ["job", "1", "a"],
+          ["job", "1", "b"],
+          ["job", "2", "c"],
+          ["session", "s1", "s1"],
+        ])
+          sql.exec(
+            "INSERT INTO places (kind, holder, name, until) VALUES (?, ?, ?, ?)",
+            kind,
+            holder,
+            name,
+            T0 + MIN,
+          );
+        for (const [kind, holder, wanted] of [
+          ["job", "3", 5],
+          ["job", "4", 2],
+          ["session", "s2", 1],
+        ] as const)
+          sql.exec(
+            "INSERT INTO place_waits (kind, holder, wanted, since, asked_at, told_at) VALUES (?, ?, ?, ?, ?, NULL)",
+            kind,
+            holder,
+            wanted,
+            T0,
+            T0,
+          );
+        applyAspectMigrations(state.storage, PlacesSql.migrations);
+        expect(
+          sql
+            .exec("SELECT kind, taken, wanted FROM place_counts ORDER BY kind")
+            .toArray(),
+        ).toEqual([
+          { kind: "job", taken: 3, wanted: 7 },
+          { kind: "session", taken: 1, wanted: 1 },
+        ]);
+        expectCounts(sql);
+      },
+    );
+  });
+
+  it("lets one further back in line than it reads wait its turn", async () => {
+    await withPlaces((sql) => {
+      ask(sql, "1", [], names("j", 20), T0);
+      const line = names("w", PlacesOps.AHEAD + 1);
+      line.forEach((h, i) => ask(sql, h, [], ["x"], T0 + 1 + i));
+      PlacesOps.set(sql, { kind: "job", places: 1000 }, T0 + 500);
+      // Places are free, but more wait ahead than it reads: it waits, and those ahead go first.
+      expect(ask(sql, "late", [], ["x"], T0 + 600).granted).toEqual([]);
+      expect(ask(sql, "w1", [], ["x"], T0 + 601).granted).toEqual(["x"]);
+      expect(ask(sql, "w2", [], ["x"], T0 + 602).granted).toEqual(["x"]);
+      // With fewer ahead than it reads, it's served from what's free.
+      expect(ask(sql, "late", [], ["x"], T0 + 603).granted).toEqual(["x"]);
+      expectCounts(sql);
+    });
+  });
+
+  it("holds one further back only until those ahead, told of a place, don't come for it", async () => {
+    await withPlaces((sql) => {
+      PlacesOps.set(sql, { kind: "job", places: 0 }, T0);
+      const line = names("w", PlacesOps.AHEAD + 1);
+      line.forEach((h, i) => ask(sql, h, [], ["x"], T0 + 1 + i));
+      // Places come free: those ahead are told a few at a time, and none of them comes.
+      const told: string[] = [];
+      for (let i = 0; told.length < line.length && i < 200; i++)
+        told.push(
+          ...PlacesOps.set(sql, { kind: "job", places: 1000 }, T0 + 500 + i),
+        );
+      expect(ask(sql, "late", [], ["x"], T0 + 1000).granted).toEqual([]);
+      // ANSWER_MS later they've let their turn pass, and leave the line.
+      const later = T0 + 1000 + PlacesOps.ANSWER_MS;
+      for (let i = 0; i < 10; i++) PlacesOps.state(sql, later + i);
+      expect(ask(sql, "late", [], ["x"], later + 20).granted).toEqual(["x"]);
+      // One that comes back afterwards starts at the back, and is served from what's free.
+      expect(ask(sql, "w1", [], ["x"], later + 21).granted).toEqual(["x"]);
+      expectCounts(sql);
     });
   });
 });
+
+/** The counts are what the rows add up to. */
+function expectCounts(sql: SqlStorage): void {
+  expect(
+    sql
+      .exec("SELECT kind, taken, wanted FROM place_counts ORDER BY kind")
+      .toArray(),
+  ).toEqual(
+    sql
+      .exec(
+        "SELECT k.kind, (SELECT COUNT(*) FROM places WHERE kind = k.kind) AS taken, " +
+          "(SELECT COALESCE(SUM(wanted), 0) FROM place_waits WHERE kind = k.kind) AS wanted " +
+          "FROM (SELECT 'job' AS kind UNION ALL SELECT 'session') AS k ORDER BY kind",
+      )
+      .toArray(),
+  );
+}

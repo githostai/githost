@@ -207,6 +207,54 @@ describe("a view's filter", () => {
   });
 });
 
+describe("a reader's own day (#673)", () => {
+  // 8 PM on December 28 in Los Angeles is already December 29 in UTC, and Sprint 3's first day.
+  const evening = Date.parse("2026-12-29T04:00:00Z");
+  const worked = issue(
+    1,
+    {
+      title: "Worked on this afternoon",
+      updatedAt: Date.parse("2026-12-28T18:00:00Z"),
+    },
+    [{ fieldId: 20, kind: "iteration", iterationId: "i2" }],
+  );
+  const ids = (filter: string, zone: string | undefined): number[] => {
+    const { match } = ProjectsFilter.compile(filter, {
+      fields,
+      callerLogin: undefined,
+      now: evening,
+      zone,
+    });
+    return [worked].filter(match).map((i) => i.itemId);
+  };
+
+  it("takes @current and @today as the reader's, where the page says who's reading", () => {
+    expect(ids("sprint:@current", "America/Los_Angeles")).toEqual([1]);
+    expect(ids("updated:@today", "America/Los_Angeles")).toEqual([1]);
+    expect(ids("updated:>=2026-12-28", "America/Los_Angeles")).toEqual([1]);
+  });
+
+  it("takes them as UTC's with no zone, as for a workflow or the API", () => {
+    expect(ids("sprint:@current", undefined)).toEqual([]);
+    expect(ids("updated:@today", undefined)).toEqual([]);
+    expect(ids("updated:@today", "No/Such_Zone")).toEqual([]);
+  });
+
+  it("starts the reader's day at their midnight, east of UTC too", () => {
+    // 00:30 on December 29 in Kiritimati (UTC+14) is 10:30 on the 28th in UTC.
+    const early = Date.parse("2026-12-28T10:30:00Z");
+    const { match } = ProjectsFilter.compile("updated:@today", {
+      fields,
+      callerLogin: undefined,
+      now: early,
+      zone: "Pacific/Kiritimati",
+    });
+    const at = (iso: string) => match(issue(2, { updatedAt: Date.parse(iso) }));
+    expect(at("2026-12-28T10:05:00Z")).toBe(true);
+    expect(at("2026-12-28T09:55:00Z")).toBe(false);
+  });
+});
+
 describe("the filter's finer parts", () => {
   // Six two-week sprints, the third active on NOW (2026-12-16).
   const sprints: Projects.FieldIteration[] = [1, 2, 3, 4, 5, 6].map((n) => ({
