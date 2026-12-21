@@ -120,6 +120,11 @@ const TENANT_TABLES: OwnerTables = {
     accounts: "a copy of the directory's: made again with the accounts",
     account_chain_since:
       "since when each account above an agent reads its messages: none of those messages is restored, and whoever the agent is made under again reads what's said from then",
+    org_codespaces:
+      "a copy of what each person's Account says of the codespaces they have on the organization's repositories",
+    org_codespaces_count: "derived: how many of those there are",
+    org_codespaces_due:
+      "work in flight: which of those are to be asked about again",
     logins: "a copy of the directory's logins for its members",
     member_logins_state: "when those are next read again",
     reviews:
@@ -175,6 +180,8 @@ const TENANT_TABLES: OwnerTables = {
     feed_window: "where that feed starts now",
     mention_asked:
       "derived from that feed: whom an agent mentioned and hasn't heard from, for a day at most",
+    outcomes:
+      "derived from that feed: each issue a merge closed, for Home, kept 9 days",
     feed_replaced:
       "where each ref's history was last taken back, in that feed's own numbering",
     retention_state: "when the next pruning is due",
@@ -214,6 +221,7 @@ const TENANT_TABLES: OwnerTables = {
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",
     place_waits: "what is waiting to run now",
+    place_counts: "how many run and wait now: with places and place_waits",
     agent_spend_total:
       "the team's money left and what it spent over the last nine days: derived from its agents' listing rows, and started afresh on the target as they spend",
   },

@@ -88,6 +88,7 @@ export async function readOrgAtWork(
         retired: false,
         trouble: null,
         goal: null,
+        asks: null,
         withMe: null,
       },
     ];

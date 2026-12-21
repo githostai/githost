@@ -28,6 +28,7 @@ import * as ReachSql from "../reach/reach-sql.ts";
 import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
+import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import type * as Tenant from "../tenant.ts";
@@ -47,6 +48,7 @@ import * as TimelineSql from "../timeline/timeline-sql.ts";
 import type * as Listing from "../listing/listing.ts";
 import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
+import * as OrgCodespacesActor from "../org-codespaces/org-codespaces-actor.ts";
 import * as RecoveredOps from "./recovered-ops.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
 import * as SpendOps from "../listing/spend-ops.ts";
@@ -334,6 +336,8 @@ const RUN_STATES: readonly Listing.RunState[] = [
 ];
 /** The longest goal a run fact carries, in words or a repository's full name and an issue's number. */
 const MAX_GOAL = 1024;
+/** The longest `asksOn` or `asksThing` a run may carry: a kind, or `commit/<sha>` at most. */
+const MAX_ASK_PART = 200;
 /** The longest model id or effort a model fact carries, and the most models its cap names. */
 const MAX_MODEL = 128;
 const MAX_MODELS = 64;
@@ -417,6 +421,16 @@ function parseEvent(v: unknown): StreamEvent | null {
         (v.session === null || (isStr(v.session) && v.session !== "")) &&
         // Absent from a run its Account wrote before it said so.
         (v.resting === undefined || isIntOrNull(v.resting)) &&
+        // Absent from a run its Account wrote before it said whom it asks.
+        (v.asks === undefined || isIntOrNull(v.asks)) &&
+        (v.asksAt === undefined || isIntOrNull(v.asksAt)) &&
+        (v.asksOn === undefined ||
+          v.asksOn === null ||
+          (isStr(v.asksOn) && v.asksOn.length <= MAX_ASK_PART)) &&
+        (v.asksRepo === undefined || isIntOrNull(v.asksRepo)) &&
+        (v.asksThing === undefined ||
+          v.asksThing === null ||
+          (isStr(v.asksThing) && v.asksThing.length <= MAX_ASK_PART)) &&
         (v.goal === null || (isStr(v.goal) && v.goal.length <= MAX_GOAL))
         ? {
             ...base,
@@ -426,6 +440,23 @@ function parseEvent(v: unknown): StreamEvent | null {
             since: v.since,
             session: v.session,
             resting: v.resting ?? null,
+            asks: v.asks ?? null,
+            asksAt:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksAt ?? null),
+            asksOn:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksOn ?? null),
+            asksRepo:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksRepo ?? null),
+            asksThing:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksThing ?? null),
             goal: v.goal,
             stopped,
           }
@@ -965,6 +996,13 @@ function applyEvent(
           resting: e.state === "running" ? e.resting : null,
         },
         e.goal,
+        {
+          account: e.asks,
+          at: e.asksAt,
+          on: e.asksOn,
+          repoId: e.asksRepo,
+          thing: e.asksThing,
+        },
         e.stopped,
         e.at,
       );
@@ -1262,6 +1300,8 @@ function applyEvent(
       )
         FeedSql.markReplaced(sql, e.repoId, ref, seq);
       WaitingOps.wrote(context, e);
+      // An issue a merge closed is something done (githost#218), in this same transaction.
+      OutcomesOps.applied(context, e);
       const now = Date.now();
       RetentionOps.written(context, now);
       // An agent's act: its home keeps a copy for its activity, wherever it acted.
@@ -1508,7 +1548,12 @@ function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
   const batch = parseDeliver(body);
   countItems(batch.events.length);
   try {
-    return applyBatch(context, batch);
+    return context.storage.transactionSync(() => {
+      const done = applyBatch(context, batch);
+      // A repository deleted or made public is no audited act of this Tenant's.
+      OrgCodespacesActor.queueLook(context.sql);
+      return done;
+    });
   } catch (error) {
     // The whole batch failed: its sender retries it, so say here what it met, in words a log keeps.
     console.error(
