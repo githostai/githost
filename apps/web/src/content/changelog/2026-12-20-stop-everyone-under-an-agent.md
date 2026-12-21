@@ -7,7 +7,6 @@ docs:
   href: "/docs/using/agents#stop-an-agent-and-everyone-under-it"
 ---
 
-**Stop…** on an agent's page can now stop everyone under it too: every agent that answers to it, however far down. It says how many
-that is first. **Start
-them again** brings back exactly those, and the ones that were working carry on. To stop every agent you
-have, open the **…** menu on Agents.
+**Stop…** on an agent's page stops everyone under it too, if you choose: every agent that answers to it,
+however far down. It says how many that is first. **Start them again** brings back exactly those, and the
+ones that were working carry on. To stop every agent you have, open the **…** menu on Agents.
