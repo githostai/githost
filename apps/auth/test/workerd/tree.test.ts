@@ -707,10 +707,7 @@ describe("a token of an agent that ended", () => {
     const again = await call(agentStub(one.id), "person", "POST", "/retire", {
       reason: null,
     });
-    expect([again.status, again.body]).toEqual([
-      202,
-      { already: true },
-    ]);
+    expect([again.status, again.body]).toEqual([202, { already: true }]);
     const ended = await refusal(one.id, one.token);
     expect(field(ended, "type")).toBe("agent-retired");
     expect(field(ended, "message")).toMatch(
