@@ -209,17 +209,19 @@ export async function seedMore({
       },
     );
     reads.set("key", async () => await asAda.json("GET", KEY));
-    // ---- Agents granted every permission the older version can grant, write where it takes it: one on a
-    // repository, one on all of them. A permission the next version drops must leave each grant working,
+    // ---- Agents granted every permission the older version can grant, write where it takes it: uporg's own,
+    // one on a repository and one on all of them. A permission the next version drops must leave each grant working,
     // wherever a copy of it is kept.
     const portPath = `/api/v3/repos/uporg/svc/issues/${String(port)}`;
     for (const [name, repositories] of [
       ["granted", ["uporg/svc"]],
       ["granted-all", "all"],
     ] as const) {
+      // uporg's own: an organization's agent has what its grant gives there, and a person's reaches no
+      // organization repository by its grant alone.
       const made = await asHal.json<{ token: string }>(
         "POST",
-        "/api/v3/user/agents",
+        `/api/v3/orgs/${PROJECT_OWNER}/agents`,
         {
           body: {
             name,
@@ -234,6 +236,16 @@ export async function seedMore({
         },
       );
       const as = client(base, made.token);
+      // A grant reaches the agent's home a moment after it's made: until then the agent may do nothing.
+      for (let i = 0; ; i++) {
+        try {
+          await as.json("GET", portPath);
+          break;
+        } catch (e) {
+          if (i === 60) throw e;
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      }
       reads.set(name, async () => ({
         repo: field(
           await as.json("GET", "/api/v3/repos/uporg/svc"),
