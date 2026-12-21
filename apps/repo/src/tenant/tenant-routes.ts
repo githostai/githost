@@ -1177,11 +1177,12 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "admit")],
     subrequests: 0,
     summary:
-      "May an agent's container start, {runnerId}: 403 machine-limit once the month's limit on what cloud machines cost is reached, and the runner is told when it's raised or the month turns; 403 over-limit past the period's minutes, which it shares with CI. Reads two rows for each machine running, and only where a limit is set.",
-    // Who holds a place, a row each, and at a limit what each machine running has cost (2 more): which
-    // the places bound (20 unless the operator raised it). 69 R at a limit beside 20, 29 R with none;
-    // a refusal keeps the wait and queues the tell (tenant-domain.test.ts).
-    rows: { read: 70, written: 5 },
+      "May an agent's container start, {runnerId}: 403 machine-limit once the month's limit on what cloud machines cost is reached, and the runner is told when it's raised or the month turns; 403 over-limit past the period's minutes, which it shares with CI. Reads what runs now as a row a size, and only where a limit is set.",
+    // Up to LAPSE places that ran out taken out with their machines (machines/lapsed), then at a limit
+    // the month: the limits, what was charged, and what runs now by size. 17 R at a limit beside 1, 20
+    // or 60 machines, 14 R with none; a refusal keeps the wait and queues the tell (tenant-domain.test.ts).
+    // What ran out and is taken out is written: 7 R and 7 W a place (machine-time-actor.ts).
+    rows: { read: 25 + 70, written: 5 + 70 },
   },
   {
     aspect: "usage",
@@ -1194,8 +1195,10 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 0,
     summary:
-      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, siteLimitMicros, ownLimitMicros, usedMicros, running, rates}, what runs now included; limitMicros is the lower of the site's and the account's own. For the owner (an org's owners). Reads two rows for each machine running, which the places bound (20 unless the operator raised it).",
-    rows: { read: 50, written: 0 },
+      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, siteLimitMicros, ownLimitMicros, usedMicros, running, rates}, what runs now included; limitMicros is the lower of the site's and the account's own. For the owner (an org's owners). Reads what runs now as a row a size, however many run.",
+    // The limits, the month and what runs now by size; and up to LAPSE places that ran out, with their
+    // machines, taken out first (7 R and 7 W each).
+    rows: { read: 20 + 70, written: 70 },
   },
   {
     aspect: "usage",
@@ -1205,7 +1208,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The most whoever runs this githost lets the payer's cloud machines cost a month, {limitMicros}, micro-dollars; null for no limit. At the limit nothing new starts on one. The state, as GET.",
-    rows: { read: 50, written: 1 },
+    // The limit and its look-again written, then the state as GET's, places that ran out taken out first.
+    rows: { read: 20 + 70, written: 5 + 70 },
   },
   {
     aspect: "usage",
@@ -1215,7 +1219,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The most the payer lets its own cloud machines cost a month, {limitMicros}, micro-dollars; null for none. The lower of this and the site's holds. The person's, or an org owner's, never an agent's. Answers as GET /usage/machines/most.",
-    rows: { read: 350, written: 5 },
+    // The limit and its look-again written, then the month as GET /usage/machines/most's.
+    rows: { read: 230 + 70, written: 5 + 70 },
   },
   {
     aspect: "usage",
@@ -1225,8 +1230,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The state, as GET /usage/machines, with who used the most of it this month: {most: [{agentId, micros} or {codespace, micros}], more}, at most 100, most first. For the owner (an org's owners).",
-    // 101 agents and 101 codespaces by index, and four rows for each machine running.
-    rows: { read: 350, written: 0 },
+    // 101 agents and 101 codespaces by index, the month, and what runs now by size: 213 R measured
+    // beside 120 and 480 that used some. Up to LAPSE places that ran out taken out first (7 R, 7 W each).
+    rows: { read: 230 + 70, written: 70 },
   },
   {
     aspect: "usage",
@@ -1460,8 +1466,10 @@ const TENANT_ROUTES: readonly Route[] = [
     // counted twice, at most its limit (MAX_PLACES, 10,000, 20 by default); and its holders waiting
     // ahead, a row each: its repositories and sessions waiting at once, the quiet ones dropped
     // after 15 minutes. Nothing caps those, so 1,000 is an allowance, not a cap. What it drops is
-    // written: places that lapsed and those the holder let go (at most what was held, MAX_PLACES),
-    // and the quiet waits, a row and its index each. 1,824 R / 517 W measured placing a 256-job run.
+    // written: up to LAPSE places that ran out, each with its machine and its size's totals (7 R, 7 W),
+    // those the holder let go (at most what was held, MAX_PLACES), and the quiet waits, a row and its
+    // index each. Then with a machine, the month as GET /usage/machines's. 1,824 R / 517 W measured
+    // placing a 256-job run.
     rows: {
       read: 100 + 2 * 10_000 + 1000,
       written: 20 + 2 * (10_000 + 1000),
@@ -1487,9 +1495,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Jobs and sessions at once: {job, session}, each {places, taken, waiting}. For the owner (an org's owners), or a front showing why something waits.",
-    // For each kind: places that lapsed and waits that went quiet dropped (at most what was held,
-    // MAX_PLACES, 10,000, and the waits, 1,000 allowed as POST's), then the places counted and the
-    // wants summed. 1 R past the floor measured.
+    // For each kind: waits that went quiet dropped (1,000 allowed as POST's), then the places that
+    // haven't run out counted (at most MAX_PLACES, 10,000) and the wants summed. Places that ran out
+    // go in POST's, with their machines. 1 R past the floor measured.
     rows: { read: 20 + 2 * (10_000 + 1000), written: 10 + 10_000 + 1000 },
   },
   // feed
