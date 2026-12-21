@@ -34,7 +34,7 @@ void test("a refusal without a type is read by its status", () => {
 });
 
 void test("a Claude login's refusal keeps auth's own sentence", () => {
-  const line = "Runs on ada's Claude login, so only ada can open its codespace";
+  const line = "Runs on ada's Claude login, so only ada can open its machine";
   assert.deepEqual(refusalOf(403, "machine-login-person-only", line), {
     kind: "login",
     line,
