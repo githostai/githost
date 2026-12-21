@@ -2094,8 +2094,10 @@ async function contentChanged(
   if (aside?.item !== undefined && told.readAt <= aside.deletedAt)
     return { itemId: aside.item.item.item_id, status: null };
   // Restored, and it was no item here (deleted as it was being added): it can be added again.
-  if (aside?.item === undefined && told.readAt > (aside?.deletedAt ?? Infinity))
-    ProjectsSql.dropDeleted(ctx.sql, repoId, number);
+  if (aside !== undefined && aside.item === undefined) {
+    if (told.readAt <= aside.deletedAt) return notFound();
+    ProjectsSql.dropDeleted(ctx.sql, repoId, number, aside.deletedAt);
+  }
   const facts = await factsOf(
     ctx,
     {
@@ -2113,9 +2115,18 @@ async function contentChanged(
   );
   // Restored in its repository: its item goes back as it was, then takes what changed meanwhile.
   const kept = ProjectsSql.selectDeleted(ctx.sql, repoId, number);
-  if (kept?.item !== undefined && told.readAt > kept.deletedAt) {
-    ProjectsSql.takeBack(ctx.sql, kept.item);
+  if (kept?.item !== undefined) {
+    const { item } = kept;
+    // Deleted during that wait: kept for the restore, as above.
+    if (told.readAt <= kept.deletedAt)
+      return { itemId: item.item.item_id, status: null };
+    if (find() === undefined)
+      ctx.storage.transactionSync(() => {
+        ProjectsSql.takeBack(ctx.sql, item);
+      });
+    // What was kept goes once it's counted, so a count that fails is made when it's told again.
     await recount(ctx);
+    ProjectsSql.dropDeleted(ctx.sql, repoId, number, kept.deletedAt);
   }
   // As it is after the read: deleted meanwhile, it's gone.
   const now = find() ?? notFound();
@@ -2180,8 +2191,12 @@ async function contentDeleted(
   told: Projects.DeletedTold,
 ): Promise<void> {
   projectOf(ctx);
-  ProjectsSql.setAside(ctx.sql, told.repoId, told.number, told.deletedAt);
-  if (told.purged) ProjectsSql.dropDeleted(ctx.sql, told.repoId, told.number);
+  const { repoId, number, deletedAt } = told;
+  ctx.storage.transactionSync(() => {
+    ProjectsSql.setAside(ctx.sql, repoId, number, deletedAt);
+    if (told.purged)
+      ProjectsSql.dropDeleted(ctx.sql, repoId, number, deletedAt);
+  });
   // Each time it's told, so one that failed here is counted when it's told again.
   await recount(ctx);
 }

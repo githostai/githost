@@ -2633,7 +2633,8 @@ function selectDeleted(
 
 /**
  * The issue was deleted in its repository at `deletedAt`: its item, if it's one, leaves the Project as
- * a deleted item does, and is kept for a restore. Told again, what's kept stays.
+ * a deleted item does, and is kept for a restore. Told again, what's kept stays. In the caller's
+ * transaction, as it's kept and deleted together.
  */
 function setAside(
   sql: SqlStorage,
@@ -2679,21 +2680,30 @@ function setAside(
   if (item !== undefined) deleteItem(sql, item.item_id);
 }
 
-/** Nothing more is kept of a deleted issue: it's restored, or gone for good. */
-function dropDeleted(sql: SqlStorage, repoId: number, number: number): void {
+/**
+ * Nothing more is kept of the issue deleted at `deletedAt`: it's restored, or gone for good. One
+ * deleted again since stays.
+ */
+function dropDeleted(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  deletedAt: number,
+): void {
   sql.exec(
-    "DELETE FROM deleted_items WHERE repo_id = ? AND number = ?",
+    "DELETE FROM deleted_items WHERE repo_id = ? AND number = ? AND deleted_at = ?",
     repoId,
     number,
+    deletedAt,
   );
 }
 
 /**
  * The issue was restored: its item back as it was, under its id and in its place, with the values
- * whose field, option or iteration is still here, and counted in the burn-up again.
+ * whose field, option or iteration is still here, and counted in the burn-up again. In the caller's
+ * transaction; the caller drops the kept row (dropDeleted).
  */
 function takeBack(sql: SqlStorage, { item, values, states }: KeptItem): void {
-  dropDeleted(sql, item.repo_id, item.number);
   const id = item.item_id;
   sql.exec(
     "INSERT INTO items (item_id, content_type, repo_id, number, facts, title, position, archived_at, creator, created_at, updated_at, moved_at) " +
