@@ -194,7 +194,10 @@ fn browsers(home: &std::path::Path) {
 }
 
 fn die(m: impl std::fmt::Display) -> ! {
-    eprintln!("githost-runner: {m}");
+    // Said as a sentence, which ends with a period, however the message was put together.
+    let m = m.to_string();
+    let end = if m.trim_end().ends_with(['.', '?', '!']) { "" } else { "." };
+    eprintln!("githost-runner: {}{end}", m.trim_end());
     std::process::exit(2)
 }
 
@@ -601,6 +604,19 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                 die("token needs --socket and GITHOST_SESSION")
             };
             std::process::exit(helper::token(&s, &n));
+        }
+        "alive" => {
+            let Some(s) = socket else {
+                die("alive needs --socket")
+            };
+            if !githostd::helper::answers(&s, std::time::Duration::from_secs(10)) {
+                // What the agent reads, and tells its person: no prefix to say who's speaking.
+                eprintln!(
+                    "githost-runner has stopped on this computer, so this session can't do anything until \
+                     someone runs `githost-runner` there again. End your turn here."
+                );
+                std::process::exit(2);
+            }
         }
         "guard" => {
             let Some(rules) = rules else {

@@ -116,11 +116,13 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     why: "Queued with the withdrawal mark, one page of its subtree a message: until the cascade clears the mark, the rows below it stay, refused by the mark but listed at their agents' homes. A step that throws leaves its cursor where it was, and the drain tries it again. Before the first page, it asks the directory for the paths of rows that lack one, at most PATHS_PAGE reads a message.",
     cost: AccessSetOps.PATHS_PAGE,
-    // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry: 8 written a row, and 9 more
-    // where its agent has "all of" here and takes an exception. A page of a leaving person's places on
-    // teams is a step of its own: measured 469 read and 406 written for a full one, 57 and 38 for 5 places
-    // (reach-rows.test.ts, which before #685 also counted its own scan of the queue in each step).
-    rows: { read: 1200, written: 900 },
+    // CASCADE_PAGE (50) rows a page. A row on one repository is about 19 written (removals-paged.test.ts,
+    // 2026-12-21): its delete with its audit entry and logins count (9), the shut_out that keeps its agent
+    // out with its own audit entry (about 8), and its agent's line (githost#686, 1). Measured 956 for a full
+    // page (access-rows.test.ts). MECHANISMS.md §2 designs ≤ 4 an agent: one audit entry and one told
+    // message a page bring it there, and this comes back down with them. A page of a leaving person's
+    // places on teams is a step of its own: measured 469 read and 406 written for a full one.
+    rows: { read: 1200, written: 1000 },
   },
   "reach/team-gone": {
     kind: "must-not-be-lost",

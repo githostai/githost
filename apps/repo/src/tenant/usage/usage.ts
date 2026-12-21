@@ -53,6 +53,17 @@ interface ReserveBody {
    */
   readonly deletes?: boolean | undefined;
   /**
+   * A push of unknown length (sent chunked): `bytes` is a guess, not its size. Past what's left, it
+   * holds what's left rather than being refused for the guess; the commit asks for the rest with the
+   * size it stored, and that is refused in its true numbers.
+   */
+  readonly guess?: boolean | undefined;
+  /**
+   * What the same push already holds (its start's guess), when its commit asks for the rest: a
+   * refusal then names the push's whole size and what's stored without it.
+   */
+  readonly along?: number | undefined;
+  /**
    * What's stored will reach the Tenant in the total the repository's facts tell, so there's
    * nothing to settle: room is held only when this takes the payer past 80% of its storage.
    */
@@ -86,6 +97,8 @@ interface MakingAgent {
 interface ReserveAnswer {
   /** Empty: nothing is held, and nothing is to be settled (only with ReserveBody.counted). */
   readonly reservationId: string;
+  /** What's held: `bytes`, or for a guess, what was left. */
+  readonly bytes: number;
   readonly warnings: readonly Warning[];
   /** What a push says while the payer's stored bytes are past 80% of its plan, whole. */
   readonly notice?: string | undefined;

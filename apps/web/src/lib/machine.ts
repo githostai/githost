@@ -58,6 +58,8 @@
 // Bounds, in subrequests: 2 (the directory's login, then the agent's Account), plus the middleware's.
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as SessionClient from "@githost/auth/session-client";
+import { tunnelAccountOf } from "@githost/auth/tunnel-token";
+import { isOwnName } from "@githost/rest/own-codespaces";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
 import type { MachinePort, MachinePorts } from "./machine-view";
@@ -233,7 +235,8 @@ export async function codespaceCall(
 }
 
 /**
- * `gh codespace ssh`'s tunnel into the agent `login`'s codespace (program#394): the Dev Tunnels relay
+ * `gh codespace ssh`'s tunnel into the agent `login`'s codespace (program#394), or a person's own codespace
+ * when `login` is its name (ownTunnelCall): the Dev Tunnels relay
  * WebSocket gh dials, carried to the agent's Account on web's claim for no one, with the `connect` tunnel
  * token gh presented (`Authorization: Tunnel …`) as its only credential; the Account checks it, and the
  * person it names. No session and no cookie count here: whoever holds the token is whom it was minted for.
@@ -243,6 +246,7 @@ export async function tunnelCall(
   login: string,
   tunnel: string,
 ): Promise<Response> {
+  if (isOwnName(login)) return await ownTunnelCall(s, login, tunnel);
   const agent = await agentNamed(s, login);
   s.budget.spend("auth codespace relay");
   const env = await s.env();
@@ -252,6 +256,31 @@ export async function tunnelCall(
       token: await s.claimOn("auth", "tunnel", null),
     },
     { accountId: agent.id },
+    tunnel,
+  );
+}
+
+/**
+ * The same into a person's own codespace `name` (program#474). Its name doesn't say whose it is, so it's
+ * carried to the Account the token names, which verifies it, that it's for this codespace, and that its
+ * person may still be in it, before anything opens; a token naming anyone else reaches only the wrong Account.
+ */
+async function ownTunnelCall(
+  s: Services,
+  name: string,
+  tunnel: string,
+): Promise<Response> {
+  const person = tunnelAccountOf(tunnel);
+  if (person === undefined) return new Response(null, { status: 404 });
+  s.budget.spend("auth codespace relay");
+  const env = await s.env();
+  return await CodespaceClient.relay(
+    {
+      AccountDomain: env.AccountDomain,
+      token: await s.claimOn("auth", "tunnel", null),
+    },
+    { accountId: person },
+    name,
     tunnel,
   );
 }

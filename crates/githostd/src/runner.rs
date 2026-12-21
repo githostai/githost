@@ -673,7 +673,7 @@ const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
 /// githost can't take (it refused the keep's token at the clone's refs, or the remote isn't on githost),
 /// which nothing will change, or `failed` for a save githost would have taken. `repository` is
 /// `owner/name` wherever the remote is on this githost; an `unkept` clone off it says its `url`.
-fn keep_answer(host: &str, repo: &Path, k: &ended::Kept) -> serde_json::Value {
+fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> serde_json::Value {
     let mut v = json!({ "path": repo.display().to_string() });
     let repository = k.url.as_deref().and_then(|u| {
         u.strip_prefix(host.trim_end_matches('/')).map(|p| {
@@ -684,6 +684,10 @@ fn keep_answer(host: &str, repo: &Path, k: &ended::Kept) -> serde_json::Value {
     });
     if let Some(r) = &repository {
         v["repository"] = json!(r);
+        // A clone of the codespace's own repository: what its owners are told of, and only that.
+        if own.is_some_and(|o| o.eq_ignore_ascii_case(r)) {
+            v["own"] = json!(true);
+        }
     }
     let why = || {
         if k.notes.is_empty() {
@@ -709,6 +713,9 @@ fn keep_answer(host: &str, repo: &Path, k: &ended::Kept) -> serde_json::Value {
     }
     v
 }
+
+/// Where a person's codespace clones its repository as it opens, as in Codespaces.
+const WORKSPACES: &str = "/workspaces";
 
 /// Whether the part of a ref after `refs/heads/ended/` is a name git takes: path parts of letters,
 /// digits, `-`, `_` and `.`, none empty or starting with `.`, and none ending in `.lock`.
@@ -3260,6 +3267,18 @@ impl Runner {
             "env": env,
             "sandbox": sandbox
         });
+        // A session acts only while githostd runs: one left running when githostd was killed is
+        // refused every tool, the shell and githost's tools too, until githostd runs again
+        // (`helper::answers`). Only sessions githostd starts have it: it's in their own settings.
+        // It's a layer, not the boundary: hooks run in the Claude Code they hold, so what holds when
+        // this doesn't run is githost's, which refuses deliveries to a session it has asleep and
+        // leaves a moved session's token able only to save its work (#229).
+        let alive = json!({ "hooks": [{
+            "type": "command",
+            "command": format!("{exe} alive --socket {} || exit 2", quote(&self.helper_addr())),
+            "onFailure": "block"
+        }] });
+        settings["hooks"] = json!({ "PreToolUse": [] });
         if let Some((f, mut deny)) = walls {
             settings["hooks"] = crate::walls::hooks(&exe, &quote(&f.display().to_string()));
             // It would make a folder the session can write the one whose settings, and hooks,
@@ -3284,6 +3303,10 @@ impl Runner {
                 "defaultMode": "acceptEdits",
                 "denyInsteadOfPrompting": true
             });
+        }
+        // After the guard, which comes first (tests/e2e.rs reads it there).
+        if let Some(all) = settings["hooks"]["PreToolUse"].as_array_mut() {
+            all.push(alive);
         }
         // Where the sandbox can't run and the person said agents may work without it (check_sandbox,
         // just before): the same walls and permissions, with nothing holding the shell. `allow` has
@@ -3883,7 +3906,7 @@ impl Runner {
     ) {
         let live = || !self.stopping.load(Ordering::Relaxed);
         let machine = crate::own_codespace::Machine {
-            root: "/workspaces".into(),
+            root: WORKSPACES.into(),
             start: container_start(),
             missing: image_missing(),
             logs: vec![
@@ -6692,11 +6715,27 @@ impl Runner {
             bundle: false,
             taken: &taken,
         };
+        // The codespace's own repository, as githost says now, else as it said when the codespace opened.
+        let own = self
+            .api
+            .opened()
+            .ok()
+            .flatten()
+            .and_then(|o| o.repository.map(|r| r.name))
+            .or_else(|| self.own.as_ref().and_then(|o| o.repository()));
         let mut clones = Vec::new();
         // The person's own, less githost-runner's home, where the agents' folders are, and those folders.
         let mut except = vec![self.home.clone(), self.cfg.root(&self.home)];
         except.extend(agents.iter().cloned());
-        let mut folders = vec![(person, except)];
+        let mut folders = vec![(person.clone(), except.clone())];
+        // Where its repository is cloned as it opens, as in Codespaces: outside the person's home.
+        let workspaces = Path::new(WORKSPACES);
+        if workspaces.is_dir()
+            && !workspaces.starts_with(&person)
+            && !person.starts_with(workspaces)
+        {
+            folders.push((workspaces.to_path_buf(), except));
+        }
         folders.extend(
             agents
                 .into_iter()
@@ -6706,7 +6745,7 @@ impl Runner {
         for (folder, except) in &folders {
             for repo in ended::find_repos_except(folder, except) {
                 let k = ended::keep(folder, &repo, &ctx, &self.git_http);
-                clones.push(keep_answer(self.cfg.host(), &repo, &k));
+                clones.push(keep_answer(self.cfg.host(), own.as_deref(), &repo, &k));
             }
         }
         Ok(clones)
@@ -10169,6 +10208,109 @@ mod tests {
 
     /// A codespace's person's own terminal signs in to githost as them, through githostd at its own address
     /// only, and only once agents there are shown to be behind the walls.
+    /// The page's Commit and push (the machine door's commit, commit.rs) runs git with the person's own terminal's
+    /// environment, so its push signs in to githost as them through githostd's socket, as their terminal's does.
+    #[cfg(unix)]
+    #[test]
+    fn a_codespaces_page_pushes_as_its_person() {
+        let d = std::env::temp_dir().join(format!("githostd-page-push-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("githostd")).unwrap();
+        // A socket's path is short (104 bytes on a Mac), and a temporary folder can be long.
+        let socket = PathBuf::from("/tmp").join(format!("ghd-push-{}.sock", std::process::id()));
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let host = format!("http://{}", server.server_addr().to_ip().unwrap());
+        // githost: the gateway's credential call, and git over HTTP, which asks for a sign-in first and is told
+        // no once it has sent one, so what it sent is all there is to see.
+        let sent = std::thread::spawn(move || {
+            let mut sent = None;
+            for rq in server.incoming_requests() {
+                let url = rq.url().to_string();
+                if url == "/api/runner/credential" {
+                    let body = json!({ "token": "ghm_theirs", "expires_at": now() + 3600, "login": "ada" });
+                    rq.respond(tiny_http::Response::from_string(body.to_string()))
+                        .unwrap();
+                    continue;
+                }
+                let auth = rq
+                    .headers()
+                    .iter()
+                    .find(|h| h.field.equiv("authorization"))
+                    .map(|h| h.value.to_string());
+                if auth.is_none() {
+                    let ask = tiny_http::Header::from_bytes(
+                        "WWW-Authenticate",
+                        "Basic realm=\"githost\"",
+                    )
+                    .unwrap();
+                    rq.respond(tiny_http::Response::empty(401).with_header(ask))
+                        .unwrap();
+                    continue;
+                }
+                sent = auth;
+                rq.respond(tiny_http::Response::empty(403)).unwrap();
+                break;
+            }
+            sent
+        });
+        let cfg = Config {
+            host: host.clone(),
+            helper: Some(socket.display().to_string()),
+            claude: d.join("no-claude").display().to_string(),
+            container: Some(crate::config::Container {
+                codespace: true,
+                gateway: host.clone(),
+                save_secs: 60,
+                claude_token: false,
+                login_door: String::new(),
+            }),
+            ..Config::default()
+        };
+        let mut r = Runner::new(d.join("githostd"), cfg, "t", None);
+        // githostd's own program answers git's helper, as it does in a codespace: the one cargo built beside this
+        // test (target/<profile>/githost-runner), which `cargo test -p githostd` builds.
+        let exe = std::env::current_exe().unwrap();
+        let built = exe
+            .parent()
+            .and_then(Path::parent)
+            .unwrap()
+            .join("githost-runner");
+        assert!(built.exists(), "{} isn't built", built.display());
+        Arc::get_mut(&mut r).unwrap().exe = built;
+        r.sandbox_seen.store(true, Ordering::SeqCst);
+        r.bind_helper().unwrap();
+        let clone = d.join("work");
+        let git = |args: &[&str]| {
+            assert!(
+                std::process::Command::new("git")
+                    .args(args)
+                    .current_dir(&clone)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        std::fs::create_dir_all(&clone).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["remote", "add", "origin", &format!("{host}/o/r.git")]);
+        std::fs::write(clone.join("a.txt"), "a").unwrap();
+        let page = crate::commit::Git {
+            clone: &clone,
+            env: r.door_env(None).unwrap(),
+            by: ("Ada".into(), "ada@example.com".into()),
+        };
+        let ask: crate::commit::Ask =
+            serde_json::from_value(json!({ "files": ["a.txt"], "message": "a", "push": true }))
+                .unwrap();
+        let mut said = String::new();
+        let done = page.go(&ask, &mut |l| said.push_str(l)).unwrap();
+        assert!(done.commit.is_some() && !done.pushed, "{said}");
+        let basic = format!("Basic {}", crate::machine_door::base64(b"ada:ghm_theirs"));
+        assert_eq!(sent.join().unwrap(), Some(basic), "{said}");
+        let _ = std::fs::remove_file(&socket);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn a_codespaces_person_gets_their_credential_only_behind_the_walls() {
         let d = std::env::temp_dir().join(format!("githostd-persons-{}", std::process::id()));

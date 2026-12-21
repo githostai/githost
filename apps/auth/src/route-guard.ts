@@ -253,7 +253,7 @@ const signInRequired = (what: string): HttpError =>
   new HttpError({
     status: 403,
     type: "sign-in-required",
-    message: what + " A token, or a session opened with one, can't",
+    message: what + " A token, or a session opened with one, can't.",
   });
 
 /**
