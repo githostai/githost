@@ -661,6 +661,8 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
         asksOn: null,
         asksRepo: null,
         asksThing: null,
+        asksMachine: null,
+        asksMachineName: null,
         goal: null,
         stopped: null,
       },
