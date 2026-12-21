@@ -1797,6 +1797,20 @@ impl Drop for AtWork {
     }
 }
 
+/// Whether git can read the repository at `url` and it has no branch or tag at all.
+fn is_empty_repository(url: &str, env: &[(String, String)]) -> bool {
+    std::process::Command::new("git")
+        .args(crate::clones::UNTRUSTED)
+        .args(["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60"])
+        .args(["ls-remote", "-q", "--", url])
+        .env_clear()
+        .env(crate::clones::PROTOCOLS.0, crate::clones::PROTOCOLS.1)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|o| o.status.success() && o.stdout.is_empty())
+}
+
 /// The image this machine's repository asks for, where githost had only its standard one to give.
 fn image_missing() -> Option<String> {
     std::env::var("GITHOST_IMAGE_MISSING")
@@ -3369,8 +3383,8 @@ impl Runner {
         let live = || !self.stopping.load(Ordering::Relaxed);
         let mut told = false;
         let opened = loop {
-            match self.api.me() {
-                Ok(v) => break v.codespace,
+            match self.api.opened() {
+                Ok(opened) => break opened,
                 Err(e) if !told => {
                     told = true;
                     record(
@@ -3386,6 +3400,9 @@ impl Runner {
             }
         };
         if let Some(opened) = opened {
+            if let Some(git) = &opened.git {
+                self.name_commits(git);
+            }
             // Somebody's own `retry-setup` may have come first.
             let _turn = own.turn();
             self.make_ready(own, &opened, None, &|_| {});
@@ -3427,11 +3444,49 @@ impl Runner {
                 let _ = self.report();
             },
         };
-        if let Err(e) = own.open(opened, &machine) {
+        let ran = std::thread::scope(|s| {
+            let (over, wait) = std::sync::mpsc::channel::<()>();
+            // A setup under way is a sign of use, so the codespace doesn't sleep in the middle of it.
+            s.spawn(move || {
+                while wait.recv_timeout(Duration::from_secs(60))
+                    == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                {
+                    if let Some(door) = self.machine_door.lock().unwrap().clone() {
+                        door.note(crate::machine_door::Use::Sign);
+                    }
+                }
+            });
+            let ran = own.open(opened, &machine);
+            drop(over);
+            ran
+        });
+        if let Err(e) = ran {
             record(
                 &self.home,
                 json!({ "warning": format!("this codespace's setup: {e}") }),
             );
+        }
+    }
+
+    /// Whose the person's commits here are, in their own git config, where they haven't said.
+    fn name_commits(&self, git: &crate::own_codespace::Git) {
+        let Ok(env) = self.door_env(None) else { return };
+        let config = |args: &[&str]| {
+            std::process::Command::new("git")
+                .args(["config", "--global"])
+                .args(args)
+                .env_clear()
+                .envs(env.iter().map(|(k, v)| (k, v)))
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        for (key, value) in [("user.name", &git.name), ("user.email", &git.email)] {
+            if !config(&["--get", key]) {
+                config(&[key, value]);
+            }
         }
     }
 
@@ -3460,9 +3515,8 @@ impl Runner {
             self.door_env(session)?;
             let opened = self
                 .api
-                .me()
+                .opened()
                 .map_err(|e| format!("githost can't be reached, so nothing was run: {e}"))?
-                .codespace
                 .ok_or("githost doesn't say what this codespace is opened on.")?;
             let now = match own.setup_file() {
                 None => None,
@@ -3522,14 +3576,13 @@ impl Runner {
     ) -> Res<()> {
         let mut env = self.door_env(session)?;
         env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
-        let args = [
-            "clone".to_string(),
-            "-q".into(),
-            format!("--branch={}", r.branch),
-            "--".into(),
-            r.url.clone(),
-            to.display().to_string(),
-        ];
+        let url = format!("{}/{}.git", self.cfg.host().trim_end_matches('/'), r.name);
+        let mut args = vec!["clone".to_string(), "-q".into()];
+        // A repository with nothing in it has no branch to name, and opens as an empty clone.
+        if !is_empty_repository(&url, &env) {
+            args.push(format!("--branch={}", r.branch));
+        }
+        args.extend(["--".into(), url, to.display().to_string()]);
         let mut tried = 0;
         loop {
             tried += 1;
@@ -8982,9 +9035,15 @@ mod tests {
         // githost, whose word on waking is that its person stopped it.
         std::thread::spawn(move || {
             for rq in answers.incoming_requests() {
-                let _ = rq.respond(tiny_http::Response::from_string(
-                    r#"{"sessions":[],"standing_by":false}"#,
-                ));
+                let status = if rq.url().ends_with("/codespace") {
+                    404
+                } else {
+                    200
+                };
+                let _ = rq.respond(
+                    tiny_http::Response::from_string(r#"{"sessions":[],"standing_by":false}"#)
+                        .with_status_code(status),
+                );
             }
         });
         let up = |gateway: &str| {

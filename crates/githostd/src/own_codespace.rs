@@ -30,16 +30,27 @@ use crate::devcontainer::{self, Devcontainer, Env, Log, Phase, Place, Registry, 
 pub struct Opened {
     /// What its person calls it.
     pub name: String,
+    /// What its person's commits are made as, until they set their own.
+    #[serde(default)]
+    pub git: Option<Git>,
     pub repository: Option<Repository>,
+    /// Why its repository isn't to be cloned, for its person to read.
+    #[serde(default)]
+    pub refused: Option<String>,
     /// The setup its person said to run, as it was at the commit they saw.
     pub devcontainer: Option<Devcontainer>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Git {
+    pub name: String,
+    pub email: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Repository {
     /// `heron/harbor`.
     pub name: String,
-    pub url: String,
     /// The branch, by name.
     #[serde(rename = "ref")]
     pub branch: String,
@@ -365,6 +376,9 @@ impl OwnCodespace {
     }
 
     fn set_up(&self, k: &mut Kept, opened: &Opened, m: &Machine, log: &Log) -> Res<()> {
+        if let (Some(why), None) = (&opened.refused, &k.workspace) {
+            return Err(why.clone());
+        }
         let Some(repo) = &opened.repository else {
             return Ok(());
         };
@@ -380,6 +394,11 @@ impl OwnCodespace {
         let Some(dc) = k.devcontainer.clone() else {
             return self.keep(k, m.told);
         };
+        if dc.recovery {
+            // Its first note is why nothing of it can be applied. Mended, it's run again.
+            let why = dc.notes.first().cloned();
+            return Err(why.unwrap_or_else(|| format!("{} can't be applied", dc.path)));
+        }
         let place = (m.place)(&workspace);
         let done = k.phase.as_deref().and_then(Phase::of_name);
         if done < Some(Phase::PostCreated) {
@@ -470,7 +489,8 @@ fn command_of<'a>(dc: &'a Devcontainer, step: &str) -> Option<&'a devcontainer::
 
 /// The last step done that `now` would do the same, of those done with `was`.
 fn unchanged(was: &Devcontainer, now: &Devcontainer, done: Option<Phase>) -> Option<Phase> {
-    let upto = if was.features != now.features
+    let upto = if was.recovery
+        || was.features != now.features
         || was.override_feature_install_order != now.override_feature_install_order
         || was.on_create_command != now.on_create_command
     {
@@ -606,7 +626,7 @@ mod tests {
         serde_json::from_value(serde_json::json!({
             "name": "harbor",
             "repository": {
-                "name": "heron/harbor", "url": "https://githost.example/heron/harbor", "ref": "weeks"
+                "name": "heron/harbor", "ref": "weeks"
             },
             "devcontainer": setup,
         }))
@@ -743,6 +763,30 @@ mod tests {
         t.open(&harbor(None)).again(None, true).unwrap();
         let own = OwnCodespace::load(&t.d.join("home")).unwrap();
         assert!(matches!(own.setup(), Some(Setup::Failed { .. })));
+    }
+
+    #[test]
+    fn a_refusal_and_a_file_that_cant_be_read_are_failures_that_say_why() {
+        let t = Try::new("no-access");
+        let mut opened = harbor(Some(commands()));
+        opened.refused = Some("You can't use codespaces there".into());
+        t.open(&opened);
+        assert_eq!(
+            t.told(),
+            ["cloning", "failed: You can't use codespaces there"][1..]
+        );
+        assert_eq!(t.clones.get(), 0);
+
+        let t = Try::new("broken-file");
+        let broken = serde_json::json!({ "recovery": true, "notes": ["it isn't JSON", "more"] });
+        let opened = harbor(Some(broken));
+        let own = t.open(&opened);
+        assert_eq!(t.told(), ["cloning", "failed: it isn't JSON"]);
+        // Mended in the folder, all of it is run.
+        own.again(Some(serde_json::from_value(commands()).unwrap()), false)
+            .unwrap();
+        t.open(&opened);
+        assert_eq!(t.ran(), "create\npost\nstart\n");
     }
 
     #[test]

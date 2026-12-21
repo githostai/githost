@@ -31,7 +31,7 @@ In the program that builds githost, dozens of agents share one computer, so ther
 
 1. **Check your change once,** with whatever it could fail. If it reaches a page or a browser suite, run that suite now, because `main`'s own run of it may be two hours off.
 2. **Fetch, merge `main` and push, straight away.** If the push is refused, somebody landed first: fetch, merge and push again at once.
-3. **For code, run `node scripts/check.ts --types` on the merged commit, before you push.** Main moves a long way while a check waits for a machine, and two changes that each passed have broken main together, in TypeScript and in Rust. It takes seconds. If your change and what came in both touch `crates/`, run `cargo check --workspace --all-targets` too. Run the tests again only if what came in touches the same files, or something your change relies on.
+3. **For code, run `node scripts/check.ts --types` on the merged commit, before you push.** Main moves a long way while a check waits for a machine, and two changes that each passed have broken main together, in TypeScript and in Rust. It takes a minute or two on a busy computer, and leaves `.astro` files to `main`'s own runs. If your change and what came in both touch `crates/`, run `cargo check --workspace --all-targets` too. Run the tests again only if what came in touches the same files, or something your change relies on.
 
 That leaves a small chance that two good changes break each other's tests, which is what the runs on `main` are for.
 

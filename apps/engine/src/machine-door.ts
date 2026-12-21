@@ -99,6 +99,7 @@ const PASSED = [
   "as",
   "cols",
   "rows",
+  "asked",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {

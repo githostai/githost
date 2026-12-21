@@ -143,9 +143,6 @@ pub struct View {
     /// where githost doesn't know.
     #[serde(default)]
     pub standing_by: Option<bool>,
-    /// In a person's codespace, what it's opened on (own_codespace.rs). Absent where githost doesn't say.
-    #[serde(default)]
-    pub codespace: Option<crate::own_codespace::Opened>,
     #[serde(default)]
     pub id: String,
     #[serde(default)]
@@ -212,6 +209,37 @@ impl Client {
     /// The runner as githost has it: its sessions not ended.
     pub fn view(&self) -> Res<Vec<KnownSession>> {
         Ok(self.me()?.sessions)
+    }
+
+    /// What this codespace is opened on (`GET /api/runner/codespace`). None where githost has no codespace for
+    /// this runner.
+    pub fn opened(&self) -> Res<Option<crate::own_codespace::Opened>> {
+        #[derive(Deserialize)]
+        struct Answer {
+            codespace: crate::own_codespace::Opened,
+        }
+        let url = format!("{}/api/runner/codespace", self.host);
+        let mut r = self
+            .http
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", self.token))
+            .call()
+            .map_err(|e| format!("/api/runner/codespace: {e}"))?;
+        let status = r.status().as_u16();
+        let mut s = String::new();
+        r.body_mut()
+            .as_reader()
+            .read_to_string(&mut s)
+            .map_err(|e| e.to_string())?;
+        match status {
+            200 => serde_json::from_str::<Answer>(&s)
+                .map(|a| Some(a.codespace))
+                .map_err(|e| format!("/api/runner/codespace: {e}")),
+            404 => Ok(None),
+            _ => Err(format!(
+                "/api/runner/codespace: githost answered {status}: {s}"
+            )),
+        }
     }
 
     /// The runner as githost has it (`GET /api/runner`): which runner this token is, and its sessions.
