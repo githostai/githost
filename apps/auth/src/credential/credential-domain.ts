@@ -290,50 +290,6 @@ async function deleteToken(
 }
 
 /**
- * POST /tokens/:tokenId/exported `{repository}`: an export a backup token (program#375) started, in
- * the audit log, as this account's own act through that token. Only api, acting for this account
- * (exportTokenReader confirmed it's a site administrator); the token must be a live backup token of
- * its, or nothing is written (404). No subrequests.
- */
-function postTokenExported(
-  access: Account.ContextAccess,
-  tokenId: string,
-  body: unknown,
-): Response {
-  const { caller, context } = access;
-  if (
-    caller.kind !== "claims" ||
-    caller.opened.claims.kind !== "service" ||
-    caller.opened.claims.acting.kind !== "for" ||
-    caller.opened.claims.acting.id !== context.entity.accountId
-  )
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message: "Only api, acting for this account, records its exports",
-    });
-  const id = (v: unknown): v is number =>
-    typeof v === "number" && Number.isSafeInteger(v) && v > 0;
-  const { repository, project }: Readonly<Record<string, unknown>> =
-    AccountOps.isRecord(body) ? body : {};
-  const what: Credential.ExportedByToken | undefined =
-    id(project) && repository === undefined
-      ? { project }
-      : project === undefined && (repository === null || id(repository))
-        ? { repository }
-        : undefined;
-  if (what === undefined)
-    throw new HttpError({
-      status: 422,
-      type: "invalid",
-      message:
-        "repository: a repository's id, or null for the accounts; or project: a Project's",
-    });
-  CredentialOps.recordExport(context, tokenId, what, Date.now());
-  return new Response(null, { status: 204 });
-}
-
-/**
  * POST /credential/leaked `{hashes, where}`: the live credentials of this account they name end, and
  * its people hear where they were found (leaked-ops.ts). S(auth|repo, leaked) for this account only.
  */
@@ -795,7 +751,6 @@ export {
   postSessions,
   postSessionsOidc,
   postTokenAgent,
-  postTokenExported,
   postTokenRotate,
   patchToken,
   postTokens,

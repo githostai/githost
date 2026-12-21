@@ -811,8 +811,12 @@ function accountAnswer(s: Sent): Answer {
         session: null,
       } satisfies Session.Stopped,
     };
+  // The Account says whether it was retired already: ranger, as the directory has it too.
   if (s.path === "/retire" && s.method === "POST")
-    return { status: 202, body: null };
+    return {
+      status: 202,
+      body: { already: s.name === "a" + String(2 ** 40 + 3) },
+    };
   if (s.path === "/grant")
     return {
       status: 200,
@@ -5144,7 +5148,7 @@ describe("the supervisor tools", () => {
       /^scout is asleep, and wakes when someone writes to it\./,
     );
     expect(await said({ wakeRefused: "Its budget is spent." })).toMatch(
-      /^scout is asleep, and writing to it won't wake it: Its budget is spent\./,
+      /^scout is asleep, and writing to it won't wake it: its budget is spent\./,
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
       /^scout is asleep until its Claude limit resets, and nothing wakes it before then\./,
@@ -5693,6 +5697,26 @@ describe("the supervisor tools", () => {
       "mona/ranger is already retired",
     );
     expect(w.repoCalls().filter((c) => c.to === "account")).toHaveLength(2);
+    // Retired a moment ago, before the directory heard: the Account's answer says so all the same.
+    const late = fakeWorld({
+      account: (s) =>
+        s.path === "/retire"
+          ? { status: 202, body: { already: true } }
+          : accountAnswer(s),
+    });
+    const quick = await callTool(
+      late,
+      late.accounts.person.token,
+      "retire_agent",
+      {
+        agent: "scout",
+      },
+    );
+    expect(at(quick.body, "result", "structuredContent")).toEqual({
+      agent: "mona/scout",
+      retired: true,
+      already: true,
+    });
     // To the tools that steer one, it's no longer there.
     const steered = await callTool(w, token, "suspend_agent", {
       agent: "ranger",

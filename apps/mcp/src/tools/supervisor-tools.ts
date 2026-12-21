@@ -964,6 +964,10 @@ const agent: Tool = {
   },
 };
 
+/** A sentence's words after a colon, its first letter lowercased. */
+const lowerFirst = (said: string): string =>
+  said.charAt(0).toLowerCase() + said.slice(1);
+
 /**
  * An asleep session wakes when someone writes to it, unless its last wake was refused or it waits on
  * its Claude limit: then saying so would promise what won't happen (githost#583).
@@ -974,7 +978,7 @@ function asleepWords(live: Session.List["sessions"][number]): string {
   if (live.wakeRefused !== null)
     return (
       "is asleep, and writing to it won't wake it: " +
-      live.wakeRefused.replace(/\.$/, "")
+      lowerFirst(live.wakeRefused.replace(/\.$/, ""))
     );
   return "is asleep, and wakes when someone writes to it";
 }
@@ -1987,15 +1991,16 @@ const retireAgent: Tool = {
     const report = await reportOf(ctx, a, "retired-too");
     if (!isReport(report)) return report;
     // The Account decides who may (its owner, its chain, an organization's owner, an
-    // administrator), of one retired already too: a repeat changes nothing there.
-    await ctx.call("auth", (token) =>
+    // administrator), of one retired already too: a repeat changes nothing there, and it says so.
+    // The directory hears of a retirement a moment after, so only the Account's answer is sure.
+    const answer = await ctx.call("auth", (token) =>
       AgentsClient.retireAgent(
         at(ctx, token),
         { accountId: report.id },
         { reason: null },
       ),
     );
-    if (report.retired)
+    if (answer.already)
       return toolResult(
         false,
         { agent: report.login, retired: true, already: true },
