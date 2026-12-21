@@ -61,7 +61,13 @@ export default async function walk(w: Walk): Promise<void> {
   // A wiki is made by its first page.
   const home = await w.context.request.post(`${base}/${WIKI}/wiki/_new`, {
     headers: { origin: base },
-    form: { name: "Home", content: "The harbor opens at six.\n", base: "", message: "", action: "save" },
+    form: {
+      name: "Home",
+      content: "The harbor opens at six.\n",
+      base: "",
+      message: "",
+      action: "save",
+    },
   });
   check("the wiki's first page saves", home.ok(), home.status());
 
@@ -142,13 +148,8 @@ export default async function walk(w: Walk): Promise<void> {
 
   // Deleted on the page.
   await page.goto(`${base}/${WIKI}/wiki/Tide-tables/_edit`);
-  await page.getByRole("button", { name: /^Delete/ }).click();
-  const confirm = page.getByRole("button", { name: /^Delete/ });
-  if (
-    (await confirm.count()) > 0 &&
-    new URL(page.url()).pathname.endsWith("_edit")
-  )
-    await confirm.first().click();
+  await page.locator(".wk-remove summary").click();
+  await page.getByRole("button", { name: "Delete page" }).click();
   await page.waitForLoadState("load");
   check(
     "a delete takes the file",
