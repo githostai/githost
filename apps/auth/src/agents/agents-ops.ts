@@ -1201,6 +1201,9 @@ function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
   const mayStart = body["mayStart"] ?? true;
   if (typeof mayStart !== "boolean")
     throw invalid("mayStart: whether it may start agents, true or false");
+  const firstToken = body["firstToken"] ?? true;
+  if (typeof firstToken !== "boolean")
+    throw invalid("firstToken: whether to make its first token");
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -1220,6 +1223,7 @@ function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
     budget,
     grant: grant === null ? null : parseGrant(grant, now),
     mayStart,
+    ...(firstToken ? {} : { firstToken }),
   };
 }
 
@@ -1328,30 +1332,33 @@ async function nextId(context: Account.Context): Promise<number> {
   return taken;
 }
 
-/** POST /agents: make an owned agent, with its grant and its first token. */
+/** POST /agents: make an owned agent, with its grant and, unless the caller says not to, its first token. */
 async function createAgent(
   access: Account.ContextAccess,
   body: Agents.CreateBody,
   now: number,
-): Promise<Agents.Created> {
+): Promise<Agents.Created | Agents.CreatedWithoutToken> {
+  // With no token to hand out it's still an agent made: never by a browser a token opened.
+  if (body.firstToken === false) AccountOps.refuseOpenedMaking(access);
   const creatorId = await requireCreator(access, body.grant);
   const maker = creatorId >= AGENT_IDS;
-  return withToken(
-    await makeOwned(
-      access,
-      body,
-      // An agent's own token isn't one that manages agents: only a person's is recorded.
-      {
-        creatorId,
-        chain: [creatorId],
-        tokenId: maker ? null : tokenUsed(access),
-        tokenEnd: CredentialOps.endGivenBy(access),
-      },
-      now,
-      true,
-      maker ? "agent" : "person",
-    ),
+  const made = await makeOwned(
+    access,
+    body,
+    // An agent's own token isn't one that manages agents: only a person's is recorded.
+    {
+      creatorId,
+      chain: [creatorId],
+      tokenId: maker ? null : tokenUsed(access),
+      tokenEnd: CredentialOps.endGivenBy(access),
+    },
+    now,
+    body.firstToken !== false,
+    maker ? "agent" : "person",
   );
+  return body.firstToken === false
+    ? { agent: made.agent, chain: made.chain }
+    : withToken(made);
 }
 
 /** The built-in org that owns the acceptance interface's repositories (directory id 1). */

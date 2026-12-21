@@ -44,6 +44,8 @@
     "./codespace-client": "./src/codespace/codespace-client.ts",
     "./place": "./src/place/place.ts",
     "./place-client": "./src/place/place-client.ts",
+    "./proposal": "./src/proposal/proposal.ts",
+    "./proposal-client": "./src/proposal/proposal-client.ts",
     "./runner-client": "./src/runner/runner-client.ts",
     "./session-client": "./src/session/session-client.ts",
     "./budget-client": "./src/budget/budget-client.ts",

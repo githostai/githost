@@ -26,6 +26,8 @@ import type * as Caps from "../../src/caps/caps.ts";
 import * as CodespaceClient from "../../src/codespace/codespace-client.ts";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceClient from "../../src/place/place-client.ts";
+import type * as Proposal from "../../src/proposal/proposal.ts";
+import * as ProposalClient from "../../src/proposal/proposal-client.ts";
 import type * as Join from "../../src/join/join.ts";
 import * as JoinClient from "../../src/join/join-client.ts";
 import type * as Runner from "../../src/runner/runner.ts";
@@ -666,6 +668,32 @@ const CALLS = {
     f: Fixture<Place.Choice | null, unknown>,
     sent: Sent[],
   ) => PlaceClient.set(account(f, sent), refOf(f), Number(arg(f, 0)), f.body),
+  "GET /proposals": (f: AnyFixture, sent: Sent[]) =>
+    ProposalClient.unfinishedProposals(account(f, sent), refOf(f)),
+  "POST /proposals": (f: Fixture<Proposal.Ask, unknown>, sent: Sent[]) =>
+    ProposalClient.createProposal(account(f, sent), refOf(f), f.body),
+  "GET /proposals/:id": (f: AnyFixture, sent: Sent[]) =>
+    ProposalClient.getProposal(account(f, sent), refOf(f), arg(f, 0)),
+  "PUT /proposals/:id": (
+    f: Fixture<Proposal.ChangeBody, unknown>,
+    sent: Sent[],
+  ) =>
+    ProposalClient.changeProposal(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      f.body,
+    ),
+  "PUT /proposals/:id/plan": (
+    f: Fixture<Proposal.PressBody, unknown>,
+    sent: Sent[],
+  ) =>
+    ProposalClient.pressProposal(account(f, sent), refOf(f), arg(f, 0), f.body),
+  "POST /proposals/:id/made": (
+    f: Fixture<Proposal.MadeBody, unknown>,
+    sent: Sent[],
+  ) =>
+    ProposalClient.madeProposal(account(f, sent), refOf(f), arg(f, 0), f.body),
   "POST /runners/pick": (
     f: Fixture<Runner.PickBody, unknown>,
     sent: Sent[],
