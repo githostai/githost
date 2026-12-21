@@ -529,6 +529,48 @@ describe("with nobody having chosen, the page and the start agree", () => {
   });
 });
 
+/** Their own codespace, harbor, beside r1: standing by or not, and `up`, heard from just now. */
+const harbor = async (is: {
+  readonly standingBy: boolean;
+  readonly up: boolean;
+}): Promise<void> => {
+  await runInDurableObject(stubOf("person"), (_i, state) => {
+    const { sql } = state.storage;
+    RunnerSql.insert(sql, {
+      accountId: ACCOUNTS.person,
+      id: "rharbor",
+      name: "harbor",
+      kind: "codespace",
+      capacity: 2,
+      hash: null,
+      agentId: null,
+      createdBy: ACCOUNTS.person,
+      createdAt: Date.now(),
+    });
+    CodespaceSql.insert(
+      sql,
+      {
+        id: "rharbor",
+        number: Codespace.newNumber(),
+        name: Codespace.nameOf("harbor"),
+        displayName: "harbor",
+        on: null,
+        size: "standard-1",
+        idleMinutes: 30,
+        retentionMinutes: 60,
+        standingBy: is.standingBy,
+        key: null,
+      },
+      Date.now(),
+    );
+    if (is.up)
+      sql.exec(
+        "UPDATE Runner SET lastUsedAt = ? WHERE id = 'rharbor'",
+        Date.now(),
+      );
+  });
+};
+
 describe("a start", () => {
   it("that runs on a computer or else on githost stays on one with room", async () => {
     await world();
@@ -572,6 +614,39 @@ describe("a start", () => {
       waits: "offline",
     });
     expect(await asked()).toBe(before);
+  });
+
+  it("goes to a codespace standing by when the computer is off, and nobody chose", async () => {
+    await world();
+    await harbor({ standingBy: true, up: true });
+    expect((await start()).body).toMatchObject({
+      runner: "rharbor",
+      on: { kind: "codespace", name: "harbor", others: [] },
+    });
+  });
+
+  it("that waits for a computer that's off names it, and where else its person could start it now (githost#583)", async () => {
+    await world();
+    await harbor({ standingBy: false, up: false });
+    const { body } = await start();
+    expect(body).toMatchObject({
+      runner: "r1",
+      waits: "offline",
+      on: {
+        kind: "computer",
+        name: "laptop",
+        others: [{ kind: "codespace", name: "harbor" }],
+      },
+    });
+  });
+
+  it("names a person's own codespace to nobody else", async () => {
+    await world();
+    await harbor({ standingBy: false, up: false });
+    expect(await pick({ by: ACCOUNTS.person })).toMatchObject({
+      others: [{ id: "rharbor", name: "harbor", kind: "codespace" }],
+    });
+    expect(JSON.stringify(await pick({ by: CHILD }))).not.toContain("harbor");
   });
 });
 

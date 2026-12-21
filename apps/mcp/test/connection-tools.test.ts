@@ -144,17 +144,8 @@ describe("what a person's connection says of stopping, in their words", () => {
     expect(text).not.toMatch(/409|Z:/);
   });
 
-  it("says whether an agent it started is on githost or on somebody's own computer", async () => {
-    for (const [place, words] of [
-      [
-        "codespace",
-        /^Started \S+ on runner \S+\. It's in githost's own container\.\n/,
-      ],
-      [
-        "computer",
-        /^Started \S+ on runner \S+\. It's on somebody's own computer, not on githost/,
-      ],
-    ] as const) {
+  it("says where an agent it started went, and when that computer is off, where else it could go", async () => {
+    const started = async (state: string, more: object): Promise<string> => {
       const w = fakeWorld({
         account: (s) =>
           s.path === "/session" && s.method === "POST"
@@ -162,11 +153,11 @@ describe("what a person's connection says of stopping, in their words", () => {
                 status: 201,
                 body: {
                   id: "s1",
-                  state: "running",
+                  state,
                   runner: "r1",
                   resumes: null,
                   pending: [],
-                  place,
+                  ...more,
                 },
               }
             : { status: 404, body: { type: "not-found", message: "no" } },
@@ -174,8 +165,32 @@ describe("what a person's connection says of stopping, in their words", () => {
       const r = await callTool(w, w.accounts.connector.token, "start_agent", {
         agent: "scout",
       });
-      expect(at(r.body, "result", "structuredContent", "place")).toBe(place);
-      expect(String(at(r.body, "result", "content", 0, "text"))).toMatch(words);
-    }
+      return (
+        String(at(r.body, "result", "content", 0, "text")).split("\n{")[0] ?? ""
+      );
+    };
+    expect(
+      await started("running", {
+        on: { kind: "githost", name: null, others: [] },
+      }),
+    ).toMatch(/^Started \S+ on runner r1\. It's in githost's own container\.$/);
+    expect(
+      await started("running", {
+        on: { kind: "computer", name: "studio", others: [] },
+      }),
+    ).toMatch(/It's on the computer studio, as the Claude signed in there\.$/);
+    const waiting = await started("starting", {
+      waits: "offline",
+      on: {
+        kind: "computer",
+        name: "studio",
+        others: [{ kind: "codespace", name: "harbor" }],
+      },
+    });
+    expect(waiting).toMatch(/waits 15 minutes for it/);
+    expect(waiting).not.toContain("ten minutes");
+    expect(waiting).toMatch(
+      /That's the computer studio, which is off\. Tell them, and ask whether to wait or start it somewhere else now: their codespace harbor, or githost's own container/,
+    );
   });
 });

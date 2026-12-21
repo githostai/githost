@@ -1237,7 +1237,7 @@ const startAgent: Tool = {
   name: "start_agent",
   title: "Start an agent",
   description:
-    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, it starts where it last ran; one that never ran, on a computer of its owner's when they have any (an online one with room first, else the one seen last, where the start waits), and in githost's own container only when they have none. `runner: \"githost\"` is refused rather than sent elsewhere, and the answer's `place` says where it went: `codespace` is githost's own container, `computer` somebody's own. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record. One asleep because its Claude Code kept crashing, or for want of a budget it has since, is woken where it stopped, as its page's Start it again does.",
+    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, it starts where it last ran; one that never ran, on a computer of its owner's when they have any (an online one with room first, else the one seen last, where the start waits), and in githost's own container only when they have none. `runner: \"githost\"` is refused rather than sent elsewhere, and the answer's `on` says where it went (`kind`: `computer`, `codespace` or `githost`, and its `name`), `waits` why it can't run there yet (`offline`: it waits 15 minutes; `full`: for room), and `on.others` where else you could start it now. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record. One asleep because its Claude Code kept crashing, or for want of a budget it has since, is woken where it stopped, as its page's Start it again does.",
   inputSchema: object(
     {
       agent: {
@@ -1397,6 +1397,8 @@ const startAgent: Tool = {
         state: started.state,
         runner: started.runner,
         place: started.place,
+        ...(started.on === undefined ? {} : { on: started.on }),
+        waits: started.waits ?? null,
         resumes: started.resumes,
         pending: started.pending,
         ...(notGiven.length === 0 ? {} : { not_given: notGiven }),
@@ -1404,7 +1406,12 @@ const startAgent: Tool = {
       },
       (made ? "Made " + report.login + ". " : "") +
         (started.state === "starting"
-          ? startingWords(report.login, started.runner, started.pending)
+          ? startingWords(
+              report.login,
+              started.runner,
+              started.pending,
+              started.waits,
+            )
           : "Started " + report.login + " on runner " + started.runner + ".") +
         without,
     );
@@ -1419,6 +1426,7 @@ function startingWords(
   login: string,
   runner: string,
   pending: readonly Session.Pending[],
+  waits: Session.Short | undefined,
 ): string {
   const left = pending.map((p) =>
     p === "guide" ? "its role's guide to read" : "its job to queue",
@@ -1429,7 +1437,11 @@ function startingWords(
     " is starting on runner " +
     runner +
     (left.length > 0 ? ", with " + left.join(" and ") + "," : "") +
-    " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told."
+    (waits === undefined
+      ? " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told."
+      : waits === "offline"
+        ? " which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands."
+        : " which is full: the start waits for room. `agent` says how it stands.")
   );
 }
 

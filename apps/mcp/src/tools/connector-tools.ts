@@ -28,19 +28,43 @@ const personSend: Tool = {
     " recipients (logins, an agent as owner/name); at most 16 KB. A refusal names who and why. Whether each was read: `receipts` with the `sent` list.",
 };
 
-/** Where a start went, by its session's `place`, as a person needs to hear it. */
-const WHERE: ReadonlyMap<unknown, string> = new Map([
-  ["codespace", "It's in githost's own container."],
-  [
-    "computer",
-    "It's on somebody's own computer, not on githost, as the Claude signed in there: tell them so. To have it on githost, cancel this session and start it with `runner` \"githost\".",
-  ],
-]);
+type On = {
+  readonly kind: string;
+  readonly name: string | null;
+  readonly others: readonly { readonly name: string; readonly kind: string }[];
+};
+
+const isOn = (v: unknown): v is On =>
+  typeof v === "object" && v !== null && "kind" in v && "others" in v;
+
+/** Where a start went, in a person's words, and when it waits, where else it could go (githost#583). */
+function whereWords(on: On, waits: unknown): string {
+  const codespace = on.kind === "codespace";
+  const named = on.name === null ? "" : " " + on.name;
+  if (on.kind === "githost") return "It's in githost's own container.";
+  const place = (codespace ? "their codespace" : "the computer") + named;
+  if (waits !== "offline" && waits !== "full")
+    return "It's on " + place + ", as the Claude signed in there.";
+  const others = [
+    ...on.others.map((o) =>
+      o.kind === "codespace" ? "their codespace " + o.name : o.name,
+    ),
+    'githost\'s own container (`runner` "githost"), if they keep a Claude credential there',
+  ];
+  return (
+    "That's " +
+    place +
+    (waits === "offline" ? ", which is off" : ", which is full") +
+    ". Tell them, and ask whether to wait or start it somewhere else now: " +
+    others.join(", or ") +
+    ". On their word, cancel this session and start it with that `runner`."
+  );
+}
 
 /**
  * `start_agent` for a person's connection, which is its person (githost#583): all of it, a new agent
- * with a grant included, as they'd start one signed in. It says whether it's on githost or on
- * somebody's own computer, which a runner's id doesn't tell them. A stopped one is said in their
+ * with a grant included, as they'd start one signed in. It says where it went by name,
+ * and when that computer is off or full, where else it could go. A stopped one is said in their
  * words: who stopped it and when, and how it starts again.
  */
 const personStart: Tool = {
@@ -48,14 +72,16 @@ const personStart: Tool = {
   async handler(a, ctx) {
     try {
       const r = await startAgent.handler(a, ctx);
-      const where = WHERE.get(r.structuredContent["place"]);
-      return r.isError === true || where === undefined
+      const { on, waits } = r.structuredContent;
+      return r.isError === true || !isOn(on)
         ? r
         : toolResult(
             false,
             r.structuredContent,
             // The answer's own first line, which says what was made and started.
-            (r.content[0]?.text.split("\n", 1)[0] ?? "") + " " + where,
+            (r.content[0]?.text.split("\n", 1)[0] ?? "") +
+              " " +
+              whereWords(on, waits),
           );
     } catch (error) {
       if (!(error instanceof HttpError) || error.type !== "suspended")

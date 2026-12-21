@@ -1193,6 +1193,9 @@ async function credentialFor(
   return { has: secret.kept, notChosen: secret.notChosen };
 }
 
+/** The other places a waiting start names, at most. */
+const MAX_OTHERS = 5;
+
 /**
  * POST /runners/pick: the runner an owned agent's session goes to, at its owner. The caller is auth
  * `session` acting for that agent, and the agent is this owner's, made and not revoked (404
@@ -1340,6 +1343,23 @@ async function pickRunner(
     body.asked === true &&
     load.runner.kind === "codespace" &&
     load.runner.createdBy === body.by;
+  // Where else it could go now, for a start that would wait: said so its person can choose (githost#583).
+  const withOthers = (at: Runner.Pick): Runner.Pick => {
+    if (!at.picked || (at.online && at.live < at.capacity)) return at;
+    const others = every
+      .filter(
+        (load) =>
+          load.runner.id !== at.id &&
+          (load.runner.kind === "codespace"
+            ? load.runner.createdBy === body.by
+            : may(load) &&
+              Runner.isOnline(load.runner, now) &&
+              load.live < load.runner.capacity),
+      )
+      .slice(0, MAX_OTHERS)
+      .map(({ runner: { id, name, kind } }) => ({ id, name, kind }));
+    return { ...at, others };
+  };
   if (runner !== null) {
     const [named, ...more] = matches.filter(may);
     const [other] = matches.filter((load) => load.runner.kind !== "codespace");
@@ -1363,7 +1383,7 @@ async function pickRunner(
         ids: [named, ...more].map((l) => l.runner.id).toSorted(),
       };
     if (ownAct(named)) offer(context, named.runner.id, now);
-    return Runner.pickedOf(named, now);
+    return withOthers(Runner.pickedOf(named, now));
   }
   // The computer a person chose: a start waits for it, and says so at once.
   const conversation = loadOf(body.resumes ?? null);
@@ -1412,7 +1432,7 @@ async function pickRunner(
     const at = loadOf(pick.id);
     if (at !== undefined && ownAct(at)) offer(context, at.runner.id, now);
   }
-  return pick.picked && overflows ? { ...pick, overflows } : pick;
+  return pick.picked && overflows ? { ...pick, overflows } : withOthers(pick);
 }
 
 /**
