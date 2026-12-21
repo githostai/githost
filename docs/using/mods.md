@@ -249,7 +249,7 @@ an issue, `"issues.labeled"` that one.
   it saying which hook started it, what happened, and who did it. If that came in a push, it says the person brought it, not wrote it, since a commit's author line can name
   anyone. A hook starts at most one agent each time it runs. githost starts it only when all of these
   hold:
-  - whoever set the hook off can push here: someone whose role lets them write, on a token or grant
+  - whoever set the hook off can push here: someone whose role lets them write, on a token
     without `contents: write`, is heard by every hook, but sets off no start;
   - whoever put `register.ts` in place could start the agent by hand, with the credential they put it in place
     with: signed in, an agent's session, or a full-access token;
@@ -276,8 +276,8 @@ an issue, `"issues.labeled"` that one.
   the repository.
 
   So make the agent without starting it: **New agent** under **Settings › Agents**, or
-  `POST /api/v3/user/agents` ([Agents](agents.md#create-an-agent)) with `"budget_usd"` in its
-  grant (or [later](agents.md#budgets), `POST /api/v3/users/<agent>/budget`).
+  `POST /api/v3/user/agents` ([Agents](agents.md#create-an-agent)) with `"budget_usd"`
+  (or [later](agents.md#budgets), `POST /api/v3/users/<agent>/budget`).
   `start_agent` (the MCP tool) both makes an agent and starts it, and the mod's start is then
   refused while that session lives.
 
@@ -520,7 +520,7 @@ Each comment and notice names them, and so does each run.
 
 - **Landing it is what approves it.** It doesn't matter who wrote the file, or whose pull request it
   came in: until someone who can write here merges it, nothing in it runs. So read it first, as you would
-  a change to a workflow. A token or an agent's grant needs `workflows: write` to push or merge one.
+  a change to a workflow. A fine-grained token needs `workflows: write` to push or merge one.
 - **Its hooks go on when they lose access here,** and so do its comments and notices, since they're the
   repository's own, as a workflow goes on when whoever added it leaves. Only the starts stop. To stop a
   mod, take it out of `register.ts`; to stop what it writes, leave that out of `permissions`.

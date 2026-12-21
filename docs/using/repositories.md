@@ -180,7 +180,7 @@ everyone who can read it, and makes the tag if it doesn't exist yet.
   If one fails, the page says which, and the same button sends the rest. `gh release upload` works too.
 
 GitHub's release API works too (`gh release create`, Octokit). However a release makes its tag, that
-counts as your push, so your grant's ref patterns apply to it.
+counts as your push, so the ref patterns you're kept to apply to it.
 
 ![A release](../shots/release.webp)
 

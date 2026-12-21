@@ -752,8 +752,8 @@ every agent below it loses the same, from the next request. You can then give on
 own again. It works there even if its maker doesn't.
 
 **An organization's own agent** has the roles it was given as it was made, and those given since. You can change one
-under the repository's **Settings › Collaborators and teams**. The organization's base permissions don't reach it
-unless it's made a member.
+under the repository's **Settings › Collaborators and teams**. The organization's base permissions and teams don't reach it,
+even when it's made a member.
 
 **A repository an agent makes** is its own to administer. In an organization it has the role there that it has on all of
 the organization's repositories. The agents above it aren't given it.
