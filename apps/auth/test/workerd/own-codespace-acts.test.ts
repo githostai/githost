@@ -17,6 +17,7 @@ import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
 import { ACCOUNT_ROUTES, SERVICE_ROUTES } from "../../src/routes.ts";
 import { moveOne } from "../../src/session/session-queue.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
 import {
   mintTunnelToken,
   type TunnelPurpose,
@@ -1338,6 +1339,75 @@ describe("why an agent's start waits in it", () => {
         )
       ).status,
     ).not.toBe(200);
+  });
+});
+
+describe("the machine page of an agent working in it", () => {
+  /** What the agent's machine answers `who`, its session on `runner`, whose queue answers a call through the agent 404. */
+  const opened = async (
+    runner: string,
+    ownerId: number,
+    who: "person" | "stranger",
+  ): Promise<Answer> => {
+    await set(queueOf(runner), { portsRefuse: 404 });
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Session SET state = 'ended', endedAt = since",
+      );
+      SessionSql.insert(
+        state.storage.sql,
+        {
+          accountId: ACCOUNTS.agent,
+          id: "s-" + who + String(ownerId) + runner,
+          runner,
+          runnerOwnerId: ownerId,
+          startedBy: ACCOUNTS.person,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          metered: false,
+          place: "computer",
+        },
+        Date.now(),
+      );
+      state.storage.sql.exec(
+        "UPDATE Session SET state = 'running' WHERE id = ?",
+        "s-" + who + String(ownerId) + runner,
+      );
+    });
+    const answer = await stubOf("agent").fetch("https://auth/machine/ports", {
+      headers: {
+        Authorization: "Bearer " + (await principalSeal(who, "session")),
+      },
+    });
+    const text = await answer.text();
+    return {
+      status: answer.status,
+      body: text === "" ? null : JSON.parse(text),
+    };
+  };
+
+  it("names the codespace to its person, and is a missing one to anyone else", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const theirs = await opened(c.id, ACCOUNTS.person, "person");
+    expect(theirs.status).toBe(409);
+    expect(theirs.body).toMatchObject({
+      type: "in-codespace",
+      codespace: { name: c.name, displayName: c.displayName, held: null },
+    });
+    const strangers = await opened(c.id, ACCOUNTS.person, "stranger");
+    expect(strangers.status).toBe(404);
+    expect(JSON.stringify(strangers.body)).not.toContain(c.name);
+    // One whose agent it is but whose codespace it isn't, and a runner that's no codespace.
+    const notOwner = await opened(c.id, ACCOUNTS.stranger, "person");
+    expect(notOwner.status).toBe(404);
+    expect(JSON.stringify(notOwner.body)).not.toContain(c.name);
+    expect((await opened("r-other", ACCOUNTS.person, "person")).status).toBe(
+      404,
+    );
   });
 });
 
