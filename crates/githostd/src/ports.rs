@@ -12,6 +12,11 @@
 //! an app may use any number githost isn't using. This keeps a list honest; it isn't a wall between the
 //! machine's owner and their machine, where everything runs as the same user.
 //!
+//! Claude Code listens too (its sandbox's proxy, and each session it keeps ready), and nobody started those as
+//! an app: they're left out of what a person is shown. They aren't githost's, so they do open by number, as
+//! when Claude Code waits on a port for a browser to finish signing in. They're told by the program that's
+//! running, since it renames its processes. What it starts for somebody is another program, and is listed.
+//!
 //! A program of another user's (one started with `sudo`) holds a socket this process can't look into: it's
 //! listed, with no program's name. None of githost's run as another user.
 
@@ -208,9 +213,22 @@ fn clock() -> Option<(u64, u64)> {
     (ticks > 0).then_some((ticks, booted))
 }
 
+/// Whether the program at `exe` (`/proc/<pid>/exe`) is Claude Code, installed by npm or by its own installer,
+/// which names it by its version (`~/.local/share/claude/versions/2.1.348`).
+fn is_claude_code(exe: &Path) -> bool {
+    let exe = exe.to_string_lossy();
+    // The kernel's word for a file replaced since, as an update does while a session runs.
+    let exe = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
+    let mut parts = exe.rsplit('/');
+    let (file, folder, above) = (parts.next(), parts.next(), parts.next());
+    matches!(file, Some("claude" | "claude.exe"))
+        || (folder == Some("versions") && above == Some("claude"))
+}
+
 /// Who holds a port.
 enum Holder {
     Githost,
+    ClaudeCode,
     Someone(Listening),
 }
 
@@ -251,6 +269,10 @@ fn holders(sockets: &BTreeMap<u16, Vec<u64>>) -> BTreeMap<u16, Holder> {
                 });
             let holder = if githosts {
                 Holder::Githost
+            } else if pids.iter().any(|p| {
+                std::fs::read_link(format!("/proc/{p}/exe")).is_ok_and(|e| is_claude_code(&e))
+            }) {
+                Holder::ClaudeCode
             } else {
                 let s = pids.first().and_then(|p| stat(*p));
                 let line = pids.first().map(|p| command_line(*p)).unwrap_or_default();
@@ -269,14 +291,23 @@ fn holders(sockets: &BTreeMap<u16, Vec<u64>>) -> BTreeMap<u16, Holder> {
         .collect()
 }
 
-/// The ports open in the machine, lowest first, without githost's own.
+/// The ports a person is shown, lowest first: neither githost's own nor Claude Code's.
 pub fn list() -> Vec<Listening> {
     holders(&sockets())
         .into_values()
         .filter_map(|h| match h {
-            Holder::Githost => None,
+            Holder::Githost | Holder::ClaudeCode => None,
             Holder::Someone(l) => Some(l),
         })
+        .collect()
+}
+
+/// Every port that opens by its number, lowest first: all but githost's own.
+pub fn open() -> Vec<u16> {
+    holders(&sockets())
+        .into_iter()
+        .filter(|(_, h)| !matches!(h, Holder::Githost))
+        .map(|(port, _)| port)
         .collect()
 }
 
@@ -331,6 +362,56 @@ mod tests {
             ("a) b (c", 12, 9876)
         );
         assert!(stat_of("77").is_none());
+    }
+
+    #[test]
+    fn claude_code_is_told_by_the_program_that_runs() {
+        let is = |exe: &str| is_claude_code(Path::new(exe));
+        assert!(is(
+            "/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+        ));
+        assert!(is("/home/agent/.local/share/claude/versions/2.1.348"));
+        assert!(is(
+            "/home/agent/.local/share/claude/versions/2.1.348 (deleted)"
+        ));
+        assert!(!is("/usr/bin/node"));
+        // An app that only lives near something of that name.
+        assert!(!is("/home/agent/claude/server"));
+        assert!(!is("/srv/app/versions/2.1.348"));
+    }
+
+    /// A copy of Python stands for Claude Code, at the path its installer uses.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn claude_codes_ports_are_not_shown_and_still_open() {
+        let dir = std::env::temp_dir().join(format!("ports-claude-{}", std::process::id()));
+        let versions = dir.join("claude/versions");
+        std::fs::create_dir_all(&versions).unwrap();
+        let python = std::fs::canonicalize("/usr/bin/python3").unwrap();
+        let claude = versions.join("2.1.348");
+        std::fs::copy(python, &claude).unwrap();
+        let mut it = std::process::Command::new(&claude)
+            .args([
+                "-u",
+                "-c",
+                "import socket,time\ns=socket.socket();s.bind(('127.0.0.1',0));s.listen()\nprint(s.getsockname()[1]);time.sleep(60)",
+            ])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = String::new();
+        std::io::BufRead::read_line(
+            &mut std::io::BufReader::new(it.stdout.take().unwrap()),
+            &mut said,
+        )
+        .unwrap();
+        let port: u16 = said.trim().parse().unwrap();
+        let (shown, opens, githosts) = (list(), open(), is_githosts(port));
+        let _ = it.kill();
+        let _ = it.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(shown.iter().all(|l| l.port != port));
+        assert!(opens.contains(&port) && !githosts);
     }
 
     #[test]
