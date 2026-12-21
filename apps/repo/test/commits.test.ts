@@ -365,9 +365,10 @@ describe("POST /commits", () => {
         CommitsOps.commitFiles(w.access, owner(), ask),
       );
       const kept = w.calls.filter((c) => c.startsWith("put ")).length;
-      const placeholder = /unblock-secret\/([0-9A-Za-z]{27})/.exec(
-        first_.message,
-      )?.[1];
+      const placeholder =
+        /(?:unblock-secret\/|placeholder_id )([0-9A-Za-z]{27})/.exec(
+          first_.message,
+        )?.[1];
       if (placeholder !== undefined)
         SecretScanningSql.takeBypass(
           w.access.context.sql,
@@ -758,9 +759,10 @@ describe("POST /commits", () => {
         [key],
         false,
       );
-      const placeholder = /unblock-secret\/([0-9A-Za-z]{27})/.exec(
-        error?.message ?? "",
-      )?.[1];
+      const placeholder =
+        /(?:unblock-secret\/|placeholder_id )([0-9A-Za-z]{27})/.exec(
+          error?.message ?? "",
+        )?.[1];
       if (placeholder !== undefined)
         SecretScanningSql.takeBypass(
           ctx.sql,
