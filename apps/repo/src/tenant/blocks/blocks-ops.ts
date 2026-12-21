@@ -1,0 +1,89 @@
+// Blocking a person (githost/githost#363): the account itself, or an owner of the organization, keeps the list.
+// A block is refused for anyone with a standing here (a member, or a direct role on a repository): that's taken
+// away first, so a block never quietly overrides a role someone was given. Rows their agents hold stay, and give
+// nothing while the block lasts (ReachOps.role reads it for every link of a chain). Blocking withdraws their
+// pending invitations here in the same act, as GitHub cancels them. Each block and unblock is audited, and the
+// repositories asking hear at once (ReachAskersOps.changed), so a cached role doesn't outlive it.
+import { HttpError } from "@githost/lib/http-error";
+import * as AuditActs from "../audit-acts.ts";
+import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
+import * as ReachSql from "../reach/reach-sql.ts";
+import * as TenantAuth from "../tenant-auth.ts";
+import * as ViewsOps from "../views/views-ops.ts";
+import type * as Tenant from "../tenant.ts";
+import * as Blocks from "./blocks.ts";
+import * as BlocksSql from "./blocks-sql.ts";
+
+function refuse(status: number, type: string, message: string): never {
+  throw new HttpError({ status, type, message });
+}
+
+/** `GET /blocks`: whom it blocks, newest first (its owners). */
+function list(access: Tenant.ContextAccess): Blocks.Val[] {
+  TenantAuth.requireOwner(access, "read");
+  return BlocksSql.selectAll(access.context.sql, Blocks.MAX_BLOCKS);
+}
+
+/** `GET /blocks/:accountId`: whether it blocks them (its owners): the block, or 404. */
+function one(access: Tenant.ContextAccess, accountId: number): Blocks.Val {
+  TenantAuth.requireOwner(access, "read");
+  return (
+    BlocksSql.selectOne(access.context.sql, accountId) ??
+    refuse(404, "not-found", "Not blocked")
+  );
+}
+
+/**
+ * `PUT /blocks/:accountId`: block them (the front refuses an organization, whose kind it reads). 422 for this
+ * account itself, someone with a standing
+ * here (say which), or past MAX_BLOCKS. Blocking again changes nothing.
+ */
+function put(access: Tenant.ContextAccess, accountId: number): void {
+  const { context } = access;
+  const by = TenantAuth.requireOwner(access, "write");
+  const t = context.entity;
+  if (accountId === t.tenantId || accountId === by.id)
+    refuse(422, "validation", "You can't block yourself");
+  const sql = context.sql;
+  if (BlocksSql.selectOne(sql, accountId) !== undefined) return;
+  const member = ReachSql.selectMember(sql, accountId);
+  if (member !== undefined)
+    refuse(
+      422,
+      "has-standing",
+      "They're " +
+        (member.role === "owner" ? "an owner" : "a member") +
+        " of this organization: remove them first, then block them",
+    );
+  if (ReachSql.hasAccess(sql, accountId))
+    refuse(
+      422,
+      "has-standing",
+      "They have a role on one of these repositories: remove it first, then block them",
+    );
+  if (BlocksSql.count(sql) >= Blocks.MAX_BLOCKS)
+    refuse(
+      422,
+      "validation",
+      "At most " + String(Blocks.MAX_BLOCKS) + " people can be blocked",
+    );
+  const now = Date.now();
+  AuditActs.byCaller(access, now, () => {
+    if (!BlocksSql.insert(sql, accountId, by.id, now)) return;
+    for (const invite of ReachSql.removeInvitationsOf(sql, accountId))
+      ViewsOps.uninvited(context, accountId, invite, now);
+    ReachAskersOps.changed(context);
+  });
+}
+
+/** `DELETE /blocks/:accountId`: unblock them; unblocking someone not blocked changes nothing. */
+function remove(access: Tenant.ContextAccess, accountId: number): void {
+  const { context } = access;
+  TenantAuth.requireOwner(access, "write");
+  AuditActs.byCaller(access, Date.now(), () => {
+    if (BlocksSql.remove(context.sql, accountId))
+      ReachAskersOps.changed(context);
+  });
+}
+
+export { list, one, put, remove };

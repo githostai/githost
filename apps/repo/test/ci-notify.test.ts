@@ -188,6 +188,14 @@ describe("a run held for approval", () => {
       url: "/repos/" + String(w.repoId) + "/pulls/1",
     };
     const asked = await deliveries(w, "runs.requested");
+    // The title is read from the pull request: no event keeps it (githost#551).
+    expect(
+      await withAccess(w, (a) =>
+        EventsSql.selectAfter(a.context.sql, 0, 200).filter((e) =>
+          JSON.stringify(e.payload).includes(subject.title),
+        ),
+      ),
+    ).toEqual([]);
     expect(asked.map((p) => [p.dest, p.item.delivery.reason])).toEqual([
       ["inbox:" + String(OWNER), "approval_requested"],
     ]);

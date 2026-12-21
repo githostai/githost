@@ -68,6 +68,7 @@ import {
   asks,
   parseSince,
   renderAsk,
+  startedOf,
 } from "../hooks/register.ts";
 import {
   bareHost,
@@ -1926,6 +1927,40 @@ void describe("metering", () => {
       used("claude-haiku-5-5", 0),
     ]);
     assert.equal(m.waiting.length, 0);
+  });
+
+  void test("what it started is counted by kind, never named (githost#470)", () => {
+    const shell = {
+      id: "b1",
+      type: "shell",
+      status: "running",
+      description: "Build the secret thing",
+      command: "make secret",
+    };
+    const at = Date.parse("2026-12-21T19:00:00Z");
+    const said = (...background_tasks: unknown[]) =>
+      startedOf({ background_tasks }, (id) => (id === "b1" ? at : undefined));
+    assert.equal(said(), undefined);
+    assert.equal(said({ ...shell, status: "completed" }), undefined);
+    assert.deepEqual(said(shell), {
+      count: 1,
+      kind: "command",
+      since: "2026-12-21T19:00:00.000Z",
+    });
+    assert.deepEqual(said({ ...shell, id: "b2", type: "subagent" }), {
+      count: 1,
+      kind: "helper",
+    });
+    assert.deepEqual(said(shell, { ...shell, id: "b2" }), {
+      count: 2,
+      kind: "command",
+    });
+    assert.deepEqual(said(shell, { ...shell, id: "b2", type: "monitor" }), {
+      count: 2,
+    });
+    assert.deepEqual(said({ ...shell, id: "b3", type: "workflow" }), {
+      count: 1,
+    });
   });
 
   void test("an idle turn says when something it started still runs, and when it wakes itself (githost#470)", async () => {
