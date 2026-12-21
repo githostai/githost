@@ -25,6 +25,7 @@ import migration0032 from "../../../migrations/reach/0032-grant-before-end.sql";
 import migration0033 from "../../../migrations/reach/0033-team-ranks.sql";
 import migration0034 from "../../../migrations/reach/0034-brought-by.sql";
 import migration0035 from "../../../migrations/reach/0035-writers-bring.sql";
+import migration0036 from "../../../migrations/reach/0036-team-ranks-refreshing.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -107,6 +108,12 @@ const reachMigrations: readonly Migration[] = [
   { aspect: "reach", version: 33, name: "team-ranks", sql: migration0033 },
   { aspect: "reach", version: 34, name: "brought-by", sql: migration0034 },
   { aspect: "reach", version: 35, name: "writers-bring", sql: migration0035 },
+  {
+    aspect: "reach",
+    version: 36,
+    name: "team-ranks-refreshing",
+    sql: migration0036,
+  },
 ];
 
 const RANKED: readonly Reach.Role[] = [
