@@ -118,8 +118,8 @@ const caption = `${state === "all" ? "All" : state === "open" ? "Open" : "Closed
             </ul>
           </Menu>
         </div>
-        <Blankslate slot="empty" level={2} icon="git-pull-request" title={state === "open" ? "No open pull requests" : "No closed pull requests"}>
-          {state === "open" ? "Every pull request here is merged or closed." : "Nothing has been merged or closed yet."}
+        <Blankslate slot="empty" level={2} icon="git-pull-request" title={data.page.next !== null ? "None so far" : state === "open" ? "No open pull requests" : "No closed pull requests"}>
+          {data.page.next !== null ? "None of what was looked through for this page is here. Older has more to look through." : state === "open" ? "Every pull request here is merged or closed." : "Nothing has been merged or closed yet."}
         </Blankslate>
         {list.map((p) => (
           <PullRow

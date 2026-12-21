@@ -26,7 +26,7 @@ import { kindOf, ms } from "../../../../lib/collab";
 import { viewerCan } from "../../../../lib/can";
 import { issuePath, newIssuePath, projectsPath, repoIssuesPath, type ListFilter, repoParam } from "../../../../lib/format";
 import { load, loadFound } from "../../../../lib/page";
-import { menuQuery, menusOf } from "../../../../lib/paging";
+import { menuQuery, menusOf, stateTally } from "../../../../lib/paging";
 import { cursorAt, cursorLinks, withCursor } from "../../../../lib/cursor-trail";
 import type { User } from "../../../../lib/collab";
 import { assignable } from "../../../../lib/repo/assignable";
@@ -170,8 +170,8 @@ const searched = (k: keyof typeof menus, shown: number) => {
 const sl = searched("labels", labels.items.length);
 const sa = searched("assignees", people.items.length);
 const sm = searched("milestones", milestones.items.length);
-const nOpen = list.counts?.open ?? null;
-const nClosed = list.counts?.closed ?? null;
+const nOpen = stateTally(list.counts, "open");
+const nClosed = stateTally(list.counts, "closed");
 // A row's labels carry their colors when the repository defines them.
 const rowLabels = data.list.items.flatMap((i) => i.labels.map(labelOf));
 const labelNamed = (n: string) => [...rowLabels, ...labels.items].find((l) => l.name.toLowerCase() === n.toLowerCase()) ?? { name: n };
@@ -284,8 +284,8 @@ const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !==
             </ul>
           </Menu>
         </div>
-        <Blankslate slot="empty" level={2} icon="issue-opened" title={filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
-          {unknown.length > 0 ? `No one is named ${unknown.join(" or ")}. An agent's name has its owner, as in owner/name.` : bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
+        <Blankslate slot="empty" level={2} icon="issue-opened" title={list.next !== null ? "None so far" : filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
+          {list.next !== null ? "None of the issues looked through for this page match. Older has more to look through." : unknown.length > 0 ? `No one is named ${unknown.join(" or ")}. An agent's name has its owner, as in owner/name.` : bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
           {startsHere && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
         </Blankslate>
         {list.rows.map((i) => (
