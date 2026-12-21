@@ -52,9 +52,21 @@ pub struct Repo {
 #[derive(Deserialize, Clone, Debug)]
 pub struct Job {
     pub id: String,
-    /// start, resume, wake, fresh, stop, retire, remove, open (a person visiting the machine).
+    /// start, resume, wake, fresh, stop, retire, remove, open (a person visiting the machine), keep
+    /// (a closed codespace's work, which is no agent's).
     pub kind: String,
+    /// Every job's but a keep's.
+    #[serde(default)]
     pub agent: Agent,
+    /// For `keep`: the whole ref its work goes to, `refs/heads/ended/<login>/<codespace>/<time>`.
+    #[serde(default, rename = "ref")]
+    pub keep_ref: Option<String>,
+    /// For `keep`: the credential for that push and no other, held only in memory.
+    #[serde(default)]
+    pub token: Option<Secret>,
+    /// For `keep`: whose work it is, for the commit.
+    #[serde(default)]
+    pub author: Option<Author>,
     /// The session the job is about (for `fresh`, the new one).
     #[serde(default)]
     pub session: Option<String>,
@@ -100,6 +112,23 @@ pub struct Job {
     /// hear, so nothing could start it again). The latest job's value holds until the next.
     #[serde(default)]
     pub idle_timeout_minutes: Option<u64>,
+}
+
+/// A credential that never prints: `{:?}` of a job shows only that one is there.
+#[derive(Deserialize, Clone)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Author {
+    pub name: String,
+    pub email: String,
 }
 
 #[derive(Deserialize)]
@@ -295,6 +324,30 @@ impl Client {
         )?;
         let t: Take = serde_json::from_value(v).map_err(|e| format!("take: {e}"))?;
         Ok(t.job)
+    }
+
+    /// Long-poll for a keep and nothing else: a codespace not standing by takes no other job.
+    /// Anything else githost sends is put back by the caller.
+    pub fn take_keep(&self, wait: u64) -> Res<Option<Job>> {
+        let v = self.post(
+            "/api/runner/jobs/take",
+            &serde_json::json!({ "wait": wait, "only": "keep" }),
+        )?;
+        let t: Take = serde_json::from_value(v).map_err(|e| format!("take: {e}"))?;
+        Ok(t.job)
+    }
+
+    /// What a keep did with each clone (`{clones: [...]}`), in place of a job's ack.
+    pub fn kept(&self, job: &str, answer: &serde_json::Value) -> Res<()> {
+        if job.is_empty()
+            || !job
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(format!("a keep's id that can't go in a path: {job:?}"));
+        }
+        self.post(&format!("/api/runner/keep/{job}"), answer)
+            .map(|_| ())
     }
 
     pub fn ack(&self, job: &str, result: &serde_json::Value) -> Res<()> {

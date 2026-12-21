@@ -292,7 +292,8 @@ impl Fake {
 
     /// As githost queues it: the job says whether its agent has a budget (none, unless the test does).
     pub fn push_job(&self, mut job: serde_json::Value) {
-        if job["agent"]["budget"].is_null() {
+        // A keep is no agent's.
+        if job["kind"] != "keep" && job["agent"]["budget"].is_null() {
             job["agent"]["budget"] = serde_json::json!(false);
         }
         let (m, cv) = &*self.state;

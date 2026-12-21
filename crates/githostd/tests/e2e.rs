@@ -3411,6 +3411,10 @@ impl Drop for Contained {
 
 impl Contained {
     fn start(fake: &Fake, person: &Path) -> Contained {
+        Contained::start_as(fake, person, &[])
+    }
+
+    fn start_as(fake: &Fake, person: &Path, env: &[(&str, &str)]) -> Contained {
         let claude = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-claude.ts");
         let bin = person.join(".cache/bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -3436,6 +3440,7 @@ impl Contained {
             .env("GITHOSTD_HELPER", "tcp:127.0.0.1:0")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .envs(env.iter().copied())
             .stdout(Stdio::null())
             .stderr(std::fs::File::create(person.with_extension("log")).unwrap())
             .spawn()
@@ -3459,6 +3464,101 @@ impl Contained {
         }
         self.person.clone()
     }
+}
+
+/// A clone of `url` at `dir`, its remote githost's URL with no credential in it.
+fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
+    let authed = url.replacen("http://", &format!("http://{login}:{token}@"), 1);
+    git(
+        dir.parent().unwrap(),
+        &["clone", "-q", &authed, dir.to_str().unwrap()],
+    );
+    git(dir, &["remote", "set-url", "origin", url]);
+}
+
+/// A closed codespace woken for its work alone (program#474): the person's clones, two of one
+/// repository among them, go to the ref githost gave and the ones beside it, with the credential it
+/// gave; a refused one is left on the disk with no bundle; and githostd takes no other job.
+#[test]
+fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_else() {
+    let fake = Fake::start();
+    fake.agent("mara", "keep-once");
+    let work = fake.repo("work");
+    let other = fake.repo("other");
+    let clean = fake.repo("clean");
+    fake.refuse_pushes("other");
+    let person = home();
+    std::fs::create_dir_all(person.join("code")).unwrap();
+    for name in ["shop", "shop2"] {
+        let dir = person.join("code").join(name);
+        clone_at(&work, "mara", "keep-once", &dir);
+        std::fs::write(dir.join(format!("{name}.txt")), "not committed\n").unwrap();
+    }
+    git(&person.join("code/shop"), &["add", "shop.txt"]);
+    git(&person.join("code/shop"), &["commit", "-qm", "unpushed"]);
+    clone_at(&other, "mara", "keep-once", &person.join("other"));
+    std::fs::write(person.join("other/x.txt"), "x\n").unwrap();
+    clone_at(&clean, "mara", "keep-once", &person.join("clean"));
+    let _c = Contained::start_as(&fake, &person, &[("GITHOST_MACHINE", "codespace")]);
+    let whole = "refs/heads/ended/mara/cs1/20261221T000000Z";
+    fake.push_job(json!({ "id": "k1", "kind": "keep", "ref": whole, "token": "keep-once", "author": { "name": "mara", "email": "1+mara@noreply.githost.test" } }));
+    let answer = fake.wait_call(120, |c| c.1 == "/api/runner/keep/k1").2;
+    let clones = answer["clones"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{answer}"));
+    let of = |end: &str| {
+        clones
+            .iter()
+            .find(|c| c["path"].as_str().is_some_and(|p| p.ends_with(end)))
+            .unwrap_or_else(|| panic!("no {end} in {answer}"))
+            .clone()
+    };
+    let shop = of("/code/shop");
+    let shop2 = of("/code/shop2");
+    assert_eq!(shop["kept"]["ref"], whole, "{answer}");
+    assert_eq!(shop2["kept"]["ref"], format!("{whole}-shop2"), "{answer}");
+    for (c, r) in [
+        (&shop, whole.to_string()),
+        (&shop2, format!("{whole}-shop2")),
+    ] {
+        let at = git(&fake.bare("work"), &["rev-parse", &r]);
+        assert_eq!(at.trim(), c["kept"]["sha"].as_str().unwrap(), "{answer}");
+    }
+    let tree = git(&fake.bare("work"), &["ls-tree", "-r", "--name-only", whole]);
+    assert!(tree.contains("shop.txt"), "{tree}");
+    assert!(
+        of("/other")["failed"]
+            .as_str()
+            .is_some_and(|w| w.contains("on the disk, which is kept")),
+        "{answer}"
+    );
+    assert!(
+        !person.join("other").join(ended_kept_dir()).exists(),
+        "no bundle on a codespace"
+    );
+    assert_eq!(of("/clean")["nothing"], true, "{answer}");
+    assert!(
+        !clones
+            .iter()
+            .any(|c| c["path"].as_str().is_some_and(|p| p.contains(".githostd"))),
+        "{answer}"
+    );
+    assert!(
+        fake.calls("/api/runner/jobs/k1/ack").is_empty(),
+        "a keep is answered once, at its own route"
+    );
+    // Nothing more is taken: the codespace rests once githost has the answer.
+    fake.push_job(json!({ "id": "j2", "kind": "start", "agent": { "login": "kim", "name": "kim" }, "session": "s-kim" }));
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(
+        fake.state.0.lock().unwrap().jobs.len(),
+        1,
+        "a job taken after a keep"
+    );
+}
+
+fn ended_kept_dir() -> &'static str {
+    githostd::ended::KEPT_DIR
 }
 
 /// Agent `login` started in a container with a clone of `work`, its session running `script`, then
