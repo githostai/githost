@@ -397,7 +397,7 @@ void describe("ending: where it ran", () => {
     assert.equal(lost("computer"), "lost contact with its computer");
     assert.equal(lost(null), "lost contact with its machine");
     assert.equal(
-      endedOf("ended on its machine", null, null, "computer")?.why,
+      endedOf("ended on its machine", null, null, "computer", null)?.why,
       "closed on its computer",
     );
   });
@@ -405,13 +405,16 @@ void describe("ending: where it ran", () => {
 
 void describe("ending: who ended it", () => {
   void it("a stop names who stopped it, never the next session's starter; a renewal names its starter", () => {
-    assert.equal(endedOf("stopped", "ada", "ines", null)?.why, "ended by ada");
     assert.equal(
-      endedOf("renewed", "ada", "ines", null)?.why,
+      endedOf("stopped", "ada", "ines", null, null)?.why,
+      "ended by ada",
+    );
+    assert.equal(
+      endedOf("renewed", "ada", "ines", null, null)?.why,
       "ended for a fresh session by ines",
     );
     assert.equal(
-      endedOf("renewed", "ada", null, null)?.why,
+      endedOf("renewed", "ada", null, null, null)?.why,
       "ended for a fresh session by ada",
     );
   });
@@ -613,7 +616,10 @@ void describe("ending: a turn the proxy refused for a spent budget", () => {
 void describe("ending: its runner's words", () => {
   void it("come whole, with a folder's path in them and what to do (githost#630)", () => {
     const said = `claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`;
-    assert.equal(endedOf("failed: " + said, null, null, null)?.detail, said);
+    assert.equal(
+      endedOf("failed: " + said, null, null, null, null)?.detail,
+      said,
+    );
   });
   void it("past the most kept, are cut after a word, and say so", () => {
     assert.equal(cutTo("one two three", 13), "one two three");
