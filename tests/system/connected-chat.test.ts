@@ -37,6 +37,7 @@ void describe("a connected chat on serve:system", () => {
   let log = "";
   let person = { token: "", session: "" };
   let chat = "";
+  let computer = "";
 
   async function call(
     method: string,
@@ -289,11 +290,12 @@ void describe("a connected chat on serve:system", () => {
 
   void it("uses every tool it's listed, on the person's own agent", async () => {
     // A computer for the agent to start on, and what each tool reads or answers.
-    await joinComputer(base, {
+    const box = await joinComputer(base, {
       session: person.session,
       name: "box",
       capacity: 4,
     });
+    computer = box.id;
     const made = await call("POST", "/api/v3/user/agents", { name: "scout" });
     strictEqual(made.status, 201, JSON.stringify(made.body));
     const issue = await call("POST", `/api/v3/repos/${REPO}/issues`, {
@@ -357,5 +359,132 @@ void describe("a connected chat on serve:system", () => {
       new Set(tools.map((t: unknown) => field(t, "name"))),
       new Set([...uses.map(([name]) => name), "receipts"]),
     );
+  });
+
+  void it("proposes a program, which its person starts on githost, and hears that it started", async () => {
+    // Said in the chat (githost/program#314): what it answers is what the page shows, and what Start makes.
+    const words =
+      "I want a site where people can look up old street names in Lisbon.\nIt has to work on a phone.";
+    const first = await tool(chat, "propose_program", {
+      repo: undefined,
+      words,
+    });
+    strictEqual(field(first, "state"), "open");
+    const id = String(field(first, "proposal"));
+    const said = await tool(chat, "propose_program", {
+      repo: undefined,
+      proposal: id,
+      budget_usd: 12.5,
+      understood: "My guess: names since 1900 come first.",
+    });
+    deepStrictEqual(
+      [
+        "proposal",
+        "words",
+        "repository",
+        "visibility",
+        "lead",
+        "budget_usd",
+      ].map((k) => field(said, k)),
+      [id, words, "ines/old-street-names-lisbon", "private", "ines/lead", 12.5],
+    );
+    const link = new URL(String(field(said, "page")));
+    // Nothing is made by any of it.
+    const repo = "/api/v3/repos/ines/old-street-names-lisbon";
+    strictEqual((await call("GET", repo)).status, 404);
+
+    // The page it links to, with nothing left to type.
+    const html = await (
+      await asBrowser("GET", link.pathname + link.search)
+    ).text();
+    const value = (name: string): string =>
+      new RegExp(`<input[^>]*name="${name}"[^>]*>`)
+        .exec(html)?.[0]
+        .match(/ value="([^"]*)"/)?.[1] ?? "";
+    match(html, /old street names in Lisbon\.\s+It has to work on a phone\./);
+    match(html, /names since 1900 come first/);
+    deepStrictEqual(["owner", "name", "lead", "amount"].map(value), [
+      "ines",
+      "old-street-names-lisbon",
+      "lead",
+      "12.50",
+    ]);
+    match(html, /Start, up to \$12\.50/);
+    const pressed = {
+      id: value("id"),
+      version: value("version"),
+      shown: value("shown"),
+      words,
+      kind: "new",
+      owner: "ines",
+      name: "old-street-names-lisbon",
+      visibility: "private",
+      lead: "lead",
+      amount: "12.50",
+      where: computer,
+      action: "start",
+    };
+    // The chat can't press, and a press on what it has since changed is refused.
+    const byChat = await fetch(base + link.pathname + link.search, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        Authorization: "Bearer " + chat,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams(pressed).toString(),
+    });
+    ok(!(byChat.headers.get("location") ?? "").includes(id + "/"), "pressed");
+    await tool(chat, "propose_program", {
+      repo: undefined,
+      proposal: id,
+      budget_usd: 90,
+    });
+    const stale = await asBrowser("POST", link.pathname + link.search, pressed);
+    strictEqual(stale.status, 422);
+    match(await stale.text(), /Claude changed this after you opened it/);
+    strictEqual((await call("GET", repo)).status, 404);
+
+    // Opened again, and pressed once: they land on the program.
+    const again = await tool(chat, "propose_program", {
+      repo: undefined,
+      proposal: id,
+      budget_usd: 12.5,
+    });
+    strictEqual(field(again, "state"), "open");
+    const now = await (
+      await asBrowser("GET", link.pathname + link.search)
+    ).text();
+    const version = / name="version" value="(\d+)"/.exec(now)?.[1] ?? "";
+    const start = await asBrowser("POST", link.pathname + link.search, {
+      ...pressed,
+      version,
+    });
+    const why = await start.text();
+    strictEqual(start.status, 303, why.replace(/<[^>]*>/g, " ").slice(0, 3000));
+    strictEqual(start.headers.get("location"), "/new/program/" + id);
+    strictEqual((await call("GET", repo)).status, 200);
+
+    // Back in the chat, it's started, and the chat carries on from there.
+    const started = await tool(chat, "propose_program", {
+      repo: undefined,
+      proposal: id,
+    });
+    deepStrictEqual(
+      ["state", "repository", "lead", "budget_usd"].map((k) =>
+        field(started, k),
+      ),
+      ["started", "ines/old-street-names-lisbon", "ines/lead", 12.5],
+    );
+    ok(String(field(started, "page")).endsWith("/new/program/" + id));
+    const issue = Number(String(field(started, "issue")).split("/").at(-1));
+    const goal = await rpc(chat, "tools/call", {
+      name: "issue",
+      arguments: { repo: "ines/old-street-names-lisbon", number: issue },
+    });
+    match(JSON.stringify(goal), /old street names in Lisbon/);
+    const agents = await tool(chat, "agents", { repo: undefined });
+    match(JSON.stringify(agents), /ines\/lead/);
   });
 });
