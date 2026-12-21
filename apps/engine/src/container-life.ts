@@ -9,10 +9,11 @@
 // - a boot asked for while it runs changes nothing;
 // - every CHECK_MS it asks githost whether the runner still has work, which also keeps the object, and
 //   so the container, from being taken for idle. One with none for IDLE_CHECKS is asked to stop
-//   (SIGTERM, on which githostd saves), and one still there STOP_CHECKS later is ended. That's for a
+//   (SIGTERM, on which githostd saves; a codespace goes by when it was last used, codespace-awake.ts), and one still there STOP_CHECKS later is ended. That's for a
 //   githostd that's stuck: a container is billed by the second whatever it does.
 // - one that has run for `maxMs` is stopped the same way, working or not, so that nothing stuck spends
-//   for ever. Its session is asleep then, and a message wakes it.
+//   for ever. Its session is asleep then, and a message wakes it. Not a codespace, which its person may be in:
+//   what bounds that is its account's machine time for the month.
 // - the same check says since when its agent has been revoked, retired, stopped, out of budget or past
 //   its account's machine time for the month, and one past its time is stopped whatever is running in it: a command that never ends, or something that keeps
 //   the session busy, would hold it up otherwise. Nothing inside can put this off.
@@ -27,6 +28,7 @@
 // next one's session to sleep.
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import * as AgentGithost from "./agent-githost.ts";
+import * as CodespaceAwake from "./codespace-awake.ts";
 
 /** How often a running container's work is checked. */
 const CHECK_MS = 60_000;
@@ -85,6 +87,8 @@ interface LifeRecord {
   readonly at: number;
   /** Checks in a row that found no work. */
   readonly idle: number;
+  /** When a codespace was last used, as far as anything here has heard (codespace-awake.ts); absent: not since its start. */
+  readonly used?: CodespaceAwake.Used | undefined;
   /** Checks since it was asked to stop; null when it hasn't been. */
   readonly stopping: number | null;
   /** Times in a row githost refused this container's runner (401). */
@@ -138,15 +142,17 @@ interface LifePorts {
   readonly write: (record: LifeRecord) => void;
   readonly alarmAt: (ms: number | null) => Promise<void>;
   readonly now: () => number;
-  /** The longest one container runs, ms. */
+  /** The longest an agent's container runs, ms. A codespace has none: it would end under its person's hands. */
   readonly maxMs: number;
   readonly githost: AgentGithost.Githost;
-  /** Whether someone is in the machine now (machine-door.ts): that's work, so it isn't stopped as idle. */
+  /** Whether someone is in an agent's machine now (machine-door.ts): that's work, so it isn't stopped as idle. */
   readonly visiting?: () => boolean;
-  /** Checks finding no work before it's asked to stop, when its person chose them: a codespace's idle minutes. */
-  readonly idleChecks?: () => number | undefined;
   /** What a codespace's sleep takes. Never asked of an agent's container, whose githostd saves its home itself. */
   readonly codespace?: {
+    /** Its person's idle time, ms. */
+    idleMs(): number;
+    /** When it was last used, as githostd tells it (machine-door.ts used); undefined when it can't be asked. */
+    used(): Promise<CodespaceAwake.Used | undefined>;
     /** Its agents asleep and nothing writing (machine-door.ts rest). */
     rest(): Promise<"rested" | "busy" | "unanswered">;
     /** It isn't stopping after all: githostd takes jobs again. */
@@ -226,8 +232,6 @@ class ContainerLife {
   #booting: Promise<LifeBooted> | null = null;
   #telling: Promise<boolean> | null = null;
   #sleep: Promise<void> | null = null;
-  /** When it was last asked for while up, ms: a codespace somebody wants again isn't put to sleep as idle. */
-  #wantedAt = 0;
 
   constructor(ports: LifePorts) {
     this.#ports = ports;
@@ -254,7 +258,8 @@ class ContainerLife {
     const ports = this.#ports;
     const before = ports.read();
     if (ports.container.running && before?.up === true) {
-      this.#wantedAt = ports.now();
+      // Somebody wants a codespace that's up: as clear an act as there is.
+      if (!("agentId" in of)) this.#use(before, ports.now());
       return { kind: "up", failed: before.failed };
     }
     if (before?.up === true && !(await this.#tellEnd(before, STOPPED)))
@@ -588,7 +593,7 @@ class ContainerLife {
   /**
    * Put a codespace to sleep: its agents come to rest, its disk is saved, and only then is it asked to stop.
    * With no limit on how long the save takes, as a full disk's is minutes. One that couldn't be saved stays
-   * up, and the next check tries again. One going to sleep as idle stays up if it's wanted again meanwhile.
+   * up, and the next check tries again. One going to sleep because nobody uses it stays up if somebody does meanwhile.
    */
   #toSleep(record: LifeRecord, why: string): Promise<void> {
     this.#sleep ??= this.#restSaveStop(record, why)
@@ -612,6 +617,9 @@ class ContainerLife {
     // not for ever, or a job that's stuck would keep it up past its month's time.
     if ((await codespace?.rest()) === "busy" && tries < STOP_CHECKS) return;
     const saved = await this.#saved(record.of);
+    const used = CodespaceAwake.isAsleepWhy(why)
+      ? await codespace?.used()
+      : undefined;
     // Read afresh: it can end while this awaits.
     const now = ports.read();
     if (
@@ -621,19 +629,43 @@ class ContainerLife {
       !ports.container.running
     )
       return;
+    const last = this.#usedOf(now, used);
+    // Only what ends that wait: a page talking to itself is why one goes to sleep as unused.
     const wanted =
-      why === "idle" && (this.#wantedAt >= from || ports.visiting?.() === true);
+      (why === "idle" && last.signAt >= from) ||
+      (why === "unused" && last.actAt >= from);
     // `sleeping` stays till the next check, which has it rise again in case this one isn't heard.
-    if (wanted) ports.write({ ...now, idle: 0 });
+    if (wanted) ports.write({ ...now, used: last });
     if (wanted || !saved) await codespace?.rise();
     else this.#signalStop(now, why, {});
   }
 
   /** Whether a codespace in use has gone SAVE_EVERY_MS without a save. One nobody has used since isn't saved again. */
-  #saveDue(record: LifeRecord, idle: number): boolean {
-    const now = this.#ports.now();
+  #saveDue(record: LifeRecord): boolean {
     const last = Math.max(this.#ports.codespace?.saved()?.at ?? 0, record.at);
-    return now - last >= SAVE_EVERY_MS && now - idle * CHECK_MS > last;
+    return (
+      this.#ports.now() - last >= SAVE_EVERY_MS &&
+      this.#usedOf(record, undefined).signAt > last
+    );
+  }
+
+  /** When a codespace was last used: its start, what's kept, and what githostd just said. */
+  #usedOf(
+    record: LifeRecord,
+    said: CodespaceAwake.Used | undefined,
+  ): CodespaceAwake.Used {
+    const start = { actAt: record.at, signAt: record.at };
+    const kept = CodespaceAwake.later(start, record.used ?? start);
+    return said === undefined ? kept : CodespaceAwake.later(kept, said);
+  }
+
+  /** Keep that somebody clearly used it at `at`. */
+  #use(record: LifeRecord, at: number): void {
+    const used = CodespaceAwake.later(this.#usedOf(record, undefined), {
+      actAt: at,
+      signAt: at,
+    });
+    this.#ports.write({ ...record, used });
   }
 
   /** Ask githostd to save and exit, and keep that it was asked. */
@@ -674,6 +706,8 @@ class ContainerLife {
       );
       return undefined;
     });
+    const own = "agentId" in record.of ? undefined : ports.codespace;
+    const said = await own?.used();
     const read = ports.read();
     if (read === undefined || read.start !== record.start || !read.up) return;
     // githost answered; a gap (no answer, or a refusal) starts the count again when it next does.
@@ -735,15 +769,30 @@ class ContainerLife {
           ? { ...NO_WORK, busy: true }
           : seen;
     const idle = view.busy || ports.visiting?.() === true ? 0 : now.idle + 1;
-    // Its person's stop stands until the disk is saved; going to sleep as idle is judged again each time.
-    const asked = now.sleeping?.why === "idle" ? undefined : now.sleeping;
+    // An agent at work is a clear act, so the hours it's kept up for begin as its turn ends.
+    const worked = { actAt: ports.now(), signAt: ports.now() };
+    const last = this.#usedOf(now, said);
+    const used =
+      own === undefined
+        ? undefined
+        : view.busy
+          ? CodespaceAwake.later(last, worked)
+          : last;
+    const sleeps =
+      used === undefined || own === undefined
+        ? { at: idle >= IDLE_CHECKS ? 0 : Infinity, why: "idle" }
+        : CodespaceAwake.sleepsAt(used, own.idleMs());
+    // Its person's stop stands until the disk is saved; whether anybody uses it is judged again each time.
+    const asked = CodespaceAwake.isAsleepWhy(now.sleeping?.why)
+      ? undefined
+      : now.sleeping;
     const why =
       asked?.why ??
       overdue(view, now.at, ports.now()) ??
-      (ports.now() - now.at >= ports.maxMs
+      (own === undefined && ports.now() - now.at >= ports.maxMs
         ? "ran-its-longest"
-        : idle >= (ports.idleChecks?.() ?? IDLE_CHECKS)
-          ? "idle"
+        : sleeps.at <= ports.now()
+          ? sleeps.why
           : undefined);
     // Once asked to stop it isn't asked again, nor let off: githostd is on its way out.
     const ask = now.stopping === null && why !== undefined;
@@ -751,7 +800,7 @@ class ContainerLife {
     const agents = "agentId" in now.of;
     const stopping =
       now.stopping !== null ? now.stopping + 1 : ask && agents ? 0 : null;
-    ports.write({ ...now, idle, stopping, refused, sleeping: asked });
+    ports.write({ ...now, idle, stopping, refused, used, sleeping: asked });
     await ports.alarmAt(ports.now() + CHECK_MS);
     await this.#charge(now);
     if (
@@ -763,7 +812,7 @@ class ContainerLife {
       await this.#tellLimit(now, view.limitedAt);
     if (!running()) return;
     if (!agents) {
-      await this.#codespaceCheck(now, idle, stopping, why, view);
+      await this.#codespaceCheck(now, stopping, why, view);
     } else if (ask) {
       console.log(
         JSON.stringify({
@@ -787,7 +836,6 @@ class ContainerLife {
    */
   async #codespaceCheck(
     record: LifeRecord,
-    idle: number,
     stopping: number | null,
     why: string | undefined,
     view: LifeView,
@@ -807,7 +855,7 @@ class ContainerLife {
     else {
       // It was going to sleep and somebody came back, or this object restarted on the way.
       if (record.sleeping !== undefined) await this.#ports.codespace?.rise();
-      if (this.#saveDue(now, idle)) await this.#saved(now.of);
+      if (this.#saveDue(now)) await this.#saved(now.of);
     }
   }
 

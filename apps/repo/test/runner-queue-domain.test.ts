@@ -3687,6 +3687,7 @@ describe("a person's own codespace", () => {
     size: "standard-2",
     idleMinutes: 30,
     start: false,
+    standing: { on: false, choice: 0 },
   };
   const MACHINE = { codespace: "harbor-3", size: "standard-2" };
   const ASKED = {
@@ -3708,7 +3709,19 @@ describe("a person's own codespace", () => {
     });
   const putOk = async (body: Partial<RunnerQueue.CodespaceBody> = {}) => {
     const res = await put(body);
-    expect(res.status, await res.text()).toBe(204);
+    const text = await res.text();
+    expect(res.status, text).toBe(200);
+    return JSON.parse(text) as unknown;
+  };
+  /** Standing by, and signed in to Claude there: what an agent needs to start. */
+  const ready = async (): Promise<void> => {
+    await putOk({ standing: { on: true, choice: 0 } });
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName(CS),
+      (_: RunnerQueueDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE codespace SET signed_in = 1");
+      },
+    );
   };
   const job = (id: string, agentId: number): RunnerQueue.EnqueueBody =>
     start(id, agentId, "a" + String(agentId));
@@ -3805,7 +3818,7 @@ describe("a person's own codespace", () => {
 
   it("asks again while its person waits, and says why when it gives up", async () => {
     const f = await fresh(CS);
-    f.booted = { kind: "later", error: "no room at the engine" };
+    f.booted = { kind: "retry", error: "no room at the engine" };
     await putOk({ start: true });
     await later(0);
     await later(60_000);
@@ -3850,7 +3863,7 @@ describe("a person's own codespace", () => {
 
   it("wakes for an agent's job, and runs several agents side by side", async () => {
     const f = await fresh(CS);
-    await putOk();
+    await ready();
     await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
     await ok(CS, "POST", "/jobs", session("session"), job("b-1", 902));
     await later(0);
@@ -3878,7 +3891,7 @@ describe("a person's own codespace", () => {
     await report();
     await report({ claude_signed_in: true });
     expect(
-      f.machines.map((m) => [m.state, Reflect.get(m, "signedIn")]),
+      f.machines.map((m): unknown[] => [m.state, Reflect.get(m, "signedIn")]),
     ).toEqual([
       ["Starting", null],
       ["Available", false],
@@ -3890,6 +3903,213 @@ describe("a person's own codespace", () => {
       state: "Shutdown",
       signedIn: true,
     });
+  });
+
+  const enqueue = (id: string, agentId: number) =>
+    ok(CS, "POST", "/jobs", session("session"), job(id, agentId));
+  /** What was last told to its person's Account of it. */
+  const told = (f: Fakes): unknown =>
+    Reflect.get(Object(f.machines.at(-1)), "standing");
+
+  it("holds a start until it stands by and somebody is signed in, saying every reason, and boots nothing for it", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    expect(await enqueue("a-1", 901)).toMatchObject({
+      waits: ["not-standing-by", "sign-in"],
+      standing: { on: false, choice: 0 },
+    });
+    await later(24 * 60 * 60_000);
+    expect(f.boots).toEqual([]);
+    // Pressed on its page, with nobody signed in: still held, for that alone.
+    expect(await putOk({ press: true, start: true })).toEqual({
+      on: true,
+      choice: 1,
+    });
+    await later(0);
+    expect(f.boots).toHaveLength(1);
+    expect(await takeOne()).toBeNull();
+    expect(await enqueue("b-1", 902)).toMatchObject({ waits: ["sign-in"] });
+    await report({ claude_signed_in: false });
+    expect(await takeOne()).toBeNull();
+    await report({ claude_signed_in: true });
+    expect(await takeOne()).toMatchObject({ session: "a-1" });
+    expect(await takeOne()).toMatchObject({ session: "b-1" });
+    expect(await enqueue("c-1", 903)).toMatchObject({ waits: [] });
+  });
+
+  it("asleep, starts its container for what it held once it's let go", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ standing: { on: true, choice: 0 }, press: false });
+    await enqueue("a-1", 901);
+    await later(0);
+    expect(f.boots).toEqual([]);
+    await putOk({ standing: { on: false, choice: 1 }, press: true });
+    await later(0);
+    expect(f.boots).toEqual([ASKED]);
+    expect(await takeOne()).toMatchObject({ session: "a-1" });
+  });
+
+  it("keeps what it held when its container couldn't come, and a held start can be stopped", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    await enqueue("a-1", 901);
+    f.booted = { kind: "refused", error: "no such image" };
+    await putOk({ start: true });
+    await later(0);
+    expect(f.machines.at(-1)).toMatchObject({ state: "Failed" });
+    expect(f.sent).toEqual([]);
+    await ok(CS, "POST", "/jobs", session("session"), {
+      ...job("a-1", 901),
+      spec: { ...job("a-1", 901).spec, kind: "stop" },
+    });
+    await later(0);
+    expect(f.sent.at(-1)).toMatchObject({ session: "a-1", state: "ended" });
+  });
+
+  it("takes a choice made in its terminal, and tells it on", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    expect(await report({ standing_by: { on: true, saw: 0 } })).toMatchObject({
+      standing_by: { on: true, choice: 1 },
+    });
+    expect(told(f)).toEqual({ on: true, choice: 1 });
+    expect(await report()).toMatchObject({
+      standing_by: { on: true, choice: 1 },
+    });
+    expect(f.machines).toHaveLength(2);
+  });
+
+  it("said again after its answer was lost, it's the one choice, and the next names the new number", async () => {
+    await fresh(CS);
+    await putOk({ standing: { on: true, choice: 4 } });
+    for (let i = 0; i < 2; i++)
+      expect(
+        await report({ standing_by: { on: false, saw: 4 } }),
+      ).toMatchObject({ standing_by: { on: false, choice: 5 } });
+    expect(await report({ standing_by: { on: true, saw: 5 } })).toMatchObject({
+      standing_by: { on: true, choice: 6 },
+    });
+  });
+
+  it("refuses a stop an old disk brings back after a press, and says what stands", async () => {
+    const f = await fresh(CS);
+    await putOk({ standing: { on: true, choice: 1 } });
+    await putOk({ press: false });
+    await putOk({ press: true });
+    const before = f.machines.length;
+    expect(await report({ standing_by: { on: false, saw: 1 } })).toMatchObject({
+      standing_by: { on: true, choice: 3 },
+    });
+    expect(
+      f.machines.slice(before).map((m): unknown => Reflect.get(m, "standing")),
+    ).not.toContainEqual({ on: false, choice: 4 });
+  });
+
+  it("a press and a Ctrl-C at the same moment: one wins, and both hear which", async () => {
+    await fresh(CS);
+    await putOk({ standing: { on: true, choice: 1 } });
+    const [pressed, stopped] = await Promise.all([
+      putOk({ standing: { on: true, choice: 1 }, press: true }),
+      report({ standing_by: { on: false, saw: 1 } }),
+    ]);
+    // Whichever came first: the press is the last word, since the stop named the number before it.
+    expect(pressed).toMatchObject({ on: true });
+    expect(await report()).toMatchObject({ standing_by: pressed });
+    expect([
+      { on: true, choice: 2 },
+      { on: false, choice: 2 },
+    ]).toContainEqual(Reflect.get(Object(stopped), "standing_by"));
+  });
+
+  it("made again, it goes on from its person's record of it, and never back to an older one", async () => {
+    await fresh(CS);
+    expect(await putOk({ standing: { on: true, choice: 7 } })).toEqual({
+      on: true,
+      choice: 7,
+    });
+    expect(await putOk({ standing: { on: false, choice: 6 } })).toEqual({
+      on: true,
+      choice: 7,
+    });
+    expect(await putOk({ standing: { on: false, choice: 9 } })).toEqual({
+      on: false,
+      choice: 9,
+    });
+  });
+
+  it("an agent stopped by an expired sign-in is woken once somebody signs in again, and not before", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ start: true });
+    await enqueue("a-1", 901);
+    await later(0);
+    const id: unknown = Reflect.get(Object(await takeOne()), "id");
+    await ok(CS, "POST", `/jobs/${String(id)}/ack`, seal, {
+      ok: true,
+      native_id: "n",
+    });
+    // As githostd says it: nobody is signed in, then the session's asleep, and why.
+    const running = { session: "a-1", agent: "a901", state: "running" };
+    await report({ claude_signed_in: false, sessions: [running] });
+    await ok(CS, "PUT", "/sessions/a-1/state", seal, {
+      state: "asleep",
+      why: "its last turn failed: It has no working sign-in for the model.",
+      cut: "credential",
+    });
+    await later(0);
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "a-1",
+      state: "asleep",
+      why: null,
+      cut: "nobody was signed in to Claude there any more",
+    });
+    // Its Account wakes it, as for any other cut.
+    await ok(CS, "POST", "/jobs", session("wake"), {
+      ...job("a-1", 901),
+      spec: { ...job("a-1", 901).spec, kind: "wake", native_id: "n" },
+    });
+    expect(await takeOne()).toBeNull();
+    const asleep = { ...running, state: "asleep" };
+    await report({ claude_signed_in: true, sessions: [asleep] });
+    expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+  });
+
+  it("a start that waits for a sign-in isn't work that keeps it awake", async () => {
+    await fresh(CS);
+    await ready();
+    const open = async (): Promise<unknown> =>
+      Reflect.get(Object(await ok(CS, "GET", "", seal)), "openJobs");
+    await putOk({ start: true });
+    await enqueue("a-1", 901);
+    expect(await open()).toBe(1);
+    await report({ claude_signed_in: false });
+    expect(await open()).toBe(0);
+    await report({ claude_signed_in: true });
+    expect(await open()).toBe(1);
+  });
+
+  it("a githostd waiting for work hears a press at once", async () => {
+    await fresh(CS);
+    await putOk();
+    const res = await call(CS, "GET", "/channel", seal, undefined, {
+      Upgrade: "websocket",
+    });
+    const ws = res.webSocket;
+    if (ws === null) throw new Error("no socket");
+    ws.accept();
+    const heard = new Promise<string>((resolve) => {
+      ws.addEventListener("message", (m) => resolve(String(m.data)));
+    });
+    await putOk({ press: true });
+    expect(JSON.parse(await heard)).toEqual({ kind: "ready", queued: 0 });
+    expect(await ok(CS, "POST", "/jobs/take", seal)).toEqual({
+      job: null,
+      standing_by: { on: true, choice: 1 },
+    });
+    ws.close();
   });
 
   it("opens to its person alone: the seal acts for them, and they're who asked", async () => {
@@ -3946,19 +4166,17 @@ describe("a person's own codespace", () => {
     await ok(CS, "POST", "/ended", seal, {
       ran: { start: t, from: t, to: t + 90_000 },
     });
-    expect(f.charges).toEqual([
+    expect(f.charges).toMatchObject([
       {
         tenantId: A.person,
-        body: expect.objectContaining({
-          seconds: 120,
-          machine: expect.objectContaining({ ...MACHINE, runnerId: "cs-1" }),
-        }),
+        body: { seconds: 120, machine: { ...MACHINE, runnerId: "cs-1" } },
       },
     ]);
   });
 
   it("deleted, its agents' sessions end, its machine and its disk go, and it never comes back", async () => {
     const f = await fresh(CS);
+    await ready();
     await putOk({ start: true });
     await ok(CS, "POST", "/jobs", session("session"), job("a-1", 901));
     await later(0);
@@ -5298,7 +5516,10 @@ describe("a container runner", () => {
   it("tells its machine's state on each transition, and nothing while it's the same", async () => {
     const f = await fresh(CN);
     const said = (): (string | number | null)[][] =>
-      f.machines.map((m) => [m.state, m.idleMinutes]);
+      f.machines.map((m) => [
+        m.state,
+        "idleMinutes" in m ? m.idleMinutes : null,
+      ]);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await later(0);
     expect(said()).toEqual([["Starting", null]]);

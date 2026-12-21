@@ -103,8 +103,11 @@ pub struct Job {
 }
 
 #[derive(Deserialize)]
-struct Take {
-    job: Option<Job>,
+pub struct Take {
+    pub job: Option<Job>,
+    /// In a person's codespace, whether it stands by, as githost has it.
+    #[serde(default)]
+    pub standing_by: Option<crate::choice::Stands>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -125,6 +128,9 @@ pub struct ReportAnswer {
     /// transcript as it grows. Absent from a githost that doesn't say, and then every session does.
     #[serde(default)]
     pub watched: Option<Vec<String>>,
+    /// In a person's codespace, whether it stands by, as githost has it now.
+    #[serde(default)]
+    pub standing_by: Option<crate::choice::Stands>,
 }
 
 /// A session as githost has it (`GET /api/runner`).
@@ -139,10 +145,6 @@ pub struct KnownSession {
 
 #[derive(Deserialize, Debug, Default)]
 pub struct View {
-    /// In a person's codespace, whether they last chose to have it standing by (standing_by.rs). Absent
-    /// where githost doesn't know.
-    #[serde(default)]
-    pub standing_by: Option<bool>,
     #[serde(default)]
     pub id: String,
     #[serde(default)]
@@ -232,11 +234,6 @@ impl Client {
         serde_json::from_str(&s).map_err(|e| format!("/api/runner: {e}"))
     }
 
-    /// What a codespace's person last chose, as githost has it.
-    pub fn standing_by(&self) -> Res<Option<bool>> {
-        Ok(self.me()?.standing_by)
-    }
-
     /// Whether anything answers HTTP at `url` within `within`: any status, a 401 included. No
     /// credential is sent, and the answer isn't read.
     pub fn answers(&self, url: &str, within: Duration) -> bool {
@@ -283,7 +280,7 @@ impl Client {
     }
 
     /// Long-poll for a job, up to `wait` seconds.
-    pub fn take(&self, wait: u64) -> Res<Option<Job>> {
+    pub fn take(&self, wait: u64) -> Res<Take> {
         let v = self.post(
             "/api/runner/jobs/take",
             // The size of the container it runs in, as githost started it: a start asking for another
@@ -293,8 +290,7 @@ impl Client {
                 _ => serde_json::json!({ "wait": wait }),
             },
         )?;
-        let t: Take = serde_json::from_value(v).map_err(|e| format!("take: {e}"))?;
-        Ok(t.job)
+        serde_json::from_value(v).map_err(|e| format!("take: {e}"))
     }
 
     pub fn ack(&self, job: &str, result: &serde_json::Value) -> Res<()> {

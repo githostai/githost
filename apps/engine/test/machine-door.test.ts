@@ -13,6 +13,7 @@ import {
   mayOpenHolding,
   newDoorKey,
   relay,
+  used,
   type DoorPort,
 } from "../src/machine-door.ts";
 
@@ -41,6 +42,25 @@ void describe("machine door", () => {
     assert.equal(
       doorUrl("lately", new URLSearchParams("")),
       "http://door/lately",
+    );
+  });
+
+  void it("hears when a codespace was last used, by its own clock, and says nothing it wasn't told", async () => {
+    const saying = (answer: () => Promise<Response>) =>
+      used({ port: { fetch: answer }, key: "k3y" }, () => 1_000_000);
+    const said = (body: unknown) => () => Promise.resolve(Response.json(body));
+    assert.deepEqual(await saying(said({ acted_secs: 90, stirred_secs: 2 })), {
+      actAt: 910_000,
+      signAt: 998_000,
+    });
+    assert.equal(await saying(said({ acted_secs: 90 })), undefined);
+    assert.equal(
+      await saying(() => Promise.resolve(new Response("no", { status: 404 }))),
+      undefined,
+    );
+    assert.equal(
+      await saying(() => Promise.reject(new Error("not listening"))),
+      undefined,
     );
   });
 

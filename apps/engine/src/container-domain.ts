@@ -114,6 +114,8 @@ const IMAGE = "image";
 const MISSING = "image-missing";
 /** A codespace's idle minutes before it sleeps, as the last boot said. */
 const IDLE = "idle-minutes";
+/** The same for one whose boot was before it said any: auth's own default. */
+const IDLE_MINUTES = 30;
 /**
  * Whose user-level codespace secrets the running container holds (CodespaceSecrets.forStart's userOf), set at
  * every start and deleted when it holds none: a machine call by anyone else is refused.
@@ -257,13 +259,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       maxMs: maxMsOf(env.AGENT_MAX_MINUTES),
       githost: githostOf(env),
       visiting: () => this.visits.under(Date.now()),
-      idleChecks: () => {
-        const minutes = kv.get<number>(IDLE);
-        return minutes === undefined
-          ? undefined
-          : Math.ceil((minutes * 60_000) / ContainerLife.CHECK_MS);
-      },
       codespace: {
+        idleMs: () => (kv.get<number>(IDLE) ?? IDLE_MINUTES) * 60_000,
+        used: () => MachineDoor.used(this.doorPort(container), Date.now),
         rest: () => MachineDoor.rest(this.doorPort(container)),
         rise: () => MachineDoor.rise(this.doorPort(container)),
         save: () => this.savedDisk().save(),
