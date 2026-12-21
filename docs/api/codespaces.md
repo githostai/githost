@@ -33,8 +33,7 @@ A codespace of your own is yours alone. Only you see it, open it, start, stop or
 organization's owner, a site administrator and an agent get 404 for it, as anyone else does. Making one takes
 you signed in or on a full-access token: a fine-grained token gets 403, and an agent can't make one. A
 fine-grained token lists and reads only those on repositories it reads, and gets 404 for the rest. A
-codespace's `repository` is `null` where you no longer read it. An
-instance that doesn't offer codespaces of people's own answers a make with 403 `codespaces-closed`.
+codespace's `repository` is `null` where you no longer read it.
 
 Seeing an agent's machine takes the same as opening its machine. That's the agent's person, or a person in its chain,
 on a full-access token or signed in. Your list has your own agents' machines, and those of each organization
@@ -118,6 +117,8 @@ gh codespace ports forward 5173:5173 -c mona-helper-9ix
 
 gh connects the way it does to GitHub: it reads the codespace with `?internal=true`, then asks the Dev Tunnels
 service its `connection` names for the tunnel's relay, and opens an SSH session through it to the machine.
+It's the same for a codespace of your own, while you may still use codespaces on its repository, and for an
+agent's machine you may open. A fine-grained token gets no `connection`.
 
 - **`connection.tunnelProperties`** names this instance as the tunnel service (`serviceUri` is its origin,
   `clusterId` its host's first label, `domain` its host) and the tunnel by the codespace's name. It carries
@@ -147,9 +148,10 @@ service its `connection` names for the tunnel's relay, and opens an SSH session 
   `http://localhost:<local port>` on your computer, live updates included, for as long as it runs. It can be
   started before the app is, and carries on while the app restarts.
 - **In your browser,** where this githost has a domain for apps: an app on port 5173 of the machine
-  `mona-helper-9ix` opens at `https://m9ix-5173.<apps domain>`, live updates included. The app needs no changes
-  and can listen on `localhost`. githost signs you in on the way, and only someone who may open the machine gets
-  there. Each port is a site of its own, apart from githost, so a page there can't act as you. It takes requests
+  `mona-helper-9ix` opens at `https://m9ix-5173.<apps domain>`, live updates included, and one on port 3000 of a
+  codespace of your own opens at `https://<its name>-3000.<apps domain>`, as GitHub's would. The app needs no
+  changes and can listen on `localhost`. githost signs you in on the way, and only someone who may open the
+  machine gets there: for your own codespace, you alone, and not once your access to its repository has ended. Each port is a site of its own, apart from githost, so a page there can't act as you. It takes requests
   from its own pages only: if a front end calls an API on another port, have the front end's server pass those
   requests on (in Vite, `server.proxy`). Without a domain for apps, use `ports forward`.
   [How it works](../contributing/ports.md).

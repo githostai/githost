@@ -119,6 +119,7 @@ const left = time === null || time.limitMicros === null ? null : Math.max(0, tim
 const over = left === 0;
 ---
 <Layout title="New codespace">
+  <>
   <PageHeader title="New codespace">
     <Fragment slot="description">A cloud machine running Claude Code, signed in as you, where your agents work. Only you can open it.</Fragment>
   </PageHeader>
@@ -195,6 +196,7 @@ const over = left === 0;
       </ol>
     </aside>
   </div>
+  </>
 </Layout>
 <script>
   // What the press makes and takes, as the size and the number change: the words are there without it.

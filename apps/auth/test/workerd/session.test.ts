@@ -2128,6 +2128,56 @@ describe("an agent revoked or retired while its session runs", () => {
     ]);
   });
 
+  it("ending, stopped or moved off its computer, its token may only save its work, cached seals too (githost#229)", async () => {
+    const { id, held } = await running();
+    const verified = await verify(held);
+    const early = text(verified.body, "seal");
+    expect((await principalIn(early)).stopped).toBeUndefined();
+    const charge = async (on: string) =>
+      await call(
+        AGENT,
+        await serviceSeal("api", "rate", { on }),
+        "POST",
+        "/rate/charge",
+        {
+          meter: {
+            resource: "core",
+            cost: 0,
+            write: false,
+            conditional: false,
+          },
+          credential: await Credential.hash(held),
+        },
+      );
+    expect((await charge(early)).status).toBe(200);
+    await move(moveOf(id, 2, "stopping", { by: ACCOUNTS.person }));
+    // Its token stands, so its runner can push the work home, and a fresh seal says it's ending.
+    expect(await stands(held)).toBe(true);
+    const ending = await verify(held);
+    expect(ending.status).toBe(200);
+    const sealed = text(ending.body, "seal");
+    expect((await principalIn(sealed)).stopped).toEqual({
+      by: "githost",
+      at: anyNumber,
+      ending: true,
+    });
+    // A seal from before is refused as stale, so its front verifies afresh; the new one charges.
+    expect(await charge(early)).toMatchObject({
+      status: 401,
+      body: { type: "grant-stale" },
+    });
+    expect((await charge(sealed)).status).toBe(200);
+    // The agent's own stop says more, and wins.
+    expect(
+      (await call(AGENT, await seal("person"), "PUT", "/stop", null)).status,
+    ).toBeLessThan(300);
+    expect(
+      (await principalIn(text((await verify(held)).body, "seal"))).stopped,
+    ).toEqual({ by: "mona", at: anyNumber });
+    await move(moveOf(id, 3, "ended", { why: "stopped" }));
+    expect((await verify(held)).status).toBe(401);
+  });
+
   it("retired, is retired on its runner, and until then its token may only save its work", async () => {
     const { id, held } = await running();
     const own = await rawToken("agent", "personal", "agent");
@@ -8702,7 +8752,7 @@ describe("an agent's machine (program#394)", () => {
     ): Promise<{ status: number; body: unknown }> => {
       const { token } = await mintTunnelToken(
         env.SERVICE_KEYS,
-        { purpose: "ports", agentId: AGENT, by },
+        { purpose: "ports", accountId: AGENT, codespace: undefined, by },
         Date.now(),
       );
       const res = await stubOf("agent").fetch("https://auth/codespace/tunnel", {
@@ -8793,7 +8843,7 @@ describe("an agent's machine (program#394)", () => {
       (
         await mintTunnelToken(
           env.SERVICE_KEYS,
-          { purpose, agentId, by },
+          { purpose, accountId: agentId, codespace: undefined, by },
           Date.now(),
         )
       ).token;

@@ -6,6 +6,7 @@
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
 import { isAgentSize } from "@githost/lib/agent-size";
+import { isCodespaceName } from "@githost/lib/app-address";
 import type { GitIdentity } from "@githost/lib/git-identity";
 import type { JobDevcontainer } from "@githost/lib/devcontainer";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
@@ -181,9 +182,11 @@ const TOKEN_MAY: Readonly<Record<string, "read" | "write">> = {
  */
 const EXPIRE_GRACE_MS = 60_000;
 
-/** Random characters a name ends with. An agent's machine ends with 12 at most, so neither reads as the other. */
+/**
+ * Random characters a name ends with. An agent's machine ends with 12 at most, so neither reads as the other; lib's
+ * app-address.ts reads a name by these 16 and MAX_SLUG (isCodespaceName).
+ */
 const NAME_RANDOM = 16;
-const NAME = /^(?:[a-z0-9]+-)+[0-9a-z]{16}$/;
 const MAX_SLUG = 40;
 /** GitHub's id for one: from here up, past any account's id, an agent's included, and exact in JSON. */
 const FIRST_NUMBER = 2 ** 52;
@@ -558,11 +561,6 @@ function nameOf(displayName: string): string {
     .slice(0, MAX_SLUG)
     .replace(/^-+|-+$/g, "");
   return (slug === "" ? "codespace" : slug) + "-" + randomLetters(NAME_RANDOM);
-}
-
-/** Whether a name could be a codespace of a person's own, so any other asks nothing. */
-function isCodespaceName(value: unknown): value is string {
-  return typeof value === "string" && value.length <= 64 && NAME.test(value);
 }
 
 /** A new codespace's number: FIRST_NUMBER and up, from 51 random bits. */

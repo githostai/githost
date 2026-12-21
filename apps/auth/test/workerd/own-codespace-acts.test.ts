@@ -16,6 +16,10 @@ import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
 import { ACCOUNT_ROUTES, SERVICE_ROUTES } from "../../src/routes.ts";
 import { moveOne } from "../../src/session/session-queue.ts";
+import {
+  mintTunnelToken,
+  type TunnelPurpose,
+} from "../../src/session/tunnel-token.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
@@ -242,29 +246,6 @@ describe("making codespaces", () => {
     expect(names(two)).toEqual(names(one));
     expect(names(later)).toEqual(names(one));
     expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(2);
-  });
-
-  it("makes none on an instance that hasn't opened them to people", async () => {
-    await world();
-    const set = (v: string) =>
-      runInDurableObject(stubOf("person"), (instance) => {
-        Reflect.set(
-          Reflect.get(instance, "env") as object,
-          "PEOPLES_CODESPACES",
-          v,
-        );
-      });
-    await set("");
-    try {
-      const refused = await send("POST", "/codespaces", ON_REPO);
-      expect(refused).toMatchObject({
-        status: 403,
-        body: { type: "codespaces-closed" },
-      });
-      expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(0);
-    } finally {
-      await set("open");
-    }
   });
 
   it("opens on a repository its person may use codespaces on, and on a branch that's there", async () => {
@@ -634,6 +615,156 @@ describe("opening its machine", () => {
     expect(await enter(c.name, "ls", web)).toBe(204);
     expect(await by(c.id)).toEqual([
       ["GET /machine/ls", String(ACCOUNTS.person)],
+    ]);
+  });
+});
+
+describe("gh's tunnel into it", () => {
+  const AGENT = 1_099_511_630_193;
+  /** A tunnel token for `purpose`, as minted for `t`, or for this codespace and its person. */
+  const tokenFor = async (
+    purpose: TunnelPurpose,
+    t: {
+      readonly accountId: number;
+      readonly codespace: string | undefined;
+      readonly by: number;
+    },
+  ): Promise<string> =>
+    (await mintTunnelToken(env.SERVICE_KEYS, { purpose, ...t }, Date.now()))
+      .token;
+  const tunnel = async (
+    name: string,
+    token: string,
+    ports: boolean,
+    claim?: string,
+  ): Promise<{ status: number; body: unknown }> => {
+    const res = await stubOf("person").fetch("https://auth/codespaces/tunnel", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (claim ?? (await serviceSeal("api", "tunnel", { anonymous: true }))),
+      },
+      body: JSON.stringify({ name, token, ports }),
+    });
+    const text = await res.text();
+    return { status: res.status, body: text === "" ? null : JSON.parse(text) };
+  };
+  const relay = async (
+    name: string,
+    token: string,
+    claim?: string,
+  ): Promise<number> => {
+    const res = await stubOf("person").fetch(
+      "https://auth/codespaces/relay?name=" + name,
+      {
+        headers: {
+          Authorization:
+            "Bearer " +
+            (claim ??
+              (await serviceSeal("web", "tunnel", { anonymous: true }))),
+          "x-githost-tunnel": token,
+        },
+      },
+    );
+    await res.body?.cancel();
+    return res.status;
+  };
+  const machineCalls = async (id: string): Promise<readonly unknown[]> =>
+    (await sentTo(env.RunnerQueueDomain, "r" + id))
+      .filter((s) => s.path.startsWith("/machine/"))
+      .map((s) => [s.path, s.by]);
+
+  it("gives its person tokens for it alone, and gh's calls on them reach its machine as them", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const read = await stubOf("person").fetch(
+      "https://auth/codespaces/" + c.name + "?internal=1",
+      {
+        headers: {
+          Authorization: "Bearer " + (await principalSeal("person", "session")),
+        },
+      },
+    );
+    expect(read.status).toBe(200);
+    const tokens: unknown = Reflect.get(Object(await read.json()), "tunnel");
+    const connect = String(Reflect.get(Object(tokens), "connect"));
+    const ports = String(Reflect.get(Object(tokens), "ports"));
+    expect(await tunnel(c.name, ports, false)).toEqual({
+      status: 200,
+      body: { by: ACCOUNTS.person, ports: null },
+    });
+    expect((await tunnel(c.name, ports, true)).body).toMatchObject({
+      by: ACCOUNTS.person,
+      ports: [{ port: 5173 }, { port: 5432 }],
+    });
+    expect(await relay(c.name, connect)).toBe(204);
+    expect(await machineCalls(c.id)).toEqual([
+      ["/machine/ports", String(ACCOUNTS.person)],
+      ["/machine/tunnel", String(ACCOUNTS.person)],
+    ]);
+    // Each token for its own use alone.
+    expect((await tunnel(c.name, connect, false)).status).toBe(404);
+    expect(await relay(c.name, ports)).toBe(404);
+  });
+
+  it("opens for nothing but its own codespace and person, on api's and web's claims alone", async () => {
+    await world();
+    const [one, two] = await make({ ...PLAIN, count: 2 });
+    if (one === undefined || two === undefined) throw new Error("two made");
+    await settle();
+    const own = { accountId: ACCOUNTS.person, by: ACCOUNTS.person };
+    const wrong: Readonly<Record<string, string>> = {
+      "another of theirs": await tokenFor("ports", {
+        ...own,
+        codespace: two.id,
+      }),
+      "an agent's machine's": await tokenFor("ports", {
+        ...own,
+        codespace: undefined,
+      }),
+      "for someone else": await tokenFor("ports", {
+        ...own,
+        codespace: one.id,
+        by: ACCOUNTS.stranger,
+      }),
+      "minted at another Account": await tokenFor("ports", {
+        accountId: AGENT,
+        codespace: one.id,
+        by: ACCOUNTS.person,
+      }),
+      "not a token": "ght1.x.y",
+    };
+    for (const [what, token] of Object.entries(wrong))
+      expect((await tunnel(one.name, token, true)).status, what).toBe(404);
+    const right = await tokenFor("ports", { ...own, codespace: one.id });
+    expect((await tunnel(one.name, right, true)).status).toBe(200);
+    // A token is no seal: only api's claim brings it, and only web's brings a relay.
+    const mine = await principalSeal("person", "session");
+    expect((await tunnel(one.name, right, true, mine)).status).toBe(403);
+    const connect = await tokenFor("connect", { ...own, codespace: one.id });
+    expect(await relay(one.name, connect, mine)).toBe(403);
+    expect(
+      await relay(
+        one.name,
+        await tokenFor("connect", { ...own, codespace: two.id }),
+      ),
+    ).toBe(404);
+    // Once its person's access to its repository has ended, nothing opens.
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = 5 WHERE id = ?", one.id);
+    });
+    expect((await tunnel(one.name, right, true)).status).toBe(404);
+    expect(await relay(one.name, connect)).toBe(404);
+    const internal = await stubOf("person").fetch(
+      "https://auth/codespaces/" + one.name + "?internal=1",
+      { headers: { Authorization: "Bearer " + mine } },
+    );
+    await internal.body?.cancel();
+    expect(internal.status).toBe(404);
+    expect(await machineCalls(one.id)).toEqual([
+      ["/machine/ports", String(ACCOUNTS.person)],
     ]);
   });
 });

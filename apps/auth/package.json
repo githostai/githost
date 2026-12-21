@@ -53,6 +53,7 @@
     "./proposal-client": "./src/proposal/proposal-client.ts",
     "./runner-client": "./src/runner/runner-client.ts",
     "./session-client": "./src/session/session-client.ts",
+    "./tunnel-token": "./src/session/tunnel-token.ts",
     "./budget-client": "./src/budget/budget-client.ts",
     "./plan-client": "./src/plan/plan-client.ts",
     "./service-client": "./src/service/service-client.ts",

@@ -5,6 +5,7 @@ import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";
 import type * as Runner from "../runner/runner.ts";
+import type * as Session from "../session/session.ts";
 import * as Codespace from "./codespace.ts";
 
 /** `GET /codespaces`: a page of the person's own, last used first, with counts of all of them. */
@@ -107,6 +108,81 @@ async function getCodespace(
     null,
   );
   return response.json<Codespace.Val>();
+}
+
+/** `GET /codespaces/:name?internal=1`: one, with its tunnel tokens for gh's `connection`. One subrequest. */
+async function getWithTunnel(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  name: string,
+): Promise<Codespace.Val & { readonly tunnel: Session.CodespaceTunnel }> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/" + encodeURIComponent(name) + "?internal=1",
+    null,
+  );
+  return response.json<
+    Codespace.Val & { readonly tunnel: Session.CodespaceTunnel }
+  >();
+}
+
+/**
+ * `POST /codespaces/tunnel`: a Dev Tunnels management call on the codespace `name`, on api's claim for no
+ * one, its `ports` tunnel token the only credential; with `ports`, what listens in its machine. One subrequest.
+ */
+async function tunnel(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  name: string,
+  token: string,
+  ports: boolean,
+): Promise<{
+  readonly by: number;
+  readonly ports: readonly Session.OpenPort[] | null;
+}> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/tunnel",
+    { json: { name, token, ports } },
+  );
+  return response.json<{
+    readonly by: number;
+    readonly ports: readonly Session.OpenPort[] | null;
+  }>();
+}
+
+/**
+ * `GET /codespaces/relay?name=`: gh's relay WebSocket into the codespace `name`, on web's claim for no one,
+ * its `connect` tunnel token the only credential. One subrequest.
+ */
+async function relay(
+  access: {
+    readonly AccountDomain: {
+      getByName(name: string): {
+        fetch(input: string, init?: RequestInit): Promise<Response>;
+      };
+    };
+    readonly token: string;
+  },
+  person: Account.Ref,
+  name: string,
+  token: string,
+): Promise<Response> {
+  return await access.AccountDomain.getByName(accountObjectName(person)).fetch(
+    "https://account.local/codespaces/relay?name=" + encodeURIComponent(name),
+    {
+      method: "GET",
+      headers: {
+        authorization: "Bearer " + access.token,
+        upgrade: "websocket",
+        "x-githost-tunnel": token,
+      },
+    },
+  );
 }
 
 /** `POST /codespaces`: the ones made, in order; the same `key` again answers those. */
@@ -304,6 +380,7 @@ export {
   codespaceCredential as credential,
   codespaceKept as kept,
   getCodespace as get,
+  getWithTunnel,
   heldIn,
   listCodespaces as list,
   machine,
@@ -312,7 +389,9 @@ export {
   mayUseCodespaces as mayUse,
   ownerStop,
   openedOn as opened,
+  relay,
   standCodespaces as stand,
   toldOfCodespace as told,
+  tunnel,
   verifyMachine,
 };

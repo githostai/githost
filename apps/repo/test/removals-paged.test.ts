@@ -390,6 +390,88 @@ describe("a member who leaves", () => {
   });
 });
 
+describe("a role taken from an agent with agents below it", () => {
+  const AGENTS = 2 ** 40 + 7500;
+  const below = (lead: number, k: number): number[] =>
+    Array.from({ length: k }, (_, i) => lead + 1 + i);
+  const agent = (id: number, chain: readonly number[]): string =>
+    `(${String(id)}, 'octo-org/a${String(id)}', 'Bot', '', ${String(ORG)}, '${JSON.stringify(chain)}')`;
+
+  /** An agent LEAD and `k` agents it made, each with write on R1, then LEAD's role taken: the cascade's step, measured. */
+  async function cascade(
+    LEAD: number,
+    k: number,
+  ): Promise<{
+    readonly written: number;
+    readonly read: number;
+    readonly told: number;
+  }> {
+    const lead = segment(ORG) + segment(LEAD);
+    await put(
+      `INSERT INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES ${[
+        agent(LEAD, [PERSON]),
+        ...below(LEAD, k).map((id) => agent(id, [LEAD, PERSON])),
+      ].join(", ")}`,
+      `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES ${[
+        `(${String(R1)}, ${String(LEAD)}, 'write', '${lead}', 1)`,
+        ...below(LEAD, k).map(
+          (id) =>
+            `(${String(R1)}, ${String(id)}, 'write', '${lead + segment(id)}', 1)`,
+        ),
+      ].join(", ")}`,
+    );
+    await ok(
+      await owner(),
+      "DELETE",
+      `/reach/access/${String(R1)}/${String(LEAD)}`,
+    );
+    await runInDurableObject(
+      stub(),
+      (_: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "DELETE FROM actor_queue WHERE type = 'told/agent-role'",
+        );
+      },
+    );
+    let read = 0;
+    let written = 0;
+    for (;;) {
+      // Set inside the step, which the checker can't see run.
+      const step = { stepped: false };
+      const rows = await ownRowsOf(stub(), async () => {
+        step.stepped = await stepOnce();
+      });
+      if (!step.stepped) break;
+      read = Math.max(read, rows.read);
+      written = Math.max(written, rows.written);
+    }
+    const told = await count(
+      "SELECT COUNT(*) AS n FROM actor_queue WHERE type = 'told/agent-role'",
+    );
+    expect(
+      await count(
+        `SELECT COUNT(*) AS n FROM access WHERE repo_id = ${String(R1)} AND account_id > ${String(LEAD)} AND account_id <= ${String(LEAD + k)}`,
+      ),
+    ).toBe(0);
+    return { read, written, told };
+  }
+
+  it("tells each agent below in the step that deletes its row, a few rows written for each (githost#686)", async () => {
+    const few = await cascade(AGENTS, 5);
+    const many = await cascade(AGENTS + 100, 50);
+    // One line queued for each agent below, never for LEAD (its own line came with the request).
+    expect([few.told, many.told]).toEqual([5, 50]);
+    const each = (many.written - few.written) / 45;
+    console.log(
+      `withdrawn step: ${String(few.read)}/${String(few.written)} at 5, ${String(many.read)}/${String(many.written)} at 50, a full page: ${String(each)} written an agent`,
+    );
+    // MECHANISMS.md §2 designs ≤ 4 written an agent below. Measured 19 (2026-12-21): its row's delete and
+    // the shut_out that keeps it out, each with an audit entry, and its line (githost#686). One audit entry
+    // and one told message a page bring it down; until then this holds it where it is.
+    expect(each).toBeLessThanOrEqual(20);
+  });
+});
+
 describe("whether an agent below has a saved key", () => {
   const AGENT = 2 ** 40 + 7400;
   const [LEAD, CHILD, BESIDE] = [AGENT, AGENT + 1, AGENT + 2];
