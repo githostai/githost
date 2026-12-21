@@ -16,6 +16,7 @@ import listingSpend0002 from "../../../migrations/listing-spend/0002-live.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
 import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
+import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
@@ -24,7 +25,7 @@ import * as SpendSql from "./spend-sql.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as IncidentSql from "./incident-sql.ts";
 import { isObject } from "../tenant-parse.ts";
-import type * as Listing from "./listing.ts";
+import * as Listing from "./listing.ts";
 import * as ListingGoal from "./listing-goal.ts";
 
 const listingMigrations: readonly Migration[] = [
@@ -64,6 +65,13 @@ const listingMigrations: readonly Migration[] = [
     name: "asks",
     sql: listingAsks0001,
   },
+  // The machine a start held on its person waits on: two more of its columns.
+  {
+    aspect: "listing-asks",
+    version: 2,
+    name: "machine",
+    sql: listingAsks0002,
+  },
   // What deleting the organization stops, as one row: an aspect of its own.
   {
     aspect: "listing-counts",
@@ -101,7 +109,7 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, run_resting AS runResting, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "run_session AS runSession, run_resting AS runResting, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, stopped_top AS stoppedTop, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
@@ -135,6 +143,8 @@ type Row = {
   readonly runAsksOn: string | null;
   readonly runAsksRepo: number | null;
   readonly runAsksThing: string | null;
+  readonly runAsksMachine: string | null;
+  readonly runAsksMachineName: string | null;
   readonly goal: string | null;
   readonly stoppedAt: number | null;
   readonly stoppedBy: string | null;
@@ -262,11 +272,14 @@ function fromRow(r: Row): Listing.Row {
       // Between turns is said of a running session alone.
       resting: state === "running" ? r.runResting : null,
     },
-    // Said between turns or asleep alone: a turn under way has moved past it.
+    // Said between turns or asleep alone: a turn under way has moved past it. A start held on its person
+    // is said while it's starting alone.
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
-      !(state === "asleep" || (state === "running" && r.runResting !== null))
+      !(Listing.isHeldOn(r.runAsksOn)
+        ? state === "starting"
+        : state === "asleep" || (state === "running" && r.runResting !== null))
         ? null
         : {
             account: r.runAsks,
@@ -274,6 +287,8 @@ function fromRow(r: Row): Listing.Row {
             on: r.runAsksOn,
             repoId: r.runAsksRepo,
             thing: r.runAsksThing,
+            machine: r.runAsksMachine,
+            machineName: r.runAsksMachineName,
           },
     goal: r.goal,
     held: goalOf(r),
@@ -610,6 +625,8 @@ function setRun(
     readonly on: string | null;
     readonly repoId: number | null;
     readonly thing: string | null;
+    readonly machine: string | null;
+    readonly machineName: string | null;
   },
   stopped: Ingest.AgentStopped | null,
   at: number,
@@ -627,6 +644,8 @@ function setRun(
       run_asks_on: asks.account === null ? null : asks.on,
       run_asks_repo: asks.account === null ? null : asks.repoId,
       run_asks_thing: asks.account === null ? null : asks.thing,
+      run_asks_machine: asks.account === null ? null : asks.machine,
+      run_asks_machine_name: asks.account === null ? null : asks.machineName,
       goal,
       incident_cause: stopped?.cause ?? null,
       incident_about:

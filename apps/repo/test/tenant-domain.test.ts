@@ -21666,7 +21666,15 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             id,
             { state: run, since: 1, session: null, resting: null },
             null,
-            { account: null, at: null, on: null, repoId: null, thing: null },
+            {
+          account: null,
+          at: null,
+          on: null,
+          repoId: null,
+          thing: null,
+          machine: null,
+          machineName: null,
+        },
             null,
             1,
           );
@@ -21692,7 +21700,15 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
           7,
           { state: "ended", since: 2, session: null, resting: null },
           null,
-          { account: null, at: null, on: null, repoId: null, thing: null },
+          {
+          account: null,
+          at: null,
+          on: null,
+          repoId: null,
+          thing: null,
+          machine: null,
+          machineName: null,
+        },
           null,
           2,
         );

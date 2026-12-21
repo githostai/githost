@@ -217,9 +217,19 @@ interface ListingAsks {
   readonly on: string | null;
   /** The repository it asked in, by id; null for a message. */
   readonly repoId: number | null;
-  /** `issue/12` or `pull/7` in that repository; null for a message. */
+  /**
+   * `issue/12` or `pull/7` in that repository; null for a message. For a start held on its person (on
+   * "codespace" or "computer"), its reason: sandbox, runner, sign-in or offline.
+   */
   readonly thing: string | null;
+  /** The machine a held start waits on: its name (the link's) and the name it shows. Null otherwise. */
+  readonly machine: string | null;
+  readonly machineName: string | null;
 }
+
+/** Whether an ask is a start held on its person, on their codespace or computer, rather than words. */
+const isHeldOn = (on: string | null): boolean =>
+  on === "codespace" || on === "computer";
 
 /** One agent as its owner's listing keeps it. */
 interface ListingRow {
@@ -435,7 +445,7 @@ function isHeld(
   );
 }
 
-export { isHeld, RUN_WITHHELD };
+export { isHeld, isHeldOn, RUN_WITHHELD };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingAsks as Asks,

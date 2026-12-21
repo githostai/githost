@@ -5,6 +5,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
 
 /** GET /machine/:op, PUT /machine/:op: a person in the agent's machine, its answer as it comes. */
@@ -293,6 +294,29 @@ async function postDisk(
   return new Response(null, { status: 204 });
 }
 
+/**
+ * PUT /session/machine-ask: a start of its held on its person, or no longer ({ask: null}), as its
+ * codespace's or computer's queue says (githost/program#474). 204.
+ */
+async function putMachineAsk(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const raw: unknown =
+    typeof body === "object" && body !== null ? Reflect.get(body, "ask") : undefined;
+  const ask = raw === null ? null : Session.machineAskOf(raw);
+  if (raw === undefined || (raw !== null && ask === null))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message:
+        "{ask: {account, on: codespace | computer, reason, runner: {name, displayName}, at} | null}",
+    });
+  SessionOps.setMachineAsk(access, ask);
+  return new Response(null, { status: 204 });
+}
+
 /** POST /session/codespace: a runner/machine message, as the githost-session-moved consumer passes it on. */
 async function postMachineState(
   access: Account.ContextAccess,
@@ -458,6 +482,7 @@ export {
   postWakeCheck,
   putGoal,
   putListed,
+  putMachineAsk,
   putRole,
   putStop,
 };

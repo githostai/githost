@@ -177,6 +177,11 @@ interface AsksYou {
   readonly since: string | null;
   /** Where it asked: `message`, or `mention` on an issue or pull request (which `asks` also lists). */
   readonly on: string | null;
+  /**
+   * A start held on the caller's codespace or computer (`on` codespace or computer): why (sandbox, runner,
+   * sign-in or offline) and on which machine, by the name it shows. Absent otherwise.
+   */
+  readonly held?: { readonly reason: string; readonly machine: string } | undefined;
   readonly page: string;
 }
 
@@ -203,13 +208,38 @@ function asksYouOf(
         agent,
         since: iso(asks.at),
         on: asks.on,
+        ...(asks.thing !== null &&
+        (asks.on === "codespace" || asks.on === "computer")
+          ? {
+              held: {
+                reason: asks.thing,
+                machine: asks.machineName ?? asks.machine ?? "",
+              },
+            }
+          : {}),
         page: ctx.links + "/agents/" + agent,
       };
     });
 }
 
+const HELD_WORDS: Readonly<Record<string, string>> = {
+  "sign-in": "sign in to Claude in",
+  runner: "run githost-runner in",
+  sandbox: "fix Claude Code's sandbox, which can't start in",
+  offline: "start",
+};
+
 const asksYouLine = (w: AsksYou): string =>
-  w.agent +
+  w.held !== undefined
+    ? w.agent +
+      " can't start until you " +
+      (HELD_WORDS[w.held.reason] ?? "look at") +
+      " " +
+      w.held.machine +
+      (w.since === null ? "" : ", since " + w.since) +
+      ". It starts by itself then. " +
+      w.page
+    : w.agent +
   " can't go on without your answer" +
   (w.since === null ? "" : ", since " + w.since) +
   ".\n  " +

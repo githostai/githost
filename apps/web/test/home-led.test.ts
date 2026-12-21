@@ -212,6 +212,8 @@ void test("those waiting for the viewer's answer come first, the longest waiting
               on: "message",
               repoId: null,
               thing: null,
+              machine: null,
+              machineName: null,
             },
           }),
           row(3, 20, {
@@ -221,6 +223,8 @@ void test("those waiting for the viewer's answer come first, the longest waiting
               on: "message",
               repoId: null,
               thing: null,
+              machine: null,
+              machineName: null,
             },
           }),
           row(4, 40, {
@@ -230,6 +234,8 @@ void test("those waiting for the viewer's answer come first, the longest waiting
               on: "message",
               repoId: null,
               thing: null,
+              machine: null,
+              machineName: null,
             },
           }),
         ],

@@ -314,6 +314,21 @@ async function runnerDisk(
   });
 }
 
+/**
+ * `PUT /session/machine-ask`: a start of the agent's held on its person, or no longer (null), from its
+ * codespace's or computer's queue (githost/program#474). 1 call.
+ */
+async function setMachineAsk(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  ask: Session.MachineAsk | null,
+): Promise<void> {
+  const body: Session.MachineAskBody = { ask };
+  await Client.callAccount(access, ref, "PUT", "/session/machine-ask", {
+    json: body,
+  });
+}
+
 /** `POST /session/codespace`: the agent's machine changed state (auth `runner-queue/moved`). */
 async function runnerMachine(
   access: Client.AccountAccess,
@@ -799,6 +814,7 @@ async function codespaceAct(
 }
 
 export {
+  setMachineAsk,
   getChanges,
   putChanges,
   appendTranscriptText,
