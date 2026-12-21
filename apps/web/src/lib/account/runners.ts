@@ -218,7 +218,6 @@ export async function runnersAndRemoved(
       standingBy: c.standingBy,
       state: c.state,
       signedIn: c.signedIn,
-      sandboxRefused: c.sandboxRefused,
     })),
   };
 }
