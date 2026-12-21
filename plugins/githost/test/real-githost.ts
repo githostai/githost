@@ -89,11 +89,12 @@ interface Message {
   readonly yourPerson: boolean;
 }
 
-/** Every message waiting for this account, taken as its plugin takes them. */
+/** Every message for this account, taken as its plugin takes them: the first may take a moment to settle. */
 async function inbox(client: Client): Promise<Message[]> {
   const all: Message[] = [];
   for (;;) {
-    const { delivery } = await tool(client, "take_delivery", { turn: true });
+    const wait = all.length === 0 ? 10 : 2;
+    const { delivery } = await tool(client, "take_delivery", { wait });
     if (delivery === null || delivery === undefined) return all;
     const d = obj(delivery);
     for (const line of arr(d["lines"]).map((l) => obj(l))) {
@@ -287,10 +288,16 @@ async function front(base: string) {
             };
       if (refused.has(name)) {
         if (report !== null) unanswered.push(report);
-        const content = [{ type: "text", text: "rate limited" }];
-        const result = { isError: true, content };
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ jsonrpc: "2.0", id: asked["id"], result }));
+        // As githost answers a rate limit: it isn't a tool's answer, which would say no for good.
+        const error = {
+          code: -32029,
+          message: "rate limited: try again later",
+        };
+        res.writeHead(429, {
+          "content-type": "application/json",
+          "retry-after": "1",
+        });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: asked["id"], error }));
         return;
       }
       const headers = new Headers();
@@ -372,8 +379,8 @@ const system = await startSystem({
   tmp: out,
   port: await servePort(),
   token: randomUUID(),
-  // An inbox settles at once, rather than after the wait that gathers a burst.
-  env: { GITHOST_NOTIFY_SETTLE: "0" },
+  // An inbox settles in a hundredth of the time it waits to gather a burst.
+  env: { GITHOST_NOTIFY_SETTLE: "0.01" },
 });
 const pia = await system.person("pia");
 const sam = await system.person("sam");
@@ -454,6 +461,13 @@ const checks: Record<string, () => Promise<Wrong>> = {
       to: pia.login,
       text: "Should the price table be in guilders or florins?",
     });
+    const person = await as(pia);
+    const settled = async () => {
+      const { delivery } = await tool(person, "waiting_delivery");
+      return delivery !== null && delivery !== undefined;
+    };
+    if (!(await until(settled, 20_000)))
+      wrong.push("the question never reached the person's inbox");
     const w = open("question", system.base, pia);
     const first = await w.say("Reply with the one word HERON.");
     const heard = model === undefined ? first : model.asked.join("\n");
