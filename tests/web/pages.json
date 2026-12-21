@@ -550,6 +550,9 @@
   "changelog.astro": [
     "signed out, the docs and the changelog are readable, and their header asks only whether joining is open"
   ],
+  "changelog/feed.atom.ts": [
+    "signed out, the docs and the changelog are readable, and their header asks only whether joining is open"
+  ],
   "connect.astro": [
     "connections: Settings → Connections lists none and is axe-clean; a consent page without a request says so"
   ],
