@@ -221,13 +221,24 @@ const undone = (message: string | null): string | null => {
   return /^didn't (?:start|wake|run)\b/.test(first) ? first : null;
 };
 
+/**
+ * What went wrong in a run that failed. A hook that threw says so first. One that ran, and then couldn't do what
+ * it asked for, has that added after whatever it logged (pushhooks-sql.ts failRun), so that's looked for.
+ */
+const failure = (message: string | null): string | null => {
+  if (message === null) return null;
+  const after = /(?:^|; )((?:did nothing|couldn't comment|didn't start)\b.*)$/m;
+  const said = after.exec(message)?.[1] ?? message.split("\n")[0] ?? "";
+  return said === "" ? null : said.replace(/^threw: /, "");
+};
+
 function lastOf(outcome: string, at: number, message: string | null): LastRun {
   const well = outcome === "pass" || outcome === "refuse";
   return {
     at,
     word: WORDS[outcome] ?? "failed",
     trouble: !well || undone(message) !== null,
-    why: well ? undone(message) : (message?.split("\n")[0] ?? null),
+    why: well ? undone(message) : failure(message),
   };
 }
 

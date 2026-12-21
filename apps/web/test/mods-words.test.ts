@@ -225,6 +225,29 @@ void test("a run that passed but started nobody says so, and a push's hook never
   });
 });
 
+void test("a run that failed says what went wrong, not what it logged first, and nothing when it's withheld", () => {
+  const why = (message: string | null) =>
+    modsOf(
+      listing({ runs: [run(1, "a", { outcome: "threw", message })] }, [
+        hook("a", { event: "issues.opened" }),
+      ]),
+      [],
+      null,
+    ).mods[0]?.last;
+  assert.equal(why("threw: no station named")?.why, "no station named");
+  assert.equal(
+    why("a: looked\na: found one; couldn't comment on #4")?.why,
+    "couldn't comment on #4",
+  );
+  assert.equal(why("timed out after 10 s")?.why, "timed out after 10 s");
+  assert.deepEqual(why(null), {
+    at: 1000,
+    word: "failed",
+    trouble: true,
+    why: null,
+  });
+});
+
 void test("a start that would be refused now says why, and only on the mod it's about", () => {
   const starts = [
     {
