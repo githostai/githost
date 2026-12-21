@@ -2,6 +2,7 @@
 title: "Resolve a conversation in a review"
 date: "2026-12-20"
 order: 9
+added: "2026-12-21T05:37:11Z"
 docs:
   label: "Review a pull request"
   href: "/docs/using/pull-requests#review-approve-request-changes-or-ask"
