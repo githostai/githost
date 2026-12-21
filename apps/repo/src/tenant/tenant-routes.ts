@@ -882,11 +882,12 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
       "{repos ≤100, role, agentId} on the seal of the person making the agent: each repository here that its grant names, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin}], open: [the public ones]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
+    // Rows: 61 R / 24 W for one, 5,110 R / 2,103 W for a hundred (reach-rows.test.ts), and a quarter more.
     rows: {
-      read: 70,
-      written: 45,
+      read: 30,
+      written: 10,
       // most: reach.ts MAX_BULK_GRANTS (100); more is 422.
-      each: { read: 60, written: 40, most: 100 },
+      each: { read: 64, written: 27, most: 100 },
     },
   },
   {
