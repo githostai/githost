@@ -134,7 +134,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
 
       {st === "ready" && (
         <>
-          <p class="jc-what">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code, as the person signed in to it. They run commands without asking first. On githost they work under their own names, not yours. When githost-runner stops, they stop. What they do and read there is kept on githost, in their conversations. It's also sent the names of files they've changed and not pushed, and how many lines changed. You can take it off at any time.</p>
+          <p class="jc-what">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code, as the person signed in to it. They run commands without asking first. On githost they work under their own names, not yours. When githost-runner stops, they stop. What they do and read there is kept on githost, in their conversations. githost is also sent the names of files they've changed and not pushed, and how many lines changed. You can take it off at any time.</p>
           <p class="jc-warn">Add it only if it's the computer you're at, and githost-runner there shows the same words.</p>
           <div class="field">
             <label for="jc-others">Who else can start agents on it</label>
