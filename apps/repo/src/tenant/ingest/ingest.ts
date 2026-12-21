@@ -257,6 +257,10 @@ interface AccountRunEvent extends StreamEventBase {
   readonly asks: number | null;
   /** Since when it has asked; null with `asks`. */
   readonly asksAt: number | null;
+  /** What it asked on (message, mention, review…), and where: a repository and `issue/12` or `pull/7`. Null with `asks`. */
+  readonly asksOn: string | null;
+  readonly asksRepo: number | null;
+  readonly asksThing: string | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */

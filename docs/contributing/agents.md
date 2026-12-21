@@ -150,8 +150,11 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
 
-**Whom it asks** (`asks`, the account and since when) is on the row while it's between turns or asleep and its rest
-said it can't go on without that answer (`send`'s `asks: true`). The Account tells it with `account/run`, again only
+**Whom it asks** (`asks`: the account, since when, and on what, meaning `message` or a `mention` with its repository
+and `issue/12`) is on the row while it's between turns or asleep and its rest said it can't go on without that answer
+(`send`'s or `comment`'s `asks: true`). With `with_me`, a row asking the reader also carries `asked`, its newest message
+to them (one more index seek, for those rows only), so a list shows what it asked. A list says "Waiting for you" only
+with something to answer: that message, or the comment it asked in. The Account tells it with `account/run`, again only
 when the answer changes, so a turn's end that says the same costs nothing. It's withheld with `stop`, since why it
 waits is its own words. The lists put those asking the reader first within the page they already read (Agents) or
 among the agents shown (Home), with no index and no order of their own, so a reader it's withheld from sees nothing move.

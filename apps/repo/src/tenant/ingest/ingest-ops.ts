@@ -332,6 +332,8 @@ const RUN_STATES: readonly Listing.RunState[] = [
 ];
 /** The longest goal a run fact carries, in words or a repository's full name and an issue's number. */
 const MAX_GOAL = 1024;
+/** The longest `asksOn` or `asksThing` a run may carry: a kind, or `commit/<sha>` at most. */
+const MAX_ASK_PART = 200;
 /** The longest model id or effort a model fact carries, and the most models its cap names. */
 const MAX_MODEL = 128;
 const MAX_MODELS = 64;
@@ -418,6 +420,13 @@ function parseEvent(v: unknown): StreamEvent | null {
         // Absent from a run its Account wrote before it said whom it asks.
         (v.asks === undefined || isIntOrNull(v.asks)) &&
         (v.asksAt === undefined || isIntOrNull(v.asksAt)) &&
+        (v.asksOn === undefined ||
+          v.asksOn === null ||
+          (isStr(v.asksOn) && v.asksOn.length <= MAX_ASK_PART)) &&
+        (v.asksRepo === undefined || isIntOrNull(v.asksRepo)) &&
+        (v.asksThing === undefined ||
+          v.asksThing === null ||
+          (isStr(v.asksThing) && v.asksThing.length <= MAX_ASK_PART)) &&
         (v.goal === null || (isStr(v.goal) && v.goal.length <= MAX_GOAL))
         ? {
             ...base,
@@ -432,6 +441,18 @@ function parseEvent(v: unknown): StreamEvent | null {
               v.asks === undefined || v.asks === null
                 ? null
                 : (v.asksAt ?? null),
+            asksOn:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksOn ?? null),
+            asksRepo:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksRepo ?? null),
+            asksThing:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksThing ?? null),
             goal: v.goal,
             stopped,
           }
@@ -973,7 +994,13 @@ function applyEvent(
           resting: e.state === "running" ? e.resting : null,
         },
         e.goal,
-        { account: e.asks, at: e.asksAt },
+        {
+          account: e.asks,
+          at: e.asksAt,
+          on: e.asksOn,
+          repoId: e.asksRepo,
+          thing: e.asksThing,
+        },
         e.stopped,
         e.at,
       );

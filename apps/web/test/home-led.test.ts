@@ -203,9 +203,33 @@ void test("those waiting for the viewer's answer come first, the longest waiting
       {
         agents: [
           row(1, 50),
-          row(2, 10, { asks: { account: 7, at: 30 } }),
-          row(3, 20, { asks: { account: 7, at: 20 } }),
-          row(4, 40, { asks: { account: 8, at: 5 } }),
+          row(2, 10, {
+            asks: {
+              account: 7,
+              at: 30,
+              on: "message",
+              repoId: null,
+              thing: null,
+            },
+          }),
+          row(3, 20, {
+            asks: {
+              account: 7,
+              at: 20,
+              on: "message",
+              repoId: null,
+              thing: null,
+            },
+          }),
+          row(4, 40, {
+            asks: {
+              account: 8,
+              at: 5,
+              on: "message",
+              repoId: null,
+              thing: null,
+            },
+          }),
         ],
         more: false,
       },

@@ -11,7 +11,7 @@ import { causeOfMany, causeWords } from "../../lib/account/cause-words";
 import type { GoalActed } from "../../lib/account/goal-row";
 import type { Writing } from "../../lib/account/steer-row";
 import type { SpokePage, StoppedNow } from "../../lib/account/spoke";
-import { byDay, mentionOf, spokeAt, type Spoke } from "../../lib/account/spoke-words";
+import { asksYou, byDay, mentionOf, spokeAt, type Spoke } from "../../lib/account/spoke-words";
 import { accountPath, agentNamed, agentShown, dayOf, momentDay, pageWhere } from "../../lib/format";
 import type { RefsNow } from "../../lib/status-refs";
 
@@ -115,7 +115,7 @@ const dayName = (at: number) => {
 };
 // Those waiting for the reader's answer, first, on the newest page: what they asked for is what needs them.
 // Each is said once, there, and not again under its day.
-const asking = before === undefined && selfId !== null ? rows.filter((r) => r.asks?.id === selfId).sort((x, y) => (x.asks?.since ?? 0) - (y.asks?.since ?? 0)) : [];
+const asking = before === undefined && selfId !== null ? rows.filter((r) => asksYou(r, selfId)).sort((x, y) => (x.asks?.since ?? 0) - (y.asks?.since ?? 0)) : [];
 const days = byDay(rows.filter((r) => !asking.includes(r)), dayName);
 
 const unread = (page?.leftOut ?? []).filter((l) => l.reason === "unread").map((l) => l.owner);

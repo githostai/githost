@@ -3956,6 +3956,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         text: "Understood: I'll start on acceptance/atlas#3 instead.",
         cut: false,
       },
+      asked: null,
     },
     saidAt: now - H,
     // It says its goal, ada's, is met: she answers on its row.
@@ -4023,6 +4024,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         heardAt: null,
       },
       next: null,
+      asked: null,
     },
 
     stop: { at: now - 20 * H, by: "ada", why: "the ledger moved to books" },
@@ -4038,7 +4040,24 @@ const SPOKEN: readonly Listing.Listed[] = [
     saidAt: now - 90 * H,
     creatorId: BUILDER,
     run: { state: "asleep", since: now - H, session: "s2", resting: null },
-    asks: { account: 101, at: now - H },
+    asks: {
+      account: 101,
+      at: now - H,
+      on: "message",
+      repoId: null,
+      thing: null,
+    },
+    // What it asked her: what it needs to go on.
+    withMe: {
+      chain: [BUILDER, 101],
+      last: null,
+      next: null,
+      asked: {
+        at: now - H,
+        text: "I can't push to acceptance/atlas: I have no role there. Could you give me one that can write?",
+        cut: false,
+      },
+    },
   }),
 ];
 

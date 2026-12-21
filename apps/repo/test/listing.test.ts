@@ -226,6 +226,9 @@ describe("the owner's listing row", () => {
         resting: null,
         asks: null,
         asksAt: null,
+        asksOn: null,
+        asksRepo: null,
+        asksThing: null,
         goal: "mona/kiosk#3",
         stopped: null,
       },
@@ -479,7 +482,7 @@ describe("the owner's listing row", () => {
         id,
         { state: "running", since: 6, session: "s9", resting: null },
         null,
-        { account: null, at: null },
+        { account: null, at: null, on: null, repoId: null, thing: null },
         null,
         6,
       );
@@ -522,6 +525,9 @@ describe("the owner's listing row", () => {
       resting: null,
       asks: null,
       asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
       goal: null,
       stopped,
     });
@@ -1003,7 +1009,7 @@ describe("the owner's listing row", () => {
             id,
             { state: "asleep", since: 5, session: "s", resting: null },
             null,
-            { account: null, at: null },
+            { account: null, at: null, on: null, repoId: null, thing: null },
             s,
             5,
           );
@@ -1499,7 +1505,7 @@ describe("the owner's listing row", () => {
         made(1),
         { state: "running", since: 90, session: "s", resting: null },
         null,
-        { account: null, at: null },
+        { account: null, at: null, on: null, repoId: null, thing: null },
         null,
         90,
       );
@@ -2013,6 +2019,9 @@ describe("the owner's listing row", () => {
       resting,
       asks: null,
       asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
       goal: null,
       stopped: null,
     });
@@ -2068,6 +2077,9 @@ describe("the owner's listing row", () => {
       resting,
       asks,
       asksAt: asks === null ? null : 22,
+      asksOn: asks === null ? null : "message",
+      asksRepo: null,
+      asksThing: null,
       goal: null,
       stopped: null,
     });
@@ -2089,9 +2101,21 @@ describe("the owner's listing row", () => {
     expect((await row())?.asks).toBeNull();
     // Between turns, it waits for the answer, since it asked; asleep, still.
     await deliver(AGENT, [run(3, "running", 25, A.person)]);
-    expect((await row())?.asks).toEqual({ account: A.person, at: 22 });
+    expect((await row())?.asks).toEqual({
+      account: A.person,
+      at: 22,
+      on: "message",
+      repoId: null,
+      thing: null,
+    });
     await deliver(AGENT, [run(4, "asleep", null, A.person)]);
-    expect((await row())?.asks).toEqual({ account: A.person, at: 22 });
+    expect((await row())?.asks).toEqual({
+      account: A.person,
+      at: 22,
+      on: "message",
+      repoId: null,
+      thing: null,
+    });
     // Its rest said again without it: answered.
     await deliver(AGENT, [run(5, "asleep", null, null)]);
     expect((await row())?.asks).toBeNull();
@@ -2125,6 +2149,9 @@ describe("the owner's listing row", () => {
     await within((sql) => {
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks");
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_at");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_on");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_repo");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_thing");
       sql.exec("DELETE FROM _migrations WHERE aspect = 'listing-asks'");
       ListingSql.insert(sql, A.person, {
         accountId: AGENT,
@@ -2147,14 +2174,26 @@ describe("the owner's listing row", () => {
         AGENT,
         { state: "asleep", since: 20, session: "s1", resting: null },
         null,
-        { account: A.person, at: 22 },
+        {
+          account: A.person,
+          at: 22,
+          on: "mention",
+          repoId: 7,
+          thing: "issue/12",
+        },
         null,
         30,
       ),
     );
     expect(
       (await within((sql) => ListingSql.select(sql, AGENT)))?.asks,
-    ).toEqual({ account: A.person, at: 22 });
+    ).toEqual({
+      account: A.person,
+      at: 22,
+      on: "mention",
+      repoId: 7,
+      thing: "issue/12",
+    });
   });
 
   it("keeps the goal it was set, its claim and its last call, for who reads the agent", async () => {
@@ -3024,6 +3063,10 @@ describe("the owner's listing row", () => {
             TimelineSql.selectLastFrom(m.sql, id, A.person, 1_200)?.at,
           ).toBe(10);
           TimelineSql.selectFirstTo(m.sql, id, A.person, [10, 0], 1_200);
+          // What it asked, where it waits for the reader (githost#653): its newest, however many.
+          expect(TimelineSql.selectLastTo(m.sql, id, A.person, 1_200)?.at).toBe(
+            10 + since,
+          );
         }
         return m.rows().read;
       });
@@ -3032,7 +3075,7 @@ describe("the owner's listing row", () => {
     const many = await pageAt(100);
     console.info("with_me rows, 100 agents", { few, many });
     expect(many).toBeLessThanOrEqual(few + 100);
-    expect(many).toBeLessThanOrEqual(400);
+    expect(many).toBeLessThanOrEqual(600);
   });
 });
 

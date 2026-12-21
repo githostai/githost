@@ -6106,8 +6106,16 @@ void describe("server rendering", () => {
     // then what each agent last said, newest first.
     assert.match(
       mine,
-      /<h2 id="day-asking"[^>]*>Waiting for you<\/h2>[\s\S]*?id="a-new-hand"[\s\S]*?class="sr-asks"[^>]*>waiting for you</,
+      /<h2 id="day-asking"[^>]*>Waiting for you<\/h2>[\s\S]*?id="a-new-hand"[\s\S]*?class="sr-asks"[\s\S]*?Waiting for you</,
     );
+    // What it asked leads its row, with Answer, where her own words would be; never "hasn't said anything".
+    const asking = rowOf(mine, "/agents/ada/new-hand");
+    assert.match(
+      asking,
+      /Wrote to you<\/a>[\s\S]*?<q[^>]*>I can(?:'|&#39;)t push to acceptance\/atlas: I have no role there\. Could you give me one that can write\?<\/q>/,
+    );
+    assert.match(asking, /class="sr-act"[^>]*>Answer/);
+    assert.doesNotMatch(asking, /hasn(?:'|&#39;)t said anything/);
     assert.equal(mine.split('id="a-new-hand"').length, 2);
     const order = ["new-hand", "builder-1", "ledger-bot", "quiet"].map((n) =>
       mine.indexOf(`id="a-${n}"`),
@@ -6126,7 +6134,6 @@ void describe("server rendering", () => {
       part("builder-1"),
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>acceptance\/atlas#3</,
     );
-    assert.match(part("new-hand"), /It hasn(?:'|&#39;)t said anything yet/);
     // ledger-bot stopped by itself: the top names it, and its row says why, who has said something
     // about it since, and where to fund it.
     // Her two out of budget are one line, and what would fund one (builder-1, working) isn't named

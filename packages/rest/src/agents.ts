@@ -580,6 +580,8 @@ function withMeOf(names: Named, w: Tenant.Listing.WithMe) {
         ? null
         : { ...said(w.last), heard_at: iso(w.last.heardAt) },
     next: w.next === null ? null : said(w.next),
+    // Where it waits for the viewer, the newest message it sent them: what it asked.
+    asked: w.asked === null ? null : said(w.asked),
   };
 }
 
@@ -700,10 +702,19 @@ export function listedShape(
             }
           : null,
     run: runOf(a),
-    // Whom it can't go on without, by account id, and since when: it said it's asking (send's asks), and it's
+    // Whom it can't go on without, by account id, since when, and on what (message, mention…, and for a
+    // mention its repository by id and `issue/12`): it said it's asking (send's or comment's asks), and it's
     // between turns or asleep. Null otherwise, and for a reader who isn't told why it waits.
     waiting_for:
-      a.asks === null ? null : { id: a.asks.account, since: iso(a.asks.at) },
+      a.asks === null
+        ? null
+        : {
+            id: a.asks.account,
+            since: iso(a.asks.at),
+            on: a.asks.on,
+            repository_id: a.asks.repoId,
+            thing: a.asks.thing,
+          },
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null

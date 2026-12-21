@@ -206,10 +206,16 @@ interface ListingStatus {
   readonly at: number;
 }
 
-/** Whom an agent asks, and since when. */
+/** Whom an agent asks, since when, and on what. */
 interface ListingAsks {
   readonly account: number;
   readonly at: number;
+  /** message, mention, review…, as its rest said; null where it didn't say. */
+  readonly on: string | null;
+  /** The repository it asked in, by id; null for a message. */
+  readonly repoId: number | null;
+  /** `issue/12` or `pull/7` in that repository; null for a message. */
+  readonly thing: string | null;
 }
 
 /** One agent as its owner's listing keeps it. */
@@ -284,6 +290,11 @@ interface ListingWithMe {
     | null;
   /** The first message it sent the reader after that one. Nothing says it's an answer to it. */
   readonly next: ListingMessage | null;
+  /**
+   * Where it's waiting for the reader (`asks`), the newest message it sent them: what it asked. Null
+   * where it isn't waiting for them, or sent them nothing.
+   */
+  readonly asked: ListingMessage | null;
 }
 
 /** GET /agents/listing's question. */

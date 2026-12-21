@@ -8,6 +8,7 @@
  * @example <LedAgents agents={led} goals={orders.length === 0} me={me} who={home.who} />
  */
 import { leadWords, type LedAgent } from "../../lib/home/led";
+import StateLabel from "../StateLabel.astro";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
 import { accountPath, agentShown, issuePath, ownerObvious } from "../../lib/format";
@@ -44,7 +45,7 @@ const rows = agents.flatMap((a) => {
         <p class="hl-who">
           <a class="hl-name" href={accountPath(r.login, "agent")} title={r.login}>{r.shown}</a><span class="sr-only"> (agent)</span>
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
-          {r.asksYou !== null && r.stopped === null && <a class="hl-asks" href={`${accountPath(r.login, "agent")}#write-text`}>Waiting for you <Time at={r.asksYou} format="lasting" /></a>}
+          {r.asksYou !== null && r.stopped === null && <span class="hl-asks"><a href={`${accountPath(r.login, "agent")}#write-text`}><StateLabel kind="session" state="asking" size="sm" /><span class="sr-only">: answer {r.shown}</span></a> <Time at={r.asksYou} format="lasting" /></span>}
         </p>
         {goals && r.goal !== null && (
           <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
@@ -78,8 +79,8 @@ const rows = agents.flatMap((a) => {
   .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
   .hl-stopped { color: var(--fg-attention); }
   /* What it waits for is the reader's answer: attention's ink, as on its own page. */
-  .hl-asks { margin-inline-start: var(--space-inline); font-size: var(--text-sm); color: var(--fg-attention); white-space: nowrap; }
-  .hl-asks:hover { text-decoration: underline; }
+  .hl-asks { display: inline-flex; align-items: center; gap: var(--space-inline); margin-inline-start: var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; }
+  .hl-asks a { display: inline-flex; text-decoration: none; }
   .hl-stopped.hl-chosen, .hl-none { color: var(--fg-muted); }
   .hl-agent .meta-line { margin-top: var(--space-pair); }
 </style>

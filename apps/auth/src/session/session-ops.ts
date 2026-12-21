@@ -753,8 +753,12 @@ function recordRun(
       since: compact.since,
       session: compact.session,
       resting: compact.state === "running" ? resting : null,
-      asks,
+      asks: asks?.account ?? null,
       asksAt: asks === null || rest === null ? null : rest.at,
+      // What it asked on: a message, or a mention in a repository's issue or pull request.
+      asksOn: asks?.on ?? null,
+      asksRepo: asks?.repoId ?? null,
+      asksThing: asks?.thing ?? null,
       goal:
         live === undefined || live.goal === null
           ? null
@@ -767,16 +771,30 @@ function recordRun(
 }
 
 /**
- * Whom its rest says it can't go on without: the account of the first thing it waits on that it marked
- * as asking (`send`'s asks). Null for none, or no rest.
+ * Whom its rest says it can't go on without, and on what: the first thing it waits on that it marked as
+ * asking (`send`'s or `comment`'s asks), with an account. Null for none, or no rest.
  */
-function asksOf(rest: Session.Rest | null): number | null {
+function asksOf(
+  rest: Session.Rest | null,
+): (Session.RestOn & { readonly account: number }) | null {
   if (rest === null || rest.as !== "waiting") return null;
-  return (
-    rest.what.find((w) => w.asks === true && w.account !== null)?.account ??
-    null
-  );
+  const w = rest.what.find((w) => w.asks === true && w.account !== null);
+  return w === undefined || w.account === null
+    ? null
+    : { ...w, account: w.account };
 }
+
+/** Whether two asks are the same ask, for whether its home hears again. */
+const sameAsk = (
+  a: ReturnType<typeof asksOf>,
+  b: ReturnType<typeof asksOf>,
+): boolean =>
+  a === null || b === null
+    ? a === b
+    : a.account === b.account &&
+      a.on === b.on &&
+      a.repoId === b.repoId &&
+      a.thing === b.thing;
 
 /**
  * Keep a session's rest as it's said, with nothing else that keeping it does (keepRest); its home hears
@@ -789,7 +807,7 @@ function setRest(
 ): void {
   const before = asksOf(GoalSql.selectRest(context.sql, live));
   GoalSql.setRest(context.sql, live, rest);
-  if (asksOf(rest) !== before) recordNow(context);
+  if (!sameAsk(asksOf(rest), before)) recordNow(context);
 }
 
 /**

@@ -212,11 +212,13 @@ const messageOf = (m: {
 /**
  * The reader's own conversation with `accountId`: the caller's id, never one a request names, so
  * whoever lists the team reads nobody else's words. A fine-grained token has no message of anyone's,
- * as on the timeline (ViewsOps.wordsSince). Two index seeks, and the chain its home keeps.
+ * as on the timeline (ViewsOps.wordsSince). Two index seeks, a third where it waits for the reader, and
+ * the chain its home keeps.
  */
 function withMeOf(
   access: Tenant.ContextAccess,
   accountId: number,
+  asksReader: boolean,
 ): Listing.WithMe {
   const { sql } = access.context;
   const chain = DirectorySql.selectChain(sql, accountId);
@@ -225,7 +227,13 @@ function withMeOf(
     p.token !== null
       ? undefined
       : TimelineSql.selectLastFrom(sql, accountId, p.id, Listing.MAX_SAID);
-  if (last === undefined) return { chain, last: null, next: null };
+  // What it asked, where it waits for the reader: a third seek, for those rows only.
+  const sent =
+    asksReader && p.token === null
+      ? TimelineSql.selectLastTo(sql, accountId, p.id, Listing.MAX_SAID)
+      : undefined;
+  const asked = sent === undefined ? null : messageOf(sent);
+  if (last === undefined) return { chain, last: null, next: null, asked };
   const next = TimelineSql.selectFirstTo(
     sql,
     accountId,
@@ -237,6 +245,7 @@ function withMeOf(
     chain,
     last: { ...messageOf(last), heardAt: last.heardAt },
     next: next === undefined ? null : messageOf(next),
+    asked,
   };
 }
 
@@ -296,7 +305,13 @@ function listedOf(
       goalWithheld: !knows,
       creatorLeft: told && creatorLeft,
       ...(withMe && reader !== null
-        ? { withMe: withMeOf(access, row.accountId) }
+        ? {
+            withMe: withMeOf(
+              access,
+              row.accountId,
+              told && row.asks?.account === reader,
+            ),
+          }
         : {}),
     };
   });

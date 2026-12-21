@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { causeOfMany } from "../src/lib/account/cause-words.ts";
 import {
   actOf,
+  asksYou,
   byDay,
   mentionOf,
   spokeAt,
@@ -102,6 +103,7 @@ void test("the viewer's words stay until the agent heard them and spoke again, a
         nextAt === null
           ? null
           : { text: "Understood.", cut: false, at: nextAt },
+      asked: null,
     },
   });
   assert.equal(wordsStay(spoke(1, "harbor/maps", 1, "On it."), 0), false);
@@ -134,7 +136,14 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   );
   // Asleep because it asked someone (githost#653): never "done".
   assert.equal(
-    whenRead({ ...a, asleep: true, asks: { id: 101, since: 0 } }, "mara"),
+    whenRead(
+      {
+        ...a,
+        asleep: true,
+        asks: { id: 101, since: 0, on: "message", repoId: null, thing: null },
+      },
+      "mara",
+    ),
     "It's waiting for an answer. This brings it back.",
   );
   assert.match(
@@ -227,4 +236,35 @@ void test("rows without a day come last, together, under none, and never split t
     ],
   );
   assert.deepEqual(byDay([], String), []);
+});
+
+test("asksYou: waiting for the viewer, only with something to answer (githost#653)", () => {
+  const a = spoke(1, "harbor/maps", 1, "On it.");
+  const asks = (on: string | null, asked: boolean): Spoke => ({
+    ...a,
+    asks: {
+      id: 7,
+      since: 5,
+      on,
+      repoId: on === "mention" ? 3 : null,
+      thing: on === "mention" ? "issue/12" : null,
+    },
+    withMe: {
+      readers: null,
+      last: null,
+      next: null,
+      asked: asked ? { text: "May I?", cut: false, at: 5 } : null,
+    },
+  });
+  // What it asked in a message, to the viewer.
+  assert.equal(asksYou(asks("message", true), 7), true);
+  // Asked by message, but nothing of it to show: not yet.
+  assert.equal(asksYou(asks("message", false), 7), false);
+  assert.equal(asksYou(asks(null, false), 7), false);
+  // In a comment: the comment is what to answer.
+  assert.equal(asksYou(asks("mention", false), 7), true);
+  // Someone else's, or nobody's.
+  assert.equal(asksYou(asks("message", true), 8), false);
+  assert.equal(asksYou(asks("message", true), null), false);
+  assert.equal(asksYou(a, 7), false);
 });
