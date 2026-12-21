@@ -550,10 +550,17 @@ void describe("server rendering", () => {
     );
     assert.match(
       text(done),
-      /Parse quoted newlines.*acceptance\/atlas.*Merged in #9.*Read a header row.*Merged in #11/s,
+      /Parse quoted newlines.*acceptance\/atlas.*Merged in pull request #9.*Read a header row.*Merged in pull request #11/s,
     );
     assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
+    // The title goes to the issue, "#9" to the pull request, and its name says so.
+    assert.match(
+      done,
+      /href="\/acceptance\/atlas\/pull\/9"[^>]*><span class="sr-only"[^>]*>pull request <\/span>#9<\/a>/,
+    );
     assert.doesNotMatch(html, /Rotate the signing keys/);
+    // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.
+    assert.doesNotMatch(done, /All activity/);
     // Decisions aren't a githost mechanism: none here.
     assert.doesNotMatch(html, /the secret plan|Approve the CI run/);
     // The words keep the person in charge.

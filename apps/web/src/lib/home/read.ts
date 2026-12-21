@@ -99,27 +99,25 @@ export interface Done {
 /** How many of what got done Home shows; past them, "more" (each owner's Tenant shows as many). */
 export const DONE_SHOWN = 3;
 
-/** Of what the owners' Tenants say got done, the newest DONE_SHOWN in repositories the viewer reads, by name. */
+/** Of what the owners' Tenants say got done, those in repositories the viewer reads now, by name. */
 function doneOf(
   closed: HomeRest.Home["done"]["closed"],
   names: ReadonlyMap<number, string>,
 ): Done[] {
-  return closed
-    .flatMap((c) => {
-      const repo = names.get(c.repository_id);
-      return repo === undefined
-        ? []
-        : [
-            {
-              repo,
-              number: c.issue.number,
-              title: c.issue.title,
-              pull: c.pull_number,
-              at: Date.parse(c.closed_at),
-            },
-          ];
-    })
-    .slice(0, DONE_SHOWN);
+  return closed.flatMap((c) => {
+    const repo = names.get(c.repository_id);
+    return repo === undefined
+      ? []
+      : [
+          {
+            repo,
+            number: c.issue.number,
+            title: c.issue.title,
+            pull: c.pull_number,
+            at: Date.parse(c.closed_at),
+          },
+        ];
+  });
 }
 
 /** What the owners' agents stopped on and spent, in the viewer's days: a call to each owner, and their names. */
@@ -202,6 +200,10 @@ export async function readHome(
   const names =
     readable === UNREAD ? new Map<number, string>() : readable.names;
 
+  const done =
+    totals === null || totals === UNREAD
+      ? []
+      : doneOf(totals.done.closed, names);
   return {
     totals,
     ready: lines,
@@ -214,15 +216,10 @@ export async function readHome(
     readBackTo: saying.readBackTo,
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
-    done:
-      totals === null || totals === UNREAD
-        ? []
-        : doneOf(totals.done.closed, names),
+    done: done.slice(0, DONE_SHOWN),
     doneMore:
-      totals !== null &&
-      totals !== UNREAD &&
-      (totals.done.more ||
-        doneOf(totals.done.closed, names).length < totals.done.closed.length),
+      done.length > DONE_SHOWN ||
+      (totals !== null && totals !== UNREAD && totals.done.more),
     who,
   };
 }
