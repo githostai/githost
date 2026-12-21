@@ -705,6 +705,8 @@ async function nameRepositories(
       "repos: at most " + String(MAX_GRANT_REPOS) + " repositories",
     );
   const { principal, within } = await requireGrantChooser(access);
+  // requireGrantChooser let in only its person owner or an owner of its organization, so a caller who isn't its
+  // person owner is the organization's, and so is the agent: an organization's branch is the narrower either way.
   const person = AccountOps.isPersonOwner(access);
   const ownerLogin = entity.login.split("/")[0] ?? entity.login;
   const first = AgentsSql.selectGrant(sql, entity.accountId);
@@ -718,6 +720,7 @@ async function nameRepositories(
       ? { kind: "person" }
       : {
           kind: "organization",
+          // Every agent has an owner; the type keeps null for accounts that aren't agents.
           id: entity.ownerId ?? 0,
           where: "in " + ownerLogin,
         },
