@@ -343,6 +343,8 @@ export async function startProgram(
           issue: `${full}#${String(issue)}`,
           amount: micro(plan.budget),
           understood: plan.understood ?? "",
+          // Files to write and none written: they were an earlier press's (writeFiles).
+          older: proposal.made.commit === "none" && plan.files.length > 0,
         }),
         role: { program: full, role: LEAD_ROLE },
         fresh: false,

@@ -115,6 +115,8 @@ export function firstMessage(of: {
   readonly issue: string;
   readonly amount: string;
   readonly understood: string;
+  /** AGENTS.md is an earlier press's, with these words as they were then. */
+  readonly older: boolean;
 }): string {
   const understood =
     of.understood.trim() === ""
@@ -136,5 +138,11 @@ What you're starting on, ending in something they'll be able to look at.
 
 They can put any of it right in one sentence, and they don't have to answer anything. You have ${of.amount} for all of this, and so do the agents you start. If what they asked for is much bigger than that buys, say so there, and say what it does buy.
 
-Then carry on without waiting. What they say arrives on the issue.${understood}`;
+Then carry on without waiting. What they say arrives on the issue.${
+    of.older
+      ? `
+
+${AGENTS_FILE} has an earlier version of their words. The issue has them as they are now, so put ${AGENTS_FILE} right first.`
+      : ""
+  }${understood}`;
 }
