@@ -139,7 +139,7 @@ export default async function walk(w: Walk): Promise<void> {
   await open("kiosk");
   check("ten pages first", (await rows().count()) === 10, await rows().count());
   const said = await page.locator("main").innerText();
-  check("no count", !/\b14\b/.test(said));
+  check("the first page says its range", said.includes("1–10 wiki pages"));
   await four("first");
   await page.getByRole("link", { name: "Next" }).click();
   await page.waitForURL(/page=2/);
@@ -147,6 +147,12 @@ export default async function walk(w: Walk): Promise<void> {
     "then the rest",
     (await rows().count()) === all - 10,
     await rows().count(),
+  );
+  check(
+    "the last page says how many in all",
+    (await page.locator("main").innerText()).includes(
+      `11–${String(all)} of ${String(all)} wiki pages`,
+    ),
   );
   check(
     "no page after it",
@@ -175,7 +181,9 @@ export default async function walk(w: Walk): Promise<void> {
   await open("kiosk label:bug");
   check(
     "says what it left out",
-    (await page.locator("main").innerText()).includes("label:bug"),
+    (await page.locator("main").innerText()).includes(
+      "Searched without label:bug, since wiki pages have no labels.",
+    ),
   );
   await four("left-out");
   await open("kiosk repo:harbor/host");
