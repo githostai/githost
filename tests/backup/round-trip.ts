@@ -375,9 +375,26 @@ async function seedRestoreCases(
     `/api/v3/repos/hal/${CASES}/issues/${String(issue.number)}/comments`,
     { body: { body: LEFT_SAID } },
   );
-  await hal.json("POST", `/api/v3/users/${encodeURIComponent(LEFT)}/retire`, {
-    body: {},
-  });
+  const retiring = await hal.req(
+    "POST",
+    `/api/v3/users/${encodeURIComponent(LEFT)}/retire`,
+    { body: {}, ok: [202] },
+  );
+  await retiring.arrayBuffer();
+  // Its retirement ends in its own time: a backup lists it as live until then.
+  const t1 = Date.now();
+  for (;;) {
+    const listed = await admin.req(
+      "GET",
+      `/api/admin/accounts/${encodeURIComponent(LEFT)}`,
+      { ok: [200, 404] },
+    );
+    await listed.arrayBuffer();
+    if (listed.status === 404) break;
+    if (Date.now() - t1 > 30_000)
+      throw new Error(`${LEFT} isn't retired after 30 s`);
+    await new Promise((d) => setTimeout(d, 250));
+  }
   problems.push(...(await leftNamed(hal, "before the backup")));
   return problems;
 }
