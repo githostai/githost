@@ -189,21 +189,4 @@ export default async function walk(w: Walk): Promise<void> {
       },
     }),
   );
-
-  await part("a token's permissions", () =>
-    cut("features-token", "/settings/tokens?new=1", {
-      el: ".token-perms-set legend, .token-perms > li:nth-child(-n+4)",
-      goesOn: true,
-      pad: 0,
-      ready: async (p) => {
-        for (const [key, may] of [
-          ["contents", "write"],
-          ["workflows", "read"],
-          ["pull_requests", "write"],
-          ["issues", "write"],
-        ] as const)
-          await p.locator(`#perm-${key}`).selectOption(may);
-      },
-    }),
-  );
 }
