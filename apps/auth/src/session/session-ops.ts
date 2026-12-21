@@ -592,7 +592,7 @@ function recompact(
     StopSql.selectMark(sql, accountId) !== undefined;
   const stopped = stoppedOf(context, heldAt, open, marked);
   const said = stopped === null ? null : JSON.stringify(stopped);
-  tellWaitsIfChanged(context, row, stopped, marked);
+  tellWaitsIfChanged(context, row, stopped, marked, always === true);
   const moved =
     before.state !== next.state ||
     before.since !== next.since ||
@@ -657,10 +657,12 @@ function tellWaitsIfChanged(
   row: Session.StateRow,
   stopped: Ingest.AgentStopped | null,
   marked: boolean,
+  /** Told as it stands, changed or not: an operator's retell (retellStanding). */
+  always: boolean,
 ): void {
   if (context.entity.type !== "Bot") return;
   const waits = waitsOf(context, stopped, marked);
-  if (waits === row.toldWaits) return;
+  if (!always && waits === row.toldWaits) return;
   const now = Date.now();
   SessionSql.setToldWaits(context.sql, context.entity.accountId, waits);
   QueueSql.enqueue(
@@ -668,6 +670,17 @@ function tellWaitsIfChanged(
     { type: "session/waits", waits, at: now },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
   );
+}
+
+/**
+ * POST /session/retell (api `standing`, for a site administrator): the agent's run told its home, and
+ * why a message to it would wait told its Inbox, as they stand, changed or not. How an operator makes
+ * those copies again, as after a deploy that added one (githost#200): nothing else changes.
+ */
+function retellStanding(access: Account.ContextAccess): void {
+  const { context } = access;
+  if (context.entity.type !== "Bot") return;
+  context.storage.transactionSync(() => recompact(context, undefined, true));
 }
 
 /** The run its home knows of before it's told one: none, on no computer. */
@@ -1882,7 +1895,7 @@ async function startAs(
   // and nothing has been recorded yet, so nothing is left live.
   agent = requireRunnable(context, was.budget);
   live = SessionSql.selectLive(sql, accountId);
-  // One left asleep on a person's own machine, its plugin gone: this start takes over from it.
+  // One asleep on a person's own machine: this start, a window at work, takes over from it (asleepOnMachine).
   const left = live !== undefined && asleepOnMachine(live) ? live : undefined;
   // One asleep on a computer that's gone, still as it was: this start leaves it (leaveLost).
   const lost =
@@ -8024,7 +8037,13 @@ function putListed(
 export type { SessionRenewed as Renewed, SessionRoleAsk as RoleAsk };
 // ---- A session on a person's own machine (githost's plugin, no runner)
 
-/** Left asleep on a person's own machine, its plugin gone: whatever starts next takes over from it. */
+/**
+ * Asleep on a person's own machine: its window went quiet, which may be its plugin gone or only a
+ * window between turns, still taking deliveries. One rule reads it (githost#725): windows settle among
+ * themselves, and nothing nobody pressed for takes one over. So another window of the agent's at work
+ * (a person's start, or a left window's `come_back`) takes over from it, and its own person typing there
+ * takes it back (#315); a goal set or an assignment leaves it be and is heard there.
+ */
 const asleepOnMachine = (session: Session.Val): boolean =>
   session.state === "asleep" && Machine.onMachine(session.runner);
 
@@ -8418,6 +8437,7 @@ export {
   tellLine,
   tellAsleep,
   tellWaits,
+  retellStanding,
   tellStop,
   tellCut,
   tellWaited,

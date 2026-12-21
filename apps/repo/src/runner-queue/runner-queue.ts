@@ -44,6 +44,8 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly capacity: number;
   /** What its next start is. */
   readonly size: AgentSize;
+  /** The image its devcontainer.json named when it was made; left out, the standard one. */
+  readonly image?: AgentImage | undefined;
   readonly idleMinutes: number;
   readonly start: boolean;
   /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */

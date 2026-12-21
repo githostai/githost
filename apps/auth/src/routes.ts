@@ -1220,12 +1220,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespaces",
     accepts: [principal],
-    subrequests: 4,
+    subrequests: 5,
     // Twenty at once, each a runner, a record, its audit entry and its first start; the count reads as many
     // as the person may have (Caps' ceiling), twice.
     rows: { read: 2300, written: 900 },
     summary:
-      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), the branch (1), and the devcontainer.json at its commit, with the image it names (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
   },
   {
     aspect: "codespace",
@@ -2086,6 +2086,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/retell",
+    accepts: [service(["api"], "standing")],
+    subrequests: 0,
+    summary:
+      "The agent's run told its home, and why a message to it would wait told its Inbox, as they stand, changed or not (api's admin retell, for a site administrator; githost#200): each a queued message. Anyone else's account: nothing.",
+    // recompact's own reads and writes, as a move's telling (session/told).
+    rows: { read: 30, written: 12 },
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/heard",
     accepts: [service(["auth"], "inbox/wake")],
     subrequests: 0,
@@ -2512,7 +2523,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
-    rows: { read: 40, written: 16 },
+    // Taken away from three funders, measured at 47 read and 22 written (funders.test): 40 and 16 as
+    // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
+    // queued for its home, and the act each return carries (githost#732).
+    rows: { read: 48, written: 22 },
   },
   {
     aspect: "budget",

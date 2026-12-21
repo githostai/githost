@@ -305,6 +305,7 @@ async function put(
       displayName: c.displayName,
       capacity: AGENT_SIZE_ROOM[c.size],
       size: c.size,
+      ...(c.on === null || c.on.image === null ? {} : { image: c.on.image }),
       idleMinutes: c.idleMinutes,
       start: asked.start,
       standing: { on: c.standingBy, choice: c.choice },
