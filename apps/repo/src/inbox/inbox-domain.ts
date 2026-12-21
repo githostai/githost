@@ -326,7 +326,11 @@ function threadsCursor(
 function asleepOf(body: Json): Inbox.AsleepBody {
   if (!isStr(body.sessionId) || !isInt(body.at))
     return contract("asleep takes {sessionId, at}");
-  return { sessionId: body.sessionId, at: body.at };
+  return {
+    sessionId: body.sessionId,
+    at: body.at,
+    ...(body["again"] === true ? { again: true } : {}),
+  };
 }
 
 function markOf(body: Json): Inbox.MarkBody {
@@ -793,9 +797,11 @@ class InboxDomain extends DurableObject<Env> {
           await SlotsOps.offer(context, at);
           return noContent();
         }
-        asleepOf(await readObject(request));
+        const { again } = asleepOf(await readObject(request));
         const now = context.ports.now();
-        context.storage.transactionSync(() => WakeOps.asleep(context, now));
+        context.storage.transactionSync(() =>
+          WakeOps.asleep(context, now, again === true),
+        );
         // The session's sockets belonged to it: closed, and the plugin reconnects if it lives.
         for (const ws of this.ctx.getWebSockets())
           try {

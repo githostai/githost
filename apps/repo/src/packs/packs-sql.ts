@@ -14,6 +14,7 @@ import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
 import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
 import migration0024 from "../../migrations/packs/0024-receives-one-row.sql";
 import migration0025 from "../../migrations/packs/0025-cover-heads-by-part.sql";
+import migration0026 from "../../migrations/packs/0026-reach-sha256.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -40,6 +41,7 @@ const packsMigrations: readonly Migration[] = [
     name: "cover-heads-by-part",
     sql: migration0025,
   },
+  { aspect: "packs", version: 26, name: "reach-sha256", sql: migration0026 },
 ];
 
 /**
@@ -1082,6 +1084,14 @@ interface Reach {
   readonly seq: number;
 }
 
+/**
+ * The reachable set in force: with the SHA-256 (hex) its scan computed, which the engine checks
+ * what it reads against; undefined for one stored before scans reported it.
+ */
+interface ReachInForce extends Reach {
+  readonly sha256: string | undefined;
+}
+
 /** A Container job, as its swap reads it. */
 interface PackJobVal extends PackJobDef {
   readonly state: PackJobState;
@@ -1116,23 +1126,32 @@ function selectMaxSeq(sql: SqlStorage): number {
 }
 
 /** The reachable set in force, if a scan has stored one. */
-function selectReach(sql: SqlStorage): Reach | undefined {
+function selectReach(sql: SqlStorage): ReachInForce | undefined {
   const [row] = sql
-    .exec<{ key: string; seq: number }>(
-      "SELECT key, seq FROM pack_reach WHERE id = 1",
+    .exec<{ key: string; seq: number; sha256: string | null }>(
+      "SELECT key, seq, sha256 FROM pack_reach WHERE id = 1",
     )
     .toArray();
-  return row;
+  return row === undefined
+    ? undefined
+    : { key: row.key, seq: row.seq, sha256: row.sha256 ?? undefined };
 }
 
-function setReach(sql: SqlStorage, reach: Reach, now: number): void {
+function setReach(sql: SqlStorage, reach: ReachInForce, now: number): void {
   sql.exec(
-    "INSERT INTO pack_reach (id, key, seq, at) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET key = excluded.key, seq = excluded.seq, at = excluded.at",
+    "INSERT INTO pack_reach (id, key, seq, at, sha256) VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET key = excluded.key, seq = excluded.seq, at = excluded.at, sha256 = excluded.sha256",
     reach.key,
     reach.seq,
     now,
+    reach.sha256 ?? null,
   );
 }
+
+/**
+ * In SQL, whether a pack's every mark is a move's: MOVED_TIP or `moved:<tip>`. The others are object
+ * ids (hex) or UNKNOWN_TIP, so a mark starting with anything but "m" is one a read by id mayn't be given.
+ */
+const UNMARKED = "(stray IS NULL OR (',' || stray) NOT GLOB '*,[^m]*')";
 
 /**
  * What a read by id is checked against (engine.ts Readable, less its ids): the set in force, and the
@@ -1143,68 +1162,79 @@ function setReach(sql: SqlStorage, reach: Reach, now: number): void {
  */
 function selectReadable(sql: SqlStorage): {
   reach: string | null;
+  reachSha256?: string | undefined;
   fresh: string[];
 } {
   const reach = selectReach(sql);
-  // Every mark a move's: MOVED_TIP or `moved:<tip>`. The others are object ids (hex) or UNKNOWN_TIP,
-  // so a mark starting with anything but "m" is one a read by id mayn't be given.
-  const readable = "(stray IS NULL OR (',' || stray) NOT GLOB '*,[^m]*')";
   // With a set, only the packs listed since it, unjudged; before any, every one. Either way a range
   // of seq, read by the key.
   const fresh = sql
     .exec<{ key: string }>(
       "SELECT key FROM packs WHERE seq > ?1 AND (?2 OR judged = 0) AND " +
-        readable +
+        UNMARKED +
         " ORDER BY seq",
       reach?.seq ?? 0,
       reach === undefined ? 1 : 0,
     )
     .toArray()
     .map((r) => r.key);
-  return { reach: reach?.key ?? null, fresh };
+  return {
+    reach: reach?.key ?? null,
+    ...(reach?.sha256 === undefined ? {} : { reachSha256: reach.sha256 }),
+    fresh,
+  };
+}
+
+/** A merge's inputs by what vouches for them (selectMergeSides). */
+interface MergeSides {
+  readonly judged: readonly string[];
+  readonly fresh: readonly string[];
+  readonly marked: readonly string[];
 }
 
 /**
  * Which of `inputs` sit on each side of the set in force: those only it may vouch for (judged: one
  * already is, or was listed before the set's roots were copied and held what the scan found
- * unreachable, or wasn't scanned), and those listed since it (fresh), whose objects a read by id is
- * given by their own listing. The rest, listed before and wholly reachable, are on neither. With no
- * set, none is on either. Bounded by `inputs`, a merge's.
+ * unreachable, or wasn't scanned); those listed since it (fresh), whose objects a read by id is given
+ * by their own listing (selectReadable); and those listed since it that vouch for nothing (marked: a
+ * refused push's). The rest, listed before and wholly reachable, are on none. Before any set, each is
+ * fresh or marked. A merge vouches for what it holds only if its every input did, so it's of one side
+ * (JobsOps unmixed). Bounded by `inputs`, a merge's.
  */
 function selectMergeSides(
   sql: SqlStorage,
   inputs: readonly string[],
-): { judged: string[]; fresh: string[] } {
+): MergeSides {
   const reach = selectReach(sql);
-  if (reach === undefined) return { judged: [], fresh: [] };
   const rows = sql
-    .exec<{ key: string; judged: number; fresh: number }>(
-      `SELECT p.key,
-        (p.judged = 1 OR (p.seq <= ?2 AND (l.key IS NULL OR l.unreachable > 0))) AS judged,
-        (p.judged = 0 AND p.seq > ?2) AS fresh
+    .exec<{ key: string; side: keyof MergeSides | null }>(
+      `SELECT p.key, CASE
+          WHEN ?3 AND (p.judged = 1 OR (p.seq <= ?2 AND (l.key IS NULL OR l.unreachable > 0))) THEN 'judged'
+          WHEN p.seq <= ?2 THEN NULL
+          WHEN ${UNMARKED} THEN 'fresh'
+          ELSE 'marked' END AS side
       FROM packs p LEFT JOIN pack_live l ON l.key = p.key
       WHERE p.key IN (SELECT value FROM json_each(?1))
       ORDER BY p.seq`,
       JSON.stringify(inputs),
-      reach.seq,
+      reach?.seq ?? 0,
+      reach === undefined ? 0 : 1,
     )
     .toArray();
-  return {
-    judged: rows.filter((r) => r.judged === 1).map((r) => r.key),
-    fresh: rows.filter((r) => r.fresh === 1).map((r) => r.key),
-  };
+  const of = (side: keyof MergeSides): string[] =>
+    rows.filter((r) => r.side === side).map((r) => r.key);
+  return { judged: of("judged"), fresh: of("fresh"), marked: of("marked") };
 }
 
-/**
- * Whether a merge of `inputs` is one only the set in force may vouch for (PackDef's judged), and
- * whether it takes a pack listed since (selectMergeSides): never both (JobsOps unmixed).
- */
-function selectMergeJudged(
-  sql: SqlStorage,
-  inputs: readonly string[],
-): { judged: boolean; fresh: boolean } {
-  const sides = selectMergeSides(sql, inputs);
-  return { judged: sides.judged.length > 0, fresh: sides.fresh.length > 0 };
+/** Of `keys`, the packs a scan has measured (pack_live), each by its key. */
+function selectScanned(sql: SqlStorage, keys: readonly string[]): string[] {
+  return sql
+    .exec<{ key: string }>(
+      "SELECT key FROM pack_live WHERE key IN (SELECT value FROM json_each(?))",
+      JSON.stringify(keys),
+    )
+    .toArray()
+    .map((r) => r.key);
 }
 
 /** Drop a live pack (a job's input, at its swap), and its scan row. */
@@ -2623,8 +2653,8 @@ export {
   selectReach,
   setReach,
   selectReadable,
-  selectMergeJudged,
   selectMergeSides,
+  selectScanned,
   insertJob,
   insertRemoval,
   selectRemoval,

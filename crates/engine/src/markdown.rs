@@ -6,7 +6,7 @@
 //!
 //! External images never reach a viewer's browser directly: each becomes an unsigned marker on the
 //! host's image proxy (`/-/img/-/<b64url(url)>`). Whoever serves the HTML signs the markers as it
-//! goes out (apps/web/src/lib/image-proxy/sign.ts), and the proxy refuses one nobody signed. So the
+//! goes out (packages/lib/src/image-sign.ts), and the proxy refuses one nobody signed. So the
 //! renderer holds no key, and HTML kept in a cache never outlives its images' URLs.
 
 use crate::highlight;
@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The marker's path prefix, before the URL in base64url. `-` is where a signed path has its
-/// signature (MARKER in apps/web/src/lib/image-proxy/sign.ts, whose test holds the same vector).
+/// signature (MARKER in packages/lib/src/image-sign.ts, whose test holds the same vector).
 pub const IMAGE_MARKER: &str = "/-/img/-/";
 
 fn b64url(data: &[u8]) -> String {

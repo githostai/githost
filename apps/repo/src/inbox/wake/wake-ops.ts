@@ -588,10 +588,14 @@ function letIn(context: Ctx.Context, at: number): void {
   armJudge(context, at);
 }
 
-/** The session slept: what it was handed is offered again, and what waits is judged now. In a transaction. */
-function asleep(context: Ctx.Context, at: number): void {
+/**
+ * The session slept: what it was handed is offered again, and what waits is judged now. `again`: the
+ * agent was stopped and is started again, so the wakes that couldn't reach it meanwhile aren't counted.
+ * In a transaction.
+ */
+function asleep(context: Ctx.Context, at: number, again = false): void {
   Handed.clear(context);
-  WakeSql.slept(context.sql);
+  WakeSql.slept(context.sql, again);
   armJudge(context, at);
 }
 

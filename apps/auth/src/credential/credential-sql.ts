@@ -173,6 +173,19 @@ function touchToken(
   return row === undefined ? undefined : Credential.fromRow(row);
 }
 
+/** Whether one of the account's own tokens was used after `at`: not a session's. A row for each token. */
+function usedSince(sql: SqlStorage, accountId: number, at: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Token WHERE accountId = ? AND kind = 'p' AND lastUsedAt > ? LIMIT 1",
+        accountId,
+        at,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The account's live personal tokens at `now`. */
 function countLiveTokens(
   sql: SqlStorage,
@@ -748,4 +761,5 @@ export {
   MAX_LIVE_TOKENS,
   ENDED_TOKEN_KEEP_MS,
   RETENTION_PAGE,
+  usedSince,
 };

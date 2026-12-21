@@ -324,7 +324,13 @@ function sessions(): Record<
     goal: { repo: "acceptance/atlas", number: Number(id.slice(1)) + 10 },
     ...extra,
   });
+  // Set to an effort Claude Code doesn't know, which it ran at medium without a word (#235).
   const s3 = waiting("s3", {
+    model: "claude-opus-5-5",
+    effort: "hihg",
+    modelFrom: "default",
+    effortFrom: "chosen",
+    ran: { model: "claude-opus-5-5", effort: "medium" },
     state: "asleep",
     since: at - 1_800_000,
     wakeRefused: null,
@@ -348,6 +354,19 @@ function sessions(): Record<
     wakeRefused: null,
     waitsUntil: null,
   });
+  // Asleep on a computer its person stopped: before the stop, and at work as it came.
+  const s10 = waiting("s10", {
+    state: "asleep",
+    runner: "r3",
+    wakeRefused: null,
+    waitsUntil: null,
+  });
+  const s11 = waiting("s11", {
+    state: "asleep",
+    runner: "r3",
+    wakeRefused: "studio was stopped by its person",
+    waitsUntil: null,
+  });
   const s4 = waiting("s4", { unheardAt: at - 900_000 });
   // In a role from a repository ada can't read.
   const s5 = waiting("s5", {
@@ -360,7 +379,7 @@ function sessions(): Record<
   const budget = SESSION_FIXTURES.budgetView.answer.state;
   return {
     [`a${String(AGENT + 1)}`]: {
-      byId: { s1, s2, s3, s4, s6, s7, s8 },
+      byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
     // scout's one session waits for budget: its $5 spent.
