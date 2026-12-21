@@ -139,7 +139,7 @@
   place-items: center;
   min-inline-size: 1.75rem;
   min-block-size: 1.75rem;
-  margin-block: -0.25rem;
+  margin-block: -0.25rem; /* spacing: takes back what the button adds to a line of text */
 }
 .mc-image p {
   margin: 0;
