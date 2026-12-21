@@ -8189,6 +8189,41 @@ describe("an agent's machine (program#394)", () => {
     ]);
   });
 
+  it("names whoever asked as a commit's author, whatever the page said", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const body = { files: ["a"], message: "First" };
+    const res = await SessionClient.machine(
+      { AccountDomain: env.AccountDomain, token: await seal("person") },
+      { accountId: AGENT },
+      "commit",
+      new Request(
+        "https://web/-/machine/commit?path=shop&author_name=hubot&author_name=x&author_email=hubot%40example.com",
+        { method: "PUT", body: JSON.stringify(body) },
+      ),
+    );
+    expect(res.status).toBe(204);
+    const sent = (await sentTo(env.RunnerQueueDomain, "rr1")).filter((s) =>
+      s.path.startsWith("/machine/commit"),
+    );
+    expect(sent.map((s) => [s.method, s.body])).toEqual([["PUT", body]]);
+    const search = new URL(sent[0]?.path ?? "", "https://queue").searchParams;
+    expect(search.get("path")).toBe("shop");
+    expect(search.getAll("author_name")).toEqual(["mona"]);
+    expect(search.getAll("author_email")).toEqual([
+      `${String(ACCOUNTS.person)}+mona@noreply.127.0.0.1`,
+    ]);
+    const acts = await inAccount(AGENT, (c) =>
+      AuditSql.selectAfter(c.sql, 0, 50)
+        .map((r) => r.entry)
+        .filter((e) => e.what === "machine"),
+    );
+    expect(acts.map((e) => [e.who?.id, e.after?.["op"]])).toEqual([
+      [ACCOUNTS.person, "change"],
+    ]);
+  });
+
   it("opens for a person in its chain, never a site administrator; on someone's Claude login, only for them", async () => {
     await world();
     const id = await started();

@@ -281,6 +281,24 @@ interface InboundRunnerMachineMessage {
 }
 
 /**
+ * A person's own codespace changed: its machine's state, or whether Claude Code is signed in there
+ * (RunnerQueue's machine-ops.ts). To its person's Account, whose record of it takes the newest by `at`.
+ */
+interface InboundRunnerCodespaceMessage {
+  readonly kind: "runner/codespace";
+  readonly ownerId: number;
+  readonly runner: string;
+  readonly state: MachineState;
+  /** Why it failed, in words its person reads; null otherwise, or when nobody knows. */
+  readonly why: string | null;
+  /** Null: its machine hasn't said. */
+  readonly signedIn: boolean | null;
+  /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
+  readonly standing: { readonly on: boolean; readonly choice: number };
+  readonly at: number;
+}
+
+/**
  * A computer's socket to githost opened, or its last one closed (RunnerQueue's link/told-actor.ts): its
  * owner's Account keeps it, for the list of runners and the pick of one.
  */
@@ -729,6 +747,25 @@ function isRunnerMachineMessage(v: unknown): v is InboundRunnerMachineMessage {
   );
 }
 
+/** Is `v` a codespace's change, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerCodespaceMessage(
+  v: unknown,
+): v is InboundRunnerCodespaceMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/codespace" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    isMachineState(v["state"]) &&
+    (v["why"] === null || typeof v["why"] === "string") &&
+    (v["signedIn"] === null || typeof v["signedIn"] === "boolean") &&
+    isRecord(v["standing"]) &&
+    typeof v["standing"]["on"] === "boolean" &&
+    isBytes(v["standing"]["choice"]) &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a computer's socket opening or closing, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
   return (
@@ -882,6 +919,7 @@ export type {
   InboundKeptWork as KeptWork,
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
+  InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
   InboundRunnerLinkMessage as RunnerLinkMessage,
   InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
@@ -922,6 +960,7 @@ export {
   isWakeQueueMessage,
   isRunnerDiskMessage,
   isRunnerMachineMessage,
+  isRunnerCodespaceMessage,
   isRunnerLinkMessage,
   isRunnerSaidMessage,
   isRunnerBackMessage,

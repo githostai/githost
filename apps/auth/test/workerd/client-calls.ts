@@ -63,6 +63,8 @@ import {
 } from "./client-replay.ts";
 import type { Fixture } from "../fixtures/fixture.ts";
 import * as CodespacesClient from "../../src/codespaces/codespaces-client.ts";
+import * as AuditClient from "../../src/audit/audit-client.ts";
+import type * as AuditSignIns from "../../src/audit/audit-sign-ins.ts";
 import type * as CodespacesOps from "../../src/codespaces/codespaces.ts";
 
 const CALLS = {
@@ -1213,6 +1215,14 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return PlanClient.getBilling(access, ref);
+  },
+  "POST /audit/sign-ins": (
+    f: Fixture<AuditSignIns.SignInChangesBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AuditClient.postSignInChanges(access, ref, f.body);
   },
   "POST /billing/checkout": (
     f: Fixture<Plan.BillingCheckoutBody, unknown>,

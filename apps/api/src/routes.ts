@@ -894,18 +894,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/user/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 6,
+    subrequests: CALLER_CALLS + 10,
     summary:
-      "GitHub's codespaces, as the caller's agents' machines they may open (program#394): ?repository_id= (the directory, 1), the person's GET /codespaces (1), the agents' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
+      "GitHub's codespaces, as the caller's agents' machines they may open (program#394): ?repository_id= (the directory, 1), the person's organizations (1), the listing of each owner they belong to, their own first (≤ 4, at once), the owners' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 6,
+    subrequests: CALLER_CALLS + 10,
     summary:
-      "The caller's agents' machines whose latest goal is in this repository: the repository as the caller reads it (2), the person's GET /codespaces?repo= (1), names and the repositories the caller reads (3). rest listOwnCodespaces.",
+      "The caller's agents' machines whose latest goal is in this repository: the repository as the caller reads it (2), the person's organizations (1), each owner's listing for it (≤ 4), names and the repositories the caller reads (3). rest listOwnCodespaces.",
   },
   {
     aspect: "rest",
@@ -1164,6 +1164,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "The organization's repositories the caller reaches, newest first unless sorted, Link-paged: rest orgRepos (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/agents/now",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "What an organization's agents are doing, the same for anyone: the newest each said in the last day about its public repositories that show their statuses, newest first. ?page=, ?per_page= (30, at most 100), of at most 100 agents. Signed out, charged to the address's own limit for this (NowLimiter). The organization (1), the copy everyone shares, up to 5 seconds old (1), and on a miss its Tenant's GET /statuses/shown (1), the names (1) and keeping it (1).",
   },
   {
     aspect: "rest",
@@ -2146,7 +2155,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{id, name, full_name}: a deleted repository live again, by its admin, by id (its name is hidden): rest restoreDeletedRepo (the Repo's POST /restore 1, its owner's login 1). 409 while the delete is still settling, 404 once it's gone for good, 403 when the payer has no room.",
+      "{id, name, full_name}: a deleted repository live again, by its owner, an owner of its organization, or whoever deleted it while they could still delete it; 404 to anyone else: rest restoreDeletedRepo (the Repo's POST /restore 1, its owner's login 1). 409 while the delete is still settling, 404 once it's gone for good, 403 when the payer has no room.",
   },
   {
     aspect: "rest",
@@ -2435,6 +2444,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 7,
     summary:
       "{organization?, name?, default_branch_only?}: a fork under the caller or an org, made by repo's service on S(api, create) on the caller's seal: rest createFork (≤7). 202 with the repository; 422 a name taken, 403 another's account or over the limit, 404 a parent the caller can't read, 409 retry.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/restore",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{id, name, full_name}: POST /deleted-repos/:id/restore by the name it was deleted under: rest restoreRepoNamed (the directory 1, then restoreDeletedRepo's 2).",
   },
   {
     aspect: "rest",

@@ -23,6 +23,7 @@ import migration0030 from "../../../migrations/reach/0030-invitations-by-repo.sq
 import migration0031 from "../../../migrations/reach/0031-keys-by.sql";
 import migration0032 from "../../../migrations/reach/0032-grant-before-end.sql";
 import migration0033 from "../../../migrations/reach/0033-team-ranks.sql";
+import migration0034 from "../../../migrations/reach/0034-brought-by.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -103,6 +104,7 @@ const reachMigrations: readonly Migration[] = [
   },
   // After access-set's: its fill reads places as they stand once those migrations have run.
   { aspect: "reach", version: 33, name: "team-ranks", sql: migration0033 },
+  { aspect: "reach", version: 34, name: "brought-by", sql: migration0034 },
 ];
 
 const RANKED: readonly Reach.Role[] = [
@@ -450,14 +452,31 @@ function lowestRank(
 /** A signed-out reader's rank: read on a public repository, nothing else. */
 const PUBLIC_RANK: RankSql = { sql: TERMS.public.sql, args: [] };
 
+/**
+ * The one `repos` row `r` a rank is read over: `repoId`'s own, or, for one that's deleted (its row left
+ * with the listing, its grants kept for a restore), what a rank reads of that row, from its owner.
+ */
+function rankedRow(
+  repoId: number,
+  deletedOwner: number | undefined,
+): { readonly from: string; readonly args: readonly number[] } {
+  return deletedOwner === undefined
+    ? { from: "repos r WHERE r.repo_id = ?", args: [repoId] }
+    : {
+        from: "(SELECT ? AS repo_id, ? AS owner_id, 'private' AS visibility) r",
+        args: [repoId, deletedOwner],
+      };
+}
+
 /** An account's own rank on one repository (0 when the repository isn't here). */
 function rankOn(
   sql: SqlStorage,
   repoId: number,
   accountId: number,
   options: RankOptions,
+  deletedOwner?: number,
 ): number {
-  return chainRankOn(sql, repoId, [accountId], options);
+  return chainRankOn(sql, repoId, [accountId], options, deletedOwner);
 }
 
 /** A signed-out reader's rank on one repository: read when it's public, else 0 (0 when it isn't here). */
@@ -477,13 +496,15 @@ function chainRankOn(
   repoId: number,
   accounts: readonly number[],
   options: RankOptions,
+  deletedOwner?: number,
 ): number {
   const rank = lowestRank(accounts, options);
+  const on = rankedRow(repoId, deletedOwner);
   const row = sql
     .exec<{ readonly rank: number }>(
-      "SELECT " + rank.sql + " AS rank FROM repos r WHERE r.repo_id = ?",
+      "SELECT " + rank.sql + " AS rank FROM " + on.from,
       ...rank.args,
-      repoId,
+      ...on.args,
     )
     .toArray()[0];
   return row?.rank ?? 0;
@@ -504,26 +525,24 @@ function judgedOn(
   sql: SqlStorage,
   repoId: number,
   accounts: readonly number[],
+  deletedOwner?: number,
 ): Judged {
   const options = { public: false, direct: true } as const;
   const id = accounts[0] ?? 0;
   const person = accounts.find((x) => !isAgentId(x));
   if (!isAgentId(id) || person === undefined) {
-    const lowest = chainRankOn(sql, repoId, accounts, options);
+    const lowest = chainRankOn(sql, repoId, accounts, options, deletedOwner);
     return { lowest, own: lowest };
   }
   const own = agentRank(id, options);
   const cap = reachRank(options);
+  const on = rankedRow(repoId, deletedOwner);
   const row = sql
     .exec<{ readonly own: number; readonly cap: number }>(
-      "SELECT " +
-        own.sql +
-        " AS own, " +
-        cap.sql +
-        " AS cap FROM repos r WHERE r.repo_id = ?",
+      "SELECT " + own.sql + " AS own, " + cap.sql + " AS cap FROM " + on.from,
       ...own.args,
       ...cap.args(person),
-      repoId,
+      ...on.args,
     )
     .toArray()[0];
   return row === undefined
@@ -1499,6 +1518,8 @@ const ACCESS_COLUMNS =
 /**
  * `giverRoot`: where an agent gave it, the first agent of its tree (the one a person made); else null.
  * `givenAt`: past every live mark (timeAfterMarks), so one of their leaving never takes what's given since.
+ * `broughtBy`: the person who brought their own agent here, writing and not administering (githost#648), who
+ * never lifts a removal; null for anyone else's role, which does.
  */
 function putAccess(
   sql: SqlStorage,
@@ -1507,19 +1528,22 @@ function putAccess(
   grant: Reach.GrantPut,
   givenAt: number,
   giverRoot: number | null = null,
+  broughtBy: number | null = null,
 ): AccessRow {
-  sql
-    .exec(
-      "DELETE FROM shut_out WHERE repo_id = ? AND account_id = ? RETURNING repo_id",
-      repoId,
-      accountId,
-    )
-    .toArray();
+  if (broughtBy === null)
+    sql
+      .exec(
+        "DELETE FROM shut_out WHERE repo_id = ? AND account_id = ? RETURNING repo_id",
+        repoId,
+        accountId,
+      )
+      .toArray();
   return sql
     .exec<AccessRow>(
-      "INSERT INTO access (repo_id, account_id, role, refs, paths, given_at, giver_root) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO access (repo_id, account_id, role, refs, paths, given_at, giver_root, brought_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (repo_id, account_id) DO UPDATE SET role = excluded.role, " +
-        "refs = excluded.refs, paths = excluded.paths, given_at = excluded.given_at, giver_root = excluded.giver_root RETURNING " +
+        "refs = excluded.refs, paths = excluded.paths, given_at = excluded.given_at, giver_root = excluded.giver_root, " +
+        "brought_by = excluded.brought_by RETURNING " +
         ACCESS_COLUMNS,
       repoId,
       accountId,
@@ -1528,8 +1552,46 @@ function putAccess(
       grant.paths === null ? null : JSON.stringify(grant.paths),
       givenAt,
       giverRoot,
+      broughtBy,
     )
     .one();
+}
+
+/** Most agents one person brings to one repository (githost#648): past it, an administrator gives the role. */
+const MAX_BROUGHT = 20;
+
+/** How many agents `personId` brought to the repository, other than `agentId`: by access_brought. */
+function broughtElse(
+  sql: SqlStorage,
+  repoId: number,
+  personId: number,
+  agentId: number,
+): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT count(*) AS n FROM access INDEXED BY access_brought WHERE brought_by = ? AND repo_id = ? AND account_id <> ?",
+      personId,
+      repoId,
+      agentId,
+    )
+    .one().n;
+}
+
+/** Whether `accountId`'s row on the repository is one its person brought (githost#648). */
+function isBrought(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 AS found FROM access WHERE repo_id = ? AND account_id = ? AND brought_by IS NOT NULL",
+        repoId,
+        accountId,
+      )
+      .toArray().length > 0
+  );
 }
 
 function removeAccess(
@@ -2945,6 +3007,7 @@ export type {
   TeamRow,
 };
 export {
+  MAX_BROUGHT,
   setEndedAt,
   deleteMadeRepo,
   deleteMadeRepos,
@@ -3137,7 +3200,8 @@ function heldAll(sql: SqlStorage, accountId: number): number {
  * Whether link `i` of `accounts` (a principal, then its chain) counts as itself on `repoId` in a
  * required review: a person, an agent a person made, one that owns the repository, or one whose role
  * there (the row that decides, as agentRank reads it) was given by someone outside its own tree of
- * agents. What it got from that tree, as it was made or later, isn't one.
+ * agents. What it got from that tree, as it was made or later, isn't one; nor is an agent its own
+ * person brought here, writing and not administering (brought_by), which counts as that person.
  */
 function countsItself(
   sql: SqlStorage,
@@ -3147,7 +3211,22 @@ function countsItself(
 ): boolean {
   const id = accounts[i] ?? 0;
   const maker = accounts[i + 1];
-  if (!isAgentId(id) || maker === undefined || !isAgentId(maker)) return true;
+  if (!isAgentId(id) || maker === undefined) return true;
+  // Brought by its own person, who only writes here (githost#648): it counts as them until an administrator
+  // gives it a role of its own, which clears brought_by.
+  if (
+    !isAgentId(maker) &&
+    sql
+      .exec(
+        "SELECT 1 AS found FROM access WHERE repo_id = ? AND account_id = ? AND brought_by = ?",
+        repoId,
+        id,
+        maker,
+      )
+      .toArray().length > 0
+  )
+    return false;
+  if (!isAgentId(maker)) return true;
   const outside = (x: string): string =>
     "(" +
     x +
@@ -3234,6 +3313,8 @@ function exceptionsMissing(
 }
 
 export {
+  broughtElse,
+  isBrought,
   countsAt,
   exceptionsMissing,
   heldAll,

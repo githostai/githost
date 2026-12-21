@@ -97,6 +97,7 @@ import * as WikiTextSql from "./wiki-text/wiki-text-sql.ts";
 import * as StatusAroundOps from "./status/status-around-ops.ts";
 import * as StatusBackupOps from "./status/status-backup-ops.ts";
 import * as StatusOps from "./status/status-ops.ts";
+import * as StatusShownOps from "./status/status-shown-ops.ts";
 import * as Listing from "./listing/listing.ts";
 import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
@@ -1365,6 +1366,9 @@ class TenantDomain extends DurableObject<Env> {
             ...(url.searchParams.get("asker") === null
               ? {}
               : { asker: requiredIntParam(url, "asker") }),
+            ...(url.searchParams.get("deletedOwner") === null
+              ? {}
+              : { deletedOwner: requiredIntParam(url, "deletedOwner") }),
           }),
         );
       }
@@ -2248,7 +2252,7 @@ class TenantDomain extends DurableObject<Env> {
     switch (key) {
       case "POST /statuses": {
         const def = StatusOps.parseBody(await readObject(request));
-        return json(StatusOps.say(access, def, Date.now()), 201);
+        return json(await StatusOps.say(access, def, Date.now()), 201);
       }
       case "GET /statuses": {
         const agentId = idParam("accountId");
@@ -2269,6 +2273,8 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
+      case "GET /statuses/shown":
+        return json(StatusShownOps.shown(access.context, Date.now()));
       case "GET /statuses/backup":
         return json(await StatusBackupOps.page(access, idParam("after") ?? 0));
       case "POST /statuses/backup": {

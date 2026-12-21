@@ -964,7 +964,14 @@ async function agentRoutes(
         login: `${owner}/${name}`,
       };
       return new Response(
-        JSON.stringify({ agent, token: token(agent.accountId) }),
+        // As auth answers (githost#648): every repository named was given.
+        JSON.stringify({
+          agent,
+          token: token(agent.accountId),
+          chain: [],
+          notGiven: [],
+          takesPart: [],
+        }),
         { status: 201, headers: { "content-type": "application/json" } },
       );
     }
@@ -1186,7 +1193,11 @@ const SETTINGS = {
   providers: [],
 };
 
-/** Two releases on: the older of the two fixes a fault this one has. A PUT keeps whether it looks. */
+/**
+ * Two releases on: the older of the two fixes a fault this one has. It heard an hour ago until it's turned off.
+ * Turned back on, it has heard nothing for five days, as one left off that long would have.
+ */
+let offOnce = false;
 const VERSION = {
   commit: "0123456789ab",
   deployedAt: Date.UTC(2026, 11, 1),
@@ -1257,11 +1268,15 @@ export default {
       return new Response(null, { status: 204 });
     if (request.method === "GET" && path === "/service/version")
       return json(
-        JSON.stringify({ ...VERSION, heardAt: Date.now() - 3_600_000 }),
+        JSON.stringify({
+          ...VERSION,
+          heardAt: Date.now() - (offOnce ? 5 * 86_400_000 : 3_600_000),
+        }),
       );
     if (request.method === "PUT" && path === "/service/version") {
       const { reading } = (await request.json()) as { reading: boolean };
       VERSION.reading = reading;
+      if (!reading) offOnce = true;
       return json(JSON.stringify({ reading }));
     }
     if (request.method === "PUT" && path === "/service/signin/instance")

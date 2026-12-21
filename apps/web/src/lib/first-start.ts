@@ -44,16 +44,19 @@ export function firstStart(q: {
   const said = new Set(q.without.map(lower));
   const own = q.person === null ? null : `${lower(q.person)}/`;
   const works = q.may?.works.says ?? null;
+  // Only what its grant names is said: an address can name anything. The whole list, since an organization's agent's
+  // sentence names none ("works everywhere it has a role").
+  const named = q.may?.named ?? [];
   const shutOut =
     has === null
       ? []
-      : (works?.repos ?? []).filter(
+      : named.filter(
           (r) =>
             !has.has(lower(r)) &&
             ((own !== null && lower(r).startsWith(own)) || said.has(lower(r))),
         );
   const joins = new Set(q.part.map(lower));
-  const takesPart = (works?.repos ?? []).filter(
+  const takesPart = named.filter(
     (r) =>
       joins.has(lower(r)) &&
       has?.has(lower(r)) !== true &&
@@ -62,7 +65,9 @@ export function firstStart(q: {
   const left = (works?.repos ?? []).filter(
     (r) => !shutOut.includes(r) && !takesPart.includes(r),
   );
+  // Every repository its sentence named is said below instead; one that names none ("everywhere it has a role") stays.
   const none =
+    (works?.repos.length ?? 0) > 0 &&
     shutOut.length + takesPart.length > 0 &&
     left.length + (works?.more ?? 0) === 0;
   return {

@@ -189,14 +189,15 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo", "auth"], "audit")],
     subrequests: 0,
     summary:
-      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names}]}. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
+      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?}]}, `signIn` the email of the way to sign in an entry is about. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
     // Its items are the entries (2 read, 6 written: the row, its four indexes and the sequence) and the
-    // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it).
+    // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
+    // the emails of how a person signs in, the same.
     rows: {
       read: 2,
       // The day's check of the names, queued with the first (audit-names.ts).
       written: 4,
-      each: { read: 3, written: 6, most: 2 * AUDIT_COPIES },
+      each: { read: 3, written: 6, most: 3 * AUDIT_COPIES },
     },
   },
   {
@@ -1866,10 +1867,23 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/statuses",
     accepts: [principal, service(FRONTS, "status")],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "An agent says what it's on, at its home: {text, issue, copies}, its own words with the issue they're for (or null) and the other repositories they name that are to have a copy (ids, at most 4), with who, when and (on a session's own token) the session added. 201 the status. 403 for anyone but an agent, 404 for one homed elsewhere.",
+      "An agent says what it's on, at its home: {text, issue, copies}, its own words with the issue they're for (or null) and the other repositories they name that are to have a copy (ids, at most 4), with who, when and (on a session's own token) the session added. In an organization, one about a public repository also keeps whether all it names was public then (the directory, 1), for GET /statuses/shown. 201 the status. 403 for anyone but an agent, 404 for one homed elsewhere.",
     rows: { read: 20, written: 12 },
+  },
+  {
+    aspect: "status",
+    method: "GET",
+    path: "/statuses/shown",
+    // Nobody's in particular: it's the same list for a member, a stranger and a copy kept for both.
+    accepts: [service(["api"], "shown")],
+    subrequests: 0,
+    summary:
+      "What an organization's agents are doing, for anyone: {statuses: [{id, at, agentId, text, issue}]}, the newest each said in the last day, newest first, at most 100 agents. Only those whose words name this organization's repositories alone, each public when it was said and public and showing its statuses now, by an agent with a role in its issue's. Nothing says what's left out. It looks at the newest 300 that could be shown.",
+    // 1,215 read at its most, 300 statuses and 100 agents' roles after a day of 1,100 (tenant-domain.test.ts),
+    // and a fifth. api keeps one copy for everyone, so it's asked at most every 5 seconds in each place.
+    rows: { read: 1500, written: 0 },
   },
   {
     aspect: "status",
