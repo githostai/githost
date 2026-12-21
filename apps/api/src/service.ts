@@ -98,6 +98,7 @@ import type { Bindings, Env } from "./cloudflare.ts";
 import { Budget, budgeted } from "@githost/lib/subrequest-budget";
 import { exportReader } from "./admin/instance-export.ts";
 import { restoreWriter } from "./admin/instance-restore.ts";
+import { answerSeen } from "./rest/unseen.ts";
 import { apiMaxSubrequests } from "./routes.ts";
 import { mediaTypeFor, planLimitResponse } from "./rest/rest-http.ts";
 import { stampCredential } from "./rest/credential-http.ts";
@@ -458,6 +459,17 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       ? await AdminRepos.getReclaimState(call, repo)
       : routing.request.method === "POST"
         ? await AdminRepos.postReclaim(call, repo)
+        : notAllowed();
+  if (
+    s.length === 3 &&
+    area === "repos" &&
+    repo !== undefined &&
+    kept === "retell"
+  )
+    return get
+      ? await AdminRepos.getRetell(call, repo)
+      : routing.request.method === "POST"
+        ? await AdminRepos.postRetell(call, repo)
         : notAllowed();
   if (
     s.length === 3 &&
@@ -2878,13 +2890,15 @@ async function answerApiRequest(
         await answerStranger(
           request,
           url,
-          await routeApiService({
-            env,
-            directory,
-            url,
-            path: url.pathname,
-            request,
-          }),
+          await answerSeen({ env, directory, url, request }, () =>
+            routeApiService({
+              env,
+              directory,
+              url,
+              path: url.pathname,
+              request,
+            }),
+          ),
         ),
       ),
       after,

@@ -40,6 +40,9 @@ and not the machine, because reaching an agent brings it back whatever its machi
    lists and REST, whose run is `status: "queued"`.
 5. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
 6. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
+7. **Waiting for you** (or for someone else, by name): between turns too, and it said it can't go on without that
+   person's answer (`asks` on what its rest waits on). Only the agent says so. githost can't tell a question from a report,
+   so a message without it never reads as waiting.
 
 Lists learn a turn's end later than the agent's own page. Its home is told once the agent has been between turns for 45
 seconds (`RESTING_TOLD_MS`, auth's `session/resting`), and told at once when the next turn starts, so the short gaps of a
@@ -99,6 +102,13 @@ all.
   doesn't know says nothing, since nothing is better than a guess. The overview names and links the pull request, run or
   repository it waits on, for a reader who can read that repository; for anyone else it's left out, so the page never says
   that a private one exists. Its session and messages pages don't name them.
+- **What it wrote to you last**, with nothing back from you since, is in the header too, linked to the whole message below.
+  Under "Waiting for you" it stays until you answer. Under "Done for now" it goes once you've read it, which the page
+  takes an earlier visit to be (`SinceLooked.astro`, by browser).
+  It stops at the message's first list, unless the words lead into it (`gist`, `lib/feedrows.ts`).
+- **While it waits for you, the way on is your answer.** The header has **Answer**, which goes to the box, in place of
+  Wake, and opening the page doesn't wake it: without the answer that would only spend. A repository it's meant to work in
+  and has no role in is named there too, since that may be what stopped it.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
 - **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,
@@ -214,13 +224,18 @@ says who spoke, and a press brings them in. Words taken back leave at once.
 ## Writing to an agent
 
 **The box says who can read what you write,** by name, between the words and Send: you, the agent, and everyone it answers
-to (`lib/account/readers.ts`). If that list changes while you're writing, the send is refused, your words stay, and the
+to, with why before who ("Only you, maps and those it answers to can read this: lead.", `lib/account/readers.ts`). New
+readers counted eight names right but couldn't tell what they were to the agent
+([#599](https://githost.ai/githost/githost/issues/599)). If that list changes while you're writing, the send is refused, your words stay, and the
 new list is shown. The box says who can _read_ them and never who can write, since anyone who can see an agent may write
 to it.
 
 **A message is private and a comment isn't,** so the box has a tab for each and each says who reads it. Neither is
 suggested over the other.
 
+- **The box says when the agent reads it,** above Send: after the step it's on, or that writing brings it back. New
+  readers knew who could read a message and asked, every one of them, when the agent would
+  ([#599](https://githost.ai/githost/githost/issues/599)).
 - **Sending never starts an agent that someone stopped.** The words wait, and Start is its own button.
 - **"Not heard yet" becomes "Heard"** once the agent has taken them. Nothing links what an agent sent to what it was told,
   so the page claims only the order: the first thing it said after it heard you.

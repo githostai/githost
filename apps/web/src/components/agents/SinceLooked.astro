@@ -40,6 +40,9 @@ const { agent } = Astro.props;
     const was = last !== null && now - last < VISIT ? began : last;
     // Again whenever the page has been written again (KeepsUp): what it drew carries no marks.
     const mark = (was: number): void => {
+      // The header's "Wrote to you" lasts until it's been read, which an earlier visit was.
+      const wrote = document.querySelector<HTMLElement>("[data-wrote-at]");
+      if (wrote !== null) wrote.hidden = Number(wrote.dataset["wroteAt"]) <= was;
       const rows = [...document.querySelectorAll<HTMLElement>("[data-at]")].filter((r) => Number(r.dataset["at"]) > was);
       const counts = new Map<string, number>();
       for (const r of rows) {

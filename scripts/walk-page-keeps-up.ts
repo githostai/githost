@@ -59,9 +59,12 @@ export default async function walk(w: Walk): Promise<void> {
     disk_free: 182_400_000_000,
     budgets: true,
   });
-  /** The computer's next job, waited for as githostd would. */
+  /**
+   * The computer's next job, waited for as githostd would: up to a minute, as long as reaching an
+   * agent takes at worst (REACH.worstMs), since a wake goes through a queue first.
+   */
   const job = async (kind: string): Promise<J | null> => {
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 120; i++) {
       const got = (await R("POST", "/jobs/take", { wait: 0 })).body.job as
         | J
         | null
@@ -179,6 +182,6 @@ export default async function walk(w: Walk): Promise<void> {
     native_id: native,
     workdir: "/srv/githostd/agents/tidewater",
   });
-  await says("it's working again", /Working/);
+  await says("it's working again", /Working/, 60_000);
   await four("keeps-up-5-working");
 }
