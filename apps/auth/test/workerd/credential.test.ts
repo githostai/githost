@@ -177,13 +177,22 @@ describe("rotating a token", () => {
 describe("rotating an agent's full-access token", () => {
   it("is the agent's own to do", async () => {
     await makeWorld(AGENTS_FIXTURES.narrowGrant);
-    await rawToken("agent", "personal", "agent");
+    const token = await rawToken("agent", "personal", "agent");
+    const verified = await stubOf("agent").fetch("https://auth/verify", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ aud: ["auth"], rid: "test", meter: null }),
+    });
+    const { seal } = await verified.json<Credential.Verified>();
     const rotated = await stubOf("agent").fetch(
       "https://auth/tokens/t-personal/rotate",
       {
         method: "POST",
         headers: {
-          Authorization: "Bearer " + (await principalSeal("agent", "full")),
+          Authorization: "Bearer " + String(seal),
         },
       },
     );
@@ -251,8 +260,25 @@ describe("making a person's full-access token", () => {
 
   it("makes one on their full-access token's text and a session it opened, never a fine-grained token's", async () => {
     await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
+    // Which token made it, as its row keeps it (architect's ask: so a line of them can be found).
+    const madeWithId = async (response: Response): Promise<unknown> => {
+      expect(response.status).toBe(201);
+      const made = await response.json<Credential.TokenCreated>();
+      return await runInDurableObject(stubOf("person"), (_i, state) => {
+        const row = state.storage.sql
+          .exec<{ madeWith: string | null; madeWithId: string | null }>(
+            "SELECT madeWith, madeWithId FROM Token WHERE tokenId = ?",
+            made.view.tokenId,
+          )
+          .one();
+        return { madeWith: row.madeWith, madeWithId: row.madeWithId };
+      });
+    };
     const full = await rawToken("person", "personal", "person");
-    expect(await statusOf(await makeFull("person", full))).toBe(201);
+    expect(await madeWithId(await makeFull("person", full))).toEqual({
+      madeWith: "token",
+      madeWithId: "t-personal",
+    });
     const fine = await rawToken("person", "fine-grained", "person");
     expect(await statusOf(await makeFull("person", fine))).toBe(403);
     const opened = await stubOf("person").fetch("https://auth/sessions", {
@@ -260,7 +286,16 @@ describe("making a person's full-access token", () => {
       headers: { Authorization: "Bearer " + full },
     });
     const { session } = await opened.json<Credential.SessionOpened>();
-    expect(await statusOf(await makeFull("person", session))).toBe(201);
+    expect(await madeWithId(await makeFull("person", session))).toEqual({
+      madeWith: "token",
+      madeWithId: "t-personal",
+    });
+    // Signed in, no token made it.
+    const own = await rawToken("person", "session", "person");
+    expect(await madeWithId(await makeFull("person", own))).toEqual({
+      madeWith: "signed-in",
+      madeWithId: null,
+    });
   });
 
   it("refuses an agent, its token and a session that token opened", async () => {

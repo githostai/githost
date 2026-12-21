@@ -35,6 +35,10 @@ pub struct Agent {
     /// calls is refused at githost's door. Not said: Claude Code's own.
     #[serde(default)]
     pub small_model: Option<String>,
+    /// The model Claude Code goes on with where Claude refuses the session's own: said only on
+    /// githost's default that nobody chose, which some organizations can't use.
+    #[serde(default)]
+    pub fallback_model: Option<String>,
 }
 
 fn yes() -> bool {

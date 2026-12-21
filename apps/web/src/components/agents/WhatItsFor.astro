@@ -31,6 +31,7 @@ const { bio, short, action, mayChange, typed } = Astro.props;
       <details class="wf-open" open={typed !== null}>
         <summary>{bio === "" ? `Say what ${short} is for…` : <>Change<span class="sr-only"> what {short} is for</span>…</>}</summary>
         <form class="wf-form" method="post" action={action}>
+          <input type="hidden" name="bio_was" value={bio} />
           <label for="bio">What {short} is for</label>
           <input id="bio" name="bio" type="text" maxlength={BIO_MAX} autocomplete="off" value={typed ?? bio} aria-invalid={typed !== null ? "true" : undefined} aria-describedby={typed !== null ? "bio-hint bio-long" : "bio-hint"} />
           {typed !== null && <p class="wf-long" id="bio-long">That's {typed.length} characters: it holds {BIO_MAX} at most.</p>}
