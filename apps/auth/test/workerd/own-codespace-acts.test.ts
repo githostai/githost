@@ -1313,6 +1313,7 @@ describe("what a codespace's machine makes ready", () => {
   const anyName: unknown = expect.any(String);
   const noreply: unknown = expect.stringMatching(/^\d+\+[\w-]+@noreply\./);
   const git = { name: anyName, email: noreply };
+  const login: unknown = expect.stringMatching(/^[\w-]+$/);
   const setup = { devcontainer: { postCreateCommand: "pnpm install" } };
 
   it("is its repository's branch, and the setup its person said to run at the commit they saw", async () => {
@@ -1322,7 +1323,7 @@ describe("what a codespace's machine makes ready", () => {
     const on = { repoId: REPO, ref: "main" };
     expect(await asked(c.id, "person")).toEqual({
       status: 200,
-      body: { name: "harbor-1", git, on, refused: null, ...setup },
+      body: { name: "harbor-1", login, git, on, refused: null, ...setup },
     });
     expect(
       await runInDurableObject(repo(), (_i, state) =>
@@ -1337,6 +1338,7 @@ describe("what a codespace's machine makes ready", () => {
     });
     expect((await asked((await makeOne()).id, "person")).body).toEqual({
       name: "harbor-3",
+      login,
       git,
       on: null,
       refused: null,
