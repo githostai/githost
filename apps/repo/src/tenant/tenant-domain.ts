@@ -40,6 +40,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "./audit-acts.ts";
 import * as AuditBackupOps from "./audit-backup-ops.ts";
 import * as AuditCopies from "./audit-copies.ts";
+import * as AuditNames from "./audit-names.ts";
 import * as AuditRead from "./audit-read.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import {
@@ -171,6 +172,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...DirectorySql.migrations,
   ...AuditSql.migrations,
   ...ReachSql.migrations,
+  ...AuditNames.migrations,
   // After reach's own: its triggers are on `members`.
   ...OwnersSql.migrations,
   ...IngestSql.migrations,
@@ -676,10 +678,16 @@ function makingAgentOf(v: unknown): Usage.MakingAgent {
 }
 
 function settleOf(body: Json): Usage.SettleBody {
-  if (!isInt(body.repoId) || !isStr(body.id) || !isInt(body.bytes))
+  if (!isInt(body.repoId) || (body.id !== undefined && !isStr(body.id)))
     return contract(
-      "settle takes {repoId, id, reservationId?, bytes, repos?, gone?}",
+      "settle takes {repoId, id?, reservationId?, stored?, repos?, gone?}",
     );
+  const { stored } = body;
+  if (
+    stored !== undefined &&
+    !(isObject(stored) && isInt(stored.bytes) && isInt(stored.at))
+  )
+    return contract("stored must be {bytes, at}");
   if (body.reservationId !== undefined && !isStr(body.reservationId))
     return contract("reservationId must be a string");
   const repos = body.repos;
@@ -691,7 +699,10 @@ function settleOf(body: Json): Usage.SettleBody {
     repoId: body.repoId,
     id: body.id,
     reservationId: body.reservationId,
-    bytes: body.bytes,
+    stored:
+      stored === undefined
+        ? undefined
+        : { bytes: Number(stored.bytes), at: Number(stored.at) },
     repos,
     gone: body.gone,
   };
@@ -1181,6 +1192,7 @@ class TenantDomain extends DurableObject<Env> {
           message: "This tenant is already constructed.",
         });
       const entity = TenantSql.insert(storage.sql, def, Date.now());
+      AuditNames.begin(storage.sql, Date.now());
       // A founded organization's members read its repositories until an owner says otherwise,
       // as on GitHub (and main); the built-in ownerless org grants nothing by membership.
       // (Only an organization has a first owner.)

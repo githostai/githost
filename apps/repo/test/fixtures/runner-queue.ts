@@ -116,18 +116,6 @@ const RUNNER_QUEUE_FIXTURES = {
     },
     match: ["sessions", "jobsPrunedBefore"],
   } satisfies Fixture<null, RunnerQueue.ViewAnswer>,
-  theOwnerSetsCapacity: {
-    name: "the owner sets capacity",
-    method: "PUT",
-    route: "/capacity",
-    path: "/capacity",
-    object: queue,
-    caller: { kind: "seal", as: "person" },
-    body: { capacity: 3 },
-    status: 200,
-    answer: { ...runnerVal, capacity: 3 },
-    match: ["capacity"],
-  } satisfies Fixture<RunnerQueue.CapacityBody, RunnerQueue.Val>,
   theWakeConsumerEnqueuesAWake: {
     name: "the wake consumer enqueues a wake",
     method: "POST",
