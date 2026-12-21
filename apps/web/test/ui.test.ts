@@ -1744,9 +1744,9 @@ void describe("server rendering", () => {
     assert.match(html, /<label for="stay-0"[^>]*>TILE_CDN_TOKEN<\/label>/);
     assert.match(html, /value="again"[^>]*>Start builder-1</);
     // Unticked, it's taken away, and then the agent starts.
-    const without = await post("/again", { action: "again", shown: use });
+    const without = await post("/again?ran=1", { action: "again", shown: use });
     assert.equal(without.status, 303);
-    assert.match(said(without), /started again.*you unticked is taken away\./);
+    assert.match(said(without), /starting again.*you unticked is taken away\./);
     // Refused by the repository, nothing starts.
     await post("", { action: "suspend", why: "" });
     const refused = await post("/again", { action: "again", shown: "7.9.5" });

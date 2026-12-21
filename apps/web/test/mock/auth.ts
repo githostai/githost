@@ -1672,6 +1672,12 @@ async function sessionRoutes(
       return new Response(null, { status: 204 });
     }
   }
+  // Started again, it's on its way (nothing here goes on to run it).
+  if (method === "POST" && path === "/session")
+    return new Response(
+      JSON.stringify({ id: "s9", state: "starting", place: "codespace" }),
+      { status: 202, headers: { "content-type": "application/json" } },
+    );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
   if (Object.keys(fixture).length === 0) return undefined;
   const byId = record(fixture.byId);
