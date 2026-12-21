@@ -794,7 +794,6 @@ async function walk(
       ...cfg,
       pass_env: ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"],
       permission_mode: "acceptEdits",
-      setting_sources: "user,project,local",
     }),
   );
   says("**Run it.**");

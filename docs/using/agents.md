@@ -400,7 +400,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
 
    Sessions here run in the mode `permission_mode` sets in githost-runner's `config.json`, or Claude
    Code's `auto` where it sets none, so Claude Code decides what an agent does without asking, as it
-   would for you. An agent refused a tool says in its status which one and what for. The computer's
+   would for you. Your own Claude Code settings apply to them too: what you allow, your hooks and your
+   plugins. An agent refused a tool says in its status which one and what for. The computer's
    page under **Settings › Runners** says when Claude Code doesn't trust the agents' folder.
 
 **What ends a computer** besides your removing it. A computer added with your own full-access token
