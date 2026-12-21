@@ -148,15 +148,9 @@ export function whyWords(now: SessionNow | null, row: StoppedRow): string {
   if (row.creatorLeft) return "Stopped: the person it worked for left";
   if (row.session.state === "unavailable") return "Not available";
   if (row.session.state === "exhausted") return "Ran out of budget";
-  if (now === null)
-    return row.endedAt !== null ? "Its session ended" : "Never started";
-  const e = Ending.momentEnding({
-    moment: now.moment,
-    why: now.why,
-    until: now.until,
-    detail: now.detail,
-    by: null,
-  });
-  if (e === null) return "Not running";
-  return e.why.charAt(0).toUpperCase() + e.why.slice(1);
+  if (now === null || now.cause === null)
+    return now !== null || row.endedAt !== null
+      ? "Its session ended"
+      : "Never started";
+  return Ending.causeWords(now.cause, null);
 }

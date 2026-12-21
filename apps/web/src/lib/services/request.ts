@@ -213,6 +213,10 @@ export function services(init: ServicesInit): Services {
             RepoService: e.RepoService,
             claim: await claim("repo", "code"),
           },
+          reads: {
+            RepoService: e.RepoService,
+            token: await claim("repo", "reads"),
+          },
           joins: {
             people: async (emails) => {
               budget.spend("directory people");
