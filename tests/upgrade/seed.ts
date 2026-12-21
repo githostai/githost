@@ -1,4 +1,4 @@
-// The backup test's seed (tests/backup/run.ts): write a little of everything githost stores into a
+// The upgrade test's seed (run.ts): write a little of everything githost stores into a
 // fresh host, through the API and git only. Returns a JSON-serializable manifest of what it made,
 // for snapshot.ts.
 //
@@ -6,13 +6,13 @@
 //     base:  "http://127.0.0.1:PORT"; admin: the administrator's token; adminSession: their signed-in
 //     session, which a sign-in link and another administrator take; acceptance: the ACCEPTANCE_TOKEN; work: a scratch dir for clones.
 //
-// CLI (debugging): node tests/backup/seed.ts <base> <admin> <admin session> <acceptance> <work>  → the manifest on stdout.
+// CLI (debugging): node tests/upgrade/seed.ts <base> <admin> <admin session> <acceptance> <work>  → the manifest on stdout.
 //
 // Deterministic where it can be: fixed names, fixed commit/tag dates and authors (so the pushed
 // shas repeat run to run). Server-made things (squash commit, ids, times) are whatever the host gives.
 // Node built-ins plus the git CLI.
 import { signInByLink } from "../signin/claim.ts";
-import { fetchSaying } from "../../scripts/backup.ts";
+import { fetchSaying } from "./client.ts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -1044,7 +1044,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.argv.slice(2);
   if ([base, admin, adminSession, acceptance, work].includes("")) {
     console.error(
-      "usage: node tests/backup/seed.ts <base> <admin token> <admin session> <acceptance token> <work dir>",
+      "usage: node tests/upgrade/seed.ts <base> <admin token> <admin session> <acceptance token> <work dir>",
     );
     process.exit(2);
   }

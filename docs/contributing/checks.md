@@ -56,7 +56,7 @@ The workflows ask for this on a githost. GitHub, where the public mirror is, ski
 | A push to `main`           | Types, lint and format of everything, and a few unit tests (`push.yml`)                       |
 | Each night                 | Every suite (`gate.ts --all`)                                                                 |
 
-While `main` is moving, the program building githost also runs the unit tests, types and row limits on it about every half hour, and every suite about every two hours. Before githost.ai is deployed, it runs every suite on the exact commit it deploys, and not on `main`'s tip.
+While `main` is moving, the program building githost also runs the unit tests, types and row limits on it about every half hour, and every suite about every two hours. Before githost.ai is deployed, it runs every suite on the exact commit it deploys, and not on `main`'s tip. It also runs [the upgrade test](storage.md#try-it-on-data-the-live-version-wrote) from the commit githost.ai is on to that one. No suite holds it, since only a deploy knows both.
 
 - **A test runs only if a suite in `scripts/gate.ts` takes it.** Two deploys went out on the word of a run that had left out 32 of the 34 files in `tests/system`. Give a suite a whole folder, not a list of files.
 - **A reworded query is caught before anything runs.** `tests/system/rows-plans.json` lists the queries allowed to read a whole table, by their text. When your change takes words out of the source that a listed query holds, `check.ts` and a landing's `gate.ts --preflight` name that query, so you can give the list its new words. A new query is seen only by the rows suite, in main's whole run.

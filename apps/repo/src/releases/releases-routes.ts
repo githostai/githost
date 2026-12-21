@@ -3,8 +3,9 @@
 // caller and R2 so they never pass through the object. A tag travels as one path segment, its
 // slashes encoded (`v1%2Frc`).
 //
-// Bounds: each object route makes at most can()'s one Tenant call, but an upload in parts' begin (3:
-// can(), the storage plan, R2's create) and complete (2: can(), R2's complete). The upload is 3 calls
+// Bounds: each object route makes at most can()'s one Tenant call, but: making or changing a release whose
+// target is a commit's id (3: can(), the engine's reach ≤2); an upload in parts' begin (3: can(), the
+// storage plan, R2's create) and complete (2: can(), R2's complete). The upload is 3 calls
 // (the object's reserve, R2's put, the object's complete); a part 2 (the object, R2's uploadPart);
 // the download 2 (the object, R2's get).
 import {
@@ -16,6 +17,7 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 import { MAX_SKIP } from "@githost/lib/page-skip";
+import { TIP_ROWS } from "../objects/objects.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -71,11 +73,11 @@ const RELEASES_ROUTES: readonly Route[] = [
     path: "/releases",
     movesRoots: true,
     accepts: callers,
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "Release.Create → 201 Release.Val (contents:write). The tag is created at `target` (a branch, a tag or a commit's 40-hex id, one the engine's read more when no branch is at it; the default branch when absent) when it doesn't exist and the release isn't a draft. 422 a bad tag or target, or `already_exists` for a tag with a release.",
+      "Release.Create → 201 Release.Val (contents:write). The tag is created at `target` (a branch, a tag or a commit's 40-hex id, the engine's reach ≤2 when no branch is at it; the default branch when absent) when it doesn't exist and the release isn't a draft. 422 a bad tag or target, or `already_exists` for a tag with a release.",
     // Measured at 96 read and 41 written, its tag made.
-    rows: { read: 120, written: 52 },
+    rows: { read: 120, written: 52, each: TIP_ROWS },
   },
   {
     aspect: "releases",
@@ -128,15 +130,19 @@ const RELEASES_ROUTES: readonly Route[] = [
     path: "/releases/:releaseId(\\d+)",
     movesRoots: true,
     accepts: callers,
-    subrequests: 2,
+    subrequests: 3,
     summary:
       "Release.Patch → Release.Val (contents:write). Publishing a draft sets publishedAt and creates its tag if it must; a new tag too. `removeAssets` deletes up to 100 of its assets in the same write. 422 as for POST.",
     // Measured at 30 read and 8 written, the release answered with its assets; each asset removed
-    // about 4 written.
+    // about 4 written. A new target may be looked for from every tip (TIP_ROWS).
     rows: {
       read: 40,
       written: 10,
-      each: { read: 2, written: 4, most: 2 * LISTED_ASSETS },
+      each: {
+        read: TIP_ROWS.read,
+        written: 4,
+        most: 2 * LISTED_ASSETS + TIP_ROWS.most,
+      },
     },
   },
   {
