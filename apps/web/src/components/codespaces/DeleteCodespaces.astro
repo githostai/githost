@@ -2,14 +2,18 @@
 /**
  * Asks before codespaces are deleted, saying what goes with them: work that was never pushed first, since
  * that's what nobody can bring back. When one may have some, opening it comes first; of several, each that may is
- * named, with a way to open it. One whose person's access to its repository ended doesn't open, so it offers none.
+ * named, with a way to open it. One that's awake is looked at again from the browser, a request each, since what's
+ * stored is from when it last slept. One whose person's access to its repository ended doesn't open, so it offers none.
  *
  * @example <DeleteCodespaces of={[codespace]} action={here} cancel={here} />
  */
 import Confirm from "../Confirm.astro";
 import Time from "../Time.astro";
+import { nothingUnpushed } from "@githost/lib/machine-unpushed";
 import { onlyHere, type OwnCodespace } from "../../lib/account/codespaces";
 import { ownCodespacePath, plural } from "../../lib/format";
+import { machineUrl } from "../../lib/machine-view";
+import { NOT_LOOKED, unpushedLines } from "../../lib/unpushed-words";
 
 interface Props {
   /** At least one. */
@@ -19,11 +23,11 @@ interface Props {
 }
 const { of, action, cancel } = Astro.props;
 /** Nothing to lose is said only when somebody looked. */
-const clean = ({ unpushed: u }: OwnCodespace): boolean => u !== null && u.commits === 0 && !u.uncommitted;
+const clean = ({ unpushed: u }: OwnCodespace): boolean => u !== null && nothingUnpushed(u);
 /** One that never ran has nothing on its disk: said plainly, with no push lines. */
 /** Once access ended and nothing could be saved, "Only on this disk" says it, more strongly: no Never pushed line too. */
 const alone = (c: OwnCodespace): boolean => c.savedAs === null && onlyHere(c) !== null;
-const kept = of.filter((c) => c.repo !== null && !c.neverRan && !clean(c) && !alone(c));
+const kept = of.filter((c) => !c.neverRan && !clean(c) && !alone(c));
 const ran = of.filter((c) => !c.neverRan);
 const one = of.length === 1 ? of[0] : undefined;
 /** Each by name, up to four: nothing brings them back, so the question says which. */
@@ -34,20 +38,17 @@ const title =
       ? names.join("")
       : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`
     : plural(of.length, "codespace");
-/** What was never pushed from one, in words; null when nobody has looked. */
-const lost = ({ unpushed: u }: OwnCodespace): string | null => {
-  if (u === null) return null;
-  const commits = u.commits === 0 ? "" : `${plural(u.commits, "commit")}${u.branch === null ? "" : ` on ${u.branch}`}`;
-  return [commits, u.uncommitted ? "changes that aren't committed" : ""].filter((w) => w !== "").join(", and ");
-};
+/** Where the browser asks what's in one now; undefined for one that isn't up, or doesn't open for them. */
+const askAt = (c: OwnCodespace): string | undefined =>
+  c.state === "Available" && c.accessEnded === null ? machineUrl({ codespace: c.name }, "unpushed", { auto: "1" }) : undefined;
 const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "its", "it"];
 ---
 <Confirm id="delete-codespace" title={`Delete ${title}?`} action={action} value="delete" confirm={one === undefined ? `Delete ${plural(of.length, "codespace")}` : `Delete ${title}`} cancel={cancel}>
   {/* Only one that opens: not once access ended, and not one that couldn't start. */}
   {one !== undefined && one.accessEnded === null && one.state !== "Failed" && kept.length > 0 && (
-    <form slot="first" method="get" action={ownCodespacePath(one.name)}><button class="btn btn-primary">Open it to push first</button></form>
+    <form slot="first" method="get" action={ownCodespacePath(one.name)} data-push-first><button class="btn btn-primary">Open it to push first</button></form>
   )}
-  {names.length > 4 && <>{names.join(", ")}.{" "}</>}{it} can't be brought back. Nobody can open {it2} from then on, you included, and githost then erases {its} saved disk{one === undefined && "s"}.{of.some((c) => c.repo !== null) && <>{" "}{one === undefined ? "Their repositories" : "Its repository"}, and everything pushed there, stay as they are.</>}
+  {names.length > 4 && <>{names.join(", ")}.{" "}</>}{it} can't be brought back. Nobody can open {it2} from then on, you included, and githost erases {its} saved disk{one === undefined && "s"} soon after.{of.some((c) => c.repo !== null) && <>{" "}{one === undefined ? "Their repositories" : "Its repository"}, and everything pushed there, stay as they are.</>}
   <Fragment slot="fields">
     {of.map((c) => <input type="hidden" name="name" value={c.name} />)}
     {one !== undefined && <input type="hidden" name="said" value={one.displayName} />}
@@ -55,8 +56,13 @@ const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "i
   <Fragment slot="facts">
     {kept.map((c) => (
       <li>
-        <strong>{one === undefined ? <>Never pushed from {c.accessEnded === null ? <a href={ownCodespacePath(c.name)}>{c.displayName}</a> : c.displayName}:</> : "Never pushed:"}</strong>{" "}
-        {c.savedAs !== null ? <>saved to its repository as <code>{c.savedAs}</code>, for its owners.</> : lost(c) === null ? "githost hasn't been able to look, so there may be work here that's nowhere else." : <>{lost(c)}, when githost looked <Time at={c.unpushed?.at ?? 0} />.</>}
+        <strong data-never={one === undefined ? undefined : ""}>{one === undefined ? <><span data-never>Never pushed from </span>{c.accessEnded === null ? <a href={ownCodespacePath(c.name)}>{c.displayName}</a> : c.displayName}:</> : "Never pushed:"}</strong>{" "}
+        {c.savedAs !== null ? <>saved to its repository as <code>{c.savedAs}</code>, for its owners.</> : (
+          <ul class="dc-work" data-unpushed={askAt(c)} role={askAt(c) === undefined ? undefined : "status"}>
+            {(c.unpushed === null ? [NOT_LOOKED] : unpushedLines(c.unpushed)).map((line) => <li>{line}</li>)}
+            {c.unpushed !== null && <li>githost looked <Time at={c.unpushed.at} />.</li>}
+          </ul>
+        )}
       </li>
     ))}
     {of.map((c) => ({ c, only: onlyHere(c) })).filter((o) => o.only !== null).map(({ c, only }) => (
@@ -65,9 +71,48 @@ const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "i
     {ran.length < of.length && (
       <li>{one !== undefined ? "It never started, so nothing on it is lost." : <><strong>Never started:</strong> {of.filter((c) => c.neverRan).map((c) => c.displayName).join(", ")}, so nothing on {of.length - ran.length === 1 ? "it" : "them"} is lost.</>}</li>
     )}
-    {ran.some((c) => c.repo !== null) && kept.length === 0 && !of.some(alone) && <li><strong>Never pushed:</strong> nothing, when githost last looked.</li>}
-    {ran.length > 0 && <li><strong>Everything else on {its} disk{one === undefined && "s"}:</strong> files outside the repository, and the tools installed there.</li>}
-    {of.some((c) => c.agents > 0) && <li><strong>Agents there:</strong> {plural(of.reduce((n, c) => n + c.agents, 0), "agent")} at work stop{of.reduce((n, c) => n + c.agents, 0) === 1 && "s"} now. Their conversations are kept, and work of theirs that isn't pushed goes with the disk.</li>}
+    {ran.length > 0 && kept.length === 0 && !of.some(alone) && (
+      <li><strong>Everything in {its} repositories is pushed.</strong>{one !== undefined && one.unpushed !== null && <>{" "}githost looked <Time at={one.unpushed.at} />.</>}</li>
+    )}
+    {ran.length > 0 && <li><strong>Any other files in {it2}</strong> are deleted too, ignored ones such as <code>.env</code> and the tools installed there included.</li>}
+    {of.some((c) => c.agents > 0) && <li><strong>Agents there:</strong> {plural(of.reduce((n, c) => n + c.agents, 0), "agent")} at work will stop. Their conversations are kept, and work of theirs that isn't pushed goes with the disk.</li>}
     {of.some((c) => c.everSignedIn) && <li><strong>{one === undefined ? "Their Claude sign-ins" : "Its Claude sign-in"}:</strong> only {one === undefined ? "these" : "this one"}. Your other codespaces stay signed in.</li>}
   </Fragment>
 </Confirm>
+<script>
+  import { machineUnpushedOf, nothingUnpushed } from "@githost/lib/machine-unpushed";
+  import { NOT_LOOKED, unpushedLines } from "../../lib/unpushed-words";
+
+  const say = (at: HTMLElement, lines: readonly string[]): void => {
+    at.replaceChildren(
+      ...lines.map((line) => {
+        const li = document.createElement("li");
+        li.textContent = line;
+        return li;
+      }),
+    );
+  };
+  const first = document.querySelector<HTMLElement>("[data-push-first]");
+  /** Any failure, a slow answer included, is "couldn't look", never nothing. */
+  const look = async (at: HTMLElement, url: string): Promise<void> => {
+    say(at, ["githost is looking\u2026"]);
+    const found = await fetch(url, { signal: AbortSignal.timeout(8000) })
+      .then(async (res) => (res.ok ? machineUnpushedOf(await res.json()) : undefined))
+      .catch(() => undefined);
+    say(at, found === undefined ? [NOT_LOOKED] : [...unpushedLines(found), "githost looked just now."]);
+    const pushed = found !== undefined && nothingUnpushed(found);
+    for (const head of at.closest("li")?.querySelectorAll<HTMLElement>("[data-never]") ?? []) head.hidden = pushed;
+    // It comes back only when there may be something to push, so Delete never slides to where it was.
+    if (first !== null) first.hidden = pushed;
+  };
+  for (const at of document.querySelectorAll<HTMLElement>("[data-unpushed]")) {
+    const url = at.dataset["unpushed"];
+    if (url === undefined) continue;
+    if (first !== null) first.hidden = true;
+    void look(at, url);
+  }
+</script>
+<style>
+  /* Each repository on its own line under the heading, as lines of it rather than a second list's bullets. */
+  .dc-work { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+</style>

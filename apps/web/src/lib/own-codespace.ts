@@ -3,6 +3,7 @@
 //
 // Bounds, in subrequests: ownCodespace 1; standInOf 2, and none for one that's running or has no repository;
 // agentsThere 2, and 1 when nobody is there.
+import { nothingUnpushed } from "@githost/lib/machine-unpushed";
 import type * as Codespace from "@githost/auth/codespace";
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -58,7 +59,7 @@ export async function standInOf(
   return {
     repo: `${repo.owner}/${repo.name}`,
     ref: git?.ref ?? on.ref,
-    unpushed: git === null || git.uncommitted || git.ahead > 0,
+    unpushed: c.unpushed === null || !nothingUnpushed(c.unpushed),
   };
 }
 
@@ -74,13 +75,20 @@ export async function agentsThere(
   c: Pick<Codespace.Val, "id">,
 ): Promise<readonly AgentThere[]> {
   const e = await s.env();
-  const view = await s.withSeal((on) => {
-    s.budget.spend("runner queue view");
-    return RunnerQueueClient.view(
-      { RunnerQueueDomain: e.RunnerQueueDomain, token: on ?? undefined },
-      { runnerId: c.id },
-    );
-  });
+  let view: Awaited<ReturnType<typeof RunnerQueueClient.view>>;
+  try {
+    view = await s.withSeal((on) => {
+      s.budget.spend("runner queue view");
+      return RunnerQueueClient.view(
+        { RunnerQueueDomain: e.RunnerQueueDomain, token: on ?? undefined },
+        { runnerId: c.id },
+      );
+    });
+  } catch (err) {
+    // One just made may not have its queue yet.
+    if (err instanceof HttpError && err.status === 404) return [];
+    throw err;
+  }
   const sessions = view.sessions.slice(0, MOST_AGENTS);
   if (view.runner.ownerId !== s.viewerId || sessions.length === 0) return [];
   s.budget.spend("directory names by id");

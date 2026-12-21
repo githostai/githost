@@ -38,6 +38,7 @@ function queue(context: Account.Context, at: number): void {
 function moved(context: Account.Context): void {
   if (context.entity.type !== "Bot") return;
   queue(context, Date.now());
+  BudgetOps.settleAsk(context);
   SessionOps.restop(context);
 }
 

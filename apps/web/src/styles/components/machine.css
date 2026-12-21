@@ -859,7 +859,13 @@ tr.ch-del {
 }
 .mc-xterm-in {
   position: absolute;
-  inset: var(--space-inline) var(--space-parts);
+  inset: 0;
+}
+/* Its own background to the edges, with room between them and the words. */
+.mc-xterm .xterm {
+  height: 100%;
+  padding: var(--space-inline) var(--space-parts);
+  background: var(--bg-inset);
 }
 /* Where typing goes, unseen: without a text box's own least height, which would give the box a scroll. */
 .mc-xterm .xterm-helper-textarea {
