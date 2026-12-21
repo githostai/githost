@@ -842,7 +842,7 @@ describe("removing a commit for good: confirming", () => {
       expect(now).toMatchObject({ state: "stopped", letGo: 0 });
       if (now?.state !== "stopped") throw new Error("not stopped");
       expect(now.reason).toBe(
-        "In the way since the look: refs/heads/main. Clear it and ask again.",
+        "Somebody gave it to the branch main after this began",
       );
       expect(
         c.sql.exec("SELECT seq FROM kept_tips").toArray(),
